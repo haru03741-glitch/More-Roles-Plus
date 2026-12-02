@@ -28,6 +28,7 @@ internal static unsafe class ModelBank
     }
 
     internal static readonly string[] Names = { "skeld", "battleship_dev" };
+    internal static int Count => Names.Length;
     private static readonly Model[] Loaded = new Model[Names.Length];
     // 中身が壊れていて読めなかった形は、呼ばれるたびに読み直さない
     private static readonly bool[] Failed = new bool[Names.Length];

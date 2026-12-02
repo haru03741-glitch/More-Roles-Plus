@@ -46,6 +46,12 @@ internal static class FlightParams
         return -1;
     }
 
+    internal static float Get(string name)
+    {
+        int i = Find(name);
+        return i < 0 ? 0f : Values[i];
+    }
+
     internal static bool Set(string name, string value)
     {
         int i = Find(name);

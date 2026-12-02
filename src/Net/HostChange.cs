@@ -26,6 +26,7 @@ internal static class HostChange
         Plugin.Logger.LogInfo($"host changed: {name} (state={(client ? client.GameState.ToString() : "-")})");
         if (Vanilla.Hud is { } hud && hud.Notifier) hud.Notifier.AddDisconnectMessage(new Text("HostChange.NewHost").With("name", name));
         AfkGuard.OnHostChanged();
+        Flight.FlightWire.OnHostChanged();
         Spectate.OnHostChanged();
         RoleAssigner.OnHostChanged();
         TeamSizes.Recheck();

@@ -202,6 +202,7 @@ public class Ticker : MonoBehaviour
         Roles.RewindCinematic.Tick();
         Roles.KatanaCinematic.Tick();
         Flight.Arena.Tick();
+        Flight.FlightWire.Tick();
         Flight.MapEngines.Tick();
         Terrain.RubbleBake.Tick(); t = Bridge.Perf.Lane(17, t);
         Terrain.ShadowPatch.Tick(); t = Bridge.Perf.Lane(18, t);

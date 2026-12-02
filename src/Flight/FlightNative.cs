@@ -78,6 +78,7 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, double, float*, float*, float*, void> Snap;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, float*, float, float, void> Bolt;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float, void> Hp;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, int, void> Fire;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, void> Get;
     internal static delegate* unmanaged[Cdecl]<FrameArgs*, void> Frame;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float, void> Explode;
@@ -106,6 +107,7 @@ internal static unsafe class FlightNative
             Snap = (delegate* unmanaged[Cdecl]<IntPtr, int, double, float*, float*, float*, void>)Need("mrp_flt_snap");
             Bolt = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float*, float, float, void>)Need("mrp_flt_bolt");
             Hp = (delegate* unmanaged[Cdecl]<IntPtr, int, float, void>)Need("mrp_flt_hp");
+            Fire = (delegate* unmanaged[Cdecl]<IntPtr, int, int, void>)Need("mrp_flt_fire");
             Get = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, void>)Need("mrp_flt_get");
             Frame = (delegate* unmanaged[Cdecl]<FrameArgs*, void>)Need("mrp_flt_frame");
             Explode = (delegate* unmanaged[Cdecl]<IntPtr, float*, float, void>)Need("mrp_flt_explode");

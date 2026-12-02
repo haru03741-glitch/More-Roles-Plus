@@ -73,6 +73,15 @@ internal static unsafe class Arena
     // 戦う場所: 0 = 宇宙・1 = 夜の街 (飛ぶ範囲の下に街が広がる)
     internal static int Stage = 1;
 
+    // 通信: 船の番号 → 操縦している人の PlayerId (-1 = 自分か的)。番号は端末ごとに違う
+    private static readonly int[] SlotPid = MakeSlotPid();
+    private static int[] MakeSlotPid() { var a = new int[FlightNative.MaxShips]; for (int i = 0; i < a.Length; i++) a[i] = -1; return a; }
+    // 自分の船の形とチーム (確かめ用の flight as で替える)
+    internal static int LocalModel, LocalTeam;
+    private static double _respawnAt = -1;
+    internal static float MaxHp(int model) => model == 0 ? 100f : 160f;
+    internal static float LocalHp => Active ? Hp[_local] : 0f;
+
     internal static string Enter(int targets)
     {
         if (Active) return "already";
@@ -91,6 +100,8 @@ internal static unsafe class Arena
         FlightParams.Values[FlightParams.Find("dustRed")] = city ? 1f : 0f;
         FlightParams.Values[FlightParams.Find("enemyWarm")] = city ? 1f : 0f;
         FlightParams.Values[FlightParams.Find("dustAlpha")] = city ? 0.45f : 0.8f;
+        FlightWire.RefreshHz();
+        FlightParams.Values[FlightParams.Find("interpDelay")] = FlightWire.InterpDelay;
         PushParams();
         ShipTasks.Begin();
         Register(0, skeld);
@@ -102,7 +113,11 @@ internal static unsafe class Arena
 
         _shipN = 0;
         _local = 0;
-        Spawn(0, 0, new Vector3(0, 0, -260), Quaternion.identity, 100);
+        for (int i = 0; i < SlotPid.Length; i++) SlotPid[i] = -1;
+        if (LocalModel < 0 || LocalModel >= ModelBank.Count) LocalModel = 0;
+        Spawn(0, LocalModel, LocalSpawnPos, LocalSpawnRot, MaxHp(LocalModel), LocalTeam);
+        _respawnAt = -1;
+        FlightWire.NoteSpawn();
         var rnd = new System.Random(Environment.TickCount);
         for (int i = 0; i < targets && i + 1 < FlightNative.MaxShips; i++)
         {
@@ -123,6 +138,9 @@ internal static unsafe class Arena
         bool was = Active;
         Active = false;
         if (was) _exitFrame = Time.frameCount;
+        if (was) FlightWire.OnExit();
+        for (int i = 0; i < SlotPid.Length; i++) SlotPid[i] = -1;
+        _respawnAt = -1;
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null;
         if (_boltMesh) UnityEngine.Object.Destroy(_boltMesh);
@@ -187,8 +205,8 @@ internal static unsafe class Arena
         var q = Quaternion.Euler(pitch, yaw, 0f);
         float* pp = stackalloc float[3] { p.x, p.y, p.z };
         float* qq = stackalloc float[4] { q.x, q.y, q.z, q.w };
-        FlightNative.Spawn(_world, _local, 0, 0, 0, pp, qq, 100);
-        Hp[_local] = 100;
+        FlightNative.Spawn(_world, _local, LocalModel, LocalTeam, 0, pp, qq, MaxHp(LocalModel));
+        Hp[_local] = MaxHp(LocalModel);
         return true;
     }
 
@@ -230,11 +248,11 @@ internal static unsafe class Arena
                 FlightNative.Parts(_world, id, pp, m.Parts.Length, mp, m.MarkerPart.Length);
     }
 
-    private static void Spawn(int idx, int model, Vector3 p, Quaternion q, float hp)
+    private static void Spawn(int idx, int model, Vector3 p, Quaternion q, float hp, int team = -1, bool remote = false)
     {
         float* pp = stackalloc float[3] { p.x, p.y, p.z };
         float* qq = stackalloc float[4] { q.x, q.y, q.z, q.w };
-        FlightNative.Spawn(_world, idx, model, model == 0 ? 0 : 1, 0, pp, qq, hp);
+        FlightNative.Spawn(_world, idx, model, team >= 0 ? team : (model == 0 ? 0 : 1), remote ? 1 : 0, pp, qq, hp);
         Hp[idx] = hp;
         ShipModel[idx] = model;
         if (idx >= _shipN) _shipN = idx + 1;
@@ -487,13 +505,14 @@ internal static unsafe class Arena
 
         ShipTasks.Tick(_world, _shipN, ShipModel, Time.time);
         if (_holdOn) DebugPlace(_holdP, _holdYaw, _holdPitch);
+        if (_respawnAt > 0 && FlightWire.Mono() >= _respawnAt) RespawnLocal();
         var a = new FlightNative.FrameArgs
         {
             World = _world,
             Dt = Time.deltaTime,
             Local = _local,
             In = input,
-            Now = Time.time,
+            Now = FlightWire.Mono(),
             ShipOut = _shipOut,
             CamOut = _camOut,
             BoltVerts = _boltBuf,
@@ -562,6 +581,12 @@ internal static unsafe class Arena
         _fxPrev = a.FxN;
 
         HandleEvents(a.EvN);
+        if (_respawnAt < 0 && FlightWire.SendDue)
+        {
+            float* so = stackalloc float[10];
+            FlightNative.Get(_world, _local, so);
+            FlightWire.SendState(new Vector3(so[0], so[1], so[2]), new Vector3(so[3], so[4], so[5]), new Quaternion(so[6], so[7], so[8], so[9]), LocalModel, LocalTeam);
+        }
         FlightSound.Tick(_hud[8], _hud[9]);
         float frameDt = Time.deltaTime;
         FlightSound.TickScrape(frameDt);
@@ -573,11 +598,11 @@ internal static unsafe class Arena
         {
             _statT = 0;
             float* lo = _shipOut + _local * 8;
-            Stats = $"ship=({lo[0]:0.0},{lo[1]:0.0},{lo[2]:0.0}) q=({lo[3]:0.000},{lo[4]:0.000},{lo[5]:0.000},{lo[6]:0.000}) speed={_hud[0]:0} boost={_hud[1]:0.00} hp={_hud[2]:0.00} bolts={a.BoltN} steps={a.Steps} idle={_idleFrames} hits={_hits} kills={_kills} charge={_hud[6]:0.00} tailed={_hud[7]:0} grazes={_grazes} big={_bigShots} cam={cp} fov={_fov:0} light0={(_lightPtr != null ? $"{_lightPtr[3]:0.0}/{_lightPtr[4]:0.00},{_lightPtr[5]:0.00}" : "none")}";
+            Stats = $"ship=({lo[0]:0.0},{lo[1]:0.0},{lo[2]:0.0}) q=({lo[3]:0.000},{lo[4]:0.000},{lo[5]:0.000},{lo[6]:0.000}) speed={_hud[0]:0} boost={_hud[1]:0.00} hp={_hud[2]:0.00} bolts={a.BoltN} steps={a.Steps} idle={_idleFrames} hits={_hits} kills={_kills} charge={_hud[6]:0.00} tailed={_hud[7]:0} grazes={_grazes} big={_bigShots} otherShots={_otherShots} cam={cp} fov={_fov:0} light0={(_lightPtr != null ? $"{_lightPtr[3]:0.0}/{_lightPtr[4]:0.00},{_lightPtr[5]:0.00}" : "none")}";
         }
     }
 
-    private static int _bldSounds;
+    private static int _bldSounds, _otherShots; // _otherShots = 他の船の砲声を鳴らした数 (確かめ用)
 
     // 自分の船の前の向き (確かめ用)
     internal static Vector3 LocalShipForward
@@ -601,6 +626,111 @@ internal static unsafe class Arena
         }
     }
 
+    private static Vector3 LocalSpawnPos => LocalTeam == 0 ? new Vector3(0, 0, -260) : new Vector3(0, 0, 260);
+    private static Quaternion LocalSpawnRot => LocalTeam == 0 ? Quaternion.identity : Quaternion.Euler(0, 180f, 0);
+
+    internal static bool SlotIs(int slot, int pid) => Active && slot >= 0 && slot < SlotPid.Length && SlotPid[slot] == pid && ShipT[slot] is not null;
+
+    // 遠くの操縦者 pid の船を出す (同じ形で既にあれば出し直す)。番号を返す (空きが無ければ -1)
+    internal static int RemoteSlot(int pid, int model, int team, Vector3 p, Quaternion q)
+    {
+        if (!Active || _world == IntPtr.Zero) return -1;
+        float* pp = stackalloc float[3] { p.x, p.y, p.z };
+        float* qq = stackalloc float[4] { q.x, q.y, q.z, q.w };
+        for (int k = 0; k < SlotPid.Length; k++)
+        {
+            if (SlotPid[k] != pid) continue;
+            if (ShipT[k] is not null && ShipModel[k] == model)
+            {
+                FlightNative.Spawn(_world, k, model, team, 1, pp, qq, MaxHp(model));
+                Hp[k] = MaxHp(model);
+                return k;
+            }
+            RemoteGone(k);
+        }
+        for (int k = 0; k < FlightNative.MaxShips; k++)
+        {
+            if (k == _local || ShipT[k] is not null) continue;
+            Spawn(k, model, p, q, MaxHp(model), team, true);
+            SlotPid[k] = pid;
+            Plugin.Logger.LogInfo($"flight: remote pilot {pid} -> ship {k} model={model} team={team}");
+            return k;
+        }
+        return -1;
+    }
+
+    internal static void RemoteSnap(int slot, double t, Vector3 p, Vector3 v, Quaternion q)
+    {
+        float* pp = stackalloc float[3] { p.x, p.y, p.z };
+        float* vv = stackalloc float[3] { v.x, v.y, v.z };
+        float* qq = stackalloc float[4] { q.x, q.y, q.z, q.w };
+        FlightNative.Snap(_world, slot, t, pp, vv, qq);
+    }
+
+    internal static void RemoteFire(int slot, bool big)
+    {
+        if (!Active || Hp[slot] <= 0) return;
+        FlightNative.Fire(_world, slot, big ? 1 : 0);
+    }
+
+    internal static void RemoteHp(int slot, float hp)
+    {
+        bool was = Hp[slot] > 0;
+        Hp[slot] = hp;
+        FlightNative.Hp(_world, slot, hp);
+        if (was && hp <= 0) Sink(slot);
+    }
+
+    internal static void RemoteGone(int slot)
+    {
+        if (slot < 0 || slot >= SlotPid.Length) return;
+        SlotPid[slot] = -1;
+        if (_world != IntPtr.Zero) FlightNative.Despawn(_world, slot);
+        if (ShipT[slot] is not null) UnityEngine.Object.Destroy(ShipT[slot].gameObject);
+        ShipT[slot] = null;
+        ShipR[slot] = null;
+    }
+
+    // ホストが配った自分の耐久
+    internal static void LocalHpFromHost(float hp)
+    {
+        if (!Active || _respawnAt > 0) return;
+        Hp[_local] = hp;
+        FlightNative.Hp(_world, _local, hp);
+        if (hp > 0) return;
+        Sink(_local);
+        _respawnAt = FlightWire.Mono() + FlightWire.RespawnSec;
+    }
+
+    // 落ちた船の真ん中で爆発させてから消す (閃光の陰で消えるので途切れが見えない)
+    private static void Sink(int slot)
+    {
+        float* so = _shipOut + slot * 8;
+        FlightNative.Explode(_world, so, ShipModel[slot] == 0 ? 1.2f : 2.0f);
+        FlightNative.Despawn(_world, slot);
+    }
+
+    private static void RespawnLocal()
+    {
+        _respawnAt = -1;
+        var p = LocalSpawnPos;
+        var q = LocalSpawnRot;
+        float* pp = stackalloc float[3] { p.x, p.y, p.z };
+        float* qq = stackalloc float[4] { q.x, q.y, q.z, q.w };
+        FlightNative.Spawn(_world, _local, LocalModel, LocalTeam, 0, pp, qq, MaxHp(LocalModel));
+        Hp[_local] = MaxHp(LocalModel);
+        FlightWire.NoteSpawn();
+    }
+
+    internal static float SlotHp(int slot) => slot >= 0 && slot < Hp.Length ? Hp[slot] : 0f;
+
+    internal static string SlotPos(int slot)
+    {
+        if (_shipOut == null || slot < 0 || slot >= FlightNative.MaxShips) return "-";
+        float* o = _shipOut + slot * 8;
+        return $"({o[0]:0},{o[1]:0},{o[2]:0})";
+    }
+
     private static void HandleEvents(int n)
     {
         // 主砲は砲口ごとに出来事が来るので、音は船ごとに 1 フレーム 1 回
@@ -612,6 +742,7 @@ internal static unsafe class Arena
             if (e.Kind == (int)FlightNative.Ev.Fire && e.A >= 0 && e.A < 30 && (fired & (1 << e.A)) == 0)
             {
                 fired |= 1 << e.A;
+                if (e.A == _local) FlightWire.NoteFire(e.C == 1);
                 float vol = 1f;
                 if (e.A != _local)
                 {
@@ -621,7 +752,7 @@ internal static unsafe class Arena
                     float d = (float)System.Math.Sqrt(dx * dx + dy * dy + dz * dz);
                     vol = 0.6f * (1f - d / 400f);
                 }
-                if (vol > 0.02f) FlightSound.Fire(e.C == 1, vol);
+                if (vol > 0.02f) { FlightSound.Fire(e.C == 1, vol); if (e.A != _local) _otherShots++; }
             }
             if (e.Kind == (int)FlightNative.Ev.Graze) { if (e.A == _local) _grazes++; continue; }
             if (e.Kind == (int)FlightNative.Ev.Ignite) { if (e.A == _local) FlightSound.Ignite(); continue; }
@@ -674,7 +805,15 @@ internal static unsafe class Arena
             bool mine = (e.C & 0x10000) != 0;
             if (target < 0 || target >= FlightNative.MaxShips) continue;
             Flash[target] = 1f;
-            // 今は一人で確かめる段なので、自分の弾の当たりはその場で耐久を減らす (通信の段でホストが持つ形にする)
+            // 遠くの操縦者が絡む当たり: 自分の弾ならホストへ知らせる。耐久はホストが配る (手元では光らせるだけ)
+            int shooterPid = e.A >= 0 && e.A < FlightNative.MaxShips ? SlotPid[e.A] : -1;
+            if (SlotPid[target] >= 0)
+            {
+                if (mine) { _hits++; FlightWire.NoteHit(SlotPid[target], e.F); }
+                continue;
+            }
+            if (target == _local && shooterPid >= 0) continue;
+            // 的 (操縦者のいない船) との当たりはその場で耐久を減らす
             if (mine || e.A == _local || target == _local)
             {
                 _hits++;

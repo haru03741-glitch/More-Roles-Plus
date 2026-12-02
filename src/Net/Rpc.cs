@@ -11,6 +11,7 @@ internal static class Rpc
 {
     public const byte Hello = 210; // 全員 → ホスト: 版と指紋
     public const byte Bus = 211;   // MRP の電文の束 ([指紋][電文]...)
+    public const byte FlightState = 213; // 3D の艦隊戦の船の状態 (信頼なし・速い頻度で送るので Bus と分ける)
 
     public static MessageWriter Start(byte id, int target = -1) =>
         AmongUsClient.Instance.StartRpcImmediately(PlayerControl.LocalPlayer.NetId, id, SendOption.Reliable, target);
@@ -29,6 +30,12 @@ internal static class RpcPatch
         {
             try { Voice.VoiceChat.Receive(__instance, reader); }
             catch (Exception ex) { Plugin.Logger.LogError($"rpc voice: {ex.Message}"); }
+            return false;
+        }
+        if (callId == Rpc.FlightState)
+        {
+            try { Flight.FlightWire.Receive(__instance, reader); }
+            catch (Exception ex) { Plugin.Logger.LogError($"rpc flight: {ex.Message}"); }
             return false;
         }
         if (callId != Rpc.Hello && callId != Rpc.Bus)

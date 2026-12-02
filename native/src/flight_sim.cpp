@@ -1262,6 +1262,63 @@ void StepCarFires(World* w, float dt)
     }
 }
 
+// 主砲の 1 斉射 (砲口の印 id 0 から全部同時に)。mine = 自分の画面で当たりを決める弾 (遠くの船の弾は見た目だけ = 0)
+static void FireMain(World* w, Ship& s, int idx, V3 p, Q4 q, V3 v, V3 fwd, bool big, int mine)
+{
+    const float* P = w->prm;
+    float size = big ? P[PChargeScale] : 1.0f;
+    if (big) Jolt(s, v3(-P[PKickCharge], 0, 0)); // 太い弾の反動で機首が跳ね上がる
+    const Model& m = w->model[s.model];
+    int shots = 0;
+    // 照準の線の上に船があれば、その距離へ集める (無ければ PConverge)。翼の先の 2 門が遠くの的の左右へ外れないように
+    float range = P[PBoltSpeed] * P[PBoltLife];
+    float best = 1e30f;
+    for (int k = 0; k < w->shipN; k++)
+    {
+        const Ship& o = w->ship[k];
+        if (k == idx || !o.alive) continue;
+        V3 rel = ld(o.p) - p;
+        float along = dot(rel, fwd);
+        if (along < 10 || along > range) continue;
+        if (len(rel - fwd * along) < w->model[o.model].bound && along < best) best = along;
+    }
+    float conv = best < 1e29f ? best : P[PConverge];
+    Xf xf[MaxParts];
+    PartXfs(w, s, xf);
+    s.firePulse = 1;
+    int muzN = 0;
+    for (int i = 0; i < m.mkN; i++) if (m.mk[i].kind == MkMuzzle && m.mk[i].id == 0) muzN++;
+    // 溜め撃ちの威力は砲口の数で割る (砲口の多い船ほど強くならない)
+    float dmg = big ? P[PChargeDamage] / (float)(muzN > 0 ? muzN : 1) : P[PBoltDamage];
+    s.mzAge = 0; s.mzBig = big ? 1.0f : 0.0f; s.mzSeed = w->rng;
+    for (int i = 0; i < m.mkN; i++)
+    {
+        const Marker& mk = m.mk[i];
+        if (mk.kind != MkMuzzle || mk.id != 0) continue;
+        // 砲口が動く部品 (翼) に付いていれば、その動きの後の位置から撃つ
+        V3 lp = ld(mk.p), ld_ = ld(mk.d);
+        int pi = m.mkPart[i];
+        if (pi >= 0 && pi < m.partN) { lp = rot(xf[pi].q, lp * xf[pi].s) + xf[pi].t; ld_ = rot(xf[pi].q, ld_); }
+        V3 mp = p + rot(q, lp);
+        // 砲口は離れて付いているので、照準の距離 (PConverge) の 1 点へ向けて撃つ
+        V3 dir = conv > 1 ? norm(p + fwd * conv - mp, fwd) : norm(rot(q, ld_), fwd);
+        V3 bv = dir * P[PBoltSpeed] + v;
+        SpawnBolt(w, idx, mp, bv, P[PBoltLife], dmg, mine, 0, size);
+        Emit(w, EvFire, idx, i, big ? 1 : 0, mp, 0);
+        FxMuzzle(w, s.team, mp, dir, v, big);
+        // 砲口の閃光が周りの船体を照らす (砲口の少し前・船と一緒に動く。船体の中に置くと外板を裏から照らして効かない)
+        float bc[3]; BoltColor(w, s.team, big, bc);
+        V3 llp = lp + ld_ * (big ? 3.0f : 1.5f);
+        AddLight(w, p + rot(q, llp), big ? 70.0f : 40.0f, bc[0] * 1.8f, bc[1] * 1.8f, bc[2] * 1.8f, big ? 0.2f : 0.09f, idx, llp, 1000 + idx * MaxMarkers + i);
+        shots++;
+    }
+    if (shots == 0)
+    {
+        SpawnBolt(w, idx, p + fwd * 2.0f, fwd * P[PBoltSpeed] + v, P[PBoltLife], dmg, mine, 0, size);
+        Emit(w, EvFire, idx, -1, big ? 1 : 0, p, 0);
+    }
+}
+
 void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
 {
     const float* P = w->prm;
@@ -1407,57 +1464,7 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
         s.fireCd = big ? P[PChargeRecover] : P[PBoltInterval];
         s.charge = 0;
         s.chargeWait = P[PChargeDelay];
-        float size = big ? P[PChargeScale] : 1.0f;
-        if (big) Jolt(s, v3(-P[PKickCharge], 0, 0)); // 太い弾の反動で機首が跳ね上がる
-        const Model& m = w->model[s.model];
-        int shots = 0;
-        // 照準の線の上に船があれば、その距離へ集める (無ければ PConverge)。翼の先の 2 門が遠くの的の左右へ外れないように
-        float range = P[PBoltSpeed] * P[PBoltLife];
-        float best = 1e30f;
-        for (int k = 0; k < w->shipN; k++)
-        {
-            const Ship& o = w->ship[k];
-            if (k == idx || !o.alive) continue;
-            V3 rel = ld(o.p) - p;
-            float along = dot(rel, fwd);
-            if (along < 10 || along > range) continue;
-            if (len(rel - fwd * along) < w->model[o.model].bound && along < best) best = along;
-        }
-        float conv = best < 1e29f ? best : P[PConverge];
-        Xf xf[MaxParts];
-        PartXfs(w, s, xf);
-        s.firePulse = 1;
-        int muzN = 0;
-        for (int i = 0; i < m.mkN; i++) if (m.mk[i].kind == MkMuzzle && m.mk[i].id == 0) muzN++;
-        // 溜め撃ちの威力は砲口の数で割る (砲口の多い船ほど強くならない)
-        float dmg = big ? P[PChargeDamage] / (float)(muzN > 0 ? muzN : 1) : P[PBoltDamage];
-        s.mzAge = 0; s.mzBig = big ? 1.0f : 0.0f; s.mzSeed = w->rng;
-        for (int i = 0; i < m.mkN; i++)
-        {
-            const Marker& mk = m.mk[i];
-            if (mk.kind != MkMuzzle || mk.id != 0) continue;
-            // 砲口が動く部品 (翼) に付いていれば、その動きの後の位置から撃つ
-            V3 lp = ld(mk.p), ld_ = ld(mk.d);
-            int pi = m.mkPart[i];
-            if (pi >= 0 && pi < m.partN) { lp = rot(xf[pi].q, lp * xf[pi].s) + xf[pi].t; ld_ = rot(xf[pi].q, ld_); }
-            V3 mp = p + rot(q, lp);
-            // 砲口は離れて付いているので、照準の距離 (PConverge) の 1 点へ向けて撃つ
-            V3 dir = conv > 1 ? norm(p + fwd * conv - mp, fwd) : norm(rot(q, ld_), fwd);
-            V3 bv = dir * P[PBoltSpeed] + v;
-            SpawnBolt(w, idx, mp, bv, P[PBoltLife], dmg, 1, 0, size);
-            Emit(w, EvFire, idx, i, big ? 1 : 0, mp, 0);
-            FxMuzzle(w, s.team, mp, dir, v, big);
-            // 砲口の閃光が周りの船体を照らす (砲口の少し前・船と一緒に動く。船体の中に置くと外板を裏から照らして効かない)
-            float bc[3]; BoltColor(w, s.team, big, bc);
-            V3 llp = lp + ld_ * (big ? 3.0f : 1.5f);
-            AddLight(w, p + rot(q, llp), big ? 70.0f : 40.0f, bc[0] * 1.8f, bc[1] * 1.8f, bc[2] * 1.8f, big ? 0.2f : 0.09f, idx, llp, 1000 + idx * MaxMarkers + i);
-            shots++;
-        }
-        if (shots == 0)
-        {
-            SpawnBolt(w, idx, p + fwd * 2.0f, fwd * P[PBoltSpeed] + v, P[PBoltLife], dmg, 1, 0, size);
-            Emit(w, EvFire, idx, -1, big ? 1 : 0, p, 0);
-        }
+        FireMain(w, s, idx, p, q, v, fwd, big, 1);
     }
 }
 
@@ -1932,6 +1939,16 @@ MRP_API void mrp_flt_bolt(World* w, int32_t owner, const float* p, const float* 
     }
 }
 
+// 遠くの船が主砲を撃った: 今描いている姿の砲口から、見た目だけの弾 (当たりは撃った人の画面で決める) を出す
+MRP_API void mrp_flt_fire(World* w, int32_t idx, int32_t big)
+{
+    if (idx < 0 || idx >= MaxShips) return;
+    Ship& s = w->ship[idx];
+    if (!s.alive) return;
+    Q4 q = ldq(s.q);
+    FireMain(w, s, idx, ld(s.p), q, ld(s.v), rot(q, v3(0, 0, 1)), big != 0, 0);
+}
+
 // 船の中から決める部品の目標 (which = Aux の番号)
 MRP_API void mrp_flt_aux(World* w, int32_t idx, int32_t which, float v)
 {
@@ -2015,7 +2032,7 @@ MRP_API void mrp_flt_get(World* w, int32_t idx, float* out)
 MRP_API void mrp_flt_frame(FrameArgs* a)
 {
     World* w = a->w;
-    w->evN = 0;
+    // 出来事はフレームの間 (mrp_flt_fire など) に積んだ物も返すので、ここでは消さず返した後に消す
     float dt = a->dt;
     if (dt > 0.1f) dt = 0.1f;
     if (dt < 0) dt = 0;
@@ -2146,6 +2163,7 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
     int en = w->evN < a->evCap ? w->evN : a->evCap;
     memcpy(a->evOut, w->ev, sizeof(Event) * en);
     a->evN = en;
+    w->evN = 0;
 
     int li = a->local >= 0 && a->local < w->shipN ? a->local : 0;
     const Ship& s = w->ship[li];

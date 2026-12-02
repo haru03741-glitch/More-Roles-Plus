@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using MoreRolesPlus.Bridge;
 
@@ -8,7 +9,7 @@ internal static class FlightCommands
 {
     internal static void Register()
     {
-        TestBridge.Register("flight", "[enter [的の数] | exit | stat | set <名前> <値> | boom | params | view <yaw> <pitch> <距離> [見る点 x y z] | input <pitch> <yaw> <roll> <fire> <boost> <brake> <秒> | dodge <-1|1> | uturn | shoot [横のずれ] | tail [距離] | ship [weapon|hatch|shields|rpcweapon|rpchatch|rpcshields]] 3D の艦隊戦に一人で入る (開発用)", (line, reply) =>
+        TestBridge.Register("flight", "[enter [的の数] | exit | stat | as <形> <チーム> | net [hz <n> | loop <欠ける%> <遅れms> | loop off] | set <名前> <値> | boom | params | view <yaw> <pitch> <距離> [見る点 x y z] | input <pitch> <yaw> <roll> <fire> <boost> <brake> <秒> | dodge <-1|1> | uturn | shoot [横のずれ] | tail [距離] | ship [weapon|hatch|shields|rpcweapon|rpchatch|rpcshields]] 3D の艦隊戦に一人で入る (開発用)", (line, reply) =>
         {
             string[] args = line.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
             string sub = args.Length > 0 ? args[0] : "stat";
@@ -55,6 +56,36 @@ internal static class FlightCommands
                         if (op == "mark") { reply($"OK flight cars marked={FlightCars.Mark(G(2, 120f))}"); return; }
                         if (op == "hit") { reply(FlightCars.DebugHit(G(2, 0f), G(3, 0f), G(4, 0f), G(5, 30f)) ? $"OK flight cars hit at {FlightCars.LastBurn.x:0.0} {FlightCars.LastBurn.z:0.0}" : "ERR flight cars none"); return; }
                         reply($"OK flight cars burned={FlightCars.Burned}");
+                        return;
+                    }
+                case "as":
+                    {
+                        // as <形 0=スケルド 1=開発用の敵> <チーム 0|1>: 次に入る時の自分の船 (2 窓で別のチームとして入る確かめ用)
+                        Arena.LocalModel = args.Length > 1 && int.TryParse(args[1], out int am) ? am : 0;
+                        Arena.LocalTeam = args.Length > 2 && int.TryParse(args[2], out int at) ? at & 1 : 0;
+                        reply($"OK flight as model={Arena.LocalModel} team={Arena.LocalTeam}");
+                        return;
+                    }
+                case "net":
+                    {
+                        // net: 通信の状態 / net hz <n> (0 = 鯖で決める) / net loop <欠ける%> <遅れms> [揺れms] / net loop off
+                        string op = args.Length > 1 ? args[1] : "stat";
+                        if (op == "hz" && args.Length > 2 && int.TryParse(args[2], out int hz))
+                        {
+                            FlightWire.HzOverride = Math.Clamp(hz, 0, 60);
+                            FlightWire.RefreshHz();
+                            FlightParams.Values[FlightParams.Find("interpDelay")] = FlightWire.InterpDelay;
+                            Arena.PushParams();
+                        }
+                        else if (op == "loop" && args.Length > 2 && args[2] == "off") FlightWire.LoopOff();
+                        else if (op == "loop")
+                        {
+                            FlightWire.LoopLossPct = args.Length > 2 && int.TryParse(args[2], out int lp) ? lp : 0;
+                            FlightWire.LoopDelayMs = args.Length > 3 && int.TryParse(args[3], out int ld) ? ld : 80;
+                            FlightWire.LoopJitterMs = args.Length > 4 && int.TryParse(args[4], out int lj) ? lj : 30;
+                            FlightWire.LoopOn = true;
+                        }
+                        reply("OK flight net " + FlightWire.Stat());
                         return;
                     }
                 case "exit":
