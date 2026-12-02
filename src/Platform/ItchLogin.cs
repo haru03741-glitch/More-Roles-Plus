@@ -23,6 +23,110 @@ internal static class ItchLogin
     // 本編はログインに失敗するたびに LoginWithCorrectPlatformImpl を呼び直す → 3 回で本編の流れ (Google → ゲスト) に譲る
     private const int MaxAttempts = 3;
     private static int attempts;
+
+    // ランチャーが Among Us のアカウントのサイトの Google ログインで受け取った Google の ID トークン
+    // (1 時間で切れる)。公式サーバーは itch.io で本編を持っていない人の itch のログインを通さないので、
+    // こちらがあれば先に使う。失敗が続いたら itch → 本編の流れへ譲る。
+    private const string GoogleTokenEnv = "MRP_GOOGLE_ID_TOKEN";
+    // 試合中にログインし直した時の受け渡し (ランチャーの非公開の領域・1 時間で切れるトークンだけ)
+    private const string GoogleLiveFileName = "MoreRolesPlus.GoogleIdToken.live";
+    private const string GoogleSignInLink = "morerolesplus://google-sign-in";
+    private static int googleAttempts;
+    private static long googleExp;       // 今のログインに使った Google のトークンの期限 (UNIX 秒・0 = Google で入っていない)
+    private static long googlePrompted;  // 知らせを出した時の googleExp (同じ期限で何度も出さない)
+    private static DateTime liveStamp;
+    private static float nextCheck;
+    private static MainMenuManager menu;
+
+    private static long NowSec => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+    // ID トークン (JWT) の中身の exp だけを読む。署名は Epic が確かめるのでここでは見ない
+    private static long TokenExp(string token)
+    {
+        try
+        {
+            var parts = token.Split('.');
+            if (parts.Length != 3) return 0;
+            string b = parts[1].Replace('-', '+').Replace('_', '/');
+            b = b.PadRight(b.Length + (4 - b.Length % 4) % 4, '=');
+            string json = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(b));
+            int i = json.IndexOf("\"exp\"", StringComparison.Ordinal);
+            if (i < 0) return 0;
+            i = json.IndexOf(':', i) + 1;
+            while (i < json.Length && json[i] == ' ') i++;
+            int j = i;
+            while (j < json.Length && char.IsDigit(json[j])) j++;
+            return long.TryParse(json.Substring(i, j - i), out var exp) ? exp : 0;
+        }
+        catch { return 0; }
+    }
+
+    private static string LivePath => string.IsNullOrEmpty(PrivateDir) ? null : Path.Combine(PrivateDir, GoogleLiveFileName);
+
+    private static string ReadLive()
+    {
+        try
+        {
+            var path = LivePath;
+            return path != null && File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+        }
+        catch { return null; }
+    }
+
+    // 環境変数 (起動の時) と試合中の受け渡しのうち、期限の遅い方。切れかけ (60 秒未満) は使わない
+    private static string ReadGoogleToken(out long exp)
+    {
+        string best = null; exp = 0;
+        foreach (var t in new[] { Environment.GetEnvironmentVariable(GoogleTokenEnv), ReadLive() })
+        {
+            if (string.IsNullOrWhiteSpace(t)) continue;
+            long e = TokenExp(t.Trim());
+            if (e > exp) { exp = e; best = t.Trim(); }
+        }
+        if (best == null || exp - NowSec < 60) { exp = 0; return null; }
+        return best;
+    }
+
+    private static bool InMatchOrLobby =>
+        AmongUsClient.Instance && AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.NotJoined;
+
+    // Plugin.Update から。5 秒に 1 回だけ見る
+    internal static void Tick()
+    {
+        if (UnityEngine.Time.unscaledTime < nextCheck) return;
+        nextCheck = UnityEngine.Time.unscaledTime + 5f;
+        if (InMatchOrLobby) return; // 試合や部屋の中では入れ直さない・知らせない (次の部屋探しの前で間に合う)
+        var path = LivePath;
+        var stamp = path != null && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : default;
+        if (stamp != liveStamp)
+        {
+            liveStamp = stamp;
+            ReadGoogleToken(out var exp);
+            if (exp > googleExp + 60)
+            {
+                // 本編は 1 時間でログインが切れても入れ直さないので、新しいトークンで本編のログインをもう一度走らせる
+                Plugin.Logger.LogInfo("google: fresh token arrived, signing in again");
+                googleAttempts = 0;
+                Menu.ModUpdate.CloseNotice();
+                EOSManager.Instance?.LoginWithCorrectPlatform();
+                return;
+            }
+        }
+        if (googleExp == 0) return; // Google で入っていない (itch・ゲスト) 時は期限を知らせない
+        long left = googleExp - NowSec;
+        if (left > 300 || googlePrompted == googleExp || !menu) return;
+        googlePrompted = googleExp;
+        Plugin.Logger.LogInfo($"google: sign-in expires in {left} s, asking to sign in again");
+        Menu.ModUpdate.ShowNotice(new Text(left > 0 ? "GoogleLogin.Expiring" : "GoogleLogin.Expired"),
+            new Text("GoogleLogin.SignIn"), () => { UnityEngine.Application.OpenURL(GoogleSignInLink); Menu.ModUpdate.CloseNotice(); },
+            new Text("GoogleLogin.Later"), Menu.ModUpdate.CloseNotice);
+    }
+
+    [HarmonyPatch(typeof(MainMenuManager), nameof(MainMenuManager.Start))]
+    private static class MenuPatch
+    {
+        public static void Postfix(MainMenuManager __instance) { menu = __instance; googlePrompted = 0; }
+    }
     private static bool keyFromEnvironment;
 
     // ランチャーはトークンを暗号化して持ち、起動の直前に環境変数で渡す。平文のファイルは古いランチャーか
@@ -104,6 +208,18 @@ internal static class ItchLogin
     {
         public static bool Prefix(EOSManager __instance, [HarmonyArgument(0)] Connect.OnLoginCallback successCallbackIn)
         {
+            var google = ReadGoogleToken(out var exp);
+            if (google != null && ++googleAttempts <= MaxAttempts)
+            {
+                try
+                {
+                    Login(__instance, successCallbackIn, google, ExternalCredentialType.GoogleIdToken);
+                    googleExp = exp;
+                    Plugin.Logger.LogInfo($"google: Connect.Login issued ({exp - NowSec} s left)");
+                    return false;
+                }
+                catch (Exception e) { Plugin.Logger.LogError("google: Connect.Login threw, trying itch: " + e); }
+            }
             var key = ReadKey();
             if (key == null) { Plugin.Logger.LogWarning("itch: no token → vanilla login"); return true; }
             if (++attempts > MaxAttempts) { Plugin.Logger.LogWarning($"itch: login failed {MaxAttempts} times → vanilla login (guest)"); MarkKeyFailed(); return true; }
@@ -111,33 +227,50 @@ internal static class ItchLogin
             {
                 // Il2CppSystem.Nullable<T>(T) のコンストラクタは箱詰めの値型を参照として扱って中身を壊すので、
                 // value / hasValue を直接書く。value の getter も壊れた物を返すので読み戻さない。
-                var cred = new Connect.Credentials();
-                cred._Token_k__BackingField = new Utf8String(key);
-                cred._Type_k__BackingField = ExternalCredentialType.ItchioKey;
-                var nullable = new Il2CppSystem.Nullable<Connect.Credentials>();
-                nullable.value = cred;
-                nullable.hasValue = true;
-                var opts = new Connect.LoginOptions();
-                opts._Credentials_k__BackingField = nullable;
-                InvokeConnectLogin(__instance.PlatformInterface.GetConnectInterface(), opts, successCallbackIn);
+                Login(__instance, successCallbackIn, key, ExternalCredentialType.ItchioKey);
                 Plugin.Logger.LogInfo("itch: Connect.Login issued");
-                Menu.AccountSleep.WakeForAccountLogin();
                 return false;
             }
             catch (Exception e) { Plugin.Logger.LogError("itch: Connect.Login threw, falling back: " + e); return true; }
         }
     }
 
+    private static void Login(EOSManager eos, Connect.OnLoginCallback callback, string token, ExternalCredentialType type)
+    {
+        // Il2CppSystem.Nullable<T>(T) のコンストラクタは箱詰めの値型を参照として扱って中身を壊すので、
+        // value / hasValue を直接書く。value の getter も壊れた物を返すので読み戻さない。
+        var cred = new Connect.Credentials();
+        cred._Token_k__BackingField = new Utf8String(token);
+        cred._Type_k__BackingField = type;
+        var nullable = new Il2CppSystem.Nullable<Connect.Credentials>();
+        nullable.value = cred;
+        nullable.hasValue = true;
+        var opts = new Connect.LoginOptions();
+        opts._Credentials_k__BackingField = nullable;
+        if (type == ExternalCredentialType.GoogleIdToken)
+        {
+            // Google の ID トークンでは表示名 (UserLoginInfo) が要る。中身はアカウントを作る時の仮の名前で、遊ぶ時の名前とは別。
+            var info = new Connect.UserLoginInfo();
+            info._DisplayName_k__BackingField = new Utf8String("Player");
+            var infoNullable = new Il2CppSystem.Nullable<Connect.UserLoginInfo>();
+            infoNullable.value = info;
+            infoNullable.hasValue = true;
+            opts._UserLoginInfo_k__BackingField = infoNullable;
+        }
+        InvokeConnectLogin(eos.PlatformInterface.GetConnectInterface(), opts, callback);
+        Menu.AccountSleep.WakeForAccountLogin();
+    }
+
     [HarmonyPatch(typeof(EOSManager), nameof(EOSManager.EndFinalPartsOfLoginFlowFullAccount))]
     private static class FullAccountPatch
     {
-        public static void Postfix() { attempts = 0; Plugin.Logger.LogInfo("itch: full account login"); }
+        public static void Postfix() { attempts = 0; googleAttempts = 0; Plugin.Logger.LogInfo("login: full account"); }
     }
 
     [HarmonyPatch(typeof(EOSManager), nameof(EOSManager.EndFinalPartsOfLoginFlowTempAccount))]
     private static class TempAccountPatch
     {
-        public static void Postfix() => Plugin.Logger.LogWarning("itch: guest account login");
+        public static void Postfix() => Plugin.Logger.LogWarning("login: guest account");
     }
 }
 #endif

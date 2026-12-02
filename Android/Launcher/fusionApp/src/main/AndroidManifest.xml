@@ -70,6 +70,25 @@
         <data android:scheme="morerolesplus" android:host="itch-auth" />
       </intent-filter>
     </activity>
+    <!-- Reached only through the Google sign-in tab's toolbar button (a PendingIntent of this app) -->
+    <activity
+        android:name="dev.allofus.fusioncore.GoogleAuthReturnActivity"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:noHistory="true"
+        android:exported="false" />
+    <!-- The game asks for a fresh Google sign-in during play through this link -->
+    <activity
+        android:name="dev.allofus.fusioncore.GoogleSignInStartActivity"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:noHistory="true"
+        android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="morerolesplus" android:host="google-sign-in" />
+      </intent-filter>
+    </activity>
     <!-- Room links (mrp://join/<code>) from the lobby's share button and Discord -->
     <activity
         android:name="dev.allofus.fusioncore.JoinLinkActivity"

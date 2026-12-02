@@ -137,6 +137,48 @@
             android:divider="@drawable/lc_divider">
 
             <LinearLayout
+                android:id="@+id/selector_google_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingTop="12dp"
+                android:paddingBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/home_row_google"
+                    android:textAppearance="@style/TextAppearance.Launcher.Label" />
+
+                <TextView
+                    android:id="@+id/selector_google_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:text="@string/selector_itch_not_signed_in"
+                    android:textAppearance="?attr/textAppearanceBodyLarge"
+                    android:textColor="@color/lc_afterglow" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/selector_google_button"
+                    style="@style/Widget.Launcher.Button.Text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="-12dp"
+                    android:text="@string/selector_itch_sign_in" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/selector_itch_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

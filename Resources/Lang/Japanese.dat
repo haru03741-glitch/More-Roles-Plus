@@ -2433,3 +2433,9 @@ BotChat.Line4: 一人で動いてた
 BotChat.Line5: 誰か一緒にいた人いる？
 BotChat.Line6: 証拠ないならスキップでいいと思う
 BotChat.Line7: ベント使ってる人見た？
+
+# ── Google sign-in ──
+GoogleLogin.Expired: Google のログインの期限が切れました。公式サーバーで遊ぶには、ログインし直してください。
+GoogleLogin.Expiring: Google のログインの期限があと数分で切れます。公式サーバーで遊び続けるには、ログインし直してください。
+GoogleLogin.Later: あとで
+GoogleLogin.SignIn: ログインし直す

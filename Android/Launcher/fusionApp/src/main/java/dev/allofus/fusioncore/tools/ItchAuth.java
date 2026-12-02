@@ -329,7 +329,7 @@ public final class ItchAuth {
         return generator.generateKey();
     }
 
-    private static byte[] encrypt(byte[] plain) throws Exception {
+    static byte[] encrypt(byte[] plain) throws Exception {
         Cipher cipher = Cipher.getInstance(CIPHER);
         // The Keystore insists on choosing the nonce itself; it is read back after init.
         cipher.init(Cipher.ENCRYPT_MODE, key());
@@ -345,7 +345,7 @@ public final class ItchAuth {
         return out;
     }
 
-    private static byte[] decrypt(byte[] payload) throws Exception {
+    static byte[] decrypt(byte[] payload) throws Exception {
         if (payload.length < 1 + NONCE_BYTES + TAG_BITS / 8 || payload[0] != FORMAT_VERSION) {
             throw new IOException("unrecognised token file");
         }

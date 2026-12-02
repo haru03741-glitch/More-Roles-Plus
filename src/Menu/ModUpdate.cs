@@ -365,6 +365,18 @@ internal static class ModUpdate
         if (_popup) _popup.Close();
     }
 
+    // ほかの知らせ (Google のログインの期限など) も同じ窓を使う。押した時の動きは窓を閉じるまで持っておく
+    private static UnityAction _otherA, _otherB;
+
+    internal static bool ShowNotice(Text message, Text a, System.Action actA, Text? b, System.Action actB)
+    {
+        _otherA = (UnityAction)(() => actA());
+        _otherB = actB == null ? null : (UnityAction)(() => actB());
+        return ShowPopup(message, a, _otherA, b, _otherB);
+    }
+
+    internal static void CloseNotice() => ClosePopup();
+
     // 本編の確認窓 (Twitch の知らせに使う GenericPopup) の写しに、ボタンを 2 つ並べる
     private static bool MakePopup()
     {

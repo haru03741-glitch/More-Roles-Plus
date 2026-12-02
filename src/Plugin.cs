@@ -104,6 +104,9 @@ public class Ticker : MonoBehaviour
         Boot.BootClock.Tick();
         Boot.LatePatch.Tick();
         Menu.AccountSleep.Tick();
+#if ANDROID
+        Platform.ItchLogin.Tick();
+#endif
         Bridge.Perf.FrameStart();
         long t0 = Bridge.Perf.Begin(), t = t0;
         Terrain.GameClock.Tick();

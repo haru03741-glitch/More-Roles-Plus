@@ -55,4 +55,12 @@
     <string name="join_link_joining">部屋 %1$s に入ります…</string>
     <string name="screen_record_channel">画面の録画</string>
     <string name="screen_record_notice">画面を録画しています (More Roles Plus)</string>
+    <string name="home_row_google">Google</string>
+    <string name="google_sign_in_done">Google でログインしました。</string>
+    <string name="google_sign_in_failed">Google のログインが完了しませんでした。Among Us のアカウントのページが開いてから、上の戻るボタンを押してください。</string>
+    <string name="google_return_button">More Roles Plus に戻る</string>
+    <string name="google_sign_in_hint">アカウントを選んだら、ページの上の戻るボタンを押してください。</string>
+    <string name="selector_google_expires">ログイン済み (残り %1$d 分)</string>
+    <string name="selector_google_expired">期限切れ・ログインし直してください</string>
+    <string name="home_launch_sign_in_google">公式サーバーで遊ぶには Google でログインしてください。タップするとそのまま起動します。</string>
 </resources>

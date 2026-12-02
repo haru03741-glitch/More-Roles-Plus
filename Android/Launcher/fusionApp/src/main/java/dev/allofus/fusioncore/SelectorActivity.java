@@ -35,6 +35,7 @@ import java.util.Set;
 import java.util.zip.ZipFile;
 
 import dev.allofus.fusioncore.tools.CrashDetector;
+import dev.allofus.fusioncore.tools.GoogleAuth;
 import dev.allofus.fusioncore.tools.ItchAuth;
 import dev.allofus.fusioncore.tools.LogBundle;
 import dev.allofus.fusioncore.tools.PluginInstaller;
@@ -87,6 +88,16 @@ public class SelectorActivity extends AppCompatActivity {
                 ItchAuth.startSignIn(this);
             }
         });
+        findViewById(R.id.selector_google_button).setOnClickListener(v -> {
+            stopCountdown();
+            if (GoogleAuth.isFresh(this, TARGET_PACKAGE)) {
+                GoogleAuth.signOut(this, TARGET_PACKAGE);
+                refreshItchStatus();
+            } else {
+                android.widget.Toast.makeText(this, R.string.google_sign_in_hint, android.widget.Toast.LENGTH_LONG).show();
+                GoogleAuth.startSignIn(this, GoogleAuthReturnActivity.class, getString(R.string.google_return_button), R.drawable.ic_back);
+            }
+        });
         launchCard.setOnClickListener(v -> {
             if (targetInstalled) {
                 maybeLaunchBootstrap(TARGET_PACKAGE);
@@ -125,7 +136,7 @@ public class SelectorActivity extends AppCompatActivity {
                     if (askMicrophoneOnce()) {
                         return;
                     }
-                    if (targetInstalled && (signedIn || !ItchAuth.isAvailable())) {
+                    if (targetInstalled && signedIn) {
                         startCountdown();
                     }
                 });
@@ -158,23 +169,37 @@ public class SelectorActivity extends AppCompatActivity {
             return;
         }
         boolean signedIn = refreshItchStatus();
-        if (targetInstalled && (signedIn || !ItchAuth.isAvailable())) {
+        if (targetInstalled && signedIn) {
             startCountdown();
         }
     }
 
-    /** Updates the itch.io row and the launch hint; returns whether a token is stored. */
+    /**
+     * Updates the Google and itch.io rows and the launch hint; returns whether an account the
+     * game can sign in with is stored (a Google sign-in with time left, or an itch.io token).
+     */
     private boolean refreshItchStatus() {
-        boolean signedIn = ItchAuth.isSignedIn(this, TARGET_PACKAGE);
+        long googleLeft = GoogleAuth.storedSecondsLeft(this, TARGET_PACKAGE);
+        boolean googleFresh = googleLeft >= GoogleAuth.MIN_SECONDS_LEFT;
+        TextView googleStatus = findViewById(R.id.selector_google_status);
+        Button googleButton = findViewById(R.id.selector_google_button);
+        if (googleFresh) {
+            googleStatus.setText(getString(R.string.selector_google_expires, (int) (googleLeft / 60)));
+        } else {
+            googleStatus.setText(googleLeft == GoogleAuth.NONE ? R.string.selector_itch_not_signed_in : R.string.selector_google_expired);
+        }
+        googleButton.setText(googleFresh ? R.string.selector_itch_sign_out : R.string.selector_itch_sign_in);
+        boolean signedIn = googleFresh || ItchAuth.isSignedIn(this, TARGET_PACKAGE);
         findViewById(R.id.selector_itch_row).setVisibility(ItchAuth.isAvailable() ? View.VISIBLE : View.GONE);
         TextView status = findViewById(R.id.selector_itch_status);
         Button button = findViewById(R.id.selector_itch_button);
-        status.setText(signedIn ? R.string.selector_itch_signed_in : R.string.selector_itch_not_signed_in);
-        button.setText(signedIn ? R.string.selector_itch_sign_out : R.string.selector_itch_sign_in);
+        boolean itchSignedIn = ItchAuth.isSignedIn(this, TARGET_PACKAGE);
+        status.setText(itchSignedIn ? R.string.selector_itch_signed_in : R.string.selector_itch_not_signed_in);
+        button.setText(itchSignedIn ? R.string.selector_itch_sign_out : R.string.selector_itch_sign_in);
         if (!targetInstalled) {
             launchHint.setText(R.string.selector_target_not_installed);
-        } else if (!signedIn && ItchAuth.isAvailable()) {
-            launchHint.setText(R.string.home_launch_sign_in_first);
+        } else if (!signedIn) {
+            launchHint.setText(R.string.home_launch_sign_in_google);
         } else if (countdownLeft <= 0) {
             launchHint.setText(R.string.home_launch_tap);
         }

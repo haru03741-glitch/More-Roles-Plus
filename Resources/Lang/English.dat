@@ -2433,3 +2433,9 @@ BotChat.Line4: I was alone
 BotChat.Line5: Was anyone with someone?
 BotChat.Line6: No proof, so skip I think
 BotChat.Line7: Anyone see someone vent?
+
+# ── Google sign-in ──
+GoogleLogin.Expired: Your Google sign-in has expired. Sign in again to keep playing on the official servers.
+GoogleLogin.Expiring: Your Google sign-in expires in a few minutes. Sign in again to keep playing on the official servers.
+GoogleLogin.Later: Later
+GoogleLogin.SignIn: Sign in again
