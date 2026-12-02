@@ -1949,6 +1949,27 @@ MRP_API void mrp_flt_fire(World* w, int32_t idx, int32_t big)
     FireMain(w, s, idx, ld(s.p), q, ld(s.v), rot(q, v3(0, 0, 1)), big != 0, 0);
 }
 
+// 横転の回避の残り (向き付き: 右 = 正・左 = 負・回避していなければ 0)。遠くの船へ送る
+MRP_API float mrp_flt_get_dodge(World* w, int32_t idx)
+{
+    if (idx < 0 || idx >= MaxShips) return 0;
+    const Ship& s = w->ship[idx];
+    return s.dodgeT > 0 ? (float)s.dodgeDir * s.dodgeT : 0.0f;
+}
+
+// 遠くの船の回避の残りを入れる (届いた値)。回避の間は弾を弾き、回る姿も出る
+MRP_API void mrp_flt_set_dodge(World* w, int32_t idx, float signedT)
+{
+    if (idx < 0 || idx >= MaxShips) return;
+    Ship& s = w->ship[idx];
+    if (!s.alive || !s.remote) return;
+    float t = signedT < 0 ? -signedT : signedT;
+    if (t <= 0) return;
+    if (s.dodgeT <= 0) s.grazed = 0;
+    s.dodgeT = t;
+    s.dodgeDir = signedT < 0 ? -1 : 1;
+}
+
 // 船の中から決める部品の目標 (which = Aux の番号)
 MRP_API void mrp_flt_aux(World* w, int32_t idx, int32_t which, float v)
 {
@@ -2068,6 +2089,7 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
         {
             Ship& s = w->ship[k];
             if (!s.alive) continue;
+            if (s.remote && s.dodgeT > 0) s.dodgeT -= Step; // 遠くの船の回避の残り (自分の船は StepLocal で減る)
             DrawPose(w, s, k, Step);
             if (!s.remote) Signals(w, s, Step);
             StepParts(w, s, Step);

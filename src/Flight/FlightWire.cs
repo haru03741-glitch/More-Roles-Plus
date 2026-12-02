@@ -76,8 +76,8 @@ internal static class FlightWire
     }
 
     // ---- 状態 ----
-    internal const int StateBytes = 41;
-    private const byte Version = 1;
+    internal const int StateBytes = 42;
+    private const byte Version = 2;
     internal static int HzOverride; // 0 = 鯖で決める
     internal static int SendHz { get; private set; } = 20;
     // 送る頻度を決め直す (3D に入る時・確かめ用に替えた時)
@@ -100,7 +100,7 @@ internal static class FlightWire
     // 自分の船を出し直した (入った時・落ちて戻った時)。受け手とホストはこの番号の変化で出し直しと耐久の満タンを知る
     internal static void NoteSpawn() => _life++;
 
-    internal static void Pack(byte[] b, float t, int model, int team, Vector3 p, Vector3 v, Quaternion q)
+    internal static void Pack(byte[] b, float t, int model, int team, Vector3 p, Vector3 v, Quaternion q, float dodge = 0f)
     {
         b[0] = Version;
         PutF(b, 1, t);
@@ -108,6 +108,9 @@ internal static class FlightWire
         PutF(b, 10, p.x); PutF(b, 14, p.y); PutF(b, 18, p.z);
         PutF(b, 22, v.x); PutF(b, 26, v.y); PutF(b, 30, v.z);
         PackQuat(b, 34, q);
+        // 横転の回避の残り (1/50 秒・最上位ビット = 左)。撃つ側の画面でも回避の間は弾を弾くように
+        int dt = Math.Min(127, (int)MathF.Round(MathF.Abs(dodge) * 50f));
+        b[41] = (byte)(dt | (dodge < 0 ? 0x80 : 0));
     }
 
     private static unsafe void PutF(byte[] b, int at, float f) { uint u = *(uint*)&f; b[at] = (byte)u; b[at + 1] = (byte)(u >> 8); b[at + 2] = (byte)(u >> 16); b[at + 3] = (byte)(u >> 24); }
@@ -150,16 +153,19 @@ internal static class FlightWire
     }
 
     internal static bool SendDue => Mono() >= _sendNext;
+    // 載せる時刻の起点 = 3D に入った時 (float の細かさを保つ。入るたびに出し直しの番号も変わり、受け手は差を取り直す)
+    private static double _timeBase;
+    internal static void OnEnter() => _timeBase = Mono();
 
     // 自分の船の状態を送る (Arena.Tick のシムの後・SendDue の時だけ)。
     // 載せる時刻は自分の時計のまま (ホストとの差を足すと、測り直すたびに時刻が飛び、受け手が古い状態として捨てる)。
     // 受け手は送り手ごとに手元の時刻との差を取るので、時刻を合わせなくてよい
-    internal static void SendState(Vector3 p, Vector3 v, Quaternion q, int model, int team)
+    internal static void SendState(Vector3 p, Vector3 v, Quaternion q, int model, int team, float dodge)
     {
         double now = Mono();
         double iv = 1.0 / SendHz;
         _sendNext = now - _sendNext > iv ? now + iv : _sendNext + iv;
-        Pack(Buf, (float)(now - PingBase), model, team, p, v, q);
+        Pack(Buf, (float)(now - _timeBase), model, team, p, v, q, dodge);
         if (LoopOn) Loop(Buf, now);
         var c = AmongUsClient.Instance;
         var lp = PlayerControl.LocalPlayer;
@@ -187,6 +193,8 @@ internal static class FlightWire
         public readonly double[] FireAt = new double[16]; // 撃つ予定 (手元の補間の時刻)
         public readonly bool[] FireBig = new bool[16];
         public int FireN;
+        public double DodgeAt = -1;         // 回避の残りを入れる予定 (手元の補間の時刻)
+        public float Dodge;
     }
 
     private static readonly Pilot[] Pilots = new Pilot[256];
@@ -221,6 +229,7 @@ internal static class FlightWire
         var q = UnpackQuat(b, 34);
         int model = b[5] < ModelBank.Count ? b[5] : 0, team = b[6] & 1;
         byte life = b[7], seq = b[8], bigBits = b[9];
+        float dodge = (b[41] & 0x7F) / 50f * ((b[41] & 0x80) != 0 ? -1f : 1f);
         Received++;
         pl.Got++;
 
@@ -270,6 +279,7 @@ internal static class FlightWire
         pl.Seq = seq;
         pl.LastLocalT = localT;
         pl.LastT = t;
+        if (dodge != 0f) { pl.DodgeAt = localT; pl.Dodge = dodge; }
 
         if (!Arena.Active) return;
         if (respawn || pl.Slot < 0 || !Arena.SlotIs(pl.Slot, pid))
@@ -429,6 +439,7 @@ internal static class FlightWire
 
     // 毎フレーム (場面の外でも: ホストは操縦していなくても耐久を持つ)
     private static int _pilotN; // 表に入っている人の数 (0 なら毎フレームの見回りをしない)
+    private static double _goneCheckAt;
 
     internal static void Tick()
     {
@@ -440,16 +451,37 @@ internal static class FlightWire
         bool host = client.AmHost;
         if (LoopOn) TickLoop(now);
         float delay = InterpDelay;
+        bool checkGone = now >= _goneCheckAt;
+        if (checkGone) _goneCheckAt = now + 0.5;
+        var gd = checkGone ? GameData.Instance : null;
         for (int i = 0; i < 256; i++)
         {
             var pl = Pilots[i];
             if (pl == null) continue;
             // 途切れた人は消す (切断・電文が来なくなった)。落ちて戻るのを待つ間は送ってこないので、その分は待つ
             if (now - pl.LastRecv > RespawnSec + 2.0 && i != LoopPid) { Drop(i); continue; }
+            // 部屋を抜けた人はすぐ消す (抜ける時は先に切れるので、抜けた電文は届かない)
+            if (checkGone && i != LoopPid)
+            {
+                var info = gd ? gd.GetPlayerById((byte)i) : null;
+                if (info == null || info.Disconnected) { Drop(i); continue; }
+            }
             if (host && pl.DeadAt > 0 && now - pl.DeadAt > RespawnSec) pl.DeadAt = -1; // 戻りは本人の出し直し (Life の変化) で満タンになる
-            if (!Arena.Active || pl.Slot < 0) continue;
+            if (!Arena.Active || pl.Slot < 0)
+            {
+                // 船が無い間に届いた斉射は撃たない (入った瞬間にまとめて出ないように)
+                pl.FireN = 0;
+                pl.DodgeAt = -1;
+                continue;
+            }
             // 補間の時刻 (今 - 遅れ) を過ぎた斉射を、遠くの船の今の姿から撃つ
             double at = now - delay;
+            if (pl.DodgeAt > 0 && pl.DodgeAt <= at)
+            {
+                float left = MathF.Abs(pl.Dodge) - (float)(at - pl.DodgeAt);
+                if (left > 0) Arena.RemoteDodge(pl.Slot, pl.Dodge < 0 ? -left : left);
+                pl.DodgeAt = -1;
+            }
             int keep = 0;
             for (int f = 0; f < pl.FireN; f++)
             {

@@ -117,6 +117,7 @@ internal static unsafe class Arena
         if (LocalModel < 0 || LocalModel >= ModelBank.Count) LocalModel = 0;
         Spawn(0, LocalModel, LocalSpawnPos, LocalSpawnRot, MaxHp(LocalModel), LocalTeam);
         _respawnAt = -1;
+        FlightWire.OnEnter();
         FlightWire.NoteSpawn();
         var rnd = new System.Random(Environment.TickCount);
         for (int i = 0; i < targets && i + 1 < FlightNative.MaxShips; i++)
@@ -585,7 +586,7 @@ internal static unsafe class Arena
         {
             float* so = stackalloc float[10];
             FlightNative.Get(_world, _local, so);
-            FlightWire.SendState(new Vector3(so[0], so[1], so[2]), new Vector3(so[3], so[4], so[5]), new Quaternion(so[6], so[7], so[8], so[9]), LocalModel, LocalTeam);
+            FlightWire.SendState(new Vector3(so[0], so[1], so[2]), new Vector3(so[3], so[4], so[5]), new Quaternion(so[6], so[7], so[8], so[9]), LocalModel, LocalTeam, FlightNative.GetDodge(_world, _local));
         }
         FlightSound.Tick(_hud[8], _hud[9]);
         float frameDt = Time.deltaTime;
@@ -665,6 +666,12 @@ internal static unsafe class Arena
         float* vv = stackalloc float[3] { v.x, v.y, v.z };
         float* qq = stackalloc float[4] { q.x, q.y, q.z, q.w };
         FlightNative.Snap(_world, slot, t, pp, vv, qq);
+    }
+
+    internal static void RemoteDodge(int slot, float signedT)
+    {
+        if (!Active || Hp[slot] <= 0) return;
+        FlightNative.SetDodge(_world, slot, signedT);
     }
 
     internal static void RemoteFire(int slot, bool big)
