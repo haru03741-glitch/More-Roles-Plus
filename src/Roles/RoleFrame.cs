@@ -83,6 +83,7 @@ internal static class RoleFrame
         Cloak.Tick();
         TerrainDeath.Tick();
         Rescue.Tick();
+        Flight.Battle.TickButton();
         Impostor.TriggerHappy.TickGuards(); // 守りの絵は弾以外 (地形の死) からも出るので、役職がいなくても止める
         ViewScale.Tick();
         if ((Marks.Count > 0 || Publics.Count > 0 || ExtraMarks.Count > 0) && ++_tick >= _markEvery)

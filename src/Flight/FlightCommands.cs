@@ -88,6 +88,35 @@ internal static class FlightCommands
                         reply("OK flight net " + FlightWire.Stat());
                         return;
                     }
+                case "battle":
+                    {
+                        // battle start [PlayerId] (ホスト・省略は自分) | sit | stand | touch | end | set <dur|stun|hull|monster|reach|blast> <値> | stat
+                        string op = args.Length > 1 ? args[1] : "stat";
+                        if (op == "start")
+                        {
+                            var who = args.Length > 2 && byte.TryParse(args[2], out byte pid) ? Roles.PortKit.ById(pid) : PlayerControl.LocalPlayer;
+                            string why = Battle.HostStart(who);
+                            reply(why == null ? "OK flight battle " + Battle.Stat() : "ERR flight battle " + why);
+                            return;
+                        }
+                        if (op == "sit" || op == "stand" || op == "touch") Battle.DebugAsk(op == "sit" ? (byte)0 : op == "stand" ? (byte)1 : (byte)2);
+                        else if (op == "end") Battle.HostEnd(Battle.EndReason.Aborted);
+                        else if (op == "set" && args.Length > 3 && float.TryParse(args[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float bv))
+                        {
+                            switch (args[2])
+                            {
+                                case "dur": Battle.DurationSec = bv; break;
+                                case "stun": Battle.StunSec = bv; break;
+                                case "hull": Battle.HullMax = bv; break;
+                                case "monster": Battle.MonsterMax = bv; break;
+                                case "reach": Battle.TouchReach = bv; break;
+                                case "blast": Battle.BlastEvery = bv; break;
+                                default: reply("ERR flight battle set " + args[2]); return;
+                            }
+                        }
+                        reply("OK flight battle " + Battle.Stat());
+                        return;
+                    }
                 case "exit":
                     Arena.Exit();
                     reply("OK flight exit");

@@ -2439,3 +2439,10 @@ GoogleLogin.Expired: Google のログインの期限が切れました。公式�
 GoogleLogin.Expiring: Google のログインの期限があと数分で切れます。公式サーバーで遊び続けるには、ログインし直してください。
 GoogleLogin.Later: あとで
 GoogleLogin.SignIn: ログインし直す
+Battle.Started: 警報: 宇宙の巨大な化物が船を襲っている。航行の席でスケルドを操るか、どこかにある抜け殻を探せ
+Battle.Readout: 残り {sec} 秒・船体 {hull}%・化物 {monster}%
+Battle.Sit: 席に着く
+Battle.Touch: 触る
+Battle.TouchedYou: 抜け殻は {name} だった。化物とのつながりが切れた
+Battle.Severed: 化物とのつながりが切れた
+Battle.Repelled: 化物を退けた

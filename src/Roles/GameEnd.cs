@@ -89,6 +89,13 @@ public static class GameEnd
         End(TeamResult(team), team == Team.Impostor ? GameOverReason.ImpostorsByVote : GameOverReason.CrewmatesByVote);
     }
 
+    // ホスト: その陣営の勝ちで今すぐ終える (サボタージュの勝ちとして・宇宙の化物との戦いの時間切れなど)
+    public static void WinTeamBySabotage(Team team)
+    {
+        if (!AmongUsClient.Instance.AmHost || _pending != null) return;
+        End(TeamResult(team), team == Team.Impostor ? GameOverReason.ImpostorsBySabotage : GameOverReason.CrewmatesByTask);
+    }
+
     internal static void Reset()
     {
         _noImpUntil = 0;

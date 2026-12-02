@@ -35,8 +35,8 @@ public static class GameRules
     // 本編の終わりの判定の代わりに MRP の判定で見る必要があるルールが入っているか
     internal static bool EndRuleOn => TaskWin.Value != 0 || NoCountWin || NoSabotageWin;
 
-    // 会議が無いか (設定か、サドンデスの間)
-    internal static bool MeetingsOff => NoMeetings || SuddenDeath.Active;
+    // 会議が無いか (設定か、サドンデスの間か、宇宙の化物との戦いの間)
+    internal static bool MeetingsOff => NoMeetings || SuddenDeath.Active || Flight.Battle.Active;
 
     // タスクで勝つのを止めているか (ホストの終わりの判定で見る)。サドンデスではいつも止める
     internal static bool TaskWinBlocked()
@@ -153,7 +153,7 @@ internal static class NoMeetingsHudPatch
     // 本編が後から出し直すことがある (役職が届いた時など) ので、毎 FixedUpdate も見る
     internal static void Tick()
     {
-        if (!GameRules.MeetingsOff) return; // 会議ありの試合ではボタンを読まない
+        if (!GameRules.MeetingsOff) return; // 会議ありの間はボタンを読まない
         var hud = Vanilla.Hud;
         if (hud && hud.ReportButton && hud.ReportButton.gameObject.activeSelf) Hide(hud);
     }

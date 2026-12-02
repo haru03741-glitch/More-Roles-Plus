@@ -2439,3 +2439,10 @@ GoogleLogin.Expired: Your Google sign-in has expired. Sign in again to keep play
 GoogleLogin.Expiring: Your Google sign-in expires in a few minutes. Sign in again to keep playing on the official servers.
 GoogleLogin.Later: Later
 GoogleLogin.SignIn: Sign in again
+Battle.Started: Alert: a giant space monster is attacking the ship. Take the Navigation seat to fly the Skeld, or find the empty husk somewhere aboard
+Battle.Readout: {sec}s left · Hull {hull}% · Monster {monster}%
+Battle.Sit: Take seat
+Battle.Touch: Touch
+Battle.TouchedYou: The husk was {name}. The link to the monster is cut
+Battle.Severed: The link to the monster is cut
+Battle.Repelled: The monster was driven off

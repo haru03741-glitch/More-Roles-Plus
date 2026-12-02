@@ -258,9 +258,10 @@ internal static class FlightWire
             {
                 bool keep = pl.Hp > 0 && pl.Model == model && pl.Life != life;
                 pl.HpMax = Arena.MaxHp(model);
-                if (!keep) pl.Hp = pl.HpMax;
+                // 化物との戦いでは、船体と化物の耐久は乗る人が替わっても続く
+                if (!keep) pl.Hp = Battle.SeedHp(model, pl.HpMax);
                 pl.DeadAt = -1;
-                if (keep && pl.Hp < pl.HpMax && pid != LoopPid) HpCall.Send(((byte)pid, (ushort)MathF.Round(pl.Hp * 10f), life));
+                if ((keep || Battle.Active) && pl.Hp < pl.HpMax && pid != LoopPid) HpCall.Send(((byte)pid, (ushort)MathF.Round(pl.Hp * 10f), life));
             }
         }
         pl.Life = life; pl.Model = model; pl.Team = team;
@@ -295,9 +296,10 @@ internal static class FlightWire
     private static bool InRange(Vector3 v, float m) => Finite(v.x) && Finite(v.y) && Finite(v.z) && Math.Abs(v.x) < m && Math.Abs(v.y) < m && Math.Abs(v.z) < m;
 
     // ---- 当たり ----
-    private static readonly RemoteCall<(byte, byte, ushort, byte)> HitCall = new("Flight.Hit", Route.ToHost,
-        (w, h) => { w.Write(h.Item1); w.Write(h.Item2); w.Write(h.Item3); w.Write(h.Item4); },
-        r => (r.ReadByte(), r.ReadByte(), r.ReadUInt16(), r.ReadByte()), OnHit, Delivery.Queued, perSecond: 20);
+    // 相手・発数・量×10・相手の life・一番最後に当てた区画 (255 = 無し)
+    private static readonly RemoteCall<(byte, byte, ushort, byte, byte)> HitCall = new("Flight.Hit", Route.ToHost,
+        (w, h) => { w.Write(h.Item1); w.Write(h.Item2); w.Write(h.Item3); w.Write(h.Item4); w.Write(h.Item5); },
+        r => (r.ReadByte(), r.ReadByte(), r.ReadUInt16(), r.ReadByte(), r.ReadByte()), OnHit, Delivery.Queued, perSecond: 20);
     private static readonly RemoteCall<(byte, ushort, byte)> HpCall = new("Flight.Hp", Route.HostToAll,
         (w, h) => { w.Write(h.Item1); w.Write(h.Item2); w.Write(h.Item3); },
         r => (r.ReadByte(), r.ReadUInt16(), r.ReadByte()), OnHp, Delivery.Queued);
@@ -311,11 +313,12 @@ internal static class FlightWire
     private static readonly int[] HitCount = new int[256];
     private static readonly float[] HitDmg = new float[256];
     private static readonly byte[] HitLife = new byte[256];
+    private static readonly byte[] HitSector = new byte[256];
     private static double _hitFlushAt;
     internal static int HitsSent, HitsTaken, HitsRefused;
 
     // 自分の弾が遠くの操縦者 pid の船に当たった
-    internal static void NoteHit(int pid, float dmg)
+    internal static void NoteHit(int pid, float dmg, int sector = -1)
     {
         if (pid == LoopPid) { HitsSent++; return; } // 折り返しの影には耐久が無い
         var pl = Pilots[pid];
@@ -324,6 +327,7 @@ internal static class FlightWire
         HitLife[pid] = pl.Life;
         HitCount[pid]++;
         HitDmg[pid] += dmg;
+        HitSector[pid] = sector is >= 0 and < 255 ? (byte)sector : (byte)255;
     }
 
     private static void FlushHits(double now)
@@ -333,14 +337,14 @@ internal static class FlightWire
         for (int i = 0; i < 256; i++)
         {
             if (HitCount[i] == 0) continue;
-            HitCall.Send(((byte)i, (byte)Math.Min(HitCount[i], 255), (ushort)Math.Clamp((int)MathF.Round(HitDmg[i] * 10f), 0, 65535), HitLife[i]));
+            HitCall.Send(((byte)i, (byte)Math.Min(HitCount[i], 255), (ushort)Math.Clamp((int)MathF.Round(HitDmg[i] * 10f), 0, 65535), HitLife[i], HitSector[i]));
             HitsSent += HitCount[i];
-            HitCount[i] = 0; HitDmg[i] = 0;
+            HitCount[i] = 0; HitDmg[i] = 0; HitSector[i] = 255;
         }
     }
 
     // ホスト: 撃った人の報告を確かめて耐久を減らす
-    private static void OnHit(PlayerControl sender, (byte target, byte count, ushort dmg10, byte life) h)
+    private static void OnHit(PlayerControl sender, (byte target, byte count, ushort dmg10, byte life, byte sector) h)
     {
         if (!sender) return;
         double now = Mono();
@@ -356,14 +360,15 @@ internal static class FlightWire
             target = HostSelf;
             if (!Arena.Active) { HitsRefused++; return; }
             // 出し直しの番号は自分の物が正 (撃った側の報告の番号で書き換えると、落ちた後に耐久 0 のまま固まる)
-            if (target.Hp < 0 || target.Life != _life) { target.Life = _life; target.HpMax = Arena.MaxHp(Arena.LocalModel); target.Hp = target.HpMax; target.DeadAt = -1; }
+            if (target.Hp < 0 || target.Life != _life) { target.Life = _life; target.HpMax = Arena.MaxHp(Arena.LocalModel); target.Hp = Battle.SeedHp(Arena.LocalModel, target.HpMax); target.DeadAt = -1; }
+            target.Model = Arena.LocalModel;
             target.P = Arena.LocalShipPos;
             target.LastRecv = now;
         }
         if (target != null && !targetIsHost && target.Hp < 0)
         {
             target.HpMax = Arena.MaxHp(target.Model);
-            target.Hp = target.HpMax;
+            target.Hp = Battle.SeedHp(target.Model, target.HpMax);
             target.DeadAt = -1;
         }
         if (!shooterLive || target == null || now - target.LastRecv > 1.5 || target.Life != h.life || target.Hp <= 0) { HitsRefused++; return; }
@@ -384,6 +389,7 @@ internal static class FlightWire
         ushort hp10 = (ushort)MathF.Round(target.Hp * 10f);
         HpCall.Send((h.target, hp10, h.life));
         OnHp(PlayerControl.LocalPlayer, (h.target, hp10, h.life));
+        Battle.HostDamaged(h.target, target.Model, target.Hp, dmg, h.sector == 255 ? -1 : h.sector);
     }
 
     // 落ちた船を満タンで戻すまでの秒
@@ -392,8 +398,9 @@ internal static class FlightWire
     // 全員: ホストが配った耐久
     private static void OnHp(PlayerControl sender, (byte pid, ushort hp10, byte life) h)
     {
-        if (!Arena.Active) return;
         float hp = h.hp10 / 10f;
+        Battle.NoteHp(h.pid, hp);
+        if (!Arena.Active) return;
         var lp = PlayerControl.LocalPlayer;
         if (lp && h.pid == lp.PlayerId)
         {

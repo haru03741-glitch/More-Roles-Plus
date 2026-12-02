@@ -79,7 +79,7 @@ internal static unsafe class Arena
     // 自分の船の形とチーム (確かめ用の flight as で替える)
     internal static int LocalModel, LocalTeam;
     private static double _respawnAt = -1;
-    internal static float MaxHp(int model) => model == 0 ? 100f : 160f;
+    internal static float MaxHp(int model) => Battle.Active ? Battle.MaxHp(model) : model == 0 ? 100f : 160f;
     internal static float LocalHp => Active ? Hp[_local] : 0f;
 
     internal static string Enter(int targets)
@@ -502,7 +502,7 @@ internal static unsafe class Arena
         if (MeetingHud.Instance || !ShipStatus.Instance || !PlayerControl.LocalPlayer || _world == IntPtr.Zero) { Exit(); return; }
         if (!_hudHidden) HideHud(true);
         var input = FlightInput.Read(out bool leave);
-        if (leave) { Exit(); return; }
+        if (leave && !Battle.LocksLeave) { Exit(); return; }
 
         ShipTasks.Tick(_world, _shipN, ShipModel, Time.time);
         if (_holdOn) DebugPlace(_holdP, _holdYaw, _holdPitch);
@@ -706,7 +706,8 @@ internal static unsafe class Arena
         FlightNative.Hp(_world, _local, hp);
         if (hp > 0) return;
         Sink(_local);
-        _respawnAt = FlightWire.Mono() + FlightWire.RespawnSec;
+        // 化物との戦いでは落ちたら戦いが終わる (出し直さない)
+        if (!Battle.Active) _respawnAt = FlightWire.Mono() + FlightWire.RespawnSec;
     }
 
     // 落ちた船の真ん中で爆発させてから消す (閃光の陰で消えるので途切れが見えない)
@@ -816,7 +817,7 @@ internal static unsafe class Arena
             int shooterPid = e.A >= 0 && e.A < FlightNative.MaxShips ? SlotPid[e.A] : -1;
             if (SlotPid[target] >= 0)
             {
-                if (mine) { _hits++; FlightWire.NoteHit(SlotPid[target], e.F); }
+                if (mine) { _hits++; FlightWire.NoteHit(SlotPid[target], e.F, ShipModel[target] == 0 ? e.C & 0xFFFF : -1); }
                 continue;
             }
             if (target == _local && shooterPid >= 0) continue;
