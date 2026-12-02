@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using AmongUs.GameOptions;
 using MoreRolesPlus.Options;
 using UnityEngine;
@@ -286,14 +287,16 @@ internal sealed class VanillaOpt : Opt
     private readonly IntGameSetting _int;
     private readonly CheckboxGameSetting _check;
     private readonly StringGameSetting _string;
+    private readonly PlayerSelectionGameSetting _player; // 部屋の人から 1 人を選ぶ (かくれんぼの鬼)。0 番目 = おまかせ (-1)
     private readonly StringNames[] _values; // 文字の選択肢 (StringGameSetting)
     private readonly float _min, _step;
     private readonly int _count;
     private readonly bool _impostors; // インポスターの人数: 上限は接続先と部屋の定員で変わる
     internal bool IsImpostorCount => _impostors;
 
-    private VanillaOpt(Text label, BaseGameSetting s, FloatGameSetting f, IntGameSetting i, CheckboxGameSetting c, StringGameSetting str) : base(label, 0)
+    private VanillaOpt(Text label, BaseGameSetting s, FloatGameSetting f, IntGameSetting i, CheckboxGameSetting c, StringGameSetting str, PlayerSelectionGameSetting player = null) : base(label, 0)
     {
+        _player = player;
         _setting = s;
         _float = f;
         _int = i;
@@ -325,7 +328,7 @@ internal sealed class VanillaOpt : Opt
         _count = Math.Max(_count, 1);
     }
 
-    // 本編の設定の定義から作る (数値・整数・ON/OFF・文字の選択肢。それ以外は出さない)
+    // 本編の設定の定義から作る (数値・整数・ON/OFF・文字の選択肢・部屋の人から選ぶ。それ以外は出さない)
     public static VanillaOpt From(BaseGameSetting s)
     {
         if (!s) return null;
@@ -333,6 +336,12 @@ internal sealed class VanillaOpt : Opt
         var i = f == null ? s.TryCast<IntGameSetting>() : null;
         var c = f == null && i == null ? s.TryCast<CheckboxGameSetting>() : null;
         var str = f == null && i == null && c == null ? s.TryCast<StringGameSetting>() : null;
+        var pl = f == null && i == null && c == null && str == null ? s.TryCast<PlayerSelectionGameSetting>() : null;
+        if (pl != null)
+        {
+            string plabel = TranslationController.Instance ? TranslationController.Instance.GetString(s.Title) : s.Title.ToString();
+            return new VanillaOpt(Text.Raw(plabel), s, null, null, null, null, pl);
+        }
         if (f == null && i == null && c == null && str == null) return null;
         // インポスターの数は最少 (ImpostorRange.Min) と組で最多として使う
         if (s.Title == StringNames.GameNumImpostors) return new VanillaOpt(ImpostorRange.MaxLabel, s, f, i, c, str);
@@ -344,6 +353,7 @@ internal sealed class VanillaOpt : Opt
     {
         get
         {
+            if (_player != null) return Players().Count + 1;
             if (!_impostors) return _count;
             int max = ImpostorCap.MaxFor(ImpostorCap.RoomSize(Options));
             return Math.Max(1, (int)Math.Round((max - _min) / _step) + 1);
@@ -363,6 +373,7 @@ internal sealed class VanillaOpt : Opt
         if (_float != null) return o.GetFloat(_float.OptionName);
         if (_int != null) return o.GetInt(_int.OptionName);
         if (_string != null) return o.GetInt(_string.OptionName);
+        if (_player != null) return o.GetInt(_player.OptionName);
         return o.GetBool(_check.OptionName) ? 1f : 0f;
     }
 #pragma warning restore CS0618
@@ -373,6 +384,11 @@ internal sealed class VanillaOpt : Opt
     public void Pull()
     {
         float v = Read();
+        if (_player != null)
+        {
+            Index = Players().IndexOf((int)v) + 1; // 居ない人・おまかせ (-1) は 0
+            return;
+        }
         Index = _check != null ? (v != 0f ? 1 : 0)
             : _string != null ? Math.Clamp((int)v, 0, Math.Max(_count - 1, 0))
             : Math.Clamp((int)Math.Round((v - _min) / _step), 0, Count - 1);
@@ -385,6 +401,13 @@ internal sealed class VanillaOpt : Opt
     {
         Pull();
         if (_check != null) return Index != 0 ? "ON" : "OFF";
+        if (_player != null)
+        {
+            var ids = Players();
+            if (Index <= 0 || Index > ids.Count) return _setting.GetValueString(-1f);
+            var info = GameData.Instance ? GameData.Instance.GetPlayerById((byte)ids[Index - 1]) : null;
+            return info != null ? info.PlayerName : "-";
+        }
         if (_string != null)
         {
             if (Index >= _values.Length) return "-";
@@ -393,7 +416,19 @@ internal sealed class VanillaOpt : Opt
         return _setting.GetValueString(ValueOf(Index));
     }
 
-    protected override bool Wraps => _check != null;
+    protected override bool Wraps => _check != null || _player != null;
+
+    // 選べる人 (部屋にいる人の番号の小さい順)
+    private static List<int> Players()
+    {
+        var ids = new List<int>();
+        var gd = GameData.Instance;
+        if (!gd) return ids;
+        foreach (var p in gd.AllPlayers)
+            if (p != null && !p.Disconnected) ids.Add(p.PlayerId);
+        ids.Sort();
+        return ids;
+    }
 
     // 押されたら本編の設定へ書く (同期と保存は画面を閉じた時に本編の仕組みで)
     protected override void OnStepped()
@@ -403,6 +438,11 @@ internal sealed class VanillaOpt : Opt
         if (_float != null) o.SetFloat(_float.OptionName, ValueOf(Index));
         else if (_int != null) o.SetInt(_int.OptionName, (int)Math.Round(ValueOf(Index)));
         else if (_string != null) o.SetInt(_string.OptionName, Index);
+        else if (_player != null)
+        {
+            var ids = Players();
+            o.SetInt(_player.OptionName, Index <= 0 || Index > ids.Count ? -1 : ids[Index - 1]);
+        }
         else o.SetBool(_check.OptionName, Index != 0);
         VanillaRoles.Dirty = true;
     }
