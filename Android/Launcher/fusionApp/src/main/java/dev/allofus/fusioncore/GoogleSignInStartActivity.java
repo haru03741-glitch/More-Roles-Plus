@@ -6,8 +6,8 @@ import android.os.Bundle;
 import dev.allofus.fusioncore.tools.GoogleAuth;
 
 /**
- * Opens the Google sign-in tab when the game asks for it ({@code morerolesplus://google-sign-in},
- * sent when the stored sign-in is about to expire during play). It only opens the sign-in page.
+ * Opens the Google sign-in tab when the game asks for it (the stored sign-in is about to expire
+ * during play; see {@link GoogleAuth#watchRequests}).
  */
 public class GoogleSignInStartActivity extends Activity {
     @Override

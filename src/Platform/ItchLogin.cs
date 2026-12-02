@@ -30,13 +30,15 @@ internal static class ItchLogin
     private const string GoogleTokenEnv = "MRP_GOOGLE_ID_TOKEN";
     // 試合中にログインし直した時の受け渡し (ランチャーの非公開の領域・1 時間で切れるトークンだけ)
     private const string GoogleLiveFileName = "MoreRolesPlus.GoogleIdToken.live";
-    private const string GoogleSignInLink = "morerolesplus://google-sign-in";
+    // ランチャーが見張っている依頼のファイル (ゲームからはランチャーのクラスもリンクも呼べないので、書いて知らせる)
+    private const string GoogleSignInRequestName = "MoreRolesPlus.GoogleSignIn.request";
     private static int googleAttempts;
     private static long googleExp;       // 今のログインに使った Google のトークンの期限 (UNIX 秒・0 = Google で入っていない)
     private static long googlePrompted;  // 知らせを出した時の googleExp (同じ期限で何度も出さない)
     private static DateTime liveStamp;
     private static float nextCheck;
     private static MainMenuManager menu;
+    private static bool loginFinished; // 本編の最初のログインが終わった (それまでは本編の流れに任せ、入れ直さない)
 
     private static long NowSec => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
@@ -93,7 +95,7 @@ internal static class ItchLogin
     // Plugin.Update から。5 秒に 1 回だけ見る
     internal static void Tick()
     {
-        if (UnityEngine.Time.unscaledTime < nextCheck) return;
+        if (!loginFinished || UnityEngine.Time.unscaledTime < nextCheck) return;
         nextCheck = UnityEngine.Time.unscaledTime + 5f;
         if (InMatchOrLobby) return; // 試合や部屋の中では入れ直さない・知らせない (次の部屋探しの前で間に合う)
         var path = LivePath;
@@ -118,8 +120,20 @@ internal static class ItchLogin
         googlePrompted = googleExp;
         Plugin.Logger.LogInfo($"google: sign-in expires in {left} s, asking to sign in again");
         Menu.ModUpdate.ShowNotice(new Text(left > 0 ? "GoogleLogin.Expiring" : "GoogleLogin.Expired"),
-            new Text("GoogleLogin.SignIn"), () => { UnityEngine.Application.OpenURL(GoogleSignInLink); Menu.ModUpdate.CloseNotice(); },
+            new Text("GoogleLogin.SignIn"), () => { RequestSignIn(); Menu.ModUpdate.CloseNotice(); },
             new Text("GoogleLogin.Later"), Menu.ModUpdate.CloseNotice);
+    }
+
+    private static void RequestSignIn()
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(PrivateDir)) return;
+            var path = Path.Combine(PrivateDir, GoogleSignInRequestName);
+            File.WriteAllText(path + ".tmp", "1");
+            File.Move(path + ".tmp", path, true);
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning("google: could not ask for a sign-in: " + e.Message); }
     }
 
     [HarmonyPatch(typeof(MainMenuManager), nameof(MainMenuManager.Start))]
@@ -215,6 +229,8 @@ internal static class ItchLogin
                 {
                     Login(__instance, successCallbackIn, google, ExternalCredentialType.GoogleIdToken);
                     googleExp = exp;
+                    var live = LivePath;
+                    liveStamp = live != null && File.Exists(live) ? File.GetLastWriteTimeUtc(live) : default;
                     Plugin.Logger.LogInfo($"google: Connect.Login issued ({exp - NowSec} s left)");
                     return false;
                 }
@@ -264,13 +280,13 @@ internal static class ItchLogin
     [HarmonyPatch(typeof(EOSManager), nameof(EOSManager.EndFinalPartsOfLoginFlowFullAccount))]
     private static class FullAccountPatch
     {
-        public static void Postfix() { attempts = 0; googleAttempts = 0; Plugin.Logger.LogInfo("login: full account"); }
+        public static void Postfix() { attempts = 0; googleAttempts = 0; loginFinished = true; Plugin.Logger.LogInfo("login: full account"); }
     }
 
     [HarmonyPatch(typeof(EOSManager), nameof(EOSManager.EndFinalPartsOfLoginFlowTempAccount))]
     private static class TempAccountPatch
     {
-        public static void Postfix() => Plugin.Logger.LogWarning("login: guest account");
+        public static void Postfix() { loginFinished = true; Plugin.Logger.LogWarning("login: guest account"); }
     }
 }
 #endif

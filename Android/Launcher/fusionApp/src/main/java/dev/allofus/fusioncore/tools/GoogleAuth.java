@@ -8,6 +8,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
+import android.os.FileObserver;
 import android.system.Os;
 import android.util.Base64;
 import android.util.Log;
@@ -51,6 +52,12 @@ public final class GoogleAuth {
      * private data and holds only a token that expires within the hour.
      */
     public static final String LIVE_FILE_NAME = "MoreRolesPlus.GoogleIdToken.live";
+    /**
+     * The game writes this file into the same directory to ask for a fresh sign-in during play
+     * (it cannot call into this app's classes or open links by itself).
+     */
+    public static final String REQUEST_FILE_NAME = "MoreRolesPlus.GoogleSignIn.request";
+    private static FileObserver requestObserver;
     /** A token closer than this to its expiry is not handed to the game. */
     public static final long MIN_SECONDS_LEFT = 600;
 
@@ -241,6 +248,40 @@ public final class GoogleAuth {
             Log.e(TAG, "Failed to set the game environment", e);
             return false;
         }
+    }
+
+    /**
+     * Watches for the game's sign-in request and opens {@code startActivity} when it appears.
+     * Runs in the process that hosts the game; the observer lives as long as the process.
+     */
+    @SuppressWarnings("deprecation")
+    public static synchronized void watchRequests(Context context, String targetPackage, Class<? extends Activity> startActivity) {
+        if (requestObserver != null) {
+            return;
+        }
+        File dir = encryptedFile(context, targetPackage).getParentFile();
+        if (dir == null || (!dir.isDirectory() && !dir.mkdirs())) {
+            return;
+        }
+        Context app = context.getApplicationContext();
+        new File(dir, REQUEST_FILE_NAME).delete();
+        requestObserver = new FileObserver(dir.getAbsolutePath(), FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO) {
+            @Override
+            public void onEvent(int event, String path) {
+                if (!REQUEST_FILE_NAME.equals(path) || !new File(dir, REQUEST_FILE_NAME).delete()) {
+                    return;
+                }
+                Log.i(TAG, "The game asked for a fresh Google sign-in");
+                Intent intent = new Intent(app, startActivity);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    app.startActivity(intent);
+                } catch (Exception e) {
+                    Log.e(TAG, "Could not open the sign-in page for the game", e);
+                }
+            }
+        };
+        requestObserver.startWatching();
     }
 
     public static void signOut(Context context, String targetPackage) {

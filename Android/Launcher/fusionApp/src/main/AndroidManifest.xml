@@ -76,19 +76,12 @@
         android:theme="@android:style/Theme.Translucent.NoTitleBar"
         android:noHistory="true"
         android:exported="false" />
-    <!-- The game asks for a fresh Google sign-in during play through this link -->
+    <!-- Opened when the game asks for a fresh Google sign-in during play -->
     <activity
         android:name="dev.allofus.fusioncore.GoogleSignInStartActivity"
         android:theme="@android:style/Theme.Translucent.NoTitleBar"
         android:noHistory="true"
-        android:exported="true">
-      <intent-filter>
-        <action android:name="android.intent.action.VIEW" />
-        <category android:name="android.intent.category.DEFAULT" />
-        <category android:name="android.intent.category.BROWSABLE" />
-        <data android:scheme="morerolesplus" android:host="google-sign-in" />
-      </intent-filter>
-    </activity>
+        android:exported="false" />
     <!-- Room links (mrp://join/<code>) from the lobby's share button and Discord -->
     <activity
         android:name="dev.allofus.fusioncore.JoinLinkActivity"

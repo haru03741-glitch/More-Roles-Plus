@@ -424,6 +424,7 @@ public class BootstrapActivity extends AppCompatActivity {
         if (!GoogleAuth.exportToEnvironment(appContext, targetPackage)) {
             Log.i(TAG, "No fresh Google sign-in stored");
         }
+        GoogleAuth.watchRequests(appContext, targetPackage, GoogleSignInStartActivity.class);
         BootTimeline.mark("token");
 
         return new FusionConfig(
