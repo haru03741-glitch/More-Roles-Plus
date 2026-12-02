@@ -46,6 +46,8 @@ public sealed partial class Kunoichi : RoleBase
     private const float SettleLen = 0.6f; // 投げたクナイの絵が、手を離れた所から狙いの線の上へ寄りきるまでに飛ぶ長さ
 
     private bool _equipped;
+    // 自分の役職か (後片付けは Player が消えた後に走ることがあり、その時は IsLocal が偽になる)
+    private bool _local;
     internal bool Equipped => _equipped;
     private bool _hidden;
     private float _still;
@@ -67,6 +69,7 @@ public sealed partial class Kunoichi : RoleBase
 
     public override void OnAssigned()
     {
+        _local = IsLocal;
         // 透明でも体はあるので、水と粉に跡が残り煙を押し分ける
         CrewTraits.Set(PlayerId, CrewTraits.Trait.Trace, () => Cloak.IsOn(PlayerId));
         AddAbility(new Ability(new Text("Kunoichi.Equip"), "kunoichi_equip")
@@ -110,7 +113,7 @@ public sealed partial class Kunoichi : RoleBase
         {
             KunaiHand.Show(Player, false, 0f);
             HeldBody(false);
-            if (IsLocal && _equipped && Stick) FireStick.Arm(false);
+            if (_local && _equipped && Stick) FireStick.Arm(false);
         });
     }
 

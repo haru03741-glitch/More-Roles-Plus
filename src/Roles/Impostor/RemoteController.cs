@@ -125,6 +125,7 @@ public sealed class RemoteController : RoleBase
                 return true;
             },
         });
+        bool local = IsLocal; // 後片付けは Player が消えた後に走ることがあり、その時は IsLocal が偽になる
         Lifespan.OnRelease(() =>
         {
             if (_target != 255)
@@ -133,7 +134,7 @@ public sealed class RemoteController : RoleBase
                 Puppets.Remove(_target);
                 if (_operating && Target && Target.AmOwner) ShowPuppet(false);
             }
-            if (IsLocal) Follow(PlayerControl.LocalPlayer);
+            if (local) Follow(PlayerControl.LocalPlayer);
             HideEye();
         });
     }

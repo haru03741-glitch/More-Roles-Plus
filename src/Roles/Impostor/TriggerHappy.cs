@@ -84,6 +84,8 @@ public sealed partial class TriggerHappy : RoleBase
     private readonly List<(Vector2 pos, Vector2 dir)> _batch = new();
     private Ability _spray;
     private bool _active, _firing;
+    // 自分の役職か (後片付けは場面が替わって Player が消えた後に走ることがあり、その時は IsLocal が偽になる)
+    private bool _local;
     internal bool GunOut => _active;
     private bool _byRight, _rightPrev, _leftPrev, _leftOnUi; // 自分の端末: 右クリックで構えた (離すとしまう)・前の tick の右ボタン
     private GatlingFx.Gun _gun;
@@ -100,6 +102,7 @@ public sealed partial class TriggerHappy : RoleBase
 
     public override void OnAssigned()
     {
+        _local = IsLocal;
         _spray = AddAbility(new Ability(new Text("TriggerHappy.Spray"), "snr_gun")
         {
             PcMouse = true, // PC は右クリックで構え・左クリックで撃つ (乱射のキーでも構えられる)
@@ -145,7 +148,7 @@ public sealed partial class TriggerHappy : RoleBase
         _firing = false;
         _sentAngle = float.NaN;
         _fireTimer = _batchTimer = 0f;
-        if (IsLocal)
+        if (_local)
         {
             FireStick.Arm(on);
             if (!on) _byRight = false;

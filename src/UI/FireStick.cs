@@ -30,15 +30,18 @@ internal static class FireStick
 
     private static GameObject _root;
     private static Transform _ringTf, _knobTf;
+    private static SpriteRenderer _ringSr, _knobSr;
     private static bool _shown;
+    private static bool _retried; // 構えるごとに 1 回だけ探し直す (見つからない端末で触れるたびに全部の絵を探さない)
 
     private static bool Wanted => ForceShow || System.OperatingSystem.IsAndroid();
 
-    // 構えている間だけ true (役職が tick ごとに入れ直す)
+    // 構えている間だけ true (役職が構えた・しまった時に入れる。試合の外に出たら Tick が自分で解く)
     internal static void Arm(bool on)
     {
         if (on == _armed) return;
         _armed = on;
+        if (on) _retried = false;
         if (!on) Release();
         // 輪の絵は構えた時に探しておく (触れた瞬間に全部の絵を探して引っかからないように)
         else if (Wanted && !_root && Vanilla.Hud is { } hud) Build(hud);
@@ -56,6 +59,8 @@ internal static class FireStick
     internal static void Tick()
     {
         if (!_armed) return;
+        // 試合の外 (ロビー・試合の終わり) では構えていない。役職の後片付けが解き損ねても残さない
+        if (!ShipStatus.Instance) { Arm(false); return; }
         if (_synUntil >= 0f)
         {
             if (Time.time < _synUntil) { Held = true; Dir = _synDir; return; }
@@ -148,41 +153,58 @@ internal static class FireStick
         if (on == _shown || !_root) return;
         _shown = on;
         _root.SetActive(on);
+        // 作った時に輪の絵がまだ読まれていなかったら (ロビーなど)、出す時に探し直す
+        if (on && !_retried && _ringSr && !_ringSr.sprite && (_retried = true) && FindCircle() is { } circle)
+        {
+            Fit(_ringSr, circle, Ring);
+            Fit(_knobSr, circle, Knob);
+        }
+    }
+
+    private static Sprite FindCircle()
+    {
+        foreach (var o in Resources.FindObjectsOfTypeAll(Il2CppInterop.Runtime.Il2CppType.Of<Sprite>()))
+        {
+            var s = o.TryCast<Sprite>();
+            if (s && s.name == "Joystickcircle") return s;
+        }
+        return null;
     }
 
     // 本編の移動スティックの輪の絵 (PC でも読まれている) を借りる。無ければ輪を出さずに操作だけ受ける
     private static bool Build(HudManager hud)
     {
         if (_root) return true;
-        Sprite circle = null;
-        foreach (var o in Resources.FindObjectsOfTypeAll(Il2CppInterop.Runtime.Il2CppType.Of<Sprite>()))
-        {
-            var s = o.TryCast<Sprite>();
-            if (s && s.name == "Joystickcircle") { circle = s; break; }
-        }
+        var circle = FindCircle();
         int layer = hud.gameObject.layer;
         _root = new GameObject("MrpFireStick") { layer = layer };
         var tf = _root.transform;
         tf.SetParent(hud.transform, false);
         tf.localPosition = FxMath.V3(0f, 0f, Z);
-        _ringTf = Piece("Ring", circle, Ring, 0.55f, layer, tf);
-        _knobTf = Piece("Knob", circle, Knob, 0.9f, layer, tf);
+        _ringTf = Piece("Ring", circle, Ring, 0.55f, layer, tf, out _ringSr);
+        _knobTf = Piece("Knob", circle, Knob, 0.9f, layer, tf, out _knobSr);
         _shown = true;
         Show(false);
         if (!circle) Plugin.Logger.LogWarning("fire stick: Joystickcircle not found");
         return true;
     }
 
-    private static Transform Piece(string name, Sprite sprite, float size, float alpha, int layer, Transform parent)
+    private static Transform Piece(string name, Sprite sprite, float size, float alpha, int layer, Transform parent, out SpriteRenderer sr)
     {
         var go = new GameObject(name) { layer = layer };
         var t = go.transform;
         t.SetParent(parent, false);
-        var sr = go.AddComponent<SpriteRenderer>();
-        sr.sprite = sprite;
+        sr = go.AddComponent<SpriteRenderer>();
         sr.color = FxMath.Rgba(1f, 1f, 1f, alpha);
-        float k = sprite ? size / Mathf.Max(0.01f, sprite.bounds.size.x) : size;
-        t.localScale = FxMath.V3(k, k, 1f);
+        Fit(sr, sprite, size);
         return t;
+    }
+
+    private static void Fit(SpriteRenderer sr, Sprite sprite, float size)
+    {
+        if (!sr) return;
+        sr.sprite = sprite;
+        float k = sprite ? size / Mathf.Max(0.01f, sprite.bounds.size.x) : size;
+        sr.transform.localScale = FxMath.V3(k, k, 1f);
     }
 }

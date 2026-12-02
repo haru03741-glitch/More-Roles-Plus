@@ -116,9 +116,10 @@ public sealed partial class Ubiquitous : RoleBase
                 return true;
             },
         });
+        bool local = IsLocal; // 後片付けは Player が消えた後に走ることがあり、その時は IsLocal が偽になる
         Lifespan.OnRelease(() =>
         {
-            if (!IsLocal) return;
+            if (!local) return;
             DestroyDrone();
             Follow(null);
             foreach (var h in _herePoints ?? new SpriteRenderer[0]) if (h) Object.Destroy(h.gameObject);
