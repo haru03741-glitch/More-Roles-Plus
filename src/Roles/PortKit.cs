@@ -61,6 +61,16 @@ public static class PortKit
         return true;
     }
 
+    // ホストの端末でだけ: HostKill と同じだが、会議・追放の最中は死体を残さずに倒す。会議の画面は作った時の生死で名札を作るので、
+    // その後の普通のキルでは名札が生きたまま残って投票が締まらず、会議の片付けの後に死体も残る (HostVanish は名札にも死を入れる)
+    public static void HostKillAnytime(PlayerControl killer, PlayerControl target, Harm harm)
+    {
+        if (!MeetingHud.Instance && !ExileController.Instance) { HostKill(killer, target, harm); return; }
+        if (!AmHost || !killer || !target || target.Data == null || target.Data.IsDead) return;
+        if (killer.PlayerId != target.PlayerId && BeforeMurderEvent.Ask(killer, target) != null) return;
+        HostVanish(killer, target, harm);
+    }
+
     // ホストの端末でだけ: キルを防ぐ役職に聞き終えた後で倒す (演出の間を置いてから倒す時)。頑丈な役職は HostKill と同じく体で受ける
     public static void HostKillAsked(PlayerControl killer, PlayerControl target, Harm harm)
     {

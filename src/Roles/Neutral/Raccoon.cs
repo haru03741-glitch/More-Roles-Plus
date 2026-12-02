@@ -156,7 +156,11 @@ public abstract class RaccoonBase : RoleBase
     {
         if (!KillOnMeeting || _grabbed == 255) return;
         var t = PortKit.ById(_grabbed);
-        if (PortKit.Alive(t) && PortKit.Alive(Player)) UchuKit.HostAbilityKill(Player, t, PortKit.Harm.Blunt);
+        if (!PortKit.Alive(t) || !PortKit.Alive(Player)) return;
+        // ホストでは会議の画面が通報の直後にもう作られていることがある (会議の中の倒し方に切り替える)
+        UchuKit.AbilityKill = PlayerId;
+        try { PortKit.HostKillAnytime(Player, t, PortKit.Harm.Blunt); }
+        finally { UchuKit.AbilityKill = -1; }
     }
 
     private void OnMeetingStart(MeetingStartEvent e) => Release();

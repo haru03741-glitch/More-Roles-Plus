@@ -94,7 +94,8 @@ public sealed class Proxy : RoleBase
         if (!dead) return;
         int mode = FollowDeath.Value;
         var partner = PortKit.ById(Partner);
-        if (dead.PlayerId == PlayerId && (mode == 1 || mode == 3) && PortKit.Alive(partner)) PortKit.After(0.3f, () => PortKit.HostSuicide(partner));
-        else if (dead.PlayerId == Partner && (mode == 2 || mode == 3) && PortKit.Alive(Player)) { var me = Player; PortKit.After(0.3f, () => PortKit.HostSuicide(me)); }
+        // 会議・追放の中の死を追う時は、会議の中の倒し方 (名札にも死を入れ、死体を残さない)
+        if (dead.PlayerId == PlayerId && (mode == 1 || mode == 3) && PortKit.Alive(partner)) PortKit.After(0.3f, () => PortKit.HostKillAnytime(partner, partner, PortKit.Harm.Fated));
+        else if (dead.PlayerId == Partner && (mode == 2 || mode == 3) && PortKit.Alive(Player)) { var me = Player; PortKit.After(0.3f, () => PortKit.HostKillAnytime(me, me, PortKit.Harm.Fated)); }
     }
 }

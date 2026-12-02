@@ -40,7 +40,7 @@ public sealed class NekoKabocha : RoleBase
         {
             if (!PortKit.Alive(killer)) return;
             Tell(killer, why);
-            PortKit.HostKill(me, killer, PortKit.Harm.Curse);
+            PortKit.HostKillAnytime(me, killer, PortKit.Harm.Curse); // 会議の中で倒された時は会議の中の倒し方
         });
     }
 

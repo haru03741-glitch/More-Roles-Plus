@@ -404,10 +404,10 @@ public sealed class RocketLauncher : RoleBase
                 // サムライは一撃では死なない: 体力が減って吹き飛び、撃った人と立ち合いになる。0 になったら倒れる
                 if (Tough(v))
                 {
-                    Duel.HostSmash(user, v, ToughBlastDamage);
+                    Duel.HostSmash(user, v, ToughBlastDamage, vanish: (bool)MeetingHud.Instance || ExileController.Instance);
                     continue;
                 }
-                PortKit.HostKill(user, v, PortKit.Harm.Blast);
+                PortKit.HostKillAnytime(user, v, PortKit.Harm.Blast); // 会議の始まりに掴んだ人を爆発させる時は会議の中の倒し方
             }
             // ドッペルゲンガーの分身も人と同じく巻き込まれる (本物が分身の所で倒れる)
             if (flew && PortKit.Alive(user)) Crew.Doppelganger.HostStrikeArea(user, at, BlastRadius);
