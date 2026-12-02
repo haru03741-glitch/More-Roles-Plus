@@ -13,6 +13,9 @@ internal static class FilePicker
 {
     public static readonly string[] Extensions = { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp4", ".mov", ".webm" };
 
+    // 選ぶ窓は Windows のものしか無い (Android では別のスレッドの準備から例外になる)
+    public static bool Supported => OperatingSystem.IsWindows();
+
     public static bool IsVideo(string path) => Path.GetExtension(path).ToLowerInvariant() is ".mp4" or ".mov" or ".webm";
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

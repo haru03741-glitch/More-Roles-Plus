@@ -254,6 +254,7 @@ internal static class ReportWindow
     private static Widget AttachRow()
     {
         var row = new Stack(true) { Gap = 0.1f, Align = Align.Start };
+        if (!FilePicker.Supported) { row.Add(new Spacer(0.01f, 0.42f)); return row; }
         if (_attach.Count >= ReportClient.MaxFiles) row.Add(new Spacer(0.01f, 0.42f));
         else row.Add(Action(_picking != null ? "…" : new Text("Report.Attach"), () => Pick(false), 2.0f, false));
         if (_attach.Count == 0) row.Add(Small(new Text("Report.AttachHint").With("n", ReportClient.MaxFiles.ToString()), Sub, InnerW - 2.2f));
@@ -372,8 +373,10 @@ internal static class ReportWindow
         else
         {
             _chat = new TextField(new Vector2(InnerW - 2.45f, 0.48f), _chatText, new Text("Report.ChatHint")) { MaxLength = 500, OnChange = v => _chatText = v, OnSubmit = () => PostChat() };
-            var plus = new Button(new Label(_picking != null ? "…" : "+", 2.2f) { Bold = true, TextAlign = TextAlignmentOptions.Center }, () => Pick(true))
-            { Size = new Vector2(0.55f, 0.46f), Color = new Color(0.6f, 0.63f, 0.68f) };
+            Widget plus = FilePicker.Supported
+                ? new Button(new Label(_picking != null ? "…" : "+", 2.2f) { Bold = true, TextAlign = TextAlignmentOptions.Center }, () => Pick(true))
+                { Size = new Vector2(0.55f, 0.46f), Color = new Color(0.6f, 0.63f, 0.68f) }
+                : new Spacer(0.55f, 0.46f);
             input = new Stack(true, plus, _chat, Action(_posting != null ? "…" : new Text("Report.ChatSend"), () => PostChat(), 1.5f, _posting == null)) { Gap = 0.2f };
         }
         return new Stack(false, head, _messages, input, StatusLine()) { Gap = 0.08f, Width = InnerW };
