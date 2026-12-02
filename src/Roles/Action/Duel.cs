@@ -327,6 +327,14 @@ internal static class Duel
         Count.CopyTo(dst.Slice(512 + Members.Length));
     }
 
+    // ホストが替わった: 最後に当たった時刻と離れた時刻は前のホストだけが持っていたので、今から数え直す
+    // (0 のままだと、新しいホストの最初の見回りで組の外の削られた人が全員すぐ全快する)
+    internal static void OnHostChanged()
+    {
+        long now = Environment.TickCount64;
+        for (int i = 0; i < 256; i++) { FarSince[i] = 0; LastHit[i] = now; }
+    }
+
     // ホスト: 戻し先の控えを読み、組の外の体力を全快へ戻す待ちと離れた時刻を今から数え直して、全員へ配る
     internal static void HostRestore(ReadOnlySpan<byte> src)
     {
