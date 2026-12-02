@@ -39,6 +39,9 @@ internal static class ArchitectPlan
     private static readonly byte[] GridRgba = { 66, 128, 212, 250 };
     private static readonly byte[] EdgeRgba = { 222, 240, 255, 255 };
     private static readonly byte[] WallRgba = { 14, 36, 78, 250 };
+    // 床の上でも壁を立てられない所 (家具・端末・ベント・扉・はしご) = 暗い青に斜線
+    private static readonly byte[] FixtureRgba = { 22, 54, 112, 250 };
+    private static readonly byte[] FixtureHatchRgba = { 92, 128, 184, 250 };
     // 水回りの部屋 (配管を裂ける部屋) は青緑に寄せる
     private static readonly byte[] WetFloorRgba = { 30, 116, 150, 250 };
     private static readonly byte[] WetGridRgba = { 52, 142, 178, 250 };
@@ -95,6 +98,10 @@ internal static class ArchitectPlan
     private static double _bakeMs;
     private static byte[] _wetRoom;          // 歩ける所の地図の升ごと: 水回りの部屋の中か (船ごとに 1 回)
     private static int _wetRoomGen = -1;
+    private static byte[] _fixture;          // 歩ける所の地図の升ごと: 壁を立てられない物の上か (開くたびに 1 回)
+    private static bool[] _fixtureGrow;
+    private static int _fixtureCount;
+    private static double _fixtureMs;
     // 床の水は水の格子 (0.25 単位) の大きさの別の絵にして床の絵の手前に重ねる (水が動くたびに床の絵を焼き直さない)
     private static Texture2D _waterTex;
     private static Sprite _waterSprite;
@@ -218,6 +225,7 @@ internal static class ArchitectPlan
         }
         _scale = ship.MapScale > 0f ? ship.MapScale : 1f;
         _sign = ship.transform.localScale.x < 0f ? -1f : 1f;
+        BakeFixtures(); // 家具は壊れることがあるので開くたびに
         BakeFloor();
         _floor.sprite = _sprite;
         Vector2 org = SolidMap.Org;
@@ -308,6 +316,7 @@ internal static class ArchitectPlan
         _bakes++;
         int grid = Math.Max(1, (int)MathF.Round(_ppu));
         var wet = WetRooms(w, h);
+        var fix = _fixture != null && _fixture.Length == w * h ? _fixture : null;
         var px = _px;
         for (int y = 0; y < h; y++)
         {
@@ -322,6 +331,7 @@ internal static class ArchitectPlan
                         || open[k - 1] == 0 || open[k + 1] == 0 || open[k - w] == 0 || open[k + w] == 0;
                     bool wr = wet[k] != 0;
                     c = edge ? (wr ? WetEdgeRgba : EdgeRgba)
+                        : fix != null && fix[k] != 0 ? (((x + y) & 3) == 0 ? FixtureHatchRgba : FixtureRgba)
                         : (x % grid == 0 || y % grid == 0) ? (wr ? WetGridRgba : GridRgba)
                         : wr ? WetFloorRgba : FloorRgba;
                 }
@@ -339,6 +349,71 @@ internal static class ArchitectPlan
             _sprite = Sprite.Create(_tex, new Rect(0, 0, w, h), FxMath.V2(0f, 0f), _ppu, 0, SpriteMeshType.FullRect);
             _sprite.hideFlags |= HideFlags.HideAndDontSave;
         }
+    }
+
+    // 升ごとに、床の上でも壁を立てられない物 (家具・端末・ベント・扉・はしご) の上か。壁を立てる時の判定
+    // (TrickWall.FreeForPushWall) と同じ物を、当たり判定ごとに 0.125 単位で調べて塗り、壁の厚みの半分だけ太らせる
+    private static void BakeFixtures()
+    {
+        int w = SolidMap.W, h = SolidMap.H;
+        if (w <= 0 || h <= 0) return;
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (_fixture == null || _fixture.Length != w * h) { _fixture = new byte[w * h]; _fixtureGrow = new bool[w * h]; }
+        else Array.Clear(_fixture, 0, _fixture.Length);
+        var open = SolidMap.OpenCells;
+        float ppu = SolidMap.Ppu;
+        Vector2 so = SolidMap.Org;
+        int step = Math.Max(1, (int)MathF.Round(ppu * 0.125f));
+        _fixtureCount = 0;
+        foreach (var col in Object.FindObjectsOfType<Collider2D>())
+        {
+            if (!col || !col.enabled || !col.gameObject.activeInHierarchy || !Stops(col)) continue;
+            var b = col.bounds;
+            Vector3 lo = b.min, hi = b.max;
+            int x0 = Math.Max(0, (int)MathF.Floor((lo.x - so.x) * ppu)), x1 = Math.Min(w - 1, (int)MathF.Ceiling((hi.x - so.x) * ppu));
+            int y0 = Math.Max(0, (int)MathF.Floor((lo.y - so.y) * ppu)), y1 = Math.Min(h - 1, (int)MathF.Ceiling((hi.y - so.y) * ppu));
+            if (x1 < x0 || y1 < y0) continue;
+            _fixtureCount++;
+            for (int y = y0; y <= y1; y += step)
+                for (int x = x0; x <= x1; x += step)
+                {
+                    if (open[y * w + x] == 0) continue;
+                    if (!col.OverlapPoint(FxMath.V2(so.x + (x + step * 0.5f) / ppu, so.y + (y + step * 0.5f) / ppu))) continue;
+                    for (int yy = y; yy < Math.Min(h, y + step); yy++)
+                        for (int xx = x; xx < Math.Min(w, x + step); xx++) _fixture[yy * w + xx] = 1;
+                }
+        }
+        // 壁の芯が物から厚みの半分の所までは断られるので、その分だけ太らせる (横に広げてから縦に広げる)
+        int r = Math.Max(1, (int)MathF.Round((TrickWall.Thickness * 0.5f + 0.05f) * ppu));
+        var grow = _fixtureGrow;
+        for (int y = 0; y < h; y++)
+        {
+            int row = y * w, run = -1;
+            for (int x = 0; x < w; x++) { if (_fixture[row + x] != 0) run = x; grow[row + x] = run >= 0 && x - run <= r; }
+            run = -1;
+            for (int x = w - 1; x >= 0; x--) { if (_fixture[row + x] != 0) run = x; if (run >= 0 && run - x <= r) grow[row + x] = true; }
+        }
+        for (int x = 0; x < w; x++)
+        {
+            int run = -1;
+            for (int y = 0; y < h; y++) { if (grow[y * w + x]) run = y; if (run >= 0 && y - run <= r && open[y * w + x] != 0) _fixture[y * w + x] = 1; }
+            run = -1;
+            for (int y = h - 1; y >= 0; y--) { if (grow[y * w + x]) run = y; if (run >= 0 && run - y <= r && open[y * w + x] != 0) _fixture[y * w + x] = 1; }
+        }
+        _fixtureMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+    }
+
+    // 壁を立てる時に断られる当たり判定か (TrickWall.ProbeAt と同じ物)。船の層は部屋の中に置かれた小さな物だけ (壁の線は地図にもう入っている)
+    private static bool Stops(Collider2D col)
+    {
+        if (col.name.StartsWith(TrickWall.Name, StringComparison.Ordinal) || col.GetComponentInParent<DeadBody>()) return false;
+        if (TrickWall.IsDoor(col) || col.GetComponentInParent<Vent>() || col.GetComponentInParent<global::Console>() || col.GetComponentInParent<Ladder>()) return true;
+        if (col.isTrigger) return false;
+        int layer = col.gameObject.layer;
+        if (layer == 12) return true;
+        if (layer != 9) return false;
+        var size = col.bounds.size;
+        return size.x < 4f && size.y < 4f;
     }
 
     // 升ごとに水回りの部屋 (配管を裂ける部屋) の中か。部屋の範囲の当たり判定を 0.25 単位ごとに調べて塗る (船ごとに 1 回)
@@ -651,7 +726,7 @@ internal static class ArchitectPlan
     }
 
     internal static string Describe() =>
-        $"open={_open} opens={_opens} tex={_texW}x{_texH} ppu={_ppu} scale={_scale:0.###} sign={_sign} shades={_shown} drone={(_droneShown ? $"{_droneMx:0.00},{_droneMy:0.00}" : "-")} bakes={_bakes} bakeMs={_bakeMs:0.0} water={_hadWater} waterMs={_waterMs:0.00} drawing={_drawing} pts={Line.Count} spent={_spent:0.0} lines={_lines}";
+        $"open={_open} opens={_opens} tex={_texW}x{_texH} ppu={_ppu} scale={_scale:0.###} sign={_sign} shades={_shown} drone={(_droneShown ? $"{_droneMx:0.00},{_droneMy:0.00}" : "-")} bakes={_bakes} bakeMs={_bakeMs:0.0} fixtures={_fixtureCount} fixtureMs={_fixtureMs:0.0} water={_hadWater} waterMs={_waterMs:0.00} drawing={_drawing} pts={Line.Count} spent={_spent:0.0} lines={_lines}";
 }
 
 [HarmonyPatch(typeof(MapBehaviour), nameof(MapBehaviour.Show))]
