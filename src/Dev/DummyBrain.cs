@@ -75,6 +75,8 @@ internal static class DummyBrain
             Bodies.Clear();
             foreach (var b in UnityEngine.Object.FindObjectsOfType<DeadBody>()) Bodies.Add(b);
         }
+        // 始まりの場面の間は数えない (キルの待ち時間を動けるようになってから数える。本編の人と同じ)
+        if (IntroCutscene.Instance) return;
         for (int i = 0; i < all.Count; i++)
         {
             var pc = all[i];
