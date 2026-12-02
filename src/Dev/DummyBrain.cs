@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MoreRolesPlus.Fx;
 using MoreRolesPlus.Roles;
 using MoreRolesPlus.Terrain;
 using UnityEngine;
@@ -19,6 +20,7 @@ internal static class DummyBrain
     private const long FirstKillMs = 10000;   // 試合の始めの待ち時間 (本編のインポスターと同じ)
     private const float ReportRange = 2.5f;
     private const float WitnessRange = 3f;
+    private const float EngageRange = 6f;   // 役職の能力を向ける相手を探す距離 (ノヴァの撃つ距離と同じくらい)
 
     private sealed class Mind
     {
@@ -111,6 +113,13 @@ internal static class DummyBrain
             BotChat.OnReport(pc, info, bp);
             Dummy.Report(pc, info);
             return true;
+        }
+
+        // 役職の能力: 近くに見えている相手がいて能力が使える (または使っている途中) なら、役職の戦い方で使う
+        if (killer && BotPlay.Engage(pc, Foe(pc, pos.x, pos.y)))
+        {
+            m.HasGoal = m.Working = false;
+            return false;
         }
 
         // キル
@@ -241,6 +250,26 @@ internal static class DummyBrain
         }
         // 目撃者 (相手のほかに近くにいる人) がいたらやめる
         return best && near <= 1 ? best : null;
+    }
+
+    // 能力を向ける相手: EngageRange 以内で壁越しでない、いちばん近い人 (仲間のインポスターでない人)
+    private static PlayerControl Foe(PlayerControl self, float x, float y)
+    {
+        bool imp = self.Data.Role && self.Data.Role.IsImpostor;
+        PlayerControl best = null;
+        float bestD = EngageRange;
+        var from = FxMath.V2(x, y);
+        foreach (var p in PlayerControl.AllPlayerControls)
+        {
+            if (!p || p == self || p.Data == null || p.Data.IsDead || p.Data.Disconnected || p.inVent) continue;
+            if (imp && p.Data.Role && p.Data.Role.IsImpostor) continue;
+            var q = p.GetTruePosition();
+            float d = Dist(q.x, q.y, x, y);
+            if (d >= bestD || PhysicsHelpers.AnythingBetween(from, q, Constants.ShipAndObjectsMask, false)) continue;
+            bestD = d;
+            best = p;
+        }
+        return best;
     }
 
     // キル役のうろつき先: 誰か (仲間のインポスターでない人) の今いる所

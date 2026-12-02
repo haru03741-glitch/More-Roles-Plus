@@ -158,11 +158,12 @@ internal static class BotPlay
         if (Pending.Count > 0) { Respawn(); return; }
         // 湧く場所と待ち時間は動き方によらず本物の人と同じに
         if (client && client.AmHost && !client.IsGameOver && ShipStatus.Instance) BotRound.Tick(Ours.Keys);
-        if (!client || !client.AmHost || client.IsGameOver || !ShipStatus.Instance || Current == Mode.Auto)
+        if (!client || !client.AmHost || client.IsGameOver || !ShipStatus.Instance)
         {
             if (Minds.Count > 0) Minds.Clear();
             return;
         }
+        if (Current == Mode.Auto) return; // 自動の時は DummyBrain が動かし、能力だけ Engage で使う
         float now = Time.time;
         var hud = MeetingHud.Instance;
         bool meeting = hud || ExileController.Instance;
@@ -240,6 +241,44 @@ internal static class BotPlay
             case Nova n: Beam(pc, m, n, target, now); return;
         }
         Generic(pc, m, role, target, now);
+    }
+
+    // 自動で動くボット (DummyBrain) から: 近くに見えている相手へ、役職の戦い方 (下の Think) で能力を使う。
+    // 能力を使っている途中か、使える能力がある時は true。待ち時間の間は false (いつもの歩き・キル・タスクに任せる)。
+    // target = null でも使っている途中なら止める (撃ち続けない)
+    internal static bool Engage(PlayerControl pc, PlayerControl target)
+    {
+        var role = RoleState.Of(pc);
+        if (role == null || !pc) return false;
+        bool busy = role switch
+        {
+            TriggerHappy th => th.Active,
+            Nova n => n.BotCharging,
+            RocketLauncher rl => rl.Flying || rl.HeldId != 255,
+            RemoteController rc => rc.IsOperating,
+            _ => false,
+        };
+        if (!busy && (!PortKit.Alive(target) || !ReadyAbility(pc, role, target))) return false;
+        float now = Time.time;
+        if (!Minds.TryGetValue(pc.PlayerId, out var m)) Minds[pc.PlayerId] = m = new Mind();
+        if (now < m.NextThink) return true;
+        m.NextThink = now + ThinkGap;
+        try { Think(pc, m, target, now); }
+        catch (Exception e) { Plugin.Logger.LogError($"bot {pc.PlayerId}: {e}"); m.NextThink = now + 5f; }
+        return true;
+    }
+
+    // 待ち時間でなく使える、戦い方のある能力があるか
+    private static bool ReadyAbility(PlayerControl pc, RoleBase role, PlayerControl target)
+    {
+        foreach (var a in role.Abilities)
+        {
+            if (a.Ghost || a.TargetDead || a.UsesLeft == 0 || a.HostCooling(pc)) continue;
+            if (role is TriggerHappy th) { if (a == th.Spray) return true; continue; }
+            if (role is Nova or RocketLauncher or RemoteController) return true;
+            if ((a.Target == AbilityTarget.Pick || a.Target == AbilityTarget.Player) && (a.CanTarget == null || a.CanTarget(pc, target))) return true;
+        }
+        return false;
     }
 
     // 狙う相手がいない時: 撃つのをやめて止まる
@@ -337,7 +376,7 @@ internal static class BotPlay
             for (int i = 0; i < role.Abilities.Count; i++)
             {
                 var a = role.Abilities[i];
-                if (a.Ghost || a.TargetDead || a.UsesLeft == 0) continue;
+                if (a.Ghost || a.TargetDead || a.UsesLeft == 0 || a.HostCooling(pc)) continue; // 待ち時間の能力は飛ばす (キルができればキルへ)
                 if (a.Target == AbilityTarget.Pick || a.Target == AbilityTarget.Player)
                 {
                     if (a.CanTarget != null && !a.CanTarget(pc, target)) continue;
