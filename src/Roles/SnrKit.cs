@@ -288,7 +288,7 @@ public sealed class BodyArrows
             {
                 _scanLeft = 0.25f;
                 _bodies.Clear();
-                foreach (var b in Object.FindObjectsOfType<DeadBody>()) _bodies.Add(b);
+                foreach (var b in Object.FindObjectsOfType<DeadBody>()) if (!PortKit.Dissolved(b)) _bodies.Add(b); // 溶け切った死体は見えないので矢印を出さない
             }
             foreach (var b in _bodies)
             {

@@ -61,7 +61,7 @@ public sealed class Vulture : RoleBase
         float bestD = PlayerControl.LocalPlayer.MaxReportDistance;
         foreach (var b in Object.FindObjectsOfType<DeadBody>())
         {
-            if (!b || b.Reported || !b.gameObject.activeInHierarchy) continue;
+            if (!PortKit.Reportable(b) || !b.gameObject.activeInHierarchy) continue;
             float d = Vector2.Distance(from, b.TruePosition);
             if (d > bestD || PhysicsHelpers.AnythingBetween(from, b.TruePosition, Constants.ShipAndObjectsMask, false)) continue;
             best = b;

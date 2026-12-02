@@ -100,7 +100,7 @@ internal static class DummyBrain
         for (int i = 0; Options.GameModeSwitch.IsNormal && i < Bodies.Count; i++)
         {
             var b = Bodies[i];
-            if (!b || (KilledBy.TryGetValue(b.ParentId, out byte k) && k == pc.PlayerId)) continue;
+            if (!Roles.PortKit.Reportable(b) || (KilledBy.TryGetValue(b.ParentId, out byte k) && k == pc.PlayerId)) continue;
             var bp = b.TruePosition;
             if (Dist(bp.x, bp.y, pos.x, pos.y) > ReportRange) continue;
             var info = GameData.Instance.GetPlayerById(b.ParentId);

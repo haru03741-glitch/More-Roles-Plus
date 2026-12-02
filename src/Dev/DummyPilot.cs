@@ -224,7 +224,7 @@ internal static class DummyPilot
         float bestD = 2.5f * 2.5f;
         foreach (var b in Object.FindObjectsOfType<DeadBody>())
         {
-            if (!b) continue;
+            if (!Roles.PortKit.Reportable(b)) continue;
             var q = b.TruePosition;
             float dx = q.x - me.x, dy = q.y - me.y, d = dx * dx + dy * dy;
             if (d > bestD) continue;

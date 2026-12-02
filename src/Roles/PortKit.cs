@@ -376,6 +376,16 @@ public static class PortKit
 
     // ---- 近くの物 ----
 
+    // 溶け切ったバイパーの死体か。本編は溶け切ると絵と当たりを消して通報できなくするが、DeadBody の物は残す
+    public static bool Dissolved(DeadBody b)
+    {
+        var viper = b ? b.TryCast<ViperDeadBody>() : null;
+        return viper && viper.maxDissolveTime > 0f && viper.dissolveCurrentTime <= 0f;
+    }
+
+    // 画面にあって通報できる死体か (通報済み・溶け切った物は false)
+    public static bool Reportable(DeadBody b) => b && !b.Reported && !Dissolved(b);
+
     // その場所から range 以内でいちばん近い、まだ通報されていない死体 (無ければ null)
     public static DeadBody NearestBody(Vector2 from, float range)
     {
@@ -383,7 +393,7 @@ public static class PortKit
         float bestD = range;
         foreach (var b in Object.FindObjectsOfType<DeadBody>())
         {
-            if (!b || b.Reported) continue;
+            if (!Reportable(b)) continue;
             float d = Vector2.Distance(from, b.TruePosition);
             if (d <= bestD) { best = b; bestD = d; }
         }
