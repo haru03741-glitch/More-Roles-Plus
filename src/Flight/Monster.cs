@@ -103,9 +103,10 @@ internal static unsafe class Monster
         if (_tongueAt >= 0)
         {
             float t = (float)(now - _tongueAt);
-            if (t < TongueOut) ext = t / TongueOut;
+            // 出る時は一気に飛び出して先で緩む・戻る時はゆっくり縮み始めて最後に吸い込まれる (筋肉で打ち出して引き戻す舌)
+            if (t < TongueOut) { float e = 1f - t / TongueOut; ext = 1f - e * e * e; }
             else if (t < TongueOut + TongueHold) ext = 1f;
-            else if (t < TongueOut + TongueHold + TongueBack) ext = 1f - (t - TongueOut - TongueHold) / TongueBack;
+            else if (t < TongueOut + TongueHold + TongueBack) { float e = (t - TongueOut - TongueHold) / TongueBack; ext = 1f - e * e; }
             else _tongueAt = -1;
             if (ext > 0f && !_tongueHit && TongueTouches(world, local, ext)) { _tongueHit = true; Tongues++; Battle.SendStrike(0); }
         }

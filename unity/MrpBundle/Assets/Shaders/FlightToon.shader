@@ -320,6 +320,7 @@ Shader "MRP/FlightToon"
                 float sss = 0.0;     // 陰の側に透ける血の色 (肉・花びら)
                 float eyeGlow = 0.0; // 目の虹彩の光 (陰に関係なく見える)
                 float starGlow = 0.0; // 喉の星空 (光を受けず自ら光る)
+                float slick = 0.0;   // 粘液の膜の照り (化物の肉・花びら・目。なめらかな広い照り + 鋭い照り + 浅い角度の映り込み)
 
                 if (mat < 0.5) { }
                 else if (mat < 1.5)
@@ -478,17 +479,29 @@ Shader "MRP/FlightToon"
                     float cfw = length(fwidth(cq));
                     float cn = Noise3(cq + 13.7).z;
                     float cap = (1.0 - smoothstep(0.02, 0.02 + cfw * 1.5, abs(cn - 0.5))) * (1.0 - smoothstep(0.02, 0.08, cfw));
-                    base = lerp(base, base * float3(0.55, 0.42, 0.62), saturate(vein * 0.6 + cap * 0.3));
+                    // 血管は鼓動に合わせて血を送られて黒ずむ (1 分に約 50 回・脈は根元から先へ流れる)
+                    float beat = frac(_Time.y * 0.82 - dot(lp, float3(0.004, 0.003, 0.006)));
+                    float pulse = exp(-beat * 9.0) + 0.45 * exp(-abs(beat - 0.2) * 14.0);
+                    base = lerp(base, base * float3(0.55, 0.42, 0.62), saturate(vein * 0.35 + cap * 0.3));
+                    base = lerp(base, float3(0.22, 0.01, 0.04), vein * pulse * 0.4);
+                    // 大きなうねり (肉のこぶ) は陰にも効かせ、細かいしわは照りにだけ
+                    float3 bq = lp * 0.11;
+                    float3 br = (Noise3(bq + 31.0) - 0.5) * 2.0;
                     float3 wq = lp * 0.55;
                     float wf = 1.0 - smoothstep(0.2, 0.6, length(fwidth(wq)));
                     float3 wr = (Noise3(wq) - 0.5) * 2.0 + (Noise3(wq * 2.4 + 3.3) - 0.5);
                     float3 ww = mul((float3x3)unity_ObjectToWorld, wr) * wf;
-                    ns = normalize(n + ww * 0.22);
-                    n = normalize(n + ww * 0.05);
-                    // 湿った所だけ小さく鋭い照り (広く照らすと白い斑の迷彩になる)
-                    float wet = smoothstep(0.45, 0.8, Noise3(lp * 0.06 + 2.0).z);
-                    specAmt = 0.08 + 0.3 * wet; specLo = 0.982; specHi = 0.993;
-                    sss = 0.7;
+                    float3 bw = mul((float3x3)unity_ObjectToWorld, br);
+                    ns = normalize(n + bw * 0.55 + ww * 0.25);
+                    n = normalize(n + bw * 0.15 + ww * 0.05);
+                    // 粘液: 垂れた筋 (花びらは根元から先へ・ほかは前後に長い) の所は膜が厚く、地の色が濃く暗く見える
+                    float2 dq = baked ? float2(uvp.x * 5.0, uvp.y * 0.05) : float2(lp.x * 0.12 + lp.y * 0.09, lp.z * 0.018);
+                    float drip = smoothstep(0.5, 0.75, Noise3(float3(dq, 4.2)).x);
+                    float wet = smoothstep(0.35, 0.75, Noise3(lp * 0.06 + 2.0).z);
+                    slick = 0.45 + 0.35 * wet + 0.4 * drip;
+                    base *= 1.0 - 0.22 * drip;
+                    specAmt = 0.0;
+                    sss = 0.8;
                 }
                 else if (mat > 12.5 && mat < 13.5)
                 {
@@ -528,10 +541,11 @@ Shader "MRP/FlightToon"
                     base = lerp(base, float3(0.015, 0.01, 0.01), pupil);
                     eyeGlow = iris * (1.0 - pupil) * (1.0 - limbal * 0.7);
                     specAmt = 1.1; specLo = 0.985; specHi = 0.993;
+                    slick = 0.8;
                     // 瞬き: まぶたが画面の上から下りて眼球を覆う
                     float lid = blink > 0.0 ? smoothstep(-0.04, 0.04, dot(n0, UNITY_MATRIX_V[1].xyz) - (1.0 - 2.2 * blink)) : 0.0;
                     base = lerp(base, float3(0.78, 0.67, 0.63), lid);
-                    eyeGlow *= 1.0 - lid; specAmt *= 1.0 - lid * 0.8;
+                    eyeGlow *= 1.0 - lid; specAmt *= 1.0 - lid * 0.8; slick *= 1.0 - lid * 0.5;
                 }
                 else if (mat > 13.5 && mat < 14.5)
                 {
@@ -542,7 +556,7 @@ Shader "MRP/FlightToon"
                     float film = v * 1.6 + (1.0 - ndv0) * 1.8 + Noise3(lp * 0.025).x * 1.2;
                     float3 irid = 0.5 + 0.5 * cos(6.2831853 * (film + float3(0.0, 0.33, 0.67)));
                     base = lerp(base, base * (0.8 + 0.36 * irid), 0.32);
-                    float vph = u * 7.0 + 0.25 * sin(v * 9.0 + u * 2.0);
+                    float vph = u * 5.0 + 0.25 * sin(v * 9.0 + u * 2.0) + (Noise3(lp * 0.045 + 1.7).x - 0.5) * 1.6;
                     float vfw = max(fwidth(vph), 1e-4);
                     float vein = 1.0 - smoothstep(0.06, 0.06 + vfw * 1.5, abs(frac(vph) - 0.5) * (1.0 - v * 0.4));
                     vein = lerp(vein, 0.12, smoothstep(0.2, 0.6, vfw));
@@ -550,13 +564,18 @@ Shader "MRP/FlightToon"
                     float gfw = max(fwidth(gph), 1e-4);
                     float band = 1.0 - smoothstep(0.1, 0.1 + gfw * 1.5, abs(frac(gph) - 0.5));
                     band = lerp(band, 0.2, smoothstep(0.2, 0.6, gfw));
-                    base *= 1.0 - 0.1 * band;
-                    base = lerp(base, float3(0.98, 0.94, 0.97), vein * 0.25);
+                    base *= 1.0 - 0.035 * band;
+                    // 筋は薄い膜の下に透ける暗い血管 (死んだ肌の青紫)。枝分かれした細い血管が筋から横へにじむ
+                    float3 cq = lp * 0.2;
+                    float cfw = length(fwidth(cq));
+                    float capv = (1.0 - smoothstep(0.025, 0.025 + cfw * 1.5, abs(Noise3(cq + 9.1).y - 0.5))) * (1.0 - smoothstep(0.03, 0.1, cfw));
+                    base = lerp(base, base * float3(0.5, 0.42, 0.62), saturate(vein * (0.12 + 0.3 * Noise3(lp * 0.03 + 6.0).y) + capv * 0.35));
                     float bleed = smoothstep(0.7, 1.0, au) * 0.5 + smoothstep(0.75, 1.0, v) * 0.6;
                     bleed *= 0.6 + 0.4 * Noise3(lp * 0.08 + 4.0).z;
-                    base = lerp(base, float3(0.55, 0.06, 0.12), saturate(bleed));
-                    specAmt = 0.55; specLo = 0.95; specHi = 0.985;
-                    sss = 0.5;
+                    base = lerp(base, float3(0.45, 0.04, 0.1), saturate(bleed));
+                    specAmt = 0.0;
+                    slick = 0.75;
+                    sss = 0.55;
                 }
                 else if (mat > 14.5 && mat < 15.5)
                 {
@@ -605,7 +624,7 @@ Shader "MRP/FlightToon"
                         base = lerp(base, soot, burn * 0.88);
                         base = lerp(base, flesh ? float3(0.05, 0.005, 0.01) : float3(0.012, 0.01, 0.01), hole);
                         specAmt *= 1.0 - burn; gloss *= 1.0 - burn; metal *= 1.0 - burn; aniso *= 1.0 - burn;
-                        seamDark *= 1.0 - burn; eyeGlow *= 1.0 - burn;
+                        seamDark *= 1.0 - burn; eyeGlow *= 1.0 - burn; slick *= 1.0 - burn * 0.7;
                     }
                 }
 
@@ -614,6 +633,14 @@ Shader "MRP/FlightToon"
                 float lit = smoothstep(0.38, 0.5, ndl);
                 float mid = smoothstep(-0.16, -0.04, ndl);
                 float3 shade = base * float3(0.42, 0.45, 0.6);
+                // 化物の肉・花びら・目は段を切らずになめらかに丸みを出し、陰を深く (濡れて重い肉の塊に見せる)
+                bool organic = mat > 11.5 && mat < 14.5;
+                if (organic)
+                {
+                    lit = smoothstep(0.0, 0.8, ndl);
+                    mid = smoothstep(-0.55, 0.1, ndl);
+                    shade = base * float3(0.16, 0.1, 0.17);
+                }
                 float3 c = lerp(shade, base * 0.8, mid);
                 c = lerp(c, base * 1.06, lit);
                 c *= 1.0 - seamDark;
@@ -629,6 +656,20 @@ Shader "MRP/FlightToon"
                 // 照り (金属・断熱材・電池は強く、広い塗装面は弱く細く)
                 float3 h = normalize(l + vdir);
                 c += smoothstep(specLo, specHi, dot(ns, h)) * lit * specAmt;
+                // 粘液の膜: 段で切らない広い照り (膜の下の肉の丸み) と、こぶで割れた鋭い照り (膜の表面)。
+                // 浅い角度では膜が空と縁の光を映す (陰の側でも縁が濡れて光る)
+                if (slick > 0.0)
+                {
+                    float nh = saturate(dot(ns, h));
+                    float wl = saturate(ndl * 0.8 + 0.3);
+                    c += (pow(nh, 20.0) * 0.24 + pow(nh, 160.0) * 1.7 * (1.0 - rough * 0.6)) * slick * wl * float3(1.0, 0.94, 0.95);
+                    // 膜は周りの空 (画面の上の側) も映す: 光の向きに関係なく、上を向いた丸みに冷たい照りが乗る
+                    float3 hv = normalize(UNITY_MATRIX_V[1].xyz * 0.7 + vdir);
+                    float sv = saturate(dot(ns, hv));
+                    c += (pow(sv, 70.0) * 0.32 + pow(sv, 400.0) * 0.6 * (1.0 - rough * 0.6)) * slick * float3(0.62, 0.68, 0.85);
+                    float fr = pow(1.0 - ndv, 4.0);
+                    c += fr * slick * (_MrpFltRim.rgb * 0.5 + float3(0.16, 0.12, 0.16)) * 0.6;
+                }
                 // 塗装の光沢 (外板): 段に切らずになめらかに変わる広い照りと、浅い角度での映り込み。
                 // 段で切った照りは広い面で斑に見えるので使わない。寄ると凹凸の法線で照りが板ごとに割れる
                 if (gloss > 0.0)
