@@ -565,7 +565,7 @@ Shader "MRP/FlightToon"
                     float3 dir = normalize(mul((float3x3)unity_WorldToObject, -vdir));
                     float3 q = dir * 70.0;
                     float3 cell = floor(q);
-                    float hs = Hash12(cell.xy + cell.z * 17.31);
+                    float hs = Hash12(cell.xy + cell.z * float2(17.31, -29.73));
                     float3 cp = cell + 0.5 + (float3(Hash12(cell.yz), Hash12(cell.zx), Hash12(cell.xy + 3.7)) - 0.5) * 0.6;
                     float sd = length(q - cp);
                     float tw = 0.65 + 0.35 * sin(_Time.y * (1.5 + hs * 4.0) + hs * 40.0);

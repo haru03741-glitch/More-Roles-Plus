@@ -20,10 +20,11 @@ internal static unsafe class Monster
     private const float PullStop = 45f;        // 口のここまで寄ったら引くのをやめる
     // 形の印から読む寸法 (印の種類は tools/make-flight-models.py の MK_TONGUE / MK_TONGUE_TIP / MK_BITE と同じ)
     private const int MkTongue = 7, MkTongueTip = 8, MkBite = 9;
-    private static float _tongueReach = 120f;  // 舌の伸び (入れ子の筒の伸びの合計)
-    private static float _tongueBaseY = -10.1f, _tongueBaseZ = -12.6f, _tongueDirY = 0.1191f, _tongueDirZ = 0.9929f, _tongueRest = 34.6f;
-    private static float _biteY = -3.1f, _biteZ = 33.6f;
-    private static float _bodyRadius = 62f;    // 席の船がこれより化物の中心に寄ると外へ押し返す (体をすり抜けない)
+    // 下の値は今の形 (星を喰う花) と同じ。印が読めなかった時だけ使う
+    private static float _tongueReach = 160f;  // 舌の伸び (入れ子の筒の伸びの合計)
+    private static float _tongueBaseY = 0f, _tongueBaseZ = -6f, _tongueDirY = 0f, _tongueDirZ = 1f, _tongueRest = 63.8f;
+    private static float _biteY = 0f, _biteZ = 124f;
+    private static float _bodyRadius = 150f;   // 席の船がこれより化物の中心に寄ると外へ押し返す (花びらの冠の中へ入らない)
     private static bool _shapeRead;
     internal static float TongueReach { get { ReadShape(); return _tongueReach; } }
 
@@ -32,7 +33,7 @@ internal static unsafe class Monster
         if (_shapeRead) return;
         _shapeRead = true;
         var m = ModelBank.Get(1);
-        if (m?.Markers == null) return;
+        if (m?.Markers == null) { Plugin.Logger.LogWarning("flight monster shape: no markers, using built-in values"); return; }
         bool tip = false;
         float tipY = 0f, tipZ = 0f;
         foreach (var k in m.Markers)

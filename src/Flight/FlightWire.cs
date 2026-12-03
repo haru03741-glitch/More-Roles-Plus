@@ -344,9 +344,10 @@ internal static class FlightWire
         int k = b0;
         if (pl.Model == 1)
         {
-            // 口か目かは自分の画面の顎で決める (口は開いている時・目は閉じている時だけ。違えば胴)
+            // 口か目かは自分の画面の顎で決める (口は開いている時・目は閉じている時だけ。違えば胴)。
+            // 目 (雌しべの先の覆い) は口の真ん中にあるので、口が開いている時に当たれば口として数える
             if (sec == 1 && pl.Jaw < 0.5f) sec = 0;
-            else if (sec == 2 && pl.Jaw >= JawShutMax) sec = 0;
+            else if (sec == 2 && pl.Jaw >= JawShutMax) sec = pl.Jaw >= 0.5f ? (byte)1 : (byte)0;
             k += sec < SecSlots ? sec : 0;
         }
         else HitLast[pid] = sec;

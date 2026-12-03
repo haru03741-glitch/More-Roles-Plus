@@ -1968,10 +1968,10 @@ void Camera(World* w, int local, float dt)
         cu = norm(lerp(cu, tu, k), tu);
     }
     st(w->camF, cf); st(w->camU, cu);
-    // 化物は口を開くと頭が後ろ (カメラの側) へ反るので、頭越しに口の先が見える高さから見る。
-    // 開いている間は舌の付け根まで頭に隠れないよう、開きに合わせてさらに上がる
+    // 化物 (前を向いた花) は蕾の先と開いた花びらの向こうに近くの船が隠れるので、高い所から見下ろす
+    // (間近 180 の船を見る線が蕾の先の上を通る高さ)。開くと花びらが広がるので開きに合わせてさらに上がる
     float jawK = s.model > 0 ? clampf(s.aux[AxHatch], 0, 1) : 0.0f;
-    float heightK = distK * (s.model > 0 ? 3.6f + 3.0f * jawK : 1.0f);
+    float heightK = distK * (s.model > 0 ? 6.0f + 2.0f * jawK : 1.0f);
     V3 want = p - cf * (P[PCamDist] * distK) + cu * (P[PCamHeight] * heightK);
     V3 cp = ld(w->camP);
     if (!w->camInit) { cp = want; w->camInit = 1; w->camFov = P[PFov]; }
