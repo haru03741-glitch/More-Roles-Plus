@@ -18,21 +18,29 @@
 // The patch adds libfusionunwind.so (built by the launcher, exports the unwinder) to the helper's
 // dependencies. Global symbols are searched first, so on a device the helper still binds to the system copy.
 //
+// BepInEx.Unity.IL2CPP's Unity log source resolves the icall UnityEngine.Application::SetLogCallbackDefined in its
+// constructor. Among Us 2026.12.1 for Android ships a libunity without that icall, so the constructor throws and
+// the IL2CPP chainloader stops before any plugin loads. The patch wraps the icall in a try/catch: plugins load,
+// and Unity's own log lines are not forwarded to BepInEx on game builds that lack the icall.
+//
 // A patched ReadyToRun image is written as plain IL: its precompiled code is dropped and the methods are
 // compiled by the JIT on first use. The patch is idempotent.
 //
 // Usage: AndroidDotnetPatch <in zip> <out zip>   (in and out may be the same file)
-//   Patches every System.Diagnostics.Process.dll / MonoMod.Core.dll inside the zip
+//   Patches every System.Diagnostics.Process.dll / MonoMod.Core.dll / BepInEx.Unity.IL2CPP.dll inside the zip
 //   (Android/Launcher/fusionApp/src/main/assets/dotnet-arm64.zip and BepInEx-arm64.zip).
 using System.IO.Compression;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
-string[] targets = ["System.Diagnostics.Process.dll", "MonoMod.Core.dll"];
 const string MethodPrefix = "<TryParseMapsEntry>g__HasReadAndExecFlags";
 const string EnvName = "FUSION_TRANSLATED";
 const string HelperResource = "exhelper_android_arm64.so";
 const string UnwindLibrary = "libfusionunwind.so";
+const string LogSourceAssembly = "BepInEx.Unity.IL2CPP.dll";
+const string LogSourceType = "BepInEx.Unity.IL2CPP.Logging.IL2CPPUnityLogSource";
+const string LogCallbackICall = "UnityEngine.Application::SetLogCallbackDefined";
+string[] targets = ["System.Diagnostics.Process.dll", "MonoMod.Core.dll", LogSourceAssembly];
 
 if (args.Length != 2)
 {
@@ -98,7 +106,9 @@ return 0;
 static byte[] Patch(byte[] image, string name)
 {
     using var module = ModuleDefinition.ReadModule(new MemoryStream(image));
-    var modified = PatchMapsParser(module, name);
+    var modified = name == LogSourceAssembly || name.EndsWith("/" + LogSourceAssembly, StringComparison.Ordinal)
+        ? PatchLogSource(module, name)
+        : PatchMapsParser(module, name);
 
     var helper = module.Resources.OfType<EmbeddedResource>().SingleOrDefault(r => r.Name == HelperResource);
     if (helper != null)
@@ -163,6 +173,46 @@ static bool PatchMapsParser(ModuleDefinition module, string name)
     proc.InsertBefore(ret, isExec);
     method.Body.MaxStackSize = Math.Max(method.Body.MaxStackSize, 2);
     Console.WriteLine($"patched the maps parser in {name}");
+    return true;
+}
+
+static bool PatchLogSource(ModuleDefinition module, string name)
+{
+    var type = module.GetType(LogSourceType) ?? throw new InvalidOperationException($"{name}: no {LogSourceType}");
+    var ctor = type.Methods.Single(m => m.IsConstructor && !m.IsStatic && !m.HasParameters);
+    var body = ctor.Body;
+    if (body.HasExceptionHandlers) return false;
+
+    // ldstr "<icall>"; call ResolveICall<T>(string); ldc.i4.1; callvirt T::Invoke(bool); pop; ret
+    var il = body.Instructions;
+    var first = il.Single(i => i.OpCode == OpCodes.Ldstr && (string)i.Operand == LogCallbackICall);
+    var last = first;
+    while (last != null && last.OpCode != OpCodes.Pop) last = last.Next;
+    if (last == null || last.Next?.OpCode != OpCodes.Ret)
+        throw new InvalidOperationException($"{name}: unexpected code after the {LogCallbackICall} call");
+    var ret = last.Next;
+
+    var runtime = module.AssemblyReferences.First(a => a.Name is "System.Runtime" or "netstandard" or "mscorlib");
+    var exception = new TypeReference("System", "Exception", module, runtime);
+
+    // try { <icall> } catch (Exception) { }
+    var proc = body.GetILProcessor();
+    var leaveTry = proc.Create(OpCodes.Leave_S, ret);
+    var handler = proc.Create(OpCodes.Pop);
+    var leaveCatch = proc.Create(OpCodes.Leave_S, ret);
+    proc.InsertAfter(last, leaveTry);
+    proc.InsertAfter(leaveTry, handler);
+    proc.InsertAfter(handler, leaveCatch);
+    body.ExceptionHandlers.Add(new ExceptionHandler(ExceptionHandlerType.Catch)
+    {
+        TryStart = first,
+        TryEnd = handler,
+        HandlerStart = handler,
+        HandlerEnd = ret,
+        CatchType = module.ImportReference(exception),
+    });
+    body.MaxStackSize = Math.Max(body.MaxStackSize, 2);
+    Console.WriteLine($"wrapped {LogCallbackICall} in {name}");
     return true;
 }
 
