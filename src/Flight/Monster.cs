@@ -8,21 +8,48 @@ namespace MoreRolesPlus.Flight;
 //   噛みつき (右を押している間に口が開き、離すと閉じる): 十分に開いてから閉じた時、口の前にスケルドがいれば大きな傷。
 //   怯み: 目に当たるとホストが配る。口が閉じ、少しの間は技が出ない。
 // 顎の開きと舌の伸びは状態の電文に載り、受け手は部品を動かし、ホストは弱点の倍率に使う。
-// 舌の付け根・噛む点の寸法は化物の形 (monster.mrpm) の部品の配置と同じ値 (体の中心が原点)
+// 舌の付け根・噛む点・体の半径は化物の形 (monster.mrpm) の印から読む (無ければ下の値)
 internal static unsafe class Monster
 {
     // 値 (確かめ用に flight battle set で替える)
     internal static float TongueWait = 6f, TongueDmg = 10f, PullSec = 1.2f, PullSpeed = 70f;
     internal static float BiteReach = 70f, BiteWait = 4f, BiteDmg = 45f, BiteMinOpen = 0.35f;
     internal static float FlinchSec = 0.7f;
-    // 舌の伸びは形の部品で決まる (入れ子の筒 4 本 × 30)
-    internal const float TongueReach = 120f;
     private const float TongueOut = 0.25f, TongueHold = 0.15f, TongueBack = 0.4f, JawOpenSec = 0.5f, JawShutSec = 0.12f;
-    private const float TongueBaseY = -10.1f, TongueBaseZ = -12.6f, TongueDirY = 0.1191f, TongueDirZ = 0.9929f, TongueRest = 34.6f;
-    private const float BiteY = -3.1f, BiteZ = 33.6f;
     private const float SkeldRadius = 22f;     // 舌が触れたとみなすスケルドの中心からの距離
     private const float PullStop = 45f;        // 口のここまで寄ったら引くのをやめる
-    private const float BodyRadius = 62f;      // 席の船がこれより化物の中心に寄ると外へ押し返す (体をすり抜けない)
+    // 形の印から読む寸法 (印の種類は tools/make-flight-models.py の MK_TONGUE / MK_TONGUE_TIP / MK_BITE と同じ)
+    private const int MkTongue = 7, MkTongueTip = 8, MkBite = 9;
+    private static float _tongueReach = 120f;  // 舌の伸び (入れ子の筒の伸びの合計)
+    private static float _tongueBaseY = -10.1f, _tongueBaseZ = -12.6f, _tongueDirY = 0.1191f, _tongueDirZ = 0.9929f, _tongueRest = 34.6f;
+    private static float _biteY = -3.1f, _biteZ = 33.6f;
+    private static float _bodyRadius = 62f;    // 席の船がこれより化物の中心に寄ると外へ押し返す (体をすり抜けない)
+    private static bool _shapeRead;
+    internal static float TongueReach { get { ReadShape(); return _tongueReach; } }
+
+    private static void ReadShape()
+    {
+        if (_shapeRead) return;
+        _shapeRead = true;
+        var m = ModelBank.Get(1);
+        if (m?.Markers == null) return;
+        bool tip = false;
+        float tipY = 0f, tipZ = 0f;
+        foreach (var k in m.Markers)
+        {
+            if (k.Kind == MkTongue)
+            {
+                float l = MathF.Sqrt(k.Dy * k.Dy + k.Dz * k.Dz);
+                if (l < 1e-4f) continue;
+                _tongueBaseY = k.Py; _tongueBaseZ = k.Pz; _tongueDirY = k.Dy / l; _tongueDirZ = k.Dz / l;
+                if (k.Id > 0) _tongueReach = k.Id;
+            }
+            else if (k.Kind == MkTongueTip) { tip = true; tipY = k.Py; tipZ = k.Pz; }
+            else if (k.Kind == MkBite) { _biteY = k.Py; _biteZ = k.Pz; if (k.Id > 0) _bodyRadius = k.Id; }
+        }
+        if (tip) _tongueRest = MathF.Max(1f, (tipY - _tongueBaseY) * _tongueDirY + (tipZ - _tongueBaseZ) * _tongueDirZ);
+        Plugin.Logger.LogInfo($"flight monster shape: tongue base=({_tongueBaseY:F1},{_tongueBaseZ:F1}) rest={_tongueRest:F1} reach={_tongueReach:F0} bite=({_biteY:F1},{_biteZ:F1}) body={_bodyRadius:F0}");
+    }
     private const float RepelSpeed = 90f;
 
     internal static float Jaw { get; private set; }
@@ -48,6 +75,7 @@ internal static unsafe class Monster
     internal static void TickLocal(IntPtr world, int local, int model, ref FlightNative.Input input, float dt)
     {
         double now = FlightWire.Mono();
+        ReadShape();
         if (model != 1)
         {
             Jaw = Tongue = 0f;
@@ -142,9 +170,9 @@ internal static unsafe class Monster
         if (!SeatPose(out float sx, out float sy, out float sz)) return false;
         float* m = stackalloc float[10];
         FlightNative.Get(world, local, m);
-        float len = TongueRest + ext * TongueReach;
-        Rot(m, 0f, TongueBaseY, TongueBaseZ, out float ax, out float ay, out float az);
-        Rot(m, 0f, TongueBaseY + TongueDirY * len, TongueBaseZ + TongueDirZ * len, out float bx, out float by, out float bz);
+        float len = _tongueRest + ext * _tongueReach;
+        Rot(m, 0f, _tongueBaseY, _tongueBaseZ, out float ax, out float ay, out float az);
+        Rot(m, 0f, _tongueBaseY + _tongueDirY * len, _tongueBaseZ + _tongueDirZ * len, out float bx, out float by, out float bz);
         ax += m[0]; ay += m[1]; az += m[2];
         bx += m[0]; by += m[1]; bz += m[2];
         float dx = bx - ax, dy = by - ay, dz = bz - az;
@@ -160,7 +188,7 @@ internal static unsafe class Monster
         if (!SeatPose(out float sx, out float sy, out float sz)) return false;
         float* m = stackalloc float[10];
         FlightNative.Get(world, local, m);
-        Rot(m, 0f, BiteY, BiteZ, out float bx, out float by, out float bz);
+        Rot(m, 0f, _biteY, _biteZ, out float bx, out float by, out float bz);
         float dx = m[0] + bx - sx, dy = m[1] + by - sy, dz = m[2] + bz - sz;
         return dx * dx + dy * dy + dz * dz <= BiteReach * BiteReach;
     }
@@ -187,7 +215,7 @@ internal static unsafe class Monster
         if (slot < 0 || !Arena.SlotState(slot, m)) { _pullUntil = 0; return; }
         float* me = stackalloc float[10];
         FlightNative.Get(world, local, me);
-        Rot(m, 0f, BiteY, BiteZ, out float bx, out float by, out float bz);
+        Rot(m, 0f, _biteY, _biteZ, out float bx, out float by, out float bz);
         float dx = m[0] + bx - me[0], dy = m[1] + by - me[1], dz = m[2] + bz - me[2];
         float d = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
         if (d < PullStop) { _pullUntil = 0; return; }
@@ -206,10 +234,10 @@ internal static unsafe class Monster
         FlightNative.Get(world, local, me);
         float dx = me[0] - m[0], dy = me[1] - m[1], dz = me[2] - m[2];
         float d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 >= BodyRadius * BodyRadius) return;
+        if (d2 >= _bodyRadius * _bodyRadius) return;
         float d = MathF.Sqrt(d2);
         if (d < 1e-3f) { dx = 0f; dy = 1f; dz = 0f; d = 1f; }
-        float k = RepelSpeed * (1f + (BodyRadius - d) / BodyRadius) / d;
+        float k = RepelSpeed * (1f + (_bodyRadius - d) / _bodyRadius) / d;
         float* v = stackalloc float[3] { dx * k, dy * k, dz * k };
         FlightNative.Bump(world, local, v);
         _pullUntil = 0;

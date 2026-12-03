@@ -11,8 +11,8 @@
 // 10 = 装甲帯 (縦のヘアラインの厚い板・継ぎ目を押さえる帯金とボルト・横に長く伸びる照り)。
 // 11 = シールドの光 (頂点の色の a で決めた光る強さに、船ごとの _Shield を掛ける。消えている時は無地)。
 // 12 = 肉 (まだらと透ける血管・湿った照り・陰の側に血の色が透ける) / 13 = 目 (黒目は見ている人の方を向く・濡れた照り) /
-// 14 = 羽 (模様の座標 = 羽軸からの横 -1..1 と根元からの長さ。羽軸・斜めの羽枝・縁の割れ・逆光で透ける) /
-// 15 = 磨いた青銅 (継ぎ目の区切り・槌の跡・くぼみの緑青。模様の座標 = 輪の周 (一周 96) と断面の長さ)。
+// 14 = 真珠層の花びら (模様の座標 = 横 -1..1 と根元からの長さ。見る角度で色のずれる膜・筋・成長の縞・縁へにじむ血の色・逆光で透ける) /
+// 15 = 呑んだ星空 (見ている向きの先に瞬く星と星雲・光を受けず自ら光る)。
 // 番号に 16 を足した面は、投影でなく頂点の TEXCOORD2 (模様の座標 × 1/128) で模様を描く (船体の丸い肩: 縁に沿って巻く座標)。
 // その座標は一周 U_PERIOD で戻るので、板やタイルの番号は一周の個数で折り返して、戻った所で模様をつなげる。
 // 模様は部品が動く前の位置 (形の座標) で描くので、動く部品に貼り付いたまま動く。
@@ -42,14 +42,14 @@ Shader "MRP/FlightToon"
         return v + q.w * t + cross(q.xyz, t);
     }
 
-    // 羽根 (材質 14 + 模様の座標の印 16) の先が風に震える。翼の面は前を向いているので前後 (形の z) へ揺らす
-    // (羽根の表と裏の点が同じ向きに動くので厚みは変わらない)。先ほど大きく、根元は動かない
+    // 花びら (材質 14 + 模様の座標の印 16) の先と縁が細かく震える。表と裏の点が同じ向きに動くので厚みは変わらない。
+    // 根元は動かず、先と縁ほど大きく (模様の座標 = 横 -1..1・根元 0 → 先 64/128)
     float3 Flutter(float3 pos, float4 nrm, float2 uv)
     {
         if (abs(floor(nrm.w * 127.0 + 0.5) - 30.0) > 0.5) return pos;
-        float wgt = saturate(uv.y * 128.0 / 45.0);
-        float ph = _Time.y * 4.7 + dot(pos, float3(0.19, 0.13, 0.17));
-        pos.z += (sin(ph) * 0.3 + sin(ph * 2.3 + 1.1) * 0.12) * wgt * wgt;
+        float wgt = saturate(uv.y * 2.0) * (0.4 + 0.6 * abs(uv.x * 128.0));
+        float ph = _Time.y * 3.1 + dot(pos, float3(0.07, 0.05, 0.06));
+        pos.z += (sin(ph) * 0.9 + sin(ph * 2.3 + 1.1) * 0.35) * wgt * wgt;
         return pos;
     }
 
@@ -317,8 +317,9 @@ Shader "MRP/FlightToon"
                 float3 n0 = n;   // 凹凸を足す前の法線 (縁の照り返しと浅い角度の映り込み。凹凸の急な斜面に線が出ないように)
                 float specAmt = 0.0, specLo = 0.955, specHi = 0.975, metal = 0.0, seamDark = 0.0, gloss = 0.0;
                 float aniso = 0.0;   // 縦のヘアラインの照り (横に長く伸びる) の強さ
-                float sss = 0.0;     // 陰の側に透ける血の色 (肉・羽)
+                float sss = 0.0;     // 陰の側に透ける血の色 (肉・花びら)
                 float eyeGlow = 0.0; // 目の虹彩の光 (陰に関係なく見える)
+                float starGlow = 0.0; // 喉の星空 (光を受けず自ら光る)
 
                 if (mat < 0.5) { }
                 else if (mat < 1.5)
@@ -534,38 +535,49 @@ Shader "MRP/FlightToon"
                 }
                 else if (mat > 13.5 && mat < 14.5)
                 {
-                    // 羽: 羽軸 (明るい細い筋)・羽枝 (先へ斜めに流れる細い筋・1 画素より細くなると平均)・縁ほど暗く・ところどころ羽枝が割れる
-                    float u = uvp.x, au = abs(u), v = uvp.y;
-                    float fwu = max(fwidth(u), 1e-4);
-                    float rach = 1.0 - smoothstep(0.04, 0.04 + fwu * 1.5, au);
-                    float bph = v * 2.4 - au * 3.2;
-                    float bfw = max(fwidth(bph), 1e-4);
-                    float bs = 1.0 - smoothstep(0.22, 0.22 + bfw * 1.5, abs(frac(bph) - 0.5));
-                    bs = lerp(bs, 0.5, smoothstep(0.25, 0.7, bfw));
-                    float split = step(0.84, Hash12(float2(floor(bph * 0.2), sign(u) + floor(lp.x * 0.05)))) * smoothstep(0.45, 0.85, au);
-                    base *= 0.9 + 0.12 * bs;
-                    base *= 1.0 - 0.2 * smoothstep(0.55, 1.0, au) - split * 0.3;
-                    base = lerp(base, base * float3(0.8, 0.76, 0.72), Noise3(lp * 0.07).x * 0.55);
-                    base = lerp(base, float3(0.95, 0.93, 0.88), rach * 0.65);
-                    specAmt = 0.14; specLo = 0.94; specHi = 0.98;
+                    // 真珠層の花びら (外の面): 見る角度と場所で色がずれる薄い膜の虹色・根元から先へ走る筋・
+                    // 幅に沿った成長の縞 (1 画素より細くなると平均)・縁と先へ血の色がにじむ・薄い所は光が透ける
+                    float u = uvp.x, au = abs(u), v = uvp.y / 64.0;
+                    float ndv0 = saturate(dot(n0, vdir));
+                    float film = v * 1.6 + (1.0 - ndv0) * 1.8 + Noise3(lp * 0.025).x * 1.2;
+                    float3 irid = 0.5 + 0.5 * cos(6.2831853 * (film + float3(0.0, 0.33, 0.67)));
+                    base = lerp(base, base * (0.8 + 0.36 * irid), 0.32);
+                    float vph = u * 7.0 + 0.25 * sin(v * 9.0 + u * 2.0);
+                    float vfw = max(fwidth(vph), 1e-4);
+                    float vein = 1.0 - smoothstep(0.06, 0.06 + vfw * 1.5, abs(frac(vph) - 0.5) * (1.0 - v * 0.4));
+                    vein = lerp(vein, 0.12, smoothstep(0.2, 0.6, vfw));
+                    float gph = v * 26.0 + Noise3(lp * 0.06).y * 2.0;
+                    float gfw = max(fwidth(gph), 1e-4);
+                    float band = 1.0 - smoothstep(0.1, 0.1 + gfw * 1.5, abs(frac(gph) - 0.5));
+                    band = lerp(band, 0.2, smoothstep(0.2, 0.6, gfw));
+                    base *= 1.0 - 0.1 * band;
+                    base = lerp(base, float3(0.98, 0.94, 0.97), vein * 0.25);
+                    float bleed = smoothstep(0.7, 1.0, au) * 0.5 + smoothstep(0.75, 1.0, v) * 0.6;
+                    bleed *= 0.6 + 0.4 * Noise3(lp * 0.08 + 4.0).z;
+                    base = lerp(base, float3(0.55, 0.06, 0.12), saturate(bleed));
+                    specAmt = 0.55; specLo = 0.95; specHi = 0.985;
                     sss = 0.5;
                 }
                 else if (mat > 14.5 && mat < 15.5)
                 {
-                    // 磨いた青銅: 周に沿った板の継ぎ目・槌の跡 (照りの法線だけ)・くぼみの緑青
-                    float2 g = float2(uvp.x / 4.0, 0.5);
-                    seamDark = GridLine(g, float2(0.025, 0.0)) * 0.45;
-                    float pat = smoothstep(0.55, 0.8, Noise3(lp * 0.22).x);
-                    base = lerp(base, float3(0.3, 0.5, 0.42), pat * 0.5);
-                    float3 hq = lp * 1.1;
-                    float hf = 1.0 - smoothstep(0.2, 0.6, length(fwidth(hq)));
-                    ns = normalize(n + mul((float3x3)unity_ObjectToWorld, Noise3(hq) - 0.5) * 0.35 * hf);
-                    metal = 0.85 * (1.0 - pat * 0.6);
-                    specAmt = 0.65 * (1.0 - pat * 0.7); specLo = 0.92; specHi = 0.965;
+                    // 喉の奥 = 呑んだ星空: 面の模様でなく見ている向きの先に星を置く (覗くと奥行きの無い別の空が続いて見える)。
+                    // 星は向きの格子ごとに 1 つ・瞬く・薄い星雲の色。光を受けず自ら光る
+                    float3 dir = normalize(mul((float3x3)unity_WorldToObject, -vdir));
+                    float3 q = dir * 70.0;
+                    float3 cell = floor(q);
+                    float hs = Hash12(cell.xy + cell.z * 17.31);
+                    float3 cp = cell + 0.5 + (float3(Hash12(cell.yz), Hash12(cell.zx), Hash12(cell.xy + 3.7)) - 0.5) * 0.6;
+                    float sd = length(q - cp);
+                    float tw = 0.65 + 0.35 * sin(_Time.y * (1.5 + hs * 4.0) + hs * 40.0);
+                    float star = step(0.93, hs) * (1.0 - smoothstep(0.04, 0.14, sd)) * tw;
+                    float neb = Noise3(dir * 3.0 + _Time.y * 0.01).x;
+                    float3 sky = lerp(float3(0.03, 0.01, 0.07), float3(0.22, 0.05, 0.2), smoothstep(0.45, 0.8, neb));
+                    base = sky + star * lerp(float3(1.0, 0.85, 0.65), float3(0.7, 0.8, 1.0), hs);
+                    starGlow = 0.4;
                 }
 
                 // 撃たれた跡: 縁のぎざぎざな焦げ → 真ん中の裂けた穴。新しい跡は縁が熱で赤く光り、冷めていく。
-                // 化物 (肉・羽・目) は焦げでなく赤黒い傷で、光るのは傷から漏れる金の光
+                // 化物 (肉・花びら・目) は焦げでなく赤黒い傷で、光るのは傷から漏れる金の光
                 float scarGlow = 0.0;
                 bool flesh = mat > 11.5;
                 if (_ScarBase >= 0.0)
@@ -656,14 +668,14 @@ Shader "MRP/FlightToon"
                     float flick = 0.82 + 0.18 * sin(_Time.y * 7.0 + dot(lp, float3(1.7, 0.9, 2.3)));
                     glow *= saturate(_Shield) * flick;
                 }
-                // 肉と羽は薄い所から光が透ける: 陰の側と縁に血の色 (肉) / 白い光 (羽)
+                // 肉と花びらは薄い所から光が透ける: 陰の側と縁に血の色 (肉) / 淡い桃色の光 (花びら)
                 if (sss > 0.0)
                 {
                     float back = saturate(-ndl * 0.6 + 0.4) * (1.0 - lit);
-                    float3 tint = mat < 13.0 ? float3(0.7, 0.12, 0.08) : float3(0.5, 0.48, 0.44);
+                    float3 tint = mat < 13.0 ? float3(0.7, 0.12, 0.08) : float3(0.62, 0.42, 0.5);
                     c += base * tint * (back * 0.35 + rim * 0.25) * sss;
                 }
-                glow = max(glow, eyeGlow * 0.3);
+                glow = max(max(glow, eyeGlow * 0.3), starGlow);
                 c = lerp(c, base * (1.0 + glow * 0.9), saturate(glow * 3.0));
                 if (mat > 7.5 && mat < 8.5)
                 {

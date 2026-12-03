@@ -403,7 +403,7 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
             float ang = ph + spin * q.age, ca = cosf(ang), sa = sinf(ang);
             V3 r = (cr * ca + cu * sa) * size, u = (cu * ca - cr * sa) * size;
             vs[0] = p - r - u; vs[1] = p + r - u; vs[2] = p + r + u; vs[3] = p - r + u;
-            // 形: 岩 1〜3 / ゴミ 0〜3 / 外板の破片 4〜6 / 羽根 7
+            // 形: 岩 1〜3 / ゴミ 0〜3 / 外板の破片 4〜6 / 花びら 7
             int shp = q.kind == 2 ? 1 + (h >> 20) % 3 : q.kind == 5 ? 4 + (h >> 20) % 3 : q.kind == 6 ? 7 : (h >> 20) & 3;
             float sh = (float)shp * 2.0f;
             float uvc[4][2] = { { -4, sh }, { -3, sh }, { -3, sh + 1 }, { -4, sh + 1 } };
@@ -1127,20 +1127,20 @@ void AddFrag(World* w, V3 p, V3 v, float life, float size, int model, const uint
     Emit(w, kind, p, v, life, size, size * 0.9f, drag, c0, c1);
 }
 
-// 外板の欠片の色 (白い外板・紺の帯・焦げ) と化物の欠片 (羽・肉)。光らない (a が大きい) 暗めの色 = 陰の側の明るさ
+// 外板の欠片の色 (白い外板・紺の帯・焦げ) と化物の欠片 (花びら・肉)。光らない (a が大きい) 暗めの色 = 陰の側の明るさ
 static const uint8_t DebHull0[4] = { 176, 180, 188, 240 }, DebHull1[4] = { 96, 98, 104, 220 };
 static const uint8_t DebNavy0[4] = { 70, 82, 124, 240 }, DebNavy1[4] = { 36, 40, 60, 220 };
 static const uint8_t DebChar0[4] = { 58, 52, 48, 240 }, DebChar1[4] = { 26, 24, 22, 220 };
-static const uint8_t DebFeather0[4] = { 150, 146, 138, 230 }, DebFeather1[4] = { 96, 92, 88, 160 };
+static const uint8_t DebPetal0[4] = { 196, 176, 192, 230 }, DebPetal1[4] = { 130, 40, 64, 170 };
 static const uint8_t DebFlesh0[4] = { 120, 70, 64, 235 }, DebFlesh1[4] = { 60, 24, 22, 220 };
 
-// 返り値 = 粒の種類 (5 = 外板の破片・6 = 羽根・2 = 肉の塊)
+// 返り値 = 粒の種類 (5 = 外板の破片・6 = 花びら・2 = 肉の塊)
 static int DebColor(World* w, int model, const uint8_t*& c0, const uint8_t*& c1)
 {
     float u = rnd(w);
     if (model == 1)
     {
-        if (u < 0.6f) { c0 = DebFeather0; c1 = DebFeather1; return 6; }
+        if (u < 0.6f) { c0 = DebPetal0; c1 = DebPetal1; return 6; }
         c0 = DebFlesh0; c1 = DebFlesh1; return 2;
     }
     if (u < 0.55f) { c0 = DebHull0; c1 = DebHull1; }
@@ -1231,7 +1231,7 @@ void FxBreach(World* w, int idx, V3 dir, float power, int push)
     }
 }
 
-// 船が落ちた時: 大きな破片が燃えながら散り、細かい欠片が飛ぶ (爆発の火の玉と煙は FxExplode)。化物は羽と光と血
+// 船が落ちた時: 大きな破片が燃えながら散り、細かい欠片が飛ぶ (爆発の火の玉と煙は FxExplode)。化物は花びらと光と血
 void FxWreck(World* w, int idx)
 {
     Ship& s = w->ship[idx];
