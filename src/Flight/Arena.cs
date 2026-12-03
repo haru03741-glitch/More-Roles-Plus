@@ -67,6 +67,9 @@ internal static unsafe class Arena
     // 一瞬だけ照らす光 (砲口の閃光・当たり・爆発)。部品と同じく C++ が中身へ直接書く
     private static Il2CppStructArray<Vector4> _lightArr;
     private static float* _lightPtr;
+    private static Il2CppStructArray<Vector4> _scarArr;
+    private static float* _scarPtr;
+    private static int _scarsId, _scarBaseId;
     private static int _lightsId;
 
     // 確かめ用: 自分の船 (スケルド) と的の船を n 隻出して入る
@@ -302,6 +305,8 @@ internal static unsafe class Arena
         _partBaseId = Shader.PropertyToID("_PartBase");
         _partsId = Shader.PropertyToID("_MrpFltParts");
         _lightsId = Shader.PropertyToID("_MrpFltLights");
+        _scarsId = Shader.PropertyToID("_MrpFltScars");
+        _scarBaseId = Shader.PropertyToID("_ScarBase");
         _mpb ??= new MaterialPropertyBlock();
         PartArray();
 
@@ -538,6 +543,8 @@ internal static unsafe class Arena
             FlightCars.WriteSlots(_lightPtr, LocalShipPos);
             Shader.SetGlobalVectorArray(_lightsId, _lightArr);
         }
+        // 撃たれた跡 (焦げと裂け目) は変わった時だけ渡す
+        if (_scarPtr != null && FlightNative.Scars(_world, _scarPtr) != 0) Shader.SetGlobalVectorArray(_scarsId, _scarArr);
         if (a.Steps == 0) _idleFrames++;
 
         for (int k = 0; k < _shipN; k++)
@@ -677,6 +684,49 @@ internal static unsafe class Arena
         FlightNative.Aux(_world, slot, FlightNative.AuxAimPitch, tongue);
     }
 
+    // 化物の技が当たった船 (pid = 受けた人・from = 化物の人): 当たった側が裂け、化物から離れる向きへ押されて揺れる。
+    // push = 自分の船を本当に押し出す (受けた本人の画面だけ)
+    internal static void StrikeImpact(int pid, int from, float power, bool push)
+    {
+        if (!Active || _world == IntPtr.Zero) return;
+        var lp = PlayerControl.LocalPlayer;
+        int me = lp ? lp.PlayerId : -1;
+        int ts = pid == me ? _local : SlotOf(pid), fs = from == me ? _local : SlotOf(from);
+        if (ts < 0 || fs < 0 || ts == fs) return;
+        float* a = _shipOut + ts * 8, b = _shipOut + fs * 8;
+        float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+        float l = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        if (l < 1e-3f) return;
+        float* d = stackalloc float[3] { dx / l, dy / l, dz / l };
+        FlightNative.Breach(_world, ts, d, power, push ? 1 : 0);
+        // 受けた本人と噛んだ本人には外板が裂ける音
+        if (push || from == me) FlightSound.Crash(push ? 1f : 0.5f);
+    }
+
+    internal static bool DebugHurt(int slot, string op, float v, bool push)
+    {
+        if (!Active || _world == IntPtr.Zero || slot < 0 || slot >= _shipN || ShipT[slot] is null) return false;
+        if (op == "hp") { Hp[slot] = MaxHp(ShipModel[slot]) * v; FlightNative.Hp(_world, slot, Hp[slot]); return true; }
+        if (op == "wreck") { Sink(slot); return true; }
+        if (op == "scars")
+        {
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < FlightNative.MaxScars && _scarPtr != null; i++) { float* q = _scarPtr + (slot * FlightNative.MaxScars + i) * 4; sb.Append($" ({q[0]:0.0},{q[1]:0.0},{q[2]:0.0},{q[3]:0.00})"); }
+            Plugin.Logger.LogInfo("flight scars" + sb);
+            return true;
+        }
+        // 押す向き = 他の船からこの船へ (他に船が無ければ船の後ろへ)
+        float* a = _shipOut + slot * 8;
+        int other = slot == _local ? (_shipN > 1 ? (_local == 0 ? 1 : 0) : -1) : _local;
+        float dx = 0, dy = 0, dz = -1;
+        if (other >= 0) { float* b = _shipOut + other * 8; dx = a[0] - b[0]; dy = a[1] - b[1]; dz = a[2] - b[2]; }
+        float l = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        if (l < 1e-3f) { dx = 0; dy = 0; dz = -1; l = 1; }
+        float* d = stackalloc float[3] { dx / l, dy / l, dz / l };
+        FlightNative.Breach(_world, slot, d, v, push ? 1 : 0);
+        return true;
+    }
+
     // 遠くの操縦者 pid の船の番号 (無ければ -1)
     internal static int SlotOf(int pid)
     {
@@ -739,6 +789,7 @@ internal static unsafe class Arena
     private static void Sink(int slot)
     {
         float* so = _shipOut + slot * 8;
+        FlightNative.Wreck(_world, slot);
         FlightNative.Explode(_world, so, ShipModel[slot] == 0 ? 1.2f : 2.0f);
         FlightNative.Despawn(_world, slot);
     }
@@ -856,6 +907,7 @@ internal static unsafe class Arena
                 {
                     // 落ちた船の真ん中で爆発させてから消す (閃光の陰で消えるので途切れが見えない)
                     float* so = _shipOut + target * 8;
+                    FlightNative.Wreck(_world, target);
                     FlightNative.Explode(_world, so, ShipModel[target] == 0 ? 1.2f : 2.0f);
                     FlightNative.Despawn(_world, target);
                     _kills++;
@@ -887,6 +939,7 @@ internal static unsafe class Arena
         _mpb.SetFloat(_flashId, Flash[k] * 0.8f);
         _mpb.SetFloat(_shieldId, Shield[k]);
         _mpb.SetFloat(_partBaseId, _partPtr != null && k < FlightNative.PartShips ? k * FlightNative.MaxParts * 2 : -1f);
+        _mpb.SetFloat(_scarBaseId, _scarPtr != null ? k * FlightNative.MaxScars : -1f);
         ShipR[k].SetPropertyBlock(_mpb);
     }
 
@@ -912,6 +965,25 @@ internal static unsafe class Arena
         }
         Shader.SetGlobalVectorArray(_partsId, _partArr);
         LightArray();
+        ScarArray();
+    }
+
+    private static void ScarArray()
+    {
+        int n = FlightNative.MaxShips * FlightNative.MaxScars;
+        if (_scarArr == null || _scarArr.Length != n)
+        {
+            _scarArr = new Il2CppStructArray<Vector4>((long)n);
+            _scarPtr = null;
+            var probe = new Vector4(1.5f, -2.25f, 3.125f, 7f);
+            _scarArr[1] = probe;
+            float* p = (float*)(IL2CPP.Il2CppObjectBaseToPtrNotNull(_scarArr) + 4 * IntPtr.Size);
+            if (p[4] == probe.x && p[5] == probe.y && p[6] == probe.z && p[7] == probe.w) _scarPtr = p;
+            else Plugin.Logger.LogError("flight: scar array layout mismatch (no hull scars)");
+        }
+        // 跡の無い形 (半径 0)
+        for (int i = 0; i < n; i++) _scarArr[i] = Vector4.zero;
+        Shader.SetGlobalVectorArray(_scarsId, _scarArr);
     }
 
     private static void LightArray()

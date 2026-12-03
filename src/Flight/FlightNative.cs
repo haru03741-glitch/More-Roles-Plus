@@ -9,6 +9,7 @@ internal static unsafe class FlightNative
 {
     internal const int BoltStride = 24;
     internal const int MaxShips = 8;
+    internal const int MaxScars = 4;
     internal const int MaxBolts = 1024;
     internal const int MaxFx = 2048 + 320 + 8 * 8 * 3; // 粒 + 宇宙の塵 + 噴射口の炎 (船 8 隻 × 噴射口 8 × 板 3)
     internal const int MaxParts = 48;
@@ -92,6 +93,9 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, void> View;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int, void> Car;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, void> Bump;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, float, int, void> Breach;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, void> Wreck;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int> Scars;
 
     private static int _state; // 0 = 未 / 1 = 使える / 2 = 使えない
 
@@ -124,6 +128,9 @@ internal static unsafe class FlightNative
             View = (delegate* unmanaged[Cdecl]<IntPtr, float*, void>)Need("mrp_flt_view");
             Car = (delegate* unmanaged[Cdecl]<IntPtr, float*, int, void>)Need("mrp_flt_car");
             Bump = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, void>)Need("mrp_flt_bump");
+            Breach = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float, int, void>)Need("mrp_flt_breach");
+            Wreck = (delegate* unmanaged[Cdecl]<IntPtr, int, void>)Need("mrp_flt_wreck");
+            Scars = (delegate* unmanaged[Cdecl]<IntPtr, float*, int>)Need("mrp_flt_scars");
             // 構造体の大きさが C++ と違えば口を開けない (片方だけ欄を足した時に壊れた値で動かさない)
             int cs = Size(), ms = sizeof(FrameArgs);
             if (cs != ms) throw new InvalidOperationException($"FrameArgs size C++ {cs} != C# {ms}");

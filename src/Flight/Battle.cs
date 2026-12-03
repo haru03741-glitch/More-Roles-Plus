@@ -169,7 +169,8 @@ internal static class Battle
     public static int StrikesRefused;
     private static void HostStrike(PlayerControl sender, byte kind)
     {
-        if (!Active || !sender || sender.PlayerId != AbyssId || SeatPid < 0 || MonsterHp <= 0 || kind > 1) { StrikesRefused++; return; }
+        // 席の人は下の 7 ビットで配るので 128 以上は扱えない
+        if (!Active || !sender || sender.PlayerId != AbyssId || SeatPid < 0 || SeatPid >= 0x80 || MonsterHp <= 0 || kind > 1) { StrikesRefused++; return; }
         double now = FlightWire.Mono();
         // 待ちは手元より少し短く見る (電文の揺れで正しい技を捨てないように)
         if (kind == 0 ? now - _hostTongueAt < Monster.TongueWait * 0.8 : now - _hostBiteAt < Monster.BiteWait * 0.8) { StrikesRefused++; return; }
@@ -179,12 +180,11 @@ internal static class Battle
         float reach = (kind == 0 ? Monster.TongueReach + 40f : Monster.BiteReach + 40f) + StrikeSlack;
         if ((mp - sp).sqrMagnitude > reach * reach) { StrikesRefused++; return; }
         if (!FlightWire.HostStrike((byte)SeatPid, kind == 0 ? Monster.TongueDmg : Monster.BiteDmg)) { StrikesRefused++; return; }
-        if (kind == 0)
-        {
-            _hostTongueAt = now;
-            GrabCall.Send((byte)SeatPid);
-            OnGrab((byte)SeatPid);
-        }
+        // 当たった技を全員へ (下の 7 ビット = 席の人・上の 1 ビット = 噛みつき)。受けた船の裂ける様子と押し出しは各自の画面で出す
+        byte hit = (byte)(SeatPid | (kind == 1 ? 0x80 : 0));
+        GrabCall.Send(hit);
+        OnGrab(hit);
+        if (kind == 0) _hostTongueAt = now;
         else
         {
             _hostBiteAt = now;
@@ -193,10 +193,16 @@ internal static class Battle
         }
     }
 
-    private static void OnGrab(byte pid)
+    private static void OnGrab(byte v)
     {
+        int pid = v & 0x7F;
+        bool bite = (v & 0x80) != 0;
         var lp = PlayerControl.LocalPlayer;
-        if (Active && lp && lp.PlayerId == pid && Arena.Active && Arena.LocalModel == 0) Monster.Grabbed();
+        bool mine = Active && lp && lp.PlayerId == pid && Arena.Active && Arena.LocalModel == 0;
+        if (!Active || !Arena.Active) return;
+        // 噛まれた船は引き寄せを切って弾き飛ばす (引き寄せは毎フレーム押す速さを入れ直すので、残すと押し出しが消える)
+        if (mine) { if (bite) Monster.Released(); else Monster.Grabbed(); }
+        Arena.StrikeImpact(pid, AbyssId, bite ? 1.2f : 0.4f, mine && bite);
     }
 
     private static void OnFlinch(byte pid)

@@ -394,7 +394,7 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
             vs[0] = p - r - u; vs[1] = p + r - u; vs[2] = p + r + u; vs[3] = p - r + u;
             PutQuad(out, n++, vs, col, uvRound);
         }
-        else if (q.kind == 2 || q.kind == 3)
+        else if (q.kind == 2 || q.kind == 3 || q.kind == 5 || q.kind == 6)
         {
             // 番号から決まる向きと回る速さ (-3..3 回転/秒)・形 (4 種)
             uint32_t h = (uint32_t)i * 2654435761u;
@@ -403,7 +403,9 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
             float ang = ph + spin * q.age, ca = cosf(ang), sa = sinf(ang);
             V3 r = (cr * ca + cu * sa) * size, u = (cu * ca - cr * sa) * size;
             vs[0] = p - r - u; vs[1] = p + r - u; vs[2] = p + r + u; vs[3] = p - r + u;
-            float sh = (float)(q.kind == 2 ? 1 + (h >> 20) % 3 : (h >> 20) & 3) * 2.0f;
+            // 形: 岩 1〜3 / ゴミ 0〜3 / 外板の破片 4〜6 / 羽根 7
+            int shp = q.kind == 2 ? 1 + (h >> 20) % 3 : q.kind == 5 ? 4 + (h >> 20) % 3 : q.kind == 6 ? 7 : (h >> 20) & 3;
+            float sh = (float)shp * 2.0f;
             float uvc[4][2] = { { -4, sh }, { -3, sh }, { -3, sh + 1 }, { -4, sh + 1 } };
             PutQuad(out, n++, vs, col, uvc);
         }
@@ -455,7 +457,29 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
 // 部品の動き = 船の中の座標で p' = rot(q, p * s) + t
 struct Xf { Q4 q; V3 t; float s; };
 
-// 船の部品を全部計算する (親が先に並ぶ)。値は partV・回り続ける分は世界の時刻から
+// 生き物の揺れの形 (x = 周期の数)。1 = 正弦・2 = 息 (0..1・吸うのはゆっくり)・3 = 不規則な揺れ・4 = 時々の小さなひきつり
+static float IdleWave(int kind, float x)
+{
+    const float T = 6.2831853f;
+    switch (kind)
+    {
+    case 1: return sinf(T * x);
+    case 2: { float c = 0.5f - 0.5f * cosf(T * x); return c * c * (3.0f - 2.0f * c); }
+    case 3: return 0.6f * sinf(T * x) + 0.25f * sinf(T * x * 2.31f + 1.3f) + 0.3f * sinf(T * x * 0.43f + 0.7f);
+    case 4:
+    {
+        float cyc = floorf(x), f = x - cyc;
+        uint32_t h = (uint32_t)(int32_t)cyc * 2654435761u;
+        if ((h >> 28) < 9 || f > 0.12f) return 0.0f;   // 周期のおよそ半分だけ
+        return sinf(f / 0.12f * 3.1415927f) * (((h >> 20) & 1) ? 1.0f : -1.0f);
+    }
+    }
+    return 0.0f;
+}
+
+// 船の部品を全部計算する (親が先に並ぶ)。値は partV・回り続ける分は世界の時刻から。
+// 動き方の上の桁 = 揺れ (4..7 ビット = 形・8..15 = 周波数 × 100・16..23 = 位相 × 256)。揺れる部品の spin は揺れの大きさ
+// (時刻だけで決まるので、どの画面でも同じに揺れて通信は要らない)
 void PartXfs(const World* w, const Ship& s, Xf* out)
 {
     const Model& m = w->model[s.model];
@@ -465,13 +489,20 @@ void PartXfs(const World* w, const Ship& s, Xf* out)
         const Part& pt = m.part[i];
         V3 pv = ld(pt.pivot), ax = ld(pt.axis);
         float v = s.partV[i];
-        Xf x = { { 0, 0, 0, 1 }, { 0, 0, 0 }, 1.0f };
-        if (pt.mode == PmRotate)
+        int mode = pt.mode & 3, wave = (pt.mode >> 4) & 15;
+        float spin = pt.spin;
+        if (wave)
         {
-            x.q = qaxis(ax, (v + pt.spin * tm) * Deg);
+            v += spin * IdleWave(wave, tm * (float)((pt.mode >> 8) & 255) * 0.01f + (float)((pt.mode >> 16) & 255) / 256.0f);
+            spin = 0;
+        }
+        Xf x = { { 0, 0, 0, 1 }, { 0, 0, 0 }, 1.0f };
+        if (mode == PmRotate)
+        {
+            x.q = qaxis(ax, (v + spin * tm) * Deg);
             x.t = pv - rot(x.q, pv);
         }
-        else if (pt.mode == PmScale)
+        else if (mode == PmScale)
         {
             x.s = v;
             x.t = pv - pv * v;
@@ -1051,6 +1082,261 @@ float CitySphere(const CityCol* c, V3 p0, float r, const int* cand, int candN, V
     return best;
 }
 
+float SegSphere(V3 a, V3 b, V3 c, float r);
+
+// スケルドに対する形の大きさの比 (化物の傷や破片を体に見合う大きさにする)
+static float SizeK(const World* w, const Ship& s)
+{
+    float b0 = w->model[0].bound, b = w->model[s.model].bound;
+    return (s.model > 0 && b0 > 1.0f && b > b0) ? b / b0 : 1.0f;
+}
+
+// 撃たれた跡を船の中の位置で覚える (近い跡があれば広げて熱を戻す・枠が埋まっていれば古い物から置き換える)
+void AddScar(World* w, Ship& s, V3 hit, float r)
+{
+    Q4 q = ldq(s.q), inv = { -q.x, -q.y, -q.z, q.w };
+    V3 lp = rot(inv, hit - ld(s.p));
+    for (int i = 0; i < s.scarN; i++)
+    {
+        if (len(lp - ld(s.scarP[i])) < s.scarR[i] * 0.7f)
+        {
+            s.scarR[i] = fminf(s.scarR[i] + r * 0.3f, fmaxf(r, 9.0f));
+            s.scarHeat[i] = 1.0f;
+            return;
+        }
+    }
+    int k = s.scarN < MaxScars ? s.scarN++ : ((s.scarNext++ & 0x7fffffff) % MaxScars);
+    st(s.scarP[k], lp);
+    s.scarR[k] = r; s.scarHeat[k] = 1.0f;
+}
+
+// ちぎれた破片: 同じ動き (速さ・抵抗・寿命) の欠片の粒を 1 つ出し、破片の枠は後ろに煙と火を引く
+void AddFrag(World* w, V3 p, V3 v, float life, float size, int model, const uint8_t* c0, const uint8_t* c1, int kind = 2)
+{
+    int k = w->fragNext;
+    for (int i = 0; i < MaxFrags; i++)
+    {
+        int j = (w->fragNext + i) % MaxFrags;
+        if (!w->frag[j].alive) { k = j; break; }
+    }
+    w->fragNext = (k + 1) % MaxFrags;
+    Frag& f = w->frag[k];
+    const float drag = 0.2f;
+    st(f.p, p); st(f.v, v);
+    f.age = 0; f.life = life; f.drag = drag; f.emitT = 0; f.alive = 1; f.model = model;
+    Emit(w, kind, p, v, life, size, size * 0.9f, drag, c0, c1);
+}
+
+// 外板の欠片の色 (白い外板・紺の帯・焦げ) と化物の欠片 (羽・肉)。光らない (a が大きい) 暗めの色 = 陰の側の明るさ
+static const uint8_t DebHull0[4] = { 176, 180, 188, 240 }, DebHull1[4] = { 96, 98, 104, 220 };
+static const uint8_t DebNavy0[4] = { 70, 82, 124, 240 }, DebNavy1[4] = { 36, 40, 60, 220 };
+static const uint8_t DebChar0[4] = { 58, 52, 48, 240 }, DebChar1[4] = { 26, 24, 22, 220 };
+static const uint8_t DebFeather0[4] = { 150, 146, 138, 230 }, DebFeather1[4] = { 96, 92, 88, 160 };
+static const uint8_t DebFlesh0[4] = { 120, 70, 64, 235 }, DebFlesh1[4] = { 60, 24, 22, 220 };
+
+// 返り値 = 粒の種類 (5 = 外板の破片・6 = 羽根・2 = 肉の塊)
+static int DebColor(World* w, int model, const uint8_t*& c0, const uint8_t*& c1)
+{
+    float u = rnd(w);
+    if (model == 1)
+    {
+        if (u < 0.6f) { c0 = DebFeather0; c1 = DebFeather1; return 6; }
+        c0 = DebFlesh0; c1 = DebFlesh1; return 2;
+    }
+    if (u < 0.55f) { c0 = DebHull0; c1 = DebHull1; }
+    else if (u < 0.8f) { c0 = DebNavy0; c1 = DebNavy1; }
+    else { c0 = DebChar0; c1 = DebChar1; }
+    return 5;
+}
+
+// 大きな一撃 (化物の噛みつき・舌) を受けた船: 当たった側で外板が裂けて欠片が飛び、中の空気が白く噴き出し、
+// ちぎれた破片が燃えながら離れる。船は当たった向きへ押されて大きく揺れる (push = 自分の船なら本当に押し出す)
+void FxBreach(World* w, int idx, V3 dir, float power, int push)
+{
+    Ship& s = w->ship[idx];
+    if (!s.alive) return;
+    static const uint8_t flash0[4] = { 255, 245, 220, 0 }, flash1[4] = { 255, 140, 60, 0 };
+    static const uint8_t spark0[4] = { 255, 225, 160, 0 }, spark1[4] = { 255, 90, 30, 0 };
+    static const uint8_t vent0[4] = { 170, 176, 188, 120 }, vent1[4] = { 60, 64, 72, 0 };
+    static const uint8_t gold0[4] = { 255, 228, 160, 0 }, gold1[4] = { 255, 150, 50, 0 };
+    static const uint8_t blood0[4] = { 96, 12, 16, 220 }, blood1[4] = { 40, 4, 6, 0 };
+    const Model& m = w->model[s.model];
+    dir = norm(dir, v3(0, 0, 1));
+    V3 c = ld(s.p), sv = ld(s.v);
+    // 当たった所 = 押してきた側の外板 (外から中心へ向かう線が最初に当たりの球に触れる所)
+    V3 hp = c - dir * (m.bound * 0.4f);
+    {
+        Q4 q0 = ldq(s.q);
+        V3 a0 = c - dir * (m.bound * 1.2f);
+        float best = 2.0f;
+        for (int j = 0; j < m.sphN; j++)
+        {
+            float t = SegSphere(a0, c, c + rot(q0, ld(m.sph[j].c)), m.sph[j].r);
+            if (t >= 0 && t < best) best = t;
+        }
+        if (best <= 1.0f) hp = lerp(a0, c, best);
+    }
+    V3 out = dir * -1.0f;
+    float k = clampf(power, 0.2f, 2.0f);
+    float sk = SizeK(w, s);
+    AddLight(w, hp, 80.0f * k * sk, 1.0f, 0.66f, 0.36f, 0.45f);
+    Emit(w, 0, hp, sv, 0.18f, 14.0f * k, 4.0f, 0, flash0, flash1);
+    if (s.model != 1) FxExplode(w, hp, 0.22f * k);
+    int deb = (int)(16 + 26 * k);
+    for (int i = 0; i < deb; i++)
+    {
+        const uint8_t *c0, *c1; int dk = DebColor(w, s.model, c0, c1);
+        // 欠片は当たった側だけでなく横と上へも散る (後ろから追うカメラにも見える)
+        V3 d = norm(out * 0.35f + rdir(w) + v3(0, 0.35f, 0));
+        float sz = rr(w, 0.7f, 2.6f) * (0.7f + 0.3f * k) * sk;
+        Emit(w, dk, hp + rdir(w) * 1.5f * sk, sv * 0.6f + d * rr(w, 12, 55) * k * sk, rr(w, 1.5f, 3.2f), sz, sz * 0.85f, 0.3f, c0, c1);
+    }
+    for (int i = 0; i < (int)(14 * k) + 6; i++)
+    {
+        V3 d = norm(out + rdir(w) * 0.9f);
+        Emit(w, 1, hp, sv * 0.5f + d * rr(w, 30, 90), rr(w, 0.2f, 0.5f), 0.55f, 0.2f, 3.0f, spark0, spark1);
+    }
+    if (s.model == 1)
+    {
+        // 化物の傷: 光が漏れ出し、黒ずんだ血が散る
+        for (int i = 0; i < (int)(16 * k); i++)
+            Emit(w, 0, hp + rdir(w) * 2.0f * sk, sv * 0.5f + norm(out + rdir(w) * 0.7f) * rr(w, 6, 22) * sk, rr(w, 0.6f, 1.3f), rr(w, 1.2f, 2.4f) * sk, 0.3f * sk, 1.2f, gold0, gold1);
+        for (int i = 0; i < (int)(10 * k); i++)
+            Emit(w, 0, hp + rdir(w) * 1.5f * sk, sv * 0.6f + norm(out + rdir(w) * 0.6f) * rr(w, 8, 26) * sk, rr(w, 0.8f, 1.6f), rr(w, 1.0f, 2.0f) * sk, rr(w, 2.5f, 4.0f) * sk, 1.0f, blood0, blood1);
+    }
+    else
+    {
+        // 裂けた所から中の空気が噴き出す (白く膨らんで冷める)
+        for (int i = 0; i < (int)(6 * k) + 3; i++)
+            Emit(w, 0, hp, sv * 0.7f + norm(out + rdir(w) * 0.35f) * rr(w, 10, 26), rr(w, 0.6f, 1.1f), rr(w, 1.5f, 2.5f), rr(w, 6, 11) * k, 1.6f, vent0, vent1, rr(w, 0, 0.15f));
+    }
+    int frags = power >= 0.8f ? 3 : 1;
+    for (int i = 0; i < frags; i++)
+    {
+        const uint8_t *c0, *c1; int dk = DebColor(w, s.model, c0, c1);
+        AddFrag(w, hp, sv * 0.6f + norm(out * 0.8f + rdir(w) * 0.6f) * rr(w, 22, 45) * sk, rr(w, 2.0f, 3.2f), rr(w, 1.6f, 2.8f) * sk, s.model, c0, c1, dk);
+    }
+    AddScar(w, s, hp, (4.0f + 3.0f * k) * sk);
+    // 当たった向きへ押され、横向きの軸で大きく回される (描く姿)。自分の船は本当に押し出す
+    Q4 q = ldq(s.q), inv = { -q.x, -q.y, -q.z, q.w };
+    V3 ld_ = rot(inv, dir);
+    V3 ax = norm(cross(v3(0, 1, 0), ld_), v3(1, 0, 0));
+    Jolt(s, (ax * 1.0f + v3(rr(w, -0.4f, 0.4f), rr(w, -0.4f, 0.4f), rr(w, -1.0f, 1.0f))) * (10.0f * k));
+    st(s.knockV, ld(s.knockV) + dir * (18.0f * k));
+    if (push)
+    {
+        // 押す速さは毎秒 5 の割合で減るので、動く距離 = 速さ / 5 (強さ 1.2 で約 70)
+        st(s.bumpV, ld(s.bumpV) + dir * (290.0f * k));
+        w->shake += 0.9f * k;
+    }
+}
+
+// 船が落ちた時: 大きな破片が燃えながら散り、細かい欠片が飛ぶ (爆発の火の玉と煙は FxExplode)。化物は羽と光と血
+void FxWreck(World* w, int idx)
+{
+    Ship& s = w->ship[idx];
+    if (!s.alive) return;
+    static const uint8_t gold0[4] = { 255, 232, 170, 0 }, gold1[4] = { 255, 140, 40, 0 };
+    const Model& m = w->model[s.model];
+    V3 c = ld(s.p), sv = ld(s.v);
+    float R = m.bound, sk = SizeK(w, s);
+    int big = s.model == 1 ? 8 : 6;
+    for (int i = 0; i < big; i++)
+    {
+        const uint8_t *c0, *c1; int dk = DebColor(w, s.model, c0, c1);
+        V3 d = rdir(w);
+        AddFrag(w, c + d * (R * 0.3f), sv * 0.5f + d * rr(w, 18, 50) * sk, rr(w, 3.0f, 4.5f), rr(w, 2.6f, 5.0f) * sk, s.model, c0, c1, dk);
+    }
+    for (int i = 0; i < 46; i++)
+    {
+        const uint8_t *c0, *c1; int dk = DebColor(w, s.model, c0, c1);
+        V3 d = rdir(w);
+        float sz = rr(w, 0.6f, 2.2f) * sk;
+        Emit(w, dk, c + d * rr(w, 0, R * 0.4f), sv * 0.5f + d * rr(w, 15, 70) * sk, rr(w, 2.0f, 4.5f), sz, sz * 0.8f, s.model == 1 ? 0.9f : 0.25f, c0, c1);
+    }
+    if (s.model == 1)
+        for (int i = 0; i < 40; i++)
+        {
+            V3 d = rdir(w);
+            Emit(w, 0, c + d * rr(w, 0, R * 0.5f), sv * 0.4f + d * rr(w, 5, 30) * sk, rr(w, 1.0f, 2.2f), rr(w, 2.0f, 4.5f) * sk, 0.4f * sk, 0.8f, gold0, gold1, rr(w, 0, 0.3f));
+        }
+}
+
+// 傷んだ船: 耐久が減るほど撃たれた跡から煙 → 火と黒煙 → 火花。化物は傷から光が漏れ、血がしたたる。跡の熱は冷める
+void StepDamage(World* w, float dt)
+{
+    static const uint8_t smoke0[4] = { 104, 100, 106, 200 }, smoke1[4] = { 30, 30, 34, 0 };
+    static const uint8_t fire0[4] = { 255, 220, 150, 30 }, fire1[4] = { 200, 70, 20, 90 };
+    static const uint8_t spark0[4] = { 255, 220, 150, 0 }, spark1[4] = { 255, 90, 30, 0 };
+    static const uint8_t gold0[4] = { 255, 226, 160, 0 }, gold1[4] = { 255, 140, 40, 0 };
+    static const uint8_t blood0[4] = { 90, 10, 14, 210 }, blood1[4] = { 36, 4, 6, 0 };
+    for (int k = 0; k < w->shipN; k++)
+    {
+        Ship& s = w->ship[k];
+        if (!s.alive) continue;
+        for (int i = 0; i < s.scarN; i++) s.scarHeat[i] = fmaxf(0.0f, s.scarHeat[i] - dt * 0.35f);
+        float frac = s.hpMax > 0 ? s.hp / s.hpMax : 1.0f;
+        if (s.scarN == 0 || frac >= 0.75f) continue;
+        s.smokeT -= dt;
+        if (s.smokeT > 0) continue;
+        float hurt = clampf((0.75f - frac) / 0.75f, 0, 1);
+        s.smokeT = 0.07f - 0.045f * hurt;
+        int j = (int)(rnd(w) * s.scarN) % s.scarN;
+        Q4 q = ldq(s.q);
+        V3 lp = ld(s.scarP[j]);
+        V3 n = rot(q, norm(lp, v3(0, 1, 0)));
+        V3 p = ld(s.p) + rot(q, lp) + n * 1.0f;
+        V3 sv = ld(s.v);
+        if (s.model == 1)
+        {
+            float sk = SizeK(w, s);
+            Emit(w, 0, p, sv * 0.85f + (n * rr(w, 3, 9) + rdir(w) * 2.0f) * sk, rr(w, 0.6f, 1.2f), rr(w, 0.8f, 1.6f) * (1.0f + hurt) * sk, 0.3f * sk, 1.0f, gold0, gold1);
+            if (rnd(w) < 0.5f + hurt * 0.5f)
+                Emit(w, 0, p, sv * 0.9f + (n * rr(w, 2, 6) + v3(0, -rr(w, 4, 10), 0)) * sk, rr(w, 0.8f, 1.4f), rr(w, 0.6f, 1.2f) * sk, rr(w, 1.6f, 2.6f) * sk, 0.6f, blood0, blood1);
+            continue;
+        }
+        // 煙は船の速さを少し残して出し、後ろへ流れて広がる
+        Emit(w, 0, p, sv * 0.6f + n * rr(w, 2, 6) + rdir(w) * 1.5f, rr(w, 1.4f, 2.2f) * (1.0f + hurt), rr(w, 1.6f, 2.4f), rr(w, 7, 11) * (1.0f + hurt * 0.6f), 1.0f, smoke0, smoke1);
+        if (frac < 0.45f)
+        {
+            Emit(w, 0, p + n * 0.6f, sv * 0.8f + n * rr(w, 3, 8), rr(w, 0.25f, 0.45f), rr(w, 2.4f, 3.4f) * (1.0f + hurt), rr(w, 1.0f, 1.6f), 2.0f, fire0, fire1);
+            AddLight(w, p + n * 2.0f, 26.0f, 1.0f, 0.5f, 0.2f, 0.12f, k, lp + norm(lp, v3(0, 1, 0)) * 2.0f, 700 + k);
+        }
+        if (frac < 0.3f && rnd(w) < 0.25f)
+            Emit(w, 1, p, sv * 0.8f + norm(n + rdir(w) * 0.8f) * rr(w, 20, 45), rr(w, 0.15f, 0.35f), 0.4f, 0.15f, 3.0f, spark0, spark1);
+    }
+}
+
+// ちぎれた破片を動かし、後ろに煙と火 (化物は光) を引く。火は寿命の 6 割で消え、あとは煙だけ
+void StepFrags(World* w, float dt)
+{
+    static const uint8_t smoke0[4] = { 80, 78, 84, 160 }, smoke1[4] = { 22, 22, 26, 0 };
+    static const uint8_t fire0[4] = { 255, 215, 140, 30 }, fire1[4] = { 210, 70, 20, 100 };
+    static const uint8_t gold0[4] = { 255, 226, 160, 0 }, gold1[4] = { 255, 140, 40, 0 };
+    for (int i = 0; i < MaxFrags; i++)
+    {
+        Frag& f = w->frag[i];
+        if (!f.alive) continue;
+        f.age += dt;
+        if (f.age >= f.life) { f.alive = 0; continue; }
+        V3 v = ld(f.v);
+        st(f.p, ld(f.p) + v * dt);
+        st(f.v, v * expf(-f.drag * dt));
+        f.emitT -= dt;
+        if (f.emitT > 0) continue;
+        f.emitT = 0.035f;
+        V3 p = ld(f.p);
+        float t = f.age / f.life;
+        if (f.model == 1)
+        {
+            Emit(w, 0, p, v * 0.2f + rdir(w), rr(w, 0.5f, 0.9f), rr(w, 0.9f, 1.5f) * (1.0f - t), 0.2f, 1.2f, gold0, gold1);
+            continue;
+        }
+        Emit(w, 0, p, v * 0.15f + rdir(w) * 1.2f, rr(w, 1.0f, 1.7f), rr(w, 0.8f, 1.3f), rr(w, 3.5f, 5.5f) * (1.0f - t * 0.5f), 1.2f, smoke0, smoke1);
+        if (t < 0.6f) Emit(w, 0, p, v * 0.3f, rr(w, 0.18f, 0.3f), rr(w, 1.2f, 1.8f), 0.5f, 1.5f, fire0, fire1);
+    }
+}
+
 // 擦った所の火花: 進む向きへ流れる短い筋と、壁の粉
 void FxScrape(World* w, V3 p, V3 n, V3 v, float k)
 {
@@ -1127,6 +1413,7 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
             Jolt(s, v3(rnd(w) - 0.5f, rnd(w) - 0.5f, (rnd(w) - 0.5f) * 2.0f) * (6.0f * k));
             FxExplode(w, hp, 0.18f + 0.25f * k);
             FxScrape(w, hp, n, v, 1);
+            AddScar(w, s, hp, 3.0f + 3.0f * k);
             float dmg = P[PCrashDamage] * k;
             Emit(w, EvHit, -1, idx, 0, hp, dmg); // 区画 0・自分の弾の印 (0x10000) は立てない
             Emit(w, EvScrape, idx, 0, 1, hp, k);
@@ -1618,6 +1905,7 @@ void StepBolts(World* w, int local, float dt)
             Emit(w, EvHit, b.owner, hitShip, (hitSector < 0 ? 0 : hitSector) | (b.mine ? 0x10000 : 0), hp, b.dmg); // 区画の無い球 (-1) で印のビットが立たないように
             FxHit(w, hp, ld(b.v));
             if (b.size > 1.5f) FxExplode(w, hp, 0.35f);
+            AddScar(w, w->ship[hitShip], hp, 1.6f + b.size * 0.9f);
             {
                 // 当たった所と弾の向きから回りの揺れ (撃たれた船が当たった側から押される)
                 Ship& hs = w->ship[hitShip];
@@ -1738,6 +2026,13 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
     float sw = P[PIdleSway] * Deg * calm, ph = (float)idx * 1.7f;
     float swayR = sw * (sinf(s.idleT * 1.13f + ph) * 0.7f + sinf(s.idleT * 2.71f + ph * 2.0f) * 0.3f);
     float swayP = sw * 0.6f * sinf(s.idleT * 0.87f + ph * 0.5f);
+    if (SizeK(w, s) > 1.0f)
+    {
+        // 大きな生き物 (化物): 息づかいに合わせて体がゆっくりうねる (頭の息の揺れと同じ周期・世界の時刻なのでどの画面でも同じ)
+        float tm = (float)fmod(w->time, 3600.0);
+        swayP += (IdleWave(2, tm * 0.3f) - 0.5f) * 2.4f * Deg + sw * 0.5f * sinf(s.idleT * 0.41f + ph);
+        swayR += sw * 0.8f * IdleWave(3, tm * 0.09f + 0.3f);
+    }
     // 横転の回避: 押した瞬間に一番速く回り、終わりへ向けて止める (ease-out)・機首を逃げる向きへ振る
     float spin = 0, dyaw = 0;
     if (s.dodgeT > 0 && P[PDodgeTime] > 0)
@@ -2050,6 +2345,42 @@ MRP_API int32_t mrp_flt_garbage(World* w, int32_t idx)
     return 1;
 }
 
+// 大きな一撃を受けた船 (dir = 押す向き・世界)。push = 1 なら自分の船として本当に押し出す
+MRP_API void mrp_flt_breach(World* w, int32_t idx, const float* dir, float power, int32_t push)
+{
+    if (idx < 0 || idx >= MaxShips) return;
+    FxBreach(w, idx, ld(dir), power, push);
+}
+
+// 落ちた船を散らす (消す前に呼ぶ)
+MRP_API void mrp_flt_wreck(World* w, int32_t idx)
+{
+    if (idx < 0 || idx >= MaxShips) return;
+    FxWreck(w, idx);
+}
+
+// 撃たれた跡をシェーダの配列へ (船ごとに MaxScars 個 × 4 = 船の中の位置 xyz・w = 半径の整数部 + 熱 (0..0.99))。
+// 跡の無い枠は半径 0。返り値 = 熱の残っている跡か新しい跡があれば 1 (書き直しが要る)
+MRP_API int32_t mrp_flt_scars(World* w, float* out)
+{
+    int changed = 0;
+    for (int k = 0; k < MaxShips; k++)
+        for (int i = 0; i < MaxScars; i++)
+        {
+            float* o = out + (k * MaxScars + i) * 4;
+            const Ship& s = w->ship[k];
+            float wv = 0, x = 0, y = 0, z = 0;
+            if (s.alive && i < s.scarN)
+            {
+                x = s.scarP[i][0]; y = s.scarP[i][1]; z = s.scarP[i][2];
+                wv = floorf(s.scarR[i] + 0.5f) + fminf(s.scarHeat[i], 0.99f);
+            }
+            if (o[0] != x || o[1] != y || o[2] != z || o[3] != wv) changed = 1;
+            o[0] = x; o[1] = y; o[2] = z; o[3] = wv;
+        }
+    return changed;
+}
+
 MRP_API void mrp_flt_hp(World* w, int32_t idx, float hp)
 {
     if (idx < 0 || idx >= MaxShips) return;
@@ -2098,6 +2429,8 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
         StepRuins(w, Step);
         StepBurns(w, Step);
         StepCarFires(w, Step);
+        StepDamage(w, Step);
+        StepFrags(w, Step);
         StepParticles(w, Step);
         for (int k = 0; k < w->shipN; k++)
         {

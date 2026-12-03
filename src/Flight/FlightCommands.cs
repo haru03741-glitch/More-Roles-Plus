@@ -42,6 +42,15 @@ internal static class FlightCommands
                         reply("OK flight hold " + (on ? "on" : "off"));
                         return;
                     }
+                case "hurt":
+                    {
+                        // hurt <番号> breach [強さ] [押す 0|1] | hp <割合> | wreck: 確かめ用。船が裂ける・傷んで煙を引く・散る様子
+                        float G(int k, float d) => args.Length > k && float.TryParse(args[k], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : d;
+                        int slot = args.Length > 1 && int.TryParse(args[1], out int hs) ? hs : 0;
+                        string op = args.Length > 2 ? args[2] : "breach";
+                        reply(Arena.DebugHurt(slot, op, G(3, 1f), G(4, 0f) > 0.5f) ? $"OK flight hurt {slot} {op}" : "ERR flight hurt");
+                        return;
+                    }
                 case "alarm":
                     // 確かめ用: 夜の街の警報 (明かりの明滅とサイレン) を今すぐ
                     FlightCity.StartAlarm(args.Length > 1 && float.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float sec) ? sec : 5.5f);

@@ -10,6 +10,9 @@
 // 5 = 金色の断熱材 (しわの照り) / 6 = 太陽電池 / 7 = 金属 / 8 = 窓のガラス / 9 = 光る物 /
 // 10 = 装甲帯 (縦のヘアラインの厚い板・継ぎ目を押さえる帯金とボルト・横に長く伸びる照り)。
 // 11 = シールドの光 (頂点の色の a で決めた光る強さに、船ごとの _Shield を掛ける。消えている時は無地)。
+// 12 = 肉 (まだらと透ける血管・湿った照り・陰の側に血の色が透ける) / 13 = 目 (黒目は見ている人の方を向く・濡れた照り) /
+// 14 = 羽 (模様の座標 = 羽軸からの横 -1..1 と根元からの長さ。羽軸・斜めの羽枝・縁の割れ・逆光で透ける) /
+// 15 = 磨いた青銅 (継ぎ目の区切り・槌の跡・くぼみの緑青。模様の座標 = 輪の周 (一周 96) と断面の長さ)。
 // 番号に 16 を足した面は、投影でなく頂点の TEXCOORD2 (模様の座標 × 1/128) で模様を描く (船体の丸い肩: 縁に沿って巻く座標)。
 // その座標は一周 U_PERIOD で戻るので、板やタイルの番号は一周の個数で折り返して、戻った所で模様をつなげる。
 // 模様は部品が動く前の位置 (形の座標) で描くので、動く部品に貼り付いたまま動く。
@@ -24,10 +27,12 @@ Shader "MRP/FlightToon"
         _OutlineColor ("Outline color", Color) = (0.05, 0.05, 0.08, 1)
         _Flash ("Hit flash", Float) = 0
         _PartBase ("Part base", Float) = -1
+        _ScarBase ("Scar base", Float) = -1
         _Shield ("Shield lamps", Float) = 0
     }
 
     CGINCLUDE
+    #include "UnityCG.cginc"
     float4 _MrpFltParts[192];
     float _PartBase;
 
@@ -35,6 +40,17 @@ Shader "MRP/FlightToon"
     {
         float3 t = 2.0 * cross(q.xyz, v);
         return v + q.w * t + cross(q.xyz, t);
+    }
+
+    // 羽根 (材質 14 + 模様の座標の印 16) の先が風に震える。翼の面は前を向いているので前後 (形の z) へ揺らす
+    // (羽根の表と裏の点が同じ向きに動くので厚みは変わらない)。先ほど大きく、根元は動かない
+    float3 Flutter(float3 pos, float4 nrm, float2 uv)
+    {
+        if (abs(floor(nrm.w * 127.0 + 0.5) - 30.0) > 0.5) return pos;
+        float wgt = saturate(uv.y * 128.0 / 45.0);
+        float ph = _Time.y * 4.7 + dot(pos, float3(0.19, 0.13, 0.17));
+        pos.z += (sin(ph) * 0.3 + sin(ph * 2.3 + 1.1) * 0.12) * wgt * wgt;
+        return pos;
     }
 
     // 部品の動きを位置と向き (法線 2 本) に掛ける。返り値 = 部品の大きさ (縁取りの太さにも掛ける)
@@ -74,6 +90,8 @@ Shader "MRP/FlightToon"
             float4 _MrpFltLights[8]; // 一瞬だけ照らす光 4 つ = (位置・届く距離) (色 × 明るさ・0)
             float _Flash;
             float _Shield;   // シールドの光 (0 = 消えている・1 = 点いている)。材質 11 の光る強さに掛ける
+            float4 _MrpFltScars[32]; // 撃たれた跡 (船ごとに 4 つ = 形の座標の位置 xyz・w = 半径の整数部 + 熱 0..0.99)
+            float _ScarBase;         // この船の跡の始まり (-1 = 跡を描かない)
 
             #define UV_FLAG 16.0
             #define U_PERIOD 105.4
@@ -103,6 +121,7 @@ Shader "MRP/FlightToon"
                 o.lp = v.vertex.xyz;
                 o.ln = v.normal.xyz;
                 float3 dummy = v.smooth.xyz, nrm = v.normal.xyz;
+                v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
                 ApplyPart(v.smooth.w, v.vertex, nrm, dummy);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.n = float4(UnityObjectToWorldNormal(nrm), floor(v.normal.w * 127.0 + 0.5));
@@ -298,6 +317,8 @@ Shader "MRP/FlightToon"
                 float3 n0 = n;   // 凹凸を足す前の法線 (縁の照り返しと浅い角度の映り込み。凹凸の急な斜面に線が出ないように)
                 float specAmt = 0.0, specLo = 0.955, specHi = 0.975, metal = 0.0, seamDark = 0.0, gloss = 0.0;
                 float aniso = 0.0;   // 縦のヘアラインの照り (横に長く伸びる) の強さ
+                float sss = 0.0;     // 陰の側に透ける血の色 (肉・羽)
+                float eyeGlow = 0.0; // 目の虹彩の光 (陰に関係なく見える)
 
                 if (mat < 0.5) { }
                 else if (mat < 1.5)
@@ -440,6 +461,141 @@ Shader "MRP/FlightToon"
                     metal = 0.3 + onStrap * 0.2;
                     aniso = 1.0 - bolt;
                 }
+                else if (mat > 11.5 && mat < 12.5)
+                {
+                    // 肉: 大きなまだら → 透ける太い血管 → 細い毛細血管 (細かい物は 1 画素より細くなると平均の色へ)。
+                    // しわは照りにだけ強く効かせる (陰の段を揺らすと斑の迷彩になる)
+                    float m1 = Noise3(lp * 0.045).x, m2 = Noise3(lp * 0.19 + 7.3).y;
+                    base *= 0.88 + 0.14 * m1 + 0.06 * m2;
+                    float3 vq = lp * 0.085;
+                    float vfw = length(fwidth(vq));
+                    float vn = Noise3(vq).x * 0.62 + Noise3(vq * 2.1 + 5.1).y * 0.38;
+                    float vw = 0.028;
+                    float vein = (1.0 - smoothstep(vw, vw + vfw * 1.5, abs(vn - 0.5)));
+                    vein = lerp(vein, vw * 2.0, smoothstep(vw, vw * 4.0, vfw));
+                    float3 cq = lp * 0.33;
+                    float cfw = length(fwidth(cq));
+                    float cn = Noise3(cq + 13.7).z;
+                    float cap = (1.0 - smoothstep(0.02, 0.02 + cfw * 1.5, abs(cn - 0.5))) * (1.0 - smoothstep(0.02, 0.08, cfw));
+                    base = lerp(base, base * float3(0.55, 0.42, 0.62), saturate(vein * 0.6 + cap * 0.3));
+                    float3 wq = lp * 0.55;
+                    float wf = 1.0 - smoothstep(0.2, 0.6, length(fwidth(wq)));
+                    float3 wr = (Noise3(wq) - 0.5) * 2.0 + (Noise3(wq * 2.4 + 3.3) - 0.5);
+                    float3 ww = mul((float3x3)unity_ObjectToWorld, wr) * wf;
+                    ns = normalize(n + ww * 0.22);
+                    n = normalize(n + ww * 0.05);
+                    // 湿った所だけ小さく鋭い照り (広く照らすと白い斑の迷彩になる)
+                    float wet = smoothstep(0.45, 0.8, Noise3(lp * 0.06 + 2.0).z);
+                    specAmt = 0.08 + 0.3 * wet; specLo = 0.982; specHi = 0.993;
+                    sss = 0.7;
+                }
+                else if (mat > 12.5 && mat < 13.5)
+                {
+                    // 目: 眼球の陰の法線は中心からの向きなので、法線が見ている人へ向く所に黒目を描く (どの目も見ている人を見る)。
+                    // 黒目 = 金の虹彩 (放射の筋・縁の暗い輪) と瞳。白目の縁は赤い毛細血管
+                    // 目ごとの種 (書き出した模様の座標の横)。視線は時々ぱっと別の所へ動き (半分ほどは見ている人を見る)、
+                    // 時々みんなで一斉に見ている人を見る。瞬きは目ごとに違う間で
+                    float seed = uvp.x / 64.0;
+                    float tt = _Time.y;
+                    float rate = 0.3 + 0.35 * seed;
+                    float gx = tt * rate + seed * 17.0;
+                    float cyc = floor(gx), cf = gx - cyc;
+                    float2 o1 = (float2(Hash12(float2(cyc, seed * 91.0)), Hash12(float2(cyc + 3.1, seed * 57.0))) - 0.5) * 0.9;
+                    float2 o0 = (float2(Hash12(float2(cyc - 1.0, seed * 91.0)), Hash12(float2(cyc + 2.1, seed * 57.0))) - 0.5) * 0.9;
+                    o1 *= step(0.45, Hash12(float2(cyc, seed * 13.0)));
+                    o0 *= step(0.45, Hash12(float2(cyc - 1.0, seed * 13.0)));
+                    float2 gaze = lerp(o0, o1, smoothstep(0.0, 0.06, cf));
+                    gaze *= smoothstep(0.08, 0.1, frac(tt * 0.071));   // 約 14 秒に 1 回、1 秒ほど全部の目が見ている人へ
+                    float3 look = normalize(vdir + UNITY_MATRIX_V[0].xyz * gaze.x + UNITY_MATRIX_V[1].xyz * gaze.y);
+                    float bp = frac(tt * (0.19 + 0.16 * seed) + seed * 5.3);
+                    float blink = bp < 0.05 ? sin(bp / 0.05 * 3.1415927) : 0.0;
+                    float cv = dot(n0, look);
+                    float3 px = n0 - look * cv;
+                    float ang = atan2(dot(px, UNITY_MATRIX_V[1].xyz), dot(px, UNITY_MATRIX_V[0].xyz));
+                    float cfw = max(fwidth(cv), 1e-4);
+                    float pr = 0.958 - 0.008 * sin(_Time.y * 1.3 + dot(lp, float3(0.37, 0.21, 0.29)));
+                    float iris = smoothstep(0.862 - cfw, 0.862 + cfw, cv);
+                    float pupil = smoothstep(pr - cfw, pr + cfw, cv);
+                    float limbal = iris * (1.0 - smoothstep(0.87, 0.9, cv));
+                    // 角度は円周の上の座標で渡す (角度のままだと ±π の所で筋が切れる)
+                    float fib = Noise3(float3(cos(ang) * 6.0, sin(ang) * 6.0, cv * 35.0)).x;
+                    float3 irisC = lerp(float3(0.78, 0.46, 0.08), float3(1.0, 0.82, 0.38), fib) * (0.75 + 0.5 * smoothstep(0.88, 0.95, cv));
+                    float3 eq = lp * 1.4;
+                    float red = (1.0 - smoothstep(0.03, 0.03 + length(fwidth(eq)) * 1.5, abs(Noise3(eq).x - 0.5))) * (1.0 - smoothstep(0.2, 0.7, cv));
+                    base = lerp(base, float3(0.7, 0.16, 0.14), red * 0.6 * (1.0 - smoothstep(0.1, 0.4, length(fwidth(eq)))));
+                    base = lerp(base, irisC * (1.0 - limbal * 0.65), iris);
+                    base = lerp(base, float3(0.015, 0.01, 0.01), pupil);
+                    eyeGlow = iris * (1.0 - pupil) * (1.0 - limbal * 0.7);
+                    specAmt = 1.1; specLo = 0.985; specHi = 0.993;
+                    // 瞬き: まぶたが画面の上から下りて眼球を覆う
+                    float lid = blink > 0.0 ? smoothstep(-0.04, 0.04, dot(n0, UNITY_MATRIX_V[1].xyz) - (1.0 - 2.2 * blink)) : 0.0;
+                    base = lerp(base, float3(0.78, 0.67, 0.63), lid);
+                    eyeGlow *= 1.0 - lid; specAmt *= 1.0 - lid * 0.8;
+                }
+                else if (mat > 13.5 && mat < 14.5)
+                {
+                    // 羽: 羽軸 (明るい細い筋)・羽枝 (先へ斜めに流れる細い筋・1 画素より細くなると平均)・縁ほど暗く・ところどころ羽枝が割れる
+                    float u = uvp.x, au = abs(u), v = uvp.y;
+                    float fwu = max(fwidth(u), 1e-4);
+                    float rach = 1.0 - smoothstep(0.04, 0.04 + fwu * 1.5, au);
+                    float bph = v * 2.4 - au * 3.2;
+                    float bfw = max(fwidth(bph), 1e-4);
+                    float bs = 1.0 - smoothstep(0.22, 0.22 + bfw * 1.5, abs(frac(bph) - 0.5));
+                    bs = lerp(bs, 0.5, smoothstep(0.25, 0.7, bfw));
+                    float split = step(0.84, Hash12(float2(floor(bph * 0.2), sign(u) + floor(lp.x * 0.05)))) * smoothstep(0.45, 0.85, au);
+                    base *= 0.9 + 0.12 * bs;
+                    base *= 1.0 - 0.2 * smoothstep(0.55, 1.0, au) - split * 0.3;
+                    base = lerp(base, base * float3(0.8, 0.76, 0.72), Noise3(lp * 0.07).x * 0.55);
+                    base = lerp(base, float3(0.95, 0.93, 0.88), rach * 0.65);
+                    specAmt = 0.14; specLo = 0.94; specHi = 0.98;
+                    sss = 0.5;
+                }
+                else if (mat > 14.5 && mat < 15.5)
+                {
+                    // 磨いた青銅: 周に沿った板の継ぎ目・槌の跡 (照りの法線だけ)・くぼみの緑青
+                    float2 g = float2(uvp.x / 4.0, 0.5);
+                    seamDark = GridLine(g, float2(0.025, 0.0)) * 0.45;
+                    float pat = smoothstep(0.55, 0.8, Noise3(lp * 0.22).x);
+                    base = lerp(base, float3(0.3, 0.5, 0.42), pat * 0.5);
+                    float3 hq = lp * 1.1;
+                    float hf = 1.0 - smoothstep(0.2, 0.6, length(fwidth(hq)));
+                    ns = normalize(n + mul((float3x3)unity_ObjectToWorld, Noise3(hq) - 0.5) * 0.35 * hf);
+                    metal = 0.85 * (1.0 - pat * 0.6);
+                    specAmt = 0.65 * (1.0 - pat * 0.7); specLo = 0.92; specHi = 0.965;
+                }
+
+                // 撃たれた跡: 縁のぎざぎざな焦げ → 真ん中の裂けた穴。新しい跡は縁が熱で赤く光り、冷めていく。
+                // 化物 (肉・羽・目) は焦げでなく赤黒い傷で、光るのは傷から漏れる金の光
+                float scarGlow = 0.0;
+                bool flesh = mat > 11.5;
+                if (_ScarBase >= 0.0)
+                {
+                    float burn = 0.0, hole = 0.0;
+                    [unroll] for (int sk = 0; sk < 4; sk++)
+                    {
+                        float4 sc = _MrpFltScars[(int)(_ScarBase + 0.5) + sk];
+                        float sr = floor(sc.w);
+                        float d0 = distance(lp, sc.xyz) / max(sr, 0.5);
+                        // ぎざぎざの揺れ (最大 ±0.48) が届く所だけノイズを計算する
+                        if (sr > 0.5 && d0 < 1.5)
+                        {
+                            float heat = sc.w - sr;
+                            float jag = (Noise3(lp * (2.2 / sr) + sk * 7.1).x - 0.5) * 0.7 + (Noise3(lp * (6.0 / sr) + 3.0).y - 0.5) * 0.25;
+                            float dd = d0 + jag;
+                            burn = max(burn, 1.0 - smoothstep(0.45, 1.0, dd));
+                            hole = max(hole, 1.0 - smoothstep(0.2, 0.28, dd));
+                            scarGlow = max(scarGlow, heat * (1.0 - smoothstep(0.22, 0.5, dd)) * smoothstep(0.12, 0.24, dd));
+                        }
+                    }
+                    if (burn > 0.0)
+                    {
+                        float3 soot = flesh ? float3(0.24, 0.04, 0.05) : base * 0.1 + 0.015;
+                        base = lerp(base, soot, burn * 0.88);
+                        base = lerp(base, flesh ? float3(0.05, 0.005, 0.01) : float3(0.012, 0.01, 0.01), hole);
+                        specAmt *= 1.0 - burn; gloss *= 1.0 - burn; metal *= 1.0 - burn; aniso *= 1.0 - burn;
+                        seamDark *= 1.0 - burn; eyeGlow *= 1.0 - burn;
+                    }
+                }
 
                 float ndl = dot(n, l);
                 // 3 段: 明・中・暗 (段の境は少しだけぼかす)
@@ -500,6 +656,14 @@ Shader "MRP/FlightToon"
                     float flick = 0.82 + 0.18 * sin(_Time.y * 7.0 + dot(lp, float3(1.7, 0.9, 2.3)));
                     glow *= saturate(_Shield) * flick;
                 }
+                // 肉と羽は薄い所から光が透ける: 陰の側と縁に血の色 (肉) / 白い光 (羽)
+                if (sss > 0.0)
+                {
+                    float back = saturate(-ndl * 0.6 + 0.4) * (1.0 - lit);
+                    float3 tint = mat < 13.0 ? float3(0.7, 0.12, 0.08) : float3(0.5, 0.48, 0.44);
+                    c += base * tint * (back * 0.35 + rim * 0.25) * sss;
+                }
+                glow = max(glow, eyeGlow * 0.3);
                 c = lerp(c, base * (1.0 + glow * 0.9), saturate(glow * 3.0));
                 if (mat > 7.5 && mat < 8.5)
                 {
@@ -512,6 +676,7 @@ Shader "MRP/FlightToon"
                     c *= 0.85 + 0.25 * saturate(i.ln.y * 0.5 + 0.5);
                 }
                 c *= lerp(_MrpFltAmb.rgb, float3(1, 1, 1), saturate(glow * 3.0));
+                c += scarGlow * (flesh ? float3(1.0, 0.78, 0.36) : float3(1.0, 0.36, 0.08)) * 1.4;
                 // 砲口の閃光・当たり・爆発が近くの面を照らす (光へ向いた面ほど明るく・裏も少しだけ)
                 float3 fl = 0;
                 [unroll] for (int k = 0; k < 4; k++)
@@ -548,7 +713,7 @@ Shader "MRP/FlightToon"
             fixed4 _OutlineColor;
             float4 _MrpFltSky;
 
-            struct appdata { float4 vertex : POSITION; float4 smooth : TEXCOORD1; };
+            struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 smooth : TEXCOORD1; float2 uv : TEXCOORD2; };
             struct v2f { float4 pos : SV_POSITION; float fog : TEXCOORD0; };
 
             v2f vert(appdata v)
@@ -556,6 +721,7 @@ Shader "MRP/FlightToon"
                 v2f o;
                 float3 sn = v.smooth.xyz, dummy = sn;
                 float wgt = length(sn);
+                v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
                 // 大きさ 0 に縮めた部品 (止まっている噴射の光) に縁取りの点を残さない
                 float ps = ApplyPart(v.smooth.w, v.vertex, sn, dummy);
                 float4 clip = UnityObjectToClipPos(v.vertex);

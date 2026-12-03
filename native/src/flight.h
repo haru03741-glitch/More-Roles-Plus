@@ -19,6 +19,8 @@ const int MaxParams = 96;
 const int MaxParticles = 2048;
 const int MaxDust = 320;
 const int MaxParts = 48;   // 船 1 隻の動く部品 (翼・舵・噴射口の首振り・姿勢制御の噴射など)
+const int MaxScars = 4;    // 船 1 隻の撃たれた跡 (シェーダの配列 = MaxShips * MaxScars)
+const int MaxFrags = 24;   // ちぎれて飛ぶ燃える破片
 const int PartShips = 2;   // 部品を動かす船の数 (番号 0..1)。シェーダの配列の長さ = PartShips * MaxParts * 2
 
 // 調整の値 (C# の FlightParams.Names と同じ並び)。名前の付いた数をここに直書きしない
@@ -146,6 +148,10 @@ struct Ship
     float tzAge[2];              // 砲台の砲身ごとの撃ってからの時間
     float bumpV[3];              // ビルにぶつかって跳ね返る速さ (世界の向き・すぐ減る)
     float scrapeT;               // 擦った火花と削れの出来事の間隔
+    // 撃たれた跡 (船の中の位置・半径・熱 1→0)。煙と火 (化物は傷から漏れる光と血) はここから出て、シェーダが焦げ跡を描く
+    float scarP[MaxScars][3], scarR[MaxScars], scarHeat[MaxScars];
+    int32_t scarN, scarNext;
+    float smokeT;
 };
 
 // kind 0 = 戦いの弾・1 = 砲台が小惑星を撃つ光線 (船に当たらず、届いた所で小惑星が砕ける)
@@ -154,7 +160,7 @@ struct Bolt { float p[3], v[3]; float age, life; int32_t owner, alive, mine; flo
 
 struct Event { int32_t kind, a, b, c; float x, y, z, f; };
 
-// 火花・炎・煙・欠片。kind 0 = 丸いにじみ・1 = 速さの向きに伸びる筋・2 = 岩・3 = ゴミ・4 = 噴射のガス (丸いにじみ・カメラのすぐ前で薄くする)。
+// 火花・炎・煙・欠片。kind 0 = 丸いにじみ・1 = 速さの向きに伸びる筋・2 = 岩・3 = ゴミ・4 = 噴射のガス (丸いにじみ・カメラのすぐ前で薄くする)・5 = 裂けた外板の破片・6 = 抜けた羽根。
 // 色は乗算済み (rgb = 光・a = 後ろを隠す量)
 struct Particle { float p[3], v[3]; float age, life, s0, s1, drag; uint8_t c0[4], c1[4]; int32_t kind, alive; };
 
@@ -171,6 +177,8 @@ struct Burn { float p[3], n[3], age; int32_t bld, alive; };
 // 撃たれて燃えている車 (ビルの火元とは別の枠・古い物から火が収まって焦げた殻だけになる)
 const int MaxCarFires = 12;
 struct CarFire { float p[3], age; int32_t alive; };
+// 船からちぎれて飛ぶ破片 (同じ動きの欠片の粒を 1 つ出し、ここは後ろに煙と火を引くだけ)。model 1 = 化物 (光と血を引く)
+struct Frag { float p[3], v[3]; float age, life, drag, emitT; int32_t alive, model; };
 
 struct World
 {
@@ -198,6 +206,8 @@ struct World
     int32_t burnNext;
     CarFire carFire[MaxCarFires];
     int32_t carFireNext;
+    Frag frag[MaxFrags];
+    int32_t fragNext;
 };
 
 // 自分の船の入力 (-1..1)

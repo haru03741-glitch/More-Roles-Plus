@@ -124,6 +124,9 @@ internal static unsafe class Monster
         Grabs++;
     }
 
+    // 噛まれて弾き飛ばされる時は引き寄せを止める
+    internal static void Released() => _pullUntil = 0;
+
     internal static void Reset()
     {
         Jaw = Tongue = 0f;
