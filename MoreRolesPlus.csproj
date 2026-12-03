@@ -26,9 +26,14 @@
         <AndroidBepInExPath Condition="'$(AndroidBepInExPath)' == ''">..\android-bepinex</AndroidBepInExPath>
     </PropertyGroup>
     <ItemGroup Condition="'$(Configuration)' != 'Android'">
-        <PackageReference Include="AmongUs.GameLibs.Steam" Version="2026.9.29" PrivateAssets="all" />
+        <PackageReference Include="AmongUs.GameLibs.Steam" Version="2026.9.29" PrivateAssets="all" Condition="'$(GameLibsInteropPath)' == ''" />
         <PackageReference Include="BepInEx.IL2CPP.MSBuild" Version="2.1.0-rc.1" PrivateAssets="all" />
         <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.735" Private="false" ExcludeAssets="runtime;native" />
+    </ItemGroup>
+    <!-- ゲームの更新に GameLibs の NuGet が追いつくまでは、GameLibsInteropPath (local.props など) を
+         更新済みのゲームの BepInEx\interop に向けて、その interop で組む -->
+    <ItemGroup Condition="'$(Configuration)' != 'Android' And '$(GameLibsInteropPath)' != ''">
+        <Reference Include="$(GameLibsInteropPath)\*.dll" Private="false" />
     </ItemGroup>
     <ItemGroup Condition="'$(Configuration)' == 'Android'">
         <Reference Include="$(AndroidBepInExPath)\core\*.dll" Exclude="$(AndroidBepInExPath)\core\Microsoft.*.dll;$(AndroidBepInExPath)\core\System.*.dll" Private="false" />
