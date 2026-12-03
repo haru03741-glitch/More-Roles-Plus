@@ -194,7 +194,8 @@ internal static class Battle
         double now = FlightWire.Mono();
         // 待ちは手元より少し短く見る (電文の揺れで正しい技を捨てないように)
         int stage = MonsterStage;
-        if (kind == 0 ? now - _hostTongueAt < Monster.TongueWaitAt(stage) * 0.8 : now - _hostBiteAt < Monster.BiteWaitAt(stage) * 0.8) { StrikesRefused++; return; }
+        // 柱は押した時から待ちを数え、当たりは柱が出ている間のどこでも申告されるので、その幅を引いて確かめる (段が上がると柱が長い)
+        if (kind == 0 ? now - _hostTongueAt < Monster.TongueWaitAt(stage) * 0.8 - Monster.BeamHitSpanAt(stage) : now - _hostBiteAt < Monster.BiteWaitAt(stage) * 0.8) { StrikesRefused++; return; }
         if (!FlightWire.HostPilotPos(AbyssId, out var mp) || !FlightWire.HostPilotPos(SeatPid, out var sp)) { StrikesRefused++; return; }
         // 噛みつきは口を開いてから (状態は 8Hz で届くので、開き始めの状態が届いてから 1 秒まで見る)
         if (kind == 1 && !FlightWire.PilotJawWithin(AbyssId, true, 1.0)) { StrikesRefused++; return; }

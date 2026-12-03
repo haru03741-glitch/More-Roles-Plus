@@ -21,9 +21,13 @@ internal static unsafe class Monster
     private static readonly float[] ReachK = { 1f, 1.35f, 1.7f };
     private static readonly float[] HoldSec = { 0.35f, 1.3f, 1.9f };
     private static readonly float[] WaitK = { 1f, 0.75f, 0.55f };
+    private static readonly float[] BeamWaitK = { 1f, 0.85f, 0.8f }; // 柱の待ち (段が上がると柱が長く出るので、待ちは噛みつきほど縮めない = 出しっぱなしにならない)
     private static readonly float[] DmgK = { 1f, 1.4f, 1.8f };
     private const float BeamTurnK = 0.55f; // 柱を吐いている間は向きを変える速さを落とす (大きな柱を薙ぐ重さ・受ける側の画面の遅れと当たりのずれを柱の太さに収める)
-    internal static float TongueWaitAt(int st) => TongueWait * WaitK[Math.Clamp(st, 0, 2)];
+    internal static float TongueWaitAt(int st) => TongueWait * BeamWaitK[Math.Clamp(st, 0, 2)];
+    // 柱を押してから当たりうる時間の幅 (溜めの終わり〜保ちの終わり)。待ちは押した時から数えるので、続けて当てた 2 本の当たりの申告の間隔は
+    // 待ちよりこの幅だけ短くなりうる (ホストはこの分を引いて確かめる)
+    internal static float BeamHitSpanAt(int st) => TongueOut + (Arena.MonsterRooted ? HoldSec[Math.Clamp(st, 0, 2)] : HoldSec[0]);
     internal static float BiteWaitAt(int st) => BiteWait * WaitK[Math.Clamp(st, 0, 2)];
     internal static float TongueDmgAt(int st) => TongueDmg * DmgK[Math.Clamp(st, 0, 2)];
     internal static float BiteDmgAt(int st) => BiteDmg * DmgK[Math.Clamp(st, 0, 2)];
