@@ -33,6 +33,7 @@ internal static class Battle
     internal static float NestRadius = 380f;
     private static readonly Vector3 SeatSpawn = new(0f, 40f, -1150f);
     private const float ArenaRadius = 1500f;   // 飛べる場の半径 (化物の冠の周りを回れる広さ)
+    internal const float BoltLife = 2.5f;      // 戦いの間の弾の寿命 (大きな化物の芯へ花びらの外から届く距離 = 速さ 260 × 2.5)
     private const int TownStage = 2;
 
     internal static bool Active { get; private set; }
@@ -49,7 +50,7 @@ internal static class Battle
 
     // 3D に入る前の値 (出たら戻す)
     private static int _savedStage, _savedModel, _savedTeam;
-    private static float _savedArena;
+    private static float _savedArena, _savedBoltLife;
     private static bool _inArena; // 自分がこの戦いで 3D に入っている
     private static double _alarmAt;
     private static readonly Color AlarmRed = new(1f, 0f, 0f, 0.37254903f); // 本編の原子炉の点滅と同じ色
@@ -309,6 +310,7 @@ internal static class Battle
         System.Array.Clear(MonsterSectorDmg, 0, MonsterSectorDmg.Length);
         Flinches = 0;
         Monster.Reset();
+        CitySync.Clear();
         Plugin.Logger.LogInfo($"battle: start abyss={abyss} sec={sec}");
         _alarmAt = 0;
         PortKit.Notice(new Text("Battle.Started"));
@@ -393,6 +395,9 @@ internal static class Battle
         int ai = FlightParams.Find("arena");
         _savedArena = FlightParams.Values[ai];
         FlightParams.Values[ai] = ArenaRadius;
+        int bi = FlightParams.Find("boltLife");
+        _savedBoltLife = FlightParams.Values[bi];
+        FlightParams.Values[bi] = BoltLife;
         Arena.Stage = TownStage;
         Arena.LocalModel = model;
         Arena.LocalTeam = team;
@@ -407,6 +412,7 @@ internal static class Battle
         if (_inArena)
         {
             int razed = FlightCity.Raze(NestPos.x, NestPos.z, NestRadius);
+            CitySync.ApplyAll();
             Plugin.Logger.LogInfo($"battle: nest razed {razed} buildings city={FlightCity.Active}");
             return;
         }
@@ -431,6 +437,7 @@ internal static class Battle
         Arena.SpawnRot = model == 1 ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
         Arena.TargetAt = NestPos;
         FlightParams.Values[FlightParams.Find("arena")] = ArenaRadius;
+        FlightParams.Values[FlightParams.Find("boltLife")] = BoltLife;
         string r;
         try { r = Arena.Enter(model == 1 ? 0 : 1); }
         catch (System.Exception e) { Plugin.Logger.LogError($"battle nest: {e}"); Arena.Exit(); r = e.GetType().Name; }
@@ -450,6 +457,7 @@ internal static class Battle
     {
         Arena.Stage = _savedStage; Arena.LocalModel = _savedModel; Arena.LocalTeam = _savedTeam;
         FlightParams.Values[FlightParams.Find("arena")] = _savedArena;
+        FlightParams.Values[FlightParams.Find("boltLife")] = _savedBoltLife;
         Arena.MonsterScale = 1f;
         Arena.MonsterAnchored = false;
         Arena.SpawnAt = null;
@@ -491,6 +499,7 @@ internal static class Battle
         // 席の人が 2D で倒された
         if (_inArena && LocalSeated && !PortKit.Alive(lp)) LeaveArena();
 
+        if (_inArena) CitySync.Tick();
         double now = FlightWire.Mono();
         if (now >= _checkAt)
         {

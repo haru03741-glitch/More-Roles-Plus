@@ -402,7 +402,11 @@ internal static class FlightWire
         }
         if (!shooterLive || target == null || now - target.LastRecv > 1.5 || target.Life != h.life || target.Hp <= 0) { HitsRefused++; return; }
         // 届く距離 (弾の速さ × 寿命 + 船の大きさ) より遠い当たりと、1 発の上限を超える量は捨てる
-        float reach = FlightParams.Get("boltSpeed") * FlightParams.Get("boltLife") + 250f;
+        // 船の大きさの分は大きい方の形の倍率で広げる (街の化物は大きく描くので、砲口も当たりの球も中心から遠い)
+        int shooterModel = sender.AmOwner ? Arena.LocalModel : shooter?.Model ?? 0;
+        // 弾の寿命は戦いの間だけ延びる (ホストは 3D の外にいて既定の値のことがあるので、戦いの値と大きい方)
+        float life = Math.Max(FlightParams.Get("boltLife"), Battle.Active ? Battle.BoltLife : 0f);
+        float reach = FlightParams.Get("boltSpeed") * life + 250f * Math.Max(Arena.DrawScale(target.Model), Arena.DrawScale(shooterModel));
         if ((sp - target.P).sqrMagnitude > reach * reach) { HitsRefused++; return; }
         float dmg = h.dmg10 / 10f;
         float maxOne = Math.Max(FlightParams.Get("boltDamage"), FlightParams.Get("chargeDamage"));
@@ -593,6 +597,7 @@ internal static class FlightWire
         // 耐久は新しいホストが持ち直す (前のホストの値は届いていないので、満タンから)
         for (int i = 0; i < 256; i++) if (Pilots[i] != null) { Pilots[i].Hp = -1; Pilots[i].DeadAt = -1; }
         HostSelf.Hp = -1;
+        CitySync.OnHostChanged();
     }
 
     // ---- 確かめ用: 自分の状態を符号にして、遅れと欠けを足して横にずらした影として受け直す ----

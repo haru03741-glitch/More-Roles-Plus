@@ -257,7 +257,8 @@ internal static unsafe class Arena
     }
 
     // 形 id を描く大きさの倍率 (当たりと印は C++ が同じ倍率で持つ)
-    internal static float DrawScale(int model) => model == 1 ? MonsterScale : 1f;
+    // 戦いの間は 3D の外にいる人 (ホストが技や当たりを確かめる) も戦いの倍率で数える
+    internal static float DrawScale(int model) => model == 1 ? (Battle.Active ? Battle.MonsterScale : MonsterScale) : 1f;
 
     private static void Spawn(int idx, int model, Vector3 p, Quaternion q, float hp, int team = -1, bool remote = false)
     {
@@ -663,6 +664,8 @@ internal static unsafe class Arena
     // 化物 (形 1) の大きさの倍率と、根を張って動かないか (街の戦い)。Enter の前に決める
     internal static float MonsterScale = 1f;
     internal static bool MonsterAnchored;
+    // 化物が根を張っているか (戦いの間は 3D の外にいるホストも根を張った寸法で確かめる)
+    internal static bool MonsterRooted => MonsterAnchored || Battle.Active;
 
     // 船を出す (C++)。化物を根付かせる時は出すたびに付け直す (出すと C++ の船の欄は消える)
     private static void NativeSpawn(int idx, int model, int team, int remote, float* p, float* q, float hp)
@@ -880,8 +883,10 @@ internal static unsafe class Arena
             }
             if (e.Kind == (int)FlightNative.Ev.Building)
             {
-                // 今は一人で確かめる段なので、どの当たりもその場で棟を削る (通信の段でホストが持つ形にする)
-                FlightCity.Damage(e.B, e.F, new Vector3(e.X, e.Y, e.Z));
+                // 戦いの間は自分の弾と自分の船の削りだけをホストへ送り、燃える/崩れるはホストが配る (全員の街を揃える)。
+                // 一人で飛ぶ時はその場で削る
+                if (Battle.Active) { if ((e.C & 0x10000) != 0 || ((e.C & 0x20000) != 0 && e.A == _local)) CitySync.Note(e.B, e.F); }
+                else FlightCity.Damage(e.B, e.F, new Vector3(e.X, e.Y, e.Z));
                 // 船がぶつかった削れ (0x20000) は擦れ/衝突の音が鳴るので、弾の当たりだけ鳴らす (1 フレームに 2 つまで)
                 if ((e.C & 0x20000) != 0 || _bldSounds >= 2) continue;
                 float* lo = _shipOut + _local * 8;

@@ -147,7 +147,7 @@ internal static class FlightCommands
                                 default: reply("ERR flight battle set " + args[2]); return;
                             }
                         }
-                        reply("OK flight battle " + Battle.Stat());
+                        reply("OK flight battle " + Battle.Stat() + " city:" + CitySync.Stat());
                         return;
                     }
                 case "exit":
@@ -172,7 +172,9 @@ internal static class FlightCommands
                         var at = args.Length > 4 ? new UnityEngine.Vector3(G(2, 0), G(3, 0), G(4, 0)) : Arena.LocalShipPos + Arena.LocalShipForward * 150f;
                         int k = FlightCity.Nearest(at, 400f);
                         if (k < 0) { reply("ERR flight no building"); return; }
-                        bool changed = FlightCity.Damage(k, G(1, 50), at);
+                        // 戦いの間は本物の弾と同じくホストへ送る (崩れはホストが配る)
+                        bool changed = false;
+                        if (Battle.Active) CitySync.Note(k, G(1, 50)); else changed = FlightCity.Damage(k, G(1, 50), at);
                         reply($"OK flight bdmg bld={k} changed={changed} collapsed={FlightCity.Collapsed} box={FlightCity.BoxText(k)}");
                         return;
                     }

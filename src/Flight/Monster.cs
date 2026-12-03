@@ -37,8 +37,11 @@ internal static unsafe class Monster
         ReadShape();
         return kind == 0
             ? MathF.Sqrt(_tongueBaseY * _tongueBaseY + _tongueBaseZ * _tongueBaseZ) + _tongueRest + _tongueReach + SkeldRadius * _shapeK
-            : MathF.Sqrt(_biteY * _biteY + _biteZ * _biteZ) + BiteReach * _shapeK;
+            : MathF.Sqrt(_biteY * _biteY + _biteZ * _biteZ) + BiteRadius;
     }
+
+    // 噛む点から届く距離 (根を張った花は押し返しを広げた分だけ伸ばす = 押し返された所の船に届く)
+    private static float BiteRadius => BiteReach * _shapeK + (Arena.MonsterRooted ? _bodyRadius * (AnchoredRepelK - 1f) : 0f);
 
     private static void ReadShape()
     {
@@ -67,6 +70,7 @@ internal static unsafe class Monster
         Plugin.Logger.LogInfo($"flight monster shape (x{K:0.##}): tongue base=({_tongueBaseY:F1},{_tongueBaseZ:F1}) rest={_tongueRest:F1} reach={_tongueReach:F0} bite=({_biteY:F1},{_biteZ:F1}) body={_bodyRadius:F0}");
     }
     private const float RepelSpeed = 90f;
+    private const float AnchoredRepelK = 1.3f;
 
     internal static float Jaw { get; private set; }
     internal static float Tongue { get; private set; }
@@ -217,7 +221,7 @@ internal static unsafe class Monster
         FlightNative.Get(world, local, m);
         Rot(m, 0f, _biteY, _biteZ, out float bx, out float by, out float bz);
         float dx = m[0] + bx - sx, dy = m[1] + by - sy, dz = m[2] + bz - sz;
-        float r = BiteReach * _shapeK;
+        float r = BiteRadius;
         return dx * dx + dy * dy + dz * dz <= r * r;
     }
 
@@ -262,10 +266,12 @@ internal static unsafe class Monster
         FlightNative.Get(world, local, me);
         float dx = me[0] - m[0], dy = me[1] - m[1], dz = me[2] - m[2];
         float d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 >= _bodyRadius * _bodyRadius) return;
+        // 根を張った大きな花は開いた花びらが体の半径より外へ広がるので、その分外で押し返す (花びらの中へ入らない)
+        float R = Arena.MonsterRooted ? _bodyRadius * AnchoredRepelK : _bodyRadius;
+        if (d2 >= R * R) return;
         float d = MathF.Sqrt(d2);
         if (d < 1e-3f) { dx = 0f; dy = 1f; dz = 0f; d = 1f; }
-        float k = RepelSpeed * (1f + (_bodyRadius - d) / _bodyRadius) / d;
+        float k = RepelSpeed * _shapeK * (1f + (R - d) / R) / d;
         float* v = stackalloc float[3] { dx * k, dy * k, dz * k };
         FlightNative.Bump(world, local, v);
         _pullUntil = 0;

@@ -424,16 +424,51 @@ internal static unsafe class FlightCity
             if (_bstate[k] == 2) continue;
             float nx = Math.Clamp(cx, _box[k * 6], _box[k * 6 + 3]), nz = Math.Clamp(cz, _box[k * 6 + 2], _box[k * 6 + 5]);
             if ((nx - cx) * (nx - cx) + (nz - cz) * (nz - cz) > r * r) continue;
-            _bstate[k] = 2;
-            _hp[k] = 0f;
-            _mark(_city, k, 1, 0.001f);
-            Rewrite(k, true);
-            _flatten(_city, k);
-            FlightCars.OnCollapse(_box[k * 6], _box[k * 6 + 2], _box[k * 6 + 3], _box[k * 6 + 5]);
+            Settle(k);
             n++;
         }
-        Collapsed += n;
         return n;
+    }
+
+    // 棟 k を落ちきった瓦礫にする (土煙も音も無し)。崩れの時計は Raze か ApplyState が先へ送ってある
+    private static void Settle(int k)
+    {
+        _bstate[k] = 2;
+        _hp[k] = 0f;
+        _mark(_city, k, 1, 0.001f);
+        Rewrite(k, true);
+        _flatten(_city, k);
+        FlightCars.OnCollapse(_box[k * 6], _box[k * 6 + 2], _box[k * 6 + 3], _box[k * 6 + 5]);
+        Collapsed++;
+    }
+
+    internal static float HpMax(int k) => k >= 0 && k < _hpMax.Length ? _hpMax[k] : 0f;
+
+    // ホストが決めた棟の状態 (1 燃える・2 崩れる) を当てる。animate = その場で燃え始め/崩れ始める (土煙と音)・
+    // false = 後から入った人の街へ、もうそうなっている姿で
+    internal static void ApplyState(int k, byte st, bool animate)
+    {
+        if (!Active || _city == IntPtr.Zero || k < 0 || k >= _bstate.Length || _bstate[k] >= st) return;
+        if (st >= 2)
+        {
+            if (animate) { Collapse(k); return; }
+            const float Settled = 60f;
+            if (_clock < Settled) { _clock = Settled; Shader.SetGlobalFloat(_clockId, _clock); }
+            Settle(k);
+            return;
+        }
+        _bstate[k] = 1;
+        _hp[k] = Math.Min(_hp[k], _hpMax[k] * 0.5f);
+        _mark(_city, k, 1, 0f);
+        Rewrite(k, false);
+        // 火元は棟の壁の真ん中の高さ (どこに当たったかは撃った人の画面にしか無い)
+        float* n = stackalloc float[3];
+        float* p = stackalloc float[3];
+        var at = new Vector3((_box[k * 6] + _box[k * 6 + 3]) * 0.5f, _box[k * 6 + 1] + (_box[k * 6 + 4] - _box[k * 6 + 1]) * 0.6f, _box[k * 6 + 2]);
+        p[0] = at.x; p[1] = at.y; p[2] = at.z;
+        n[0] = 0f; n[1] = 0f; n[2] = -1f;
+        if (_world != IntPtr.Zero) _burn(_world, p, n, k);
+        if (animate) FlightSound.BuildingBurn(Volume(at));
     }
 
     // 自分の船からの距離で音の大きさ (1500 で聞こえなくなる)
