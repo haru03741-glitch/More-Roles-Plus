@@ -90,7 +90,8 @@ public sealed partial class TriggerHappy : RoleBase
     private bool _byRight, _rightPrev, _leftPrev, _leftOnUi; // 自分の端末: 右クリックで構えた (離すとしまう)・前の tick の右ボタン
     private GatlingFx.Gun _gun;
     private float _angle, _sentAngle = float.NaN, _fireTimer, _batchTimer, _nextChip;
-    private float _lastKillAt = -99f; // ホスト: この人の弾のキルを最後に受けた時刻
+    private float _lastKillAt = -99f; // ホスト: この人の弾のキルの申告を最後に受けた時刻
+    private float _killCredit;          // ホスト: 続けて倒せる持ち分 (秒・申告の間で溜まる)
     private Vector2 _aim = Vector2.right;
     private Shot _lastShot;
     private Vector2 _lastFire;
@@ -608,9 +609,13 @@ public sealed partial class TriggerHappy : RoleBase
             if (d > reach) return;
             // 跳ね返る弾は角の向こうへも届く (道のりは真っすぐの距離より長いので、射程の確かめはそのまま効く)
             if (!PierceWalls && Ricochets == 0 && d > 0.01f && PhysicsHelpers.AnyNonTriggersBetween(a, FxMath.V2(dx / d, dy / d), d, Constants.ShipAndObjectsMask)) return;
+            // 何人かへ交互に撃ち込むと、続けて何人も倒れることがある (1 人ずつ数えるので)。間は持ち分として溜め (最大 3 人分)、
+            // 1 キルで 1 人分を使う。撃ち切れない速さで何人も倒す申告は持ち分が尽きて捨てる
             float gap = RequiredHits * FireInterval * 0.25f;
-            if (Time.time - th._lastKillAt < gap) return;
+            th._killCredit = System.Math.Min(gap * 3f, th._killCredit + (Time.time - th._lastKillAt));
             th._lastKillAt = Time.time;
+            if (th._killCredit < gap) return;
+            th._killCredit -= gap;
             HostKill(sender, t);
         });
 
