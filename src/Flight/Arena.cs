@@ -874,6 +874,7 @@ internal static unsafe class Arena
                 }
                 if (vol > 0.02f) { FlightSound.Fire(e.C == 1, vol); if (e.A != _local) _otherShots++; }
             }
+            if (e.Kind == (int)FlightNative.Ev.Abyss) { FlightSound.Abyss(e.C, new Vector3(e.X, e.Y, e.Z), LocalShipPos, e.A == _local); continue; }
             if (e.Kind == (int)FlightNative.Ev.Graze) { if (e.A == _local) _grazes++; continue; }
             if (e.Kind == (int)FlightNative.Ev.Ignite) { if (e.A == _local) FlightSound.Ignite(); continue; }
             if (e.Kind == (int)FlightNative.Ev.Scrape)

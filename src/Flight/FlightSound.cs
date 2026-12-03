@@ -256,4 +256,20 @@ internal static class FlightSound
         _shot.Stop();
         _vol = _pitch = _rcsVol = -1f;
     }
+
+    // 根を張った化物の技の音 (0 溜め・1 柱・2 噛む・3 段が上がる)。化物が大きいので街のどこにいても聞こえ、遠いほどこもった音へ寄る。
+    // 自分が化物なら近い音のまま
+    private static readonly string[] AbyssNames = { "abyss_charge", "abyss_beam", "abyss_bite", "abyss_rage" };
+    internal static void Abyss(int kind, Vector3 at, Vector3 me, bool mine)
+    {
+        if (kind < 0 || kind >= AbyssNames.Length) return;
+        var sm = SoundManager.Instance;
+        if (!sm) return;
+        float d = mine ? 0f : Vector3.Distance(at, me);
+        bool far = d > 900f && kind != 0;
+        var clip = Hearing.Clip(far ? AbyssNames[kind] + "_m" : AbyssNames[kind]) ?? Hearing.Clip(AbyssNames[kind]);
+        if (!clip) return;
+        float vol = System.Math.Clamp(1.1f - d / 2600f, 0.25f, 1f) * (kind == 0 ? 0.7f : 1f);
+        sm.PlaySound(clip, false, vol, sm.SfxChannel);
+    }
 }

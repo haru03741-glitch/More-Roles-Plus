@@ -978,13 +978,27 @@ static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir)
     }
     return false;
 }
+float CitySeg(const CityCol* c, V3 a, V3 b, float r, int* hitBox, V3* nOut);
+void FxHit(World* w, V3 p, V3 boltV);
+void FxExplode(World* w, V3 p, float sc);
+const float AbyssBurnDps = 260.0f; // 光の柱が当たっている棟を削る速さ (毎秒・高層の谷の棟を 2 秒ほどで崩す)
+
 static float AbyssK(const World* w, const Ship& s) { float k = w->model[s.model].drawK; return k > 0 ? k : 1.0f; }
+// 根を張った化物の段 (耐久の 2/3・1/3 を切るたびに技が激しくなる)。C# の Battle.MonsterStage と同じ境目
+static int AbyssStage(const Ship& s)
+{
+    if (!s.anchored || s.hpMax <= 0) return 0;
+    float f = s.hp / s.hpMax;
+    return f > 0.66f ? 0 : (f > 0.33f ? 1 : 2);
+}
 static float AbyssReach(const World* w, const Ship& s)
 {
+    static const float StageK[3] = { 1.0f, 1.35f, 1.7f }; // C# の Monster.ReachK と同じ
     const Model& m = w->model[s.model];
+    float k = StageK[AbyssStage(s)];
     for (int i = 0; i < m.mkN; i++)
-        if (m.mk[i].kind == MkAbyssBase && m.mk[i].id > 0) return (float)m.mk[i].id;
-    return 160.0f * AbyssK(w, s);
+        if (m.mk[i].kind == MkAbyssBase && m.mk[i].id > 0) return (float)m.mk[i].id * k;
+    return 160.0f * AbyssK(w, s) * k;
 }
 
 void StepAbyss(World* w, Ship& s, int idx, float dt)
@@ -1000,11 +1014,31 @@ void StepAbyss(World* w, Ship& s, int idx, float dt)
     V3 tp, td;
     if (!AbyssTip(w, s, tp, td)) return;
     float reach = AbyssReach(w, s), K = AbyssK(w, s);
+    // 柱はビルで止まる (棟を盾にできる)。当たった棟は焼けて崩れていく (削りは化物の人の手元から出来事で渡す)
+    s.abyssLen = e * reach;
+    if (e > 0 && w->city)
+    {
+        int cb = -1; V3 cn;
+        float t = CitySeg(w->city, tp, tp + td * (e * reach), 6.0f * K, &cb, &cn);
+        if (t >= 0)
+        {
+            s.abyssLen = t * e * reach;
+            V3 hp = tp + td * s.abyssLen;
+            int bld = cb >= 0 ? w->city->box[cb].bld : -1;
+            s.abyssBurn += dt;
+            if (s.abyssBurn > 0.08f)
+            {
+                FxHit(w, hp, td * (-120.0f * K));
+                if (bld >= 0 && !s.remote) Emit(w, EvBuilding, idx, bld, 0x10000, hp, AbyssBurnDps * s.abyssBurn);
+                s.abyssBurn = 0;
+            }
+        }
+    }
     V3 sv = ld(s.v);
     float I = 0.5f * c + 1.3f * e;
     AddLight(w, tp + td * (8.0f * K + e * reach * 0.45f), (70.0f + 170.0f * e) * K, 1.0f * I, 0.8f * I, 0.55f * I, 0.1f, -1, v3(0, 0, 0), 760 + idx);
     // 柱の先が届いた所も照らす (捕らえられる船が光に包まれる・受ける側からは柱が自分の船の陰になるので、これが一番の合図)
-    if (e > 0) AddLight(w, tp + td * (e * reach), (90.0f * e + 30.0f) * K, 1.6f * e, 1.3f * e, 0.95f * e, 0.1f, -1, v3(0, 0, 0), 770 + idx);
+    if (e > 0) AddLight(w, tp + td * s.abyssLen, (90.0f * e + 30.0f) * K, 1.6f * e, 1.3f * e, 0.95f * e, 0.1f, -1, v3(0, 0, 0), 770 + idx);
     s.abyssEmit -= dt;
     int guard = 0;
     while (s.abyssEmit <= 0 && guard++ < 8)
@@ -1013,7 +1047,7 @@ void StepAbyss(World* w, Ship& s, int idx, float dt)
         if (e > 0)
         {
             // 柱の中の光の粒: 柱の太さの中に散らばり、目へ向かって流れ戻る
-            float L = e * reach;
+            float L = s.abyssLen;
             V3 side = rdir(w);
             side = norm(side - td * dot(side, td), cross(td, v3(0, 1, 0)));
             float u = rnd(w);
@@ -1097,7 +1131,7 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
         float flick = 1.0f + 0.06f * sinf(tm * 37.0f) + 0.04f * sinf(tm * 23.0f + 1.3f);
         if (e > 0.001f && n + 4 <= a->fxCap)
         {
-            float L = e * AbyssReach(w, s) + 30.0f * K;
+            float L = (s.abyssLen < e * AbyssReach(w, s) - 1.0f ? s.abyssLen : e * AbyssReach(w, s) + 30.0f * K);
             V3 mid = tp + td * (L * 0.5f);
             V3 toCam = norm(cam - mid, cu);
             V3 sx = cross(td, toCam);
@@ -1869,9 +1903,9 @@ static void StepAnchored(World* w, Ship& s, int idx, const Input& in, float dt)
     s.rollV = 0;
     s.anchorYaw += s.yawV * dt;
     if (s.anchorYaw > Pi) s.anchorYaw -= 2 * Pi; else if (s.anchorYaw < -Pi) s.anchorYaw += 2 * Pi;
-    float lim = P[PAnchorPitchMax] * Deg;
-    s.anchorPitch = clampf(s.anchorPitch + s.pitchV * dt, -lim, lim);
-    if (fabsf(s.anchorPitch) >= lim - 1e-4f) s.pitchV = 0;
+    float up = P[PAnchorPitchMax] * Deg, down = P[PAnchorPitchDown] * Deg;
+    s.anchorPitch = clampf(s.anchorPitch + s.pitchV * dt, -down, up);
+    if (s.anchorPitch >= up - 1e-4f || s.anchorPitch <= -down + 1e-4f) s.pitchV = 0;
     Q4 q = qnorm(qmul(qaxis(v3(0, 1, 0), s.anchorYaw), qaxis(v3(1, 0, 0), -s.anchorPitch)));
     V3 p = ld(s.p), v = v3(0, 0, 0);
     s.speed = P[PCruise];
@@ -2287,6 +2321,54 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
         swayP += (IdleWave(2, tm * 0.3f) - 0.5f) * 2.4f * Deg + sw * 0.5f * sinf(s.idleT * 0.41f + ph);
         swayR += sw * 0.8f * IdleWave(3, tm * 0.09f + 0.3f);
     }
+    float rearRad = 0;
+    if (s.anchored && s.model == 1 && dt > 0)
+    {
+        // 根を張った化物: 溜めでのけぞり、柱を吐くと反動で押し戻され、顎を開くと身を引き、噛むと前へ突き出す。
+        // 傷むほど体が震える。どれも状態で届く顎と技の値・耐久から出すので、通信は増えない
+        const Model& m = w->model[s.model];
+        V3 fwd = rot(q, v3(0, 0, 1));
+        float v = s.abyssV, c = clampf(v / 0.3f, 0, 1), e = clampf((v - 0.3f) / 0.7f, 0, 1);
+        float jaw = clampf(s.aux[AxHatch], 0, 1);
+        float rage = s.hpMax > 0 ? clampf(1.0f - s.hp / s.hpMax, 0, 1) : 0;
+        float target = 11.0f * c * (1.0f - e) - 7.0f * e + 7.0f * jaw;
+        Spring(s.rear, s.rearV, target, 4.5f, 0.75f, dt);
+        V3 headP = ld(s.p) + fwd * (m.bound * 0.6f);
+        if (c > 0.02f && s.chargePrev <= 0.02f && e <= 0) Emit(w, EvAbyss, idx, 0, 0, headP, 0);
+        s.chargePrev = c;
+        {
+            int st = AbyssStage(s);
+            if (st > s.stagePrev && s.idleT > 3.0f) Emit(w, EvAbyss, idx, 0, 3, headP, (float)st); // 出た直後に耐久が届いた分は鳴らさない
+            s.stagePrev = st;
+        }
+        // 柱が出た瞬間: 吐き出す反動で体が後ろへ押される
+        if (e > 0.05f && s.beamPrev <= 0.05f)
+        {
+            Emit(w, EvAbyss, idx, 0, 1, headP, 0);
+            V3 kv = ld(s.knockV);
+            st(s.knockV, kv - fwd * (m.bound * 3.0f));
+            s.jolt[0] -= 3.0f * Deg;
+        }
+        // 噛む: 開いた顎が一気に閉じたら、前へ突き出して頭を叩きつける
+        if (jaw < s.jawPrev - 2.0f * dt && s.jawPrev > 0.45f && !s.snapped)
+        {
+            V3 kv = ld(s.knockV);
+            st(s.knockV, kv + fwd * (m.bound * 6.0f));
+            s.joltV[0] += 2.2f;
+            s.snapped = 1;
+            Emit(w, EvAbyss, idx, 0, 2, headP, 0);
+        }
+        if (jaw < 0.1f) s.snapped = 0;
+        s.jawPrev = jaw; s.beamPrev = e;
+        // 震え: 何本かの速い揺れを重ね、溜め・柱・傷みで強める (どの画面でも世界の時刻で同じ形)
+        float tm = (float)fmod(w->time, 3600.0);
+        float amp = (0.15f + 1.4f * rage * rage + 1.1f * e + 0.5f * c) * Deg;
+        swayP += amp * (0.6f * sinf(tm * 61.0f) + 0.4f * sinf(tm * 83.0f + 1.7f));
+        swayR += amp * (0.5f * sinf(tm * 71.0f + 0.4f) + 0.5f * sinf(tm * 97.0f + 2.9f));
+        // 傷むほど息が荒くなる (うねりを足す)
+        swayP += rage * 2.0f * Deg * sinf(tm * (1.4f + 1.6f * rage));
+        rearRad = s.rear * Deg;
+    }
     // 横転の回避: 押した瞬間に一番速く回り、終わりへ向けて止める (ease-out)・機首を逃げる向きへ振る
     float spin = 0, dyaw = 0;
     if (s.dodgeT > 0 && P[PDodgeTime] > 0)
@@ -2296,7 +2378,7 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
         spin = -(float)s.dodgeDir * 2 * Pi * e;
         dyaw = (float)s.dodgeDir * P[PDodgeYaw] * Deg * sinf(u * Pi) * (1.0f - u * 0.5f);
     }
-    Q4 d = qmul(qaxis(v3(0, 1, 0), dyaw + s.jolt[1]), qaxis(v3(1, 0, 0), -s.lean + swayP + s.jolt[0]));
+    Q4 d = qmul(qaxis(v3(0, 1, 0), dyaw + s.jolt[1]), qaxis(v3(1, 0, 0), -s.lean + swayP + s.jolt[0] - rearRad));
     d = qmul(d, qaxis(v3(0, 0, 1), s.bank + spin + swayR + s.jolt[2]));
     stq(s.poseQ, qnorm(qmul(q, d)));
     stq(s.drawQ, ldq(s.poseQ));
@@ -2455,6 +2537,17 @@ MRP_API void mrp_flt_model_scale(World* w, int32_t id, float k)
     for (int i = 0; i < md.partN; i++) for (int a = 0; a < 3; a++) md.part[i].pivot[a] *= r;
     md.bound *= r;
     md.drawK = k;
+}
+
+// 線分 a→b (太さ r) が街の物に当たる所 (0..1・当たらなければ -1)。bld = 当たった棟 (-1 = 壊れない物か無し)
+MRP_API float mrp_flt_seg(World* w, const float* a, const float* b, float r, int32_t* bld)
+{
+    if (bld) *bld = -1;
+    if (!w || !w->city) return -1;
+    int cb = -1; V3 cn;
+    float t = CitySeg(w->city, ld(a), ld(b), r, &cb, &cn);
+    if (t >= 0 && bld && cb >= 0) *bld = w->city->box[cb].bld;
+    return t;
 }
 
 // 船 idx を今の位置に根付かせる (on = 0 で外す)。向きは今の向きから始め、左右と上下だけ回る

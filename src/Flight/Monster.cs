@@ -16,8 +16,21 @@ internal static unsafe class Monster
     internal static float TongueWait = 6f, TongueDmg = 10f, PullSec = 1.2f, PullSpeed = 70f;
     internal static float BiteReach = 70f, BiteWait = 4f, BiteDmg = 45f, BiteMinOpen = 0.35f;
     internal static float FlinchSec = 0.7f;
+    // 段 (Battle.MonsterStage: 0 蕾・1 開花・2 裏返り) ごとの倍率。傷むほど柱は長く遠く・待ちは短く・一撃は重くなる。
+    // 柱の届く距離の倍率は C++ の AbyssReach と同じ値
+    private static readonly float[] ReachK = { 1f, 1.35f, 1.7f };
+    private static readonly float[] HoldSec = { 0.35f, 1.3f, 1.9f };
+    private static readonly float[] WaitK = { 1f, 0.75f, 0.55f };
+    private static readonly float[] DmgK = { 1f, 1.4f, 1.8f };
+    private const float BeamTurnK = 0.55f; // 柱を吐いている間は向きを変える速さを落とす (大きな柱を薙ぐ重さ・受ける側の画面の遅れと当たりのずれを柱の太さに収める)
+    internal static float TongueWaitAt(int st) => TongueWait * WaitK[Math.Clamp(st, 0, 2)];
+    internal static float BiteWaitAt(int st) => BiteWait * WaitK[Math.Clamp(st, 0, 2)];
+    internal static float TongueDmgAt(int st) => TongueDmg * DmgK[Math.Clamp(st, 0, 2)];
+    internal static float BiteDmgAt(int st) => BiteDmg * DmgK[Math.Clamp(st, 0, 2)];
+    private static float ReachAt(int st) => _tongueReach * (Arena.MonsterRooted ? ReachK[Math.Clamp(st, 0, 2)] : 1f);
     // 光の柱の時間割: 溜め (裂片が開いて目に光が集まる = 予告) → 一気に伸びる → 保つ → 引き戻す → 裂片が閉じる
-    private const float TongueCharge = 0.4f, TongueOut = 0.18f, TongueHold = 0.35f, TongueBack = 0.4f, TongueClose = 0.3f;
+    private const float TongueCharge = 0.4f, TongueOut = 0.18f, TongueBack = 0.4f, TongueClose = 0.3f;
+    private static float TongueHold = 0.35f; // 柱を保つ秒 (撃つたびに段から決める)
     private const float ChargeTop = 0.3f; // 技の値のうち溜めの分 (これより上が柱の伸び)
     private const float JawOpenSec = 0.5f, JawShutSec = 0.12f;
     private const float SkeldRadius = 22f;     // 光の柱が触れたとみなすスケルドの中心からの距離
@@ -36,7 +49,7 @@ internal static unsafe class Monster
     {
         ReadShape();
         return kind == 0
-            ? MathF.Sqrt(_tongueBaseY * _tongueBaseY + _tongueBaseZ * _tongueBaseZ) + _tongueRest + _tongueReach + SkeldRadius * _shapeK
+            ? MathF.Sqrt(_tongueBaseY * _tongueBaseY + _tongueBaseZ * _tongueBaseZ) + _tongueRest + ReachAt(2) + SkeldRadius * _shapeK
             : MathF.Sqrt(_biteY * _biteY + _biteZ * _biteZ) + BiteRadius;
     }
 
@@ -71,6 +84,7 @@ internal static unsafe class Monster
     }
     private const float RepelSpeed = 90f;
     private const float AnchoredRepelK = 1.3f;
+    private const float UnderRadius = 236f, UnderDepth = 45f; // 巣の底 (形の倍率の前の値・2.2 倍で水平 520・花の中心より 100 下)
 
     internal static float Jaw { get; private set; }
     internal static float Tongue { get; private set; }
@@ -81,6 +95,7 @@ internal static unsafe class Monster
 
     private static double _tongueAt = -1, _tongueReady, _biteReady, _flinchUntil, _pullUntil;
     private static bool _tongueHit;
+    private static int _beamStage;
     private static float _openT;
     internal static int Bites, Tongues, Grabs; // 確認用: 申告した数・引かれた数
 
@@ -116,7 +131,10 @@ internal static unsafe class Monster
         {
             _tongueAt = now;
             _tongueHit = false;
-            _tongueReady = now + TongueWait;
+            int st = Battle.MonsterStage;
+            _tongueReady = now + TongueWaitAt(st);
+            TongueHold = Arena.MonsterRooted ? HoldSec[st] : HoldSec[0];
+            _beamStage = st;
         }
         float val = 0f, ext = 0f;
         if (_tongueAt >= 0)
@@ -134,6 +152,8 @@ internal static unsafe class Monster
             if (ext > 0f && !_tongueHit && TongueTouches(world, local, ext)) { _tongueHit = true; Tongues++; Battle.SendStrike(0); }
         }
         Tongue = val;
+        // 柱を吐いている間は重く回る
+        if (ext > 0f) { input.Pitch *= BeamTurnK; input.Yaw *= BeamTurnK; }
 
         if (hold)
         {
@@ -145,7 +165,7 @@ internal static unsafe class Monster
         {
             if (_openT >= BiteMinOpen && Jaw > 0.5f && !flinched)
             {
-                _biteReady = now + BiteWait;
+                _biteReady = now + BiteWaitAt(Battle.MonsterStage);
                 if (BiteTouches(world, local)) { Bites++; Battle.SendStrike(1); }
             }
             _openT = 0f;
@@ -200,12 +220,15 @@ internal static unsafe class Monster
         if (!SeatPose(out float sx, out float sy, out float sz)) return false;
         float* m = stackalloc float[10];
         FlightNative.Get(world, local, m);
-        float len = _tongueRest + ext * _tongueReach;
+        float len = _tongueRest + ext * ReachAt(_beamStage);
         Rot(m, 0f, _tongueBaseY, _tongueBaseZ, out float ax, out float ay, out float az);
         Rot(m, 0f, _tongueBaseY + _tongueDirY * len, _tongueBaseZ + _tongueDirZ * len, out float bx, out float by, out float bz);
         ax += m[0]; ay += m[1]; az += m[2];
         bx += m[0]; by += m[1]; bz += m[2];
         float dx = bx - ax, dy = by - ay, dz = bz - az;
+        // 柱はビルで止まる (C++ の柱の見た目と同じ線・太さ)。間に棟があれば、その手前までしか届かない
+        float hitT = CityHit(world, ax, ay, az, bx, by, bz, 6f * _shapeK);
+        if (hitT >= 0f) { dx *= hitT; dy *= hitT; dz *= hitT; }
         float l2 = dx * dx + dy * dy + dz * dz;
         float u = l2 > 1e-6f ? ((sx - ax) * dx + (sy - ay) * dy + (sz - az) * dz) / l2 : 0f;
         u = u < 0f ? 0f : u > 1f ? 1f : u;
@@ -221,8 +244,19 @@ internal static unsafe class Monster
         FlightNative.Get(world, local, m);
         Rot(m, 0f, _biteY, _biteZ, out float bx, out float by, out float bz);
         float dx = m[0] + bx - sx, dy = m[1] + by - sy, dz = m[2] + bz - sz;
+        // 噛む口と船の間に棟があれば噛めない (ビルの陰に隠れる)
+        if (CityHit(world, m[0] + bx, m[1] + by, m[2] + bz, sx, sy, sz, 0f) >= 0f) return false;
         float r = BiteRadius;
         return dx * dx + dy * dy + dz * dz <= r * r;
+    }
+
+    // 線分 a→b が街の物に当たる所 (0..1・当たらなければ -1)
+    private static float CityHit(IntPtr world, float ax, float ay, float az, float bx, float by, float bz, float r)
+    {
+        float* a = stackalloc float[3] { ax, ay, az };
+        float* b = stackalloc float[3] { bx, by, bz };
+        int bld;
+        return FlightNative.Seg(world, a, b, r, &bld);
     }
 
     // 化物の手元から見た席のスケルドの位置
@@ -265,6 +299,21 @@ internal static unsafe class Monster
         float* me = stackalloc float[10];
         FlightNative.Get(world, local, me);
         float dx = me[0] - m[0], dy = me[1] - m[1], dz = me[2] - m[2];
+        // 根を張った花の真下 (俯ける角度より下) は柱も噛みつきも届かないので、根の這う巣の底からは外へ押し出す (安全地帯を作らない)
+        if (Arena.MonsterRooted)
+        {
+            float h2 = dx * dx + dz * dz, under = UnderRadius * _shapeK;
+            if (dy < -UnderDepth * _shapeK && h2 < under * under)
+            {
+                float h = MathF.Sqrt(h2);
+                float ux = h > 1e-3f ? dx / h : 0f, uz = h > 1e-3f ? dz / h : 1f;
+                float push = RepelSpeed * _shapeK * (1f + (under - h) / under);
+                float* pv = stackalloc float[3] { ux * push, 0.25f * push, uz * push };
+                FlightNative.Bump(world, local, pv);
+                _pullUntil = 0;
+                return;
+            }
+        }
         float d2 = dx * dx + dy * dy + dz * dz;
         // 根を張った大きな花は開いた花びらが体の半径より外へ広がるので、その分外で押し返す (花びらの中へ入らない)
         float R = Arena.MonsterRooted ? _bodyRadius * AnchoredRepelK : _bodyRadius;

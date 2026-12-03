@@ -64,6 +64,17 @@ internal static class Battle
 
     internal static float MaxHp(int model) => model == 0 ? HullMax : MonsterMax;
 
+    // 化物の段 (0 蕾・1 開花・2 裏返り)。全員が持つ耐久の写しから出す (C++ の AbyssStage と同じ境目)
+    internal static int MonsterStage
+    {
+        get
+        {
+            if (!Active || MonsterMax <= 0f) return 0;
+            float f = MonsterHp / MonsterMax;
+            return f > 0.66f ? 0 : (f > 0.33f ? 1 : 2);
+        }
+    }
+
     // ホストが耐久を持ち始める時の値 (戦いの間は船体と化物の今の耐久・外では満タン)
     internal static float SeedHp(int model, float full)
     {
@@ -182,13 +193,14 @@ internal static class Battle
         if (!Active || !sender || sender.PlayerId != AbyssId || SeatPid < 0 || SeatPid >= 0x80 || MonsterHp <= 0 || kind > 1) { StrikesRefused++; return; }
         double now = FlightWire.Mono();
         // 待ちは手元より少し短く見る (電文の揺れで正しい技を捨てないように)
-        if (kind == 0 ? now - _hostTongueAt < Monster.TongueWait * 0.8 : now - _hostBiteAt < Monster.BiteWait * 0.8) { StrikesRefused++; return; }
+        int stage = MonsterStage;
+        if (kind == 0 ? now - _hostTongueAt < Monster.TongueWaitAt(stage) * 0.8 : now - _hostBiteAt < Monster.BiteWaitAt(stage) * 0.8) { StrikesRefused++; return; }
         if (!FlightWire.HostPilotPos(AbyssId, out var mp) || !FlightWire.HostPilotPos(SeatPid, out var sp)) { StrikesRefused++; return; }
         // 噛みつきは口を開いてから (状態は 8Hz で届くので、開き始めの状態が届いてから 1 秒まで見る)
         if (kind == 1 && !FlightWire.PilotJawWithin(AbyssId, true, 1.0)) { StrikesRefused++; return; }
         float reach = Monster.StrikeRange(kind) + StrikeSlack;
         if ((mp - sp).sqrMagnitude > reach * reach) { StrikesRefused++; return; }
-        if (!FlightWire.HostStrike((byte)SeatPid, kind == 0 ? Monster.TongueDmg : Monster.BiteDmg)) { StrikesRefused++; return; }
+        if (!FlightWire.HostStrike((byte)SeatPid, kind == 0 ? Monster.TongueDmgAt(stage) : Monster.BiteDmgAt(stage))) { StrikesRefused++; return; }
         // 当たった技を全員へ (下の 7 ビット = 席の人・上の 1 ビット = 噛みつき)。受けた船の裂ける様子と押し出しは各自の画面で出す
         byte hit = (byte)(SeatPid | (kind == 1 ? 0x80 : 0));
         GrabCall.Send(hit);

@@ -42,7 +42,7 @@ enum Param
     PTimeScale, PFloorY, PFloorMargin, PDustRed, PEnemyWarm,
     PCrashSpeed, PCrashDamage, PCrashBounce, PScrapeDamage, PScrapeDrag, PScrapeTurn,
     PGroundY, PCarTime,
-    PAnchorTurn, PAnchorPitch, PAnchorPitchMax,
+    PAnchorTurn, PAnchorPitch, PAnchorPitchMax, PAnchorPitchDown,
     ParamCount
 };
 
@@ -55,7 +55,8 @@ enum MarkerKind { MkMuzzle = 1, MkEngine = 2, MkSector = 3, MkTurret = 4, MkHatc
 // EvIgnite = 加速の点火 (a = 船)
 // EvBuilding = 弾や船がビルに当たった (a = 当てた船 (-1 = 船の外の弾)・b = 棟の番号・c = 0x10000 自分の弾・0x20000 船がぶつかった・f = 削った量)
 // EvScrape = 自分の船がビルを擦った/ぶつかった (a = 船・c = 1 正面からぶつかった・f = 強さ 0..1)
-enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10 };
+// EvAbyss = 根を張った化物の技の瞬間 (a = 船・c = 0 溜め始め・1 柱が出た・2 噛んだ・3 傷んで段が上がった)。音を鳴らす合図 (どの画面でも同じ値から出る)
+enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10, EvAbyss = 11 };
 
 // 街の当たり (flight_city.cpp が作って持ち、場面の間だけ World が借りる)。軸に沿った箱を区画の升に入れた表
 // 向きの付いた箱: mn/mx は (pv を軸に rc/rs だけ回した) 箱の向きの座標。軸に沿った箱は rc = 1・rs = 0・pv = 0
@@ -155,6 +156,9 @@ struct Ship
     int32_t scarN, scarNext;
     float smokeT;
     float abyssV, abyssEmit;     // 化物の光の柱の技の値 (遠くの化物は状態の刻みをなめらかに追う)・粒を出す間隔の残り
+    float abyssLen;              // 光の柱が今届いている長さ (ビルに当たるとそこで止まる)・abyssBurn = 棟を焼く削りの溜まり
+    float abyssBurn;
+    float rear, rearV, jawPrev, beamPrev, chargePrev; int32_t snapped, stagePrev; // 根を張った化物の描く姿: のけぞり (度)・前の刻みの顎と柱・噛んだ突き出しを出したか
     int32_t anchored;            // 根を張って動かない (向きだけ回る)
     float anchorYaw, anchorPitch; // 根を張った形の向き (ラジアン)
 };

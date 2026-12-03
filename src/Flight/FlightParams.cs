@@ -28,7 +28,8 @@ internal static class FlightParams
         ("crashSpeed", 26f), ("crashDamage", 22f), ("crashBounce", 0.9f), ("scrapeDamage", 2f), ("scrapeDrag", 2.5f), ("scrapeTurn", 70f), // ビル: 壁へ向かう速さがこれを超えると正面衝突・その削れ (最大)・跳ね返り・擦る削れ (毎秒)・擦る減速・機首が壁に沿う速さ (度/秒)
         ("groundY", -1e6f), // 弾が止まる地面の高さ (街の場面だけ・-1e6 = 無し)
         ("carTime", 1f), // 確かめ用: 夜の街の車の時計の速さ (シムは読まない)
-        ("anchorTurn", 34f), ("anchorPitch", 24f), ("anchorPitchMax", 75f), // 根を張った形 (街の化物): 左右に回る速さ・上下に回る速さ (度/秒)・上下の向きの上限 (度)
+        ("anchorTurn", 34f), ("anchorPitch", 24f), ("anchorPitchMax", 75f), // 根を張った形 (街の化物): 左右に回る速さ・上下に回る速さ (度/秒)・上向きの上限 (度)
+        ("anchorPitchDown", 30f), // 根を張った形の下向きの上限 (度・深く俯くと後ろへ垂れた根が地面から浮く)
     };
 
     internal static readonly float[] Values = MakeValues();
