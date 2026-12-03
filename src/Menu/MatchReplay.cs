@@ -184,7 +184,7 @@ internal static class MatchReplay
         var prev = RenderTexture.active;
         try
         {
-            Graphics.Blit(tex, rt);
+            if (!TexCopy.Blit(tex, rt)) return;
             RenderTexture.active = rt;
             int w = Mathf.Max(1, (int)tr.width), h = Mathf.Max(1, (int)tr.height);
             var copy = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear };

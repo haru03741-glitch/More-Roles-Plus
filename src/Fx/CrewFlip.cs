@@ -447,7 +447,7 @@ internal static partial class CrewFlip
         Texture2D copy;
         try
         {
-            Graphics.Blit(tex, rt);
+            if (!TexCopy.Blit(tex, rt)) return sp;
             RenderTexture.active = rt;
             copy = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = tex.filterMode };
             copy.ReadPixels(new Rect(tr.x, tr.y, w, h), 0, 0);

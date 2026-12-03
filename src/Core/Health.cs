@@ -69,11 +69,16 @@ internal static class Health
     {
         if (_installed) return;
         _installed = true;
+#if ANDROID
+        // 2026.12.1 のスマホ版の libunity には Unity のログを受け取る口 (Application.SetLogCallbackDefined) が無い
+        Plugin.Logger.LogInfo("health: Unity log hook unavailable on this game build");
+#else
         try
         {
             Application.add_logMessageReceived((Application.LogCallback)(Action<string, string, LogType>)OnUnityLog);
         }
         catch (Exception e) { Plugin.Logger.LogWarning($"health: log hook failed: {e.Message}"); }
+#endif
     }
 
     // 確かめ用: 残りのフレーム数だけ毎フレーム本編のログにエラーを書く (ブリッジ `health storm`)

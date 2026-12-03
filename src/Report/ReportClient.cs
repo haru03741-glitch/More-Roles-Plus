@@ -383,7 +383,12 @@ internal static class ReportClient
         sb.AppendLine($"MRP {i.ModVersion} / Among Us {i.GameVersion}");
         sb.AppendLine($"{i.Platform}");
         sb.AppendLine($"Region {i.Region} / Scene {i.Scene} / Room {i.RoomCode} / Lang {i.Language}");
+#if ANDROID
+        // 2026.12.1 のスマホ版の libunity には GPU の名前と搭載メモリの ICall が無い → 描画 API の種類と /proc/meminfo で代える
+        sb.AppendLine($"Screen {Screen.width}x{Screen.height} / GPU {SystemInfo.graphicsDeviceType} / RAM {AndroidMemTotalMb()}MB");
+#else
         sb.AppendLine($"Screen {Screen.width}x{Screen.height} / GPU {SystemInfo.graphicsDeviceName} / RAM {SystemInfo.systemMemorySize}MB");
+#endif
         try
         {
             sb.AppendLine("Plugins:");
@@ -393,4 +398,24 @@ internal static class ReportClient
         catch { }
         return sb.ToString();
     }
+
+#if ANDROID
+    // /proc/meminfo の MemTotal (kB) を MB で。読めなければ -1
+    private static long AndroidMemTotalMb()
+    {
+        try
+        {
+            foreach (var line in File.ReadLines("/proc/meminfo"))
+            {
+                if (!line.StartsWith("MemTotal:", StringComparison.Ordinal)) continue;
+                long kb = 0;
+                foreach (char ch in line)
+                    if (ch >= '0' && ch <= '9') kb = kb * 10 + (ch - '0');
+                return kb / 1024;
+            }
+        }
+        catch { }
+        return -1;
+    }
+#endif
 }
