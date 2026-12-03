@@ -1656,7 +1656,10 @@ void Camera(World* w, int local, float dt)
     // カメラの台が向かう先。宙返りの間は始めの天地を保ったまま横へ回り込み (真上や真下を通らない)、
     // 終わりの向き (始めの逆向き・天地は同じ) へつなぐ。少し引いて輪の全体を見せる
     V3 tf = fwd, tu = up;
-    float distK = 1.0f;
+    // 大きな形 (化物) はスケルドとの大きさの比で引く (カメラが体の中に入らないように)
+    float sizeK = (s.model > 0 && s.model < MaxModels && w->model[0].bound > 1.0f) ? w->model[s.model].bound / w->model[0].bound : 1.0f;
+    if (sizeK < 1.0f) sizeK = 1.0f;
+    float distK = sizeK;
     if (s.uturnT > 0 && P[PUTurnTime] > 0)
     {
         float u = clampf(1.0f - s.uturnT / P[PUTurnTime], 0, 1);
@@ -1665,7 +1668,7 @@ void Camera(World* w, int local, float dt)
         V3 u0 = rot(q0, v3(0, 1, 0));
         tf = rot(qaxis(u0, Pi * e), rot(q0, v3(0, 0, 1)));
         tu = u0;
-        distK = 1.0f + P[PUTurnCamBack] * sinf(u * Pi);
+        distK = sizeK * (1.0f + P[PUTurnCamBack] * sinf(u * Pi));
     }
     V3 cf = ld(w->camF), cu = ld(w->camU);
     if (!w->camInit) { cf = tf; cu = tu; }
@@ -1677,7 +1680,11 @@ void Camera(World* w, int local, float dt)
         cu = norm(lerp(cu, tu, k), tu);
     }
     st(w->camF, cf); st(w->camU, cu);
-    V3 want = p - cf * (P[PCamDist] * distK) + cu * (P[PCamHeight] * distK);
+    // 化物は口を開くと頭が後ろ (カメラの側) へ反るので、頭越しに口の先が見える高さから見る。
+    // 開いている間は舌の付け根まで頭に隠れないよう、開きに合わせてさらに上がる
+    float jawK = s.model > 0 ? clampf(s.aux[AxHatch], 0, 1) : 0.0f;
+    float heightK = distK * (s.model > 0 ? 3.6f + 3.0f * jawK : 1.0f);
+    V3 want = p - cf * (P[PCamDist] * distK) + cu * (P[PCamHeight] * heightK);
     V3 cp = ld(w->camP);
     if (!w->camInit) { cp = want; w->camInit = 1; w->camFov = P[PFov]; }
     else cp = lerp(cp, want, 1.0f - expf(-P[PCamLag] * dt));
@@ -1691,7 +1698,7 @@ void Camera(World* w, int local, float dt)
     // 曲がる向きへ注視点を少しずらす (狙う先を見せる)
     float steerX = s.sig[SgYaw], steerY = s.sig[SgPitch];
     V3 cr = norm(cross(cu, cf), right);
-    V3 look = p + cf * P[PCamLook] + (cr * steerX + cu * steerY) * P[PCamSteer];
+    V3 look = p + cf * (P[PCamLook] * sizeK) + (cr * steerX + cu * steerY) * (P[PCamSteer] * sizeK);
     Q4 cq = qlook(look - cp, cu);
     st(w->camP, cp);
     stq(w->camQ, cq);
@@ -1975,6 +1982,13 @@ MRP_API void mrp_flt_aux(World* w, int32_t idx, int32_t which, float v)
 {
     if (idx < 0 || idx >= MaxShips || which < 0 || which >= AuxCount) return;
     w->ship[idx].aux[which] = v;
+}
+
+// 外から押す速さ (世界の向き・ぶつかった跳ね返りと同じ所へ入れて、すぐ減る)。化物の舌に引かれる間は毎フレーム入れ直す
+MRP_API void mrp_flt_bump(World* w, int32_t idx, const float* v)
+{
+    if (idx < 0 || idx >= MaxShips) return;
+    memcpy(w->ship[idx].bumpV, v, 12);
 }
 
 // 印 (kind, id) の今の位置と向き (動く部品に乗っていればその動きの後)。無ければ 0

@@ -76,8 +76,8 @@ internal static class FlightWire
     }
 
     // ---- 状態 ----
-    internal const int StateBytes = 42;
-    private const byte Version = 2;
+    internal const int StateBytes = 44;
+    private const byte Version = 3;
     internal static int HzOverride; // 0 = 鯖で決める
     internal static int SendHz { get; private set; } = 20;
     // 送る頻度を決め直す (3D に入る時・確かめ用に替えた時)
@@ -111,6 +111,9 @@ internal static class FlightWire
         // 横転の回避の残り (1/50 秒・最上位ビット = 左)。撃つ側の画面でも回避の間は弾を弾くように
         int dt = Math.Min(127, (int)MathF.Round(MathF.Abs(dodge) * 50f));
         b[41] = (byte)(dt | (dodge < 0 ? 0x80 : 0));
+        // 化物の顎の開きと舌の伸び (受け手の部品を動かし、ホストが弱点の倍率を決める)
+        b[42] = model == 1 ? Monster.JawByte : (byte)0;
+        b[43] = model == 1 ? Monster.TongueByte : (byte)0;
     }
 
     private static unsafe void PutF(byte[] b, int at, float f) { uint u = *(uint*)&f; b[at] = (byte)u; b[at + 1] = (byte)(u >> 8); b[at + 2] = (byte)(u >> 16); b[at + 3] = (byte)(u >> 24); }
@@ -195,6 +198,8 @@ internal static class FlightWire
         public int FireN;
         public double DodgeAt = -1;         // 回避の残りを入れる予定 (手元の補間の時刻)
         public float Dodge;
+        public float Jaw, Tongue;           // 化物の顎の開き・舌の伸び (0..1)
+        public double JawOpenAt = -1e9, JawShutAt = -1e9; // 顎が開いた / 閉じた状態が最後に届いた時刻 (手元の時計)
     }
 
     private static readonly Pilot[] Pilots = new Pilot[256];
@@ -281,6 +286,10 @@ internal static class FlightWire
         pl.LastLocalT = localT;
         pl.LastT = t;
         if (dodge != 0f) { pl.DodgeAt = localT; pl.Dodge = dodge; }
+        pl.Jaw = b[42] / 255f;
+        if (pl.Jaw >= JawOpenMin) pl.JawOpenAt = now;
+        if (pl.Jaw < JawShutMax) pl.JawShutAt = now;
+        pl.Tongue = b[43] / 255f;
 
         if (!Arena.Active) return;
         if (respawn || pl.Slot < 0 || !Arena.SlotIs(pl.Slot, pid))
@@ -289,6 +298,7 @@ internal static class FlightWire
             if (pl.Slot < 0) return;
         }
         Arena.RemoteSnap(pl.Slot, localT, p, v, q);
+        if (model == 1) Arena.RemoteMonster(pl.Slot, pl.Jaw, pl.Tongue);
     }
 
     private static bool Finite(float f) => !float.IsNaN(f) && !float.IsInfinity(f) && Math.Abs(f) < 1e6f;
@@ -310,10 +320,14 @@ internal static class FlightWire
     private const float MaxDmgPerSecond = 400f;
     private static readonly float[] DmgWindow = new float[256];
     private static readonly int[] DmgWindowAt = new int[256];
-    private static readonly int[] HitCount = new int[256];
-    private static readonly float[] HitDmg = new float[256];
+    // 撃った相手ごとに溜めて 0.25 秒ごとに送る。化物 (形 1) は区画 (胴・口・目) ごとに分ける (ホストが区画で倍率を掛けるので混ぜない)。
+    // スケルドは区画が多いので分けず、最後に当てた区画を付ける (分けると 1 人の報告が電文の上限を超える)
+    private const int SecSlots = 3;
+    private static readonly int[] HitCount = new int[256 * SecSlots];
+    private static readonly float[] HitDmg = new float[256 * SecSlots];
     private static readonly byte[] HitLife = new byte[256];
-    private static readonly byte[] HitSector = new byte[256];
+    private static readonly byte[] HitLast = new byte[256];   // 分けない相手の、最後に当てた区画 (255 = なし)
+    private static bool _hitAny;
     private static double _hitFlushAt;
     internal static int HitsSent, HitsTaken, HitsRefused;
 
@@ -323,23 +337,37 @@ internal static class FlightWire
         if (pid == LoopPid) { HitsSent++; return; } // 折り返しの影には耐久が無い
         var pl = Pilots[pid];
         if (pl == null) return;
-        if (HitCount[pid] > 0 && HitLife[pid] != pl.Life) { HitCount[pid] = 0; HitDmg[pid] = 0; }
+        int b0 = pid * SecSlots;
+        if (HitLife[pid] != pl.Life) { Array.Clear(HitCount, b0, SecSlots); Array.Clear(HitDmg, b0, SecSlots); }
         HitLife[pid] = pl.Life;
-        HitCount[pid]++;
-        HitDmg[pid] += dmg;
-        HitSector[pid] = sector is >= 0 and < 255 ? (byte)sector : (byte)255;
+        byte sec = sector is >= 0 and < 255 ? (byte)sector : (byte)255;
+        int k = b0;
+        if (pl.Model == 1)
+        {
+            // 口か目かは自分の画面の顎で決める (口は開いている時・目は閉じている時だけ。違えば胴)
+            if (sec == 1 && pl.Jaw < 0.5f) sec = 0;
+            else if (sec == 2 && pl.Jaw >= JawShutMax) sec = 0;
+            k += sec < SecSlots ? sec : 0;
+        }
+        else HitLast[pid] = sec;
+        HitCount[k]++;
+        HitDmg[k] += dmg;
+        _hitAny = true;
     }
 
     private static void FlushHits(double now)
     {
-        if (now < _hitFlushAt) return;
+        if (now < _hitFlushAt || !_hitAny) return;
         _hitFlushAt = now + 0.25;
-        for (int i = 0; i < 256; i++)
+        _hitAny = false;
+        for (int k = 0; k < HitCount.Length; k++)
         {
-            if (HitCount[i] == 0) continue;
-            HitCall.Send(((byte)i, (byte)Math.Min(HitCount[i], 255), (ushort)Math.Clamp((int)MathF.Round(HitDmg[i] * 10f), 0, 65535), HitLife[i], HitSector[i]));
-            HitsSent += HitCount[i];
-            HitCount[i] = 0; HitDmg[i] = 0; HitSector[i] = 255;
+            if (HitCount[k] == 0) continue;
+            int pid = k / SecSlots;
+            byte sec = Pilots[pid] != null && Pilots[pid].Model == 1 ? (byte)(k % SecSlots) : HitLast[pid];
+            HitCall.Send(((byte)pid, (byte)Math.Min(HitCount[k], 255), (ushort)Math.Clamp((int)MathF.Round(HitDmg[k] * 10f), 0, 65535), HitLife[pid], sec));
+            HitsSent += HitCount[k];
+            HitCount[k] = 0; HitDmg[k] = 0;
         }
     }
 
@@ -383,13 +411,68 @@ internal static class FlightWire
         if (ms - DmgWindowAt[sid] >= 1000) { DmgWindowAt[sid] = ms; DmgWindow[sid] = 0; }
         if (DmgWindow[sid] + dmg > MaxDmgPerSecond) { HitsRefused++; return; }
         DmgWindow[sid] += dmg;
-        target.Hp = Math.Max(0, target.Hp - dmg);
+        // 化物の弱点 (口の中・目) の倍率は申告を確かめた後に掛ける
+        dmg = Battle.HostScale(h.target, target.Model, h.sector == 255 ? -1 : h.sector, dmg, sender.PlayerId);
         HitsTaken += h.count;
+        ApplyHost(h.target, target, dmg, h.sector == 255 ? -1 : h.sector);
+    }
+
+    private static void ApplyHost(byte pid, Pilot target, float dmg, int sector)
+    {
+        double now = Mono();
+        target.Hp = Math.Max(0, target.Hp - dmg);
         if (target.Hp <= 0) target.DeadAt = now;
         ushort hp10 = (ushort)MathF.Round(target.Hp * 10f);
-        HpCall.Send((h.target, hp10, h.life));
-        OnHp(PlayerControl.LocalPlayer, (h.target, hp10, h.life));
-        Battle.HostDamaged(h.target, target.Model, target.Hp, dmg, h.sector == 255 ? -1 : h.sector);
+        HpCall.Send((pid, hp10, target.Life));
+        OnHp(PlayerControl.LocalPlayer, (pid, hp10, target.Life));
+        Battle.HostDamaged(pid, target.Model, target.Hp, dmg, sector);
+    }
+
+    // ホスト: 化物の技 (舌・噛みつき) の傷を席の船へ。申告の確かめは Battle がする。傷を入れたら true
+    internal static bool HostStrike(byte pid, float dmg)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        Pilot target;
+        if (lp && pid == lp.PlayerId)
+        {
+            target = HostSelf;
+            if (!Arena.Active || Arena.LocalModel != 0) return false;
+            if (target.Hp < 0 || target.Life != _life) { target.Life = _life; target.HpMax = Arena.MaxHp(0); target.Hp = Battle.SeedHp(0, target.HpMax); target.DeadAt = -1; }
+            target.Model = 0;
+        }
+        else
+        {
+            target = Pilots[pid];
+            if (target == null || Mono() - target.LastRecv > 1.5 || target.Model != 0) return false;
+            if (target.Hp < 0) { target.HpMax = Arena.MaxHp(0); target.Hp = Battle.SeedHp(0, target.HpMax); target.DeadAt = -1; }
+        }
+        if (target.Hp <= 0) return false;
+        ApplyHost(pid, target, dmg, -1);
+        return true;
+    }
+
+    // ホストが知っている操縦者の位置 (自分なら手元の船)。分からなければ false
+    internal static bool HostPilotPos(int pid, out Vector3 p)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (lp && pid == lp.PlayerId) { p = Arena.LocalShipPos; return Arena.Active; }
+        var pl = Pilots[pid];
+        p = pl?.P ?? Vector3.zero;
+        return pl != null && Mono() - pl.LastRecv < 1.5;
+    }
+
+    // 化物の口が開いている / 閉じている とみなす顎の値。開いた側は開き始めから数える
+    // (最短の噛みつきでは半分より開いている間が 0.1 秒ほどで、8Hz の状態が 1 本も届かないことがある)
+    internal const float JawOpenMin = 0.2f, JawShutMax = 0.3f;
+
+    // 化物の口が直前 sec 秒の間に開いて (open) / 閉じて (!open) いたか。噛みつきと弱点の申告の確かめ (状態の遅れの分を見込む)
+    internal static bool PilotJawWithin(int pid, bool open, double sec)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        bool self = lp && pid == lp.PlayerId;
+        var pl = self ? null : Pilots[pid];
+        double at = self ? (open ? Monster.OpenAt : Monster.ShutAt) : pl == null ? -1e9 : open ? pl.JawOpenAt : pl.JawShutAt;
+        return Mono() - at <= sec;
     }
 
     // 落ちた船を満タンで戻すまでの秒
@@ -440,7 +523,9 @@ internal static class FlightWire
             pl.FireN = 0;
             pl.SeqInit = false;
         }
-        for (int i = 0; i < 256; i++) { HitCount[i] = 0; HitDmg[i] = 0; }
+        Array.Clear(HitCount, 0, HitCount.Length);
+        Array.Clear(HitDmg, 0, HitDmg.Length);
+        _hitAny = false;
         _loopN = 0;
     }
 

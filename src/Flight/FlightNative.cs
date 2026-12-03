@@ -91,6 +91,7 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, int> Garbage;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, void> View;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int, void> Car;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, void> Bump;
 
     private static int _state; // 0 = 未 / 1 = 使える / 2 = 使えない
 
@@ -122,6 +123,7 @@ internal static unsafe class FlightNative
             Garbage = (delegate* unmanaged[Cdecl]<IntPtr, int, int>)Need("mrp_flt_garbage");
             View = (delegate* unmanaged[Cdecl]<IntPtr, float*, void>)Need("mrp_flt_view");
             Car = (delegate* unmanaged[Cdecl]<IntPtr, float*, int, void>)Need("mrp_flt_car");
+            Bump = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, void>)Need("mrp_flt_bump");
             // 構造体の大きさが C++ と違えば口を開けない (片方だけ欄を足した時に壊れた値で動かさない)
             int cs = Size(), ms = sizeof(FrameArgs);
             if (cs != ms) throw new InvalidOperationException($"FrameArgs size C++ {cs} != C# {ms}");

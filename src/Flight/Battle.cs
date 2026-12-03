@@ -18,10 +18,14 @@ internal static class Battle
     internal static float DurationSec = 75f;   // 戦いの制限時間
     internal static float StunSec = 5f;        // 体へ戻った後の動けない秒
     internal static float HullMax = 300f;      // スケルドの船体の耐久 (席を替わっても続く)
-    internal static float MonsterMax = 400f;   // 化物の耐久
+    internal static float MonsterMax = 1500f;  // 化物の耐久 (スケルドの間近の連射は毎秒約 57。間近で胴を撃ち続けて約 26 秒)
     internal static float TouchReach = 1f;     // 抜け殻に触れる距離
     internal static float BlastEvery = 30f;    // 同じ区画にこれだけ当たるたびに、2D のその部屋が壊れる
+    internal static float MouthMul = 2.5f;     // 開いた口の中に当たった時の倍率
+    internal static float EyeMul = 1.5f;       // 閉じた顔の目に当たった時の倍率 (怯ませる)
+    internal static float SpitMul = 0.5f;      // 化物の吐く弾の倍率 (主な攻め手は舌と噛みつき。そのままだと間近の連射で船体が約 10 秒で落ちる)
     private const float BlastRadius = 1.6f;
+    private const float StrikeSlack = 90f;     // 技の届く距離の確かめに足す分 (状態の遅れ・スケルドの大きさ)
     private const float NearHusk = 3f;         // 触るボタンを出す距離
 
     internal static bool Active { get; private set; }
@@ -70,6 +74,16 @@ internal static class Battle
     private static readonly RemoteCall<byte> AskCall = new("Battle.Ask", Route.ToHost,
         (w, v) => w.Write(v), r => r.ReadByte(), (s, v) => HostAsk(s, v), perSecond: 6);
 
+    // 化物の人 → ホスト: 技が当たった (0 = 舌・1 = 噛みつき)
+    private static readonly RemoteCall<byte> StrikeCall = new("Battle.Strike", Route.ToHost,
+        (w, v) => w.Write(v), r => r.ReadByte(), (s, v) => HostStrike(s, v), perSecond: 4);
+    // ホスト → 全員: 席の船が舌に捕まった (席の人が自分の船を引く)
+    private static readonly RemoteCall<byte> GrabCall = new("Battle.Grab", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnGrab(v));
+    // ホスト → 全員: 化物が目を撃たれて怯んだ (化物の人が技を止める)
+    private static readonly RemoteCall<byte> FlinchCall = new("Battle.Flinch", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnFlinch(v));
+
     // ---- ホスト ----
     // abyss が化物を呼ぶ。断る時は理由を返す
     internal static string HostStart(PlayerControl abyss)
@@ -112,6 +126,83 @@ internal static class Battle
         EndCall.Send(((byte)why, (byte)who));
         OnEnd(why, (byte)who);
         if (why is EndReason.Timeout or EndReason.HullDestroyed) GameEnd.WinTeamBySabotage(Team.Impostor);
+    }
+
+    // ホスト: 化物の弱点の倍率 (FlightWire.OnHit で申告を確かめた後)。開けば口の中・閉じれば目が弱い
+    private static double _flinchSentAt;
+    internal static readonly float[] MonsterSectorDmg = new float[3]; // 確認用: 化物の区画ごとに受けた量 (倍率の前)
+    internal static int Flinches;
+    internal static float HostScale(int pid, int model, int sector, float dmg, int shooter)
+    {
+        if (!Active) return dmg;
+        if (model == 0 && shooter == AbyssId) return dmg * SpitMul;
+        if (model != 1 || pid != AbyssId) return dmg;
+        if (sector is >= 0 and < 3) MonsterSectorDmg[sector] += dmg;
+        // 口か目かは撃った人の画面の顎で決めて送られる (届いた時のホストの顎で決めると、短い噛みつきの間の当たりが閉じた後に届く)。
+        // ホストは直前にその形だったかだけを確かめる
+        if (sector == 1 && FlightWire.PilotJawWithin(pid, true, 1.0)) return dmg * MouthMul;
+        if (sector == 2 && FlightWire.PilotJawWithin(pid, false, 1.0))
+        {
+            double now = FlightWire.Mono();
+            if (now - _flinchSentAt >= 1.5)
+            {
+                _flinchSentAt = now;
+                Flinches++;
+                FlinchCall.Send(AbyssId);
+                OnFlinch(AbyssId);
+            }
+            return dmg * EyeMul;
+        }
+        return dmg;
+    }
+
+    // 自分 (化物の人) の技が当たった
+    internal static void SendStrike(byte kind)
+    {
+        if (!Active) return;
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostStrike(PlayerControl.LocalPlayer, kind); else StrikeCall.Send(kind);
+    }
+
+    // 技の待ちはホストの手元だけで数える (ホストが替わると新しいホストは 0 から数える = 替わった直後の 1 回は待ちなしで通る。
+    // 正しい技を捨てない側に倒している)
+    private static double _hostTongueAt = -1e9, _hostBiteAt = -1e9;
+    public static int StrikesRefused;
+    private static void HostStrike(PlayerControl sender, byte kind)
+    {
+        if (!Active || !sender || sender.PlayerId != AbyssId || SeatPid < 0 || MonsterHp <= 0 || kind > 1) { StrikesRefused++; return; }
+        double now = FlightWire.Mono();
+        // 待ちは手元より少し短く見る (電文の揺れで正しい技を捨てないように)
+        if (kind == 0 ? now - _hostTongueAt < Monster.TongueWait * 0.8 : now - _hostBiteAt < Monster.BiteWait * 0.8) { StrikesRefused++; return; }
+        if (!FlightWire.HostPilotPos(AbyssId, out var mp) || !FlightWire.HostPilotPos(SeatPid, out var sp)) { StrikesRefused++; return; }
+        // 噛みつきは口を開いてから (状態は 8Hz で届くので、開き始めの状態が届いてから 1 秒まで見る)
+        if (kind == 1 && !FlightWire.PilotJawWithin(AbyssId, true, 1.0)) { StrikesRefused++; return; }
+        float reach = (kind == 0 ? Monster.TongueReach + 40f : Monster.BiteReach + 40f) + StrikeSlack;
+        if ((mp - sp).sqrMagnitude > reach * reach) { StrikesRefused++; return; }
+        if (!FlightWire.HostStrike((byte)SeatPid, kind == 0 ? Monster.TongueDmg : Monster.BiteDmg)) { StrikesRefused++; return; }
+        if (kind == 0)
+        {
+            _hostTongueAt = now;
+            GrabCall.Send((byte)SeatPid);
+            OnGrab((byte)SeatPid);
+        }
+        else
+        {
+            _hostBiteAt = now;
+            // 噛まれた所の部屋が大きく裂ける
+            BlastRoom(Random.Range(0, RoomOf.Length));
+        }
+    }
+
+    private static void OnGrab(byte pid)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (Active && lp && lp.PlayerId == pid && Arena.Active && Arena.LocalModel == 0) Monster.Grabbed();
+    }
+
+    private static void OnFlinch(byte pid)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (Active && lp && lp.PlayerId == pid && Arena.Active && Arena.LocalModel == 1) Monster.Flinch();
     }
 
     // ホスト: 撃った人の報告で耐久を減らした後 (FlightWire.OnHit から)
@@ -200,6 +291,10 @@ internal static class Battle
         System.Array.Clear(SectorDmg, 0, SectorDmg.Length);
         Blasts = 0;
         LastEnd = "-";
+        _hostTongueAt = _hostBiteAt = _flinchSentAt = -1e9;
+        System.Array.Clear(MonsterSectorDmg, 0, MonsterSectorDmg.Length);
+        Flinches = 0;
+        Monster.Reset();
         Plugin.Logger.LogInfo($"battle: start abyss={abyss} sec={sec}");
         _alarmAt = 0;
         PortKit.Notice(new Text("Battle.Started"));
@@ -248,6 +343,7 @@ internal static class Battle
             MoveSpeed.Remove(HuskKey);
             LeaveArena();
         }
+        Monster.Reset();
         if (wasAbyss && why is EndReason.MonsterDown or EndReason.Touched) MoveSpeed.Add(StunKey, 0f, StunSec);
         if (lp && who == lp.PlayerId && why == EndReason.Touched)
         {
@@ -435,7 +531,7 @@ internal static class Battle
 
     // 確認用
     internal static string Stat() =>
-        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind}";
+        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} {Monster.Stat()}";
 
     // 確かめ用: 自分の端末から頼む (0 = 席・1 = 立つ・2 = 触る)
     internal static void DebugAsk(byte kind)

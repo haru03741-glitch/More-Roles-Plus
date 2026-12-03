@@ -503,6 +503,7 @@ internal static unsafe class Arena
         if (!_hudHidden) HideHud(true);
         var input = FlightInput.Read(out bool leave);
         if (leave && !Battle.LocksLeave) { Exit(); return; }
+        Monster.TickLocal(_world, _local, LocalModel, ref input, Time.deltaTime);
 
         ShipTasks.Tick(_world, _shipN, ShipModel, Time.time);
         if (_holdOn) DebugPlace(_holdP, _holdYaw, _holdPitch);
@@ -668,6 +669,30 @@ internal static unsafe class Arena
         FlightNative.Snap(_world, slot, t, pp, vv, qq);
     }
 
+    // 遠くの化物の顎と舌 (部品を動かすだけ)
+    internal static void RemoteMonster(int slot, float jaw, float tongue)
+    {
+        if (!Active || _world == IntPtr.Zero) return;
+        FlightNative.Aux(_world, slot, FlightNative.AuxHatch, jaw);
+        FlightNative.Aux(_world, slot, FlightNative.AuxAimPitch, tongue);
+    }
+
+    // 遠くの操縦者 pid の船の番号 (無ければ -1)
+    internal static int SlotOf(int pid)
+    {
+        if (!Active || pid < 0) return -1;
+        for (int k = 0; k < SlotPid.Length; k++) if (SlotPid[k] == pid && ShipT[k] is not null) return k;
+        return -1;
+    }
+
+    // 番号 slot の船の今の状態 (位置 3・速さ 3・向き 4 を s へ)。無い・落ちた船は false
+    internal static bool SlotState(int slot, float* s)
+    {
+        if (!Active || _world == IntPtr.Zero || slot < 0 || slot >= FlightNative.MaxShips || ShipT[slot] is null || Hp[slot] <= 0) return false;
+        FlightNative.Get(_world, slot, s);
+        return true;
+    }
+
     internal static void RemoteDodge(int slot, float signedT)
     {
         if (!Active || Hp[slot] <= 0) return;
@@ -817,7 +842,7 @@ internal static unsafe class Arena
             int shooterPid = e.A >= 0 && e.A < FlightNative.MaxShips ? SlotPid[e.A] : -1;
             if (SlotPid[target] >= 0)
             {
-                if (mine) { _hits++; FlightWire.NoteHit(SlotPid[target], e.F, ShipModel[target] == 0 ? e.C & 0xFFFF : -1); }
+                if (mine) { _hits++; FlightWire.NoteHit(SlotPid[target], e.F, e.C & 0xFFFF); }
                 continue;
             }
             if (target == _local && shooterPid >= 0) continue;

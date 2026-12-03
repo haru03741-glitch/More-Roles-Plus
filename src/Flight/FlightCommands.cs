@@ -60,7 +60,7 @@ internal static class FlightCommands
                     }
                 case "as":
                     {
-                        // as <形 0=スケルド 1=開発用の敵> <チーム 0|1>: 次に入る時の自分の船 (2 窓で別のチームとして入る確かめ用)
+                        // as <形 0=スケルド 1=化物> <チーム 0|1>: 次に入る時の自分の船 (2 窓で別のチームとして入る確かめ用)
                         Arena.LocalModel = args.Length > 1 && int.TryParse(args[1], out int am) ? am : 0;
                         Arena.LocalTeam = args.Length > 2 && int.TryParse(args[2], out int at) ? at & 1 : 0;
                         reply($"OK flight as model={Arena.LocalModel} team={Arena.LocalTeam}");
@@ -90,7 +90,7 @@ internal static class FlightCommands
                     }
                 case "battle":
                     {
-                        // battle start [PlayerId] (ホスト・省略は自分) | sit | stand | touch | end | set <dur|stun|hull|monster|reach|blast> <値> | stat
+                        // battle start [PlayerId] (ホスト・省略は自分) | sit | stand | touch | open | bite | tongue | end | set <dur|stun|hull|monster|reach|blast|mouth|eye|spit|bite|bitereach|bitewait|tongue|tonguewait|pull> <値> | stat
                         string op = args.Length > 1 ? args[1] : "stat";
                         if (op == "start")
                         {
@@ -100,6 +100,10 @@ internal static class FlightCommands
                             return;
                         }
                         if (op == "sit" || op == "stand" || op == "touch") Battle.DebugAsk(op == "sit" ? (byte)0 : op == "stand" ? (byte)1 : (byte)2);
+                        // 化物の技を押す: open (口を開いたまま) | bite (閉じて噛む) | tongue (舌を 1 回)
+                        else if (op == "open") Monster.ForceHold = true;
+                        else if (op == "bite") Monster.ForceHold = false;
+                        else if (op == "tongue") Monster.ForceTongue = true;
                         else if (op == "end") Battle.HostEnd(Battle.EndReason.Aborted);
                         else if (op == "set" && args.Length > 3 && float.TryParse(args[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float bv))
                         {
@@ -111,6 +115,15 @@ internal static class FlightCommands
                                 case "monster": Battle.MonsterMax = bv; break;
                                 case "reach": Battle.TouchReach = bv; break;
                                 case "blast": Battle.BlastEvery = bv; break;
+                                case "mouth": Battle.MouthMul = bv; break;
+                                case "eye": Battle.EyeMul = bv; break;
+                                case "spit": Battle.SpitMul = bv; break;
+                                case "bite": Monster.BiteDmg = bv; break;
+                                case "bitereach": Monster.BiteReach = bv; break;
+                                case "bitewait": Monster.BiteWait = bv; break;
+                                case "tongue": Monster.TongueDmg = bv; break;
+                                case "tonguewait": Monster.TongueWait = bv; break;
+                                case "pull": Monster.PullSpeed = bv; break;
                                 default: reply("ERR flight battle set " + args[2]); return;
                             }
                         }
