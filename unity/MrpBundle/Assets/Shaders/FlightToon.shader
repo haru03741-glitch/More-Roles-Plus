@@ -12,8 +12,10 @@
 // 11 = シールドの光 (頂点の色の a で決めた光る強さに、船ごとの _Shield を掛ける。消えている時は無地)。
 // 12 = 肉 (まだらと透ける血管・湿った照り・陰の側に血の色が透ける) / 13 = 目 (黒目は見ている人の方を向く・濡れた照り) /
 // 14 = 真珠層の花びら (模様の座標 = 横 -1..1 と根元からの長さ。見る角度で色のずれる膜・筋・成長の縞・縁へにじむ血の色・逆光で透ける) /
-// 15 = 呑んだ星空 (見ている向きの先に瞬く星と星雲・光を受けず自ら光る)。
-// 番号に 16 を足した面は、投影でなく頂点の TEXCOORD2 (模様の座標 × 1/128) で模様を描く (船体の丸い肩: 縁に沿って巻く座標)。
+// 15 = 呑んだ星空 (見ている向きの先に瞬く星と星雲・光を受けず自ら光る) /
+// 16 = 花びらの内の肉 (肉の上に、根元から扇に広がる葉脈・根元の暗い蜜の溜まり・先へ透けていく色・縁の薄い膜・
+// 根元へ誘う淡く光る筋)。
+// 番号に 32 を足した面は、投影でなく頂点の TEXCOORD2 (模様の座標 × 1/128) で模様を描く (船体の丸い肩: 縁に沿って巻く座標)。
 // その座標は一周 U_PERIOD で戻るので、板やタイルの番号は一周の個数で折り返して、戻った所で模様をつなげる。
 // 模様は部品が動く前の位置 (形の座標) で描くので、動く部品に貼り付いたまま動く。
 // 細かい物 (線・板の濃淡・凹凸) は画面の上で 1 画素より細かくなる距離で、消すのでなく平均の見え方へ寄せる
@@ -29,43 +31,11 @@ Shader "MRP/FlightToon"
         _PartBase ("Part base", Float) = -1
         _ScarBase ("Scar base", Float) = -1
         _Shield ("Shield lamps", Float) = 0
+        _Mirage ("Mirage", Float) = 0
     }
 
     CGINCLUDE
-    #include "UnityCG.cginc"
-    float4 _MrpFltParts[192];
-    float _PartBase;
-
-    float3 QRot(float4 q, float3 v)
-    {
-        float3 t = 2.0 * cross(q.xyz, v);
-        return v + q.w * t + cross(q.xyz, t);
-    }
-
-    // 花びら (材質 14 + 模様の座標の印 16) の先と縁が細かく震える。表と裏の点が同じ向きに動くので厚みは変わらない。
-    // 根元は動かず、先と縁ほど大きく (模様の座標 = 横 -1..1・根元 0 → 先 64/128)
-    float3 Flutter(float3 pos, float4 nrm, float2 uv)
-    {
-        if (abs(floor(nrm.w * 127.0 + 0.5) - 30.0) > 0.5) return pos;
-        float wgt = saturate(uv.y * 2.0) * (0.4 + 0.6 * abs(uv.x * 128.0));
-        float ph = _Time.y * 3.1 + dot(pos, float3(0.07, 0.05, 0.06));
-        pos.z += (sin(ph) * 0.9 + sin(ph * 2.3 + 1.1) * 0.35) * wgt * wgt;
-        return pos;
-    }
-
-    // 部品の動きを位置と向き (法線 2 本) に掛ける。返り値 = 部品の大きさ (縁取りの太さにも掛ける)
-    float ApplyPart(float part, inout float4 pos, inout float3 n1, inout float3 n2)
-    {
-        part = floor(part * 127.0 + 0.5);
-        if (part < 0.5 || _PartBase < 0) return 1.0;
-        int i = (int)(_PartBase + (part - 1.0) * 2.0 + 0.5);
-        float4 q = _MrpFltParts[i];
-        float4 t = _MrpFltParts[i + 1];
-        pos.xyz = QRot(q, pos.xyz * t.w) + t.xyz;
-        n1 = QRot(q, n1);
-        n2 = QRot(q, n2);
-        return t.w;
-    }
+    #include "FlightShip.cginc"
     ENDCG
 
     SubShader
@@ -93,7 +63,7 @@ Shader "MRP/FlightToon"
             float4 _MrpFltScars[32]; // 撃たれた跡 (船ごとに 4 つ = 形の座標の位置 xyz・w = 半径の整数部 + 熱 0..0.99)
             float _ScarBase;         // この船の跡の始まり (-1 = 跡を描かない)
 
-            #define UV_FLAG 16.0
+            #define UV_FLAG 32.0
             #define U_PERIOD 105.4
             #define PANEL_W 3.4
             #define PANEL_H 2.1
@@ -122,6 +92,7 @@ Shader "MRP/FlightToon"
                 o.ln = v.normal.xyz;
                 float3 dummy = v.smooth.xyz, nrm = v.normal.xyz;
                 v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
+                if (_Mirage > 0) v.vertex.xyz = MirageWarp(v.vertex.xyz, _Time.y, 2.6 * _Mirage, 0.0);
                 ApplyPart(v.smooth.w, v.vertex, nrm, dummy);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.n = float4(UnityObjectToWorldNormal(nrm), floor(v.normal.w * 127.0 + 0.5));
@@ -321,6 +292,8 @@ Shader "MRP/FlightToon"
                 float eyeGlow = 0.0; // 目の虹彩の光 (陰に関係なく見える)
                 float starGlow = 0.0; // 喉の星空 (光を受けず自ら光る)
                 float slick = 0.0;   // 粘液の膜の照り (化物の肉・花びら・目。なめらかな広い照り + 鋭い照り + 浅い角度の映り込み)
+                float pearlGlint = 0.0; // 真珠層の花びらの細かい照り返しの粒
+                float veinLight = 0.0;  // 花びらの筋を上る淡い光
 
                 if (mat < 0.5) { }
                 else if (mat < 1.5)
@@ -463,7 +436,7 @@ Shader "MRP/FlightToon"
                     metal = 0.3 + onStrap * 0.2;
                     aniso = 1.0 - bolt;
                 }
-                else if (mat > 11.5 && mat < 12.5)
+                else if ((mat > 11.5 && mat < 12.5) || (mat > 15.5 && mat < 16.5))
                 {
                     // 肉: 大きなまだら → 透ける太い血管 → 細い毛細血管 (細かい物は 1 画素より細くなると平均の色へ)。
                     // しわは照りにだけ強く効かせる (陰の段を揺らすと斑の迷彩になる)
@@ -502,6 +475,41 @@ Shader "MRP/FlightToon"
                     base *= 1.0 - 0.22 * drip;
                     specAmt = 0.0;
                     sss = 0.8;
+                    if (mat > 15.5 && baked)
+                    {
+                        // 花びらの内: 横 u = -1..1・根元 0 → 先 1 の v で、本物の花びらの作りを描く
+                        float u = uvp.x, au = abs(u), v = saturate(uvp.y / 64.0);
+                        // 色: 根元は黒ずんだ蜜の溜まり → 中ほどは濃い血の赤 → 先は薄く透けて淡い薔薇色
+                        float3 deep = base * float3(0.32, 0.18, 0.3);
+                        float3 tipc = lerp(base, float3(0.86, 0.52, 0.6), 0.45);
+                        base = lerp(deep, base, smoothstep(0.02, 0.3, v));
+                        base = lerp(base, tipc, smoothstep(0.55, 1.0, v) * (0.6 + 0.4 * au));
+                        // 葉脈: 根元から扇に開く太い脈 7 本と、間を枝分かれして先へ向かう細い脈 (1 画素より細くなると平均)
+                        float fan = u / (0.18 + 0.82 * v);
+                        float ph1 = fan * 3.5 + (Noise3(lp * 0.05 + 3.3).x - 0.5) * 0.5;
+                        float f1 = max(fwidth(ph1), 1e-4);
+                        float v1 = 1.0 - smoothstep(0.05, 0.05 + f1 * 1.5, abs(frac(ph1) - 0.5) * (1.1 - 0.5 * v));
+                        v1 = lerp(v1, 0.1, smoothstep(0.2, 0.6, f1));
+                        float ph2 = fan * 11.0 + sin(v * 14.0 + fan * 3.0) * 0.35 + (Noise3(lp * 0.11).y - 0.5) * 0.8;
+                        float f2 = max(fwidth(ph2), 1e-4);
+                        float v2 = (1.0 - smoothstep(0.06, 0.06 + f2 * 1.5, abs(frac(ph2) - 0.5))) * smoothstep(0.15, 0.5, v);
+                        v2 = lerp(v2, 0.08, smoothstep(0.2, 0.6, f2));
+                        base = lerp(base, base * float3(0.52, 0.3, 0.42), saturate(v1 * 0.6 + v2 * 0.35));
+                        // 脈は少し盛り上がり、照りを割る
+                        float3 tuw = mul((float3x3)unity_ObjectToWorld, tu);
+                        float tl = length(tuw);
+                        tuw = tl > 1e-6 ? tuw / tl : 0;
+                        float rd = sin(6.2831853 * ph1) * (1.0 - smoothstep(0.15, 0.45, f1));
+                        ns = normalize(ns + tuw * rd * 0.18);
+                        // 縁の薄い膜: 先と両脇の縁が細く淡く透ける
+                        float rim0 = smoothstep(0.86, 0.99, au) + smoothstep(0.9, 1.0, v);
+                        base = lerp(base, float3(0.92, 0.66, 0.7), saturate(rim0) * 0.45);
+                        // 根元へ誘う光る筋: 太い脈の根元側だけが淡い金に光り、光はゆっくり根元へ吸い込まれる
+                        float pull = frac(v * 1.6 + _Time.y * 0.35 + Hash12(float2(floor(ph1), 4.1)));
+                        veinLight = v1 * (1.0 - smoothstep(0.1, 0.55, v)) * (0.35 + 0.65 * smoothstep(0.6, 1.0, pull)) * 0.9;
+                        slick *= 0.75;
+                        sss = 0.95;
+                    }
                 }
                 else if (mat > 12.5 && mat < 13.5)
                 {
@@ -573,9 +581,37 @@ Shader "MRP/FlightToon"
                     float bleed = smoothstep(0.7, 1.0, au) * 0.5 + smoothstep(0.75, 1.0, v) * 0.6;
                     bleed *= 0.6 + 0.4 * Noise3(lp * 0.08 + 4.0).z;
                     base = lerp(base, float3(0.45, 0.04, 0.1), saturate(bleed));
+                    // 根元は濃い血の色が透け、先へ行くほど真珠の白へ抜ける (本物の花びらの根元の色の溜まり)
+                    base = lerp(base * float3(0.8, 0.55, 0.66), base, smoothstep(0.0, 0.22, v));
+                    // 筋と成長の縞は凹凸として照りを割る (筋は盛り上がった稜線・縞は細かい段)。
+                    // 見分けられない距離では平らに戻し、照りの広がりで受ける
+                    float3 tuw = mul((float3x3)unity_ObjectToWorld, tu);
+                    float3 tvw = mul((float3x3)unity_ObjectToWorld, tv);
+                    float tul = length(tuw), tvl = length(tvw);
+                    tuw = tul > 1e-6 ? tuw / tul : 0;
+                    tvw = tvl > 1e-6 ? tvw / tvl : 0;
+                    float vfade = 1.0 - smoothstep(0.15, 0.45, vfw);
+                    float gfade = 1.0 - smoothstep(0.15, 0.45, gfw);
+                    float ridge = sin(6.2831853 * vph) * vfade;
+                    float step_ = sin(6.2831853 * gph) * gfade;
+                    float3 bump = tuw * (ridge * 0.13) + tvw * (step_ * 0.06);
+                    ns = normalize(n0 + bump);
+                    n = normalize(n0 + bump * 0.35);
+                    // ビロードの照り: 花びらの表の細かい毛羽 (円錐の細胞) が浅い角度の光を柔らかく返す
+                    float ndvp = saturate(dot(n, vdir));
+                    float velvet = pow(1.0 - ndvp, 2.2) * (0.6 + 0.4 * saturate(dot(n, l) + 0.5));
+                    base += base * float3(1.0, 0.82, 0.9) * velvet * 0.45;
+                    // 真珠層の小さな板の照り返し: 寄った時だけ、見る向きで瞬く細かい粒
+                    float2 gc = floor(float2(uvp.x * 46.0, uvp.y * 0.7));
+                    float gh = Hash12(gc + floor(dot(vdir, float3(5.1, 3.7, 4.3)) * 2.0) * 7.31);
+                    pearlGlint = step(0.988, gh) * near * (0.4 + 0.6 * Hash12(gc + 11.3));
+                    // 筋の中を、根元から先へ淡い光がゆっくり上る (筋ごとに時刻をずらす)
+                    float lane = floor(vph);
+                    float rise = frac(v * 0.9 - _Time.y * (0.11 + 0.05 * Hash12(float2(lane, 2.9))) + Hash12(float2(lane, 7.7)));
+                    veinLight = vein * vfade * exp(-pow((rise - 0.5) * 12.0, 2.0)) * (0.3 + 0.7 * v) * 0.5;
                     specAmt = 0.0;
                     slick = 0.75;
-                    sss = 0.55;
+                    sss = 0.7;
                 }
                 else if (mat > 14.5 && mat < 15.5)
                 {
@@ -634,7 +670,7 @@ Shader "MRP/FlightToon"
                 float mid = smoothstep(-0.16, -0.04, ndl);
                 float3 shade = base * float3(0.42, 0.45, 0.6);
                 // 化物の肉・花びら・目は段を切らずになめらかに丸みを出し、陰を深く (濡れて重い肉の塊に見せる)
-                bool organic = mat > 11.5 && mat < 14.5;
+                bool organic = (mat > 11.5 && mat < 14.5) || (mat > 15.5 && mat < 16.5);
                 if (organic)
                 {
                     lit = smoothstep(0.0, 0.8, ndl);
@@ -713,11 +749,12 @@ Shader "MRP/FlightToon"
                 if (sss > 0.0)
                 {
                     float back = saturate(-ndl * 0.6 + 0.4) * (1.0 - lit);
-                    float3 tint = mat < 13.0 ? float3(0.7, 0.12, 0.08) : float3(0.62, 0.42, 0.5);
+                    float3 tint = mat < 13.0 ? float3(0.7, 0.12, 0.08) : (mat > 15.5 ? float3(0.85, 0.25, 0.3) : float3(0.62, 0.42, 0.5));
                     c += base * tint * (back * 0.35 + rim * 0.25) * sss;
                 }
                 glow = max(max(glow, eyeGlow * 0.3), starGlow);
                 c = lerp(c, base * (1.0 + glow * 0.9), saturate(glow * 3.0));
+                c += pearlGlint * float3(1.0, 0.95, 0.9) * 0.9 + veinLight * float3(1.0, 0.8, 0.55) * 0.4;
                 if (mat > 7.5 && mat < 8.5)
                 {
                     // 窓のガラス: 浅い角度ほど空を映し、斜めの照りの帯を流す
@@ -775,6 +812,7 @@ Shader "MRP/FlightToon"
                 float3 sn = v.smooth.xyz, dummy = sn;
                 float wgt = length(sn);
                 v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
+                if (_Mirage > 0) v.vertex.xyz = MirageWarp(v.vertex.xyz, _Time.y, 2.6 * _Mirage, 0.0);
                 // 大きさ 0 に縮めた部品 (止まっている噴射の光) に縁取りの点を残さない
                 float ps = ApplyPart(v.smooth.w, v.vertex, sn, dummy);
                 float4 clip = UnityObjectToClipPos(v.vertex);

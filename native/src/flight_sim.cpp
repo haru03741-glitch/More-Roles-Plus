@@ -362,6 +362,7 @@ inline void PutQuad(uint8_t* out, int n, const V3* vs, const uint8_t* col, const
 // 固い欠片 (kind 2 = 岩・3 = ゴミ) は uv.x から 4 を引き、uv.y に形の番号 × 2 を足す (シェーダが角ばった形を選ぶ・0 の四角い切れ端はゴミだけ)。板は粒ごとの速さで回す
 int WriteFlames(World* w, FrameArgs* a, V3 cam, V3 cr, V3 cu);
 int WriteMuzzle(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
+int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
 
 void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
 {
@@ -371,6 +372,7 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
     // 噴射口の炎を先に書く (粒が枠を使い切っても炎は欠けない)
     int n = WriteFlames(w, a, cam, cr, cu);
     n = WriteMuzzle(w, a, n, cam, cr, cu);
+    n = WriteAbyss(w, a, n, cam, cr, cu);
     static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
     static const float uvStreak[4][2] = { { 2, 0 }, { 2, 1 }, { 3, 1 }, { 3, 0 } };
     for (int i = 0; i < MaxParticles && n < a->fxCap; i++)
@@ -946,6 +948,224 @@ void FxCharge(World* w, const Ship& s, V3 p, Q4 q, V3 v, bool burst)
             Emit(w, 0, from, v + (mp - from) * (1.0f / life), life, 0.8f, 0.3f, 0, in0, in1);
         }
     }
+}
+
+// 化物の光の柱。技の値 (aimpitch) 0..0.3 = 柱頭の裂片が反り返り、目に光が溜まる (周りから光の粒が吸い込まれる)・
+// 0.3..1 = 目から光の柱が伸びる (伸びは印 7 の Id)。柱の中を光の粒が目へ流れ戻る (捕らえた物を引き寄せる向き)。
+// 値は状態で全員に届くので、どの画面でも同じ所に出る。印 7 = 柱の付け根・印 8 = 柱頭の目の前 (柱の出る所)
+const int MkAbyssBase = 7, MkAbyssTip = 8;
+// 柱の出る所 (印 8) の今の位置と向き (描く姿から)。無ければ false
+static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir)
+{
+    const Model& m = w->model[s.model];
+    for (int i = 0; i < m.mkN; i++)
+    {
+        if (m.mk[i].kind != MkAbyssTip) continue;
+        V3 lp = ld(m.mk[i].p), ldv = ld(m.mk[i].d);
+        int pi = m.mkPart[i];
+        if (pi >= 0 && pi < m.partN)
+        {
+            Xf xf[MaxParts];
+            PartXfs(w, s, xf);
+            lp = rot(xf[pi].q, lp * xf[pi].s) + xf[pi].t;
+            ldv = rot(xf[pi].q, ldv);
+        }
+        Q4 q = ldq(s.drawQ);
+        pos = ld(s.drawP) + rot(q, lp);
+        dir = norm(rot(q, ldv), rot(q, v3(0, 0, 1)));
+        return true;
+    }
+    return false;
+}
+static float AbyssReach(const World* w, const Ship& s)
+{
+    const Model& m = w->model[s.model];
+    for (int i = 0; i < m.mkN; i++)
+        if (m.mk[i].kind == MkAbyssBase && m.mk[i].id > 0) return (float)m.mk[i].id;
+    return 160.0f;
+}
+
+void StepAbyss(World* w, Ship& s, int idx, float dt)
+{
+    static const uint8_t mote0[4] = { 255, 236, 190, 0 }, mote1[4] = { 200, 120, 255, 0 };
+    static const uint8_t suck0[4] = { 170, 120, 255, 0 }, suck1[4] = { 255, 230, 180, 0 };
+    if (s.model != 1) { s.abyssV = 0; return; }
+    float target = s.sig[SgAimPitch];
+    s.abyssV = s.remote ? approach(s.abyssV, target, 18.0f, dt) : target;
+    float v = s.abyssV;
+    if (v < 0.01f) { s.abyssEmit = 0; return; }
+    float c = clampf(v / 0.3f, 0, 1), e = clampf((v - 0.3f) / 0.7f, 0, 1);
+    V3 tp, td;
+    if (!AbyssTip(w, s, tp, td)) return;
+    float reach = AbyssReach(w, s);
+    V3 sv = ld(s.v);
+    float I = 0.5f * c + 1.3f * e;
+    AddLight(w, tp + td * (8.0f + e * reach * 0.45f), 70.0f + 170.0f * e, 1.0f * I, 0.8f * I, 0.55f * I, 0.1f, -1, v3(0, 0, 0), 760 + idx);
+    // 柱の先が届いた所も照らす (捕らえられる船が光に包まれる・受ける側からは柱が自分の船の陰になるので、これが一番の合図)
+    if (e > 0) AddLight(w, tp + td * (e * reach), 90.0f * e + 30.0f, 1.6f * e, 1.3f * e, 0.95f * e, 0.1f, -1, v3(0, 0, 0), 770 + idx);
+    s.abyssEmit -= dt;
+    int guard = 0;
+    while (s.abyssEmit <= 0 && guard++ < 8)
+    {
+        s.abyssEmit += e > 0 ? 1.0f / 200.0f : 1.0f / (30.0f + 60.0f * c);
+        if (e > 0)
+        {
+            // 柱の中の光の粒: 柱の太さの中に散らばり、目へ向かって流れ戻る
+            float L = e * reach;
+            V3 side = rdir(w);
+            side = norm(side - td * dot(side, td), cross(td, v3(0, 1, 0)));
+            float u = rnd(w);
+            V3 p = tp + td * (u * L) + side * (rr(w, 0.0f, 1.0f) * (20.0f + 45.0f * u));
+            V3 vel = sv - td * rr(w, 180, 300) - side * rr(w, 10, 30);
+            Emit(w, 1, p, vel, rr(w, 0.25f, 0.5f), rr(w, 1.2f, 2.6f), 0.4f, 0.3f, mote0, mote1);
+        }
+        else
+        {
+            // 溜め: 前の広い所から光の粒が目へ吸い込まれる
+            V3 from = tp + rdir(w) * rr(w, 60.0f, 150.0f) + td * rr(w, 20.0f, 80.0f);
+            float life = rr(w, 0.3f, 0.5f);
+            Emit(w, 1, from, sv + (tp - from) * (1.0f / life), life, rr(w, 1.0f, 1.8f), 0.4f, 0, suck0, suck1);
+        }
+    }
+}
+
+// 化物の周りを漂う光の花粉 (気配)。粒の枠を使わず、番号と時刻だけで位置を決める (爆発や噴射の粒の枠を奪わない)。
+// 花の冠の周りに生まれ、ゆっくり漂いながら後ろ (根の向き) へ流れて薄れる。近くでカメラを塞がないよう、近い粒は薄くする
+static int WriteAbyssMotes(World* w, FrameArgs* a, int n, const Ship& s, V3 cam, V3 cr, V3 cu)
+{
+    const int Motes = 56;
+    uint8_t* out = a->fxVerts;
+    static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+    Q4 q = ldq(s.drawQ);
+    V3 c = ld(s.drawP);
+    float tm = (float)w->time;
+    for (int i = 0; i < Motes && n < a->fxCap; i++)
+    {
+        uint32_t h = Hash32((uint32_t)i * 2654435761u + 977u);
+        float h1 = (float)(h & 1023) / 1023.0f, h2 = (float)((h >> 10) & 1023) / 1023.0f, h3 = (float)((h >> 20) & 1023) / 1023.0f;
+        float period = 7.0f + 6.0f * h3;
+        float ph = tm / period + h1;
+        float f = ph - floorf(ph);
+        float cyc = floorf(ph);
+        // 生まれる所は周期ごとに変える (同じ所に湧き続けない)
+        uint32_t g = Hash32(h ^ (uint32_t)(int)cyc * 40503u);
+        float g1 = (float)(g & 1023) / 1023.0f, g2 = (float)((g >> 10) & 1023) / 1023.0f;
+        float ang = g1 * 6.2831853f, rad = ((i & 7) == 0 ? 60.0f : 110.0f) + 110.0f * g2;
+        // 前 = +z (化物の向き)。冠の周り (前寄り) に生まれ、後ろへ流れる
+        V3 lp = v3(cosf(ang) * rad, sinf(ang) * rad, 60.0f - 50.0f * h2 - f * (220.0f + 120.0f * h3));
+        lp.x += sinf(tm * 0.7f + h1 * 12.0f) * 14.0f;
+        lp.y += sinf(tm * 0.53f + h2 * 9.0f) * 14.0f;
+        V3 p = c + rot(q, lp);
+        float life = sinf(3.1415927f * f);
+        float dist = len(p - cam);
+        float nearFade = clampf((dist - 30.0f) / 60.0f, 0, 1);
+        float tw = 0.75f + 0.25f * sinf(tm * (2.0f + 3.0f * h2) + h3 * 20.0f);
+        float I = life * life * nearFade * tw;
+        if (I < 0.02f) continue;
+        // 8 つに 1 つは大きく淡い光の霞 (冠を包む気配)・残りは光の花粉
+        bool haze = (i & 7) == 0;
+        float sz = haze ? 70.0f + 70.0f * h2 : 4.0f + 6.0f * h2;
+        float warm = h3;
+        float gain = haze ? 0.16f : 1.0f;
+        uint8_t col[4] = { (uint8_t)clampf((170 + 85 * warm) * I * gain, 0, 255), (uint8_t)clampf((120 + 100 * warm) * I * gain, 0, 255), (uint8_t)clampf((240 - 80 * warm) * I * gain, 0, 255), 0 };
+        V3 r = cr * sz, u = cu * sz;
+        V3 vs[4] = { p - r - u, p + r - u, p + r + u, p - r + u };
+        PutQuad(out, n++, vs, col, uvRound);
+    }
+    return n;
+}
+
+// 光の柱と目の光の板 (毎フレーム・描く位置から)。柱は軸に沿った板 3 枚 (外の淡い光・中の光・白い芯)。
+// uv.x = 10 (根元 = 目) → 11 (先)・uv.y = 横 (0..1) + 層 × 2。軸を正面から見るほど潰れるので薄くし、目の光が受け持つ
+int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
+{
+    uint8_t* out = a->fxVerts;
+    static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+    for (int k = 0; k < w->shipN; k++)
+    {
+        const Ship& s = w->ship[k];
+        if (!s.alive || s.model != 1) continue;
+        n = WriteAbyssMotes(w, a, n, s, cam, cr, cu);
+        if (s.abyssV < 0.01f) continue;
+        float v = s.abyssV;
+        float c = clampf(v / 0.3f, 0, 1), e = clampf((v - 0.3f) / 0.7f, 0, 1);
+        V3 tp, td;
+        if (!AbyssTip(w, s, tp, td)) continue;
+        float tm = (float)w->time;
+        float flick = 1.0f + 0.06f * sinf(tm * 37.0f) + 0.04f * sinf(tm * 23.0f + 1.3f);
+        if (e > 0.001f && n + 4 <= a->fxCap)
+        {
+            float L = e * AbyssReach(w, s) + 30.0f;
+            V3 mid = tp + td * (L * 0.5f);
+            V3 toCam = norm(cam - mid, cu);
+            V3 sx = cross(td, toCam);
+            float sinv = len(sx);
+            float fade = ss01(0.05f, 0.35f, sinv);
+            if (fade > 0.01f)
+            {
+                // 柱は先へ広がる光の束 (根元の幅 → 先の幅)。外の淡い光は花の冠ほどの太さ
+                static const float W0[3] = { 70.0f, 30.0f, 11.0f }, W1[3] = { 150.0f, 62.0f, 20.0f };
+                static const float Cr[3][3] = { { 0.6f, 0.36f, 0.8f }, { 1.0f, 0.8f, 0.52f }, { 1.0f, 0.97f, 0.9f } };
+                static const float Gain[3] = { 80.0f, 170.0f, 255.0f };
+                V3 dir = sx * (1.0f / sinv);
+                V3 tip = tp + td * L;
+                for (int l = 0; l < 3; l++)
+                {
+                    float k = (0.75f + 0.25f * e) * flick;
+                    V3 s0 = dir * (W0[l] * k), s1 = dir * (W1[l] * k);
+                    V3 vs[4] = { tp - s0, tp + s0, tip + s1, tip - s1 };
+                    float lv = (float)l * 2.0f;
+                    float uv[4][2] = { { 10, lv }, { 10, lv + 1 }, { 11, lv + 1 }, { 11, lv } };
+                    float g = Gain[l] * fade * (0.6f + 0.4f * e);
+                    uint8_t col[4] = { (uint8_t)clampf(Cr[l][0] * g, 0, 255), (uint8_t)clampf(Cr[l][1] * g, 0, 255), (uint8_t)clampf(Cr[l][2] * g, 0, 255), 0 };
+                    PutQuad(out, n++, vs, col, uv);
+                }
+            }
+            // 軸を正面から見た時の柱: 柱に沿った輪切りの光 (正面ほど濃い)。受ける側からは光の束が迫って見える
+            float head = 1.0f - fade;
+            if (head > 0.02f)
+            {
+                for (int j = 0; j < 5 && n < a->fxCap; j++)
+                {
+                    float f = (j + 0.5f) / 5.0f;
+                    V3 at = tp + td * (L * f * 0.85f);
+                    float rs = (30.0f + 45.0f * f) * (0.75f + 0.25f * e) * flick;
+                    float gk = head * (0.55f - 0.25f * f) * (0.6f + 0.4f * e);
+                    uint8_t gc[4] = { (uint8_t)clampf(255 * gk, 0, 255), (uint8_t)clampf(215 * gk, 0, 255), (uint8_t)clampf(190 * gk, 0, 255), 0 };
+                    V3 r = cr * rs, u = cu * rs;
+                    V3 vs[4] = { at - r - u, at + r - u, at + r + u, at - r + u };
+                    PutQuad(out, n++, vs, gc, uvRound);
+                }
+            }
+            // 柱の先のにじみ
+            if (n < a->fxCap)
+            {
+                float rs = 70.0f * e;
+                V3 at = tp + td * (L - 30.0f);
+                uint8_t gc[4] = { (uint8_t)(120 * e), (uint8_t)(95 * e), (uint8_t)(80 * e), 0 };
+                V3 r = cr * rs, u = cu * rs;
+                V3 vs[4] = { at - r - u, at + r - u, at + r + u, at - r + u };
+                PutQuad(out, n++, vs, gc, uvRound);
+            }
+        }
+        if (n + 2 <= a->fxCap)
+        {
+            // 目の光: 溜めで強まり、柱が出ている間は白く大きい
+            float I = (0.55f * c + 0.45f * e) * flick;
+            V3 at = tp - td * 3.0f;
+            float hs = 24.0f + 40.0f * c + 90.0f * e;
+            uint8_t halo[4] = { (uint8_t)clampf(150 * I, 0, 255), (uint8_t)clampf(100 * I, 0, 255), (uint8_t)clampf(140 * I, 0, 255), 0 };
+            V3 r = cr * hs, u = cu * hs;
+            V3 vs[4] = { at - r - u, at + r - u, at + r + u, at - r + u };
+            PutQuad(out, n++, vs, halo, uvRound);
+            float cs = 7.0f + 8.0f * c + 16.0f * e;
+            uint8_t core[4] = { (uint8_t)clampf(255 * I, 0, 255), (uint8_t)clampf(235 * I, 0, 255), (uint8_t)clampf(200 * I, 0, 255), 0 };
+            r = cr * cs; u = cu * cs;
+            V3 vc[4] = { at - r - u, at + r - u, at + r + u, at - r + u };
+            PutQuad(out, n++, vc, core, uvRound);
+        }
+    }
+    return n;
 }
 
 // 回避の最中に敵の弾がすぐ横を抜けた: 弾の向きに流れる白い筋と、抜けた所の短い閃き
@@ -2442,6 +2662,7 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
             StepParts(w, s, Step);
             StepExhaust(w, s, k, k == a->local, Step);
             StepRcs(w, s, Step);
+            StepAbyss(w, s, k, Step);
             s.mzAge += Step; s.tzAge[0] += Step; s.tzAge[1] += Step;
         }
         for (int i = 0; i < MaxLights; i++)

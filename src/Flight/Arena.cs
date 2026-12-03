@@ -69,7 +69,7 @@ internal static unsafe class Arena
     private static float* _lightPtr;
     private static Il2CppStructArray<Vector4> _scarArr;
     private static float* _scarPtr;
-    private static int _scarsId, _scarBaseId;
+    private static int _scarsId, _scarBaseId, _mirageId;
     private static int _lightsId;
 
     // 確かめ用: 自分の船 (スケルド) と的の船を n 隻出して入る
@@ -264,7 +264,15 @@ internal static unsafe class Arena
         go.transform.SetParent(_root.transform, false);
         go.AddComponent<MeshFilter>().sharedMesh = ModelBank.Get(model).Mesh;
         var mr = go.AddComponent<MeshRenderer>();
-        mr.sharedMaterial = MrpBundle.FlightMaterials[0];
+        // 化物は 2 つ目の材質で同じ形をもう 1 度描き、姿をかげろうのように揺らがせる
+        if (model == 1 && MrpBundle.FlightMaterials[9])
+        {
+            var mats = new Il2CppReferenceArray<Material>((long)2);
+            mats[0] = MrpBundle.FlightMaterials[0];
+            mats[1] = MrpBundle.FlightMaterials[9];
+            mr.sharedMaterials = mats;
+        }
+        else mr.sharedMaterial = MrpBundle.FlightMaterials[0];
         mr.shadowCastingMode = ShadowCastingMode.Off;
         mr.receiveShadows = false;
         ShipT[idx] = go.transform;
@@ -307,6 +315,7 @@ internal static unsafe class Arena
         _lightsId = Shader.PropertyToID("_MrpFltLights");
         _scarsId = Shader.PropertyToID("_MrpFltScars");
         _scarBaseId = Shader.PropertyToID("_ScarBase");
+        _mirageId = Shader.PropertyToID("_Mirage");
         _mpb ??= new MaterialPropertyBlock();
         PartArray();
 
@@ -940,6 +949,8 @@ internal static unsafe class Arena
         _mpb.SetFloat(_shieldId, Shield[k]);
         _mpb.SetFloat(_partBaseId, _partPtr != null && k < FlightNative.PartShips ? k * FlightNative.MaxParts * 2 : -1f);
         _mpb.SetFloat(_scarBaseId, _scarPtr != null ? k * FlightNative.MaxScars : -1f);
+        // 化物は姿が定まらない (かげろうの揺れ・残像・気配の膜をシェーダが描く)
+        _mpb.SetFloat(_mirageId, ShipModel[k] == 1 ? 1f : 0f);
         ShipR[k].SetPropertyBlock(_mpb);
     }
 

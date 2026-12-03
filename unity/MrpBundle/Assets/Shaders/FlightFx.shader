@@ -46,6 +46,22 @@ Shader "MRP/FlightFx"
             fixed4 frag(v2f i) : SV_Target
             {
                 float m;
+                if (i.uv.x >= 9.5)
+                {
+                    // 化物の光の柱: a = 根元 (目) 0 → 先 1・y = 軸からの横 (-1..1)・lv = 層 (0 外の淡い光・1 中の光・2 白い芯)。
+                    // 柱の中の明るさの濃淡は先から目へ流れる (捕らえた物を引き寄せる向き)。先は溶けるように消える
+                    float a = saturate(i.uv.x - 10.0);
+                    float lv = floor(i.uv.y * 0.5);
+                    float y = abs((i.uv.y - lv * 2.0) * 2.0 - 1.0);
+                    float n1 = tex2D(_Noise, float2(a * 2.2 + _Time.y * 2.6, y * 0.3 + lv * 0.21 + i.wn.x * 0.2)).r;
+                    float n2 = tex2D(_Noise, float2(a * 5.3 + _Time.y * 4.1, y * 0.6 + 0.5 + lv * 0.37)).r;
+                    float flow = 0.65 + 0.5 * n1 + 0.25 * n2;
+                    float env = 0.8 + 0.2 * n2;
+                    float prof = lv < 0.5 ? pow(saturate(1.0 - y / env), 2.2) : (lv < 1.5 ? pow(saturate(1.0 - y / env), 1.6) : pow(saturate(1.0 - y / (0.55 * env)), 1.8));
+                    float along = smoothstep(0.0, 0.03, a) * (1.0 - smoothstep(0.72 + 0.12 * n1, 1.0, a));
+                    m = prof * along * (lv > 1.5 ? 0.85 + 0.3 * n1 : flow);
+                    return fixed4(i.color.rgb * m, 0);
+                }
                 if (i.uv.x < -1.5)
                 {
                     float k = floor(i.uv.y * 0.5);

@@ -4,24 +4,28 @@ using UnityEngine;
 namespace MoreRolesPlus.Flight;
 
 // 宇宙の化物 (形 1) の技。化物の人の手元で決め、当たった時だけホストへ申告する (Battle の Strike)。
-//   舌 (F): 前へ伸びて戻る。先か途中が席のスケルドに触れると傷 + 口へ引き寄せる (席の人の手元で船を引く)。
+//   光の柱 (F): 柱頭の裂片が反り返って目に光が溜まり、目から光の柱が前へ伸びて戻る。柱が席のスケルドに触れると
+//   傷 + 口へ引き寄せる (席の人の手元で船を引く)。柱の見た目は状態で届く技の値から C++ が全員の画面に出す。
 //   噛みつき (右を押している間に口が開き、離すと閉じる): 十分に開いてから閉じた時、口の前にスケルドがいれば大きな傷。
 //   怯み: 目に当たるとホストが配る。口が閉じ、少しの間は技が出ない。
-// 顎の開きと舌の伸びは状態の電文に載り、受け手は部品を動かし、ホストは弱点の倍率に使う。
-// 舌の付け根・噛む点・体の半径は化物の形 (monster.mrpm) の印から読む (無ければ下の値)
+// 顎の開きと光の柱の値 (Tongue: 0..0.3 = 溜め・0.3..1 = 柱の伸び) は状態の電文に載り、受け手は部品を動かし、ホストは弱点の倍率に使う。
+// 光の柱の付け根・噛む点・体の半径は化物の形 (monster.mrpm) の印から読む (無ければ下の値)
 internal static unsafe class Monster
 {
     // 値 (確かめ用に flight battle set で替える)
     internal static float TongueWait = 6f, TongueDmg = 10f, PullSec = 1.2f, PullSpeed = 70f;
     internal static float BiteReach = 70f, BiteWait = 4f, BiteDmg = 45f, BiteMinOpen = 0.35f;
     internal static float FlinchSec = 0.7f;
-    private const float TongueOut = 0.25f, TongueHold = 0.15f, TongueBack = 0.4f, JawOpenSec = 0.5f, JawShutSec = 0.12f;
-    private const float SkeldRadius = 22f;     // 舌が触れたとみなすスケルドの中心からの距離
+    // 光の柱の時間割: 溜め (裂片が開いて目に光が集まる = 予告) → 一気に伸びる → 保つ → 引き戻す → 裂片が閉じる
+    private const float TongueCharge = 0.4f, TongueOut = 0.18f, TongueHold = 0.35f, TongueBack = 0.4f, TongueClose = 0.3f;
+    private const float ChargeTop = 0.3f; // 技の値のうち溜めの分 (これより上が柱の伸び)
+    private const float JawOpenSec = 0.5f, JawShutSec = 0.12f;
+    private const float SkeldRadius = 22f;     // 光の柱が触れたとみなすスケルドの中心からの距離
     private const float PullStop = 45f;        // 口のここまで寄ったら引くのをやめる
     // 形の印から読む寸法 (印の種類は tools/make-flight-models.py の MK_TONGUE / MK_TONGUE_TIP / MK_BITE と同じ)
     private const int MkTongue = 7, MkTongueTip = 8, MkBite = 9;
     // 下の値は今の形 (星を喰う花) と同じ。印が読めなかった時だけ使う
-    private static float _tongueReach = 160f;  // 舌の伸び (入れ子の筒の伸びの合計)
+    private static float _tongueReach = 160f;  // 光の柱の伸び
     private static float _tongueBaseY = 0f, _tongueBaseZ = -6f, _tongueDirY = 0f, _tongueDirZ = 1f, _tongueRest = 63.8f;
     private static float _biteY = 0f, _biteZ = 124f;
     private static float _bodyRadius = 150f;   // 席の船がこれより化物の中心に寄ると外へ押し返す (花びらの冠の中へ入らない)
@@ -65,14 +69,14 @@ internal static unsafe class Monster
     private static float _openT;
     internal static int Bites, Tongues, Grabs; // 確認用: 申告した数・引かれた数
 
-    // 確かめ用 (bridge): 口を開いたままにする / 舌を 1 回出す
+    // 確かめ用 (bridge): 口を開いたままにする / 光の柱を 1 回出す
     internal static bool ForceHold;
     internal static bool ForceTongue;
 
     internal static string Stat() =>
         $"jaw={Jaw:0.00} tongue={Tongue:0.00} open={_openT:0.00} bites={Bites} tongues={Tongues} grabs={Grabs} flinch={(_flinchUntil > FlightWire.Mono() ? 1 : 0)} pull={(_pullUntil > FlightWire.Mono() ? 1 : 0)}";
 
-    // 毎フレーム (Arena.Tick のシムの前)。化物なら技を進め、席の船なら舌に引かれる
+    // 毎フレーム (Arena.Tick のシムの前)。化物なら技を進め、席の船なら光の柱に引かれる
     internal static void TickLocal(IntPtr world, int local, int model, ref FlightNative.Input input, float dt)
     {
         double now = FlightWire.Mono();
@@ -99,18 +103,22 @@ internal static unsafe class Monster
             _tongueHit = false;
             _tongueReady = now + TongueWait;
         }
-        float ext = 0f;
+        float val = 0f, ext = 0f;
         if (_tongueAt >= 0)
         {
             float t = (float)(now - _tongueAt);
-            // 出る時は一気に飛び出して先で緩む・戻る時はゆっくり縮み始めて最後に吸い込まれる (筋肉で打ち出して引き戻す舌)
-            if (t < TongueOut) { float e = 1f - t / TongueOut; ext = 1f - e * e * e; }
-            else if (t < TongueOut + TongueHold) ext = 1f;
-            else if (t < TongueOut + TongueHold + TongueBack) { float e = (t - TongueOut - TongueHold) / TongueBack; ext = 1f - e * e; }
+            // 溜めはだんだん速く開く・柱は一気に伸びて先で緩む・戻る時はゆっくり縮み始めて最後に吸い込まれる
+            float t1 = TongueCharge, t2 = t1 + TongueOut, t3 = t2 + TongueHold, t4 = t3 + TongueBack, t5 = t4 + TongueClose;
+            if (t < t1) { float e = t / t1; ext = 0f; val = ChargeTop * e * e; }
+            else if (t < t2) { float e = 1f - (t - t1) / TongueOut; ext = 1f - e * e * e; }
+            else if (t < t3) ext = 1f;
+            else if (t < t4) { float e = (t - t3) / TongueBack; ext = 1f - e * e; }
+            else if (t < t5) { float e = 1f - (t - t4) / TongueClose; val = ChargeTop * e; }
             else _tongueAt = -1;
+            if (ext > 0f) val = ChargeTop + (1f - ChargeTop) * ext;
             if (ext > 0f && !_tongueHit && TongueTouches(world, local, ext)) { _tongueHit = true; Tongues++; Battle.SendStrike(0); }
         }
-        Tongue = ext;
+        Tongue = val;
 
         if (hold)
         {
@@ -126,10 +134,10 @@ internal static unsafe class Monster
                 if (BiteTouches(world, local)) { Bites++; Battle.SendStrike(1); }
             }
             _openT = 0f;
-            // 舌を出している間は口を開けたまま
-            float floor = ext > 0f ? 0.6f : 0f;
+            // 光の柱の技の間は口を開けたまま
+            float floor = val > 0f ? 0.6f : 0f;
             Jaw = Math.Max(floor, Jaw - dt / JawShutSec);
-            if (ext > 0f && Jaw < floor) Jaw = floor;
+            if (val > 0f && Jaw < floor) Jaw = floor;
         }
         if (Jaw >= FlightWire.JawOpenMin) OpenAt = now;
         if (Jaw < FlightWire.JawShutMax) ShutAt = now;
@@ -144,7 +152,12 @@ internal static unsafe class Monster
         double now = FlightWire.Mono();
         _flinchUntil = now + FlinchSec;
         _openT = 0f;
-        if (_tongueAt >= 0) _tongueAt = Math.Min(_tongueAt, now - TongueOut - TongueHold);
+        if (_tongueAt >= 0)
+        {
+            // 溜めの途中なら柱を出さずに裂片を閉じる (戻しの先頭へ送ると柱が一瞬最大まで伸びて当たる)。出ている柱は引き戻す
+            if (now - _tongueAt < TongueCharge) { _tongueAt = now - (TongueCharge + TongueOut + TongueHold + TongueBack); _tongueHit = true; }
+            else _tongueAt = Math.Min(_tongueAt, now - TongueCharge - TongueOut - TongueHold);
+        }
     }
 
     // ホストが配った引き寄せ (自分が席の人の時だけ)
@@ -166,7 +179,7 @@ internal static unsafe class Monster
         ForceHold = ForceTongue = false;
     }
 
-    // 舌 (付け根 → 先) とスケルドの中心の距離
+    // 光の柱 (付け根 → 先) とスケルドの中心の距離
     private static bool TongueTouches(IntPtr world, int local, float ext)
     {
         if (!SeatPose(out float sx, out float sy, out float sz)) return false;

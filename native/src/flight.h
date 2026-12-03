@@ -152,6 +152,7 @@ struct Ship
     float scarP[MaxScars][3], scarR[MaxScars], scarHeat[MaxScars];
     int32_t scarN, scarNext;
     float smokeT;
+    float abyssV, abyssEmit;     // 化物の光の柱の技の値 (遠くの化物は状態の刻みをなめらかに追う)・粒を出す間隔の残り
 };
 
 // kind 0 = 戦いの弾・1 = 砲台が小惑星を撃つ光線 (船に当たらず、届いた所で小惑星が砕ける)
