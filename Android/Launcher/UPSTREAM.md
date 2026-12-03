@@ -49,3 +49,7 @@ The bundled assets differ from upstream as follows:
   of a library counts as a loaded module (under translation no arm64 library is mapped
   executable), and MonoMod's Android helper library lists `libfusionunwind.so`
   (`fusionApp/src/main/jni/unwind/`) as a dependency for the unwinder.
+- `core/BepInEx.Unity.IL2CPP.dll` in `BepInEx-arm64.zip` (LGPL-2.1) is patched by the same tool: the
+  Unity log source wraps its `UnityEngine.Application::SetLogCallbackDefined` icall call in a
+  try/catch, because Among Us 2026.12.1 for Android ships a Unity engine without that icall and the
+  plugin loader otherwise stops before any plugin loads.
