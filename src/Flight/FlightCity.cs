@@ -410,6 +410,32 @@ internal static unsafe class FlightCity
         FlightCars.OnCollapse(_box[k * 6], _box[k * 6 + 2], _box[k * 6 + 3], _box[k * 6 + 5]);
     }
 
+    // 足元が (cx, cz) から半径 r にかかる棟を、初めから崩れ落ちた瓦礫にする (化物が根を張った巣・土煙も音も出さない)。
+    // 街は全員が同じ形なので、同じ値で呼べば全員の街が同じに崩れる。崩した棟の数を返す
+    internal static int Raze(float cx, float cz, float r)
+    {
+        if (!Active || _city == IntPtr.Zero) return 0;
+        // 崩れの時計を先へ送り、時刻 0.001 に崩れ始めた棟が落ちきった姿で出るようにする
+        const float Settled = 60f;
+        if (_clock < Settled) { _clock = Settled; Shader.SetGlobalFloat(_clockId, _clock); }
+        int n = 0;
+        for (int k = 0; k < _bstate.Length; k++)
+        {
+            if (_bstate[k] == 2) continue;
+            float nx = Math.Clamp(cx, _box[k * 6], _box[k * 6 + 3]), nz = Math.Clamp(cz, _box[k * 6 + 2], _box[k * 6 + 5]);
+            if ((nx - cx) * (nx - cx) + (nz - cz) * (nz - cz) > r * r) continue;
+            _bstate[k] = 2;
+            _hp[k] = 0f;
+            _mark(_city, k, 1, 0.001f);
+            Rewrite(k, true);
+            _flatten(_city, k);
+            FlightCars.OnCollapse(_box[k * 6], _box[k * 6 + 2], _box[k * 6 + 3], _box[k * 6 + 5]);
+            n++;
+        }
+        Collapsed += n;
+        return n;
+    }
+
     // 自分の船からの距離で音の大きさ (1500 で聞こえなくなる)
     private static float Volume(Vector3 p) => Math.Clamp(1f - Vector3.Distance(p, Arena.LocalShipPos) / 1500f, 0f, 1f);
 

@@ -509,7 +509,7 @@ void PartXfs(const World* w, const Ship& s, Xf* out)
             x.s = v;
             x.t = pv - pv * v;
         }
-        else x.t = ax * v;
+        else x.t = ax * (v * (m.drawK > 0 ? m.drawK : 1.0f));
         int pa = pt.parent;
         if (pa >= 0 && pa < i)
         {
@@ -543,6 +543,7 @@ void Signals(World* w, Ship& s, float dt)
         stq(s.prevQ, q);
         s.prevInit = 1;
     }
+    if (s.anchored) s.speed = P[PCruise]; // 根を張った形は動かないが、部品は巡航と同じ姿で待つ (手元と遠くの画面で揃える)
     s.sig[SgPitch] = pr > 0 ? clampf(pitchV / pr, -1, 1) : 0;
     s.sig[SgYaw] = yr > 0 ? clampf(yawV / yr, -1, 1) : 0;
     s.sig[SgRoll] = rr_ > 0 ? clampf(rollV / rr_, -1, 1) : 0;
@@ -977,12 +978,13 @@ static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir)
     }
     return false;
 }
+static float AbyssK(const World* w, const Ship& s) { float k = w->model[s.model].drawK; return k > 0 ? k : 1.0f; }
 static float AbyssReach(const World* w, const Ship& s)
 {
     const Model& m = w->model[s.model];
     for (int i = 0; i < m.mkN; i++)
         if (m.mk[i].kind == MkAbyssBase && m.mk[i].id > 0) return (float)m.mk[i].id;
-    return 160.0f;
+    return 160.0f * AbyssK(w, s);
 }
 
 void StepAbyss(World* w, Ship& s, int idx, float dt)
@@ -997,12 +999,12 @@ void StepAbyss(World* w, Ship& s, int idx, float dt)
     float c = clampf(v / 0.3f, 0, 1), e = clampf((v - 0.3f) / 0.7f, 0, 1);
     V3 tp, td;
     if (!AbyssTip(w, s, tp, td)) return;
-    float reach = AbyssReach(w, s);
+    float reach = AbyssReach(w, s), K = AbyssK(w, s);
     V3 sv = ld(s.v);
     float I = 0.5f * c + 1.3f * e;
-    AddLight(w, tp + td * (8.0f + e * reach * 0.45f), 70.0f + 170.0f * e, 1.0f * I, 0.8f * I, 0.55f * I, 0.1f, -1, v3(0, 0, 0), 760 + idx);
+    AddLight(w, tp + td * (8.0f * K + e * reach * 0.45f), (70.0f + 170.0f * e) * K, 1.0f * I, 0.8f * I, 0.55f * I, 0.1f, -1, v3(0, 0, 0), 760 + idx);
     // 柱の先が届いた所も照らす (捕らえられる船が光に包まれる・受ける側からは柱が自分の船の陰になるので、これが一番の合図)
-    if (e > 0) AddLight(w, tp + td * (e * reach), 90.0f * e + 30.0f, 1.6f * e, 1.3f * e, 0.95f * e, 0.1f, -1, v3(0, 0, 0), 770 + idx);
+    if (e > 0) AddLight(w, tp + td * (e * reach), (90.0f * e + 30.0f) * K, 1.6f * e, 1.3f * e, 0.95f * e, 0.1f, -1, v3(0, 0, 0), 770 + idx);
     s.abyssEmit -= dt;
     int guard = 0;
     while (s.abyssEmit <= 0 && guard++ < 8)
@@ -1015,16 +1017,16 @@ void StepAbyss(World* w, Ship& s, int idx, float dt)
             V3 side = rdir(w);
             side = norm(side - td * dot(side, td), cross(td, v3(0, 1, 0)));
             float u = rnd(w);
-            V3 p = tp + td * (u * L) + side * (rr(w, 0.0f, 1.0f) * (20.0f + 45.0f * u));
-            V3 vel = sv - td * rr(w, 180, 300) - side * rr(w, 10, 30);
-            Emit(w, 1, p, vel, rr(w, 0.25f, 0.5f), rr(w, 1.2f, 2.6f), 0.4f, 0.3f, mote0, mote1);
+            V3 p = tp + td * (u * L) + side * (rr(w, 0.0f, 1.0f) * (20.0f + 45.0f * u) * K);
+            V3 vel = sv - td * (rr(w, 180, 300) * K) - side * (rr(w, 10, 30) * K);
+            Emit(w, 1, p, vel, rr(w, 0.25f, 0.5f), rr(w, 1.2f, 2.6f) * K, 0.4f, 0.3f, mote0, mote1);
         }
         else
         {
             // 溜め: 前の広い所から光の粒が目へ吸い込まれる
-            V3 from = tp + rdir(w) * rr(w, 60.0f, 150.0f) + td * rr(w, 20.0f, 80.0f);
+            V3 from = tp + rdir(w) * (rr(w, 60.0f, 150.0f) * K) + td * (rr(w, 20.0f, 80.0f) * K);
             float life = rr(w, 0.3f, 0.5f);
-            Emit(w, 1, from, sv + (tp - from) * (1.0f / life), life, rr(w, 1.0f, 1.8f), 0.4f, 0, suck0, suck1);
+            Emit(w, 1, from, sv + (tp - from) * (1.0f / life), life, rr(w, 1.0f, 1.8f) * K, 0.4f, 0, suck0, suck1);
         }
     }
 }
@@ -1038,7 +1040,7 @@ static int WriteAbyssMotes(World* w, FrameArgs* a, int n, const Ship& s, V3 cam,
     static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
     Q4 q = ldq(s.drawQ);
     V3 c = ld(s.drawP);
-    float tm = (float)w->time;
+    float tm = (float)w->time, K = AbyssK(w, s);
     for (int i = 0; i < Motes && n < a->fxCap; i++)
     {
         uint32_t h = Hash32((uint32_t)i * 2654435761u + 977u);
@@ -1055,7 +1057,7 @@ static int WriteAbyssMotes(World* w, FrameArgs* a, int n, const Ship& s, V3 cam,
         V3 lp = v3(cosf(ang) * rad, sinf(ang) * rad, 60.0f - 50.0f * h2 - f * (220.0f + 120.0f * h3));
         lp.x += sinf(tm * 0.7f + h1 * 12.0f) * 14.0f;
         lp.y += sinf(tm * 0.53f + h2 * 9.0f) * 14.0f;
-        V3 p = c + rot(q, lp);
+        V3 p = c + rot(q, lp * K);
         float life = sinf(3.1415927f * f);
         float dist = len(p - cam);
         float nearFade = clampf((dist - 30.0f) / 60.0f, 0, 1);
@@ -1064,7 +1066,7 @@ static int WriteAbyssMotes(World* w, FrameArgs* a, int n, const Ship& s, V3 cam,
         if (I < 0.02f) continue;
         // 8 つに 1 つは大きく淡い光の霞 (冠を包む気配)・残りは光の花粉
         bool haze = (i & 7) == 0;
-        float sz = haze ? 70.0f + 70.0f * h2 : 4.0f + 6.0f * h2;
+        float sz = (haze ? 70.0f + 70.0f * h2 : 4.0f + 6.0f * h2) * K;
         float warm = h3;
         float gain = haze ? 0.16f : 1.0f;
         uint8_t col[4] = { (uint8_t)clampf((170 + 85 * warm) * I * gain, 0, 255), (uint8_t)clampf((120 + 100 * warm) * I * gain, 0, 255), (uint8_t)clampf((240 - 80 * warm) * I * gain, 0, 255), 0 };
@@ -1091,11 +1093,11 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
         float c = clampf(v / 0.3f, 0, 1), e = clampf((v - 0.3f) / 0.7f, 0, 1);
         V3 tp, td;
         if (!AbyssTip(w, s, tp, td)) continue;
-        float tm = (float)w->time;
+        float tm = (float)w->time, K = AbyssK(w, s);
         float flick = 1.0f + 0.06f * sinf(tm * 37.0f) + 0.04f * sinf(tm * 23.0f + 1.3f);
         if (e > 0.001f && n + 4 <= a->fxCap)
         {
-            float L = e * AbyssReach(w, s) + 30.0f;
+            float L = e * AbyssReach(w, s) + 30.0f * K;
             V3 mid = tp + td * (L * 0.5f);
             V3 toCam = norm(cam - mid, cu);
             V3 sx = cross(td, toCam);
@@ -1111,7 +1113,7 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
                 V3 tip = tp + td * L;
                 for (int l = 0; l < 3; l++)
                 {
-                    float k = (0.75f + 0.25f * e) * flick;
+                    float k = (0.75f + 0.25f * e) * flick * K;
                     V3 s0 = dir * (W0[l] * k), s1 = dir * (W1[l] * k);
                     V3 vs[4] = { tp - s0, tp + s0, tip + s1, tip - s1 };
                     float lv = (float)l * 2.0f;
@@ -1129,7 +1131,7 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
                 {
                     float f = (j + 0.5f) / 5.0f;
                     V3 at = tp + td * (L * f * 0.85f);
-                    float rs = (30.0f + 45.0f * f) * (0.75f + 0.25f * e) * flick;
+                    float rs = (30.0f + 45.0f * f) * (0.75f + 0.25f * e) * flick * K;
                     float gk = head * (0.55f - 0.25f * f) * (0.6f + 0.4f * e);
                     uint8_t gc[4] = { (uint8_t)clampf(255 * gk, 0, 255), (uint8_t)clampf(215 * gk, 0, 255), (uint8_t)clampf(190 * gk, 0, 255), 0 };
                     V3 r = cr * rs, u = cu * rs;
@@ -1140,8 +1142,8 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
             // 柱の先のにじみ
             if (n < a->fxCap)
             {
-                float rs = 70.0f * e;
-                V3 at = tp + td * (L - 30.0f);
+                float rs = 70.0f * e * K;
+                V3 at = tp + td * (L - 30.0f * K);
                 uint8_t gc[4] = { (uint8_t)(120 * e), (uint8_t)(95 * e), (uint8_t)(80 * e), 0 };
                 V3 r = cr * rs, u = cu * rs;
                 V3 vs[4] = { at - r - u, at + r - u, at + r + u, at - r + u };
@@ -1152,13 +1154,13 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
         {
             // 目の光: 溜めで強まり、柱が出ている間は白く大きい
             float I = (0.55f * c + 0.45f * e) * flick;
-            V3 at = tp - td * 3.0f;
-            float hs = 24.0f + 40.0f * c + 90.0f * e;
+            V3 at = tp - td * (3.0f * K);
+            float hs = (24.0f + 40.0f * c + 90.0f * e) * K;
             uint8_t halo[4] = { (uint8_t)clampf(150 * I, 0, 255), (uint8_t)clampf(100 * I, 0, 255), (uint8_t)clampf(140 * I, 0, 255), 0 };
             V3 r = cr * hs, u = cu * hs;
             V3 vs[4] = { at - r - u, at + r - u, at + r + u, at - r + u };
             PutQuad(out, n++, vs, halo, uvRound);
-            float cs = 7.0f + 8.0f * c + 16.0f * e;
+            float cs = (7.0f + 8.0f * c + 16.0f * e) * K;
             uint8_t core[4] = { (uint8_t)clampf(255 * I, 0, 255), (uint8_t)clampf(235 * I, 0, 255), (uint8_t)clampf(200 * I, 0, 255), 0 };
             r = cr * cs; u = cu * cs;
             V3 vc[4] = { at - r - u, at + r - u, at + r + u, at - r + u };
@@ -1826,8 +1828,62 @@ static void FireMain(World* w, Ship& s, int idx, V3 p, Q4 q, V3 v, V3 fwd, bool 
     }
 }
 
+// 撃つ (主砲の連射と溜め撃ち)。自分の船の刻みの最後に、動いた後の位置と向きで
+static void StepGuns(World* w, Ship& s, int idx, const Input& in, V3 p, Q4 q, V3 v, V3 fwd, float dt)
+{
+    const float* P = w->prm;
+    // 溜め: 撃たずにいると少し待ってから溜まる。満ちた所で押した最初の 1 発が溜め撃ち (同じ砲口から太い弾)。
+    // 溜まり切る前に撃つと溜めは捨てる (連射を続けるか、手を止めて一撃を待つか)
+    s.fireCd = s.fireCd > 0 ? s.fireCd - dt : 0;
+    bool press = in.fire && !s.firePrev;
+    s.firePrev = in.fire;
+    if (!in.fire && s.uturnT <= 0)
+    {
+        if (s.chargeWait > 0) s.chargeWait -= dt;
+        else if (s.charge < 1)
+        {
+            s.charge = P[PChargeTime] > 0 ? clampf(s.charge + dt / P[PChargeTime], 0, 1) : 1;
+            if (s.charge >= 1) s.chargeBurst = 1;
+        }
+    }
+    if (s.charge > 0) FxCharge(w, s, p, q, v, s.chargeBurst != 0);
+    s.chargeBurst = 0;
+    // 撃つ: 砲口の印 (id 0 = 主砲) から全部同時に
+    if (in.fire && s.fireCd <= 0 && s.uturnT <= 0)
+    {
+        bool big = press && s.charge >= 1;
+        s.fireCd = big ? P[PChargeRecover] : P[PBoltInterval];
+        s.charge = 0;
+        s.chargeWait = P[PChargeDelay];
+        FireMain(w, s, idx, p, q, v, fwd, big, 1);
+    }
+}
+
+// 根を張った形の刻み: 位置は動かず、左右 (世界の上の軸の周り) と上下 (上限まで) だけ回る。大きな物の重さとしてゆっくり回る
+static void StepAnchored(World* w, Ship& s, int idx, const Input& in, float dt)
+{
+    const float* P = w->prm;
+    float inPitch = clampf(in.pitch, -1, 1), inYaw = clampf(in.yaw, -1, 1);
+    s.pitchV = approach(s.pitchV, inPitch * P[PAnchorPitch] * Deg, P[PTurnResp] * 0.4f, dt);
+    s.yawV = approach(s.yawV, inYaw * P[PAnchorTurn] * Deg, P[PTurnResp] * 0.4f, dt);
+    s.rollV = 0;
+    s.anchorYaw += s.yawV * dt;
+    if (s.anchorYaw > Pi) s.anchorYaw -= 2 * Pi; else if (s.anchorYaw < -Pi) s.anchorYaw += 2 * Pi;
+    float lim = P[PAnchorPitchMax] * Deg;
+    s.anchorPitch = clampf(s.anchorPitch + s.pitchV * dt, -lim, lim);
+    if (fabsf(s.anchorPitch) >= lim - 1e-4f) s.pitchV = 0;
+    Q4 q = qnorm(qmul(qaxis(v3(0, 1, 0), s.anchorYaw), qaxis(v3(1, 0, 0), -s.anchorPitch)));
+    V3 p = ld(s.p), v = v3(0, 0, 0);
+    s.speed = P[PCruise];
+    s.dodgeT = s.uturnT = 0;
+    s.bumpV[0] = s.bumpV[1] = s.bumpV[2] = 0;
+    st(s.v, v); stq(s.q, q);
+    StepGuns(w, s, idx, in, p, q, v, rot(q, v3(0, 0, 1)), dt);
+}
+
 void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
 {
+    if (s.anchored) { StepAnchored(w, s, idx, in, dt); return; }
     const float* P = w->prm;
     Q4 q = ldq(s.q);
     V3 p = ld(s.p);
@@ -1948,31 +2004,7 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
     if (P[PFloorY] > -1e5f && p.y < P[PFloorY]) p.y = P[PFloorY];
     st(s.p, p); st(s.v, v); stq(s.q, q);
 
-    // 溜め: 撃たずにいると少し待ってから溜まる。満ちた所で押した最初の 1 発が溜め撃ち (同じ砲口から太い弾)。
-    // 溜まり切る前に撃つと溜めは捨てる (連射を続けるか、手を止めて一撃を待つか)
-    s.fireCd = s.fireCd > 0 ? s.fireCd - dt : 0;
-    bool press = in.fire && !s.firePrev;
-    s.firePrev = in.fire;
-    if (!in.fire && s.uturnT <= 0)
-    {
-        if (s.chargeWait > 0) s.chargeWait -= dt;
-        else if (s.charge < 1)
-        {
-            s.charge = P[PChargeTime] > 0 ? clampf(s.charge + dt / P[PChargeTime], 0, 1) : 1;
-            if (s.charge >= 1) s.chargeBurst = 1;
-        }
-    }
-    if (s.charge > 0) FxCharge(w, s, p, q, v, s.chargeBurst != 0);
-    s.chargeBurst = 0;
-    // 撃つ: 砲口の印 (id 0 = 主砲) から全部同時に
-    if (in.fire && s.fireCd <= 0 && s.uturnT <= 0)
-    {
-        bool big = press && s.charge >= 1;
-        s.fireCd = big ? P[PChargeRecover] : P[PBoltInterval];
-        s.charge = 0;
-        s.chargeWait = P[PChargeDelay];
-        FireMain(w, s, idx, p, q, v, fwd, big, 1);
-    }
+    StepGuns(w, s, idx, in, p, q, v, fwd, dt);
 }
 
 // 遠くの船: now - 遅れ の時刻を補間 (位置は速さ付きのエルミート・向きは球面補間)。列が切れたら外挿
@@ -2191,12 +2223,14 @@ void Camera(World* w, int local, float dt)
     // 化物 (前を向いた花) は蕾の先と開いた花びらの向こうに近くの船が隠れるので、高い所から見下ろす
     // (間近 180 の船を見る線が蕾の先の上を通る高さ)。開くと花びらが広がるので開きに合わせてさらに上がる
     float jawK = s.model > 0 ? clampf(s.aux[AxHatch], 0, 1) : 0.0f;
-    float heightK = distK * (s.model > 0 ? 6.0f + 2.0f * jawK : 1.0f);
-    V3 want = p - cf * (P[PCamDist] * distK) + cu * (P[PCamHeight] * heightK);
+    // 根を張った形は街の上にそびえるので、見下ろさずに肩越しの低い所から前を見る (高くすると狙う先の低い船が冠に隠れる)
+    float heightK = distK * (s.anchored ? 3.9f + 1.2f * jawK : (s.model > 0 ? 6.0f + 2.0f * jawK : 1.0f));
+    float backK = distK * (s.anchored ? 1.55f : 1.0f);
+    V3 want = p - cf * (P[PCamDist] * backK) + cu * (P[PCamHeight] * heightK);
     V3 cp = ld(w->camP);
     if (!w->camInit) { cp = want; w->camInit = 1; w->camFov = P[PFov]; }
     else cp = lerp(cp, want, 1.0f - expf(-P[PCamLag] * dt));
-    if (w->city)
+    if (w->city && !s.anchored) // 根を張った形のカメラは巣の上 (ビルより高い) にあり、押し込むと冠の中へ入る
     {
         V3 from = p + cu * 4.0f;
         float t = CitySeg(w->city, from, cp, 3.0f, nullptr, nullptr);
@@ -2401,7 +2435,39 @@ MRP_API int32_t mrp_flt_model(World* w, int32_t id, const Sphere* sph, int32_t n
         if (d > b) b = d;
     }
     md.bound = b;
+    md.drawK = 1.0f;
     return md.sphN;
+}
+
+// 形 id を k 倍の大きさで使う (mrp_flt_model と mrp_flt_parts の後に 1 回)。当たりの球・印・部品の軸を k 倍にし、
+// 長さを持つ印 (光の柱の届く距離・押し返す半径) も合わせる。描く側は Transform を k 倍にし、部品の動きと跡は形のファイルの大きさで受け取る
+MRP_API void mrp_flt_model_scale(World* w, int32_t id, float k)
+{
+    if (!w || id < 0 || id >= MaxModels || !(k > 0.01f && k < 100.0f)) return;
+    Model& md = w->model[id];
+    float r = k / (md.drawK > 0 ? md.drawK : 1.0f);
+    for (int i = 0; i < md.sphN; i++) { for (int a = 0; a < 3; a++) md.sph[i].c[a] *= r; md.sph[i].r *= r; }
+    for (int i = 0; i < md.mkN; i++)
+    {
+        for (int a = 0; a < 3; a++) md.mk[i].p[a] *= r;
+        if (md.mk[i].kind == 7 || md.mk[i].kind == 9) md.mk[i].id = (int32_t)(md.mk[i].id * r + 0.5f);
+    }
+    for (int i = 0; i < md.partN; i++) for (int a = 0; a < 3; a++) md.part[i].pivot[a] *= r;
+    md.bound *= r;
+    md.drawK = k;
+}
+
+// 船 idx を今の位置に根付かせる (on = 0 で外す)。向きは今の向きから始め、左右と上下だけ回る
+MRP_API void mrp_flt_anchor(World* w, int32_t idx, int32_t on)
+{
+    if (!w || idx < 0 || idx >= MaxShips) return;
+    Ship& s = w->ship[idx];
+    s.anchored = on ? 1 : 0;
+    V3 f = rot(ldq(s.q), v3(0, 0, 1));
+    s.anchorYaw = atan2f(f.x, f.z);
+    s.anchorPitch = asinf(clampf(f.y, -1, 1));
+    s.v[0] = s.v[1] = s.v[2] = 0;
+    s.bumpV[0] = s.bumpV[1] = s.bumpV[2] = 0;
 }
 
 // 動く部品と、印が乗る部品 (mkPart は印の数だけ・無ければ null)。mrp_flt_model の後に呼ぶ
@@ -2592,8 +2658,9 @@ MRP_API int32_t mrp_flt_scars(World* w, float* out)
             float wv = 0, x = 0, y = 0, z = 0;
             if (s.alive && i < s.scarN)
             {
-                x = s.scarP[i][0]; y = s.scarP[i][1]; z = s.scarP[i][2];
-                wv = floorf(s.scarR[i] + 0.5f) + fminf(s.scarHeat[i], 0.99f);
+                float dk = w->model[s.model].drawK > 0 ? w->model[s.model].drawK : 1.0f;
+                x = s.scarP[i][0] / dk; y = s.scarP[i][1] / dk; z = s.scarP[i][2] / dk;
+                wv = floorf(s.scarR[i] / dk + 0.5f) + fminf(s.scarHeat[i], 0.99f);
             }
             if (o[0] != x || o[1] != y || o[2] != z || o[3] != wv) changed = 1;
             o[0] = x; o[1] = y; o[2] = z; o[3] = wv;
@@ -2721,7 +2788,9 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
             {
                 Xf x = i < pn ? xf[i] : Xf{ { 0, 0, 0, 1 }, { 0, 0, 0 }, 1.0f };
                 o[0] = x.q.x; o[1] = x.q.y; o[2] = x.q.z; o[3] = x.q.w;
-                o[4] = x.t.x; o[5] = x.t.y; o[6] = x.t.z; o[7] = x.s;
+                // シェーダは形のファイルの大きさの座標で部品を動かす (大きさの倍率は Transform が持つ)
+                float ik = (pn > 0 && w->model[s.model].drawK > 0) ? 1.0f / w->model[s.model].drawK : 1.0f;
+                o[4] = x.t.x * ik; o[5] = x.t.y * ik; o[6] = x.t.z * ik; o[7] = x.s;
             }
         }
     }

@@ -96,6 +96,8 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, float, int, void> Breach;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, void> Wreck;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int> Scars;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, float, void> ModelScale;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, int, void> Anchor;
 
     private static int _state; // 0 = 未 / 1 = 使える / 2 = 使えない
 
@@ -131,6 +133,8 @@ internal static unsafe class FlightNative
             Breach = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float, int, void>)Need("mrp_flt_breach");
             Wreck = (delegate* unmanaged[Cdecl]<IntPtr, int, void>)Need("mrp_flt_wreck");
             Scars = (delegate* unmanaged[Cdecl]<IntPtr, float*, int>)Need("mrp_flt_scars");
+            ModelScale = (delegate* unmanaged[Cdecl]<IntPtr, int, float, void>)Need("mrp_flt_model_scale");
+            Anchor = (delegate* unmanaged[Cdecl]<IntPtr, int, int, void>)Need("mrp_flt_anchor");
             // 構造体の大きさが C++ と違えば口を開けない (片方だけ欄を足した時に壊れた値で動かさない)
             int cs = Size(), ms = sizeof(FrameArgs);
             if (cs != ms) throw new InvalidOperationException($"FrameArgs size C++ {cs} != C# {ms}");

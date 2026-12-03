@@ -29,13 +29,24 @@ internal static unsafe class Monster
     private static float _tongueBaseY = 0f, _tongueBaseZ = -6f, _tongueDirY = 0f, _tongueDirZ = 1f, _tongueRest = 63.8f;
     private static float _biteY = 0f, _biteZ = 124f;
     private static float _bodyRadius = 150f;   // 席の船がこれより化物の中心に寄ると外へ押し返す (花びらの冠の中へ入らない)
-    private static bool _shapeRead;
+    private static float _shapeK = -1f; // 読んだ時の大きさの倍率 (街の戦いでは化物を大きく描く)
     internal static float TongueReach { get { ReadShape(); return _tongueReach; } }
+    // 化物の中心から技が届く一番遠い所 (ホストが申告を確かめる・形の倍率込み)
+    internal static float StrikeRange(int kind)
+    {
+        ReadShape();
+        return kind == 0
+            ? MathF.Sqrt(_tongueBaseY * _tongueBaseY + _tongueBaseZ * _tongueBaseZ) + _tongueRest + _tongueReach + SkeldRadius * _shapeK
+            : MathF.Sqrt(_biteY * _biteY + _biteZ * _biteZ) + BiteReach * _shapeK;
+    }
 
     private static void ReadShape()
     {
-        if (_shapeRead) return;
-        _shapeRead = true;
+        float K = Arena.DrawScale(1);
+        if (_shapeK == K) return;
+        _shapeK = K;
+        _tongueReach = 160f * K; _tongueBaseY = 0f; _tongueBaseZ = -6f * K; _tongueDirY = 0f; _tongueDirZ = 1f; _tongueRest = 63.8f * K;
+        _biteY = 0f; _biteZ = 124f * K; _bodyRadius = 150f * K;
         var m = ModelBank.Get(1);
         if (m?.Markers == null) { Plugin.Logger.LogWarning("flight monster shape: no markers, using built-in values"); return; }
         bool tip = false;
@@ -46,14 +57,14 @@ internal static unsafe class Monster
             {
                 float l = MathF.Sqrt(k.Dy * k.Dy + k.Dz * k.Dz);
                 if (l < 1e-4f) continue;
-                _tongueBaseY = k.Py; _tongueBaseZ = k.Pz; _tongueDirY = k.Dy / l; _tongueDirZ = k.Dz / l;
-                if (k.Id > 0) _tongueReach = k.Id;
+                _tongueBaseY = k.Py * K; _tongueBaseZ = k.Pz * K; _tongueDirY = k.Dy / l; _tongueDirZ = k.Dz / l;
+                if (k.Id > 0) _tongueReach = k.Id * K;
             }
-            else if (k.Kind == MkTongueTip) { tip = true; tipY = k.Py; tipZ = k.Pz; }
-            else if (k.Kind == MkBite) { _biteY = k.Py; _biteZ = k.Pz; if (k.Id > 0) _bodyRadius = k.Id; }
+            else if (k.Kind == MkTongueTip) { tip = true; tipY = k.Py * K; tipZ = k.Pz * K; }
+            else if (k.Kind == MkBite) { _biteY = k.Py * K; _biteZ = k.Pz * K; if (k.Id > 0) _bodyRadius = k.Id * K; }
         }
         if (tip) _tongueRest = MathF.Max(1f, (tipY - _tongueBaseY) * _tongueDirY + (tipZ - _tongueBaseZ) * _tongueDirZ);
-        Plugin.Logger.LogInfo($"flight monster shape: tongue base=({_tongueBaseY:F1},{_tongueBaseZ:F1}) rest={_tongueRest:F1} reach={_tongueReach:F0} bite=({_biteY:F1},{_biteZ:F1}) body={_bodyRadius:F0}");
+        Plugin.Logger.LogInfo($"flight monster shape (x{K:0.##}): tongue base=({_tongueBaseY:F1},{_tongueBaseZ:F1}) rest={_tongueRest:F1} reach={_tongueReach:F0} bite=({_biteY:F1},{_biteZ:F1}) body={_bodyRadius:F0}");
     }
     private const float RepelSpeed = 90f;
 
@@ -195,7 +206,8 @@ internal static unsafe class Monster
         float u = l2 > 1e-6f ? ((sx - ax) * dx + (sy - ay) * dy + (sz - az) * dz) / l2 : 0f;
         u = u < 0f ? 0f : u > 1f ? 1f : u;
         float cx = ax + dx * u - sx, cy = ay + dy * u - sy, cz = az + dz * u - sz;
-        return cx * cx + cy * cy + cz * cz <= SkeldRadius * SkeldRadius;
+        float r = SkeldRadius * _shapeK; // 柱は形と同じ倍率で太い
+        return cx * cx + cy * cy + cz * cz <= r * r;
     }
 
     private static bool BiteTouches(IntPtr world, int local)
@@ -205,7 +217,8 @@ internal static unsafe class Monster
         FlightNative.Get(world, local, m);
         Rot(m, 0f, _biteY, _biteZ, out float bx, out float by, out float bz);
         float dx = m[0] + bx - sx, dy = m[1] + by - sy, dz = m[2] + bz - sz;
-        return dx * dx + dy * dy + dz * dz <= BiteReach * BiteReach;
+        float r = BiteReach * _shapeK;
+        return dx * dx + dy * dy + dz * dz <= r * r;
     }
 
     // 化物の手元から見た席のスケルドの位置
@@ -233,8 +246,8 @@ internal static unsafe class Monster
         Rot(m, 0f, _biteY, _biteZ, out float bx, out float by, out float bz);
         float dx = m[0] + bx - me[0], dy = m[1] + by - me[1], dz = m[2] + bz - me[2];
         float d = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
-        if (d < PullStop) { _pullUntil = 0; return; }
-        float k = PullSpeed / d;
+        if (d < PullStop * _shapeK) { _pullUntil = 0; return; }
+        float k = PullSpeed * _shapeK / d;
         float* v = stackalloc float[3] { dx * k, dy * k, dz * k };
         FlightNative.Bump(world, local, v);
     }

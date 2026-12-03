@@ -26,6 +26,17 @@ internal static class FlightCommands
                         reply(r == "ok" ? "OK flight enter" : "ERR flight " + r);
                         return;
                     }
+                case "nest":
+                    {
+                        // nest [0|1] [大きさ] [巣の高さ] [巣の半径]: 戦いと同じ夜の街の巣に一人で入る (1 = 自分が化物・0 = 自分はスケルドで化物は的)
+                        float G(int k, float d) => args.Length > k && float.TryParse(args[k], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : d;
+                        Battle.MonsterScale = G(2, Battle.MonsterScale);
+                        Battle.NestPos = new UnityEngine.Vector3(0f, G(3, Battle.NestPos.y), 0f);
+                        Battle.NestRadius = G(4, Battle.NestRadius);
+                        string r = Battle.DebugNest(args.Length > 1 && args[1] == "0" ? 0 : 1);
+                        reply(r.StartsWith("ok") ? "OK flight nest " + r : "ERR flight " + r);
+                        return;
+                    }
                 case "place":
                     {
                         // place <x> <y> <z> [yaw] [pitch]: 自分の船を置き直す (街を近くから見る確かめ用)

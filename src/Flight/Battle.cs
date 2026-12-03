@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Flight;
 
-// 宇宙の化物との戦い: 3D の艦隊戦を試合の中の出来事にする芯 (呼ぶ役職からは HostStart を呼ぶだけ)。
-// 呼んだ人の体はその場に抜け殻で残り、本人は 3D で化物 (形 1・チーム 1) を操る。全員に警報が鳴り、制限時間の間は会議を呼べない。
+// 化物との戦い: 3D の艦隊戦を試合の中の出来事にする芯 (呼ぶ役職からは HostStart を呼ぶだけ)。
+// 呼んだ人の体はその場に抜け殻で残り、本人は 3D で化物 (形 1・チーム 1) を操る。戦場は夜の街のど真ん中で、化物はそこに根を張って向きだけを回す。全員に警報が鳴り、制限時間の間は会議を呼べない。
 // クルーは航行の部屋の席に着いて 3D でスケルドを操る / 抜け殻を探して触る。終わり方:
 //   化物の耐久 0・抜け殻に触る → 呼んだ人は体へ戻って少しの間動けない (触った人にだけ呼んだ人が分かる)
 //   時間切れ・スケルドの船体の耐久 0 → インポスターの勝ち
@@ -27,6 +27,13 @@ internal static class Battle
     private const float BlastRadius = 1.6f;
     private const float StrikeSlack = 90f;     // 技の届く距離の確かめに足す分 (状態の遅れ・スケルドの大きさ)
     private const float NearHusk = 3f;         // 触るボタンを出す距離
+    // 戦場 = 夜の街のど真ん中。化物は高層の谷に根を張り (向きだけ回る)、周りの棟は巣として崩れている。席のスケルドは街の外れから向かう
+    internal static float MonsterScale = 2.2f;
+    internal static Vector3 NestPos = new(0f, 80f, 0f);
+    internal static float NestRadius = 380f;
+    private static readonly Vector3 SeatSpawn = new(0f, 40f, -1150f);
+    private const float ArenaRadius = 1500f;   // 飛べる場の半径 (化物の冠の周りを回れる広さ)
+    private const int TownStage = 2;
 
     internal static bool Active { get; private set; }
     internal static byte AbyssId { get; private set; } = 255;
@@ -42,6 +49,7 @@ internal static class Battle
 
     // 3D に入る前の値 (出たら戻す)
     private static int _savedStage, _savedModel, _savedTeam;
+    private static float _savedArena;
     private static bool _inArena; // 自分がこの戦いで 3D に入っている
     private static double _alarmAt;
     private static readonly Color AlarmRed = new(1f, 0f, 0f, 0.37254903f); // 本編の原子炉の点滅と同じ色
@@ -177,7 +185,7 @@ internal static class Battle
         if (!FlightWire.HostPilotPos(AbyssId, out var mp) || !FlightWire.HostPilotPos(SeatPid, out var sp)) { StrikesRefused++; return; }
         // 噛みつきは口を開いてから (状態は 8Hz で届くので、開き始めの状態が届いてから 1 秒まで見る)
         if (kind == 1 && !FlightWire.PilotJawWithin(AbyssId, true, 1.0)) { StrikesRefused++; return; }
-        float reach = (kind == 0 ? Monster.TongueReach + 40f : Monster.BiteReach + 40f) + StrikeSlack;
+        float reach = Monster.StrikeRange(kind) + StrikeSlack;
         if ((mp - sp).sqrMagnitude > reach * reach) { StrikesRefused++; return; }
         if (!FlightWire.HostStrike((byte)SeatPid, kind == 0 ? Monster.TongueDmg : Monster.BiteDmg)) { StrikesRefused++; return; }
         // 当たった技を全員へ (下の 7 ビット = 席の人・上の 1 ビット = 噛みつき)。受けた船の裂ける様子と押し出しは各自の画面で出す
@@ -379,20 +387,56 @@ internal static class Battle
     private static void EnterArena(int model, int team)
     {
         if (Arena.Active) Arena.Exit();
+        // 入り直し: 前の入りで書き換えた値を先に戻す (戦いの値を「入る前の値」として控えない)
+        if (_inArena) { RestoreArena(); _inArena = false; }
         _savedStage = Arena.Stage; _savedModel = Arena.LocalModel; _savedTeam = Arena.LocalTeam;
-        Arena.Stage = 0; // 戦場は軌道の上の宇宙
+        int ai = FlightParams.Find("arena");
+        _savedArena = FlightParams.Values[ai];
+        FlightParams.Values[ai] = ArenaRadius;
+        Arena.Stage = TownStage;
         Arena.LocalModel = model;
         Arena.LocalTeam = team;
+        Arena.MonsterScale = MonsterScale;
+        Arena.MonsterAnchored = true;
+        Arena.SpawnAt = model == 1 ? NestPos : SeatSpawn;
+        Arena.SpawnRot = model == 1 ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
         string r;
         try { r = Arena.Enter(0); }
         catch (System.Exception e) { Plugin.Logger.LogError($"battle: enter {e}"); Arena.Exit(); r = e.GetType().Name; }
         _inArena = r == "ok";
-        if (_inArena) return;
+        if (_inArena)
+        {
+            int razed = FlightCity.Raze(NestPos.x, NestPos.z, NestRadius);
+            Plugin.Logger.LogInfo($"battle: nest razed {razed} buildings city={FlightCity.Active}");
+            return;
+        }
         Plugin.Logger.LogWarning($"battle: enter failed {r}");
         RestoreArena();
         // 化物を操れないまま抜け殻で時間切れを待つことにならないよう、戦いを打ち切ってもらう。席の人は席を立つ
         if (model == 1) DebugAsk(3);
         else { MoveSpeed.Remove(HuskKey); DebugAsk(1); }
+    }
+
+    // 確かめ用: 戦いを始めずに、戦いと同じ街と巣に入る (model 1 = 自分が化物・0 = 自分は席のスケルドで化物は的)
+    internal static string DebugNest(int model)
+    {
+        if (Active) return "battle active";
+        if (Arena.Active) Arena.Exit();
+        Arena.Stage = TownStage;
+        Arena.LocalModel = model;
+        Arena.LocalTeam = model == 1 ? 1 : 0;
+        Arena.MonsterScale = MonsterScale;
+        Arena.MonsterAnchored = true;
+        Arena.SpawnAt = model == 1 ? NestPos : SeatSpawn;
+        Arena.SpawnRot = model == 1 ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
+        Arena.TargetAt = NestPos;
+        FlightParams.Values[FlightParams.Find("arena")] = ArenaRadius;
+        string r;
+        try { r = Arena.Enter(model == 1 ? 0 : 1); }
+        catch (System.Exception e) { Plugin.Logger.LogError($"battle nest: {e}"); Arena.Exit(); r = e.GetType().Name; }
+        Arena.TargetAt = null;
+        if (r != "ok") return r;
+        return $"ok razed={FlightCity.Raze(NestPos.x, NestPos.z, NestRadius)}";
     }
 
     private static void LeaveArena()
@@ -405,6 +449,11 @@ internal static class Battle
     private static void RestoreArena()
     {
         Arena.Stage = _savedStage; Arena.LocalModel = _savedModel; Arena.LocalTeam = _savedTeam;
+        FlightParams.Values[FlightParams.Find("arena")] = _savedArena;
+        Arena.MonsterScale = 1f;
+        Arena.MonsterAnchored = false;
+        Arena.SpawnAt = null;
+        Arena.SpawnRot = null;
     }
 
     // 全員: ホストが配った耐久の写し (FlightWire.OnHp から)

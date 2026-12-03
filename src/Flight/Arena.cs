@@ -126,7 +126,7 @@ internal static unsafe class Arena
         for (int i = 0; i < targets && i + 1 < FlightNative.MaxShips; i++)
         {
             // 的はこちらへ向かって来る列 (正面から撃てば当たる)
-            var p = i == 0 ? new Vector3(0, 0, 200) : new Vector3((float)(rnd.NextDouble() - 0.5) * 40, (float)(rnd.NextDouble() - 0.5) * 20, 200 + i * 160);
+            var p = i == 0 ? TargetAt ?? new Vector3(0, 0, 200) : new Vector3((float)(rnd.NextDouble() - 0.5) * 40, (float)(rnd.NextDouble() - 0.5) * 20, 200 + i * 160);
             Spawn(i + 1, 1, p, Quaternion.Euler(0, 180f, 0), 160);
         }
         HideHud(true);
@@ -162,6 +162,8 @@ internal static unsafe class Arena
         for (int k = 0; k < ShipT.Length; k++) { ShipT[k] = null; ShipR[k] = null; }
         _shipN = 0;
         FlightSound.Stop();
+        // 確かめ用の巣 (flight nest) で決めた値を残さない (戦いは入るたびに決め直し、出る時に Battle が戻す)
+        if (!Battle.Active) { MonsterScale = 1f; MonsterAnchored = false; SpawnAt = null; SpawnRot = null; }
         if (was) Plugin.Logger.LogInfo("flight: exit");
     }
 
@@ -197,7 +199,7 @@ internal static unsafe class Arena
         var at = p - q * Vector3.forward * dist;
         pp[0] = at.x; pp[1] = at.y; pp[2] = at.z;
         float* qq = stackalloc float[4] { q.x, q.y, q.z, q.w };
-        FlightNative.Spawn(_world, 1, ShipModel[1], 1, 0, pp, qq, Hp[1] > 0 ? Hp[1] : 160f);
+        NativeSpawn(1, ShipModel[1], 1, 0, pp, qq, Hp[1] > 0 ? Hp[1] : 160f);
         return true;
     }
 
@@ -209,7 +211,7 @@ internal static unsafe class Arena
         var q = Quaternion.Euler(pitch, yaw, 0f);
         float* pp = stackalloc float[3] { p.x, p.y, p.z };
         float* qq = stackalloc float[4] { q.x, q.y, q.z, q.w };
-        FlightNative.Spawn(_world, _local, LocalModel, LocalTeam, 0, pp, qq, MaxHp(LocalModel));
+        NativeSpawn(_local, LocalModel, LocalTeam, 0, pp, qq, MaxHp(LocalModel));
         Hp[_local] = MaxHp(LocalModel);
         return true;
     }
@@ -250,13 +252,18 @@ internal static unsafe class Arena
             fixed (FlightNative.Part* pp = m.Parts)
             fixed (int* mp = m.MarkerPart)
                 FlightNative.Parts(_world, id, pp, m.Parts.Length, mp, m.MarkerPart.Length);
+        float k2 = DrawScale(id);
+        if (k2 != 1f) FlightNative.ModelScale(_world, id, k2);
     }
+
+    // 形 id を描く大きさの倍率 (当たりと印は C++ が同じ倍率で持つ)
+    internal static float DrawScale(int model) => model == 1 ? MonsterScale : 1f;
 
     private static void Spawn(int idx, int model, Vector3 p, Quaternion q, float hp, int team = -1, bool remote = false)
     {
         float* pp = stackalloc float[3] { p.x, p.y, p.z };
         float* qq = stackalloc float[4] { q.x, q.y, q.z, q.w };
-        FlightNative.Spawn(_world, idx, model, team >= 0 ? team : (model == 0 ? 0 : 1), remote ? 1 : 0, pp, qq, hp);
+        NativeSpawn(idx, model, team >= 0 ? team : (model == 0 ? 0 : 1), remote ? 1 : 0, pp, qq, hp);
         Hp[idx] = hp;
         ShipModel[idx] = model;
         if (idx >= _shipN) _shipN = idx + 1;
@@ -275,6 +282,8 @@ internal static unsafe class Arena
         else mr.sharedMaterial = MrpBundle.FlightMaterials[0];
         mr.shadowCastingMode = ShadowCastingMode.Off;
         mr.receiveShadows = false;
+        float ds = DrawScale(model);
+        if (ds != 1f) go.transform.localScale = new Vector3(ds, ds, ds);
         ShipT[idx] = go.transform;
         ShipR[idx] = mr;
         Flash[idx] = 0;
@@ -644,8 +653,23 @@ internal static unsafe class Arena
         }
     }
 
-    private static Vector3 LocalSpawnPos => LocalTeam == 0 ? new Vector3(0, 0, -260) : new Vector3(0, 0, 260);
-    private static Quaternion LocalSpawnRot => LocalTeam == 0 ? Quaternion.identity : Quaternion.Euler(0, 180f, 0);
+    private static Vector3 LocalSpawnPos => SpawnAt ?? (LocalTeam == 0 ? new Vector3(0, 0, -260) : new Vector3(0, 0, 260));
+    private static Quaternion LocalSpawnRot => SpawnRot ?? (LocalTeam == 0 ? Quaternion.identity : Quaternion.Euler(0, 180f, 0));
+    // 戦いが決める自分の出る所 (null = 確かめ用の既定)
+    internal static Vector3? SpawnAt;
+    internal static Vector3? TargetAt; // 確かめ用: 1 つ目の的 (化物) を出す所
+    internal static Quaternion? SpawnRot;
+
+    // 化物 (形 1) の大きさの倍率と、根を張って動かないか (街の戦い)。Enter の前に決める
+    internal static float MonsterScale = 1f;
+    internal static bool MonsterAnchored;
+
+    // 船を出す (C++)。化物を根付かせる時は出すたびに付け直す (出すと C++ の船の欄は消える)
+    private static void NativeSpawn(int idx, int model, int team, int remote, float* p, float* q, float hp)
+    {
+        FlightNative.Spawn(_world, idx, model, team, remote, p, q, hp);
+        if (model == 1 && MonsterAnchored) FlightNative.Anchor(_world, idx, 1);
+    }
 
     internal static bool SlotIs(int slot, int pid) => Active && slot >= 0 && slot < SlotPid.Length && SlotPid[slot] == pid && ShipT[slot] is not null;
 
@@ -660,7 +684,7 @@ internal static unsafe class Arena
             if (SlotPid[k] != pid) continue;
             if (ShipT[k] is not null && ShipModel[k] == model)
             {
-                FlightNative.Spawn(_world, k, model, team, 1, pp, qq, MaxHp(model));
+                NativeSpawn(k, model, team, 1, pp, qq, MaxHp(model));
                 Hp[k] = MaxHp(model);
                 return k;
             }
@@ -810,7 +834,7 @@ internal static unsafe class Arena
         var q = LocalSpawnRot;
         float* pp = stackalloc float[3] { p.x, p.y, p.z };
         float* qq = stackalloc float[4] { q.x, q.y, q.z, q.w };
-        FlightNative.Spawn(_world, _local, LocalModel, LocalTeam, 0, pp, qq, MaxHp(LocalModel));
+        NativeSpawn(_local, LocalModel, LocalTeam, 0, pp, qq, MaxHp(LocalModel));
         Hp[_local] = MaxHp(LocalModel);
         FlightWire.NoteSpawn();
     }

@@ -41,7 +41,8 @@ enum Param
     PBankDamp, PPitchLean, PIdleSway, PCamTurn, PDodgeYaw, PDodgeEase, PJoltHit, PJoltFreq, PJoltDamp, PKickBoost, PKickCharge, PUTurnCamBack, PKnock,
     PTimeScale, PFloorY, PFloorMargin, PDustRed, PEnemyWarm,
     PCrashSpeed, PCrashDamage, PCrashBounce, PScrapeDamage, PScrapeDrag, PScrapeTurn,
-    PGroundY,
+    PGroundY, PCarTime,
+    PAnchorTurn, PAnchorPitch, PAnchorPitchMax,
     ParamCount
 };
 
@@ -113,6 +114,7 @@ struct Model
     int32_t mkPart[MaxMarkers]; // 印が乗る部品 (-1 = 船体)。翼の先の砲口は翼と一緒に動く
     int32_t sphN, mkN, partN;
     float bound; // 全部の球を包む球の半径 (粗い当たりの前に見る)
+    float drawK; // 形のファイルに対する大きさの倍率 (当たり・印・部品の軸はこの倍率で持ち、シェーダへ渡す部品の動きと跡は形のファイルの大きさへ戻す)
 };
 
 struct Snap { double t; float p[3], v[3], q[4]; };
@@ -153,6 +155,8 @@ struct Ship
     int32_t scarN, scarNext;
     float smokeT;
     float abyssV, abyssEmit;     // 化物の光の柱の技の値 (遠くの化物は状態の刻みをなめらかに追う)・粒を出す間隔の残り
+    int32_t anchored;            // 根を張って動かない (向きだけ回る)
+    float anchorYaw, anchorPitch; // 根を張った形の向き (ラジアン)
 };
 
 // kind 0 = 戦いの弾・1 = 砲台が小惑星を撃つ光線 (船に当たらず、届いた所で小惑星が砕ける)
