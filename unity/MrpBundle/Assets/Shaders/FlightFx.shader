@@ -1,7 +1,7 @@
 // 3D の艦隊戦の火花・炎・煙・宇宙の塵。C++ が 1 枚 4 頂点の板を書く。
 // uv.x < 1.5 = 丸いにじみ (uv 0〜1 の中心からの距離で形)・uv.x >= 2 = 速さの向きに伸びる筋 (uv.x - 2 = 後ろ 0 → 前 1・uv.y = 幅)・
 // uv.x >= 4.5 = 噴射口の炎 (uv.x - 5 = 根元 0 → 先 1・uv.y の小数 = 横・uv.y の 2 ごとが出力の段 0..7)・
-// uv.x < -1.5 = 固い欠片 (岩・ゴミ・外板の破片 (形 4〜6)・ちぎれた花びら (形 7)。uv.x + 4 と uv.y の小数が板の中・uv.y の 2 ごとが形の番号。縁はくっきり・左上から光が当たった濃淡)。
+// uv.x < -7.5 = 街の低い所に漂う霧の塊 (uv.x + 10 と uv.y が板の中)・uv.x < -1.5 = 固い欠片 (岩・ゴミ・外板の破片 (形 4〜6)・ちぎれた花びら (形 7)。uv.x + 4 と uv.y の小数が板の中・uv.y の 2 ごとが形の番号。縁はくっきり・左上から光が当たった濃淡)。
 // 色は乗算済み: rgb = 足す光・a = 後ろを隠す量。炎は光りながら少し隠し、黒煙は光らずに隠す (One / OneMinusSrcAlpha)。
 // 丸い板はノイズで縁を崩して、きれいな円に見せない
 Shader "MRP/FlightFx"
@@ -28,6 +28,7 @@ Shader "MRP/FlightFx"
             #include "UnityCG.cginc"
 
             sampler2D _Noise;
+            float4 _MrpCity; // 夜の街 (x = 停電の暗さ 0..1・FlightCity が書く)
 
             struct appdata { float4 vertex : POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; float2 wn : TEXCOORD1; };
@@ -72,7 +73,8 @@ Shader "MRP/FlightFx"
                     float n1 = tex2D(_Noise, q * float2(0.32, 0.22) + i.wn * 0.08 + _Time.y * float2(0.011, 0.004)).r;
                     float n2 = tex2D(_Noise, q * float2(0.8, 0.55) + i.wn * 0.15 - _Time.y * float2(0.017, 0.006)).r;
                     m = body * saturate((n1 * 0.75 + n2 * 0.45) * 1.7 - 0.55);
-                    return fixed4(i.color.rgb * m, i.color.a * m);
+                    // 霧の光は下の街の明かりの照り返しなので、停電で街が暗くなると一緒に暗くなる (隠す量はそのまま)
+                    return fixed4(i.color.rgb * m * (1.0 - 0.85 * saturate(_MrpCity.x)), i.color.a * m);
                 }
                 if (i.uv.x < -1.5)
                 {

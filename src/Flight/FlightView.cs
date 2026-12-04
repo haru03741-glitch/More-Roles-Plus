@@ -43,7 +43,7 @@ internal static class FlightView
         Set("fovBoost", Def("fovBoost") * FxK);
         Set("camTilt", Tilt.Value ? 1f : 0f);
         Set("shakeK", Shake.Value ? 1f : 0f);
-        Set("mist", FlightParams.Get("groundY") > -1e5f ? FxK : 0f); // 霧は街の場面だけ
+        Set("mist", FlightParams.Get("groundY") > -1e5f ? FxK * FlightQuality.FxScale : 0f); // 霧は街の場面だけ (スマホは粒と同じく薄く)
     }
 
     private static float Def(string name)
@@ -100,8 +100,10 @@ internal static class FlightView
     internal static string FrameLabel() => new Text(Frame.Value switch { 1 => "FlightView.FrameOuter", 2 => "FlightView.FrameCross", 3 => "FlightView.FrameAll", _ => "FlightView.FrameNone" }).ToString();
 
     // ---- 画面に固定の枠線と中央の印 (カメラの子・縦の半分を 1 とした座標で組み、画角が変わったら倍率だけ直す) ----
-    private const float GuideDist = 2f;
+    private const float GuideDist = 0.6f; // カメラの手前 (近くの切り 0.5 のすぐ先・壁に押し込まれても隠れない)
     private static Transform _guide;
+    private static bool _hasGuide;              // 枠線を出しているか (無い時は Unity の生存確認もしない)
+    private static float _guideFov, _guideAspect; // 最後に合わせた画角と縦横比
     private static Sprite _white;
 
     // 作り直す (場面に入った時・設定を変えた時)。cam = 3D のカメラ
@@ -115,7 +117,9 @@ internal static class FlightView
         root.transform.SetParent(cam.transform, false);
         root.transform.localPosition = new Vector3(0f, 0f, GuideDist);
         _guide = root.transform;
-        float a = cam.aspect;
+        float a = _guideAspect = cam.aspect;
+        _hasGuide = true;
+        _guideFov = -1f;
         const float t = 0.0048f; // 線の太さ (縦の半分 = 1・1080 の画面で約 2.6 画素)
         var line = new Color(1f, 1f, 1f, 0.32f);
         if (frame >= 1) Box(a * 0.94f, 0.92f, t, line);
@@ -138,15 +142,25 @@ internal static class FlightView
     // 画角が変わった時: 縦の半分の高さ = 距離 × tan(画角/2) に倍率を合わせる (画面の上で同じ位置に留まる)
     internal static void SetFov(float fov)
     {
-        if (!_guide) return;
+        if (!_hasGuide || Math.Abs(fov - _guideFov) < 0.05f) return;
+        if (!_guide) { _hasGuide = false; return; }
+        _guideFov = fov;
         float k = GuideDist * (float)Math.Tan(fov * 0.5 * Math.PI / 180.0);
         _guide.localScale = new Vector3(k, k, 1f);
+    }
+
+    // 画面の縦横比が変わった時 (窓の大きさを変えた) は横の位置が合わなくなるので作り直す。数秒に 1 回だけ呼ぶ
+    internal static void CheckAspect(Camera cam, int layer, float fov)
+    {
+        if (!_hasGuide || !cam) return;
+        if (Math.Abs(cam.aspect - _guideAspect) > 0.01f) BuildGuide(cam, layer, fov);
     }
 
     internal static void DestroyGuide()
     {
         if (_guide) UnityEngine.Object.Destroy(_guide.gameObject);
         _guide = null;
+        _hasGuide = false;
     }
 
     private static void Box(float hw, float hh, float t, Color c)

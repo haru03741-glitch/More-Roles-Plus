@@ -45,6 +45,8 @@ internal static unsafe class FlightCity
     private const float TowerX = 380f, TowerZ = 560f; // 停電が広がり始める点 (電波塔・native と同じ値)
     private const float SirenAt = 1.2f, SpinUp = 4f, WindDown = 5f;
     internal static readonly Vector4 Sky = new(0.075f, 0.006f, 0.012f, 4500f); // 街の霞の色 (停電で暗くする)
+    internal static readonly Vector4 Rim = new(1f, 0.22f, 0.24f, 0.42f);         // 船の縁に当たる街の赤い照り返し (w = 強さ・停電で弱める)
+    internal const float DustAlpha = 0.45f;                                         // 街の明かりを受けた塵の濃さ (停電で薄める)
     private static Transform _root;
     private static int _alarmId, _skyId;
     private static float _alarmS = -1f, _alarmD, _nextAlarm, _dark;
@@ -242,6 +244,7 @@ internal static unsafe class FlightCity
             Shader.SetGlobalVector(_cityId, new Vector4(dark, Ground, 1f, _carLost));
             float k = 1f - 0.45f * dark;
             Shader.SetGlobalVector(_skyId, new Vector4(Sky.x * k, Sky.y * k, Sky.z * k, Sky.w));
+            Lit(1f - 0.85f * dark);
         }
         // 毎フレーム書く値は構造体のフィールドだけを変えて渡す (Vector4 の生成は interop)
         _alarmV.x = s;
@@ -303,6 +306,16 @@ internal static unsafe class FlightCity
         Shader.SetGlobalVector(_cityId, new Vector4(0f, Ground, 1f, _carLost));
         Shader.SetGlobalVector(_alarmId, new Vector4(-1000f, 0f, 0f, 0f));
         Shader.SetGlobalVector(_skyId, Sky);
+        Lit(1f);
+    }
+
+    // 街の明かりの照り返しで光る物 (船の縁の赤・塵) を停電の暗さに合わせる。lit = 1 普段・小さいほど暗い
+    private static void Lit(float lit)
+    {
+        Shader.SetGlobalVector(Shader.PropertyToID("_MrpFltRim"), new Vector4(Rim.x, Rim.y, Rim.z, Rim.w * lit));
+        int i = FlightParams.Find("dustAlpha");
+        if (i >= 0) FlightParams.Values[i] = DustAlpha * lit;
+        Arena.PushParams();
     }
 
     // 世界を消す前に呼ぶ (シムが街の当たりを指したまま街を消さない)

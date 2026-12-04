@@ -108,7 +108,7 @@ internal static unsafe class Arena
         FlightParams.Values[FlightParams.Find("groundY")] = city ? FlightCity.Ground : -1e6f;
         FlightParams.Values[FlightParams.Find("dustRed")] = city ? 1f : 0f;
         FlightParams.Values[FlightParams.Find("enemyWarm")] = city ? 1f : 0f;
-        FlightParams.Values[FlightParams.Find("dustAlpha")] = city ? 0.45f : 0.8f;
+        FlightParams.Values[FlightParams.Find("dustAlpha")] = city ? FlightCity.DustAlpha : 0.8f;
         FlightWire.RefreshHz();
         FlightParams.Values[FlightParams.Find("interpDelay")] = FlightWire.InterpDelay;
         FlightView.Apply();
@@ -409,7 +409,7 @@ internal static unsafe class Arena
         {
             Shader.SetGlobalVector("_MrpFltLight", new Vector4(0.3f, 0.6f, -0.45f, 1f));
             Shader.SetGlobalVector("_MrpFltSky", FlightCity.Sky);
-            Shader.SetGlobalVector("_MrpFltRim", new Vector4(1f, 0.22f, 0.24f, 0.42f));
+            Shader.SetGlobalVector("_MrpFltRim", FlightCity.Rim);
             Shader.SetGlobalVector("_MrpFltAmb", new Vector4(0.6f, 0.46f, 0.52f, 1f));
         }
         else
@@ -654,6 +654,7 @@ internal static unsafe class Arena
         if (_statT > 0.5f)
         {
             _statT = 0;
+            FlightView.CheckAspect(_cam, Layer, _fov);
             float* lo = _shipOut + _local * 8;
             Stats = $"ship=({lo[0]:0.0},{lo[1]:0.0},{lo[2]:0.0}) q=({lo[3]:0.000},{lo[4]:0.000},{lo[5]:0.000},{lo[6]:0.000}) speed={_hud[0]:0} boost={_hud[1]:0.00} hp={_hud[2]:0.00} bolts={a.BoltN} steps={a.Steps} idle={_idleFrames} hits={_hits} kills={_kills} charge={_hud[6]:0.00} tailed={_hud[7]:0} grazes={_grazes} big={_bigShots} otherShots={_otherShots} cam={cp} fov={_fov:0} light0={(_lightPtr != null ? $"{_lightPtr[3]:0.0}/{_lightPtr[4]:0.00},{_lightPtr[5]:0.00}" : "none")}";
         }
