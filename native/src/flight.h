@@ -158,6 +158,7 @@ struct Ship
     float abyssV, abyssEmit;     // 化物の光の柱の技の値 (遠くの化物は状態の刻みをなめらかに追う)・粒を出す間隔の残り
     float abyssLen;              // 光の柱が今届いている長さ (ビルに当たるとそこで止まる)・abyssBurn = 棟を焼く削りの溜まり
     float abyssBurn;
+    float abyssBlast;            // 柱の当たり所の大きな崩れ (爆ぜ) までの残り
     float rear, rearV, jawPrev, beamPrev, chargePrev; int32_t snapped, stagePrev; // 根を張った化物の描く姿: のけぞり (度)・前の刻みの顎と柱・噛んだ突き出しを出したか
     int32_t anchored;            // 根を張って動かない (向きだけ回る)
     float anchorYaw, anchorPitch; // 根を張った形の向き (ラジアン)
@@ -180,9 +181,9 @@ struct FlashLight { float p[3], lp[3], c[3]; float r, age, life; int32_t ship, a
 
 // 崩れていくビル (土煙と落ちる欠片を出し続ける)・燃えているビルの火元 (煙と火の粉)
 const int MaxRuins = 8;
-const int MaxBurns = 10;
+const int MaxBurns = 20;
 struct Ruin { float c[3], half[2], H, age, fallT; int32_t alive; };
-struct Burn { float p[3], n[3], age; int32_t bld, alive; };
+struct Burn { float p[3], n[3], age, life; int32_t bld, alive; }; // life = 燃え尽きる秒 (0 = 棟が崩れるまで)
 // 撃たれて燃えている車 (ビルの火元とは別の枠・古い物から火が収まって焦げた殻だけになる)
 const int MaxCarFires = 12;
 struct CarFire { float p[3], age; int32_t alive; };

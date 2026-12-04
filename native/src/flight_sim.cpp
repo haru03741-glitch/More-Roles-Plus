@@ -954,7 +954,7 @@ void FxCharge(World* w, const Ship& s, V3 p, Q4 q, V3 v, bool burst)
 // 化物の光の柱。技の値 (aimpitch) 0..0.3 = 柱頭の裂片が反り返り、目に光が溜まる (周りから光の粒が吸い込まれる)・
 // 0.3..1 = 目から光の柱が伸びる (伸びは印 7 の Id)。柱の中を光の粒が目へ流れ戻る (捕らえた物を引き寄せる向き)。
 // 値は状態で全員に届くので、どの画面でも同じ所に出る。印 7 = 柱の付け根・印 8 = 柱頭の目の前 (柱の出る所)
-const int MkAbyssBase = 7, MkAbyssTip = 8;
+const int MkAbyssBase = 7, MkAbyssTip = 8, MkAbyssBite = 9;
 // 柱の出る所 (印 8) の今の位置と向き (描く姿から)。無ければ false
 static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir)
 {
@@ -981,7 +981,69 @@ static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir)
 float CitySeg(const CityCol* c, V3 a, V3 b, float r, int* hitBox, V3* nOut);
 void FxHit(World* w, V3 p, V3 boltV);
 void FxExplode(World* w, V3 p, float sc);
-const float AbyssBurnDps = 260.0f; // 光の柱が当たっている棟を削る速さ (毎秒・高層の谷の棟を 2 秒ほどで崩す)
+const float AbyssBurnDps = 600.0f; // 光の柱が当たっている棟を削る速さ (毎秒・蕾の 1 本で中くらいの棟が燃え、開花の 1 本で大きな棟も崩れる)
+
+// 光の柱がビルの壁を抉る所 (0.08 秒ごと): 熱で赤く焼けた外壁の塊が壁から剥がれて落ちながら冷め、
+// 割れた窓のガラスが光って降り、砕けた粉が壁に沿って噴き出す。K = 化物の大きさの倍率 (棟は幅 40〜100 なので、
+// 数百離れた席から見えるよう塊は数 m・粉は数十 m の大きさで出す)
+static void FxGouge(World* w, V3 p, V3 n, V3 beamDir, float K)
+{
+    static const uint8_t hot0[4] = { 210, 70, 25, 245 }, hot1[4] = { 44, 36, 36, 225 };
+    static const uint8_t cold0[4] = { 58, 52, 52, 240 }, cold1[4] = { 34, 30, 30, 215 };
+    static const uint8_t glass0[4] = { 215, 225, 255, 0 }, glass1[4] = { 120, 70, 90, 0 };
+    static const uint8_t dust0[4] = { 60, 46, 46, 190 }, dust1[4] = { 18, 14, 15, 0 };
+    static const uint8_t fire0[4] = { 255, 200, 120, 40 }, fire1[4] = { 200, 50, 15, 0 };
+    V3 out = norm(n - beamDir * 0.35f, n);
+    // 遠く (1200 より先) では細かいガラスを出さない (粒の枠を船の爆発や煙に残す)
+    bool nearCam = dot(p - ld(w->camP), p - ld(w->camP)) < 1200.0f * 1200.0f;
+    Emit(w, 0, p + out * (2.0f * K), out * 4.0f, rr(w, 0.25f, 0.4f), 6.0f * K, 11.0f * K, 1.5f, fire0, fire1);
+    for (int i = 0; i < 4; i++)
+    {
+        V3 d = norm(out + rdir(w) * 0.75f, out);
+        float sz = rr(w, 1.5f, 4.0f) * K;
+        bool hot = i < 2; // 焼けて赤い塊は一部だけ (残りは冷えたコンクリートの灰色)
+        Emit(w, 2, p + d * rr(w, 0, 4.0f), d * rr(w, 25, 70) + v3(0, -rr(w, 20, 60), 0), rr(w, 2.5f, 4.0f), sz, sz * 0.85f, 0.1f,
+             hot ? hot0 : cold0, hot ? hot1 : cold1);
+    }
+    for (int i = 0; nearCam && i < 4; i++)
+    {
+        V3 d = norm(out + rdir(w) * 0.9f, out);
+        Emit(w, 1, p + rdir(w) * (10.0f * K), d * rr(w, 15, 40) + v3(0, -rr(w, 30, 70), 0), rr(w, 1.2f, 2.2f), 0.9f * K, 0.5f * K, 0.3f, glass0, glass1);
+    }
+    Emit(w, 0, p + out * 6.0f + rdir(w) * 4.0f, out * rr(w, 8, 20) + v3(rr(w, -5, 5), rr(w, -4, 8), rr(w, -5, 5)), rr(w, 3.0f, 5.0f),
+         rr(w, 10, 16) * K, rr(w, 40, 60) * K, 0.6f, dust0, dust1);
+}
+
+// 柱の当たり所が深く抉れて爆ぜる (0.3 秒前後ごと): 抉れた奥の閃きと、壁の大きな塊・噴き出す黒煙
+static void FxGougeBurst(World* w, V3 p, V3 n, float K)
+{
+    static const uint8_t slab0[4] = { 150, 62, 30, 245 }, slab1[4] = { 40, 34, 34, 225 };
+    FxExplode(w, p + n * (3.0f * K), 0.5f * K);
+    for (int i = 0; i < 5; i++)
+    {
+        V3 d = norm(n + rdir(w) * 0.8f, n);
+        float sz = rr(w, 5.0f, 12.0f) * K * 0.7f;
+        Emit(w, 2, p + d * rr(w, 0, 6.0f), d * rr(w, 30, 75) + v3(0, -rr(w, 10, 45), 0), rr(w, 3.0f, 4.5f), sz, sz * 0.9f, 0.08f, slab0, slab1);
+    }
+}
+
+// 焼け跡に火元を置く (近くに火元があれば置かない)。焼け跡の火は 18 秒でくすぶって消える (棟が燃え始めたかはホストが決めて
+// 本物の火元を置くので、焼け跡は見た目だけ)。空きが無ければ一番古い焼け跡を使い、燃えている棟の火元は押し出さない
+static void AbyssScorch(World* w, V3 p, V3 n, int bld)
+{
+    int k = -1;
+    float oldest = -1;
+    for (int i = 0; i < MaxBurns; i++)
+    {
+        const Burn& b = w->burn[i];
+        if (b.alive && dot(ld(b.p) - p, ld(b.p) - p) < 70.0f * 70.0f) return;
+        if (!b.alive) { if (k < 0 || w->burn[k].alive) k = i; }
+        else if (b.life > 0 && (k < 0 || w->burn[k].alive) && b.age > oldest) { oldest = b.age; k = i; }
+    }
+    if (k < 0) return;
+    Burn& b = w->burn[k];
+    st(b.p, p); st(b.n, n); b.age = 0; b.life = 18.0f; b.bld = bld; b.alive = 1;
+}
 
 static float AbyssK(const World* w, const Ship& s) { float k = w->model[s.model].drawK; return k > 0 ? k : 1.0f; }
 // 根を張った化物の段 (耐久の 2/3・1/3 を切るたびに技が激しくなる)。C# の Battle.MonsterStage と同じ境目
@@ -999,6 +1061,32 @@ static float AbyssReach(const World* w, const Ship& s)
     for (int i = 0; i < m.mkN; i++)
         if (m.mk[i].kind == MkAbyssBase && m.mk[i].id > 0) return (float)m.mk[i].id * k;
     return 160.0f * AbyssK(w, s) * k;
+}
+
+const float AbyssBiteDmg = 260.0f; // 顎がビルに噛みついた時に削る量 (中くらいの棟は 1 回で崩れる)
+
+// 顎が閉じた瞬間: 口の先にビルがあれば、壁を食いちぎる (塊と粉が飛び、棟が大きく削れる)。
+// どの画面でも同じ顎の動きで起きるので、見た目は全員・削りは化物の人の手元から出来事で渡す
+static void AbyssBiteCity(World* w, Ship& s, int idx, Q4 q)
+{
+    if (!w->city) return;
+    const Model& m = w->model[s.model];
+    float K = AbyssK(w, s);
+    V3 bite = v3(0, 0, 124.0f * K);
+    for (int i = 0; i < m.mkN; i++)
+        if (m.mk[i].kind == MkAbyssBite) { bite = ld(m.mk[i].p); break; }
+    V3 c = ld(s.p), fwd = rot(q, v3(0, 0, 1));
+    V3 a = c + rot(q, bite * 0.5f), b = c + rot(q, bite) + fwd * (70.0f * K);
+    int cb = -1; V3 cn;
+    float t = CitySeg(w->city, a, b, 30.0f * K, &cb, &cn);
+    if (t < 0 || cb < 0) return;
+    V3 hp = lerp(a, b, t);
+    V3 n = norm(cn, fwd * -1.0f);
+    FxGougeBurst(w, hp, n, K);
+    for (int i = 0; i < 3; i++) FxGouge(w, hp + rdir(w) * (15.0f * K), n, fwd, K);
+    int bld = w->city->box[cb].bld;
+    if (bld >= 0) AbyssScorch(w, hp + n * 4.0f, n, bld);
+    if (bld >= 0 && !s.remote) Emit(w, EvBuilding, idx, bld, 0x10000, hp, AbyssBiteDmg);
 }
 
 void StepAbyss(World* w, Ship& s, int idx, float dt)
@@ -1020,19 +1108,45 @@ void StepAbyss(World* w, Ship& s, int idx, float dt)
     {
         int cb = -1; V3 cn;
         float t = CitySeg(w->city, tp, tp + td * (e * reach), 6.0f * K, &cb, &cn);
+        // 路面 (川なら水面) でも止まる: 下を向いた柱が地面の下へ抜けない
+        float tg = -1;
+        float gy = w->prm[PGroundY];
+        V3 te = tp + td * (e * reach);
+        if (gy > -1e5f && tp.y > gy && te.y <= gy) tg = (tp.y - gy) / (tp.y - te.y);
+        bool ground = tg >= 0 && (t < 0 || tg < t);
+        if (ground) t = tg;
         if (t >= 0)
         {
             s.abyssLen = t * e * reach;
             V3 hp = tp + td * s.abyssLen;
-            int bld = cb >= 0 ? w->city->box[cb].bld : -1;
+            int bld = !ground && cb >= 0 ? w->city->box[cb].bld : -1;
+            V3 n = ground ? v3(0, 1, 0) : norm(cn, td * -1.0f);
             s.abyssBurn += dt;
+            s.abyssBlast -= dt;
+            bool wet = ground && CityWet(w->city, hp.x, hp.z);
             if (s.abyssBurn > 0.08f)
             {
                 FxHit(w, hp, td * (-120.0f * K));
+                if (wet) FxWater(w, hp, td * (120.0f * K), true);
+                else if (ground) FxGround(w, hp, td * (120.0f * K));
+                else FxGouge(w, hp, n, td, K);
                 if (bld >= 0 && !s.remote) Emit(w, EvBuilding, idx, bld, 0x10000, hp, AbyssBurnDps * s.abyssBurn);
                 s.abyssBurn = 0;
             }
+            if (s.abyssBlast <= 0)
+            {
+                s.abyssBlast = rr(w, 0.28f, 0.42f);
+                // 川面: 水柱と水の音だけ。路面: 爆ぜて周りの車を巻き込む (車は各自の画面で決める・撃った人の印は立てない)
+                if (wet) Emit(w, EvGround, idx, 0, 2, hp, 0);
+                else
+                {
+                    FxGougeBurst(w, hp, n, K);
+                    if (bld >= 0) AbyssScorch(w, hp + n * 4.0f, n, bld);
+                    if (ground) Emit(w, EvGround, idx, 0, 1, hp, 0);
+                }
+            }
         }
+        else s.abyssBlast = 0;
     }
     V3 sv = ld(s.v);
     float I = 0.5f * c + 1.3f * e;
@@ -1775,6 +1889,7 @@ void StepBurns(World* w, float dt)
         Burn& b = w->burn[i];
         if (!b.alive) continue;
         b.age += dt;
+        if (b.life > 0 && b.age > b.life) { b.alive = 0; continue; }
         V3 p = ld(b.p), n = ld(b.n);
         bool nearCam = dot(p - ld(w->camP), p - ld(w->camP)) < 900.0f * 900.0f;
         if (rnd(w) < 5.0f * dt)
@@ -2359,6 +2474,7 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
             s.joltV[0] += 2.2f;
             s.snapped = 1;
             Emit(w, EvAbyss, idx, 0, 2, headP, 0);
+            AbyssBiteCity(w, s, idx, q);
         }
         if (jaw < 0.1f) s.snapped = 0;
         s.jawPrev = jaw; s.beamPrev = e;
@@ -2459,7 +2575,7 @@ MRP_API void mrp_flt_burn(World* w, const float* p, const float* n, int32_t bld)
 {
     Burn& b = w->burn[w->burnNext];
     w->burnNext = (w->burnNext + 1) % MaxBurns;
-    memcpy(b.p, p, 12); memcpy(b.n, n, 12); b.age = 0; b.bld = bld; b.alive = 1;
+    memcpy(b.p, p, 12); memcpy(b.n, n, 12); b.age = 0; b.life = 0; b.bld = bld; b.alive = 1;
 }
 
 // 街の当たりを貸す (null = 外す)。街は場面を出るまで生きている
