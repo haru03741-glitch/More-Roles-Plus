@@ -45,6 +45,7 @@ enum Param
     PCrashSpeed, PCrashDamage, PCrashBounce, PScrapeDamage, PScrapeDrag, PScrapeTurn,
     PGroundY, PCarTime,
     PAnchorTurn, PAnchorPitch, PAnchorPitchMax, PAnchorPitchDown,
+    PCrashFriction, PCrashSpin,
     ParamCount
 };
 
@@ -153,6 +154,7 @@ struct Ship
     float tzAge[2];              // 砲台の砲身ごとの撃ってからの時間
     float bumpV[3];              // ビルにぶつかって跳ね返る速さ (世界の向き・すぐ減る)
     float scrapeT;               // 擦った火花と削れの出来事の間隔
+    float touchT;                // ビルに触れてからの残り (0 より大きい間は触れ続けている扱い・新しくぶつかったとしない)
     // 撃たれた跡 (船の中の位置・半径・熱 1→0)。煙と火 (化物は傷から漏れる光と血) はここから出て、シェーダが焦げ跡を描く
     float scarP[MaxScars][3], scarR[MaxScars], scarHeat[MaxScars];
     int32_t scarN, scarNext;

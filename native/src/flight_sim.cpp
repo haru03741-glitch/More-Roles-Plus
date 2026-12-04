@@ -1916,6 +1916,7 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
     const Model& m = w->model[s.model];
     float R = m.bound;
     s.scrapeT -= dt;
+    s.touchT -= dt;
     if (!c || p.y - R > c->top) return;
     int i0, j0, i1, j1;
     if (!CityCells(c, p.x - R, p.z - R, p.x + R, p.z + R, i0, j0, i1, j1)) return;
@@ -1953,36 +1954,67 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
         int hitC = sec >= 0 && sec < 0xFF ? sec : 0xFF;
         if (deep <= 0 || box < 0) break;
         p = p + n * deep;
+        if (iter > 0) continue;
+        // 新しくぶつかったか (触れ続けている間は跳ね返りと回りを出さず、壁に沿って擦る)
+        bool fresh = s.touchT <= 0;
+        s.touchT = 0.25f;
         V3 fwd = rot(q, v3(0, 0, 1));
-        float vn = dot(fwd, n) * s.speed;
-        if (iter > 0 || vn >= 0) continue;
+        V3 v = fwd * s.speed + ld(s.bumpV);
+        float vn = dot(v, n);
+        if (vn >= 0) continue;
         float impact = -vn;
         int bld = c->box[box].bld;
-        bool crash = impact > P[PCrashSpeed] && s.scrapeT <= 0; // 引っかかったまま速さが戻っても続けて正面衝突にしない
-        V3 v = fwd * s.speed;
-        if (crash)
+        float k = clampf(impact / (P[PBoost] > 1 ? P[PBoost] : 1), 0, 1);
+        // 壁が押し返す撃力 (質量 1 あたり): 垂直な速さを打ち消して係数の分だけ跳ね返る。
+        // 斜めに当たった分は摩擦で壁に沿う速さが減る (撃力 × 摩擦係数まで)。触れ続けている間は跳ね返らない
+        float e = fresh ? P[PCrashBounce] : 0.0f;
+        float jn = (1.0f + e) * impact;
+        V3 vt = v - n * vn;
+        float vtl = len(vt);
+        V3 J = n * jn;
+        if (fresh && vtl > 1e-4f) J = J - vt * (fminf(P[PCrashFriction] * jn, vtl) / vtl);
+        V3 v2 = v + J;
+        if (fresh)
         {
-            // 正面から: 速さを失い、壁から跳ね返って機首が弾かれる
-            float k = clampf(impact / (P[PBoost] > 1 ? P[PBoost] : 1), 0, 1);
-            s.speed *= 0.3f;
-            st(s.bumpV, ld(s.bumpV) + n * (impact * P[PCrashBounce]));
-            Jolt(s, v3(rnd(w) - 0.5f, rnd(w) - 0.5f, (rnd(w) - 0.5f) * 2.0f) * (6.0f * k));
-            FxExplode(w, hp, 0.18f + 0.25f * k);
-            FxScrape(w, hp, n, v, 1);
-            CrashMarks(w, s, idx, hp, n, impact, bld, false);
-            // 全速に近い衝突だけは曲がりきらずに外板が裂ける
-            if (k > 0.85f) AddScar(w, s, hp, 2.0f + 8.0f * (k - 0.85f));
-            float dmg = P[PCrashDamage] * k;
-            Emit(w, EvHit, -1, idx, hitC, hp, dmg);
-            Emit(w, EvScrape, idx, 0, 1, hp, k);
-            if (bld >= 0) Emit(w, EvBuilding, idx, bld, 0x30000, hp, dmg * 2.0f);
-            w->shake += P[PShakeHurt] * (1.0f + 2.0f * k);
-            s.scrapeT = 0.3f;
+            // 当たった所が重心からずれていれば向きが回る (腕 × 撃力・慣性は半径 0.4 R の塊)。
+            // 回りの撃力は腕で回りにくくなる分だけ小さい (1 + |r×n|²/I で割る)。操作を奪いすぎないよう 3 rad/s まで
+            V3 r = hp - p;
+            float invI = 1.0f / fmaxf(0.16f * R * R, 1e-3f);
+            V3 rn = cross(r, n);
+            V3 dw = cross(r, J) * (invI * P[PCrashSpin] / (1.0f + dot(rn, rn) * invI));
+            V3 dl = rot(Q4{ -q.x, -q.y, -q.z, q.w }, dw);
+            float dm = len(dl);
+            if (dm > 3.0f) dl = dl * (3.0f / dm);
+            s.pitchV -= dl.x; s.yawV += dl.y; s.rollV -= dl.z;
         }
-        else
+        // 速さへ戻す: 機首の向きの成分が新しい速さ (増やさない)・残りは跳ね返る速さ (すぐ減る)
+        s.speed = clampf(dot(v2, fwd), 0, s.speed);
+        st(s.bumpV, v2 - fwd * s.speed);
+        if (fresh && impact > 2.0f)
         {
-            // 浅い角度: 機首を壁に沿う向きへ回し、擦れて減速する
-            float k = clampf(impact / (P[PCrashSpeed] > 1 ? P[PCrashSpeed] : 1), 0, 1);
+            // 傷みは垂直な速さの 2 乗 (かすりは軽く、全速の正面は重い)
+            float dmg = P[PCrashDamage] * k * k;
+            bool crash = impact > P[PCrashSpeed];
+            if (crash)
+            {
+                Jolt(s, v3(rnd(w) - 0.5f, rnd(w) - 0.5f, (rnd(w) - 0.5f) * 2.0f) * (6.0f * k));
+                FxExplode(w, hp, 0.18f + 0.25f * k);
+                w->shake += P[PShakeHurt] * (1.0f + 2.0f * k);
+                // 全速に近い衝突だけは曲がりきらずに外板が裂ける
+                if (k > 0.85f) AddScar(w, s, hp, 2.0f + 8.0f * (k - 0.85f));
+            }
+            else w->shake += P[PShakeHit] * (0.5f + 2.0f * k);
+            FxScrape(w, hp, n, v, crash ? 1.0f : k * 2.0f);
+            CrashMarks(w, s, idx, hp, n, impact, bld, !crash);
+            Emit(w, EvHit, -1, idx, hitC, hp, dmg);
+            Emit(w, EvScrape, idx, 0, crash ? 1 : 0, hp, crash ? k : fminf(k * 2.0f, 1.0f));
+            if (bld >= 0) Emit(w, EvBuilding, idx, bld, 0x30000, hp, dmg * 2.0f);
+            s.scrapeT = 0.1f;
+        }
+        else if (!fresh)
+        {
+            // 触れ続けている: 機首を壁に沿う向きへ回し、壁へ押しつける速さに比べて擦れて減速する
+            float ks = clampf(impact / (P[PCrashSpeed] > 1 ? P[PCrashSpeed] : 1), 0, 1);
             V3 tf = fwd - n * dot(fwd, n);
             // ほぼ正面から当たった時の沿う向きは上下に寄る (壁を這い上がる)。横の壁なら水平に、右か左の近い方へ逸らす
             if (fabsf(n.y) < 0.5f && tf.x * tf.x + tf.z * tf.z < 0.16f * dot(tf, tf) + 1e-6f)
@@ -1995,18 +2027,20 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
             float ang = acosf(clampf(dot(fwd, tf), -1, 1));
             float turn = fminf(ang, P[PScrapeTurn] * Deg * dt);
             if (ang > 1e-4f) q = qnorm(qmul(qaxis(norm(cross(fwd, tf), v3(0, 1, 0)), turn), q));
-            s.speed = approach(s.speed, P[PBrake], P[PScrapeDrag] * (0.4f + k), dt);
+            // 摩擦: 押しつける速さ (垂直な成分) を 0.25 秒で受ける力とみて、壁に沿う速さを減らす。
+            // 噴射で押し続けるので減速の速さより下へは落とさない (壁に張り付いて止まらない)
+            if (s.speed > P[PBrake]) s.speed = fmaxf(P[PBrake], s.speed - P[PCrashFriction] * impact * 4.0f * dt);
             if (s.scrapeT <= 0)
             {
                 s.scrapeT = 0.1f;
-                FxScrape(w, hp, n, v, k);
+                FxScrape(w, hp, n, v, ks);
                 // 擦った所は少しずつ削れて平らになる
                 CrashMarks(w, s, idx, hp, n, impact, bld, true);
-                float dmg = P[PScrapeDamage] * 0.1f * (0.3f + k);
+                float dmg = P[PScrapeDamage] * 0.1f * (0.3f + ks);
                 Emit(w, EvHit, -1, idx, hitC, hp, dmg);
-                Emit(w, EvScrape, idx, 0, 0, hp, k);
+                Emit(w, EvScrape, idx, 0, 0, hp, ks);
                 if (bld >= 0) Emit(w, EvBuilding, idx, bld, 0x30000, hp, dmg);
-                w->shake += P[PShakeHit] * (0.5f + k);
+                w->shake += P[PShakeHit] * (0.5f + ks);
             }
         }
     }
