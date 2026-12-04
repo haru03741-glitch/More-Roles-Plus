@@ -2269,7 +2269,7 @@ inline bool InChunkAt(const World* w, int bi, V3 x, V3& n, float& pen)
 const float DebrisSplitSpeed = 13.0f, DebrisMinVol = 350.0f;
 void DebrisSplit(World* w, int ai, V3 at)
 {
-    if (w->chunkN >= MaxChunks || w->splitN >= 3) return;
+    if (w->chunkN >= ChunkCap(w) || w->splitN >= 3) return;
     Chunk& a = w->chunk[ai];
     if (8 * a.h[0] * a.h[1] * a.h[2] < DebrisMinVol * 2) return;
     Shatter& sh = w->shatter[a.shatter];

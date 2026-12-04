@@ -262,6 +262,10 @@ struct World
     float fxScale;                  // 見た目だけの粒の数の倍率 (端末ごと・当たりや同期には関わらない)
 };
 
+// 塊の細かさ (端末の粒の倍率 0.3..1)。塊の動きは端末ごとの見た目なので、余裕の小さい端末は層を厚くして塊の枠と割れる回数を減らす
+inline float DebrisDetail(const World* w) { return w->fxScale < 0.3f ? 0.3f : (w->fxScale > 1.0f ? 1.0f : w->fxScale); }
+inline int ChunkCap(const World* w) { return (int)(MaxChunks * DebrisDetail(w)); }
+
 // 塊 [lo, hi) の頂点を次のフレームに書き直す
 inline void MarkChunks(World* w, int lo, int hi)
 {

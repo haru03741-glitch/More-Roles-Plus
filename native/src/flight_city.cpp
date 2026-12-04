@@ -1590,7 +1590,10 @@ MRP_API int32_t mrp_flt_city_shatter(void* p, flt::World* w, int32_t k, float hf
     int si = -1;
     for (int i = 0; i < flt::MaxShatters; i++) if (!w->shatter[i].alive) { si = i; break; }
     if (si < 0) return 0;
+    // 層の厚さ (余裕の小さい端末は厚く = 塊が少ない)
+    float ds = flt::DebrisDetail(w);
     float layerH = Hb / 20.0f; layerH = layerH < 10 ? 10 : (layerH > 18 ? 18 : layerH);
+    layerH /= ds;
     // 割る箱と塊の数を先に数える (足りなければ割らない)
     struct Part { int box, nx, ny, nz, c0; };
     Part parts[16]; int pn = 0, total = 0;
@@ -1605,7 +1608,7 @@ MRP_API int32_t mrp_flt_city_shatter(void* p, flt::World* w, int32_t k, float hf
         parts[pn++] = { i, nx, ny, nz, total };
         total += nx * ny * nz;
     }
-    if (pn == 0 || w->chunkN + total > flt::MaxChunks) return 0;
+    if (pn == 0 || w->chunkN + total > flt::ChunkCap(w)) return 0;
     const Mesh& m = c->mesh[b.mesh];
     uint8_t col[4] = { 0, 0, 0, 0 };
     if (b.v1 > b.v0) memcpy(col, m.v[b.v0].c, 4);
@@ -1684,7 +1687,7 @@ MRP_API int32_t mrp_flt_city_shatter(void* p, flt::World* w, int32_t k, float hf
     int dir = dir16 < 0 ? (int)(H((uint32_t)k * 2654435761u) & 15) : (dir16 & 15);
     float ang = dir * (6.2831853f / 16.0f);
     sh.dir[0] = cosf(ang); sh.dir[1] = sinf(ang);
-    sh.layerH = layerH; sh.bld = k; sh.c0 = base; sh.c1 = base + total; sh.alive = 1; sh.splitLeft = total; // 割れて増えるのは最初の数まで
+    sh.layerH = layerH; sh.bld = k; sh.c0 = base; sh.c1 = base + total; sh.alive = 1; sh.splitLeft = (int)(total * ds); // 割れて増えるのは最初の数まで (余裕の小さい端末は減らす)
     // 棟の元の形は隠す (k.w = -0.75 の頂点をシェーダが地面の下へ送る)・障害灯も消す
     for (int32_t i = b.v0; i < b.v1; i++) { V& v = c->mesh[b.mesh].v[i]; v.k[0] = 1; v.k[3] = -0.75f; }
     for (int32_t i = b.l0; i < b.l1; i++) c->lampMesh->v[i].uv[0] = 0;
