@@ -928,6 +928,12 @@ internal static unsafe class Arena
             bool mine = (e.C & 0x10000) != 0;
             if (target < 0 || target >= FlightNative.MaxShips) continue;
             Flash[target] = 1f;
+            // 自分の船がビルにぶつかった傷 (撃った船が無い)。戦いの間の船体の耐久はホストが持つので、席の人が送る
+            if (e.A < 0 && target == _local && Battle.LocalSeated)
+            {
+                Battle.NoteCrash(e.F, e.C & 0xFF);
+                continue;
+            }
             // 遠くの操縦者が絡む当たり: 自分の弾ならホストへ知らせる。耐久はホストが配る (手元では光らせるだけ)
             int shooterPid = e.A >= 0 && e.A < FlightNative.MaxShips ? SlotPid[e.A] : -1;
             if (SlotPid[target] >= 0)

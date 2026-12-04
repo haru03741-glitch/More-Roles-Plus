@@ -1643,14 +1643,16 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
     if (candN == 0) return;
     for (int iter = 0; iter < 2; iter++)
     {
-        float deep = 0; V3 n = v3(0, 1, 0), hp = p; int box = -1;
+        float deep = 0; V3 n = v3(0, 1, 0), hp = p; int box = -1, sec = -1;
         for (int j = 0; j < m.sphN; j++)
         {
             V3 sc = p + rot(q, ld(m.sph[j].c));
             V3 sn = v3(0, 1, 0); int sb = -1;
             float d = CitySphere(c, sc, m.sph[j].r, cand, candN, &sn, &sb);
-            if (d > deep) { deep = d; n = sn; box = sb; hp = sc - sn * (m.sph[j].r - d); }
+            if (d > deep) { deep = d; n = sn; box = sb; hp = sc - sn * (m.sph[j].r - d); sec = m.sph[j].sector; }
         }
+        // 船がぶつかった傷: 区画 = 一番深く当たった球の区画 (無ければ 0xFF)・自分の弾の印 (0x10000) は立てない
+        int hitC = sec >= 0 && sec < 0xFF ? sec : 0xFF;
         if (deep <= 0 || box < 0) break;
         p = p + n * deep;
         V3 fwd = rot(q, v3(0, 0, 1));
@@ -1671,7 +1673,7 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
             FxScrape(w, hp, n, v, 1);
             AddScar(w, s, hp, 3.0f + 3.0f * k);
             float dmg = P[PCrashDamage] * k;
-            Emit(w, EvHit, -1, idx, 0, hp, dmg); // 区画 0・自分の弾の印 (0x10000) は立てない
+            Emit(w, EvHit, -1, idx, hitC, hp, dmg);
             Emit(w, EvScrape, idx, 0, 1, hp, k);
             if (bld >= 0) Emit(w, EvBuilding, idx, bld, 0x30000, hp, dmg * 2.0f);
             w->shake += P[PShakeHurt] * (1.0f + 2.0f * k);
@@ -1699,7 +1701,7 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
                 s.scrapeT = 0.1f;
                 FxScrape(w, hp, n, v, k);
                 float dmg = P[PScrapeDamage] * 0.1f * (0.3f + k);
-                Emit(w, EvHit, -1, idx, 0, hp, dmg); // 区画 0・自分の弾の印 (0x10000) は立てない
+                Emit(w, EvHit, -1, idx, hitC, hp, dmg);
                 Emit(w, EvScrape, idx, 0, 0, hp, k);
                 if (bld >= 0) Emit(w, EvBuilding, idx, bld, 0x30000, hp, dmg);
                 w->shake += P[PShakeHit] * (0.5f + k);

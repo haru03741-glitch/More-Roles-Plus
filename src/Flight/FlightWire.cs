@@ -434,7 +434,7 @@ internal static class FlightWire
     }
 
     // ホスト: 化物の技 (舌・噛みつき) の傷を席の船へ。申告の確かめは Battle がする。傷を入れたら true
-    internal static bool HostStrike(byte pid, float dmg)
+    internal static bool HostStrike(byte pid, float dmg, int sector = -1)
     {
         var lp = PlayerControl.LocalPlayer;
         Pilot target;
@@ -452,7 +452,7 @@ internal static class FlightWire
             if (target.Hp < 0) { target.HpMax = Arena.MaxHp(0); target.Hp = Battle.SeedHp(0, target.HpMax); target.DeadAt = -1; }
         }
         if (target.Hp <= 0) return false;
-        ApplyHost(pid, target, dmg, -1);
+        ApplyHost(pid, target, dmg, sector);
         return true;
     }
 

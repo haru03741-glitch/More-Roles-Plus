@@ -97,6 +97,9 @@ internal static class Battle
     // 化物の人 → ホスト: 技が当たった (0 = 舌・1 = 噛みつき)
     private static readonly RemoteCall<byte> StrikeCall = new("Battle.Strike", Route.ToHost,
         (w, v) => w.Write(v), r => r.ReadByte(), (s, v) => HostStrike(s, v), perSecond: 4);
+    // 席の人 → ホスト: 自分の船がビルにぶつかって傷んだ量 (×10)・一番深く当たった区画 (255 = 無し)
+    private static readonly RemoteCall<(ushort dmg10, byte sector)> CrashCall = new("Battle.Crash", Route.ToHost,
+        (w, m) => { w.Write(m.dmg10); w.Write(m.sector); }, r => (r.ReadUInt16(), r.ReadByte()), (s, m) => HostCrash(s, m.dmg10 / 10f, m.sector), perSecond: 6);
     // ホスト → 全員: 席の船が舌に捕まった (席の人が自分の船を引く)
     private static readonly RemoteCall<byte> GrabCall = new("Battle.Grab", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnGrab(v));
@@ -215,6 +218,47 @@ internal static class Battle
         }
     }
 
+    // 席の船がビルにぶつかった傷 (当たりは席の人の画面で決まる)。溜めて決まった間隔で送る
+    private const float CrashFlushSec = 0.25f;
+    private const float CrashMaxPerSecond = 60f; // 正面衝突は 0.3 秒に 1 回まで (1 回で最大 22) + 擦れ (毎秒 2 前後)
+    private static float _crashDmg;
+    private static int _crashSector = 255;
+    private static double _crashFlushAt, _crashWindowAt;
+    private static float _crashWindow;
+    internal static int CrashSent, CrashTaken, CrashRefused; // 確認用
+
+    internal static void NoteCrash(float dmg, int sector)
+    {
+        if (!LocalSeated || dmg <= 0f) return;
+        _crashDmg += dmg;
+        if (sector is >= 0 and < 14) _crashSector = sector;
+    }
+
+    private static void TickCrash(double now)
+    {
+        if (_crashDmg <= 0f || now < _crashFlushAt) return;
+        _crashFlushAt = now + CrashFlushSec;
+        float d = _crashDmg;
+        byte sec = (byte)_crashSector;
+        _crashDmg = 0f;
+        _crashSector = 255;
+        CrashSent++;
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostCrash(PlayerControl.LocalPlayer, d, sec);
+        else CrashCall.Send(((ushort)System.Math.Clamp((int)System.MathF.Round(d * 10f), 0, 65535), sec));
+    }
+
+    private static void HostCrash(PlayerControl sender, float dmg, byte sector)
+    {
+        if (!Active || !sender || sender.PlayerId != SeatPid || dmg <= 0f || HullHp <= 0f) { CrashRefused++; return; }
+        double now = FlightWire.Mono();
+        if (now - _crashWindowAt >= 1.0) { _crashWindowAt = now; _crashWindow = 0f; }
+        dmg = System.Math.Min(dmg, CrashMaxPerSecond - _crashWindow);
+        if (dmg <= 0f) { CrashRefused++; return; }
+        _crashWindow += dmg;
+        if (!FlightWire.HostStrike((byte)SeatPid, dmg, sector < 14 ? sector : -1)) { CrashRefused++; return; }
+        CrashTaken++;
+    }
+
     private static void OnGrab(byte v)
     {
         int pid = v & 0x7F;
@@ -324,6 +368,8 @@ internal static class Battle
         Flinches = 0;
         Monster.Reset();
         CitySync.Clear();
+        _crashDmg = 0f; _crashSector = 255; _crashWindow = 0f;
+        CrashSent = CrashTaken = CrashRefused = 0;
         Plugin.Logger.LogInfo($"battle: start abyss={abyss} sec={sec}");
         _alarmAt = 0;
         PortKit.Notice(new Text("Battle.Started"));
@@ -514,6 +560,7 @@ internal static class Battle
 
         if (_inArena) CitySync.Tick();
         double now = FlightWire.Mono();
+        if (_inArena) TickCrash(now);
         if (now >= _checkAt)
         {
             _checkAt = now + 0.1;
@@ -608,7 +655,7 @@ internal static class Battle
 
     // 確認用
     internal static string Stat() =>
-        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} {Monster.Stat()}";
+        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} {Monster.Stat()}";
 
     // 確かめ用: 自分の端末から頼む (0 = 席・1 = 立つ・2 = 触る)
     internal static void DebugAsk(byte kind)
