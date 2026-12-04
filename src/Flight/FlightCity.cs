@@ -445,8 +445,19 @@ internal static unsafe class FlightCity
         float h = _box[k * 6 + 4] - _box[k * 6 + 1];
         float fallT = topple ? tp[7] : MathF.Sqrt(2f * h / CollapseG) + 0.35f;
         _clockUntil = Math.Max(_clockUntil, t0 + fallT + 1.5f); // 瓦礫の粉とくすぶりは落ちきって 1 秒で出揃う
-        // 折れた棟は上の塊が傾き始めたら切り株の高さへ (倒れていく塊には当たらない)
-        Flatten.Add(topple ? (k, t0 + 0.35f + tp[6] * 0.35f, tp[0]) : (k, t0 + fallT * 0.8f, 0f));
+        // 折れた棟は上の塊が傾き始めたら切り株の高さへ (倒れていく塊には当たらない)。
+        // 足元から沈む棟は見た目の頂上 (H - g t² / 2) を追って 3 段で下げ、最後に瓦礫の高さへ (沈んだ所に見えない壁を残さない)
+        if (topple) Flatten.Add((k, t0 + 0.35f + tp[6] * 0.35f, tp[0]));
+        else
+        {
+            float y0 = _box[k * 6 + 1];
+            for (int i = 1; i <= 3; i++)
+            {
+                float drop = h * i * 0.25f; // 頂上がこれだけ沈んだ時刻に、その高さで切る
+                Flatten.Add((k, t0 + 0.35f + MathF.Sqrt(2f * drop / CollapseG), y0 + h - drop));
+            }
+            Flatten.Add((k, t0 + fallT, 0f));
+        }
         Shader.SetGlobalFloat(_clockId, _clock);
         float* c = stackalloc float[3];
         c[0] = (_box[k * 6] + _box[k * 6 + 3]) * 0.5f; c[1] = _box[k * 6 + 1]; c[2] = (_box[k * 6 + 2] + _box[k * 6 + 5]) * 0.5f;

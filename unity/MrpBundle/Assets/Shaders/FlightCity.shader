@@ -145,6 +145,7 @@ Shader "MRP/FlightCity"
                 float s = _MrpCityClock - k.x;
                 if (k.x <= 0.0 || s <= 0.0) return pos;
                 float G = _MrpCity.y;
+                float2 xz0 = pos.xz; // 震える前の位置 (頂点ごとの種はこれで取る)
                 float jt = floor(s * 30.0);
                 float sh = saturate(s / 0.05) * (1.0 - saturate((s - 0.25) / 0.3));
                 pos.xz += (float2(Hash12(float2(seed, jt)), Hash12(float2(seed + 7.0, jt))) - 0.5) * 1.6 * sh;
@@ -154,7 +155,7 @@ Shader "MRP/FlightCity"
                     // 切り株: 折れ口の縁の頂点を種ごとにばらばらに欠き下げ、断面 (蓋) は焼けた瓦礫の色に
                     float hbS = -k.w * 2048.0 - 0.5;
                     float top = step(hbS - 1.0, pos.y - G);
-                    float chip = Hash12(pos.xz * 0.37 + seed) * min(0.06 * hbS + 2.0, 14.0);
+                    float chip = Hash12(xz0 * 0.37 + seed) * min(0.06 * hbS + 2.0, 14.0);
                     pos.y -= top * chip * saturate((s - 0.35) / 0.4);
                     ruin = float2(saturate(s / 0.6), top * step(0.5, nrm.y) * saturate((s - 0.35) / 0.6));
                     return pos;

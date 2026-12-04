@@ -66,7 +66,20 @@ struct Mesh
 // 棟 1 つ: 区画のメッシュの中の頂点の範囲・障害灯の範囲・形の範囲
 // seam = 折れる継ぎ目 (0 無し・1 動かせる (上下 2 つの箱の境目を撃たれた高さへ動かす)・2 段の境目で決まっている)。
 // vUp = 上の塊の頂点の始め (v0..vUp が根元の切り株)・seamY = 継ぎ目の今の高さ・wallTop = 壁の上の端・u = 上の塊の足元 (x0 z0 x1 z1)
-struct Bld { int32_t mesh, v0, v1, l0, l1; float mn[3], mx[3]; int32_t seam = 0, vUp = 0; float seamY = 0, wallTop = 0, u[4] = { 0, 0, 0, 0 }; };
+// sup = 上の塊の足元の中心 (u の中心) から 16 方位へ測った足跡の一番遠い所までの距離 (回った足跡でも倒れる軸が棟の縁に乗る)
+struct Bld { int32_t mesh, v0, v1, l0, l1; float mn[3], mx[3]; int32_t seam = 0, vUp = 0; float seamY = 0, wallTop = 0, u[4] = { 0, 0, 0, 0 }, sup[16] = {}; };
+
+// 足跡の点 (xz の並び・n 個) から 16 方位の支持距離を b.sup へ (中心は b.u の中心)
+void FillSup(Bld& b, const float* xz, int n)
+{
+    float cx = (b.u[0] + b.u[2]) * 0.5f, cz = (b.u[1] + b.u[3]) * 0.5f;
+    for (int d = 0; d < 16; d++)
+    {
+        float a = d * (6.2831853f / 16.0f), ux = cosf(a), uz = sinf(a), best = 0;
+        for (int k = 0; k < n; k++) { float v = (xz[k * 2] - cx) * ux + (xz[k * 2 + 1] - cz) * uz; if (v > best) best = v; }
+        b.sup[d] = best;
+    }
+}
 
 struct City
 {
@@ -338,6 +351,7 @@ void Building(City& c, uint32_t seed, float x0, float z0, float x1, float z1, fl
     }
     b.wallTop = G + hgt;
     b.u[0] = x0; b.u[1] = z0; b.u[2] = x1; b.u[3] = z1;
+    { const float corners[8] = { x0, z0, x1, z0, x1, z1, x0, z1 }; FillSup(b, corners, 4); }
     // 屋上の機械室
     if (U(H(h ^ 0x7171)) < 0.45f && w > 8 * S && d > 8 * S)
     {
@@ -1320,6 +1334,7 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
         flat(y1, 1);
         b.wallTop = y1;
         b.u[0] = mn[0]; b.u[1] = mn[1]; b.u[2] = mx[0]; b.u[3] = mx[1];
+        FillSup(b, xz.data(), np);
         for (int k = 0; k < nbox; k++)
         {
             int16_t q[5]; memcpy(q, bx + k * 10, 10);
@@ -1531,9 +1546,9 @@ MRP_API int32_t mrp_flt_city_topple(void* p, int32_t k, float t0, float hfrac, i
     // 向きは 16 方位 (シェーダへ 4 ビットで渡す)
     int dir = dir16 < 0 ? (int)(H((uint32_t)k * 2654435761u) & 15) : (dir16 & 15);
     float ang = dir * (6.2831853f / 16.0f), ux = cosf(ang), uz = sinf(ang);
-    // 軸 = 上の塊の足元を向きの方へ測った一番遠い所 (角なら角を通る)。上の塊の点はみな軸より後ろにあるので切り株へ食い込まない
-    float ucx = (b.u[0] + b.u[2]) * 0.5f, ucz = (b.u[1] + b.u[3]) * 0.5f, uhx = (b.u[2] - b.u[0]) * 0.5f, uhz = (b.u[3] - b.u[1]) * 0.5f;
-    float sup = uhx * fabsf(ux) + uhz * fabsf(uz);
+    // 軸 = 上の塊の足跡を向きの方へ測った一番遠い所 (角なら角を通る)。上の塊の点はみな軸より後ろにあるので切り株へ食い込まない
+    float ucx = (b.u[0] + b.u[2]) * 0.5f, ucz = (b.u[1] + b.u[3]) * 0.5f;
+    float sup = b.sup[dir];
     float hx = ucx + ux * sup, hz = ucz + uz * sup;
     // 高さと折れた高さはシェーダへ 10 ビットずつの整数で渡すので、動きの計算も同じ丸めた値で (土煙と音の時刻をそろえる)
     float Ht = fminf(floorf(b.mx[1] - G + 0.5f), 1023.0f), hbr = fminf(floorf(hb - G + 0.5f), 1022.0f), L = Ht - hbr;
