@@ -2220,6 +2220,9 @@ float DebrisImpulse(Chunk& a, Chunk* b, V3 pt, V3 n, float pen)
 
 // 刻みの初めに控えた塊ごとの 8 つの角 (接触を調べるたびに回し直さない)
 static V3 g_corner[MaxChunks][8];
+// 塊ごとの控え: 軸に沿った囲いの箱 (最小 xyz・最大 xyz) と向きの 3 本の軸 (世界)。向きは動いた時と割った時だけ変わる
+static float g_aabb[MaxChunks][6];
+static V3 g_axis[MaxChunks][3];
 
 // 塊の 8 つの角 (世界)
 inline void Corners(const Chunk& c, V3* out)
@@ -2230,18 +2233,34 @@ inline void Corners(const Chunk& c, V3* out)
         out[i] = p + rot(q, v3((i & 1) ? c.h[0] : -c.h[0], (i & 2) ? c.h[1] : -c.h[1], (i & 4) ? c.h[2] : -c.h[2]));
 }
 
-// 点 x が塊 b の中なら、出る向き (世界) と深さ
-inline bool InChunk(const Chunk& b, V3 x, V3& n, float& pen)
+// 塊 i の角・囲いの箱・軸を控え直す
+inline void CacheChunk(const Chunk& c, int i)
 {
-    Q4 q = ldq(b.q);
-    V3 l = rot(qconj(q), x - ld(b.p));
-    float px = b.h[0] - fabsf(l.x), py = b.h[1] - fabsf(l.y), pz = b.h[2] - fabsf(l.z);
+    V3* cs = g_corner[i];
+    Corners(c, cs);
+    float* b = g_aabb[i];
+    b[0] = b[3] = cs[0].x; b[1] = b[4] = cs[0].y; b[2] = b[5] = cs[0].z;
+    for (int k = 1; k < 8; k++)
+    {
+        b[0] = fminf(b[0], cs[k].x); b[1] = fminf(b[1], cs[k].y); b[2] = fminf(b[2], cs[k].z);
+        b[3] = fmaxf(b[3], cs[k].x); b[4] = fmaxf(b[4], cs[k].y); b[5] = fmaxf(b[5], cs[k].z);
+    }
+    Q4 q = ldq(c.q);
+    g_axis[i][0] = rot(q, v3(1, 0, 0)); g_axis[i][1] = rot(q, v3(0, 1, 0)); g_axis[i][2] = rot(q, v3(0, 0, 1));
+}
+
+// 点 x が塊 bi の中なら、出る向き (世界) と深さ (向きは控えた軸から・位置は今の値)
+inline bool InChunkAt(const World* w, int bi, V3 x, V3& n, float& pen)
+{
+    const Chunk& b = w->chunk[bi];
+    const V3* ax = g_axis[bi];
+    V3 d = x - ld(b.p);
+    float lx = dot(ax[0], d), ly = dot(ax[1], d), lz = dot(ax[2], d);
+    float px = b.h[0] - fabsf(lx), py = b.h[1] - fabsf(ly), pz = b.h[2] - fabsf(lz);
     if (px <= 0 || py <= 0 || pz <= 0) return false;
-    V3 ln;
-    if (px <= py && px <= pz) { ln = v3(l.x > 0 ? 1.0f : -1.0f, 0, 0); pen = px; }
-    else if (py <= pz) { ln = v3(0, l.y > 0 ? 1.0f : -1.0f, 0); pen = py; }
-    else { ln = v3(0, 0, l.z > 0 ? 1.0f : -1.0f); pen = pz; }
-    n = rot(q, ln);
+    if (px <= py && px <= pz) { n = ax[0] * (lx > 0 ? 1.0f : -1.0f); pen = px; }
+    else if (py <= pz) { n = ax[1] * (ly > 0 ? 1.0f : -1.0f); pen = py; }
+    else { n = ax[2] * (lz > 0 ? 1.0f : -1.0f); pen = pz; }
     return true;
 }
 
@@ -2272,6 +2291,8 @@ void DebrisSplit(World* w, int ai, V3 at)
     V3 ax0 = ax == 1 ? v3(0, 1, 0) : (ax == 0 ? v3(a.rc, 0, a.rs) : v3(-a.rs, 0, a.rc));
     st(a.p0, ld(a.p0) + ax0 * ca); st(b.p0, ld(b.p0) + ax0 * cb);
     a.h[ax] = l1 * 0.5f; b.h[ax] = l2 * 0.5f;
+    CacheChunk(a, ai); CacheChunk(b, bi);
+    MarkChunks(w, ai, ai + 1); MarkChunks(w, bi, bi + 1);
     // 割れ目の面は外ではない (正の側の面 = a / 負の側の面 = b)
     a.faces &= (uint8_t)~(2 << (ax * 2)); b.faces &= (uint8_t)~(1 << (ax * 2));
     Chunk* both[2] = { &a, &b };
@@ -2300,19 +2321,21 @@ void DebrisPair(World* w, int ai, int bi)
 {
     Chunk& a = w->chunk[ai];
     Chunk& b = w->chunk[bi];
-    float r2 = dot(ld(a.h), ld(a.h)) + dot(ld(b.h), ld(b.h)) + 2 * len(ld(a.h)) * len(ld(b.h));
-    V3 d = ld(a.p) - ld(b.p);
-    if (dot(d, d) > r2) return;
+    // 囲いの箱が重ならなければ当たらない (球より細長い塊の隣を早く落とせる)
+    const float* ba = g_aabb[ai];
+    const float* bb = g_aabb[bi];
+    if (ba[0] > bb[3] || bb[0] > ba[3] || ba[1] > bb[4] || bb[1] > ba[4] || ba[2] > bb[5] || bb[2] > ba[5]) return;
     const V3* ca = g_corner[ai];
     const V3* cb = g_corner[bi];
     float hit = 0; V3 hp = ld(a.p);
     for (int i = 0; i < 8; i++)
     {
         V3 n; float pen;
-        if (InChunk(b, ca[i], n, pen)) { float v = DebrisImpulse(a, &b, ca[i], n, pen); if (v > hit) { hit = v; hp = ca[i]; } }
-        if (InChunk(a, cb[i], n, pen)) { float v = DebrisImpulse(a, &b, cb[i], n * -1.0f, pen); if (v > hit) { hit = v; hp = cb[i]; } }
+        // 相手の囲いの箱の外の角は中に入りえない (軸へ測る前に落とす)
+        if (ca[i].x > bb[0] && ca[i].x < bb[3] && ca[i].y > bb[1] && ca[i].y < bb[4] && ca[i].z > bb[2] && ca[i].z < bb[5] && InChunkAt(w, bi, ca[i], n, pen)) { float v = DebrisImpulse(a, &b, ca[i], n, pen); if (v > hit) { hit = v; hp = ca[i]; } }
+        if (cb[i].x > ba[0] && cb[i].x < ba[3] && cb[i].y > ba[1] && cb[i].y < ba[4] && cb[i].z > ba[2] && cb[i].z < ba[5] && InChunkAt(w, ai, cb[i], n, pen)) { float v = DebrisImpulse(a, &b, cb[i], n * -1.0f, pen); if (v > hit) { hit = v; hp = cb[i]; } }
     }
-    if (hit > DebrisCrush && b.state == 0) { b.state = 1; b.unsup = 0; }
+    if (hit > DebrisCrush && b.state == 0) { b.state = 1; b.unsup = 0; MarkChunks(w, bi, bi + 1); }
     if (hit > DebrisSplitSpeed)
     {
         V3 at = hp;
@@ -2393,12 +2416,21 @@ void StepDebris(World* w, float dt)
     // 30 Hz で回す (60 Hz の刻みを 2 つ溜めて 1 回)
     w->debrisAcc += dt;
     if (w->debrisAcc < Step * 1.5f) return;
+    // 崩れが全部終わった後は回さない (崩れの途中の棟・動く塊・下を失った建った塊のどれも無い)。
+    // 止まった塊と建った塊は動かない当たりとして残るだけ
+    bool live = false;
+    for (int s = 0; s < MaxShatters && !live; s++) live = w->shatter[s].alive != 0;
+    for (int i = 0; i < w->chunkN && !live; i++)
+    {
+        const Chunk& c = w->chunk[i];
+        live = c.state == 1 || (c.state == 0 && c.below >= 0 && w->chunk[c.below].state != 0);
+    }
+    if (!live) { w->debrisAcc = 0; w->debrisMs = 0; return; }
     dt = w->debrisAcc;
     w->debrisAcc = 0;
     auto tStart = std::chrono::steady_clock::now();
     w->rubbleT -= dt;
     w->splitN = 0;
-    bool any = false;
     // 撃たれた所を砕く (割れた次の刻み): 撃たれた層の撃った側と、上下の層の撃った側の一部
     for (int s = 0; s < MaxShatters; s++)
     {
@@ -2419,6 +2451,7 @@ void StepDebris(World* w, float dt)
             bool gone = (dy < 0.6f && side < 0.35f) || (dy < 1.6f && side < -0.2f && rnd(w) < 0.45f);
             if (!gone) continue;
             c.state = 3;
+            MarkChunks(w, i, i + 1);
             V3 p = ld(c.p);
             FxExplode(w, p, 0.25f);
             int n = (int)(4 * w->fxScale) + 1;
@@ -2427,7 +2460,6 @@ void StepDebris(World* w, float dt)
                      v3(-sh.dir[0] * rr(w, 4, 18) + rr(w, -6, 6), rr(w, -2, 10), -sh.dir[1] * rr(w, 4, 18) + rr(w, -6, 6)),
                      rr(w, 1.5f, 3.0f), rr(w, 2.0f, 5.0f), rr(w, 2.0f, 5.0f), 0.2f, r0, r1);
         }
-        w->chunkDirty = 1;
     }
     // 支え: 建っている塊は、下の塊が建っていれば (一番下は地面) 立ったまま。下を失っても横の 2 つ以上に支えられていれば
     // 少しの間 (0.15〜0.6 秒) は持ちこたえ、その後外れる
@@ -2450,21 +2482,25 @@ void StepDebris(World* w, float dt)
         if (c.unsup > hold)
         {
             c.state = 1;
+            MarkChunks(w, i, i + 1);
             // 外れる時の小さな揺れ (割れて離れる時のずれ)
             st(c.w, v3(rr(w, -0.15f, 0.15f), rr(w, -0.1f, 0.1f), rr(w, -0.15f, 0.15f)));
         }
     }
-    // 角を控える (動く塊は動いた後に控え直す)
-    for (int i = 0; i < w->chunkN; i++) if (w->chunk[i].state != 3) Corners(w->chunk[i], g_corner[i]);
+    // 角を控える: 新しい塊と動く塊だけ (動かない塊の角は変わらない・割った塊は割った時に控え直す・動く塊は動いた後にも控え直す)
+    for (int i = w->cornerN; i < w->chunkN; i++) CacheChunk(w->chunk[i], i);
+    w->cornerN = w->chunkN;
+    for (int i = 0; i < w->chunkN; i++) if (w->chunk[i].state == 1) CacheChunk(w->chunk[i], i);
     // 近くの塊の表 (升ごとの鎖)
-    static int head[DebrisHash], next[MaxChunks];
+    static int head[DebrisHash], next[MaxChunks], cell[MaxChunks][3]; // cell = 表に入れた時の升 (同じ鎖に入った別の升の塊を見分ける)
     for (int i = 0; i < DebrisHash; i++) head[i] = -1;
     auto key = [](int x, int y, int z) { return (int)(((uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u) % DebrisHash); };
     for (int i = 0; i < w->chunkN; i++)
     {
         Chunk& c = w->chunk[i];
         if (c.state == 3) continue;
-        int h = key((int)floorf(c.p[0] / DebrisCell), (int)floorf(c.p[1] / DebrisCell), (int)floorf(c.p[2] / DebrisCell));
+        cell[i][0] = (int)floorf(c.p[0] / DebrisCell); cell[i][1] = (int)floorf(c.p[1] / DebrisCell); cell[i][2] = (int)floorf(c.p[2] / DebrisCell);
+        int h = key(cell[i][0], cell[i][1], cell[i][2]);
         next[i] = head[h]; head[h] = i;
     }
     // 動く塊: 重力・接触・止まり
@@ -2472,7 +2508,7 @@ void StepDebris(World* w, float dt)
     {
         Chunk& a = w->chunk[i];
         if (a.state != 1) continue;
-        any = true;
+        MarkChunks(w, i, i + 1);
         st(a.v, ld(a.v) + v3(0, -Gravity * dt, 0));
         st(a.v, ld(a.v) * expf(-0.03f * dt));
         st(a.w, ld(a.w) * expf(-0.25f * dt));
@@ -2483,7 +2519,7 @@ void StepDebris(World* w, float dt)
         Q4 q = ldq(a.q);
         Q4 dq = qmul({ wv.x, wv.y, wv.z, 0 }, q);
         stq(a.q, qnorm({ q.x + dq.x * 0.5f * dt, q.y + dq.y * 0.5f * dt, q.z + dq.z * 0.5f * dt, q.w + dq.w * 0.5f * dt }));
-        Corners(a, g_corner[i]);
+        CacheChunk(a, i);
         int cx = (int)floorf(a.p[0] / DebrisCell), cy = (int)floorf(a.p[1] / DebrisCell), cz = (int)floorf(a.p[2] / DebrisCell);
         const int span = 1; // 升 40 > 塊 2 つ分の半径 (一番大きな塊の対角の半分は約 20)
         for (int z = cz - span; z <= cz + span; z++)
@@ -2495,7 +2531,7 @@ void StepDebris(World* w, float dt)
                         Chunk& b = w->chunk[j];
                         // 動く塊どうしは片方 (番号の小さい方) からだけ見る
                         if (b.state == 1 && j < i) continue;
-                        if ((int)floorf(b.p[0] / DebrisCell) != x || (int)floorf(b.p[1] / DebrisCell) != y || (int)floorf(b.p[2] / DebrisCell) != z) continue;
+                        if (cell[j][0] != x || cell[j][1] != y || cell[j][2] != z) continue;
                         DebrisPair(w, i, j);
                     }
         DebrisWorld(w, i);
@@ -2504,7 +2540,6 @@ void StepDebris(World* w, float dt)
         if (len(ld(a.v)) < 0.8f && len(ld(a.w)) < 0.4f) a.still += dt; else a.still = 0;
         if (a.still > 0.5f) { a.state = 2; st(a.v, v3(0, 0, 0)); st(a.w, v3(0, 0, 0)); }
     }
-    if (any) w->chunkDirty = 1;
     w->debrisMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - tStart).count();
     // 全部の塊が止まった (または建ったまま) 崩れは終わり
     for (int s = 0; s < MaxShatters; s++)
@@ -3216,22 +3251,27 @@ MRP_API void mrp_flt_ruin(World* w, const float* c, float hx, float hz, float H,
 // 塊の頂点を街の頂点と同じ 44 バイトの形で書く (1 塊 6 面 × 4 頂点・添字は C# が四角ごとに 0 1 2 0 2 3 で張る)。
 // 外に面した壁は窓の壁 (uv = 割れた時の向きで測った壁に沿った長さ・地面からの高さ × 窓の縦の倍率)・屋上は屋上・
 // 割れ目と底は焼けた瓦礫の色 (崩れ k.x = -2)。窓は建っている塊と落ちている塊で点き (k.x = -0.5)、止まると消える (-1.2)。
-// 動いた塊が無いフレームは -1 を返す (書き直さない)
-MRP_API int32_t mrp_flt_debris_verts(World* w, uint8_t* out, int32_t cap)
+// 変わった塊の範囲 [*lo, 戻り値) だけを書く (残りの頂点は前に書いた物のまま)。変わった塊が無いフレームは -1 を返す
+MRP_API int32_t mrp_flt_debris_verts(World* w, uint8_t* out, int32_t cap, int32_t* lo)
 {
     if (!w || !w->chunkDirty) return -1;
     w->chunkDirty = 0;
+    int i0 = w->dirtyLo < 0 ? 0 : w->dirtyLo, i1 = w->dirtyHi;
+    w->dirtyLo = MaxChunks; w->dirtyHi = 0;
     struct CV { float p[3]; int8_t n[4]; uint8_t c[4]; float uv[2]; float k[4]; };
     static_assert(sizeof(CV) == 44, "city vertex");
     CV* o = (CV*)out;
     int n = w->chunkN < cap ? w->chunkN : cap;
+    if (i1 > n) i1 = n;
+    if (i0 >= i1) return -1;
+    *lo = i0;
     // 面ごとの法線と 2 本の接線 (cross(t1, t2) = n で、角を (-,-) (+,-) (+,+) (-,+) の順に並べると表が外を向く)
     static const float F[6][9] = {
         { -1, 0, 0, 0, 0, 1, 0, 1, 0 }, { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
         { 0, -1, 0, 1, 0, 0, 0, 0, 1 }, { 0, 1, 0, 0, 0, 1, 1, 0, 0 },
         { 0, 0, -1, 0, 1, 0, 1, 0, 0 }, { 0, 0, 1, 1, 0, 0, 0, 1, 0 } };
     static const float S[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
-    for (int i = 0; i < n; i++)
+    for (int i = i0; i < i1; i++)
     {
         const Chunk& c = w->chunk[i];
         CV* v = o + i * 24;
@@ -3269,7 +3309,7 @@ MRP_API int32_t mrp_flt_debris_verts(World* w, uint8_t* out, int32_t cap)
             }
         }
     }
-    return n;
+    return i1;
 }
 
 // 確かめ用: 最後の刻みの塊の物理の ms・動く塊・使った塊・建ったままの塊

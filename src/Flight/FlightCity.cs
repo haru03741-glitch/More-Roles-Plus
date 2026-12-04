@@ -31,7 +31,7 @@ internal static unsafe class FlightCity
     private static delegate* unmanaged[Cdecl]<IntPtr, int, float, int> _flatten;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, float, float, int, float*, int> _topple;
     private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, float, int, int> _shatter;
-    private static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int> _debrisVerts;
+    private static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int> _debrisVerts;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, float> _debrisTop;
     private static delegate* unmanaged[Cdecl]<IntPtr, float*, void> _debrisStat;
     private static delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, float*, void> _ruin;
@@ -83,7 +83,7 @@ internal static unsafe class FlightCity
             _flatten = (delegate* unmanaged[Cdecl]<IntPtr, int, float, int>)Need("mrp_flt_city_flatten");
             _topple = (delegate* unmanaged[Cdecl]<IntPtr, int, float, float, int, float*, int>)Need("mrp_flt_city_topple");
             _shatter = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, float, int, int>)Need("mrp_flt_city_shatter");
-            _debrisVerts = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int>)Need("mrp_flt_debris_verts");
+            _debrisVerts = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int>)Need("mrp_flt_debris_verts");
             _debrisTop = (delegate* unmanaged[Cdecl]<IntPtr, int, float>)Need("mrp_flt_debris_top");
             _debrisStat = (delegate* unmanaged[Cdecl]<IntPtr, float*, void>)Need("mrp_flt_debris_stat");
             _ruin = (delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, float*, void>)Need("mrp_flt_ruin");
@@ -490,7 +490,7 @@ internal static unsafe class FlightCity
     private const int DebrisCap = 1536; // C++ の MaxChunks と同じ
     private static Mesh _debrisMesh;
     private static byte* _debrisBuf;
-    private static int _debrisPrev, _layer;
+    private static int _layer;
     private static readonly System.Collections.Generic.List<(int Bld, float Cut)> Shattered = new();
     private static float _debrisCutT;
 
@@ -558,22 +558,18 @@ internal static unsafe class FlightCity
         mr.sharedMaterial = MrpBundle.FlightMaterials[4];
         mr.shadowCastingMode = ShadowCastingMode.Off;
         mr.receiveShadows = false;
-        _debrisPrev = 0;
     }
 
     // 毎フレーム: 動いた塊があれば頂点を上げる・0.25 秒ごとに割れた棟の当たりを残った切り株の高さへ
     private static void TickDebris(float dt)
     {
         if (!_debrisMesh || _world == IntPtr.Zero) return;
-        int n = _debrisVerts(_world, _debrisBuf, DebrisCap);
-        if (n >= 0)
-        {
-            int up = Math.Max(n, _debrisPrev);
-            if (up > 0)
-                _debrisMesh.InternalSetVertexBufferData(0, (IntPtr)_debrisBuf, 0, 0, up * 24, Stride,
-                    MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers | MeshUpdateFlags.DontResetBoneBounds);
-            _debrisPrev = n;
-        }
+        // 変わった塊の範囲だけを上げる (止まった塊と建った塊の頂点は上げ直さない)
+        int lo = 0;
+        int hi = _debrisVerts(_world, _debrisBuf, DebrisCap, &lo);
+        if (hi > lo)
+            _debrisMesh.InternalSetVertexBufferData(0, (IntPtr)(_debrisBuf + (long)lo * 24 * Stride), 0, lo * 24, (hi - lo) * 24, Stride,
+                MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers | MeshUpdateFlags.DontResetBoneBounds);
         _debrisCutT -= dt;
         if (_debrisCutT > 0f || Shattered.Count == 0) return;
         _debrisCutT = 0.25f;

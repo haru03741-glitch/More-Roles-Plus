@@ -251,6 +251,8 @@ struct World
     int32_t splitN;                 // この刻みに割った塊の数 (上限で間引く)
     float debrisMs;                 // 確かめ用: 最後の刻みの塊の物理の時間
     float debrisAcc;                // 塊の物理は 30 Hz で回す (刻みを溜める)
+    int32_t dirtyLo, dirtyHi;       // このフレームに頂点を書き直す塊の範囲 [lo, hi) (変わった塊だけを上げる)
+    int32_t cornerN;                // 角を控えた塊の数 (動かない塊の角は作った時と割った時だけ控える)
     CarFire carFire[MaxCarFires];
     int32_t carFireNext;
     Frag frag[MaxFrags];
@@ -259,6 +261,14 @@ struct World
     int32_t crackNext;
     float fxScale;                  // 見た目だけの粒の数の倍率 (端末ごと・当たりや同期には関わらない)
 };
+
+// 塊 [lo, hi) の頂点を次のフレームに書き直す
+inline void MarkChunks(World* w, int lo, int hi)
+{
+    if (lo < w->dirtyLo) w->dirtyLo = lo;
+    if (hi > w->dirtyHi) w->dirtyHi = hi;
+    w->chunkDirty = 1;
+}
 
 // 自分の船の入力 (-1..1)
 struct Input

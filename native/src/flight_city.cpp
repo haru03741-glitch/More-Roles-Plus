@@ -1675,7 +1675,7 @@ MRP_API int32_t mrp_flt_city_shatter(void* p, flt::World* w, int32_t k, float hf
         }
     }
     w->chunkN = base + total;
-    w->chunkDirty = 1;
+    flt::MarkChunks(w, base, base + total);
     flt::Shatter& sh = w->shatter[si];
     memset(&sh, 0, sizeof(sh));
     float hf = hfrac < 0 ? 0.5f : (hfrac < 0.12f ? 0.12f : (hfrac > 0.9f ? 0.9f : hfrac));
