@@ -213,7 +213,8 @@ internal static class Battle
         if (!FlightWire.HostPilotPos(AbyssId, out var mp) || !FlightWire.HostPilotPos(SeatPid, out var sp)) { StrikesRefused++; return; }
         // 噛みつきは口を開いてから (状態は 8Hz で届くので、開き始めの状態が届いてから 1 秒まで見る)
         if (kind == 1 && !FlightWire.PilotJawWithin(AbyssId, true, 1.0)) { StrikesRefused++; return; }
-        float reach = Monster.StrikeRange(kind) + StrikeSlack;
+        // 技は見えている体 (のけぞり・突き出し込み) から出るので、余裕も形の倍率で広げる
+        float reach = Monster.StrikeRange(kind) + StrikeSlack * Mathf.Max(1f, Arena.DrawScale(1));
         if ((mp - sp).sqrMagnitude > reach * reach) { StrikesRefused++; return; }
         if (!FlightWire.HostStrike((byte)SeatPid, kind == 0 ? Monster.TongueDmgAt(stage) : Monster.BiteDmgAt(stage))) { StrikesRefused++; return; }
         // 当たった技を全員へ (下の 7 ビット = 席の人・上の 1 ビット = 噛みつき)。受けた船の裂ける様子と押し出しは各自の画面で出す

@@ -970,13 +970,13 @@ void FxCharge(World* w, const Ship& s, V3 p, Q4 q, V3 v, bool burst)
 // 0.3..1 = 目から光の柱が伸びる (伸びは印 7 の Id)。柱の中を光の粒が目へ流れ戻る (捕らえた物を引き寄せる向き)。
 // 値は状態で全員に届くので、どの画面でも同じ所に出る。印 7 = 柱の付け根・印 8 = 柱頭の目の前 (柱の出る所)
 const int MkAbyssBase = 7, MkAbyssTip = 8, MkAbyssBite = 9;
-// 柱の出る所 (印 8) の今の位置と向き (描く姿から)。無ければ false
-static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir)
+// 化物の印 (種類 kind・番号は問わない) の今の位置と向き (描く姿から)。無ければ false
+static bool AbyssMarker(World* w, const Ship& s, int kind, V3& pos, V3& dir)
 {
     const Model& m = w->model[s.model];
     for (int i = 0; i < m.mkN; i++)
     {
-        if (m.mk[i].kind != MkAbyssTip) continue;
+        if (m.mk[i].kind != kind) continue;
         V3 lp = ld(m.mk[i].p), ldv = ld(m.mk[i].d);
         int pi = m.mkPart[i];
         if (pi >= 0 && pi < m.partN)
@@ -993,6 +993,8 @@ static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir)
     }
     return false;
 }
+// 柱の出る所 (印 8) の今の位置と向き
+static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir) { return AbyssMarker(w, s, MkAbyssTip, pos, dir); }
 float CitySeg(const CityCol* c, V3 a, V3 b, float r, int* hitBox, V3* nOut);
 void FxHit(World* w, V3 p, V3 boltV);
 void FxExplode(World* w, V3 p, float sc);
@@ -1085,13 +1087,15 @@ const float AbyssBiteDmg = 260.0f; // 顎がビルに噛みついた時に削る
 static void AbyssBiteCity(World* w, Ship& s, int idx, Q4 q)
 {
     if (!w->city) return;
-    const Model& m = w->model[s.model];
     float K = AbyssK(w, s);
-    V3 bite = v3(0, 0, 124.0f * K);
-    for (int i = 0; i < m.mkN; i++)
-        if (m.mk[i].kind == MkAbyssBite) { bite = ld(m.mk[i].p); break; }
-    V3 c = ld(s.p), fwd = rot(q, v3(0, 0, 1));
-    V3 a = c + rot(q, bite * 0.5f), b = c + rot(q, bite) + fwd * (70.0f * K);
+    // 見えている顎 (描く姿: のけぞり・突き出し込み) の噛む点から前へ。印が無ければ向きの値から
+    V3 c = ld(s.drawP), fwd = rot(ldq(s.drawQ), v3(0, 0, 1)), bp, bd;
+    if (!AbyssMarker(w, s, MkAbyssBite, bp, bd))
+    {
+        c = ld(s.p); fwd = rot(q, v3(0, 0, 1));
+        bp = c + rot(q, v3(0, 0, 124.0f * K));
+    }
+    V3 a = lerp(c, bp, 0.5f), b = bp + fwd * (70.0f * K);
     int cb = -1; V3 cn;
     float t = CitySeg(w->city, a, b, 30.0f * K, &cb, &cn);
     if (t < 0 || cb < 0) return;
@@ -2893,7 +2897,8 @@ void StepBolts(World* w, int local, float dt)
             Ship& s = w->ship[k];
             if (!s.alive || k == b.owner) continue;
             const Model& m = w->model[s.model];
-            V3 sp = ld(s.p);
+            // 根を張った大きな形は、見えている体 (のけぞり・突き出し・震え込みの描く姿) で当てる。腕が長く、向きの値の体とは大きくずれる
+            V3 sp = s.anchored ? ld(s.drawP) : ld(s.p);
             if (s.dodgeT > 0)
             {
                 // 横転の回避の間は弾を弾く。敵の弾がすぐ横を抜けたら溜めが満ちる (1 回の回避で 1 度だけ)
@@ -2911,7 +2916,7 @@ void StepBolts(World* w, int local, float dt)
             }
             float br = (b.size - 1.0f) * w->prm[PBoltWidth]; // 太い弾は当たりも太い
             if (SegSphere(a, e, sp, m.bound + br) < 0) continue;
-            Q4 sq = ldq(s.q);
+            Q4 sq = s.anchored ? ldq(s.drawQ) : ldq(s.q);
             for (int j = 0; j < m.sphN; j++)
             {
                 V3 c = sp + rot(sq, ld(m.sph[j].c));
@@ -3433,6 +3438,31 @@ MRP_API float mrp_flt_seg(World* w, const float* a, const float* b, float r, int
     return t;
 }
 
+// 化物の光の柱の今の線 (描いている物と同じ: 出る所 3・向き 3・ビルや地面で止まった長さ 1)。柱が出ていなければ 0
+MRP_API int32_t mrp_flt_abyss_seg(World* w, int32_t idx, float* out)
+{
+    if (!w || idx < 0 || idx >= MaxShips) return 0;
+    Ship& s = w->ship[idx];
+    if (!s.alive || s.model != 1 || s.abyssV <= 0.3f) return 0;
+    V3 tp, td;
+    if (!AbyssTip(w, s, tp, td)) return 0;
+    st(out, tp); st(out + 3, td);
+    out[6] = s.abyssLen;
+    return 1;
+}
+
+// 化物の見えている顎の噛む点 (描く姿)。印が無ければ 0
+MRP_API int32_t mrp_flt_abyss_bite(World* w, int32_t idx, float* out)
+{
+    if (!w || idx < 0 || idx >= MaxShips) return 0;
+    Ship& s = w->ship[idx];
+    if (!s.alive || s.model != 1) return 0;
+    V3 p, d;
+    if (!AbyssMarker(w, s, MkAbyssBite, p, d)) return 0;
+    st(out, p);
+    return 1;
+}
+
 // 船 idx を今の位置に根付かせる (on = 0 で外す)。向きは今の向きから始め、左右と上下だけ回る
 MRP_API void mrp_flt_anchor(World* w, int32_t idx, int32_t on)
 {
@@ -3509,8 +3539,8 @@ MRP_API void mrp_flt_fire(World* w, int32_t idx, int32_t big)
     if (idx < 0 || idx >= MaxShips) return;
     Ship& s = w->ship[idx];
     if (!s.alive) return;
-    Q4 q = ldq(s.q);
-    FireMain(w, s, idx, ld(s.p), q, ld(s.v), rot(q, v3(0, 0, 1)), big != 0, 0);
+    Q4 q = ldq(s.drawQ);
+    FireMain(w, s, idx, ld(s.drawP), q, ld(s.v), rot(q, v3(0, 0, 1)), big != 0, 0);
 }
 
 // 横転の回避の残り (向き付き: 右 = 正・左 = 負・回避していなければ 0)。遠くの船へ送る

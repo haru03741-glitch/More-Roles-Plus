@@ -102,13 +102,14 @@ internal static unsafe class Monster
     private static int _beamStage;
     private static float _openT;
     internal static int Bites, Tongues, Grabs; // 確認用: 申告した数・引かれた数
+    internal static float BeamErrMax; // 確認用: 最後の柱の、向きの値の線と描いている柱の向きの差の最大 (度)
 
     // 確かめ用 (bridge): 口を開いたままにする / 光の柱を 1 回出す
     internal static bool ForceHold;
     internal static bool ForceTongue;
 
     internal static string Stat() =>
-        $"jaw={Jaw:0.00} tongue={Tongue:0.00} open={_openT:0.00} bites={Bites} tongues={Tongues} grabs={Grabs} flinch={(_flinchUntil > FlightWire.Mono() ? 1 : 0)} pull={(_pullUntil > FlightWire.Mono() ? 1 : 0)}";
+        $"jaw={Jaw:0.00} tongue={Tongue:0.00} open={_openT:0.00} bites={Bites} tongues={Tongues} grabs={Grabs} flinch={(_flinchUntil > FlightWire.Mono() ? 1 : 0)} pull={(_pullUntil > FlightWire.Mono() ? 1 : 0)} beamErr={BeamErrMax:0.0}";
 
     // 毎フレーム (Arena.Tick のシムの前)。化物なら技を進め、席の船なら光の柱に引かれる
     internal static void TickLocal(IntPtr world, int local, int model, ref FlightNative.Input input, float dt)
@@ -135,6 +136,7 @@ internal static unsafe class Monster
         {
             _tongueAt = now;
             _tongueHit = false;
+            BeamErrMax = 0f;
             int st = Battle.MonsterStage;
             _tongueReady = now + TongueWaitAt(st);
             TongueHold = Arena.MonsterRooted ? HoldSec[st] : HoldSec[0];
@@ -216,12 +218,12 @@ internal static unsafe class Monster
         _tongueReady = _biteReady = 0;
         OpenAt = ShutAt = -1e9;
         ForceHold = ForceTongue = false;
+        BeamErrMax = 0f;
     }
 
     // 光の柱 (付け根 → 先) とスケルドの中心の距離
     private static bool TongueTouches(IntPtr world, int local, float ext)
     {
-        if (!SeatPose(out float sx, out float sy, out float sz)) return false;
         float* m = stackalloc float[10];
         FlightNative.Get(world, local, m);
         float len = _tongueRest + ext * ReachAt(_beamStage);
@@ -230,9 +232,27 @@ internal static unsafe class Monster
         ax += m[0]; ay += m[1]; az += m[2];
         bx += m[0]; by += m[1]; bz += m[2];
         float dx = bx - ax, dy = by - ay, dz = bz - az;
-        // 柱はビルで止まる (C++ の柱の見た目と同じ線・太さ)。間に棟があれば、その手前までしか届かない
-        float hitT = CityHit(world, ax, ay, az, bx, by, bz, 6f * _shapeK);
-        if (hitT >= 0f) { dx *= hitT; dy *= hitT; dz *= hitT; }
+        float* g = stackalloc float[7];
+        if (FlightNative.AbyssSeg(world, local, g) != 0)
+        {
+            // 描いている柱の線で当てる (のけぞり・震え・体の遅れで、向きの値の線と見えている柱がずれる)。長さはビルや地面で止まった所まで
+            float sl = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (sl > 1e-4f)
+            {
+                float c = (dx * g[3] + dy * g[4] + dz * g[5]) / sl;
+                float err = MathF.Acos(Math.Clamp(c, -1f, 1f)) * (180f / MathF.PI);
+                if (err > BeamErrMax) BeamErrMax = err;
+            }
+            ax = g[0]; ay = g[1]; az = g[2];
+            dx = g[3] * g[6]; dy = g[4] * g[6]; dz = g[5] * g[6];
+        }
+        else
+        {
+            // 柱はビルで止まる (C++ の柱の見た目と同じ線・太さ)。間に棟があれば、その手前までしか届かない
+            float hitT = CityHit(world, ax, ay, az, bx, by, bz, 6f * _shapeK);
+            if (hitT >= 0f) { dx *= hitT; dy *= hitT; dz *= hitT; }
+        }
+        if (!SeatPose(out float sx, out float sy, out float sz)) return false;
         float l2 = dx * dx + dy * dy + dz * dz;
         float u = l2 > 1e-6f ? ((sx - ax) * dx + (sy - ay) * dy + (sz - az) * dz) / l2 : 0f;
         u = u < 0f ? 0f : u > 1f ? 1f : u;
@@ -246,12 +266,21 @@ internal static unsafe class Monster
         if (!SeatPose(out float sx, out float sy, out float sz)) return false;
         float* m = stackalloc float[10];
         FlightNative.Get(world, local, m);
-        Rot(m, 0f, _biteY, _biteZ, out float bx, out float by, out float bz);
-        float dx = m[0] + bx - sx, dy = m[1] + by - sy, dz = m[2] + bz - sz;
+        BitePoint(world, local, m, out float bx, out float by, out float bz);
+        float dx = bx - sx, dy = by - sy, dz = bz - sz;
         // 噛む口と船の間に棟があれば噛めない (ビルの陰に隠れる)
-        if (CityHit(world, m[0] + bx, m[1] + by, m[2] + bz, sx, sy, sz, 0f) >= 0f) return false;
+        if (CityHit(world, bx, by, bz, sx, sy, sz, 0f) >= 0f) return false;
         float r = BiteRadius;
         return dx * dx + dy * dy + dz * dz <= r * r;
+    }
+
+    // 見えている顎の噛む点 (描く姿: のけぞり・突き出し・震え込み)。読めなければ向きの値 m から
+    private static void BitePoint(IntPtr world, int idx, float* m, out float x, out float y, out float z)
+    {
+        float* g = stackalloc float[3];
+        if (FlightNative.AbyssBite(world, idx, g) != 0) { x = g[0]; y = g[1]; z = g[2]; return; }
+        Rot(m, 0f, _biteY, _biteZ, out x, out y, out z);
+        x += m[0]; y += m[1]; z += m[2];
     }
 
     // 線分 a→b が街の物に当たる所 (0..1・当たらなければ -1)
@@ -285,8 +314,8 @@ internal static unsafe class Monster
         if (slot < 0 || !Arena.SlotState(slot, m)) { _pullUntil = 0; return; }
         float* me = stackalloc float[10];
         FlightNative.Get(world, local, me);
-        Rot(m, 0f, _biteY, _biteZ, out float bx, out float by, out float bz);
-        float dx = m[0] + bx - me[0], dy = m[1] + by - me[1], dz = m[2] + bz - me[2];
+        BitePoint(world, slot, m, out float bx, out float by, out float bz);
+        float dx = bx - me[0], dy = by - me[1], dz = bz - me[2];
         float d = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
         if (d < PullStop * _shapeK) { _pullUntil = 0; return; }
         float k = PullSpeed * _shapeK / d;
