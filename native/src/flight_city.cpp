@@ -34,7 +34,7 @@ const float InnerR = 1500.0f;   // ここより内は区画を細かく分けて
 const float TileSize = 1200.0f; // メッシュを分ける升 (見えない升は描かれない)
 const int Tiles = 8;            // 升の数 (片側)
 const float TowerX = 380.0f, TowerZ = 560.0f; // 電波塔の位置
-const float TowerK = 1.5f;      // 電波塔の実寸からの倍率 (縦横同じ)
+const float TowerK = 2.4f;      // 電波塔の実寸からの倍率 (縦横同じ・足元の公園 (生成器の 54 m × 横 3) に脚の台が収まる上限近く)
 const float MaxH = 450.0f;      // 建物の高さの上限
 
 inline uint32_t H(uint32_t x)
@@ -227,7 +227,16 @@ void Beam(Mesh& m, const float* a, const float* b, float r, const uint8_t* col)
             p0[k] = a[k] + e0[k] * r; p1[k] = a[k] + e1[k] * r;
             p2[k] = b[k] + e1[k] * r; p3[k] = b[k] + e0[k] * r;
         }
+        int v0 = (int)m.v.size();
         Quad(m, p1, p0, p3, p2, n, MBeam, col, 0, 0, 1, L);
+        // 軸から頂点へのずれ (k.y = x・k.z = z・k.w = 64 + y)。遠くで画素より細くなった鉄骨をシェーダが画素の幅まで太らせる。
+        // k.x = 0 は崩れない印・k.w は 32 より上に置く (負の k.w は崩れの式が折れる棟/割れた棟の印として読む)
+        const float* off[4] = { e1, e0, e0, e1 };
+        for (int q = 0; q < 4; q++)
+        {
+            V& vx = m.v[v0 + q];
+            vx.k[1] = off[q][0] * r; vx.k[2] = off[q][2] * r; vx.k[3] = 64.0f + off[q][1] * r;
+        }
     }
 }
 
@@ -1104,9 +1113,13 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
         {
             float cx = X + sx[j] * W(0) * k, cz = Z + sz[j] * W(0) * k;
             Box(m, cx - 5 * k, cz - 5 * k, cx + 5 * k, cz + 5 * k, G, G + 4 * k, G, MRoad, MRoad, conc);
-            float ox = cx + sx[j] * 9 * k, oz = cz + sz[j] * 9 * k;
-            Box(m, ox - 9 * k, oz - 9 * k, ox + 9 * k, oz + 9 * k, G, G + 11 * k, G, MWall, MRoof, hall);
-            AddBox(c, ox - 9 * k, oz - 9 * k, ox + 9 * k, oz + 9 * k, G, G + 11 * k, -1);
+            // 入口の建物は面の真ん中の内側 (脚の外の角へ置くと足元の公園からはみ出す)
+            float dx = j == 0 ? 0.0f : (j == 1 ? 1.0f : (j == 2 ? 0.0f : -1.0f)), dz = j == 0 ? -1.0f : (j == 2 ? 1.0f : 0.0f);
+            float rr = (W(0) - 9.0f) * k, hw = 7.0f * k, hd = 4.5f * k;
+            float ox = X + dx * rr, oz = Z + dz * rr;
+            float ex = dx != 0 ? hd : hw, ez = dx != 0 ? hw : hd;
+            Box(m, ox - ex, oz - ez, ox + ex, oz + ez, G, G + 8 * k, G, MWall, MRoof, hall);
+            AddBox(c, ox - ex, oz - ez, ox + ex, oz + ez, G, G + 8 * k, -1);
         }
     }
     // 第一の台 (70 m): 鉄骨の床板と手すり

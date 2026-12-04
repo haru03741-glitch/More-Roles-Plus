@@ -199,6 +199,17 @@ Shader "MRP/FlightCity"
                 float mat = code - wcls * 8.0;
                 float3 wp = o.wp;
                 if (mat == 3.0 && gcls > 0.5) wp += (_WorldSpaceCameraPos - wp) * (gcls * 4e-5);
+                // 鉄骨は遠くで画素より細くなると途切れてちらつく: 太さを 1.5 画素まで広げ、本来の太さとの比で暗くする (覆う割合の近似)
+                // 軸からのずれ = (k.y, k.w - 64, k.z) (flight_city.cpp の Beam)
+                if (mat == 2.0 && v.k.w > 32.0)
+                {
+                    float3 ko = float3(v.k.y, v.k.w - 64.0, v.k.z);
+                    float r = max(length(ko), 1e-4);
+                    float px = length(o.wp - _WorldSpaceCameraPos) * 2.0 / (UNITY_MATRIX_P[1][1] * _ScreenParams.y);
+                    float rr = max(r, 0.75 * px);
+                    wp += mul((float3x3)unity_ObjectToWorld, ko) * (rr / r - 1.0);
+                    o.ruin.y = r / rr;
+                }
                 o.pos = UnityWorldToClipPos(wp);
                 o.rel = o.wp - _WorldSpaceCameraPos;
                 o.n = float4(normalize(mul((float3x3)unity_ObjectToWorld, nrm)), mat);
@@ -1013,13 +1024,24 @@ Shader "MRP/FlightCity"
                 {
                     // 塔の鉄骨: 下から照らされて自ら光って見える (上へ行くほど少し暗い)
                     float hgt = i.wp.y - _MrpCity.y;
-                    // a = 1 は背の高い塔 (634 m の塔・上まで照らされる)
+                    // a = 1 は架空の街の電波塔 (高さ約 1300・上まで照らされる)
                     float span = i.col.a > 0.002 ? 1900.0 : 780.0;
-                    c = i.col.rgb * (1.25 - hgt / span) * (0.75 + 0.25 * n.y * n.y);
+                    float form = 0.75 + 0.25 * n.y * n.y;
+                    if (i.col.a > 0.002)
+                    {
+                        // 足元の外に並ぶ投光器が斜め下から照らす: 外と下を向く面が明るく、内側と上を向く面は空の照り返しだけ
+                        float2 rd = i.wp.xz - _MrpCityOrg.xy - float2(380.0, 560.0);
+                        float2 od = rd * rsqrt(dot(rd, rd) + 1.0);
+                        float3 toL = float3(od.x * 0.55, -0.83, od.y * 0.55);
+                        form = 0.22 + 1.05 * saturate(dot(n, toL)) + 0.1 * saturate(n.y);
+                    }
+                    c = i.col.rgb * (1.25 - hgt / span) * form;
                     // 停電の間は下からの光が消え、てっぺんと展望台の障害灯の脈にだけ赤く浮かぶ
                     float p = frac(max(_MrpCityAlarm.x, 0.0) / 2.2) * 2.2;
                     float beat = smoothstep(0.0, 0.08, p) * exp(-p / 0.8);
                     c *= lerp(0.08 + 0.4 * beat * saturate(hgt / 300.0), 1.0, i.power);
+                    // 細い鉄骨は覆う割合だけ暗く (重なった格子は不透明の一番手前だけが残るので、割合そのままより根を取って明るめに)
+                    c *= i.ruin.y > 0.0 ? sqrt(i.ruin.y) : 1.0;
                     albedo = 0.1;
                 }
                 else if (mat < 3.5)
