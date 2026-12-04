@@ -1267,7 +1267,11 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
         RealStyle(usage, hReal, storeys, area, h, fac, lit);
         uint8_t col[4] = { (uint8_t)(h >> 8), FacG(fac), (uint8_t)(lit * 255), (uint8_t)(H(h ^ 0xabc) & 7) };
         float cx = (mn[0] + mx[0]) * 0.5f, cz = (mn[1] + mx[1]) * 0.5f;
-        Mesh& m = ch.At(cx, cz, np * 4 + ntri * 3);
+        // 細長く高い棟は壁を上下 2 段に分け、継ぎ目に蓋 (下の段) と底 (上の段) を張る (Building と同じ・mrp_flt_city_topple で折る)
+        float tallH = y1 - G, minW = fminf(mx[0] - mn[0], mx[1] - mn[1]);
+        bool split = tallH >= 150.0f && tallH >= 1.4f * minW;
+        float ys = split ? G + tallH * 0.5f : y1;
+        Mesh& m = ch.At(cx, cz, split ? np * 8 + ntri * 9 : np * 4 + ntri * 3);
         Bld b;
         b.mesh = (int32_t)(&m - c.mesh.data());
         b.v0 = (int32_t)m.v.size();
@@ -1277,30 +1281,45 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
         // 窓の升: 横は高さの縮尺にそろえ (縦横の比を実物のまま)・縦は階の数があれば 1 階 = 3.8 に合わせる
         float vs = storeys > 0 ? 3.8f * storeys / ((y1 - G) > 1 ? (y1 - G) : 1) : 1.0f;
         float us = RH / RS;
-        float run = 0;
-        for (int k = 0; k < np; k++)
-        {
-            int k1 = (k + 1) % np;
-            float ax = xz[k * 2], az = xz[k * 2 + 1], bxp = xz[k1 * 2], bzp = xz[k1 * 2 + 1];
-            float dx = bxp - ax, dz = bzp - az, L = sqrtf(dx * dx + dz * dz);
-            if (L < 1e-3f) continue;
-            float n[3] = { dz / L, 0, -dx / L }; // 反時計回りの足跡の外向き
-            float p0[3] = { ax, y0, az }, p1[3] = { bxp, y0, bzp }, p2[3] = { bxp, y1, bzp }, p3[3] = { ax, y1, az };
-            int wk = wcl && wcl[k] <= 2 ? wcl[k] : 0;
-            Quad(m, p0, p1, p2, p3, n, MWall, col, run * us, (y0 - G) * vs, (run + L) * us, (y1 - G) * vs, wk);
-            run += L;
-        }
-        {
-            float up[3] = { 0, 1, 0 };
+        // 壁の段 (ya..yb) と、足跡の三角で張る水平の面 (y・上向きか下向きか)
+        auto walls = [&](float ya, float yb) {
+            float run = 0;
+            for (int k = 0; k < np; k++)
+            {
+                int k1 = (k + 1) % np;
+                float ax = xz[k * 2], az = xz[k * 2 + 1], bxp = xz[k1 * 2], bzp = xz[k1 * 2 + 1];
+                float dx = bxp - ax, dz = bzp - az, L = sqrtf(dx * dx + dz * dz);
+                if (L < 1e-3f) continue;
+                float n[3] = { dz / L, 0, -dx / L }; // 反時計回りの足跡の外向き
+                float p0[3] = { ax, ya, az }, p1[3] = { bxp, ya, bzp }, p2[3] = { bxp, yb, bzp }, p3[3] = { ax, yb, az };
+                int wk = wcl && wcl[k] <= 2 ? wcl[k] : 0;
+                Quad(m, p0, p1, p2, p3, n, MWall, col, run * us, (ya - G) * vs, (run + L) * us, (yb - G) * vs, wk);
+                run += L;
+            }
+        };
+        auto flat = [&](float y, float ny) {
+            float nn[3] = { 0, ny, 0 };
             for (int t = 0; t < ntri; t++)
             {
                 int i0 = tri[t * 3], i1 = tri[t * 3 + 1], i2 = tri[t * 3 + 2];
                 if (i0 >= np || i1 >= np || i2 >= np) continue;
-                float a[3] = { xz[i0 * 2], y1, xz[i0 * 2 + 1] }, bb[3] = { xz[i1 * 2], y1, xz[i1 * 2 + 1] }, cc[3] = { xz[i2 * 2], y1, xz[i2 * 2 + 1] };
+                float a[3] = { xz[i0 * 2], y, xz[i0 * 2 + 1] }, bb[3] = { xz[i1 * 2], y, xz[i1 * 2 + 1] }, cc[3] = { xz[i2 * 2], y, xz[i2 * 2 + 1] };
                 float ua[2] = { a[0], a[2] }, ub[2] = { bb[0], bb[2] }, uc[2] = { cc[0], cc[2] };
-                Tri(m, a, bb, cc, up, MRoof, col, ua, ub, uc);
+                Tri(m, a, bb, cc, nn, MRoof, col, ua, ub, uc);
             }
+        };
+        walls(y0, ys);
+        if (split)
+        {
+            flat(ys, 1);
+            b.vUp = (int32_t)m.v.size();
+            walls(ys, y1);
+            flat(ys, -1);
+            b.seam = 1; b.seamY = ys;
         }
+        flat(y1, 1);
+        b.wallTop = y1;
+        b.u[0] = mn[0]; b.u[1] = mn[1]; b.u[2] = mx[0]; b.u[3] = mx[1];
         for (int k = 0; k < nbox; k++)
         {
             int16_t q[5]; memcpy(q, bx + k * 10, 10);
@@ -1502,8 +1521,9 @@ MRP_API int32_t mrp_flt_city_topple(void* p, int32_t k, float t0, float hfrac, f
         {
             V& v = m.v[i];
             if (fabsf(v.p[1] - b.seamY) > 0.01f) continue;
+            // 壁の uv の縦は地面からの高さに比例する (焼いた街は階の倍率が掛かる) ので比で動かす。蓋と底の uv は xz
+            if (v.n[1] == 0 && b.seamY - G > 1e-3f) v.uv[1] *= (hb - G) / (b.seamY - G);
             v.p[1] = hb;
-            if (v.n[1] == 0) v.uv[1] = hb - G; // 壁の uv の縦 = 地面からの高さ (蓋と底の uv は xz)
         }
         b.seamY = hb;
     }
