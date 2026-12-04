@@ -1963,7 +1963,7 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
         bool fresh = s.touchT <= 0;
         s.touchT = 0.25f;
         V3 fwd = rot(q, v3(0, 0, 1));
-        V3 v = fwd * s.speed + ld(s.bumpV);
+        V3 v = fwd * s.speed + ld(s.bumpV) + ld(s.slipV);
         float vn = dot(v, n);
         if (vn >= 0) continue;
         float impact = -vn;
@@ -1994,6 +1994,7 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
         // 速さへ戻す: 機首の向きの成分が新しい速さ (増やさない)・残りは跳ね返る速さ (すぐ減る)
         s.speed = clampf(dot(v2, fwd), 0, s.speed);
         st(s.bumpV, v2 - fwd * s.speed);
+        s.slipV[0] = s.slipV[1] = s.slipV[2] = 0; // 横滑りは跳ね返りの速さへ入れた
         if (fresh && impact > 2.0f)
         {
             // 傷みは垂直な速さの 2 乗 (かすりは軽く、全速の正面は重い)
@@ -2693,8 +2694,12 @@ static void StepAnchored(World* w, Ship& s, int idx, const Input& in, float dt)
 {
     const float* P = w->prm;
     float inPitch = clampf(in.pitch, -1, 1), inYaw = clampf(in.yaw, -1, 1);
-    s.pitchV = approach(s.pitchV, inPitch * P[PAnchorPitch] * Deg, P[PTurnResp] * 0.4f, dt);
-    s.yawV = approach(s.yawV, inYaw * P[PAnchorTurn] * Deg, P[PTurnResp] * 0.4f, dt);
+    // 回り始めと止まりに重さを出す: 角速度の変わる速さに上限 (度/秒²)。0 なら上限なし
+    float cap = P[PAnchorAccel] > 0 ? P[PAnchorAccel] * Deg * dt : 1e9f;
+    float pv = approach(s.pitchV, inPitch * P[PAnchorPitch] * Deg, P[PTurnResp] * 0.4f, dt);
+    float yv = approach(s.yawV, inYaw * P[PAnchorTurn] * Deg, P[PTurnResp] * 0.4f, dt);
+    s.pitchV += clampf(pv - s.pitchV, -cap, cap);
+    s.yawV += clampf(yv - s.yawV, -cap, cap);
     s.rollV = 0;
     s.anchorYaw += s.yawV * dt;
     if (s.anchorYaw > Pi) s.anchorYaw -= 2 * Pi; else if (s.anchorYaw < -Pi) s.anchorYaw += 2 * Pi;
@@ -2706,6 +2711,7 @@ static void StepAnchored(World* w, Ship& s, int idx, const Input& in, float dt)
     s.speed = P[PCruise];
     s.dodgeT = s.uturnT = 0;
     s.bumpV[0] = s.bumpV[1] = s.bumpV[2] = 0;
+    s.slipV[0] = s.slipV[1] = s.slipV[2] = 0;
     st(s.v, v); stq(s.q, q);
     StepGuns(w, s, idx, in, p, q, v, rot(q, v3(0, 0, 1)), dt);
 }
@@ -2740,8 +2746,11 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
         inYaw = inYaw + (clampf(lx * 3.0f, -1, 1) - inYaw) * k * 0.5f;
     }
 
-    s.pitchV = approach(s.pitchV, inPitch * P[PPitchRate] * Deg, P[PTurnResp], dt);
-    s.yawV = approach(s.yawV, inYaw * P[PYawRate] * Deg, P[PTurnResp], dt);
+    // 加速している間は曲がりにくい (速く飛ぶほど大回り = 逃げるか、回り込むかの選択)
+    float boostN = P[PBoost] > P[PCruise] ? clampf((s.speed - P[PCruise]) / (P[PBoost] - P[PCruise]), 0, 1) : 0;
+    float turnK = 1.0f + (P[PBoostTurn] - 1.0f) * boostN;
+    s.pitchV = approach(s.pitchV, inPitch * P[PPitchRate] * turnK * Deg, P[PTurnResp], dt);
+    s.yawV = approach(s.yawV, inYaw * P[PYawRate] * turnK * Deg, P[PTurnResp], dt);
     s.rollV = approach(s.rollV, inRoll * P[PRollRate] * Deg, P[PTurnResp], dt);
 
     s.uturnCd = s.uturnCd > 0 ? s.uturnCd - dt : 0;
@@ -2794,7 +2803,20 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
         q = qmul(q, qaxis(v3(0, 0, 1), -s.rollV * dt));
     }
     q = qnorm(q);
+    V3 fwdOld = fwd;
     fwd = rot(q, v3(0, 0, 1)); right = rot(q, v3(1, 0, 0));
+
+    // 横滑り: 曲がっても今までの速さはすぐには機首の向きへ揃わず、横の摩擦 (PGrip) で揃っていく。
+    // 宙返りは向きを丸ごと入れ替える技なので滑りを持ち越さない
+    V3 slip = ld(s.slipV);
+    if (P[PGrip] > 0 && s.uturnT <= 0)
+    {
+        V3 carried = fwdOld * s.speed;
+        slip = slip + (carried - fwd * dot(carried, fwd));
+        slip = slip * expf(-P[PGrip] * dt);
+        slip = slip - fwd * dot(slip, fwd);
+    }
+    else slip = v3(0, 0, 0);
 
     // 速さ: 加速と減速は同じ溜めを使い、離して少し待つと戻る
     float target = P[PCruise];
@@ -2812,9 +2834,15 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
     }
     else if (s.boostWait > 0) s.boostWait -= dt;
     else s.boost = clampf(s.boost + P[PBoostRegen] * dt, 0, P[PBoostMax]);
+    // 急に曲がると速さが落ちる (曲がりきってから戻る)
+    {
+        float pr = P[PPitchRate] * Deg, yr = P[PYawRate] * Deg;
+        float tp = pr > 0 ? s.pitchV / pr : 0, ty = yr > 0 ? s.yawV / yr : 0;
+        target *= 1.0f - P[PTurnBleed] * clampf(sqrtf(tp * tp + ty * ty), 0, 1);
+    }
     s.speed = approach(s.speed, target, P[PSpeedResp], dt);
 
-    V3 v = fwd * s.speed;
+    V3 v = fwd * s.speed + slip;
     if (s.dodgeT > 0)
     {
         float T = P[PDodgeTime];
@@ -2827,6 +2855,7 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
     V3 bump = ld(s.bumpV);
     v = v + bump;
     st(s.bumpV, bump * expf(-5.0f * dt));
+    st(s.slipV, slip);
     p = p + v * dt;
     if (w->city) CityShip(w, s, idx, p, q, dt);
     // 下限 (街の地面のすぐ上) を抜けない
@@ -3097,7 +3126,18 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
     Q4 q = ldq(s.q);
     // 曲がる向きへ傾け、機首を引く向きへ少し寄せる。遠くの船も向きの差の信号から同じに動く
     float yawN = s.sig[SgYaw], pitchN = s.sig[SgPitch];
-    Spring(s.bank, s.bankV, -yawN * P[PBankMax] * Deg, P[PBankResp], P[PBankDamp], dt);
+    float bankT = -yawN * P[PBankMax] * Deg;
+    if (s.anchored)
+    {
+        // 根を張った形: 船のように大きく傾けず、回る向きへ首を少し傾けるだけ。体は狙いに遅れて付いてくる (重い物を回す)。
+        // 角速度は信号から戻す (遠くの画面でも向きの差から同じに出る)
+        float yawVel = yawN * P[PYawRate] * Deg, pitchVel = pitchN * P[PPitchRate] * Deg;
+        float at = P[PAnchorTurn] * Deg;
+        bankT = at > 0 ? -clampf(yawVel / at, -1, 1) * P[PAnchorBank] * Deg : 0;
+        Spring(s.lagYaw, s.lagYawV, -yawVel * P[PAnchorLag], 5.0f, 1.0f, dt);
+        Spring(s.lagPitch, s.lagPitchV, -pitchVel * P[PAnchorLag], 5.0f, 1.0f, dt);
+    }
+    Spring(s.bank, s.bankV, bankT, P[PBankResp], P[PBankDamp], dt);
     Spring(s.lean, s.leanV, pitchN * P[PPitchLean] * Deg, P[PBankResp], P[PBankDamp], dt);
     for (int k = 0; k < 3; k++)
     {
@@ -3175,7 +3215,8 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
         spin = -(float)s.dodgeDir * 2 * Pi * e;
         dyaw = (float)s.dodgeDir * P[PDodgeYaw] * Deg * sinf(u * Pi) * (1.0f - u * 0.5f);
     }
-    Q4 d = qmul(qaxis(v3(0, 1, 0), dyaw + s.jolt[1]), qaxis(v3(1, 0, 0), -s.lean + swayP + s.jolt[0] - rearRad));
+    float lean = s.anchored ? s.lagPitch : s.lean; // 根を張った形の上下は遅れの分だけ (船の機首の寄せは使わない)
+    Q4 d = qmul(qaxis(v3(0, 1, 0), dyaw + s.jolt[1] + s.lagYaw), qaxis(v3(1, 0, 0), -lean + swayP + s.jolt[0] - rearRad));
     d = qmul(d, qaxis(v3(0, 0, 1), s.bank + spin + swayR + s.jolt[2]));
     stq(s.poseQ, qnorm(qmul(q, d)));
     stq(s.drawQ, ldq(s.poseQ));
@@ -3474,6 +3515,8 @@ MRP_API void mrp_flt_anchor(World* w, int32_t idx, int32_t on)
     s.anchorPitch = asinf(clampf(f.y, -1, 1));
     s.v[0] = s.v[1] = s.v[2] = 0;
     s.bumpV[0] = s.bumpV[1] = s.bumpV[2] = 0;
+    s.slipV[0] = s.slipV[1] = s.slipV[2] = 0;
+    s.lagYaw = s.lagYawV = s.lagPitch = s.lagPitchV = 0;
 }
 
 // 動く部品と、印が乗る部品 (mkPart は印の数だけ・無ければ null)。mrp_flt_model の後に呼ぶ

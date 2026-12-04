@@ -15,7 +15,7 @@ const int MaxSpheres = 160;
 const int MaxMarkers = 32;
 const int MaxEvents = 128;
 const int MaxSnaps = 12;
-const int MaxParams = 96;
+const int MaxParams = 128;
 const int MaxParticles = 2048;
 const int MaxDust = 320;
 const int MaxParts = 48;   // 船 1 隻の動く部品 (翼・舵・噴射口の首振り・姿勢制御の噴射など)
@@ -46,6 +46,7 @@ enum Param
     PGroundY, PCarTime,
     PAnchorTurn, PAnchorPitch, PAnchorPitchMax, PAnchorPitchDown,
     PCrashFriction, PCrashSpin,
+    PGrip, PBoostTurn, PTurnBleed, PAnchorAccel, PAnchorLag, PAnchorBank,
     ParamCount
 };
 
@@ -170,6 +171,8 @@ struct Ship
     float rear, rearV, jawPrev, beamPrev, chargePrev; int32_t snapped, stagePrev; // 根を張った化物の描く姿: のけぞり (度)・前の刻みの顎と柱・噛んだ突き出しを出したか
     int32_t anchored;            // 根を張って動かない (向きだけ回る)
     float anchorYaw, anchorPitch; // 根を張った形の向き (ラジアン)
+    float lagYaw, lagYawV, lagPitch, lagPitchV; // 根を張った形の描く体が狙いに遅れて付いてくる分 (ラジアン・ばね)
+    float slipV[3];              // 曲がった後も残る横滑りの速さ (世界の向き・横の摩擦で減る)
 };
 
 // kind 0 = 戦いの弾・1 = 砲台が小惑星を撃つ光線 (船に当たらず、届いた所で小惑星が砕ける)
