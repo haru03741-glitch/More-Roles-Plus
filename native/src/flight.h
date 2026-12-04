@@ -20,6 +20,8 @@ const int MaxParticles = 2048;
 const int MaxDust = 320;
 const int MaxParts = 48;   // 船 1 隻の動く部品 (翼・舵・噴射口の首振り・姿勢制御の噴射など)
 const int MaxScars = 4;    // 船 1 隻の撃たれた跡 (シェーダの配列 = MaxShips * MaxScars)
+const int MaxDents = 6;    // 船 1 隻のぶつかったへこみ (シェーダの配列 = MaxShips * MaxDents * 2)
+const int MaxCracks = 12;  // ビルの壁に入ったひび (シェーダの配列 = MaxCracks * 2)
 const int MaxFrags = 24;   // ちぎれて飛ぶ燃える破片
 const int PartShips = 2;   // 部品を動かす船の数 (番号 0..1)。シェーダの配列の長さ = PartShips * MaxParts * 2
 
@@ -56,7 +58,7 @@ enum MarkerKind { MkMuzzle = 1, MkEngine = 2, MkSector = 3, MkTurret = 4, MkHatc
 // EvBuilding = 弾や船がビルに当たった (a = 当てた船 (-1 = 船の外の弾)・b = 棟の番号・c = 0x10000 自分の弾・0x20000 船がぶつかった・f = 削った量)
 // EvScrape = 自分の船がビルを擦った/ぶつかった (a = 船・c = 1 正面からぶつかった・f = 強さ 0..1)
 // EvAbyss = 根を張った化物の技の瞬間 (a = 船・c = 0 溜め始め・1 柱が出た・2 噛んだ・3 傷んで段が上がった)。音を鳴らす合図 (どの画面でも同じ値から出る)
-enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10, EvAbyss = 11 };
+enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10, EvAbyss = 11, EvDent = 12, EvCrack = 13 };
 
 // 街の当たり (flight_city.cpp が作って持ち、場面の間だけ World が借りる)。軸に沿った箱を区画の升に入れた表
 // 向きの付いた箱: mn/mx は (pv を軸に rc/rs だけ回した) 箱の向きの座標。軸に沿った箱は rc = 1・rs = 0・pv = 0
@@ -154,6 +156,9 @@ struct Ship
     // 撃たれた跡 (船の中の位置・半径・熱 1→0)。煙と火 (化物は傷から漏れる光と血) はここから出て、シェーダが焦げ跡を描く
     float scarP[MaxScars][3], scarR[MaxScars], scarHeat[MaxScars];
     int32_t scarN, scarNext;
+    // ぶつかってへこんだ所 (船の中の位置・押し込まれた向き・半径・深さ)。シェーダが頂点を押し込み、陰と剥げた塗装を描く
+    float dentP[MaxDents][3], dentA[MaxDents][3], dentR[MaxDents], dentD[MaxDents];
+    int32_t dentN;
     float smokeT;
     float abyssV, abyssEmit;     // 化物の光の柱の技の値 (遠くの化物は状態の刻みをなめらかに追う)・粒を出す間隔の残り
     float abyssLen;              // 光の柱が今届いている長さ (ビルに当たるとそこで止まる)・abyssBurn = 棟を焼く削りの溜まり
@@ -187,6 +192,8 @@ struct Burn { float p[3], n[3], age, life; int32_t bld, alive; }; // life = 燃�
 // 撃たれて燃えている車 (ビルの火元とは別の枠・古い物から火が収まって焦げた殻だけになる)
 const int MaxCarFires = 12;
 struct CarFire { float p[3], age; int32_t alive; };
+// 船がぶつかった壁のひび (当たった点・壁の外向きの法線・広がる半径・強さ 0..1)。棟が崩れるとシェーダが描かなくなる
+struct Crack { float p[3], n[3], r, k; int32_t bld, seed, alive; };
 // 船からちぎれて飛ぶ破片 (同じ動きの欠片の粒を 1 つ出し、ここは後ろに煙と火を引くだけ)。model 1 = 化物 (光と血を引く)
 struct Frag { float p[3], v[3]; float age, life, drag, emitT; int32_t alive, model; };
 
@@ -218,6 +225,8 @@ struct World
     int32_t carFireNext;
     Frag frag[MaxFrags];
     int32_t fragNext;
+    Crack crack[MaxCracks];
+    int32_t crackNext;
 };
 
 // 自分の船の入力 (-1..1)

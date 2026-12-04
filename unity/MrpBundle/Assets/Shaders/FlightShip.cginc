@@ -48,3 +48,80 @@ float ApplyPart(float part, inout float4 pos, inout float3 n1, inout float3 n2)
     n2 = QRot(q, n2);
     return t.w;
 }
+
+// ビルにぶつかったへこみ (船ごとに 6 個 × 2 = (形の座標の位置 xyz・半径) (押し込む向き xyz・深さ))。_DentBase = この船の始まり (-1 = 無し)。
+// 形は (1 - (r/R)^2)^2 の窪みに、縁ほど強いしわ (板が縮んで波打つ所) と縁の盛り上がりを足した物。頂点を押し込み、画素では同じ式の傾きで陰を付ける
+float4 _MrpFltDents[96];
+float _DentBase;
+
+float DentHash(float3 p)
+{
+    p = frac(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return frac((p.x + p.y) * p.z);
+}
+
+float DentNoise(float3 p)
+{
+    float3 i = floor(p), f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = lerp(DentHash(i), DentHash(i + float3(1, 0, 0)), f.x);
+    float b = lerp(DentHash(i + float3(0, 1, 0)), DentHash(i + float3(1, 1, 0)), f.x);
+    float c = lerp(DentHash(i + float3(0, 0, 1)), DentHash(i + float3(1, 0, 1)), f.x);
+    float d = lerp(DentHash(i + float3(0, 1, 1)), DentHash(i + float3(1, 1, 1)), f.x);
+    return lerp(lerp(a, b, f.y), lerp(c, d, f.y), f.z);
+}
+
+// へこみ k の押し込みの量 (形の単位)。x = 中心からの距離 / 半径
+float DentAmount(float3 p, float4 c, float depth, float k)
+{
+    float x = distance(p, c.xyz) / c.w;
+    if (x >= 1.0) return 0.0;
+    float g = 1.0 - x * x;
+    float crumple = (DentNoise(p * (3.2 / c.w) + k * 7.31) - 0.5) * 4.0 * x * (1.0 - x);
+    // 押しのけられた板が縁で少し盛り上がる (光を受けて輪郭が見える)
+    float lip = exp(-((x - 0.88) * (x - 0.88)) / 0.006);
+    return depth * (g * g + 0.28 * crumple - 0.16 * lip);
+}
+
+float3 DentDisp(float3 p)
+{
+    float3 o = 0;
+    if (_DentBase < 0.0) return o;
+    int b = (int)(_DentBase + 0.5);
+    [loop] for (int k = 0; k < 6; k++)
+    {
+        float4 c = _MrpFltDents[b + k * 2];
+        if (c.w < 0.01) continue;
+        float4 a = _MrpFltDents[b + k * 2 + 1];
+        o += a.xyz * DentAmount(p, c, a.w, k);
+    }
+    return o;
+}
+
+// 画素の法線をへこみの傾きで曲げる (形の座標)。stress = 板が伸ばされた強さ (塗装が割れて剥げる所)・fold = しわの尾根
+float3 DentNormal(float3 p, float3 nl, out float stress, out float fold)
+{
+    stress = 0.0; fold = 0.0;
+    if (_DentBase < 0.0) return nl;
+    int b = (int)(_DentBase + 0.5);
+    float3 n = nl;
+    [loop] for (int k = 0; k < 6; k++)
+    {
+        float4 c = _MrpFltDents[b + k * 2];
+        if (c.w < 0.01 || distance(p, c.xyz) >= c.w) continue;
+        float4 a = _MrpFltDents[b + k * 2 + 1];
+        float e = c.w * 0.02;
+        float s0 = DentAmount(p, c, a.w, k);
+        float3 g = float3(DentAmount(p + float3(e, 0, 0), c, a.w, k), DentAmount(p + float3(0, e, 0), c, a.w, k), DentAmount(p + float3(0, 0, e), c, a.w, k)) - s0;
+        g /= e;
+        g -= nl * dot(g, nl);
+        n -= g * dot(a.xyz, nl);
+        float sl = length(g);
+        stress = max(stress, smoothstep(0.12, 0.5, sl));
+        float x = distance(p, c.xyz) / c.w;
+        float ridge = 1.0 - smoothstep(0.0, 0.07, abs(DentNoise(p * (3.2 / c.w) + k * 7.31) - 0.5));
+        fold = max(fold, ridge * 4.0 * x * (1.0 - x) * saturate(a.w * 2.0));
+    }
+    return normalize(n);
+}

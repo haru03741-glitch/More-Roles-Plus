@@ -10,6 +10,8 @@ internal static unsafe class FlightNative
     internal const int BoltStride = 24;
     internal const int MaxShips = 8;
     internal const int MaxScars = 4;
+    internal const int MaxDents = 6;
+    internal const int MaxCracks = 12;
     internal const int MaxBolts = 1024;
     internal const int MaxFx = 2048 + 320 + 8 * 8 * 3; // 粒 + 宇宙の塵 + 噴射口の炎 (船 8 隻 × 噴射口 8 × 板 3)
     internal const int MaxParts = 48;
@@ -19,7 +21,7 @@ internal static unsafe class FlightNative
     // Ship.aux の並び (flight.h の Aux と同じ)
     internal const int AuxAimYaw = 0, AuxAimPitch = 1, AuxHatch = 2;
 
-    internal enum Ev { Fire = 1, Hit = 2, BoltEnd = 3, Dodge = 4, UTurn = 5, Graze = 6, Ignite = 7, Building = 8, Scrape = 9, Ground = 10, Abyss = 11 }
+    internal enum Ev { Fire = 1, Hit = 2, BoltEnd = 3, Dodge = 4, UTurn = 5, Graze = 6, Ignite = 7, Building = 8, Scrape = 9, Ground = 10, Abyss = 11, Dent = 12, Crack = 13 }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Sphere { public float X, Y, Z, R; public int Sector; }
@@ -96,6 +98,10 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, float, int, void> Breach;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, void> Wreck;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int> Scars;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int> Dents;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int> Cracks;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, float*, float, void> AddDent;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int, int, void> AddCrack;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float, void> ModelScale;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, int, void> Anchor;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int*, float> Seg;
@@ -134,6 +140,10 @@ internal static unsafe class FlightNative
             Breach = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float, int, void>)Need("mrp_flt_breach");
             Wreck = (delegate* unmanaged[Cdecl]<IntPtr, int, void>)Need("mrp_flt_wreck");
             Scars = (delegate* unmanaged[Cdecl]<IntPtr, float*, int>)Need("mrp_flt_scars");
+            Dents = (delegate* unmanaged[Cdecl]<IntPtr, float*, int>)Need("mrp_flt_dents");
+            Cracks = (delegate* unmanaged[Cdecl]<IntPtr, float*, int>)Need("mrp_flt_cracks");
+            AddDent = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float*, float, void>)Need("mrp_flt_add_dent");
+            AddCrack = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int, int, void>)Need("mrp_flt_add_crack");
             ModelScale = (delegate* unmanaged[Cdecl]<IntPtr, int, float, void>)Need("mrp_flt_model_scale");
             Anchor = (delegate* unmanaged[Cdecl]<IntPtr, int, int, void>)Need("mrp_flt_anchor");
             Seg = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int*, float>)Need("mrp_flt_seg");

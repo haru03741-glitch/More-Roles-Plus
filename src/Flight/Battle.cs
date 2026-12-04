@@ -100,6 +100,16 @@ internal static class Battle
     // 席の人 → ホスト: 自分の船がビルにぶつかって傷んだ量 (×10)・一番深く当たった区画 (255 = 無し)
     private static readonly RemoteCall<(ushort dmg10, byte sector)> CrashCall = new("Battle.Crash", Route.ToHost,
         (w, m) => { w.Write(m.dmg10); w.Write(m.sector); }, r => (r.ReadUInt16(), r.ReadByte()), (s, m) => HostCrash(s, m.dmg10 / 10f, m.sector), perSecond: 6);
+    // 席の人 → 全員: 自分の船のへこみ (船の中の位置 ×100・押し込まれた向き ×127・体積 ×10)。3D の中の他の人 (化物の人) の画面に同じへこみを出す
+    private static readonly RemoteCall<(short x, short y, short z, sbyte ax, sbyte ay, sbyte az, ushort vol10)> DentCall = new("Battle.Dent", Route.Anyone,
+        (w, m) => { w.Write(m.x); w.Write(m.y); w.Write(m.z); w.Write(m.ax); w.Write(m.ay); w.Write(m.az); w.Write(m.vol10); },
+        r => (r.ReadInt16(), r.ReadInt16(), r.ReadInt16(), r.ReadSByte(), r.ReadSByte(), r.ReadSByte(), r.ReadUInt16()),
+        (s, m) => OnDent(s, m), Delivery.Queued, perSecond: 6);
+    // 席の人 → 全員: ぶつけた壁のひび (場面の位置・壁の法線 ×127・壁に垂直な速さ ×10・棟・模様の種)
+    private static readonly RemoteCall<(float x, float y, float z, sbyte nx, sbyte ny, sbyte nz, ushort imp10, ushort bld, ushort seed)> CrackCall = new("Battle.Crack", Route.Anyone,
+        (w, m) => { w.Write(m.x); w.Write(m.y); w.Write(m.z); w.Write(m.nx); w.Write(m.ny); w.Write(m.nz); w.Write(m.imp10); w.Write(m.bld); w.Write(m.seed); },
+        r => (r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSByte(), r.ReadSByte(), r.ReadSByte(), r.ReadUInt16(), r.ReadUInt16(), r.ReadUInt16()),
+        (s, m) => OnCrack(s, m), Delivery.Queued, perSecond: 6);
     // ホスト → 全員: 席の船が舌に捕まった (席の人が自分の船を引く)
     private static readonly RemoteCall<byte> GrabCall = new("Battle.Grab", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnGrab(v));
@@ -257,6 +267,38 @@ internal static class Battle
         _crashWindow += dmg;
         if (!FlightWire.HostStrike((byte)SeatPid, dmg, sector < 14 ? sector : -1)) { CrashRefused++; return; }
         CrashTaken++;
+    }
+
+    private static sbyte S8(float v) => (sbyte)System.Math.Clamp((int)System.MathF.Round(v * 127f), -127, 127);
+
+    // 自分の船がビルにぶつかってへこんだ / 壁にひびを入れた (Arena の出来事から)。戦いの間の席の人だけが送る
+    internal static void NoteDent(UnityEngine.Vector3 lp, UnityEngine.Vector3 dir, float vol)
+    {
+        if (!LocalSeated) return;
+        short Q(float v) => (short)System.Math.Clamp((int)System.MathF.Round(v * 100f), -32767, 32767);
+        DentCall.Send((Q(lp.x), Q(lp.y), Q(lp.z), S8(dir.x), S8(dir.y), S8(dir.z), (ushort)System.Math.Clamp((int)System.MathF.Round(vol * 10f), 1, 65535)));
+    }
+
+    internal static void NoteCrack(UnityEngine.Vector3 at, UnityEngine.Vector3 n, float impact, int bld, int seed)
+    {
+        if (!LocalSeated || bld < 0 || bld > 65535) return;
+        CrackCall.Send((at.x, at.y, at.z, S8(n.x), S8(n.y), S8(n.z), (ushort)System.Math.Clamp((int)System.MathF.Round(impact * 10f), 1, 65535), (ushort)bld, (ushort)(seed & 0xFFFF)));
+    }
+
+    private static void OnDent(PlayerControl sender, (short x, short y, short z, sbyte ax, sbyte ay, sbyte az, ushort vol10) m)
+    {
+        if (!Active || !sender || sender.PlayerId != SeatPid || m.vol10 == 0) return;
+        Arena.RemoteDent(sender.PlayerId, new UnityEngine.Vector3(m.x / 100f, m.y / 100f, m.z / 100f),
+            new UnityEngine.Vector3(m.ax / 127f, m.ay / 127f, m.az / 127f), m.vol10 / 10f);
+    }
+
+    private static void OnCrack(PlayerControl sender, (float x, float y, float z, sbyte nx, sbyte ny, sbyte nz, ushort imp10, ushort bld, ushort seed) m)
+    {
+        if (!Active || !sender || sender.PlayerId != SeatPid || m.imp10 == 0) return;
+        if (!float.IsFinite(m.x) || !float.IsFinite(m.y) || !float.IsFinite(m.z) || System.Math.Abs(m.x) > 1e5f || System.Math.Abs(m.y) > 1e5f || System.Math.Abs(m.z) > 1e5f) return;
+        // 立っている棟の番号だけ (崩れた棟・無い番号のひびは置かない)
+        if (FlightCity.Active && FlightCity.HpMax(m.bld) <= 0f) return;
+        Arena.RemoteCrack(new UnityEngine.Vector3(m.x, m.y, m.z), new UnityEngine.Vector3(m.nx / 127f, m.ny / 127f, m.nz / 127f), m.imp10 / 10f, m.bld, m.seed);
     }
 
     private static void OnGrab(byte v)

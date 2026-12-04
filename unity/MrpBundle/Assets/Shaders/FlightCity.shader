@@ -36,6 +36,9 @@ Shader "MRP/FlightCity"
             float4 _MrpCityAlarm;
             float4 _MrpCityOrg;      // xy = 街の原点の世界の xz (区画の格子はここから測る)
             float _MrpCityClock;     // 崩れの時計 (秒・崩れている棟がある間だけ進む)
+            float4 _MrpCityCracks[24]; // 船がぶつかった壁のひび 12 個 × 2 = (場面の原点から測った位置 xyz・半径) (壁の法線 xyz・種 + 強さ 0..0.99)
+            float _MrpCityCrackN;      // 回すひびの数 (後ろの空きは回さない)
+            float4 _MrpFltOrg;         // 場面の原点 (シムの座標 = 世界 - これ)
 
             // k = 崩れ (崩れ始めた時刻 (0 = 立っている)・棟の中心 x・z・棟の高さ)
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; fixed4 color : COLOR; float2 uv : TEXCOORD0; float4 k : TEXCOORD1; };
@@ -254,7 +257,7 @@ Shader "MRP/FlightCity"
                 return tone * joint;
             }
 
-            float3 Facade(v2f i, float fac, float wcls, float seed, float litRatio, float isDeck)
+            float3 Facade(v2f i, float fac, float wcls, float seed, float litRatio, float isDeck, float crackZone)
             {
                 float bw; float4 r; float pr, nw, kind, ln;
                 FacLayout(fac, bw, r, pr, nw, kind, ln);
@@ -306,6 +309,8 @@ Shader "MRP/FlightCity"
                 float kv = dot(float2(ddx(i.uv.y), ddy(i.uv.y)), ay) / max(dot(ay, ay), 1e-10);
                 float floorLit = step(Hash12(float2(id.y, seed * 71.3)), 0.05);
                 float lit = max(step(h, litRatio), floorLit);
+                // ぶつかった所の近くの部屋は窓が割れて明かりが消える (中心ほど多く・部屋ごと)
+                if (crackZone > 0.0) lit *= 1.0 - step(0.62, crackZone + Hash12(rid * 3.1 + seed * 0.7) * 0.45);
                 float3 red = float3(1.0, 0.1, 0.07), warm = float3(1.0, 0.6, 0.34), pale = float3(1.0, 0.78, 0.82);
                 float3 pane = h2 < 0.68 ? red : (h2 < 0.9 ? warm : pale);
                 if (isDeck > 0.5) { lit = 1.0; pane = lerp(warm, red, 0.35); }
@@ -828,6 +833,72 @@ Shader "MRP/FlightCity"
                 return (1.0 - exp(-dist / 900.0)) * exp(-h / 70.0) * 0.75 * drift;
             }
 
+            float CrackN1(float x, float s)
+            {
+                float i = floor(x), f = frac(x);
+                f = f * f * (3.0 - 2.0 * f);
+                return lerp(Hash12(float2(i, s)), Hash12(float2(i + 1.0, s)), f);
+            }
+
+            // ぶつかった所から割れが走る: 中心はコンクリートが剥がれ落ちて鉄筋が覗き、そこから放射状のひびが枝分かれしながら伸び、
+            // 途中で同心のひびが部分的につなぐ (脆い板に硬い物が当たった時の割れ方)。ひびの太さは中心ほど太く、先へ細る。
+            // crk = ひびの濃さ・crater = 剥がれた所・zone = 割れの広がりの中 (1 = 中心)・rebar = 覗く鉄筋
+            void Cracks(float3 q, float3 n, float fw, out float crk, out float crater, out float zone, out float rebar)
+            {
+                crk = 0.0; crater = 0.0; zone = 0.0; rebar = 0.0;
+                [loop] for (int k = 0; k < (int)_MrpCityCrackN; k++)
+                {
+                    float4 a = _MrpCityCracks[k * 2];
+                    if (a.w < 0.01) continue;
+                    float3 d = q - a.xyz;
+                    float R = a.w;
+                    if (dot(d, d) > R * R * 1.1) continue;
+                    float4 b = _MrpCityCracks[k * 2 + 1];
+                    // 同じ面の上だけ (隣の棟・角を回った面へ漏らさない)
+                    if (dot(n, b.xyz) < 0.6 || abs(dot(d, n)) > 2.5) continue;
+                    float seed = floor(b.w), str = b.w - seed;
+                    float3 t = normalize(cross(n, abs(n.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0)));
+                    float2 p = float2(dot(d, t), dot(d, cross(n, t)));
+                    float r = length(p), ru = r / R;
+                    float ang = atan2(p.y, p.x);
+                    // 放射のひび: 腕ごとに長さとずれが違い、進むほどぎざぎざに曲がる
+                    float arms = floor(5.0 + 5.0 * str);
+                    float off = (CrackN1(r * 0.7, seed) - 0.5) * 1.8 + (CrackN1(r * 2.9, seed + 4.0) - 0.5) * 0.5;
+                    float sec = (ang + off / max(r, 0.6)) / 6.2832 * arms + Hash12(float2(seed, 1.1));
+                    float id = floor(sec);
+                    float ctr = 0.5 + (Hash12(float2(id, seed)) - 0.5) * 0.4;
+                    float L = R * (0.55 + 0.45 * Hash12(float2(id, seed + 3.0)));
+                    float dw = abs(frac(sec) - ctr) * 6.2832 / arms * r;
+                    float w = (0.08 + 0.3 * str) * saturate(1.0 - r / L) + 0.04;
+                    float m = (1.0 - smoothstep(w, w + fw, dw)) * step(r, L);
+                    // 枝: 細かい腕が途中から生える
+                    float arms2 = arms * 2.3;
+                    float off2 = (CrackN1(r * 1.3, seed + 9.0) - 0.5) * 2.2;
+                    float sec2 = (ang + off2 / max(r, 0.6)) / 6.2832 * arms2 + Hash12(float2(seed, 7.7));
+                    float id2 = floor(sec2);
+                    float L0 = R * (0.2 + 0.3 * Hash12(float2(id2, seed + 5.0))), L1 = L0 + R * (0.15 + 0.3 * Hash12(float2(id2, seed + 6.0)));
+                    float dw2 = abs(frac(sec2) - 0.5) * 6.2832 / arms2 * r;
+                    float w2 = 0.6 * w;
+                    m = max(m, (1.0 - smoothstep(w2, w2 + fw, dw2)) * step(L0, r) * step(r, L1));
+                    // 同心のひび (ところどころ切れる)
+                    [unroll] for (int j = 0; j < 2; j++)
+                    {
+                        float rr = R * (j == 0 ? 0.3 : 0.6) * (1.0 + (CrackN1(ang * 3.0, seed + j * 13.0) - 0.5) * 0.18);
+                        float on = step(0.45, CrackN1(ang * 2.2 + j * 5.0, seed + 21.0));
+                        m = max(m, (1.0 - smoothstep(w2, w2 + fw, abs(r - rr))) * on * step(0.25 + 0.35 * j, str + 0.4));
+                    }
+                    // 剥がれ: 縁がぎざぎざの穴
+                    float rc = R * (0.13 + 0.09 * str) * (1.0 + (CrackN1(ang * 4.0, seed + 31.0) - 0.5) * 0.5);
+                    float cr = 1.0 - smoothstep(rc * 0.85, rc * 0.85 + fw, r);
+                    float2 g = abs(frac(p / 0.9) - 0.5);
+                    rebar = max(rebar, cr * (1.0 - smoothstep(0.06, 0.06 + fw / 0.9, min(g.x, g.y))) * step(0.35, str) * smoothstep(0.2, 0.6, r / rc));
+                    crk = max(crk, m * (1.0 - cr));
+                    // 穴の深さ (縁 0 → 中心 1)。縁は割れたての明るいコンクリート、奥ほど暗い
+                    crater = max(crater, cr * (0.35 + 0.65 * saturate(1.0 - r / rc)));
+                    zone = max(zone, saturate(1.0 - ru + (CrackN1(ang * 5.0, seed + 41.0) - 0.5) * 0.3));
+                }
+            }
+
             fixed4 frag(v2f i) : SV_Target
             {
                 float mat = i.n.w;
@@ -839,7 +910,13 @@ Shader "MRP/FlightCity"
                 float dist = distance(_WorldSpaceCameraPos, i.wp);
                 float3 c;
                 float albedo = 0.35;
-                if (mat < 0.5 || (mat > 3.5 && mat < 4.5)) c = Facade(i, fac, i.wcls, seed, litRatio, mat > 3.5 ? 1.0 : 0.0);
+                // 船がぶつかった壁のひび (崩れ始めた棟には描かない)
+                float cl = 0.0, cc = 0.0, cz = 0.0, rb = 0.0;
+                float3 cq = i.wp - _MrpFltOrg.xyz;
+                float cfw = max(length(fwidth(cq)) * 0.7, 0.01); // 分岐の外で測る (分岐の中の画素の微分は揃わない)
+                if (_MrpCityCrackN > 0.5 && i.ruin.x <= 0.0 && (mat < 1.5 || (mat > 3.5 && mat < 4.5)))
+                    Cracks(cq, n, cfw, cl, cc, cz, rb);
+                if (mat < 0.5 || (mat > 3.5 && mat < 4.5)) c = Facade(i, fac, i.wcls, seed, litRatio, mat > 3.5 ? 1.0 : 0.0, cz);
                 else if (mat < 1.5)
                 {
                     // 屋上: 暗いコンクリート + 空の赤い照り返し
@@ -876,6 +953,16 @@ Shader "MRP/FlightCity"
                         float3 paint = lerp(float3(1.0, 1.0, 1.0), float3(1.0, 0.75, 0.2), yellow);
                         c += paint * m * (float3(0.06, 0.04, 0.045) + float3(0.3, 0.07, 0.035) * i.power);
                     }
+                }
+                if (cz > 0.0)
+                {
+                    // 粉が白っぽく積もり、中心は剥がれて鉄筋が覗き、ひびが走る
+                    c += float3(0.016, 0.014, 0.014) * smoothstep(0.0, 0.6, cz) * (1.0 - cc);
+                    float tex = Hash12(floor(cq.xz * 1.4) + floor(cq.y * 1.4) * 7.1);
+                    float3 broken = lerp(float3(0.11, 0.1, 0.098), float3(0.02, 0.018, 0.018), smoothstep(0.35, 1.0, cc)) * (0.75 + 0.5 * tex);
+                    c = lerp(c, broken, step(0.01, cc));
+                    c = lerp(c, float3(0.2, 0.085, 0.04), rb * 0.9);
+                    c = lerp(c, c * 0.12, cl);
                 }
                 // 砲口の閃光・爆発が照らす
                 float3 fl = 0;

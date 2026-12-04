@@ -30,6 +30,7 @@ Shader "MRP/FlightToon"
         _Flash ("Hit flash", Float) = 0
         _PartBase ("Part base", Float) = -1
         _ScarBase ("Scar base", Float) = -1
+        _DentBase ("Dent base", Float) = -1
         _Shield ("Shield lamps", Float) = 0
         _Mirage ("Mirage", Float) = 0
     }
@@ -91,6 +92,8 @@ Shader "MRP/FlightToon"
                 o.lp = v.vertex.xyz;
                 o.ln = v.normal.xyz;
                 float3 dummy = v.smooth.xyz, nrm = v.normal.xyz;
+                // 船体 (部品の番号 0) だけをへこませる。模様は lp (へこむ前) に貼るので、塗装は板と一緒に曲がる
+                if (abs(v.smooth.w) < 0.004) v.vertex.xyz += DentDisp(v.vertex.xyz);
                 v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
                 if (_Mirage > 0) v.vertex.xyz = MirageWarp(v.vertex.xyz, _Time.y, 2.6 * _Mirage, 0.0);
                 ApplyPart(v.smooth.w, v.vertex, nrm, dummy);
@@ -284,6 +287,14 @@ Shader "MRP/FlightToon"
                 float tiltAmt = 1.0 - smoothstep(0.2, 0.6, max(fwp.x, fwp.y));
                 // 見分けられなくなった凹凸の分だけ表面を粗く扱う (0 = 凹凸を描いている・1 = 平均だけ)
                 float rough = 1.0 - near;
+                // ぶつかったへこみの傾きで法線を曲げる (頂点の押し込みより細かい陰としわ)
+                float dentStress = 0.0, dentFold = 0.0;
+                if (_DentBase >= 0.0)
+                {
+                    float3 nlD = DentNormal(lp, nl, dentStress, dentFold);
+                    float3 dn = mul((float3x3)unity_ObjectToWorld, nlD - nl);
+                    n = normalize(n + dn / max(length(unity_ObjectToWorld._m00_m10_m20), 1e-4));
+                }
                 float3 ns = n;   // 照りに使う法線 (しわは照りにだけ強く効かせる)
                 float3 n0 = n;   // 凹凸を足す前の法線 (縁の照り返しと浅い角度の映り込み。凹凸の急な斜面に線が出ないように)
                 float specAmt = 0.0, specLo = 0.955, specHi = 0.975, metal = 0.0, seamDark = 0.0, gloss = 0.0;
@@ -663,6 +674,16 @@ Shader "MRP/FlightToon"
                         seamDark *= 1.0 - burn; eyeGlow *= 1.0 - burn; slick *= 1.0 - burn * 0.7;
                     }
                 }
+                // へこみ: 強く伸ばされた所は塗装が細かく割れて剥げ、下地の鋼が覗く。しわの尾根は折れて暗い筋になる
+                if (dentStress + dentFold > 0.0 && !flesh)
+                {
+                    float chip = Noise3(lp * 7.0).x * 0.7 + Noise3(lp * 23.0).y * 0.3;
+                    float flake = dentStress * smoothstep(0.62, 0.38, chip - dentStress * 0.25);
+                    base = lerp(base * (1.0 - 0.15 * dentStress), float3(0.46, 0.47, 0.5), flake * 0.9);
+                    metal = max(metal, flake); specAmt = max(specAmt, flake); gloss *= 1.0 - dentStress * 0.4;
+                    seamDark *= 1.0 - dentStress;
+                    base *= 1.0 - 0.4 * dentFold;
+                }
 
                 float ndl = dot(n, l);
                 // 3 段: 明・中・暗 (段の境は少しだけぼかす)
@@ -811,6 +832,7 @@ Shader "MRP/FlightToon"
                 v2f o;
                 float3 sn = v.smooth.xyz, dummy = sn;
                 float wgt = length(sn);
+                if (abs(v.smooth.w) < 0.004) v.vertex.xyz += DentDisp(v.vertex.xyz);
                 v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
                 if (_Mirage > 0) v.vertex.xyz = MirageWarp(v.vertex.xyz, _Time.y, 2.6 * _Mirage, 0.0);
                 // 大きさ 0 に縮めた部品 (止まっている噴射の光) に縁取りの点を残さない

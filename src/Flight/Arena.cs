@@ -70,6 +70,10 @@ internal static unsafe class Arena
     private static Il2CppStructArray<Vector4> _scarArr;
     private static float* _scarPtr;
     private static int _scarsId, _scarBaseId, _mirageId;
+    // ぶつかったへこみ (船ごと) と壁のひび (街に 1 組)。C++ が変わった時だけ書き換え、シェーダへ渡す
+    private static Il2CppStructArray<Vector4> _dentArr, _crackArr;
+    private static float* _dentPtr, _crackPtr;
+    private static int _dentsId, _dentBaseId, _cracksId, _crackNId;
     private static int _lightsId;
 
     // 確かめ用: 自分の船 (スケルド) と的の船を n 隻出して入る
@@ -326,6 +330,11 @@ internal static unsafe class Arena
         _scarsId = Shader.PropertyToID("_MrpFltScars");
         _scarBaseId = Shader.PropertyToID("_ScarBase");
         _mirageId = Shader.PropertyToID("_Mirage");
+        _dentsId = Shader.PropertyToID("_MrpFltDents");
+        _dentBaseId = Shader.PropertyToID("_DentBase");
+        _cracksId = Shader.PropertyToID("_MrpCityCracks");
+        _crackNId = Shader.PropertyToID("_MrpCityCrackN");
+        Shader.SetGlobalVector(Shader.PropertyToID("_MrpFltOrg"), new Vector4(OriginX, 0f, 0f, 0f));
         _mpb ??= new MaterialPropertyBlock();
         PartArray();
 
@@ -564,6 +573,8 @@ internal static unsafe class Arena
         }
         // 撃たれた跡 (焦げと裂け目) は変わった時だけ渡す
         if (_scarPtr != null && FlightNative.Scars(_world, _scarPtr) != 0) Shader.SetGlobalVectorArray(_scarsId, _scarArr);
+        if (_dentPtr != null && FlightNative.Dents(_world, _dentPtr) != 0) Shader.SetGlobalVectorArray(_dentsId, _dentArr);
+        if (_crackPtr != null && FlightNative.Cracks(_world, _crackPtr) != 0) PushCracks();
         if (a.Steps == 0) _idleFrames++;
 
         for (int k = 0; k < _shipN; k++)
@@ -751,6 +762,14 @@ internal static unsafe class Arena
             Plugin.Logger.LogInfo("flight scars" + sb);
             return true;
         }
+        if (op == "dents")
+        {
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < FlightNative.MaxDents && _dentPtr != null; i++) { float* q = _dentPtr + (slot * FlightNative.MaxDents + i) * 8; if (q[3] > 0f) sb.Append($" p=({q[0]:0.0},{q[1]:0.0},{q[2]:0.0}) R={q[3]:0.0} a=({q[4]:0.00},{q[5]:0.00},{q[6]:0.00}) d={q[7]:0.00}"); }
+            for (int i = 0; i < FlightNative.MaxCracks && _crackPtr != null; i++) { float* q = _crackPtr + i * 8; if (q[3] > 0f) sb.Append($" crack=({q[0]:0},{q[1]:0},{q[2]:0}) R={q[3]:0.0} n=({q[4]:0.0},{q[5]:0.0},{q[6]:0.0}) w={q[7]:0.00}"); }
+            Plugin.Logger.LogInfo("flight dents" + sb);
+            return true;
+        }
         // 押す向き = 他の船からこの船へ (他に船が無ければ船の後ろへ)
         float* a = _shipOut + slot * 8;
         int other = slot == _local ? (_shipN > 1 ? (_local == 0 ? 1 : 0) : -1) : _local;
@@ -876,6 +895,9 @@ internal static unsafe class Arena
             }
             if (e.Kind == (int)FlightNative.Ev.Abyss) { FlightSound.Abyss(e.C, new Vector3(e.X, e.Y, e.Z), LocalShipPos, e.A == _local); continue; }
             if (e.Kind == (int)FlightNative.Ev.Graze) { if (e.A == _local) _grazes++; continue; }
+            // 自分の船のへこみと、ぶつけた壁のひび: 戦いの間は 3D にいる他の人の画面にも出す
+            if (e.Kind == (int)FlightNative.Ev.Dent) { if (e.A == _local && Battle.Active) Battle.NoteDent(new Vector3(e.X, e.Y, e.Z), UnpackDir(e.B), e.F); continue; }
+            if (e.Kind == (int)FlightNative.Ev.Crack) { if (Battle.Active) Battle.NoteCrack(new Vector3(e.X, e.Y, e.Z), UnpackDir(e.B), e.F, e.A, e.C); continue; }
             if (e.Kind == (int)FlightNative.Ev.Ignite) { if (e.A == _local) FlightSound.Ignite(); continue; }
             if (e.Kind == (int)FlightNative.Ev.Scrape)
             {
@@ -985,6 +1007,7 @@ internal static unsafe class Arena
         _mpb.SetFloat(_shieldId, Shield[k]);
         _mpb.SetFloat(_partBaseId, _partPtr != null && k < FlightNative.PartShips ? k * FlightNative.MaxParts * 2 : -1f);
         _mpb.SetFloat(_scarBaseId, _scarPtr != null ? k * FlightNative.MaxScars : -1f);
+        _mpb.SetFloat(_dentBaseId, _dentPtr != null ? k * FlightNative.MaxDents * 2 : -1f);
         // 化物は姿が定まらない (かげろうの揺れ・残像・気配の膜をシェーダが描く)
         _mpb.SetFloat(_mirageId, ShipModel[k] == 1 ? 1f : 0f);
         ShipR[k].SetPropertyBlock(_mpb);
@@ -1013,7 +1036,59 @@ internal static unsafe class Arena
         Shader.SetGlobalVectorArray(_partsId, _partArr);
         LightArray();
         ScarArray();
+        _dentArr = ZeroArray(_dentArr, FlightNative.MaxShips * FlightNative.MaxDents * 2, ref _dentPtr, "dent");
+        Shader.SetGlobalVectorArray(_dentsId, _dentArr);
+        _crackArr = ZeroArray(_crackArr, FlightNative.MaxCracks * 2, ref _crackPtr, "crack");
+        PushCracks();
     }
+
+    // il2cpp の Vector4 の配列を作って 0 で埋め、中身の始まりを確かめる (合わなければ ptr = null で描かない)
+    private static Il2CppStructArray<Vector4> ZeroArray(Il2CppStructArray<Vector4> arr, int n, ref float* ptr, string what)
+    {
+        if (arr == null || arr.Length != n)
+        {
+            arr = new Il2CppStructArray<Vector4>((long)n);
+            ptr = null;
+            var probe = new Vector4(1.5f, -2.25f, 3.125f, 7f);
+            arr[1] = probe;
+            float* p = (float*)(IL2CPP.Il2CppObjectBaseToPtrNotNull(arr) + 4 * IntPtr.Size);
+            if (p[4] == probe.x && p[5] == probe.y && p[6] == probe.z && p[7] == probe.w) ptr = p;
+            else Plugin.Logger.LogError($"flight: {what} array layout mismatch");
+        }
+        for (int i = 0; i < n; i++) arr[i] = Vector4.zero;
+        return arr;
+    }
+
+    // ひびの配列と、シェーダが回す数 (後ろの空きは回さない) を渡す
+    private static void PushCracks()
+    {
+        int last = 0;
+        if (_crackPtr != null)
+            for (int i = 0; i < FlightNative.MaxCracks; i++) if (_crackPtr[i * 8 + 3] > 0f) last = i + 1;
+        Shader.SetGlobalFloat(_crackNId, last);
+        Shader.SetGlobalVectorArray(_cracksId, _crackArr);
+    }
+
+    // 他の人の船のへこみ・他の人がぶつけた壁のひび (届いた電文から)
+    internal static void RemoteDent(int pid, Vector3 lp, Vector3 dir, float vol)
+    {
+        if (!Active || _world == IntPtr.Zero) return;
+        int slot = SlotOf(pid);
+        if (slot < 0 || slot == _local) return;
+        float* p = stackalloc float[3] { lp.x, lp.y, lp.z };
+        float* a = stackalloc float[3] { dir.x, dir.y, dir.z };
+        FlightNative.AddDent(_world, slot, p, a, vol);
+    }
+
+    internal static void RemoteCrack(Vector3 at, Vector3 n, float impact, int bld, int seed)
+    {
+        if (!Active || _world == IntPtr.Zero) return;
+        float* p = stackalloc float[3] { at.x, at.y, at.z };
+        float* q = stackalloc float[3] { n.x, n.y, n.z };
+        FlightNative.AddCrack(_world, p, q, impact, bld, seed);
+    }
+
+    private static Vector3 UnpackDir(int v) => new((sbyte)(v & 0xFF) / 127f, (sbyte)((v >> 8) & 0xFF) / 127f, (sbyte)((v >> 16) & 0xFF) / 127f);
 
     private static void ScarArray()
     {
