@@ -34,7 +34,7 @@ const float InnerR = 1500.0f;   // ここより内は区画を細かく分けて
 const float TileSize = 1200.0f; // メッシュを分ける升 (見えない升は描かれない)
 const int Tiles = 8;            // 升の数 (片側)
 const float TowerX = 380.0f, TowerZ = 560.0f; // 電波塔の位置
-const float TowerK = 2.4f;      // 電波塔の実寸からの倍率 (縦横同じ・足元の公園 (生成器の 54 m × 横 3) に脚の台が収まる上限近く)
+const float TowerK = 2.4f;      // 電波塔の実寸からの縦の倍率 (横は 1.25 倍 = 3.0・脚の台の角 193 が足元の公園 (生成器の 68 m × 横 3 = 204) に収まる)
 const float MaxH = 450.0f;      // 建物の高さの上限
 
 inline uint32_t H(uint32_t x)
@@ -962,22 +962,25 @@ void SlabBox(Mesh& m, float x0, float z0, float x1, float z1, float y0, float y1
     Quad(m, a, b, cc, d, dn, mat, col, x0, z0, x1, z1);
 }
 
-// 電波塔 (実寸で高さ 545 m)。四角い 4 本脚の鉄骨の格子が上へ指数的に細る。下の太い所の脚は 2 本の弦材と綴り材の
-// 組み立て柱・面ごとに X の筋交いと、交点から脚へ渡す補剛材・3 段ごとに水平の筋交い。高さ 70 m の第一の台より下は
+// 電波塔 (実寸で高さ 545 m)。四角い 4 本脚の鉄骨の格子が上へ指数的に細る。下の太い所の脚は 4 本の弦材を綴り材で
+// つないだ角柱・面ごとに X の筋交いと、交点から脚へ渡す補剛材・広い面は格間を小さな X の副材で割る (部材の細かさが
+// 塔の大きさを伝える: 大きな格間に X が 1 つだけだと送電鉄塔の大きさに見える)・3 段ごとに水平の筋交い。高さ 70 m の第一の台より下は
 // 脚の間が開いた門 (船がくぐれる・当たりは脚だけ)。第一の台から展望台まではコンクリートのエレベーターの芯。
 // 200 m に 2 層の八角の展望台・290 m に小さな展望台・250 m と 330 m の台にマイクロ波の円筒のアンテナ。
 // 380 m から上は円筒のマストとパネルアンテナの段。高光度の航空障害灯を付けるので赤白には塗らず、鉄骨は下から照らされた白銀。
-// k = 実寸からゲームの単位への倍率 (縦横同じ・建物の横の縮尺に引きずられず細い塔のまま)
+// k = 実寸からゲームの単位への縦の倍率 (横は kx)
 void RadioTower(City& c, Mesh& m, float X, float Z, float k)
 {
+    const float kx = k * 1.25f; // 横の倍率 (街の横の縮尺 3 に合わせる・縦は k)
     const float G = c.ground;
     const float Hl = 380.0f, Plat = 70.0f, Deck = 200.0f;
-    auto W = [](float h) { return 3.5f + 37.0f * expf(-h / 120.0f); };
+    // 半幅。上の 6 割が船の幅ほどの棒にならないよう、細り方をゆるめにする (展望台の高さで根元の 35 %)
+    auto W = [](float h) { return 3.5f + 37.0f * expf(-h / 160.0f); };
     static const uint8_t steel[4] = { 198, 210, 228, 1 }, mast[4] = { 182, 190, 204, 1 }, radome[4] = { 214, 214, 218, 1 };
     auto BandCol = [&](float) -> const uint8_t* { return steel; };
     const float sx[4] = { -1, 1, 1, -1 }, sz[4] = { -1, -1, 1, 1 };
-    auto Pt = [&](int j, float h, float f, float* o) { float w = W(h) * f; o[0] = X + sx[j] * w * k; o[1] = G + h * k; o[2] = Z + sz[j] * w * k; };
-    auto B = [&](const float* a, const float* b, float r) { Beam(m, a, b, r * k, BandCol(((a[1] + b[1]) * 0.5f - G) / k)); };
+    auto Pt = [&](int j, float h, float f, float* o) { float w = W(h) * f; o[0] = X + sx[j] * w * kx; o[1] = G + h * k; o[2] = Z + sz[j] * w * kx; };
+    auto B = [&](const float* a, const float* b, float r) { Beam(m, a, b, r * kx, BandCol(((a[1] + b[1]) * 0.5f - G) / k)); };
     // 段の高さ: 面の幅に合わせた格間 (下は大きく上は細かく)。台と展望台の高さは段の境にそろえる
     std::vector<float> hs;
     for (float h = 0; h < Hl - 3.0f;)
@@ -993,50 +996,95 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
     for (size_t i = 0; i + 1 < hs.size(); i++)
     {
         float h0 = hs[i], h1 = hs[i + 1], w0 = W(h0);
-        float rl = 0.45f + 0.03f * w0;
+        float rl = 0.6f + 0.035f * w0;
+        const float Col = 0.16f; // 角柱の脚の幅 (半幅に対する割合)
         for (int j = 0; j < 4; j++)
         {
             float a[3], b[3];
             Pt(j, h0, 1, a); Pt(j, h1, 1, b);
+            float rc = rl * 0.7f;
             if (w0 > 14.0f)
             {
-                // 組み立て柱: 外の弦材と、対角に内へ寄せた弦材を綴り材のジグザグでつなぐ
-                float ai[3], bi[3];
-                Pt(j, h0, 1 - 0.16f, ai); Pt(j, h1, 1 - 0.16f, bi);
-                B(a, b, rl * 0.6f); B(ai, bi, rl * 0.6f);
-                const int Lace = 4;
-                for (int q = 0; q < Lace; q++)
+                // 角柱の脚: 外の角・面に沿って内へ寄せた 2 本・対角の内の 4 本の弦材。柱の 4 面を綴り材のジグザグでつなぐ。
+                // 2 本だけだと正面から離れた細い 2 本の線に見え、いちばん太いはずの根元の脚が上の脚より細く見える
+                float ch[4][2][3];
+                for (int s = 0; s < 4; s++)
+                    for (int e = 0; e < 2; e++)
+                    {
+                        float h = e ? h1 : h0, w = W(h) * kx, d = Col * W(h) * kx;
+                        float ix = (s == 1 || s == 3) ? 1.0f : 0.0f, iz = (s == 2 || s == 3) ? 1.0f : 0.0f;
+                        ch[s][e][0] = X + sx[j] * (w - d * ix); ch[s][e][1] = G + h * k; ch[s][e][2] = Z + sz[j] * (w - d * iz);
+                    }
+                for (int s = 0; s < 4; s++) B(ch[s][0], ch[s][1], s == 0 ? rc : rc * 0.85f);
+                // 柱の面 = 隣り合う弦材の組 (外-x 寄せ・外-z 寄せ・x 寄せ-内・z 寄せ-内)
+                static const int fp[4][2] = { { 0, 1 }, { 0, 2 }, { 1, 3 }, { 2, 3 } };
+                float seg = (h1 - h0) * k, dw = Col * w0 * kx;
+                int lace = (int)(seg / (dw * 1.6f) + 0.5f); lace = lace < 3 ? 3 : (lace > 10 ? 10 : lace);
+                for (int f = 0; f < 4; f++)
                 {
-                    float t0 = (float)q / Lace, t1 = (float)(q + 1) / Lace, p0[3], p1[3];
-                    for (int e = 0; e < 3; e++) { p0[e] = (q & 1 ? ai : a)[e] + ((q & 1 ? bi : b)[e] - (q & 1 ? ai : a)[e]) * t0; p1[e] = (q & 1 ? a : ai)[e] + ((q & 1 ? b : bi)[e] - (q & 1 ? a : ai)[e]) * t1; }
-                    B(p0, p1, 0.22f);
+                    const float (*p)[3] = ch[fp[f][0]], (*q)[3] = ch[fp[f][1]];
+                    for (int z = 0; z < lace; z++)
+                    {
+                        float t0 = (float)z / lace, t1 = (float)(z + 1) / lace, p0[3], p1[3];
+                        const float (*u)[3] = (z & 1) ? q : p, (*v)[3] = (z & 1) ? p : q;
+                        for (int e = 0; e < 3; e++) { p0[e] = u[0][e] + (u[1][e] - u[0][e]) * t0; p1[e] = v[0][e] + (v[1][e] - v[0][e]) * t1; }
+                        B(p0, p1, 0.28f);
+                    }
                 }
             }
             else B(a, b, rl);
             if (h1 <= Plat)
             {
-                // 門の中は脚だけに当たる (斜めの脚を 3 つの箱で包む)
+                // 門の中は脚だけに当たる (斜めの脚を 3 つの箱で包む・箱は角柱の真ん中の線に沿う)
+                float ca[3], cb[3];
+                Pt(j, h0, 1 - Col * 0.5f, ca); Pt(j, h1, 1 - Col * 0.5f, cb);
                 for (int q = 0; q < 3; q++)
                 {
                     float pa[3], pb[3];
-                    for (int e = 0; e < 3; e++) { pa[e] = a[e] + (b[e] - a[e]) * q / 3.0f; pb[e] = a[e] + (b[e] - a[e]) * (q + 1) / 3.0f; }
-                    AddBeamBox(c, pa, pb, (rl + 1.2f) * k);
+                    for (int e = 0; e < 3; e++) { pa[e] = ca[e] + (cb[e] - ca[e]) * q / 3.0f; pb[e] = ca[e] + (cb[e] - ca[e]) * (q + 1) / 3.0f; }
+                    AddBeamBox(c, pa, pb, (Col * 0.75f * w0 + rc + 1.0f) * kx);
                 }
             }
         }
-        if (h1 > Plat) AddBox(c, X - w0 * 0.85f * k, Z - w0 * 0.85f * k, X + w0 * 0.85f * k, Z + w0 * 0.85f * k, G + h0 * k, G + h1 * k, -1);
+        if (h1 > Plat) AddBox(c, X - w0 * 0.85f * kx, Z - w0 * 0.85f * kx, X + w0 * 0.85f * kx, Z + w0 * 0.85f * kx, G + h0 * k, G + h1 * k, -1);
         if (h0 < Plat) continue; // 門: 面は開いたまま
         for (int j = 0; j < 4; j++)
         {
             int jn = (j + 1) & 3;
             float a[3], b[3], an[3], bn[3];
             Pt(j, h0, 1, a); Pt(j, h1, 1, b); Pt(jn, h0, 1, an); Pt(jn, h1, 1, bn);
-            B(a, an, 0.25f + 0.01f * w0);
-            float rd = 0.2f + 0.009f * w0;
+            B(a, an, 0.3f + 0.014f * w0);
+            float rd = 0.3f + 0.014f * w0;
             B(a, bn, rd); B(an, b, rd);
-            if (w0 > 8.0f)
+            // 広い面は格間を n 列 × rows 段の小さな X で割る (升はほぼ正方形)。段の境に横材
+            int n = (int)(2.0f * w0 / 11.0f + 0.5f); n = n > 6 ? 6 : n;
+            if (n >= 2)
             {
-                // 交点から両脚の中ほどへ渡す補剛材 (菱形)
+                int rows = (int)((h1 - h0) * k / (2.0f * w0 * kx / n) + 0.5f); rows = rows < 1 ? 1 : (rows > 4 ? 4 : rows);
+                float rs = 0.14f + 0.006f * w0;
+                auto F = [&](float u, float v, float* o)
+                {
+                    for (int e = 0; e < 3; e++)
+                    {
+                        float lo = a[e] + (an[e] - a[e]) * u, hi = b[e] + (bn[e] - b[e]) * u;
+                        o[e] = lo + (hi - lo) * v;
+                    }
+                };
+                for (int r = 0; r < rows; r++)
+                {
+                    float v0 = (float)r / rows, v1 = (float)(r + 1) / rows;
+                    if (r > 0) { float p[3], q[3]; F(0, v0, p); F(1, v0, q); B(p, q, rs * 1.15f); }
+                    for (int cI = 0; cI < n; cI++)
+                    {
+                        float u0 = (float)cI / n, u1 = (float)(cI + 1) / n, p00[3], p11[3], p10[3], p01[3];
+                        F(u0, v0, p00); F(u1, v1, p11); F(u1, v0, p10); F(u0, v1, p01);
+                        B(p00, p11, rs); B(p10, p01, rs);
+                    }
+                }
+            }
+            else if (w0 > 5.0f)
+            {
+                // 副材で割らない細い面: 交点から両脚の中ほどへ渡す補剛材 (菱形)
                 float cp[3], ma[3], mb[3];
                 for (int e = 0; e < 3; e++) { cp[e] = (a[e] + b[e] + an[e] + bn[e]) * 0.25f; ma[e] = (a[e] + b[e]) * 0.5f; mb[e] = (an[e] + bn[e]) * 0.5f; }
                 B(cp, ma, 0.15f); B(cp, mb, 0.15f);
@@ -1046,7 +1094,7 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
         {
             float p0[3], p2[3], p1[3], p3[3];
             Pt(0, h0, 1, p0); Pt(2, h0, 1, p2); Pt(1, h0, 1, p1); Pt(3, h0, 1, p3);
-            B(p0, p2, 0.18f); B(p1, p3, 0.18f);
+            B(p0, p2, 0.25f); B(p1, p3, 0.25f);
         }
     }
     // 円柱と八角柱 (Sides 面・rot = 最初の面の向き)。側面は傾きのぶん法線を上下へ寄せる
@@ -1057,10 +1105,10 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
         for (int s = 0; s < sides; s++)
         {
             float t0 = rot + 6.2831853f * s / sides, t1 = rot + 6.2831853f * (s + 1) / sides, tm = (t0 + t1) * 0.5f;
-            float a[3] = { X + cosf(t0) * r0 * k, G + h0 * k, Z + sinf(t0) * r0 * k };
-            float b[3] = { X + cosf(t1) * r0 * k, G + h0 * k, Z + sinf(t1) * r0 * k };
-            float d[3] = { X + cosf(t1) * r1 * k, G + h1 * k, Z + sinf(t1) * r1 * k };
-            float e[3] = { X + cosf(t0) * r1 * k, G + h1 * k, Z + sinf(t0) * r1 * k };
+            float a[3] = { X + cosf(t0) * r0 * kx, G + h0 * k, Z + sinf(t0) * r0 * kx };
+            float b[3] = { X + cosf(t1) * r0 * kx, G + h0 * k, Z + sinf(t1) * r0 * kx };
+            float d[3] = { X + cosf(t1) * r1 * kx, G + h1 * k, Z + sinf(t1) * r1 * kx };
+            float e[3] = { X + cosf(t0) * r1 * kx, G + h1 * k, Z + sinf(t0) * r1 * kx };
             float nl = sqrtf(1 + slope * slope);
             float n[3] = { cosf(tm) / nl, slope / nl, sinf(tm) / nl };
             float arc = 2.0f * r0 * sinf(3.14159265f / sides);
@@ -1077,7 +1125,7 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
                 Tri(m, ctr, a, b, dn, mat == MDeck ? MRoof : mat, col, uv0, uv0, uv0);
             }
         }
-        float rr = (r0 > r1 ? r0 : r1) * k;
+        float rr = (r0 > r1 ? r0 : r1) * kx;
         AddBox(c, X - rr, Z - rr, X + rr, Z + rr, G + h0 * k, G + h1 * k, -1);
     };
     // 横向きの円筒 (マイクロ波のアンテナ: 白い覆いの付いた太鼓)。中心 p・水平の向き (dx, dz)
@@ -1085,7 +1133,7 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
     {
         const int Sides = 12;
         float u[3] = { -dz, 0, dx }, up[3] = { 0, 1, 0 };
-        float f[3] = { p[0] + dx * len * 0.5f * k, p[1], p[2] + dz * len * 0.5f * k }, bk[3] = { p[0] - dx * len * 0.5f * k, p[1], p[2] - dz * len * 0.5f * k };
+        float f[3] = { p[0] + dx * len * 0.5f * kx, p[1], p[2] + dz * len * 0.5f * kx }, bk[3] = { p[0] - dx * len * 0.5f * kx, p[1], p[2] - dz * len * 0.5f * kx };
         float uv0[2] = { 0, 0 };
         float fn[3] = { dx, 0, dz }, bn[3] = { -dx, 0, -dz };
         for (int s = 0; s < Sides; s++)
@@ -1094,8 +1142,8 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
             float o0[3], o1[3], n[3];
             for (int e = 0; e < 3; e++)
             {
-                o0[e] = (u[e] * cosf(t0) + up[e] * sinf(t0)) * r * k;
-                o1[e] = (u[e] * cosf(t1) + up[e] * sinf(t1)) * r * k;
+                o0[e] = (u[e] * cosf(t0) + up[e] * sinf(t0)) * r * kx;
+                o1[e] = (u[e] * cosf(t1) + up[e] * sinf(t1)) * r * kx;
                 n[e] = u[e] * cosf(tm) + up[e] * sinf(tm);
             }
             float a[3] = { bk[0] + o0[0], bk[1] + o0[1], bk[2] + o0[2] }, b[3] = { bk[0] + o1[0], bk[1] + o1[1], bk[2] + o1[2] };
@@ -1111,11 +1159,11 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
         uint8_t conc[4] = { 90, 0, 0, 0 };
         for (int j = 0; j < 4; j++)
         {
-            float cx = X + sx[j] * W(0) * k, cz = Z + sz[j] * W(0) * k;
-            Box(m, cx - 5 * k, cz - 5 * k, cx + 5 * k, cz + 5 * k, G, G + 4 * k, G, MRoad, MRoad, conc);
+            float cx = X + sx[j] * W(0) * kx, cz = Z + sz[j] * W(0) * kx;
+            Box(m, cx - 5 * kx, cz - 5 * kx, cx + 5 * kx, cz + 5 * kx, G, G + 4 * k, G, MRoad, MRoad, conc);
             // 入口の建物は面の真ん中の内側 (脚の外の角へ置くと足元の公園からはみ出す)
             float dx = j == 0 ? 0.0f : (j == 1 ? 1.0f : (j == 2 ? 0.0f : -1.0f)), dz = j == 0 ? -1.0f : (j == 2 ? 1.0f : 0.0f);
-            float rr = (W(0) - 9.0f) * k, hw = 7.0f * k, hd = 4.5f * k;
+            float rr = (W(0) - 9.0f) * kx, hw = 7.0f * kx, hd = 4.5f * kx;
             float ox = X + dx * rr, oz = Z + dz * rr;
             float ex = dx != 0 ? hd : hw, ez = dx != 0 ? hw : hd;
             Box(m, ox - ex, oz - ez, ox + ex, oz + ez, G, G + 8 * k, G, MWall, MRoof, hall);
@@ -1124,7 +1172,7 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
     }
     // 第一の台 (70 m): 鉄骨の床板と手すり
     {
-        float w = W(Plat) * 1.02f * k;
+        float w = W(Plat) * 1.02f * kx;
         SlabBox(m, X - w, Z - w, X + w, Z + w, G + (Plat - 4) * k, G + Plat * k, G, MBeam, BandCol(Plat - 1));
         AddBox(c, X - w, Z - w, X + w, Z + w, G + (Plat - 4) * k, G + Plat * k, -1);
         for (int j = 0; j < 4; j++)
@@ -1137,24 +1185,24 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
     // エレベーターの芯 (第一の台から展望台の下まで)
     uint8_t core[4] = { 77, 0, 0, 0 };
     Cyl(4.2f, 4.2f, Plat, Deck - 8, 12, 0, MRoad, core, false, false);
-    // 展望台 (200 m): 下の受け・2 層の八角のガラス・それぞれの屋根の縁
+    // 展望台 (200 m): 下の受け・2 層の八角のガラス・それぞれの屋根の縁 (格子の角 (半幅 × √2 ≈ 20) を包む大きさ)
     uint8_t glass[4] = { 91, FacG(FCurtain), 255, 0 };
     uint8_t roofc[4] = { 60, 0, 0, 0 };
     const float oct = 3.14159265f / 8;
-    Cyl(11, 20, Deck - 8, Deck - 1, 8, oct, MRoad, core, false, true);
-    Cyl(20, 20, Deck - 1, Deck + 8, 8, oct, MDeck, glass, false, false);
-    Cyl(20.8f, 20.8f, Deck + 8, Deck + 9.5f, 8, oct, MRoof, roofc, true, true);
-    Cyl(16.5f, 16.5f, Deck + 9.5f, Deck + 16.5f, 8, oct, MDeck, glass, false, false);
-    Cyl(17.5f, 15.0f, Deck + 16.5f, Deck + 19, 8, oct, MRoof, roofc, true, false);
-    // 小さな展望台 (290 m)
-    Cyl(6, 9, 285, 290, 8, oct, MRoad, core, false, true);
-    Cyl(9, 9, 290, 296, 8, oct, MDeck, glass, false, false);
-    Cyl(9.6f, 8.0f, 296, 297.5f, 8, oct, MRoof, roofc, true, false);
+    Cyl(16, 26, Deck - 8, Deck - 1, 8, oct, MRoad, core, false, true);
+    Cyl(26, 26, Deck - 1, Deck + 8, 8, oct, MDeck, glass, false, false);
+    Cyl(26.8f, 26.8f, Deck + 8, Deck + 9.5f, 8, oct, MRoof, roofc, true, true);
+    Cyl(21.5f, 21.5f, Deck + 9.5f, Deck + 16.5f, 8, oct, MDeck, glass, false, false);
+    Cyl(22.5f, 19.5f, Deck + 16.5f, Deck + 19, 8, oct, MRoof, roofc, true, false);
+    // 小さな展望台 (290 m・格子の角 ≈ 13.4 を包む)
+    Cyl(9, 15, 285, 290, 8, oct, MRoad, core, false, true);
+    Cyl(15, 15, 290, 296, 8, oct, MDeck, glass, false, false);
+    Cyl(15.6f, 13.5f, 296, 297.5f, 8, oct, MRoof, roofc, true, false);
     // マイクロ波の台 (250 m・330 m): 格子の外へ張り出した床と、四方を向く円筒のアンテナ
     for (int lv = 0; lv < 2; lv++)
     {
         float h = lv == 0 ? 250.0f : 330.0f;
-        float w = (W(h) + 3.0f) * k;
+        float w = (W(h) + 3.0f) * kx;
         SlabBox(m, X - w, Z - w, X + w, Z + w, G + (h - 1.2f) * k, G + h * k, G, MBeam, BandCol(h - 1));
         AddBox(c, X - w, Z - w, X + w, Z + w, G + (h - 1.2f) * k, G + (h + 6) * k, -1);
         float r = lv == 0 ? 2.3f : 1.6f, len = lv == 0 ? 1.7f : 1.2f;
@@ -1166,7 +1214,7 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
                 float th = -1.5707963f + 1.5707963f * j + (per == 2 ? (q ? 0.3f : -0.25f) : 0.15f * (j - 1.5f));
                 float dx = cosf(th), dz = sinf(th);
                 float along = per == 2 ? (q ? 0.45f : -0.45f) * W(h) : 0;
-                float p[3] = { X + dx * (W(h) + 1.4f) * k - dz * along * k, G + (h + r + 0.4f) * k, Z + dz * (W(h) + 1.4f) * k + dx * along * k };
+                float p[3] = { X + dx * (W(h) + 1.4f) * kx - dz * along * kx, G + (h + r + 0.4f) * k, Z + dz * (W(h) + 1.4f) * kx + dx * along * kx };
                 Drum(p, dx, dz, r, len);
                 float foot[3] = { p[0], G + h * k, p[2] };
                 B(foot, p, 0.15f);
@@ -1174,7 +1222,7 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
     }
     // 格子のてっぺんの台 (380 m)
     {
-        float w = (W(Hl) + 1.5f) * k;
+        float w = (W(Hl) + 1.5f) * kx;
         SlabBox(m, X - w, Z - w, X + w, Z + w, G + (Hl - 1.5f) * k, G + Hl * k, G, MBeam, steel);
     }
     // マスト: 10 m ごとの継ぎ目 (継ぎ手ごとに少し明るさが違う)・途中に細くなる段・最後は細い避雷の竿
@@ -1186,42 +1234,86 @@ void RadioTower(City& c, Mesh& m, float X, float Z, float k)
     }
     {
         float a[3] = { X, G + 520 * k, Z }, b[3] = { X, G + 545 * k, Z };
-        Beam(m, a, b, 0.45f * k, steel);
-        AddBeamBox(c, a, b, 0.6f * k);
+        Beam(m, a, b, 0.45f * kx, steel);
+        AddBeamBox(c, a, b, 0.6f * kx);
     }
     // パネルアンテナ: 3 段 × 8 枚 (392〜425 m)
     for (int t = 0; t < 3; t++)
         for (int s = 0; s < 8; s++)
         {
             float th = 6.2831853f * s / 8 + t * 0.2f;
-            float cx = X + cosf(th) * 3.4f * k, cz = Z + sinf(th) * 3.4f * k;
+            float cx = X + cosf(th) * 3.4f * kx, cz = Z + sinf(th) * 3.4f * kx;
             float d[2] = { -sinf(th), cosf(th) };
             float y0 = G + (392 + t * 11.5f) * k;
-            OBoxMesh(m, cx, cz, d, 0.75f * k, 0.25f * k, y0, y0 + 8.5f * k, MBeam, radome);
+            OBoxMesh(m, cx, cz, d, 0.75f * kx, 0.25f * kx, y0, y0 + 8.5f * k, MBeam, radome);
         }
     // 航空障害灯: てっぺん・マストの段・格子のてっぺんの四隅・台と展望台・中ほどの脚
     Lamp(*c.lampMesh, X, G + 546 * k, Z, 4.2f, 255, 30, 22, 1, 0);
     for (int s = 0; s < 3; s++)
     {
         float th = 6.2831853f * s / 3 + 0.4f;
-        Lamp(*c.lampMesh, X + cosf(th) * 2.3f * k, G + 471 * k, Z + sinf(th) * 2.3f * k, 3.0f, 255, 30, 22, 1, 0);
+        Lamp(*c.lampMesh, X + cosf(th) * 2.3f * kx, G + 471 * k, Z + sinf(th) * 2.3f * kx, 3.0f, 255, 30, 22, 1, 0);
     }
     for (int j = 0; j < 4; j++)
     {
         float hs4[4] = { Hl + 0.6f, 330.6f, 250.6f, Plat + 0.6f };
         for (float h : hs4)
         {
-            float w = (W(h) + (h == 330.6f || h == 250.6f ? 3.0f : 0.5f)) * k;
+            float w = (W(h) + (h == 330.6f || h == 250.6f ? 3.0f : 0.5f)) * kx;
             Lamp(*c.lampMesh, X + sx[j] * w, G + h * k, Z + sz[j] * w, 2.8f, 255, 30, 22, 1, 0);
         }
         float hm = 135.0f;
-        Lamp(*c.lampMesh, X + sx[j] * (W(hm) + 0.8f) * k, G + hm * k, Z + sz[j] * (W(hm) + 0.8f) * k, 2.6f, 255, 30, 22, 1, 0);
+        Lamp(*c.lampMesh, X + sx[j] * (W(hm) + 0.8f) * kx, G + hm * k, Z + sz[j] * (W(hm) + 0.8f) * kx, 2.6f, 255, 30, 22, 1, 0);
     }
     for (int s = 0; s < 8; s++)
     {
         float th = oct + 6.2831853f * s / 8;
-        Lamp(*c.lampMesh, X + cosf(th) * 17.6f * k, G + (Deck + 19.3f) * k, Z + sinf(th) * 17.6f * k, 2.4f, 255, 30, 22, 1, 0);
-        if (s % 2 == 0) Lamp(*c.lampMesh, X + cosf(th) * 9.7f * k, G + 297.8f * k, Z + sinf(th) * 9.7f * k, 2.2f, 255, 30, 22, 1, 0);
+        Lamp(*c.lampMesh, X + cosf(th) * 22.6f * kx, G + (Deck + 19.3f) * k, Z + sinf(th) * 22.6f * kx, 2.4f, 255, 30, 22, 1, 0);
+        if (s % 2 == 0) Lamp(*c.lampMesh, X + cosf(th) * 15.2f * kx, G + 297.8f * k, Z + sinf(th) * 15.2f * kx, 2.2f, 255, 30, 22, 1, 0);
+    }
+}
+
+// 屋上の物の箱 (向き d・半幅 hl × hw・窓の無い壁と屋根)
+void OPropBox(Mesh& m, float cx, float cz, const float* d, float hl, float hw, float y0, float y1, const uint8_t* col)
+{
+    float n[2] = { -d[1], d[0] };
+    float P[4][2];
+    for (int k = 0; k < 4; k++)
+    {
+        float su = (k == 0 || k == 3) ? -1.0f : 1.0f, sv = (k < 2) ? -1.0f : 1.0f;
+        P[k][0] = cx + d[0] * hl * su + n[0] * hw * sv; P[k][1] = cz + d[1] * hl * su + n[1] * hw * sv;
+    }
+    for (int k = 0; k < 4; k++)
+    {
+        int k1 = (k + 1) & 3;
+        float ex = P[k1][0] - P[k][0], ez = P[k1][1] - P[k][1], el = sqrtf(ex * ex + ez * ez);
+        if (el < 1e-4f) continue;
+        float fn[3] = { ez / el, 0, -ex / el };
+        float mx = (P[k][0] + P[k1][0]) * 0.5f - cx, mz = (P[k][1] + P[k1][1]) * 0.5f - cz;
+        if (fn[0] * mx + fn[2] * mz < 0) { fn[0] = -fn[0]; fn[2] = -fn[2]; }
+        float a[3] = { P[k][0], y0, P[k][1] }, b[3] = { P[k1][0], y0, P[k1][1] }, cc[3] = { P[k1][0], y1, P[k1][1] }, dd[3] = { P[k][0], y1, P[k][1] };
+        Quad(m, a, b, cc, dd, fn, MWall, col, 0, 0, el, y1 - y0, 1);
+    }
+    float up[3] = { 0, 1, 0 };
+    float a[3] = { P[0][0], y1, P[0][1] }, b[3] = { P[1][0], y1, P[1][1] }, cc[3] = { P[2][0], y1, P[2][1] }, dd[3] = { P[3][0], y1, P[3][1] };
+    Quad(m, a, b, cc, dd, up, MRoof, col, a[0], a[2], cc[0], cc[2]);
+}
+
+// 屋上の円筒 (水槽・冷却塔)。側面は窓の無い壁・上は屋根
+void PropCyl(Mesh& m, float cx, float cz, float r0, float r1, float y0, float y1, int sides, const uint8_t* col)
+{
+    float slope = (r0 - r1) / fmaxf(y1 - y0, 1e-3f), nl = sqrtf(1 + slope * slope);
+    float uv0[2] = { 0, 0 }, up[3] = { 0, 1, 0 };
+    for (int s = 0; s < sides; s++)
+    {
+        float t0 = 6.2831853f * s / sides, t1 = 6.2831853f * (s + 1) / sides, tm = (t0 + t1) * 0.5f;
+        float a[3] = { cx + cosf(t0) * r0, y0, cz + sinf(t0) * r0 }, b[3] = { cx + cosf(t1) * r0, y0, cz + sinf(t1) * r0 };
+        float d[3] = { cx + cosf(t1) * r1, y1, cz + sinf(t1) * r1 }, e[3] = { cx + cosf(t0) * r1, y1, cz + sinf(t0) * r1 };
+        float n[3] = { cosf(tm) / nl, slope / nl, sinf(tm) / nl };
+        float arc = 2.0f * r0 * sinf(3.14159265f / sides);
+        Quad(m, a, b, d, e, n, MWall, col, arc * s, 0, arc * (s + 1), y1 - y0, 1);
+        float ctr[3] = { cx, y1, cz };
+        Tri(m, ctr, e, d, up, MRoof, col, uv0, uv0, uv0);
     }
 }
 
@@ -1230,7 +1322,7 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
     Rd r{ data, data + len };
     const uint8_t* magic = r.Take(4);
     uint32_t ver = r.Get<uint32_t>();
-    if (!magic || memcmp(magic, "MRPC", 4) != 0 || ver != 4) return false;
+    if (!magic || memcmp(magic, "MRPC", 4) != 0 || (ver != 4 && ver != 5)) return false;
     r.Get<double>(); r.Get<double>();
     float half = r.Get<float>();
     uint32_t nb = r.Get<uint32_t>(), ng = r.Get<uint32_t>();
@@ -1257,7 +1349,10 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
     c.wetOrg[0] = sx0; c.wetOrg[1] = sz0;
     c.wetNx = (int32_t)ceilf((sx1 - sx0) / c.wetCell); c.wetNz = (int32_t)ceilf((sz1 - sz0) / c.wetCell);
     c.wetDip = WaterDip;
-    std::vector<float> xz;
+    std::vector<float> xz, txz;
+    // ver 5 の段 (足跡・高さ・三角・当たりの箱) と屋上の物
+    struct Tier { int np, ntri, nbox; float top; const uint8_t* pts; const uint8_t* tri; const uint8_t* bx; };
+    struct Prop { int kind; float x, z, a, sx, sz, sy, top; };
     for (uint32_t bi = 0; bi < nb && r.ok; bi++)
     {
         uint16_t np = r.Get<uint16_t>();
@@ -1268,6 +1363,35 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
         const uint8_t* wcl = r.Take((size_t)np); // 辺ごとの壁の種類
         const uint8_t* tri = r.Take((size_t)ntri * 3);
         const uint8_t* bx = r.Take((size_t)nbox * 10);
+        int roofKind = 0, ntier = 0, nprop = 0;
+        float parapet = 0, ridge = 0, mainTop = hgt * 0.1f;
+        Tier tiers[4]; Prop props[12];
+        if (ver >= 5)
+        {
+            roofKind = r.Get<uint8_t>();
+            parapet = r.Get<uint8_t>() * 0.1f;
+            ridge = r.Get<uint8_t>() * 0.25f;
+            mainTop = r.Get<uint16_t>() * 0.1f;
+            int nt = r.Get<uint8_t>();
+            for (int t = 0; t < nt && r.ok; t++)
+            {
+                Tier T;
+                T.np = r.Get<uint8_t>(); T.top = r.Get<uint16_t>() * 0.1f; T.ntri = r.Get<uint8_t>(); T.nbox = r.Get<uint8_t>();
+                T.pts = r.Take((size_t)T.np * 4); T.tri = r.Take((size_t)T.ntri * 3); T.bx = r.Take((size_t)T.nbox * 10);
+                if (ntier < 4 && T.np >= 3) tiers[ntier++] = T;
+            }
+            int npr = r.Get<uint8_t>();
+            for (int k = 0; k < npr && r.ok; k++)
+            {
+                Prop P;
+                P.kind = r.Get<uint8_t>();
+                int16_t qx = r.Get<int16_t>(), qz = r.Get<int16_t>(), qa = r.Get<int16_t>();
+                P.sx = r.Get<uint8_t>() * 0.25f; P.sz = r.Get<uint8_t>() * 0.25f; P.sy = r.Get<uint8_t>() * 0.25f;
+                P.top = r.Get<uint16_t>() * 0.1f;
+                P.x = TowerX + qx * 0.1f * RS; P.z = TowerZ + qz * 0.1f * RS; P.a = qa * 1e-4f;
+                if (nprop < 12) props[nprop++] = P;
+            }
+        }
         if (!r.ok || np < 3) break;
         xz.resize((size_t)np * 2);
         float mn[2] = { 1e30f, 1e30f }, mx[2] = { -1e30f, -1e30f };
@@ -1281,7 +1405,7 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
         float hReal = hgt * 0.1f;
         // 地面の起伏はならして平らな地面に建てる (足元は少し埋める)
         (void)base;
-        float y0 = G - 1.0f, y1 = G + hReal * RH;
+        float y0 = G - 1.0f, y1 = G + hReal * RH, yMain = G + fminf(mainTop, hReal) * RH;
         uint32_t h = H(bi * 2654435761u ^ 0x5eed);
         float area = 0; // 足跡の面積 (実寸の m²)
         for (int k = 0; k < np; k++)
@@ -1293,12 +1417,17 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
         int fac; float lit;
         RealStyle(usage, hReal, storeys, area, h, fac, lit);
         uint8_t col[4] = { (uint8_t)(h >> 8), FacG(fac), (uint8_t)(lit * 255), (uint8_t)(H(h ^ 0xabc) & 7) };
+        // 屋上の物と勾配屋根の妻: 窓の無い壁 (工場の作り・明かり 0)
+        uint8_t blank[4] = { col[0], FacG(FFactory), 0, col[3] };
         float cx = (mn[0] + mx[0]) * 0.5f, cz = (mn[1] + mx[1]) * 0.5f;
-        // 細長く高い棟は壁を上下 2 段に分け、継ぎ目に蓋 (下の段) と底 (上の段) を張る (Building と同じ・mrp_flt_city_topple で折る)
+        // 細長く高い棟は壁を上下 2 段に分け、継ぎ目に蓋 (下の段) と底 (上の段) を張る (Building と同じ・mrp_flt_city_topple で折る)。
+        // 段のある棟は 1 段目の上の境目が 30〜72 % の高さにある時だけそこで折れる (継ぎ目は動かない)
         float tallH = y1 - G, minW = fminf(mx[0] - mn[0], mx[1] - mn[1]);
-        bool split = tallH >= 150.0f && tallH >= 1.4f * minW;
-        float ys = split ? G + tallH * 0.5f : y1;
-        Mesh& m = ch.At(cx, cz, split ? np * 8 + ntri * 9 : np * 4 + ntri * 3);
+        bool split = ntier == 0 && tallH >= 150.0f && tallH >= 1.4f * minW;
+        float ys = split ? G + tallH * 0.5f : yMain;
+        int need = np * 20 + ntri * 6 + nprop * 72 + 64;
+        for (int t = 0; t < ntier; t++) need += tiers[t].np * 20 + tiers[t].ntri * 9;
+        Mesh& m = ch.At(cx, cz, need);
         Bld b;
         b.mesh = (int32_t)(&m - c.mesh.data());
         b.v0 = (int32_t)m.v.size();
@@ -1308,66 +1437,229 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
         // 窓の升: 横は高さの縮尺にそろえ (縦横の比を実物のまま)・縦は階の数があれば 1 階 = 3.8 に合わせる
         float vs = storeys > 0 ? 3.8f * storeys / ((y1 - G) > 1 ? (y1 - G) : 1) : 1.0f;
         float us = RH / RS;
-        // 壁の段 (ya..yb) と、足跡の三角で張る水平の面 (y・上向きか下向きか)
-        auto walls = [&](float ya, float yb) {
+        // 壁の段 (ya..yb・足跡 P の n 点・辺の種類 wc (無ければ表)・force = 全部この種類)
+        auto walls = [&](const float* P, int n, const uint8_t* wc, float ya, float yb, int force) {
             float run = 0;
-            for (int k = 0; k < np; k++)
+            for (int k = 0; k < n; k++)
             {
-                int k1 = (k + 1) % np;
-                float ax = xz[k * 2], az = xz[k * 2 + 1], bxp = xz[k1 * 2], bzp = xz[k1 * 2 + 1];
+                int k1 = (k + 1) % n;
+                float ax = P[k * 2], az = P[k * 2 + 1], bxp = P[k1 * 2], bzp = P[k1 * 2 + 1];
                 float dx = bxp - ax, dz = bzp - az, L = sqrtf(dx * dx + dz * dz);
                 if (L < 1e-3f) continue;
-                float n[3] = { dz / L, 0, -dx / L }; // 反時計回りの足跡の外向き
+                float nn[3] = { dz / L, 0, -dx / L }; // 反時計回りの足跡の外向き
                 float p0[3] = { ax, ya, az }, p1[3] = { bxp, ya, bzp }, p2[3] = { bxp, yb, bzp }, p3[3] = { ax, yb, az };
-                int wk = wcl && wcl[k] <= 2 ? wcl[k] : 0;
-                Quad(m, p0, p1, p2, p3, n, MWall, col, run * us, (ya - G) * vs, (run + L) * us, (yb - G) * vs, wk);
+                int wk = force >= 0 ? force : (wc && wc[k] <= 2 ? wc[k] : 0);
+                Quad(m, p0, p1, p2, p3, nn, MWall, col, run * us, (ya - G) * vs, (run + L) * us, (yb - G) * vs, wk);
                 run += L;
             }
         };
-        auto flat = [&](float y, float ny) {
+        // 足跡の三角で張る水平の面 (y・上向きか下向きか)
+        auto flat = [&](const float* P, int n, const uint8_t* T, int nt, float y, float ny) {
             float nn[3] = { 0, ny, 0 };
-            for (int t = 0; t < ntri; t++)
+            for (int t = 0; t < nt; t++)
             {
-                int i0 = tri[t * 3], i1 = tri[t * 3 + 1], i2 = tri[t * 3 + 2];
-                if (i0 >= np || i1 >= np || i2 >= np) continue;
-                float a[3] = { xz[i0 * 2], y, xz[i0 * 2 + 1] }, bb[3] = { xz[i1 * 2], y, xz[i1 * 2 + 1] }, cc[3] = { xz[i2 * 2], y, xz[i2 * 2 + 1] };
+                int i0 = T[t * 3], i1 = T[t * 3 + 1], i2 = T[t * 3 + 2];
+                if (i0 >= n || i1 >= n || i2 >= n) continue;
+                float a[3] = { P[i0 * 2], y, P[i0 * 2 + 1] }, bb[3] = { P[i1 * 2], y, P[i1 * 2 + 1] }, cc[3] = { P[i2 * 2], y, P[i2 * 2 + 1] };
                 float ua[2] = { a[0], a[2] }, ub[2] = { bb[0], bb[2] }, uc[2] = { cc[0], cc[2] };
                 Tri(m, a, bb, cc, nn, MRoof, col, ua, ub, uc);
             }
         };
-        walls(y0, ys);
+        // パラペット: 屋上の縁の低い壁 (外は窓の無い壁の続き・内側の面・天端)
+        auto rim = [&](const float* P, int n, float y, float hp) {
+            if (hp <= 0.05f) return;
+            float y2 = y + hp * RH, t = 0.35f * RS;
+            walls(P, n, nullptr, y, y2, 1);
+            float up[3] = { 0, 1, 0 };
+            for (int k = 0; k < n; k++)
+            {
+                int k1 = (k + 1) % n, k0 = (k + n - 1) % n, k2 = (k + 2) % n;
+                // 頂点を内へ寄せる (両隣の辺の内向きの和の向き・角が鋭い所は寄せ過ぎない)
+                auto inner = [&](int i, int ip, int in_, float* o) {
+                    float e0x = P[i * 2] - P[ip * 2], e0z = P[i * 2 + 1] - P[ip * 2 + 1], e1x = P[in_ * 2] - P[i * 2], e1z = P[in_ * 2 + 1] - P[i * 2 + 1];
+                    float l0 = sqrtf(e0x * e0x + e0z * e0z) + 1e-6f, l1 = sqrtf(e1x * e1x + e1z * e1z) + 1e-6f;
+                    float nx = -(e0z / l0 + e1z / l1), nz = (e0x / l0 + e1x / l1); // 反時計回りの内向き
+                    float nl = sqrtf(nx * nx + nz * nz);
+                    if (nl < 1e-4f) { nx = -e1z / l1; nz = e1x / l1; nl = 1; }
+                    float cosh = fmaxf((nx * -e1z / l1 + nz * e1x / l1) / nl, 0.5f);
+                    o[0] = P[i * 2] + nx / nl * t / cosh; o[1] = P[i * 2 + 1] + nz / nl * t / cosh;
+                };
+                float ia[2], ib[2];
+                inner(k, k0, k1, ia); inner(k1, k, k2, ib);
+                float ax = P[k * 2], az = P[k * 2 + 1], bxp = P[k1 * 2], bzp = P[k1 * 2 + 1];
+                float dx = bxp - ax, dz = bzp - az, L = sqrtf(dx * dx + dz * dz);
+                if (L < 1e-3f) continue;
+                float nin[3] = { -dz / L, 0, dx / L };
+                float q0[3] = { ib[0], y, ib[1] }, q1[3] = { ia[0], y, ia[1] }, q2[3] = { ia[0], y2, ia[1] }, q3[3] = { ib[0], y2, ib[1] };
+                Quad(m, q0, q1, q2, q3, nin, MWall, col, 0, (y - G) * vs, L * us, (y2 - G) * vs, 1);
+                float c0[3] = { ax, y2, az }, c1[3] = { bxp, y2, bzp }, c2[3] = { ib[0], y2, ib[1] }, c3[3] = { ia[0], y2, ia[1] };
+                Quad(m, c0, c1, c2, c3, up, MRoof, col, ax, az, bxp, bzp);
+            }
+        };
+        walls(xz.data(), np, wcl, y0, ys, -1);
         if (split)
         {
-            flat(ys, 1);
+            flat(xz.data(), np, tri, ntri, ys, 1);
             b.vUp = (int32_t)m.v.size();
-            walls(ys, y1);
-            flat(ys, -1);
+            walls(xz.data(), np, wcl, ys, y1, -1);
+            flat(xz.data(), np, tri, ntri, ys, -1);
             b.seam = 1; b.seamY = ys;
         }
-        flat(y1, 1);
-        b.wallTop = y1;
-        b.u[0] = mn[0]; b.u[1] = mn[1]; b.u[2] = mx[0]; b.u[3] = mx[1];
-        FillSup(b, xz.data(), np);
+        float yTop = split ? y1 : yMain;
+        const float* topP = xz.data(); int topN = np;
+        const uint8_t* topB = bx; int topNB = nbox;
+        if (roofKind == 1 || roofKind == 2)
+        {
+            // 勾配屋根: 当たりの箱 (向き付きの長方形) の上に、長い向きに棟を通す。軒は少し外へ出す
+            int16_t q[5]; memcpy(q, bx, 10);
+            float ocx = TowerX + q[0] * 0.1f * RS, ocz = TowerZ + q[1] * 0.1f * RS, hw = q[2] * 0.1f * RS + 0.4f * RS, hd = q[3] * 0.1f * RS + 0.4f * RS, a = q[4] * 1e-4f;
+            float ux = cosf(a), uz = sinf(a);
+            if (hd > hw) { float tt = hw; hw = hd; hd = tt; float tx = ux; ux = -uz; uz = tx; }
+            float vx = -uz, vz = ux, yr = yTop + ridge * RH, ye = yTop;
+            float hip = roofKind == 2 ? fminf(hd, hw * 0.45f) : 0.0f;
+            auto Pt = [&](float s, float t, float y, float* o) { o[0] = ocx + ux * s + vx * t; o[1] = y; o[2] = ocz + uz * s + vz * t; };
+            float A[3], B[3], C[3], D[3], R0[3], R1[3];
+            Pt(-hw, -hd, ye, A); Pt(hw, -hd, ye, B); Pt(hw, hd, ye, C); Pt(-hw, hd, ye, D);
+            Pt(-hw + hip, 0, yr, R0); Pt(hw - hip, 0, yr, R1);
+            float sl = sqrtf(hd * hd + (yr - ye) * (yr - ye)) + 1e-6f;
+            float n0[3] = { -vx * (yr - ye) / sl, hd / sl, -vz * (yr - ye) / sl }, n1[3] = { vx * (yr - ye) / sl, hd / sl, vz * (yr - ye) / sl };
+            Quad(m, A, B, R1, R0, n0, MRoof, col, A[0], A[2], B[0], B[2]);
+            Quad(m, C, D, R0, R1, n1, MRoof, col, C[0], C[2], D[0], D[2]);
+            float uv0[2] = { 0, 0 };
+            if (roofKind == 2)
+            {
+                float sh = sqrtf(hip * hip + (yr - ye) * (yr - ye)) + 1e-6f;
+                float ne[3] = { ux * (yr - ye) / sh, hip / sh, uz * (yr - ye) / sh }, nw[3] = { -ux * (yr - ye) / sh, hip / sh, -uz * (yr - ye) / sh };
+                Tri(m, B, C, R1, ne, MRoof, col, uv0, uv0, uv0);
+                Tri(m, D, A, R0, nw, MRoof, col, uv0, uv0, uv0);
+            }
+            else
+            {
+                // 妻の三角 (壁)
+                float ne[3] = { ux, 0, uz }, nw[3] = { -ux, 0, -uz };
+                float ua[2] = { 0, (ye - G) * vs }, ur[2] = { hd * us, (yr - G) * vs }, ub[2] = { 2 * hd * us, (ye - G) * vs };
+                Tri(m, B, C, R1, ne, MWall, blank, ua, ub, ur);
+                Tri(m, D, A, R0, nw, MWall, blank, ua, ub, ur);
+            }
+            b.mx[1] = yr;
+        }
+        else
+        {
+            flat(xz.data(), np, tri, ntri, yMain, 1);
+            if (ntier == 0) rim(xz.data(), np, yTop, parapet);
+            else rim(xz.data(), np, yMain, fminf(parapet, 1.2f));
+        }
+        // 段: 下の段の屋上から上へ。最初の段の境目で折れる
+        float yPrev = yMain;
+        for (int t = 0; t < ntier; t++)
+        {
+            Tier& T = tiers[t];
+            txz.resize((size_t)T.np * 2);
+            for (int k = 0; k < T.np; k++)
+            {
+                int16_t q[2]; memcpy(q, T.pts + k * 4, 4);
+                txz[k * 2] = TowerX + q[0] * 0.1f * RS; txz[k * 2 + 1] = TowerZ + q[1] * 0.1f * RS;
+            }
+            float yT = G + T.top * RH;
+            // 段の境目が高さの 30〜72 % にある時だけそこで折れる (低い基壇の上で折ると棒のように倒れ、上の 1〜2 階だけでは折れて見えない)
+            float sf = (yPrev - G) / fmaxf(tallH, 1.0f);
+            if (t == 0 && sf >= 0.3f && sf <= 0.72f)
+            {
+                b.vUp = (int32_t)m.v.size();
+                b.seam = 2; b.seamY = yPrev;
+                flat(txz.data(), T.np, T.tri, T.ntri, yPrev, -1);
+                float umn[2] = { 1e30f, 1e30f }, umx[2] = { -1e30f, -1e30f };
+                for (int k = 0; k < T.np; k++) for (int a = 0; a < 2; a++) { umn[a] = fminf(umn[a], txz[k * 2 + a]); umx[a] = fmaxf(umx[a], txz[k * 2 + a]); }
+                b.u[0] = umn[0]; b.u[1] = umn[1]; b.u[2] = umx[0]; b.u[3] = umx[1];
+                FillSup(b, txz.data(), T.np);
+            }
+            walls(txz.data(), T.np, nullptr, yPrev, yT, -1);
+            flat(txz.data(), T.np, T.tri, T.ntri, yT, 1);
+            rim(txz.data(), T.np, yT, t == ntier - 1 ? parapet : fminf(parapet, 1.2f));
+            for (int k = 0; k < T.nbox; k++)
+            {
+                int16_t q[5]; memcpy(q, T.bx + k * 10, 10);
+                AddOBox(c, TowerX + q[0] * 0.1f * RS, TowerZ + q[1] * 0.1f * RS, q[2] * 0.1f * RS, q[3] * 0.1f * RS, q[4] * 1e-4f, yPrev, yT, (int)c.bld.size());
+            }
+            yPrev = yT;
+            if (T.nbox > 0) { topB = T.bx; topNB = T.nbox; }
+        }
+        // 屋上の物 (当たりの箱は持たない: 割る時の箱の上限を食わない)
+        for (int k = 0; k < nprop; k++)
+        {
+            const Prop& P = props[k];
+            float py0 = G + P.top * RH, py1 = py0 + P.sy * RH;
+            float d[2] = { cosf(P.a), sinf(P.a) };
+            if (P.kind == 0 || P.kind == 3)
+            {
+                // 機械室・室外機の群れ: 窓の無い箱 (室外機は低い箱を 2〜3 つ並べる)
+                if (P.kind == 0)
+                {
+                    OPropBox(m, P.x, P.z, d, P.sx * 0.5f * RS, P.sz * 0.5f * RS, py0, py1, blank);
+                    // 階段室の戸口の灯 (暖かい白・半分ほど)。停電で消える組
+                    uint32_t lh = H(h ^ (0x6e6e + k));
+                    if (U(lh) < 0.55f)
+                    {
+                        float sd = (lh & 256) ? 1.0f : -1.0f;
+                        float nx = -d[1] * sd, nz = d[0] * sd, off = P.sz * 0.5f * RS + 0.6f;
+                        Lamp(*c.lampMesh, P.x + nx * off, py0 + (py1 - py0) * 0.75f, P.z + nz * off, 1.7f, 255, 196, 128, 0, 0);
+                    }
+                }
+                else
+                {
+                    int nu = P.sx > 4.5f ? 3 : 2;
+                    float seg = P.sx * RS / nu;
+                    for (int u = 0; u < nu; u++)
+                    {
+                        float off = (u - (nu - 1) * 0.5f) * seg;
+                        OPropBox(m, P.x + d[0] * off, P.z + d[1] * off, d, seg * 0.42f, P.sz * 0.5f * RS, py0, py1, blank);
+                    }
+                }
+            }
+            else if (P.kind == 1 || P.kind == 2)
+            {
+                // 水槽 (台に載った円筒)・冷却塔 (上が少し細い太い円筒)
+                float rr = P.sx * 0.5f * RS;
+                float yb = P.kind == 1 ? py0 + 0.6f * RH : py0;
+                if (P.kind == 1) OPropBox(m, P.x, P.z, d, rr * 0.9f, rr * 0.9f, py0, yb, blank);
+                PropCyl(m, P.x, P.z, rr, P.kind == 2 ? rr * 0.82f : rr, yb, py1, P.kind == 2 ? 10 : 8, blank);
+            }
+            else if (P.kind == 4)
+            {
+                static const uint8_t mastc[4] = { 120, 124, 132, 0 };
+                float a3[3] = { P.x, py0, P.z }, b3[3] = { P.x, py1, P.z };
+                Beam(m, a3, b3, 0.35f * RH, mastc);
+                Lamp(*c.lampMesh, P.x, py1 + 0.4f, P.z, 2.4f, 255, 30, 22, 1, 0);
+            }
+        }
+        b.wallTop = yPrev > y1 ? yPrev : y1;
+        if (b.seam != 2)
+        {
+            b.u[0] = mn[0]; b.u[1] = mn[1]; b.u[2] = mx[0]; b.u[3] = mx[1];
+            FillSup(b, xz.data(), np);
+        }
         b.vs = vs;
         for (int k = 0; k < nbox; k++)
         {
             int16_t q[5]; memcpy(q, bx + k * 10, 10);
-            AddOBox(c, TowerX + q[0] * 0.1f * RS, TowerZ + q[1] * 0.1f * RS, q[2] * 0.1f * RS, q[3] * 0.1f * RS, q[4] * 1e-4f, G, y1, (int)c.bld.size());
+            AddOBox(c, TowerX + q[0] * 0.1f * RS, TowerZ + q[1] * 0.1f * RS, q[2] * 0.1f * RS, q[3] * 0.1f * RS, q[4] * 1e-4f, G, ntier > 0 ? yMain : y1, (int)c.bld.size());
         }
-        // 航空障害灯: 60 m を超える棟は一つ目の箱の四隅
-        if (hReal > 60 && nbox > 0)
+        // 航空障害灯: 60 m を超える棟は一番上の段の一つ目の箱の四隅
+        if (hReal > 60 && topNB > 0)
         {
-            int16_t q[5]; memcpy(q, bx, 10);
+            int16_t q[5]; memcpy(q, topB, 10);
             float ca = cosf(q[4] * 1e-4f), sa = sinf(q[4] * 1e-4f);
             float qx = TowerX + q[0] * 0.1f * RS, qz = TowerZ + q[1] * 0.1f * RS, hw = q[2] * 0.1f * RS * 0.9f, hd = q[3] * 0.1f * RS * 0.9f;
+            float ly = y1 + (parapet > 0 ? parapet * RH : 0) + 1.5f;
             for (int s = 0; s < 4; s++)
             {
                 float u = (s & 1) ? hw : -hw, v = (s & 2) ? hd : -hd;
-                Lamp(*c.lampMesh, qx + ca * u - sa * v, y1 + 1.5f, qz + sa * u + ca * v, 3.2f, 255, 30, 22, 1, 0);
+                Lamp(*c.lampMesh, qx + ca * u - sa * v, ly, qz + sa * u + ca * v, 3.2f, 255, 30, 22, 1, 0);
             }
         }
         else if (U(H(h ^ 0x8181)) < 0.04f)
-            Lamp(*c.lampMesh, cx, y1 + 1.2f, cz, 2.0f, 255, 36, 26, 2, U(H(h ^ 0x9191)) * 6.28f);
+            Lamp(*c.lampMesh, cx, b.mx[1] + 1.2f, cz, 2.0f, 255, 36, 26, 2, U(H(h ^ 0x9191)) * 6.28f);
+        (void)topP; (void)topN;
         b.v1 = (int32_t)m.v.size();
         b.l1 = (int32_t)c.lampMesh->v.size();
         c.bld.push_back(b);

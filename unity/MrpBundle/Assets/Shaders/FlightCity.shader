@@ -229,6 +229,37 @@ Shader "MRP/FlightCity"
                 return 1.0 - (1.0 - m.x) * (1.0 - m.y);
             }
 
+            // 屋上の仕上げ (頂点は増やさない)。棟ごとに コンクリートの平板・緑の防水・灰のシート・白の塗り のどれか。
+            // 勾配屋根 (法線が傾いた面) は瓦か板金の列。どれも夜の空の赤い照り返しを受け、明るい仕上げほど強く返す
+            float3 Roof(float3 wp, float3 n, float seed, float dist)
+            {
+                float2 q = wp.xz - _MrpCityOrg.xy;
+                float f = Hash12(float2(seed, 2.0));
+                float2 fw = fwidth(q);
+                float3 base; float refl;
+                if (n.y < 0.97)
+                {
+                    // 瓦/板金: 軒と平行な列 (高さで刻む)。色は いぶし銀・茶・黒
+                    float3 tile = f < 0.45 ? float3(0.028, 0.032, 0.042) : (f < 0.75 ? float3(0.048, 0.028, 0.02) : float3(0.022, 0.022, 0.024));
+                    float row = Lines(float2(wp.y / 0.45, 0.0), float2(0.18, 0.0), float2(fwidth(wp.y / 0.45), 1.0));
+                    base = tile * (1.0 - 0.35 * row);
+                    refl = 0.8;
+                }
+                else
+                {
+                    float grid;
+                    if (f < 0.4) { base = float3(0.046, 0.04, 0.04); grid = Lines(q / 1.8, 0.07, fw / 1.8); refl = 0.9; }        // コンクリートの平板
+                    else if (f < 0.62) { base = float3(0.022, 0.045, 0.034); grid = 0.0; refl = 0.7; }                            // 緑の防水
+                    else if (f < 0.84) { base = float3(0.04, 0.042, 0.046); grid = Lines(float2(q.x / 3.0, 0.0), float2(0.05, 0.0), float2(fw.x / 3.0, 1.0)); refl = 1.0; } // 灰のシートの継ぎ目
+                    else { base = float3(0.085, 0.08, 0.08); grid = Lines(q / 6.0, 0.03, fw / 6.0); refl = 1.8; }                   // 白い塗り
+                    base *= 1.0 - 0.3 * grid;
+                    // 雨の染み: 粗い升ごとの濃淡
+                    float st = Hash12(floor(q / 9.0) + seed * 0.37);
+                    base *= 0.82 + 0.3 * st;
+                }
+                return base * 1.5 + float3(0.075, 0.009, 0.016) * refl * (0.55 + 0.45 * saturate(n.y));
+            }
+
             // ふだんの蛍光灯の小さなちらつき
             float Flicker(float seed, float cls)
             {
@@ -1017,8 +1048,7 @@ Shader "MRP/FlightCity"
                 if (mat < 0.5 || (mat > 3.5 && mat < 4.5)) c = Facade(i, fac, i.wcls, seed, litRatio, mat > 3.5 ? 1.0 : 0.0, cz);
                 else if (mat < 1.5)
                 {
-                    // 屋上: 暗いコンクリート + 空の赤い照り返し
-                    c = float3(0.03, 0.018, 0.022) + float3(0.04, 0.004, 0.008) * (0.6 + 0.4 * Hash12(float2(seed, 2.0)));
+                    c = Roof(i.wp, n, seed, dist);
                 }
                 else if (mat < 2.5)
                 {
