@@ -563,7 +563,9 @@ void Signals(World* w, Ship& s, float dt)
     s.sig[SgYaw] = yr > 0 ? clampf(yawV / yr, -1, 1) : 0;
     s.sig[SgRoll] = rr_ > 0 ? clampf(rollV / rr_, -1, 1) : 0;
     s.sig[SgBank] = P[PBankMax] > 0 ? clampf(s.bank / (P[PBankMax] * Deg), -1, 1) : 0;
-    float cr = P[PCruise];
+    // 曲がっている間に落ちる速さ (StepLocal の turnBleed と同じ式) は減速として見せない (噴射を絞らず、画角も狭めない)
+    s.cruiseK = s.anchored ? 1.0f : 1.0f - P[PTurnBleed] * clampf(sqrtf(s.sig[SgPitch] * s.sig[SgPitch] + s.sig[SgYaw] * s.sig[SgYaw]), 0, 1);
+    float cr = P[PCruise] * s.cruiseK;
     s.sig[SgBoost] = P[PBoost] > cr ? clampf((s.speed - cr) / (P[PBoost] - cr), 0, 1) : 0;
     s.sig[SgBrake] = cr > P[PBrake] ? clampf((cr - s.speed) / (cr - P[PBrake]), 0, 1) : 0;
     s.sig[SgFire] = s.firePulse;
@@ -3105,7 +3107,8 @@ void Camera(World* w, int local, float dt)
     stq(w->camQ, cq);
     float fovT = P[PFov];
     if (s.boost > 0 && s.speed > P[PCruise] + 1) fovT += P[PFovBoost] * clampf((s.speed - P[PCruise]) / (P[PBoost] - P[PCruise] + 1e-3f), 0, 1);
-    if (s.speed < P[PCruise] - 1) fovT -= P[PFovBoost] * 0.4f * clampf((P[PCruise] - s.speed) / (P[PCruise] - P[PBrake] + 1e-3f), 0, 1);
+    float crNow = P[PCruise] * (s.cruiseK > 0 ? s.cruiseK : 1.0f); // 曲がって落ちた分は減速の画角にしない
+    if (s.speed < crNow - 1) fovT -= P[PFovBoost] * 0.4f * clampf((crNow - s.speed) / (P[PCruise] - P[PBrake] + 1e-3f), 0, 1);
     w->camFov = approach(w->camFov, fovT, P[PFovResp], dt);
     w->shake *= expf(-P[PShakeDecay] * dt);
     if (w->shake > 3) w->shake = 3;
@@ -3582,8 +3585,8 @@ MRP_API void mrp_flt_fire(World* w, int32_t idx, int32_t big)
     if (idx < 0 || idx >= MaxShips) return;
     Ship& s = w->ship[idx];
     if (!s.alive) return;
-    Q4 q = ldq(s.drawQ);
-    FireMain(w, s, idx, ld(s.drawP), q, ld(s.v), rot(q, v3(0, 0, 1)), big != 0, 0);
+    // 砲口は見えている姿の位置から、向きは本当の弾道 (撃った人の画面で当たりを決める向き) へ
+    FireMain(w, s, idx, ld(s.drawP), ldq(s.drawQ), ld(s.v), rot(ldq(s.q), v3(0, 0, 1)), big != 0, 0);
 }
 
 // 横転の回避の残り (向き付き: 右 = 正・左 = 負・回避していなければ 0)。遠くの船へ送る

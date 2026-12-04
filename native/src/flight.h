@@ -173,6 +173,7 @@ struct Ship
     float anchorYaw, anchorPitch; // 根を張った形の向き (ラジアン)
     float lagYaw, lagYawV, lagPitch, lagPitchV; // 根を張った形の描く体が狙いに遅れて付いてくる分 (ラジアン・ばね)
     float slipV[3];              // 曲がった後も残る横滑りの速さ (世界の向き・横の摩擦で減る)
+    float cruiseK;               // 曲がっている間の巡航の速さの割合 (減速の見た目を出さない基準)
 };
 
 // kind 0 = 戦いの弾・1 = 砲台が小惑星を撃つ光線 (船に当たらず、届いた所で小惑星が砕ける)
