@@ -1619,6 +1619,11 @@ static int CrushSet(const Model& m, float dk, Ship& s, V3 lp, V3 la, float vol, 
         st(s.dentP[k], (ld(s.dentP[k]) * v0 + lp * vol) * (1.0f / vt));
         st(s.dentA[k], norm(ld(s.dentA[k]) * v0 + la * vol, la));
     }
+    else if (vol >= s.dentV[k])
+    {
+        // 届いた合計の方が新しい: 送り手が寄せた接触点と向きもそのまま使う (送り手と同じ面になる)
+        st(s.dentP[k], lp); st(s.dentA[k], la);
+    }
     s.dentV[k] = add ? s.dentV[k] + vol : fmaxf(s.dentV[k], vol);
     V3 P = ld(s.dentP[k]), A = ld(s.dentA[k]);
     s.dentD[k] = CrushDepth(m, dk, P, A, s.dentV[k]);
