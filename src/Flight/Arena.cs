@@ -918,17 +918,17 @@ internal static unsafe class Arena
                 // 戦いの間は自分の弾と自分の船の削りだけをホストへ送り、燃える/崩れるはホストが配る (全員の街を揃える)。
                 // 一人で飛ぶ時はその場で削る
                 // 撃った船 (e.A) から当たった所への向きと当たった高さで、高い棟の折れる高さと倒れる向きが決まる
+                // (戦いの間に他人の弾の出来事では何も作らない)
+                bool mineBld = (e.C & 0x10000) != 0 || ((e.C & 0x20000) != 0 && e.A == _local);
+                if (!Battle.Active || mineBld)
                 {
                     float* so = _shipOut + Math.Clamp(e.A, 0, FlightNative.MaxShips - 1) * 8;
                     var hit = new Vector3(e.X, e.Y, e.Z);
                     var from = new Vector3(so[0], so[1], so[2]);
                     if (Battle.Active)
                     {
-                        if ((e.C & 0x10000) != 0 || ((e.C & 0x20000) != 0 && e.A == _local))
-                        {
-                            FlightCity.HitCode(e.B, hit, from, out byte hh, out byte hd);
-                            CitySync.Note(e.B, e.F, hh, hd);
-                        }
+                        FlightCity.HitCode(e.B, hit, from, out byte hh, out byte hd);
+                        CitySync.Note(e.B, e.F, hh, hd);
                     }
                     else FlightCity.Damage(e.B, e.F, hit, from);
                 }

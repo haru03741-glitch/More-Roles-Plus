@@ -1499,10 +1499,11 @@ inline float ThetaC(float hb, float L) { float c = -hb / (L > 1 ? L : 1); float 
 inline float Tc(float hb, float L) { return (X(ThetaC(hb, L)) - X(Theta0)) / Omega(L); }
 }
 
-// 棟 k を折って倒す (t0 = 崩れ始めた時刻・hfrac = 撃たれた高さの割合 (負 = 分からない)・dx dz = 倒れる向き (0 なら棟の種で決める))。
+// 棟 k を折って倒す (t0 = 崩れ始めた時刻・hfrac = 撃たれた高さの割合 (負 = 分からない)・dir16 = 倒れる向きの 16 方位 (負 = 棟の種で決める))。
+// 向きは呼ぶ側が整数で渡す (三角関数の往復は端末ごとに最後の桁がずれ、方位の境目で隣へ倒れる)。
 // 継ぎ目の頂点を折れる高さへ動かし、切り株と上の塊に印を書く。折れない棟は 0 を返す (呼ぶ側は mrp_flt_city_mark で沈み込ませる)。
 // out = 折れた高さ (世界の y)・軸 x・軸 z・向き x・向き z・上の塊の長さ・先が着くまでの秒・落ちきるまでの秒・軸からの奥行き
-MRP_API int32_t mrp_flt_city_topple(void* p, int32_t k, float t0, float hfrac, float dx, float dz, float* out)
+MRP_API int32_t mrp_flt_city_topple(void* p, int32_t k, float t0, float hfrac, int32_t dir16, float* out)
 {
     City* c = (City*)p;
     if (!c || k < 0 || k >= (int32_t)c->bld.size()) return 0;
@@ -1527,22 +1528,20 @@ MRP_API int32_t mrp_flt_city_topple(void* p, int32_t k, float t0, float hfrac, f
         }
         b.seamY = hb;
     }
-    // 向きを 16 方位に (シェーダへ 4 ビットで渡す)
-    float len = sqrtf(dx * dx + dz * dz);
-    int dir;
-    if (len < 1e-4f) dir = (int)(H((uint32_t)k * 2654435761u) & 15);
-    else { float a = atan2f(dz, dx) / 6.2831853f * 16.0f; dir = ((int)floorf(a + 0.5f) % 16 + 16) % 16; }
+    // 向きは 16 方位 (シェーダへ 4 ビットで渡す)
+    int dir = dir16 < 0 ? (int)(H((uint32_t)k * 2654435761u) & 15) : (dir16 & 15);
     float ang = dir * (6.2831853f / 16.0f), ux = cosf(ang), uz = sinf(ang);
     // 軸 = 上の塊の足元を向きの方へ測った一番遠い所 (角なら角を通る)。上の塊の点はみな軸より後ろにあるので切り株へ食い込まない
     float ucx = (b.u[0] + b.u[2]) * 0.5f, ucz = (b.u[1] + b.u[3]) * 0.5f, uhx = (b.u[2] - b.u[0]) * 0.5f, uhz = (b.u[3] - b.u[1]) * 0.5f;
     float sup = uhx * fabsf(ux) + uhz * fabsf(uz);
     float hx = ucx + ux * sup, hz = ucz + uz * sup;
-    float Ht = b.mx[1] - G, hbr = hb - G, L = Ht - hbr;
+    // 高さと折れた高さはシェーダへ 10 ビットずつの整数で渡すので、動きの計算も同じ丸めた値で (土煙と音の時刻をそろえる)
+    float Ht = fminf(floorf(b.mx[1] - G + 0.5f), 1023.0f), hbr = fminf(floorf(hb - G + 0.5f), 1022.0f), L = Ht - hbr;
     if (L < 4) return 0;
     float cx = (b.mn[0] + b.mx[0]) * 0.5f, cz = (b.mn[2] + b.mx[2]) * 0.5f;
     // 印: 上の塊 = (t0・軸 x z・-(向き + 16 (折れた高さ + 1024 高さ)) - 1)・切り株 = (t0・中心・-(折れた高さ + 0.5) / 2048)
-    float code = -((float)dir + 16.0f * (floorf(hbr + 0.5f) + 1024.0f * floorf(Ht + 0.5f))) - 1.0f;
-    float stump = -(floorf(hbr + 0.5f) + 0.5f) / 2048.0f;
+    float code = -((float)dir + 16.0f * (hbr + 1024.0f * Ht)) - 1.0f;
+    float stump = -(hbr + 0.5f) / 2048.0f;
     for (int32_t i = b.v0; i < b.v1; i++)
     {
         V& v = m.v[i];

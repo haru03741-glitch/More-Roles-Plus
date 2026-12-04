@@ -29,7 +29,7 @@ internal static unsafe class FlightCity
     private static delegate* unmanaged[Cdecl]<IntPtr, int, byte*> _verts;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, int, float, int> _mark;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, float, int> _flatten;
-    private static delegate* unmanaged[Cdecl]<IntPtr, int, float, float, float, float, float*, int> _topple;
+    private static delegate* unmanaged[Cdecl]<IntPtr, int, float, float, int, float*, int> _topple;
     private static delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, float*, void> _ruin;
     private static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, int, void> _burn;
     private static int _state;
@@ -77,7 +77,7 @@ internal static unsafe class FlightCity
             _verts = (delegate* unmanaged[Cdecl]<IntPtr, int, byte*>)Need("mrp_flt_city_verts");
             _mark = (delegate* unmanaged[Cdecl]<IntPtr, int, int, float, int>)Need("mrp_flt_city_mark");
             _flatten = (delegate* unmanaged[Cdecl]<IntPtr, int, float, int>)Need("mrp_flt_city_flatten");
-            _topple = (delegate* unmanaged[Cdecl]<IntPtr, int, float, float, float, float, float*, int>)Need("mrp_flt_city_topple");
+            _topple = (delegate* unmanaged[Cdecl]<IntPtr, int, float, float, int, float*, int>)Need("mrp_flt_city_topple");
             _ruin = (delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, float*, void>)Need("mrp_flt_ruin");
             _burn = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, int, void>)Need("mrp_flt_burn");
             _state = 1;
@@ -392,8 +392,9 @@ internal static unsafe class FlightCity
         h = (byte)(1 + (int)MathF.Round(f * 254f));
         float dx = hit.x - from.x, dz = hit.z - from.z;
         if (dx * dx + dz * dz < 1e-4f) { dx = hit.x - (_box[k * 6] + _box[k * 6 + 3]) * 0.5f; dz = hit.z - (_box[k * 6 + 2] + _box[k * 6 + 5]) * 0.5f; dx = -dx; dz = -dz; }
+        // 倒れる向きは 16 方位に丸めてから送る (受け手は三角関数を通さず整数で方位を取る)
         float a = MathF.Atan2(dz, dx) / (2f * MathF.PI);
-        dir = (byte)((int)MathF.Round(a * 256f) & 255);
+        dir = (byte)((((int)MathF.Round(a * 16f)) & 15) * 16);
     }
 
     // 棟 k を dmg 削る (hit = 当たった所・from = 撃った所 (場面の中))。燃え始めた/崩れ始めたら true
@@ -428,9 +429,8 @@ internal static unsafe class FlightCity
     {
         byte hc = _hitH[k];
         float hf = hc == 0 ? -1f : (hc - 1) / 254f;
-        float dx = 0f, dz = 0f;
-        if (hc != 0) { float a = _hitDir[k] / 256f * 2f * MathF.PI; dx = MathF.Cos(a); dz = MathF.Sin(a); }
-        return _topple(_city, k, t0, hf, dx, dz, tp) != 0;
+        int dir16 = hc == 0 ? -1 : ((_hitDir[k] + 8) >> 4) & 15;
+        return _topple(_city, k, t0, hf, dir16, tp) != 0;
     }
 
     private static void Collapse(int k)

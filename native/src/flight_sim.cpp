@@ -2027,8 +2027,7 @@ void StepTopple(World* w, Ruin& r, float dt)
     float vx = -uz, vz = ux; // 軸の向き (倒れる向きに直角)
     float half = r.half[0] * fabsf(vx) + r.half[1] * fabsf(vz); // 上の塊の横の半分の幅
     float tf = r.age - 0.35f;
-    float T = tEnd + 3.0f;
-    if (r.age > T) { r.alive = 0; return; }
+    float T = tEnd + 2.5f; // StepRuins が fallT (= tEnd) + 2.5 で終える
     auto onAxis = [&](float y) { float s = rr(w, -half, half); return v3(ax + vx * s - ux * rr(w, 0, depth), y, az + vz * s - uz * rr(w, 0, depth)); };
     if (tf < tc)
     {
