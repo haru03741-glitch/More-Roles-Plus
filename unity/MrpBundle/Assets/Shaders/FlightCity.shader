@@ -201,11 +201,11 @@ Shader "MRP/FlightCity"
                 if (mat == 3.0 && gcls > 0.5) wp += (_WorldSpaceCameraPos - wp) * (gcls * 4e-5);
                 // 鉄骨は遠くで画素より細くなると途切れてちらつく: 太さを 1.5 画素まで広げ、本来の太さとの比で暗くする (覆う割合の近似)
                 // 軸からのずれ = (k.y, k.w - 64, k.z) (flight_city.cpp の Beam)
-                if (mat == 2.0 && v.k.w > 32.0)
+                if (mat == 2.0 && v.k.x == 0.0 && v.k.w > 32.0) // 崩れの印 (k.x ≠ 0) を持つ棟の頂点と取り違えない
                 {
                     float3 ko = float3(v.k.y, v.k.w - 64.0, v.k.z);
                     float r = max(length(ko), 1e-4);
-                    float px = length(o.wp - _WorldSpaceCameraPos) * 2.0 / (UNITY_MATRIX_P[1][1] * _ScreenParams.y);
+                    float px = length(o.wp - _WorldSpaceCameraPos) * 2.0 / (abs(UNITY_MATRIX_P[1][1]) * _ScreenParams.y);
                     float rr = max(r, 0.75 * px);
                     wp += mul((float3x3)unity_ObjectToWorld, ko) * (rr / r - 1.0);
                     o.ruin.y = r / rr;
@@ -1040,8 +1040,10 @@ Shader "MRP/FlightCity"
                     float p = frac(max(_MrpCityAlarm.x, 0.0) / 2.2) * 2.2;
                     float beat = smoothstep(0.0, 0.08, p) * exp(-p / 0.8);
                     c *= lerp(0.08 + 0.4 * beat * saturate(hgt / 300.0), 1.0, i.power);
-                    // 細い鉄骨は覆う割合だけ暗く (重なった格子は不透明の一番手前だけが残るので、割合そのままより根を取って明るめに)
-                    c *= i.ruin.y > 0.0 ? sqrt(i.ruin.y) : 1.0;
+                    // 細い鉄骨は覆う割合だけ暗く。塔は格子が重なって不透明の一番手前だけが残るので根を取って明るめに、
+                    // 橋の欄干や吊り材 (重ならない 1 本の線) は割合そのまま
+                    float cov = i.ruin.y > 0.0 ? i.ruin.y : 1.0;
+                    c *= i.col.a > 0.002 ? sqrt(cov) : cov;
                     albedo = 0.1;
                 }
                 else if (mat < 3.5)
