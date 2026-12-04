@@ -58,7 +58,7 @@ enum MarkerKind { MkMuzzle = 1, MkEngine = 2, MkSector = 3, MkTurret = 4, MkHatc
 // EvBuilding = 弾や船がビルに当たった (a = 当てた船 (-1 = 船の外の弾)・b = 棟の番号・c = 0x10000 自分の弾・0x20000 船がぶつかった・f = 削った量)
 // EvScrape = 自分の船がビルを擦った/ぶつかった (a = 船・c = 1 正面からぶつかった・f = 強さ 0..1)
 // EvAbyss = 根を張った化物の技の瞬間 (a = 船・c = 0 溜め始め・1 柱が出た・2 噛んだ・3 傷んで段が上がった)。音を鳴らす合図 (どの画面でも同じ値から出る)
-enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10, EvAbyss = 11, EvDent = 12, EvCrack = 13 };
+enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10, EvAbyss = 11, EvDent = 12, EvCrack = 13, EvRubble = 14 };
 
 // 街の当たり (flight_city.cpp が作って持ち、場面の間だけ World が借りる)。軸に沿った箱を区画の升に入れた表
 // 向きの付いた箱: mn/mx は (pv を軸に rc/rs だけ回した) 箱の向きの座標。軸に沿った箱は rc = 1・rs = 0・pv = 0
@@ -193,6 +193,23 @@ const int MaxBurns = 20;
 // 崩れている棟。tp = 折れて倒れる棟の動き (mrp_flt_city_topple の out と同じ並び・topple = 0 なら足元から沈む)
 struct Ruin { float c[3], half[2], H, age, fallT; int32_t alive, topple; float tp[9]; };
 struct Burn { float p[3], n[3], age, life; int32_t bld, alive; }; // life = 燃え尽きる秒 (0 = 棟が崩れるまで)
+
+// 崩れて塊に割れたビルの塊 (向きのある箱の剛体)。state 0 = まだ建っている (動かない・支えを調べる)・1 = 動く・
+// 2 = 止まった (動かない当たりとして残る)・3 = 消えた (撃たれて砕けた所)
+const int MaxChunks = 1536;
+struct Chunk
+{
+    float p[3], q[4], v[3], w[3], h[3];  // 位置・向き・速さ・角速度・半分の大きさ (塊の中の軸)
+    float p0[3], rc, rs;                 // 割れた時の位置と向き (窓の uv をここから出す)
+    float invM, invI[3];                 // 重さと回りにくさの逆数 (塊の中の軸)
+    float vs, ground, unsup, still;      // 窓の縦の倍率・地面の高さ・支え無しの秒・止まっている秒
+    int32_t state, shatter, below, nb[4], bld;
+    uint8_t col[4];                      // 棟の頂点の色 (窓の作り)
+    uint8_t faces, pad[3];               // 外に面した面のビット (-x +x -y +y -z +z の順に 1 2 4 8 16 32)
+};
+// 塊に割れた棟 1 つ (撃たれた所・倒れる向き・層の高さ・塊の範囲)
+const int MaxShatters = 8;
+struct Shatter { float hit[3], dir[2], layerH, age, c[2]; int32_t bld, c0, c1, alive, started, splitLeft; }; // splitLeft = まだ割ってよい回数
 // 撃たれて燃えている車 (ビルの火元とは別の枠・古い物から火が収まって焦げた殻だけになる)
 const int MaxCarFires = 12;
 struct CarFire { float p[3], age; int32_t alive; };
@@ -225,6 +242,13 @@ struct World
     Ruin ruin[MaxRuins];
     Burn burn[MaxBurns];
     int32_t burnNext;
+    Chunk chunk[MaxChunks];
+    int32_t chunkN, chunkDirty;     // 使った塊の数・このフレームに動いた塊があるか (頂点を書き直す)
+    Shatter shatter[MaxShatters];
+    float rubbleT;                  // 塊が落ちた音の出来事の間隔
+    int32_t splitN;                 // この刻みに割った塊の数 (上限で間引く)
+    float debrisMs;                 // 確かめ用: 最後の刻みの塊の物理の時間
+    float debrisAcc;                // 塊の物理は 30 Hz で回す (刻みを溜める)
     CarFire carFire[MaxCarFires];
     int32_t carFireNext;
     Frag frag[MaxFrags];

@@ -67,7 +67,7 @@ struct Mesh
 // seam = 折れる継ぎ目 (0 無し・1 動かせる (上下 2 つの箱の境目を撃たれた高さへ動かす)・2 段の境目で決まっている)。
 // vUp = 上の塊の頂点の始め (v0..vUp が根元の切り株)・seamY = 継ぎ目の今の高さ・wallTop = 壁の上の端・u = 上の塊の足元 (x0 z0 x1 z1)
 // sup = 上の塊の足元の中心 (u の中心) から 16 方位へ測った足跡の一番遠い所までの距離 (回った足跡でも倒れる軸が棟の縁に乗る)
-struct Bld { int32_t mesh, v0, v1, l0, l1; float mn[3], mx[3]; int32_t seam = 0, vUp = 0; float seamY = 0, wallTop = 0, u[4] = { 0, 0, 0, 0 }, sup[16] = {}; };
+struct Bld { int32_t mesh, v0, v1, l0, l1; float mn[3], mx[3]; int32_t seam = 0, vUp = 0; float seamY = 0, wallTop = 0, u[4] = { 0, 0, 0, 0 }, sup[16] = {}, vs = 1; }; // vs = 窓の縦の升の倍率 (焼いた街は階の数に合わせる)
 
 // 足跡の点 (xz の並び・n 個) から 16 方位の支持距離を b.sup へ (中心は b.u の中心)
 void FillSup(Bld& b, const float* xz, int n)
@@ -1335,6 +1335,7 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
         b.wallTop = y1;
         b.u[0] = mn[0]; b.u[1] = mn[1]; b.u[2] = mx[0]; b.u[3] = mx[1];
         FillSup(b, xz.data(), np);
+        b.vs = vs;
         for (int k = 0; k < nbox; k++)
         {
             int16_t q[5]; memcpy(q, bx + k * 10, 10);
@@ -1574,6 +1575,120 @@ MRP_API int32_t mrp_flt_city_topple(void* p, int32_t k, float t0, float hfrac, i
         out[6] = tc; out[7] = topple::Shake + tc + (sqrtf(v0 * v0 + 2 * topple::G * hmax) - v0) / topple::G; out[8] = 2 * sup;
     }
     return 1;
+}
+
+// 棟 k を塊に割って崩す (w = シム・hfrac = 撃たれた高さの割合 (負 = 分からない)・dir16 = 撃った向きの 16 方位 (負 = 種で決める))。
+// 当たりの箱ごとに横 1〜3 × 縦の層 (高さ 10〜18) の升目に割り、塊をシムの剛体の表へ足して、棟の元の形は隠す。
+// 撃たれた所の塊を砕いて支えを外すのはシム (StepDebris) が次の刻みでする。塊の枠が足りない・割れる箱が無い棟は 0 を返す
+MRP_API int32_t mrp_flt_city_shatter(void* p, flt::World* w, int32_t k, float hfrac, int32_t dir16)
+{
+    City* c = (City*)p;
+    if (!c || !w || k < 0 || k >= (int32_t)c->bld.size()) return 0;
+    Bld& b = c->bld[k];
+    float G = b.mn[1], Hb = b.mx[1] - G;
+    if (Hb < 6) return 0;
+    int si = -1;
+    for (int i = 0; i < flt::MaxShatters; i++) if (!w->shatter[i].alive) { si = i; break; }
+    if (si < 0) return 0;
+    float layerH = Hb / 20.0f; layerH = layerH < 10 ? 10 : (layerH > 18 ? 18 : layerH);
+    // 割る箱と塊の数を先に数える (足りなければ割らない)
+    struct Part { int box, nx, ny, nz, c0; };
+    Part parts[16]; int pn = 0, total = 0;
+    for (int i = 0; i < (int)c->box.size() && pn < 16; i++)
+    {
+        const flt::CityBox& bx = c->box[i];
+        if (bx.bld != k) continue;
+        float wx = bx.mx[0] - bx.mn[0], wz = bx.mx[2] - bx.mn[2], hy = bx.mx[1] - bx.mn[1];
+        if (wx < 1 || wz < 1 || hy < 1) continue;
+        int nx = (int)floorf(wx / 26.0f + 0.5f), nz = (int)floorf(wz / 26.0f + 0.5f), ny = (int)floorf(hy / layerH + 0.5f);
+        nx = nx < 1 ? 1 : (nx > 3 ? 3 : nx); nz = nz < 1 ? 1 : (nz > 3 ? 3 : nz); ny = ny < 1 ? 1 : (ny > 40 ? 40 : ny);
+        parts[pn++] = { i, nx, ny, nz, total };
+        total += nx * ny * nz;
+    }
+    if (pn == 0 || w->chunkN + total > flt::MaxChunks) return 0;
+    const Mesh& m = c->mesh[b.mesh];
+    uint8_t col[4] = { 0, 0, 0, 0 };
+    if (b.v1 > b.v0) memcpy(col, m.v[b.v0].c, 4);
+    // 燃えている印 (0x40) と減らした窓の割合はそのまま塊へ (割れた瞬間に燃えた窓が普通の窓へ戻らない)
+    int base = w->chunkN;
+    float sx = 0, sz = 0;
+    for (int pi = 0; pi < pn; pi++)
+    {
+        const Part& pt = parts[pi];
+        const flt::CityBox& bx = c->box[pt.box];
+        float hx = (bx.mx[0] - bx.mn[0]) / pt.nx * 0.5f, hy = (bx.mx[1] - bx.mn[1]) / pt.ny * 0.5f, hz = (bx.mx[2] - bx.mn[2]) / pt.nz * 0.5f;
+        // 箱の中の軸 x は世界の (rc, 0, rs)。Hamilton の四元数で y 軸まわりに θ (x → (cos θ, 0, -sin θ)) なので θ = atan2(-rs, rc)
+        float th = atan2f(-bx.rs, bx.rc);
+        float qy = sinf(th * 0.5f), qw = cosf(th * 0.5f);
+        float vol = 8 * hx * hy * hz;
+        for (int iy = 0; iy < pt.ny; iy++)
+            for (int iz = 0; iz < pt.nz; iz++)
+                for (int ix = 0; ix < pt.nx; ix++)
+                {
+                    int ci = base + pt.c0 + (iy * pt.nz + iz) * pt.nx + ix;
+                    flt::Chunk& ch = w->chunk[ci];
+                    memset(&ch, 0, sizeof(ch));
+                    float lx = bx.mn[0] + hx * (2 * ix + 1), ly = bx.mn[1] + hy * (2 * iy + 1), lz = bx.mn[2] + hz * (2 * iz + 1);
+                    float wx = bx.pv[0] + bx.rc * lx - bx.rs * lz, wz = bx.pv[1] + bx.rs * lx + bx.rc * lz;
+                    ch.p[0] = wx; ch.p[1] = ly; ch.p[2] = wz;
+                    ch.p0[0] = wx; ch.p0[1] = ly; ch.p0[2] = wz;
+                    sx += wx; sz += wz;
+                    ch.q[1] = qy; ch.q[3] = qw;
+                    ch.h[0] = hx; ch.h[1] = hy; ch.h[2] = hz;
+                    ch.rc = bx.rc; ch.rs = bx.rs;
+                    // 重さは体積に比例 (密度 1)。箱の回りにくさ I = m (b² + c²) / 3 (半分の大きさ)
+                    ch.invM = 1.0f / vol;
+                    ch.invI[0] = 3.0f / (vol * (hy * hy + hz * hz));
+                    ch.invI[1] = 3.0f / (vol * (hx * hx + hz * hz));
+                    ch.invI[2] = 3.0f / (vol * (hx * hx + hy * hy));
+                    ch.vs = b.vs; ch.ground = G;
+                    ch.state = 0; ch.shatter = si; ch.bld = k;
+                    memcpy(ch.col, col, 4);
+                    ch.faces = (uint8_t)((ix == 0 ? 1 : 0) | (ix == pt.nx - 1 ? 2 : 0) | (iy == 0 ? 4 : 0) | (iy == pt.ny - 1 ? 8 : 0) | (iz == 0 ? 16 : 0) | (iz == pt.nz - 1 ? 32 : 0));
+                    // 下の塊: 箱の中は 1 つ下の層・一番下の層は地面 (-1) か、下にある別の箱の塊
+                    ch.below = iy > 0 ? ci - pt.nz * pt.nx : -1;
+                    ch.nb[0] = ix > 0 ? ci - 1 : -1;
+                    ch.nb[1] = ix < pt.nx - 1 ? ci + 1 : -1;
+                    ch.nb[2] = iz > 0 ? ci - pt.nx : -1;
+                    ch.nb[3] = iz < pt.nz - 1 ? ci + pt.nx : -1;
+                }
+    }
+    // 地面より上から始まる箱 (段の上の塔・屋上の機械室) の一番下の層は、真下にある塊に載る
+    for (int pi = 0; pi < pn; pi++)
+    {
+        const flt::CityBox& bx = c->box[parts[pi].box];
+        if (bx.mn[1] < G + 0.5f) continue;
+        for (int i = 0; i < parts[pi].nx * parts[pi].nz; i++)
+        {
+            flt::Chunk& ch = w->chunk[base + parts[pi].c0 + i];
+            float best = 1e30f; int bi = -1;
+            for (int j = base; j < base + total; j++)
+            {
+                const flt::Chunk& o = w->chunk[j];
+                if (o.p[1] >= ch.p[1]) continue;
+                float top = o.p[1] + o.h[1];
+                float dx = o.p[0] - ch.p[0], dz = o.p[2] - ch.p[2];
+                float d = fabsf(top - (ch.p[1] - ch.h[1])) * 4 + sqrtf(dx * dx + dz * dz);
+                if (d < best) { best = d; bi = j; }
+            }
+            ch.below = bi;
+        }
+    }
+    w->chunkN = base + total;
+    w->chunkDirty = 1;
+    flt::Shatter& sh = w->shatter[si];
+    memset(&sh, 0, sizeof(sh));
+    float hf = hfrac < 0 ? 0.5f : (hfrac < 0.12f ? 0.12f : (hfrac > 0.9f ? 0.9f : hfrac));
+    sh.c[0] = sx / total; sh.c[1] = sz / total;
+    sh.hit[0] = sh.c[0]; sh.hit[1] = G + Hb * hf; sh.hit[2] = sh.c[1];
+    int dir = dir16 < 0 ? (int)(H((uint32_t)k * 2654435761u) & 15) : (dir16 & 15);
+    float ang = dir * (6.2831853f / 16.0f);
+    sh.dir[0] = cosf(ang); sh.dir[1] = sinf(ang);
+    sh.layerH = layerH; sh.bld = k; sh.c0 = base; sh.c1 = base + total; sh.alive = 1; sh.splitLeft = total; // 割れて増えるのは最初の数まで
+    // 棟の元の形は隠す (k.w = -0.75 の頂点をシェーダが地面の下へ送る)・障害灯も消す
+    for (int32_t i = b.v0; i < b.v1; i++) { V& v = c->mesh[b.mesh].v[i]; v.k[0] = 1; v.k[3] = -0.75f; }
+    for (int32_t i = b.l0; i < b.l1; i++) c->lampMesh->v[i].uv[0] = 0;
+    return total;
 }
 
 // 崩れ落ちた棟 k の当たりの箱を瓦礫の高さへ下げる (上の段は地面の下へ)。cut > 地面 = 折れた棟の切り株の高さ (それより上を消す)

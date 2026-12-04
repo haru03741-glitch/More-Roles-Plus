@@ -181,6 +181,14 @@ internal static class FlightCommands
                         reply($"OK flight bdmg bld={k} changed={changed} collapsed={FlightCity.Collapsed} box={FlightCity.BoxText(k)}");
                         return;
                     }
+                case "debris":
+                    {
+                        // debris: 確かめ用。塊の物理の最後の刻みの ms・動く塊・使った塊・建ったままの塊
+                        var d = new float[4];
+                        if (!FlightCity.DebrisStat(d)) { reply("ERR flight no world"); return; }
+                        reply($"OK flight debris ms={d[0]:0.00} active={d[1]:0} chunks={d[2]:0} standing={d[3]:0}");
+                        return;
+                    }
                 case "cclock":
                     // cclock <速さ>: 確かめ用。崩れの時計の速さ (0.1 = 10 倍ゆっくり)
                     FlightCity.SetClockScale(args.Length > 1 && float.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float ck) ? ck : 1f);

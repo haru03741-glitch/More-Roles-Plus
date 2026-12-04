@@ -30,6 +30,10 @@ internal static unsafe class FlightCity
     private static delegate* unmanaged[Cdecl]<IntPtr, int, int, float, int> _mark;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, float, int> _flatten;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, float, float, int, float*, int> _topple;
+    private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, float, int, int> _shatter;
+    private static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int> _debrisVerts;
+    private static delegate* unmanaged[Cdecl]<IntPtr, int, float> _debrisTop;
+    private static delegate* unmanaged[Cdecl]<IntPtr, float*, void> _debrisStat;
     private static delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, float*, void> _ruin;
     private static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, int, void> _burn;
     private static int _state;
@@ -78,6 +82,10 @@ internal static unsafe class FlightCity
             _mark = (delegate* unmanaged[Cdecl]<IntPtr, int, int, float, int>)Need("mrp_flt_city_mark");
             _flatten = (delegate* unmanaged[Cdecl]<IntPtr, int, float, int>)Need("mrp_flt_city_flatten");
             _topple = (delegate* unmanaged[Cdecl]<IntPtr, int, float, float, int, float*, int>)Need("mrp_flt_city_topple");
+            _shatter = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, float, int, int>)Need("mrp_flt_city_shatter");
+            _debrisVerts = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int>)Need("mrp_flt_debris_verts");
+            _debrisTop = (delegate* unmanaged[Cdecl]<IntPtr, int, float>)Need("mrp_flt_debris_top");
+            _debrisStat = (delegate* unmanaged[Cdecl]<IntPtr, float*, void>)Need("mrp_flt_debris_stat");
             _ruin = (delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, float*, void>)Need("mrp_flt_ruin");
             _burn = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, int, void>)Need("mrp_flt_burn");
             _state = 1;
@@ -172,6 +180,7 @@ internal static unsafe class FlightCity
         _alarmId = Shader.PropertyToID("_MrpCityAlarm");
         _skyId = Shader.PropertyToID("_MrpFltSky");
         _root = root;
+        _layer = layer;
         // 地面のシェーダは道の格子を街の原点から測る (場面の原点は区画の間隔の倍数とは限らない)
         Vector3 org = root.position;
         Shader.SetGlobalVector(Shader.PropertyToID("_MrpCityOrg"), new Vector4(org.x, org.z, 0f, 0f));
@@ -197,6 +206,7 @@ internal static unsafe class FlightCity
     {
         if (!Active) return;
         TickClock(dt);
+        TickDebris(dt);
         if (!Real) FlightCars.Tick(dt);
         if (_alarmS < 0f)
         {
@@ -437,6 +447,7 @@ internal static unsafe class FlightCity
     {
         _bstate[k] = 2;
         Collapsed++;
+        if (Shatter(k)) return;
         float t0 = _clock + 0.001f;
         float* tp = stackalloc float[9];
         bool topple = Topple(k, t0, tp);
@@ -469,6 +480,111 @@ internal static unsafe class FlightCity
         {
             CarsUnderFall(tp);
             Impacts.Add((t0 + 0.35f + tp[6], new Vector3(tp[1] + tp[3] * tp[5] * 0.6f, c[1], tp[2] + tp[4] * tp[5] * 0.6f), tp[5]));
+        }
+    }
+
+    // ---- 塊に割れて崩れる棟 ----
+    // 棟を当たりの箱ごとに升目の塊に割り、C++ の剛体で落とす (撃たれた所が砕けて支えを失った塊から外れ、落ちた塊が下の塊を潰していく)。
+    // 塊の網目は 1 枚 (塊ごとに 24 頂点) で、動いた塊があるフレームだけ C++ が書いた頂点を上げる。
+    // 塊の動きは端末ごとの物理なので、どの塊がどこへ落ちるかは画面ごとに少し違う (当たりの箱は残った切り株の高さへ下げるだけ)
+    private const int DebrisCap = 1536; // C++ の MaxChunks と同じ
+    private static Mesh _debrisMesh;
+    private static byte* _debrisBuf;
+    private static int _debrisPrev, _layer;
+    private static readonly System.Collections.Generic.List<(int Bld, float Cut)> Shattered = new();
+    private static float _debrisCutT;
+
+    private static bool Shatter(int k)
+    {
+        if (_world == IntPtr.Zero || _city == IntPtr.Zero) return false;
+        byte hc = _hitH[k];
+        float hf = hc == 0 ? -1f : (hc - 1) / 254f;
+        int dir16 = hc == 0 ? -1 : ((_hitDir[k] + 8) >> 4) & 15;
+        if (_shatter(_city, _world, k, hf, dir16) <= 0) return false;
+        EnsureDebrisMesh();
+        Rewrite(k, true);
+        Shattered.Add((k, 1e9f));
+        float h = _box[k * 6 + 4] - _box[k * 6 + 1];
+        var c = new Vector3((_box[k * 6] + _box[k * 6 + 3]) * 0.5f, _box[k * 6 + 1] + h * 0.3f, (_box[k * 6 + 2] + _box[k * 6 + 5]) * 0.5f);
+        FlightSound.BuildingCollapse(Volume(c) * 0.6f, h);
+        FlightCars.OnCollapse(_box[k * 6] - h * 0.3f, _box[k * 6 + 2] - h * 0.3f, _box[k * 6 + 3] + h * 0.3f, _box[k * 6 + 5] + h * 0.3f);
+        return true;
+    }
+
+    // 塊が打った音: 壁に当たった時の音を大きさと遠さで鳴らす (C++ が 0.12 秒に 1 回までに間引く)
+    internal static void OnRubble(float x, float y, float z, float k)
+    {
+        float v = Volume(new Vector3(x, y, z)) * Math.Clamp(0.35f + 0.5f * k, 0f, 1f);
+        if (v > 0.03f) FlightSound.BuildingHit(v);
+    }
+
+    internal static bool DebrisStat(float[] dst)
+    {
+        if (_world == IntPtr.Zero || dst.Length < 4) return false;
+        fixed (float* d = dst) _debrisStat(_world, d);
+        return true;
+    }
+
+    private static void EnsureDebrisMesh()
+    {
+        if (_debrisMesh || !_root) return;
+        _debrisBuf = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)(DebrisCap * 24 * Stride));
+        var mesh = new Mesh { name = "MrpFlightDebris" };
+        mesh.MarkDynamic();
+        var attrs = new Il2CppStructArray<VertexAttributeDescriptor>((long)5);
+        attrs[0] = new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0);
+        attrs[1] = new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.SNorm8, 4, 0);
+        attrs[2] = new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4, 0);
+        attrs[3] = new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2, 0);
+        attrs[4] = new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.Float32, 4, 0);
+        mesh.SetVertexBufferParamsFromArray(DebrisCap * 24, attrs);
+        mesh.InternalSetVertexBufferData(0, (IntPtr)_debrisBuf, 0, 0, DebrisCap * 24, Stride, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
+        var idx = new int[DebrisCap * 36];
+        for (int i = 0; i < DebrisCap * 6; i++)
+        {
+            int v = i * 4, t = i * 6;
+            idx[t] = v; idx[t + 1] = v + 1; idx[t + 2] = v + 2;
+            idx[t + 3] = v; idx[t + 4] = v + 2; idx[t + 5] = v + 3;
+        }
+        mesh.triangles = idx;
+        // 塊は街のどこにでも落ちるので、街全体を囲う範囲 (毎フレーム計り直さない)
+        mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 12000f);
+        Meshes.Add(mesh);
+        _debrisMesh = mesh;
+        var go = new GameObject("MrpFlightDebris") { layer = _layer };
+        go.transform.SetParent(_root, false);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = MrpBundle.FlightMaterials[4];
+        mr.shadowCastingMode = ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+        _debrisPrev = 0;
+    }
+
+    // 毎フレーム: 動いた塊があれば頂点を上げる・0.25 秒ごとに割れた棟の当たりを残った切り株の高さへ
+    private static void TickDebris(float dt)
+    {
+        if (!_debrisMesh || _world == IntPtr.Zero) return;
+        int n = _debrisVerts(_world, _debrisBuf, DebrisCap);
+        if (n >= 0)
+        {
+            int up = Math.Max(n, _debrisPrev);
+            if (up > 0)
+                _debrisMesh.InternalSetVertexBufferData(0, (IntPtr)_debrisBuf, 0, 0, up * 24, Stride,
+                    MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers | MeshUpdateFlags.DontResetBoneBounds);
+            _debrisPrev = n;
+        }
+        _debrisCutT -= dt;
+        if (_debrisCutT > 0f || Shattered.Count == 0) return;
+        _debrisCutT = 0.25f;
+        for (int i = Shattered.Count - 1; i >= 0; i--)
+        {
+            var (k, cut) = Shattered[i];
+            float top = _debrisTop(_world, k);
+            if (top >= cut - 0.5f) continue;
+            // 建った塊が無くなれば瓦礫の高さ (0 = 地面からの決まった高さ)
+            _flatten(_city, k, top > _box[k * 6 + 1] + 1f ? top : 0f);
+            if (top <= _box[k * 6 + 1] + 1f) Shattered.RemoveAt(i); else Shattered[i] = (k, top);
         }
     }
 
@@ -588,6 +704,9 @@ internal static unsafe class FlightCity
         _clockUntil = -1f;
         foreach (var m in Meshes) if (m) UnityEngine.Object.Destroy(m);
         Meshes.Clear();
+        _debrisMesh = null;
+        if (_debrisBuf != null) { System.Runtime.InteropServices.NativeMemory.Free(_debrisBuf); _debrisBuf = null; }
+        Shattered.Clear();
         FlightCarMesh.Clear();
         if (Active)
         {

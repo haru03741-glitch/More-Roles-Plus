@@ -142,6 +142,10 @@ Shader "MRP/FlightCity"
             float4 Collapse(float4 pos, float4 k, float seed, inout float3 nrm, out float2 ruin)
             {
                 ruin = 0.0;
+                // 塊に割れた棟の元の形 (k.w = -0.75) は地面の下へ隠す (塊の網目が代わりに描く)
+                if (k.w < -0.6 && k.w > -0.9) { pos.y = _MrpCity.y - 4000.0; ruin = 1.0; return pos; }
+                // 塊 (k.x < 0): -0.9 より上は窓が点いたまま・それより下は窓が消え、-1 より下の分だけ焼けた瓦礫の色 (割れ目と底は 1)
+                if (k.x < 0.0) { ruin = k.x > -0.9 ? 0.0 : float2(1.0, saturate(-k.x - 1.0)); return pos; }
                 float s = _MrpCityClock - k.x;
                 if (k.x <= 0.0 || s <= 0.0) return pos;
                 float G = _MrpCity.y;

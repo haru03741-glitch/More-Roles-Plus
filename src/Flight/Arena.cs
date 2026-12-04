@@ -908,6 +908,8 @@ internal static unsafe class Arena
             if (e.Kind == (int)FlightNative.Ev.Dent) { if (e.A == _local && Battle.Active) Battle.NoteDent(new Vector3(e.X, e.Y, e.Z), UnpackDir(e.B), e.F); continue; }
             if (e.Kind == (int)FlightNative.Ev.Crack) { if (Battle.Active) Battle.NoteCrack(new Vector3(e.X, e.Y, e.Z), UnpackDir(e.B), e.F, e.A, e.C); continue; }
             if (e.Kind == (int)FlightNative.Ev.Ignite) { if (e.A == _local) FlightSound.Ignite(); continue; }
+            // 崩れたビルの塊が地面や下の階を打った (F = 強さ 0..1.5)
+            if (e.Kind == (int)FlightNative.Ev.Rubble) { FlightCity.OnRubble(e.X, e.Y, e.Z, e.F); continue; }
             if (e.Kind == (int)FlightNative.Ev.Scrape)
             {
                 if (e.A == _local) { if (e.C == 1) FlightSound.Crash(e.F); else FlightSound.Scrape(e.F); }
