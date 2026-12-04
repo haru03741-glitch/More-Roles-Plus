@@ -1025,7 +1025,7 @@ Shader "MRP/FlightCity"
                     // 塔の鉄骨: 下から照らされて自ら光って見える (上へ行くほど少し暗い)
                     float hgt = i.wp.y - _MrpCity.y;
                     // a = 1 は架空の街の電波塔 (高さ約 1300・上まで照らされる)
-                    float span = i.col.a > 0.002 ? 1900.0 : 780.0;
+                    float grad = 1.25 - hgt / 780.0;
                     float form = 0.75 + 0.25 * n.y * n.y;
                     if (i.col.a > 0.002)
                     {
@@ -1033,9 +1033,11 @@ Shader "MRP/FlightCity"
                         float2 rd = i.wp.xz - _MrpCityOrg.xy - float2(380.0, 560.0);
                         float2 od = rd * rsqrt(dot(rd, rd) + 1.0);
                         float3 toL = float3(od.x * 0.55, -0.83, od.y * 0.55);
-                        form = 0.22 + 1.05 * saturate(dot(n, toL)) + 0.1 * saturate(n.y);
+                        // ライトアップは塔の上までほぼ同じ明るさで、内側の部材にも中から光が回る。1 を超える分は遠くの霞を抜けて残る
+                        form = 0.55 + 1.0 * saturate(dot(n, toL)) + 0.12 * saturate(n.y);
+                        grad = 1.45 - 0.4 * saturate(hgt / 1300.0);
                     }
-                    c = i.col.rgb * (1.25 - hgt / span) * form;
+                    c = i.col.rgb * grad * form;
                     // 停電の間は下からの光が消え、てっぺんと展望台の障害灯の脈にだけ赤く浮かぶ
                     float p = frac(max(_MrpCityAlarm.x, 0.0) / 2.2) * 2.2;
                     float beat = smoothstep(0.0, 0.08, p) * exp(-p / 0.8);
