@@ -157,6 +157,13 @@ internal static class FlightCommands
                 case "stat":
                     reply($"OK flight active={Arena.Active} {Arena.Stats}");
                     return;
+                case "props":
+                    {
+                        // props: 街の小物の種類ごとの最初の 1 つの位置 (街灯・街路樹・自販機・ベンチ・公園の灯と木・車)。近くで撮る確かめ用
+                        var f = FlightCity.PropFirst;
+                        reply($"OK flight props lamp={f[0].x:0},{f[0].y:0} tree={f[1].x:0},{f[1].y:0} vend={f[2].x:0},{f[2].y:0} bench={f[3].x:0},{f[3].y:0} park={f[4].x:0},{f[4].y:0} car={f[5].x:0},{f[5].y:0}");
+                        return;
+                    }
                 case "view":
                     {
                         // view <yaw> <pitch> <距離> [見る点 x y z (船の中の座標)] (距離 0 = 普段のカメラへ戻す)

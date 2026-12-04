@@ -122,6 +122,7 @@ internal static unsafe class FlightCity
         }
         else c = _create(seed, Ground);
         if (c == IntPtr.Zero) return false;
+        double nativeMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         int n = _count(c), verts = 0, chunks = 0;
         _chunk = new Mesh[n];
         _lampChunk = n - 1;
@@ -200,9 +201,10 @@ internal static unsafe class FlightCity
         }
         Active = true;
         double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        int* pn = stackalloc int[6];
+        int* pn = stackalloc int[18];
         _props(c, pn);
-        Plugin.Logger.LogInfo($"flight city: chunks={chunks} verts={verts} props={PropSlots.Count} lamp/tree/vend/bench/park/car={pn[0]}/{pn[1]}/{pn[2]}/{pn[3]}/{pn[4]}/{pn[5]} {ms:0.0}ms");
+        for (int k = 0; k < 6; k++) PropFirst[k] = new Vector2(pn[6 + k * 2], pn[7 + k * 2]);
+        Plugin.Logger.LogInfo($"flight city: chunks={chunks} verts={verts} props={PropSlots.Count} lamp/tree/vend/bench/park/car={pn[0]}/{pn[1]}/{pn[2]}/{pn[3]}/{pn[4]}/{pn[5]} native={nativeMs:0.0}ms total={ms:0.0}ms");
         return true;
     }
 
@@ -702,6 +704,7 @@ internal static unsafe class FlightCity
     private struct PropSlot { public MeshRenderer R; public float X, Z; public bool Lamp, On; }
     private static readonly System.Collections.Generic.List<PropSlot> PropSlots = new();
     private static float _propX = 1e9f, _propZ = 1e9f;
+    internal static readonly Vector2[] PropFirst = new Vector2[6]; // 種類ごとの最初の 1 つの位置 (街の座標・確かめ用)
     private const float PropHalfDiag = 283f; // 升 (400) の中心から角まで
 
     internal static void Props(float camX, float camZ)
