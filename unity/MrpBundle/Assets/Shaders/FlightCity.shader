@@ -39,6 +39,7 @@ Shader "MRP/FlightCity"
             float4 _MrpCityCracks[24]; // 船がぶつかった壁のひび 12 個 × 2 = (場面の原点から測った位置 xyz・半径) (壁の法線 xyz・種 + 強さ 0..0.99)
             float _MrpCityCrackN;      // 回すひびの数 (後ろの空きは回さない)
             float4 _MrpFltOrg;         // 場面の原点 (シムの座標 = 世界 - これ)
+            float _MrpFltDetail;       // 見た目の細かさ (1 = PC・0 = 描画の余裕が小さい端末: ひびの枝と同心のひびを描かない)
 
             // k = 崩れ (崩れ始めた時刻 (0 = 立っている)・棟の中心 x・z・棟の高さ)
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; fixed4 color : COLOR; float2 uv : TEXCOORD0; float4 k : TEXCOORD1; };
@@ -871,25 +872,28 @@ Shader "MRP/FlightCity"
                     float dw = abs(frac(sec) - ctr) * 6.2832 / arms * r;
                     float w = (0.08 + 0.3 * str) * saturate(1.0 - r / L) + 0.04;
                     float m = (1.0 - smoothstep(w, w + fw, dw)) * step(r, L);
-                    // 枝: 細かい腕が途中から生える
-                    float arms2 = arms * 2.3;
-                    float off2 = (CrackN1(r * 1.3, seed + 9.0) - 0.5) * 2.2;
-                    float sec2 = (ang + off2 / max(r, 0.6)) / 6.2832 * arms2 + Hash12(float2(seed, 7.7));
-                    float id2 = floor(sec2);
-                    float L0 = R * (0.2 + 0.3 * Hash12(float2(id2, seed + 5.0))), L1 = L0 + R * (0.15 + 0.3 * Hash12(float2(id2, seed + 6.0)));
-                    float dw2 = abs(frac(sec2) - 0.5) * 6.2832 / arms2 * r;
-                    float w2 = 0.6 * w;
-                    m = max(m, (1.0 - smoothstep(w2, w2 + fw, dw2)) * step(L0, r) * step(r, L1));
-                    // 同心のひび (ところどころ切れる)
-                    [unroll] for (int j = 0; j < 2; j++)
-                    {
-                        float rr = R * (j == 0 ? 0.3 : 0.6) * (1.0 + (CrackN1(ang * 3.0, seed + j * 13.0) - 0.5) * 0.18);
-                        float on = step(0.45, CrackN1(ang * 2.2 + j * 5.0, seed + 21.0));
-                        m = max(m, (1.0 - smoothstep(w2, w2 + fw, abs(r - rr))) * on * step(0.25 + 0.35 * j, str + 0.4));
-                    }
-                    // 剥がれ: 縁がぎざぎざの穴
                     float rc = R * (0.13 + 0.09 * str) * (1.0 + (CrackN1(ang * 4.0, seed + 31.0) - 0.5) * 0.5);
                     float cr = 1.0 - smoothstep(rc * 0.85, rc * 0.85 + fw, r);
+                    if (_MrpFltDetail > 0.5)
+                    {
+                        // 枝: 細かい腕が途中から生える
+                        float arms2 = arms * 2.3;
+                        float off2 = (CrackN1(r * 1.3, seed + 9.0) - 0.5) * 2.2;
+                        float sec2 = (ang + off2 / max(r, 0.6)) / 6.2832 * arms2 + Hash12(float2(seed, 7.7));
+                        float id2 = floor(sec2);
+                        float L0 = R * (0.2 + 0.3 * Hash12(float2(id2, seed + 5.0))), L1 = L0 + R * (0.15 + 0.3 * Hash12(float2(id2, seed + 6.0)));
+                        float dw2 = abs(frac(sec2) - 0.5) * 6.2832 / arms2 * r;
+                        float w2 = 0.6 * w;
+                        m = max(m, (1.0 - smoothstep(w2, w2 + fw, dw2)) * step(L0, r) * step(r, L1));
+                        // 同心のひび (ところどころ切れる)
+                        [unroll] for (int j = 0; j < 2; j++)
+                        {
+                            float rr = R * (j == 0 ? 0.3 : 0.6) * (1.0 + (CrackN1(ang * 3.0, seed + j * 13.0) - 0.5) * 0.18);
+                            float on = step(0.45, CrackN1(ang * 2.2 + j * 5.0, seed + 21.0));
+                            m = max(m, (1.0 - smoothstep(w2, w2 + fw, abs(r - rr))) * on * step(0.25 + 0.35 * j, str + 0.4));
+                        }
+                    }
+                    // 剥がれ: 縁がぎざぎざの穴 (rc・cr は上で求めた)
                     float2 g = abs(frac(p / 0.9) - 0.5);
                     rebar = max(rebar, cr * (1.0 - smoothstep(0.06, 0.06 + fw / 0.9, min(g.x, g.y))) * step(0.35, str) * smoothstep(0.2, 0.6, r / rc));
                     crk = max(crk, m * (1.0 - cr));
@@ -912,10 +916,14 @@ Shader "MRP/FlightCity"
                 float albedo = 0.35;
                 // 船がぶつかった壁のひび (崩れ始めた棟には描かない)
                 float cl = 0.0, cc = 0.0, cz = 0.0, rb = 0.0;
-                float3 cq = i.wp - _MrpFltOrg.xyz;
-                float cfw = max(length(fwidth(cq)) * 0.7, 0.01); // 分岐の外で測る (分岐の中の画素の微分は揃わない)
-                if (_MrpCityCrackN > 0.5 && i.ruin.x <= 0.0 && (mat < 1.5 || (mat > 3.5 && mat < 4.5)))
-                    Cracks(cq, n, cfw, cl, cc, cz, rb);
+                float3 cq = 0;
+                // ひびが 1 つも無い間は何も計算しない (条件は全画素で同じ値なので、中の画素の微分も揃う)
+                if (_MrpCityCrackN > 0.5)
+                {
+                    cq = i.wp - _MrpFltOrg.xyz;
+                    float cfw = max(length(fwidth(cq)) * 0.7, 0.01);
+                    if (i.ruin.x <= 0.0 && (mat < 1.5 || (mat > 3.5 && mat < 4.5))) Cracks(cq, n, cfw, cl, cc, cz, rb);
+                }
                 if (mat < 0.5 || (mat > 3.5 && mat < 4.5)) c = Facade(i, fac, i.wcls, seed, litRatio, mat > 3.5 ? 1.0 : 0.0, cz);
                 else if (mat < 1.5)
                 {

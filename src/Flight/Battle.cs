@@ -100,7 +100,8 @@ internal static class Battle
     // 席の人 → ホスト: 自分の船がビルにぶつかって傷んだ量 (×10)・一番深く当たった区画 (255 = 無し)
     private static readonly RemoteCall<(ushort dmg10, byte sector)> CrashCall = new("Battle.Crash", Route.ToHost,
         (w, m) => { w.Write(m.dmg10); w.Write(m.sector); }, r => (r.ReadUInt16(), r.ReadByte()), (s, m) => HostCrash(s, m.dmg10 / 10f, m.sector), perSecond: 6);
-    // 席の人 → 全員: 自分の船のへこみ (船の中の位置 ×100・押し込まれた向き ×127・体積 ×10)。3D の中の他の人 (化物の人) の画面に同じへこみを出す
+    // 席の人 → 全員: 自分の船が壁で潰れた面 (形の座標の接触点 ×100・押し込む向き ×127・その面の合計の体積 ×10)。
+    // 3D の中の他の人 (化物の人) の画面に同じ潰れを出す (深さは同じ船の形から各自が解く)。合計を送るので、届く順や重なりで形は変わらない
     private static readonly RemoteCall<(short x, short y, short z, sbyte ax, sbyte ay, sbyte az, ushort vol10)> DentCall = new("Battle.Dent", Route.Anyone,
         (w, m) => { w.Write(m.x); w.Write(m.y); w.Write(m.z); w.Write(m.ax); w.Write(m.ay); w.Write(m.az); w.Write(m.vol10); },
         r => (r.ReadInt16(), r.ReadInt16(), r.ReadInt16(), r.ReadSByte(), r.ReadSByte(), r.ReadSByte(), r.ReadUInt16()),

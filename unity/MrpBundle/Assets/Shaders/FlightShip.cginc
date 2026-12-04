@@ -49,10 +49,12 @@ float ApplyPart(float part, inout float4 pos, inout float3 n1, inout float3 n2)
     return t.w;
 }
 
-// ビルにぶつかったへこみ (船ごとに 6 個 × 2 = (形の座標の位置 xyz・半径) (押し込む向き xyz・深さ))。_DentBase = この船の始まり (-1 = 無し)。
-// 形は (1 - (r/R)^2)^2 の窪みに、縁ほど強いしわ (板が縮んで波打つ所) と縁の盛り上がりを足した物。頂点を押し込み、画素では同じ式の傾きで陰を付ける
-float4 _MrpFltDents[96];
+// 壁で潰れた面 (潰れる船 2 隻 × 6 個 × 2 = (接触点 xyz・横に効く半径) (船体へ押し込む向き xyz・潰れた深さ))。_DentBase = この船の始まり (-1 = 潰れ無し)。
+// 壁は平らなので、接触点から押し込む向きに深さ d の面より外へ出ている船体を面まで押し戻す (潰れた所は壁と同じ平らな面になり、
+// 輪郭は船体の形で決まる)。押し戻した量に比例して板が座屈したしわと、横へはみ出す分を足す
+float4 _MrpFltDents[24];
 float _DentBase;
+float _MrpFltDetail; // 見た目の細かさ (1 = PC・0 = 描画の余裕が小さい端末: しわの傾きを画素で求めない)
 
 float DentHash(float3 p)
 {
@@ -72,16 +74,20 @@ float DentNoise(float3 p)
     return lerp(lerp(a, b, f.y), lerp(c, d, f.y), f.z);
 }
 
-// へこみ k の押し込みの量 (形の単位)。x = 中心からの距離 / 半径
-float DentAmount(float3 p, float4 c, float depth, float k)
+// 点 p が潰れた面より外へ出ている量 (横の端へ向かって 0 へ寄せる)。side = 接触点から横へのずれ
+float CrushAt(float3 p, float4 c, float4 a, out float3 side)
 {
-    float x = distance(p, c.xyz) / c.w;
-    if (x >= 1.0) return 0.0;
-    float g = 1.0 - x * x;
-    float crumple = (DentNoise(p * (3.2 / c.w) + k * 7.31) - 0.5) * 4.0 * x * (1.0 - x);
-    // 押しのけられた板が縁で少し盛り上がる (光を受けて輪郭が見える)
-    float lip = exp(-((x - 0.88) * (x - 0.88)) / 0.006);
-    return depth * (g * g + 0.28 * crumple - 0.16 * lip);
+    float3 o = p - c.xyz;
+    float s = dot(o, a.xyz);
+    side = o - a.xyz * s;
+    float wt = 1.0 - smoothstep(0.7, 1.0, length(side) / c.w);
+    return max(a.w - s, 0.0) * wt;
+}
+
+// 座屈したしわの高さ (押し込む向き・押し戻した量 cr に比例)
+float CrushFold(float3 p, float cr, float k)
+{
+    return (DentNoise(p * 1.7 + k * 7.31) - 0.5) * min(cr, 1.5) * 0.5;
 }
 
 float3 DentDisp(float3 p)
@@ -94,34 +100,46 @@ float3 DentDisp(float3 p)
         float4 c = _MrpFltDents[b + k * 2];
         if (c.w < 0.01) continue;
         float4 a = _MrpFltDents[b + k * 2 + 1];
-        o += a.xyz * DentAmount(p, c, a.w, k);
+        float3 side;
+        float cr = CrushAt(p, c, a, side);
+        if (cr <= 0.0) continue;
+        o += a.xyz * (cr + CrushFold(p, cr, k)) + side * (cr * 0.1 / max(length(side), 0.5));
     }
     return o;
 }
 
-// 画素の法線をへこみの傾きで曲げる (形の座標)。stress = 板が伸ばされた強さ (塗装が割れて剥げる所)・fold = しわの尾根
-float3 DentNormal(float3 p, float3 nl, out float stress, out float fold)
+// 画素の法線: 潰れた所は壁の面の向き (押し込む向きの逆) へ倒し、しわの傾きを足す (形の座標)。
+// crush = 押し戻した量 (塗装が割れて剥げる)・fold = しわの尾根
+float3 DentNormal(float3 p, float3 nl, out float crush, out float fold)
 {
-    stress = 0.0; fold = 0.0;
+    crush = 0.0; fold = 0.0;
     if (_DentBase < 0.0) return nl;
     int b = (int)(_DentBase + 0.5);
     float3 n = nl;
     [loop] for (int k = 0; k < 6; k++)
     {
         float4 c = _MrpFltDents[b + k * 2];
-        if (c.w < 0.01 || distance(p, c.xyz) >= c.w) continue;
+        if (c.w < 0.01) continue;
         float4 a = _MrpFltDents[b + k * 2 + 1];
-        float e = c.w * 0.02;
-        float s0 = DentAmount(p, c, a.w, k);
-        float3 g = float3(DentAmount(p + float3(e, 0, 0), c, a.w, k), DentAmount(p + float3(0, e, 0), c, a.w, k), DentAmount(p + float3(0, 0, e), c, a.w, k)) - s0;
-        g /= e;
-        g -= nl * dot(g, nl);
-        n -= g * dot(a.xyz, nl);
-        float sl = length(g);
-        stress = max(stress, smoothstep(0.12, 0.5, sl));
-        float x = distance(p, c.xyz) / c.w;
-        float ridge = 1.0 - smoothstep(0.0, 0.07, abs(DentNoise(p * (3.2 / c.w) + k * 7.31) - 0.5));
-        fold = max(fold, ridge * 4.0 * x * (1.0 - x) * saturate(a.w * 2.0));
+        float3 side;
+        float cr = CrushAt(p, c, a, side);
+        if (cr <= 0.0) continue;
+        float flat = saturate(cr / 0.12);
+        float3 wn = -a.xyz;
+        // しわの傾き (壁の面の上の 2 方向)
+        if (_MrpFltDetail > 0.5)
+        {
+            float e = 0.08;
+            float3 t1 = normalize(cross(wn, abs(wn.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0)));
+            float3 t2 = cross(wn, t1);
+            float f0 = CrushFold(p, cr, k);
+            float g1 = (CrushFold(p + t1 * e, cr, k) - f0) / e, g2 = (CrushFold(p + t2 * e, cr, k) - f0) / e;
+            wn = normalize(wn + t1 * g1 + t2 * g2);
+        }
+        n = normalize(lerp(n, wn, flat));
+        crush = max(crush, saturate(cr / 0.6));
+        float ridge = 1.0 - smoothstep(0.0, 0.06, abs(DentNoise(p * 1.7 + k * 7.31) - 0.5));
+        fold = max(fold, ridge * saturate(cr / 0.4));
     }
-    return normalize(n);
+    return n;
 }

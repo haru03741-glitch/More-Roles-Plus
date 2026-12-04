@@ -20,7 +20,7 @@ const int MaxParticles = 2048;
 const int MaxDust = 320;
 const int MaxParts = 48;   // 船 1 隻の動く部品 (翼・舵・噴射口の首振り・姿勢制御の噴射など)
 const int MaxScars = 4;    // 船 1 隻の撃たれた跡 (シェーダの配列 = MaxShips * MaxScars)
-const int MaxDents = 6;    // 船 1 隻のぶつかったへこみ (シェーダの配列 = MaxShips * MaxDents * 2)
+const int MaxDents = 6;    // 船 1 隻の壁で潰れた面 (シェーダの配列 = PartShips * MaxDents * 2・潰れるのは番号 0..1 の船だけ)
 const int MaxCracks = 12;  // ビルの壁に入ったひび (シェーダの配列 = MaxCracks * 2)
 const int MaxFrags = 24;   // ちぎれて飛ぶ燃える破片
 const int PartShips = 2;   // 部品を動かす船の数 (番号 0..1)。シェーダの配列の長さ = PartShips * MaxParts * 2
@@ -156,8 +156,9 @@ struct Ship
     // 撃たれた跡 (船の中の位置・半径・熱 1→0)。煙と火 (化物は傷から漏れる光と血) はここから出て、シェーダが焦げ跡を描く
     float scarP[MaxScars][3], scarR[MaxScars], scarHeat[MaxScars];
     int32_t scarN, scarNext;
-    // ぶつかってへこんだ所 (船の中の位置・押し込まれた向き・半径・深さ)。シェーダが頂点を押し込み、陰と剥げた塗装を描く
-    float dentP[MaxDents][3], dentA[MaxDents][3], dentR[MaxDents], dentD[MaxDents];
+    // 壁で潰れた所 (形の座標の接触点・船体へ押し込む向き・欠けた所の横の広がり・潰れた体積と深さ・他の人へ送った深さ)。
+    // シェーダが面より外へ出た船体を面まで押し戻し、潰れた面の陰と剥げた塗装を描く
+    float dentP[MaxDents][3], dentA[MaxDents][3], dentR[MaxDents], dentV[MaxDents], dentD[MaxDents], dentSent[MaxDents];
     int32_t dentN;
     float smokeT;
     float abyssV, abyssEmit;     // 化物の光の柱の技の値 (遠くの化物は状態の刻みをなめらかに追う)・粒を出す間隔の残り
@@ -177,7 +178,9 @@ struct Event { int32_t kind, a, b, c; float x, y, z, f; };
 
 // 火花・炎・煙・欠片。kind 0 = 丸いにじみ・1 = 速さの向きに伸びる筋・2 = 岩・3 = ゴミ・4 = 噴射のガス (丸いにじみ・カメラのすぐ前で薄くする)・5 = 裂けた外板の破片・6 = 抜けた羽根。
 // 色は乗算済み (rgb = 光・a = 後ろを隠す量)
-struct Particle { float p[3], v[3]; float age, life, s0, s1, drag; uint8_t c0[4], c1[4]; int32_t kind, alive; };
+// g = 重力の加速度 (0 = 浮く粒・重さのある欠片は Gravity で落ちて路面で跳ねる)
+struct Particle { float p[3], v[3]; float age, life, s0, s1, drag, g; uint8_t c0[4], c1[4]; int32_t kind, alive; };
+const float Gravity = 9.8f; // 場面の 1 = 1 m
 
 // 一瞬だけ周りを照らす光 (砲口の閃光・当たり・爆発)。ship >= 0 なら船の中の位置 lp に付いて動く。key が同じ光は置き換える (-1 = 置き換えない)
 const int MaxLights = 8;
@@ -193,7 +196,7 @@ struct Burn { float p[3], n[3], age, life; int32_t bld, alive; }; // life = 燃�
 const int MaxCarFires = 12;
 struct CarFire { float p[3], age; int32_t alive; };
 // 船がぶつかった壁のひび (当たった点・壁の外向きの法線・広がる半径・強さ 0..1)。棟が崩れるとシェーダが描かなくなる
-struct Crack { float p[3], n[3], r, k; int32_t bld, seed, alive; };
+struct Crack { float p[3], n[3], r, k, born; int32_t bld, seed, alive; };
 // 船からちぎれて飛ぶ破片 (同じ動きの欠片の粒を 1 つ出し、ここは後ろに煙と火を引くだけ)。model 1 = 化物 (光と血を引く)
 struct Frag { float p[3], v[3]; float age, life, drag, emitT; int32_t alive, model; };
 
@@ -227,6 +230,7 @@ struct World
     int32_t fragNext;
     Crack crack[MaxCracks];
     int32_t crackNext;
+    float fxScale;                  // 見た目だけの粒の数の倍率 (端末ごと・当たりや同期には関わらない)
 };
 
 // 自分の船の入力 (-1..1)

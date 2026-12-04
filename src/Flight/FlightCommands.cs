@@ -183,6 +183,24 @@ internal static class FlightCommands
                     FlightCity.SetClockScale(args.Length > 1 && float.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float ck) ? ck : 1f);
                     reply("OK flight cclock");
                     return;
+                case "quality":
+                    {
+                        // quality <倍率 0.1〜1 | auto>: 確かめ用。見た目だけの粒の数の倍率を上書きする (auto = 端末の既定)
+                        FlightQuality.Override = args.Length > 1 && float.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float qv) ? qv : -1f;
+                        Arena.ApplyQuality();
+                        reply($"OK flight quality fx={FlightQuality.FxScale:0.00}");
+                        return;
+                    }
+                case "marks":
+                    {
+                        // marks <ひびの数> <潰れの数> [x y z nx ny nz]: 確かめ用。重さを測るため、壁の点のまわりにひびを並べ、
+                        // 自分の船の前の方に向きの違う潰れを置く
+                        float G(int k, float d) => args.Length > k && float.TryParse(args[k], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : d;
+                        int nc = (int)G(1, 12), nd = (int)G(2, 6);
+                        string r = Arena.DebugMarks(nc, nd, new UnityEngine.Vector3(G(3, 547), G(4, -189), G(5, 59)), new UnityEngine.Vector3(G(6, -1), G(7, 0), G(8, 0)));
+                        reply(r == null ? "OK flight marks" : "ERR flight " + r);
+                        return;
+                    }
                 case "boom":
                     // 確かめ用: 自分の船の前に爆発を出す
                     reply(Arena.DebugExplode() ? "OK flight boom" : "ERR flight not active");

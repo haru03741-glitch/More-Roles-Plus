@@ -287,7 +287,7 @@ Shader "MRP/FlightToon"
                 float tiltAmt = 1.0 - smoothstep(0.2, 0.6, max(fwp.x, fwp.y));
                 // 見分けられなくなった凹凸の分だけ表面を粗く扱う (0 = 凹凸を描いている・1 = 平均だけ)
                 float rough = 1.0 - near;
-                // ぶつかったへこみの傾きで法線を曲げる (頂点の押し込みより細かい陰としわ)
+                // 壁で潰れた所は法線を壁の面の向きへ倒し、しわの傾きを足す
                 float dentStress = 0.0, dentFold = 0.0;
                 if (_DentBase >= 0.0)
                 {
@@ -674,7 +674,7 @@ Shader "MRP/FlightToon"
                         seamDark *= 1.0 - burn; eyeGlow *= 1.0 - burn; slick *= 1.0 - burn * 0.7;
                     }
                 }
-                // へこみ: 強く伸ばされた所は塗装が細かく割れて剥げ、下地の鋼が覗く。しわの尾根は折れて暗い筋になる
+                // 潰れた所: 押し潰された分だけ塗装が細かく割れて剥げ、下地の鋼が覗く。しわの尾根は折れて暗い筋になる
                 if (dentStress + dentFold > 0.0 && !flesh)
                 {
                     float chip = Noise3(lp * 7.0).x * 0.7 + Noise3(lp * 23.0).y * 0.3;

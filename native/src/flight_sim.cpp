@@ -154,7 +154,7 @@ inline V3 rdir(World* w)
     return v3(0, 1, 0);
 }
 
-void Emit(World* w, int kind, V3 p, V3 v, float life, float s0, float s1, float drag, const uint8_t* c0, const uint8_t* c1, float delay = 0)
+Particle* Emit(World* w, int kind, V3 p, V3 v, float life, float s0, float s1, float drag, const uint8_t* c0, const uint8_t* c1, float delay = 0)
 {
     int k = w->partNext;
     for (int i = 0; i < MaxParticles; i++)
@@ -165,8 +165,9 @@ void Emit(World* w, int kind, V3 p, V3 v, float life, float s0, float s1, float 
     w->partNext = (k + 1) % MaxParticles;
     Particle& q = w->part[k];
     st(q.p, p); st(q.v, v);
-    q.age = -delay; q.life = life; q.s0 = s0; q.s1 = s1; q.drag = drag; q.kind = kind; q.alive = 1;
+    q.age = -delay; q.life = life; q.s0 = s0; q.s1 = s1; q.drag = drag; q.kind = kind; q.alive = 1; q.g = 0;
     memcpy(q.c0, c0, 4); memcpy(q.c1, c1, 4);
+    return &q;
 }
 
 // 一瞬だけ周りを照らす光を置く。同じ key の前の光は置き換える (連射で光が積み上がらない)。
@@ -341,8 +342,21 @@ void StepParticles(World* w, float dt)
         if (q.age < 0) continue;
         if (q.age >= q.life) { q.alive = 0; continue; }
         V3 v = ld(q.v);
-        st(q.p, ld(q.p) + v * dt);
-        st(q.v, v * expf(-q.drag * dt));
+        V3 p = ld(q.p) + v * dt;
+        v = v * expf(-q.drag * dt);
+        // 重さのある欠片は放物線で落ち、路面で跳ねて転がり止まる (跳ね返りは 0.25・路面に沿う速さは半分に)
+        if (q.g > 0)
+        {
+            v.y -= q.g * dt;
+            float gy = w->prm[PGroundY];
+            if (gy > -1e5f && p.y < gy)
+            {
+                p.y = gy;
+                if (v.y < 0) v = v3(v.x * 0.5f, v.y < -3.0f ? -v.y * 0.25f : 0.0f, v.z * 0.5f);
+            }
+        }
+        st(q.p, p);
+        st(q.v, v);
     }
 }
 
@@ -983,7 +997,7 @@ void FxHit(World* w, V3 p, V3 boltV);
 void FxExplode(World* w, V3 p, float sc);
 const float AbyssBurnDps = 600.0f; // 光の柱が当たっている棟を削る速さ (毎秒・蕾の 1 本で中くらいの棟が燃え、開花の 1 本で大きな棟も崩れる)
 
-// 光の柱がビルの壁を抉る所 (0.08 秒ごと): 熱で赤く焼けた外壁の塊が壁から剥がれて落ちながら冷め、
+// 光の柱がビルの壁を抉る所 (0.08 秒ごと): 熱で赤く焼けた外壁の塊が壁から剥がれて重力で落ちながら冷め、
 // 割れた窓のガラスが光って降り、砕けた粉が壁に沿って噴き出す。K = 化物の大きさの倍率 (棟は幅 40〜100 なので、
 // 数百離れた席から見えるよう塊は数 m・粉は数十 m の大きさで出す)
 static void FxGouge(World* w, V3 p, V3 n, V3 beamDir, float K)
@@ -1002,13 +1016,13 @@ static void FxGouge(World* w, V3 p, V3 n, V3 beamDir, float K)
         V3 d = norm(out + rdir(w) * 0.75f, out);
         float sz = rr(w, 1.5f, 4.0f) * K;
         bool hot = i < 2; // 焼けて赤い塊は一部だけ (残りは冷えたコンクリートの灰色)
-        Emit(w, 2, p + d * rr(w, 0, 4.0f), d * rr(w, 25, 70) + v3(0, -rr(w, 20, 60), 0), rr(w, 2.5f, 4.0f), sz, sz * 0.85f, 0.1f,
-             hot ? hot0 : cold0, hot ? hot1 : cold1);
+        Emit(w, 2, p + d * rr(w, 0, 4.0f), d * rr(w, 25, 70) + v3(0, -rr(w, 0, 15), 0), rr(w, 2.5f, 4.0f), sz, sz * 0.85f, 0.1f,
+             hot ? hot0 : cold0, hot ? hot1 : cold1)->g = Gravity;
     }
     for (int i = 0; nearCam && i < 4; i++)
     {
         V3 d = norm(out + rdir(w) * 0.9f, out);
-        Emit(w, 1, p + rdir(w) * (10.0f * K), d * rr(w, 15, 40) + v3(0, -rr(w, 30, 70), 0), rr(w, 1.2f, 2.2f), 0.9f * K, 0.5f * K, 0.3f, glass0, glass1);
+        Emit(w, 1, p + rdir(w) * (10.0f * K), d * rr(w, 15, 40) + v3(0, -rr(w, 0, 10), 0), rr(w, 1.2f, 2.2f), 0.9f * K, 0.5f * K, 0.3f, glass0, glass1)->g = Gravity;
     }
     Emit(w, 0, p + out * 6.0f + rdir(w) * 4.0f, out * rr(w, 8, 20) + v3(rr(w, -5, 5), rr(w, -4, 8), rr(w, -5, 5)), rr(w, 3.0f, 5.0f),
          rr(w, 10, 16) * K, rr(w, 40, 60) * K, 0.6f, dust0, dust1);
@@ -1023,7 +1037,7 @@ static void FxGougeBurst(World* w, V3 p, V3 n, float K)
     {
         V3 d = norm(n + rdir(w) * 0.8f, n);
         float sz = rr(w, 5.0f, 12.0f) * K * 0.7f;
-        Emit(w, 2, p + d * rr(w, 0, 6.0f), d * rr(w, 30, 75) + v3(0, -rr(w, 10, 45), 0), rr(w, 3.0f, 4.5f), sz, sz * 0.9f, 0.08f, slab0, slab1);
+        Emit(w, 2, p + d * rr(w, 0, 6.0f), d * rr(w, 30, 75) + v3(0, -rr(w, 0, 10), 0), rr(w, 3.0f, 4.5f), sz, sz * 0.9f, 0.08f, slab0, slab1)->g = Gravity;
     }
 }
 
@@ -1480,12 +1494,45 @@ void AddScar(World* w, Ship& s, V3 hit, float r)
     s.scarR[k] = r; s.scarHeat[k] = 1.0f;
 }
 
+// 壁のひびと一緒に飛ぶ物: 割れた窓のガラスの破片・剥がれたコンクリートの塊 (重力で落ちて路面で跳ねる)・砕けた粉。
+// 数は見た目の細かさ (w->fxScale・端末ごと) で減らす (当たりや同期には関わらない)
+static void FxCrackDebris(World* w, V3 p, V3 n, float k)
+{
+    static const uint8_t glass0[4] = { 205, 215, 245, 0 }, glass1[4] = { 110, 60, 80, 0 };
+    static const uint8_t slab0[4] = { 70, 64, 62, 245 }, slab1[4] = { 38, 34, 34, 225 };
+    static const uint8_t dust0[4] = { 72, 62, 60, 170 }, dust1[4] = { 20, 16, 17, 0 };
+    float fx = w->fxScale;
+    bool nearCam = dot(p - ld(w->camP), p - ld(w->camP)) < 900.0f * 900.0f;
+    int glass = nearCam ? (int)((10.0f + 26.0f * k) * fx) : 0;
+    for (int i = 0; i < glass; i++)
+    {
+        // 窓の高さに散らばって割れ、外へ少し押し出されてから落ちる (細い破片は空気で回りながら遅れる)
+        V3 at = p + rdir(w) * rr(w, 2.0f, 6.0f + 10.0f * k);
+        V3 v = n * rr(w, 2, 10 + 18 * k) + v3(rr(w, -4, 4), rr(w, -2, 6), rr(w, -4, 4));
+        Particle* q = Emit(w, 1, at, v, rr(w, 2.5f, 4.5f), rr(w, 0.35f, 0.7f), 0.25f, 0.35f, glass0, glass1, rr(w, 0.0f, 0.25f));
+        q->g = Gravity;
+    }
+    int slabs = (int)((3.0f + 8.0f * k) * fx + 0.5f);
+    for (int i = 0; i < slabs; i++)
+    {
+        V3 d = norm(n + rdir(w) * 0.7f, n);
+        float sz = rr(w, 0.8f, 2.2f + 2.5f * k);
+        Particle* q = Emit(w, 2, p + d * rr(w, 0.5f, 3.0f), d * rr(w, 6, 16 + 22 * k), rr(w, 4.0f, 6.0f), sz, sz * 0.9f, 0.05f, slab0, slab1);
+        q->g = Gravity;
+    }
+    for (int i = 0; i < (int)(3.0f * fx + 1.0f); i++)
+        Emit(w, 0, p + n * rr(w, 1, 4) + rdir(w) * 3.0f, n * rr(w, 3, 9) + v3(rr(w, -3, 3), rr(w, -1, 3), rr(w, -3, 3)), rr(w, 3.0f, 5.0f),
+             rr(w, 6, 10), rr(w, 22, 34) * (0.6f + 0.6f * k), 0.5f, dust0, dust1);
+}
+
 // 壁のひび: 広がる半径は衝突の運動エネルギーの 1/3 乗に比例 (割れる面積はエネルギーより遅く広がる・速さ 26 で 9・88 で約 20)。
-// 同じ棟の同じ面の近くに当たったら、面積を足して広げ、強くする
+// 同じ棟の同じ面の近くに当たったら、面積を足して広げ、強くする。ひびは当たった瞬間から CrackGrowSec かけて中心から走る
+const float CrackGrowSec = 0.35f;
 void AddCrack(World* w, V3 p, V3 n, float impact, int bld, int32_t seed)
 {
     float r = clampf(9.0f * powf(fmaxf(impact, 1.0f) / 26.0f, 2.0f / 3.0f), 6.0f, 24.0f);
     float k = clampf(impact / 88.0f, 0.1f, 0.99f);
+    FxCrackDebris(w, p, n, k);
     for (int i = 0; i < MaxCracks; i++)
     {
         Crack& c = w->crack[i];
@@ -1498,57 +1545,87 @@ void AddCrack(World* w, V3 p, V3 n, float impact, int bld, int32_t seed)
     w->crackNext = (w->crackNext + 1) % MaxCracks;
     st(c.p, p); st(c.n, n);
     c.r = r; c.k = k; c.bld = bld; c.seed = seed & 0xFFFF; c.alive = 1;
+    c.born = (float)w->time;
 }
 
-// へこみの形: 深さ d・半径 R = DentR0 + DentRk * d の (1 - (r/R)^2)^2 の窪み。体積 = πR^2 d / 3。
-// 外板は曲がって戻らない (塑性変形) ので、へこんだ体積は受けた運動エネルギー (壁に垂直な速さの 2 乗) に比例させる
-const float DentR0 = 2.6f, DentRk = 2.6f;
-const float DentPerE = 4.0f / (26.0f * 26.0f); // 正面衝突になる下限の速さ (26) で体積 4 (深さ約 0.5・半径約 3.9)
-const float DentMaxD = 2.4f;                   // これより深くは曲がらず裂ける (裂けは焦げた跡で描く)
+// 船体が壁で潰れる (塑性変形): 壁は平らな面なので、潰れた所は壁と同じ平らな面になり、その輪郭は船体の形で決まる。
+// 潰れる深さ d は、船体の当たりの球が「接触点から d 奥の面」で欠ける体積の合計 (球冠 πh²(3r - h)/3 の和) が、
+// 受けた運動エネルギー (壁に垂直な速さの 2 乗) に比例するように解く。船首の広い所に当たるほど同じ速さでも浅い。
+// 同じ面への重ね当て・擦りは体積を足して深くする。シェーダは「面より外へ出た船体を面まで押し戻す」だけ (頂点 1 つに内積 1 回)
+const float CrushPerE = 4.5f / (26.0f * 26.0f); // 正面衝突になる下限の速さ (26) でスケルドの船首が約 0.75 潰れる (88 で約 2.3)
+const float CrushScrape = 0.12f;                 // 擦り 0.1 秒ごとの体積 (速いほど多い)
+const float CrushSendStep = 0.12f;               // 他の人へ送るのは深さがこれだけ進んだ時だけ
+const float CrushMaxD = 6.0f;
 
-static float DentVol(float d) { float R = DentR0 + DentRk * d; return 3.14159265f * R * R * d / 3.0f; }
-
-static float DentDepth(float vol)
+// 接触点 P・押し込む向き a の深さ d の面で欠ける球の体積の合計 (形の座標)。lat = 欠けた所の横の広がり
+static float CrushVol(const Model& m, float dk, V3 P, V3 a, float d, float* lat)
 {
-    float lo = 0.0f, hi = DentMaxD;
-    if (DentVol(hi) <= vol) return hi;
-    for (int i = 0; i < 24; i++)
+    float v = 0.0f, L = 0.0f;
+    for (int j = 0; j < m.sphN; j++)
+    {
+        V3 c = ld(m.sph[j].c) * (1.0f / dk);
+        float r = m.sph[j].r / dk;
+        V3 o = c - P;
+        float h = clampf(d - (dot(o, a) - r), 0.0f, 2.0f * r);
+        if (h <= 0.0f) continue;
+        v += 3.14159265f * h * h * (3.0f * r - h) / 3.0f;
+        if (lat) L = fmaxf(L, len(o - a * dot(o, a)) + sqrtf(fmaxf(2.0f * r * h - h * h, 0.0f)));
+    }
+    if (lat) *lat = L;
+    return v;
+}
+
+static float CrushDepth(const Model& m, float dk, V3 P, V3 a, float vol)
+{
+    float lo = 0.0f, hi = CrushMaxD;
+    if (CrushVol(m, dk, P, a, hi, nullptr) <= vol) return hi;
+    for (int i = 0; i < 22; i++)
     {
         float mid = 0.5f * (lo + hi);
-        if (DentVol(mid) < vol) lo = mid; else hi = mid;
+        if (CrushVol(m, dk, P, a, mid, nullptr) < vol) lo = mid; else hi = mid;
     }
     return 0.5f * (lo + hi);
 }
 
-// 船の中の位置 lp に、向き la (船の中・単位) へ体積 vol のへこみを足す。近いへこみには体積を足して 1 つに育てる
-// (同じ所に何度もぶつかると深く広くなる)。枠が埋まっていれば一番小さいへこみと置き換える
-void AddDentLocal(Ship& s, V3 lp, V3 la, float vol)
+// 形の座標の接触点 lp・押し込む向き la の面に、体積 vol を持たせる (add = true なら足す・false なら合計として大きい方)。
+// 同じ向きの面で横に近ければ同じ面として育てる。返り値 = 面の番号
+static int CrushSet(const Model& m, float dk, Ship& s, V3 lp, V3 la, float vol, bool add)
 {
-    if (!(vol > 0.0f)) return;
+    if (!(vol > 0.0f)) return -1;
+    int k = -1;
     for (int i = 0; i < s.dentN; i++)
     {
-        V3 pi = ld(s.dentP[i]);
-        if (len(lp - pi) < s.dentR[i] * 0.6f)
-        {
-            float v0 = DentVol(s.dentD[i]), vt = v0 + vol;
-            st(s.dentP[i], (pi * v0 + lp * vol) * (1.0f / vt));
-            st(s.dentA[i], norm(ld(s.dentA[i]) * v0 + la * vol, la));
-            s.dentD[i] = DentDepth(vt);
-            s.dentR[i] = DentR0 + DentRk * s.dentD[i];
-            return;
-        }
+        V3 pi = ld(s.dentP[i]), ai = ld(s.dentA[i]);
+        if (dot(ai, la) < 0.85f) continue;
+        V3 off = lp - pi;
+        if (len(off - ai * dot(off, ai)) < fmaxf(s.dentR[i] * 0.6f, 2.0f)) { k = i; break; }
     }
-    int k = s.dentN;
-    if (k >= MaxDents)
+    if (k < 0)
     {
-        k = 0;
-        for (int i = 1; i < MaxDents; i++) if (s.dentD[i] < s.dentD[k]) k = i;
+        k = s.dentN;
+        if (k >= MaxDents)
+        {
+            k = 0;
+            for (int i = 1; i < MaxDents; i++) if (s.dentV[i] < s.dentV[k]) k = i;
+        }
+        else s.dentN++;
+        st(s.dentP[k], lp); st(s.dentA[k], la);
+        s.dentV[k] = 0.0f; s.dentSent[k] = 0.0f;
     }
-    else s.dentN++;
-    st(s.dentP[k], lp);
-    st(s.dentA[k], la);
-    s.dentD[k] = DentDepth(vol);
-    s.dentR[k] = DentR0 + DentRk * s.dentD[k];
+    else if (add)
+    {
+        // 重ね当ては体積の重みで接触点と向きを寄せる
+        float v0 = s.dentV[k], vt = v0 + vol;
+        st(s.dentP[k], (ld(s.dentP[k]) * v0 + lp * vol) * (1.0f / vt));
+        st(s.dentA[k], norm(ld(s.dentA[k]) * v0 + la * vol, la));
+    }
+    s.dentV[k] = add ? s.dentV[k] + vol : fmaxf(s.dentV[k], vol);
+    V3 P = ld(s.dentP[k]), A = ld(s.dentA[k]);
+    s.dentD[k] = CrushDepth(m, dk, P, A, s.dentV[k]);
+    float lat = 0.0f;
+    CrushVol(m, dk, P, A, s.dentD[k], &lat);
+    s.dentR[k] = lat + 1.0f;
+    return k;
 }
 
 static int32_t PackDir(V3 d)
@@ -1557,17 +1634,23 @@ static int32_t PackDir(V3 d)
     return (x & 0xFF) | ((y & 0xFF) << 8) | ((z & 0xFF) << 16);
 }
 
-// 船が壁にぶつかった: 船体のへこみと壁のひび。hp = 当たった点・n = 壁の外向きの法線 (船を押し返す向き)・impact = 壁に垂直な速さ。
-// 他の人の画面へ送れるよう、へこみ (船の中の位置・向き・体積) とひび (世界の点・法線・強さ) を出来事にも出す
-void CrashMarks(World* w, Ship& s, int idx, V3 hp, V3 n, float impact, int bld)
+// 船が壁に当たった: 船体が潰れる (正面衝突は速さの 2 乗・擦りは少しずつ) と壁のひび (正面衝突だけ)。
+// hp = 当たった点・n = 壁の外向きの法線・impact = 壁に垂直な速さ。
+// 他の人へ送るのは潰れが CrushSendStep 進んだ時だけ (面の合計の体積を送るので、届く順や重なりで形が変わらない)
+void CrashMarks(World* w, Ship& s, int idx, V3 hp, V3 n, float impact, int bld, bool scrape)
 {
     Q4 q = ldq(s.q), inv = { -q.x, -q.y, -q.z, q.w };
-    V3 lp = rot(inv, hp - ld(s.p));
+    float dk = w->model[s.model].drawK > 0 ? w->model[s.model].drawK : 1.0f;
+    V3 lp = rot(inv, hp - ld(s.p)) * (1.0f / dk);
     V3 la = norm(rot(inv, n), v3(0, 0, -1));
-    float vol = DentPerE * impact * impact;
-    AddDentLocal(s, lp, la, vol);
-    Emit(w, EvDent, idx, PackDir(la), 0, lp, vol);
-    if (bld >= 0)
+    float vol = scrape ? CrushScrape * (0.3f + clampf(impact / 26.0f, 0, 1)) : CrushPerE * impact * impact;
+    int k = idx < PartShips ? CrushSet(w->model[s.model], dk, s, lp, la, vol / (dk * dk * dk), true) : -1;
+    if (k >= 0 && s.dentD[k] - s.dentSent[k] >= CrushSendStep)
+    {
+        s.dentSent[k] = s.dentD[k];
+        Emit(w, EvDent, idx, PackDir(ld(s.dentA[k])), 0, ld(s.dentP[k]), s.dentV[k]);
+    }
+    if (bld >= 0 && !scrape)
     {
         int32_t seed = (int32_t)(rnd(w) * 65535.0f);
         AddCrack(w, hp, n, impact, bld, seed);
@@ -1880,9 +1963,9 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
             Jolt(s, v3(rnd(w) - 0.5f, rnd(w) - 0.5f, (rnd(w) - 0.5f) * 2.0f) * (6.0f * k));
             FxExplode(w, hp, 0.18f + 0.25f * k);
             FxScrape(w, hp, n, v, 1);
-            CrashMarks(w, s, idx, hp, n, impact, bld);
+            CrashMarks(w, s, idx, hp, n, impact, bld, false);
             // 全速に近い衝突だけは曲がりきらずに外板が裂ける
-            if (k > 0.85f) AddScar(w, s, hp, 2.0f + 20.0f * (k - 0.85f));
+            if (k > 0.85f) AddScar(w, s, hp, 2.0f + 8.0f * (k - 0.85f));
             float dmg = P[PCrashDamage] * k;
             Emit(w, EvHit, -1, idx, hitC, hp, dmg);
             Emit(w, EvScrape, idx, 0, 1, hp, k);
@@ -1911,6 +1994,8 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
             {
                 s.scrapeT = 0.1f;
                 FxScrape(w, hp, n, v, k);
+                // 擦った所は少しずつ削れて平らになる
+                CrashMarks(w, s, idx, hp, n, impact, bld, true);
                 float dmg = P[PScrapeDamage] * 0.1f * (0.3f + k);
                 Emit(w, EvHit, -1, idx, hitC, hp, dmg);
                 Emit(w, EvScrape, idx, 0, 0, hp, k);
@@ -2649,6 +2734,7 @@ MRP_API World* mrp_flt_create(uint32_t seed)
     memset(w, 0, sizeof(World));
     w->rng = seed ? seed : 1u;
     w->camQ[3] = 1;
+    w->fxScale = 1.0f;
     for (int i = 0; i < MaxDust; i++)
         for (int k = 0; k < 3; k++) w->dust[i][k] = (rnd(w) - 0.5f) * 1000.0f;
     return w;
@@ -2953,73 +3039,70 @@ MRP_API void mrp_flt_wreck(World* w, int32_t idx)
     FxWreck(w, idx);
 }
 
-// 撃たれた跡をシェーダの配列へ (船ごとに MaxScars 個 × 4 = 船の中の位置 xyz・w = 半径の整数部 + 熱 (0..0.99))。
-// 跡の無い枠は半径 0。返り値 = 熱の残っている跡か新しい跡があれば 1 (書き直しが要る)
-MRP_API int32_t mrp_flt_scars(World* w, float* out)
+// 船体と街の傷をシェーダの配列へ (変わった配列のビットを返す: 1 = 撃たれた跡・2 = 潰れ・4 = ひび)。
+//   撃たれた跡: 船ごとに MaxScars 個 × 4 = 船の中の位置 xyz・w = 半径の整数部 + 熱 (0..0.99)。跡の無い枠は半径 0
+//   潰れ: 番号 0..PartShips-1 の船ごとに MaxDents 個 × 2 = (接触点 xyz・欠けた所の横の広がり) (押し込む向き xyz・深さ)。無い枠は半径 0
+//   ひび: MaxCracks 個 × 2 = (場面の原点から測った位置 xyz・今の半径) (壁の法線 xyz・種 + 強さ 0..0.99)。半径は当たってから広がる
+static bool Put(float* o, const float* v, int n)
 {
-    int changed = 0;
-    for (int k = 0; k < MaxShips; k++)
+    bool ch = false;
+    for (int j = 0; j < n; j++) { if (o[j] != v[j]) ch = true; o[j] = v[j]; }
+    return ch;
+}
+
+MRP_API int32_t mrp_flt_marks(World* w, float* scarOut, float* dentOut, float* crackOut)
+{
+    int bits = 0;
+    for (int k = 0; scarOut && k < MaxShips; k++)
         for (int i = 0; i < MaxScars; i++)
         {
-            float* o = out + (k * MaxScars + i) * 4;
             const Ship& s = w->ship[k];
-            float wv = 0, x = 0, y = 0, z = 0;
+            float v[4] = { 0, 0, 0, 0 };
             if (s.alive && i < s.scarN)
             {
                 float dk = w->model[s.model].drawK > 0 ? w->model[s.model].drawK : 1.0f;
-                x = s.scarP[i][0] / dk; y = s.scarP[i][1] / dk; z = s.scarP[i][2] / dk;
-                wv = floorf(s.scarR[i] / dk + 0.5f) + fminf(s.scarHeat[i], 0.99f);
+                v[0] = s.scarP[i][0] / dk; v[1] = s.scarP[i][1] / dk; v[2] = s.scarP[i][2] / dk;
+                v[3] = floorf(s.scarR[i] / dk + 0.5f) + fminf(s.scarHeat[i], 0.99f);
             }
-            if (o[0] != x || o[1] != y || o[2] != z || o[3] != wv) changed = 1;
-            o[0] = x; o[1] = y; o[2] = z; o[3] = wv;
+            if (Put(scarOut + (k * MaxScars + i) * 4, v, 4)) bits |= 1;
         }
-    return changed;
-}
-
-// へこみをシェーダの配列へ (船ごとに MaxDents 個 × 2 = (船の中の位置 xyz・半径) (押し込む向き xyz・深さ))。
-// へこみの無い枠は半径 0。返り値 = 前と変わったら 1
-MRP_API int32_t mrp_flt_dents(World* w, float* out)
-{
-    int changed = 0;
-    for (int k = 0; k < MaxShips; k++)
+    for (int k = 0; dentOut && k < PartShips; k++)
         for (int i = 0; i < MaxDents; i++)
         {
-            float* o = out + (k * MaxDents + i) * 8;
             const Ship& s = w->ship[k];
             float v[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
-            if (s.alive && i < s.dentN)
+            if (s.alive && i < s.dentN && s.dentD[i] > 0.01f)
             {
-                float dk = w->model[s.model].drawK > 0 ? w->model[s.model].drawK : 1.0f;
-                v[0] = s.dentP[i][0] / dk; v[1] = s.dentP[i][1] / dk; v[2] = s.dentP[i][2] / dk; v[3] = s.dentR[i] / dk;
-                v[4] = s.dentA[i][0]; v[5] = s.dentA[i][1]; v[6] = s.dentA[i][2]; v[7] = s.dentD[i] / dk;
+                v[0] = s.dentP[i][0]; v[1] = s.dentP[i][1]; v[2] = s.dentP[i][2]; v[3] = s.dentR[i];
+                v[4] = s.dentA[i][0]; v[5] = s.dentA[i][1]; v[6] = s.dentA[i][2]; v[7] = s.dentD[i];
             }
-            for (int j = 0; j < 8; j++) { if (o[j] != v[j]) changed = 1; o[j] = v[j]; }
+            if (Put(dentOut + (k * MaxDents + i) * 8, v, 8)) bits |= 2;
         }
-    return changed;
-}
-
-// ひびをシェーダの配列へ (MaxCracks 個 × 2 = (場面の原点から測った位置 xyz・半径) (壁の法線 xyz・種 + 強さ 0..0.99))。
-// 無い枠は半径 0。返り値 = 前と変わったら 1
-MRP_API int32_t mrp_flt_cracks(World* w, float* out)
-{
-    int changed = 0;
-    for (int i = 0; i < MaxCracks; i++)
+    for (int i = 0; crackOut && i < MaxCracks; i++)
     {
         const Crack& c = w->crack[i];
         float v[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
-        if (c.alive) { v[0] = c.p[0]; v[1] = c.p[1]; v[2] = c.p[2]; v[3] = c.r; v[4] = c.n[0]; v[5] = c.n[1]; v[6] = c.n[2]; v[7] = (float)c.seed + c.k; }
-        float* o = out + i * 8;
-        for (int j = 0; j < 8; j++) { if (o[j] != v[j]) changed = 1; o[j] = v[j]; }
+        if (c.alive)
+        {
+            // ひびは中心から走る (速さは落ちていく)
+            float g = clampf(((float)w->time - c.born) / CrackGrowSec, 0.0f, 1.0f);
+            float grow = 1.0f - (1.0f - g) * (1.0f - g);
+            v[0] = c.p[0]; v[1] = c.p[1]; v[2] = c.p[2]; v[3] = c.r * fmaxf(grow, 0.05f);
+            v[4] = c.n[0]; v[5] = c.n[1]; v[6] = c.n[2]; v[7] = (float)c.seed + c.k;
+        }
+        if (Put(crackOut + i * 8, v, 8)) bits |= 4;
     }
-    return changed;
+    return bits;
 }
 
-// 他の人の船のへこみ (届いた電文から)。lp = 船の中の位置 (描く倍率を掛ける前)・a = 押し込む向き
+// 他の人の船の潰れ (届いた電文から)。lp = 形の座標の接触点・a = 押し込む向き・vol = その面の合計の体積 (深さは同じ形の球から解く)
 MRP_API void mrp_flt_add_dent(World* w, int32_t idx, const float* lp, const float* a, float vol)
 {
-    if (idx < 0 || idx >= MaxShips || !w->ship[idx].alive) return;
-    if (!(vol > 0.0f) || vol > 2000.0f) return;
-    AddDentLocal(w->ship[idx], v3(lp[0], lp[1], lp[2]), norm(v3(a[0], a[1], a[2]), v3(0, 0, -1)), vol);
+    if (idx < 0 || idx >= PartShips || !w->ship[idx].alive) return;
+    if (!(vol > 0.0f) || vol > 5000.0f) return;
+    Ship& s = w->ship[idx];
+    float dk = w->model[s.model].drawK > 0 ? w->model[s.model].drawK : 1.0f;
+    CrushSet(w->model[s.model], dk, s, v3(lp[0], lp[1], lp[2]), norm(v3(a[0], a[1], a[2]), v3(0, 0, -1)), vol, false);
 }
 
 // 他の人がぶつけた壁のひび (届いた電文から)。p = 場面の原点から測った位置
@@ -3028,6 +3111,9 @@ MRP_API void mrp_flt_add_crack(World* w, const float* p, const float* n, float i
     if (!(impact > 0.0f) || impact > 400.0f) return;
     AddCrack(w, v3(p[0], p[1], p[2]), norm(v3(n[0], n[1], n[2]), v3(0, 1, 0)), impact, bld, seed);
 }
+
+// 見た目だけの粒の数の倍率 (端末ごと)。当たり・潰れ・ひびの大きさは変えない
+MRP_API void mrp_flt_fx_scale(World* w, float s) { w->fxScale = clampf(s, 0.1f, 1.0f); }
 
 MRP_API void mrp_flt_hp(World* w, int32_t idx, float hp)
 {

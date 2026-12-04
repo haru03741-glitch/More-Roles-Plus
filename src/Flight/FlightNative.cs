@@ -97,10 +97,10 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, void> Bump;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, float, int, void> Breach;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, void> Wreck;
-    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int> Scars;
-    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int> Dents;
-    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int> Cracks;
+    // 撃たれた跡・潰れ・ひびの配列を書き、変わった物のビット (1 跡・2 潰れ・4 ひび) を返す
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float*, int> Marks;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, float*, float, void> AddDent;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float, void> FxScale;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int, int, void> AddCrack;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float, void> ModelScale;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, int, void> Anchor;
@@ -139,10 +139,9 @@ internal static unsafe class FlightNative
             Bump = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, void>)Need("mrp_flt_bump");
             Breach = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float, int, void>)Need("mrp_flt_breach");
             Wreck = (delegate* unmanaged[Cdecl]<IntPtr, int, void>)Need("mrp_flt_wreck");
-            Scars = (delegate* unmanaged[Cdecl]<IntPtr, float*, int>)Need("mrp_flt_scars");
-            Dents = (delegate* unmanaged[Cdecl]<IntPtr, float*, int>)Need("mrp_flt_dents");
-            Cracks = (delegate* unmanaged[Cdecl]<IntPtr, float*, int>)Need("mrp_flt_cracks");
+            Marks = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float*, int>)Need("mrp_flt_marks");
             AddDent = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float*, float, void>)Need("mrp_flt_add_dent");
+            FxScale = (delegate* unmanaged[Cdecl]<IntPtr, float, void>)Need("mrp_flt_fx_scale");
             AddCrack = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int, int, void>)Need("mrp_flt_add_crack");
             ModelScale = (delegate* unmanaged[Cdecl]<IntPtr, int, float, void>)Need("mrp_flt_model_scale");
             Anchor = (delegate* unmanaged[Cdecl]<IntPtr, int, int, void>)Need("mrp_flt_anchor");
