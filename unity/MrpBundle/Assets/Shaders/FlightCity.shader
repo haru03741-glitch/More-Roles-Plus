@@ -955,6 +955,23 @@ Shader "MRP/FlightCity"
                 return (1.0 - exp(-dist / 900.0)) * exp(-h / 70.0) * 0.75 * drift;
             }
 
+            // 街の小物 (街灯・木・自販機・ベンチ・車)。色 rgb = 地の色・a = 自ら光る強さ (自販機の窓)・uv = 電波塔からの位置。
+            // 地面と同じ空の照り返しと、地面の街灯の溜まり (GroundReal と同じ 32 ごとの升) に照らされる。上を向く面ほど灯を受ける
+            float3 PropColor(float3 wp, float3 n, float4 col, float2 q, float power)
+            {
+                float2 cell = floor(q / 32.0);
+                float2 lp = (cell + 0.5 + (float2(Hash12(cell + 1.7), Hash12(cell + 9.3)) - 0.5) * 0.6) * 32.0;
+                float2 dl = q - lp;
+                float pool = exp(-dot(dl, dl) / 160.0) * step(Hash12(cell * 1.37 + 2.1), 0.6);
+                float pw = Power(wp.xz, Hash12(cell) * 97.0);
+                float3 lampL = float3(1.0, 0.16, 0.07) * 1.2 * pool * _MrpCity.z * pw * (0.3 + 0.7 * saturate(n.y));
+                // 地面より明るめに受ける (店先や窓の明かりが回り込む分・暗い路面の上で形が読めるように)
+                float3 amb = float3(0.24, 0.11, 0.12) * 1.8 * (1.0 - 0.6 * _MrpCity.x) * _MrpCity.z * (0.6 + 0.4 * saturate(n.y * 0.5 + 0.5));
+                float3 c = col.rgb * (amb + lampL);
+                c += col.rgb * col.a * 2.6 * power;
+                return c;
+            }
+
             float CrackN1(float x, float s)
             {
                 float i = floor(x), f = frac(x);
@@ -1085,6 +1102,7 @@ Shader "MRP/FlightCity"
                     else c = Ground(i.wp, dist, albedo);
                     albedo *= 2.0; // 閃光は近くの強い光なので、暗い路面でも照らされた形が分かる程度に
                 }
+                else if (mat > 5.5) c = PropColor(i.wp, n, i.col, i.uv, i.power);
                 else
                 {
                     // 高架の道路のコンクリート (縁の灯に下から照らされる)

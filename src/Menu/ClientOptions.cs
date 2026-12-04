@@ -16,7 +16,7 @@ namespace MoreRolesPlus.Menu;
 // 値は BepInEx の設定ファイル ([Client] 節) に残る。部屋の設定 (ホストが決めて全員に配る物) とは別
 internal static class ClientOptions
 {
-    private enum Cat { Display, Match, Ghost, Voice, Record, Other }
+    private enum Cat { Display, Match, Ghost, Voice, Record, Flight, Other }
 
     private sealed class Item
     {
@@ -94,6 +94,15 @@ internal static class ClientOptions
         Items.Add(new Item { Key = "RecordVoice", Cat = Cat.Record, Entry = Recorder.RecordVoice, Label = new Text("ClientOptions.RecordVoice") });
         Items.Add(new Item { Key = "RecordQuality", Cat = Cat.Record, Label = new Text("ClientOptions.RecordQuality"), Click = Recorder.NextQuality, Value = Recorder.QualityLabel });
         Items.Add(new Item { Key = "RecordFolder", Cat = Cat.Record, Label = new Text("ClientOptions.RecordFolder"), Click = Recorder.OpenFolder });
+        // 3D の戦いの見え方 (酔い対策)
+        Flight.FlightView.Bind(cfg);
+        Items.Add(new Item { Key = "FlightSickness", Cat = Cat.Flight, Label = new Text("FlightView.Sickness"), Click = Flight.FlightView.NextPreset, Value = Flight.FlightView.PresetLabel });
+        Items.Add(new Item { Key = "FlightFov", Cat = Cat.Flight, Label = new Text("FlightView.Fov"), Click = Flight.FlightView.NextFov, Value = Flight.FlightView.FovLabel });
+        Items.Add(new Item { Key = "FlightTilt", Cat = Cat.Flight, Entry = Flight.FlightView.Tilt, Label = new Text("FlightView.Tilt"), Changed = Flight.FlightView.Changed });
+        Items.Add(new Item { Key = "FlightShake", Cat = Cat.Flight, Entry = Flight.FlightView.Shake, Label = new Text("FlightView.Shake"), Changed = Flight.FlightView.Changed });
+        Items.Add(new Item { Key = "FlightSpeedFx", Cat = Cat.Flight, Label = new Text("FlightView.SpeedFx"), Click = Flight.FlightView.NextSpeedFx, Value = Flight.FlightView.SpeedFxLabel });
+        Items.Add(new Item { Key = "FlightFrame", Cat = Cat.Flight, Label = new Text("FlightView.Frame"), Click = Flight.FlightView.NextFrame, Value = Flight.FlightView.FrameLabel });
+        Items.Add(new Item { Key = "FlightCenter", Cat = Cat.Flight, Entry = Flight.FlightView.Center, Label = new Text("FlightView.Center"), Changed = Flight.FlightView.Changed });
         // その他
         Items.Add(new Item { Key = "RoleDictionary", Cat = Cat.Other, Label = new Text("RoleDictionary.Open"), Click = RoleDictionary.Open });
         Items.Add(new Item { Key = "JoinLists", Cat = Cat.Other, Label = new Text("JoinPanel.Open"), Click = JoinListPanel.Open, Visible = () => JoinListPanel.CanOpen });
@@ -115,7 +124,7 @@ internal static class ClientOptions
     private static readonly Color TabOff = new Color32(55, 58, 70, 255);
 
     // 板の中の置き場所 (板の大きさ基準)
-    private const float TabY = 1.95f, TabStep = 1.3f, TabW = 1.22f;
+    private const float TabY = 1.95f, TabStep = 1.12f, TabW = 1.06f; // 7 つのタブが前の 6 つと同じ幅に収まる
     private const float RowY = 1.2f, RowStep = 0.56f, ColX = 1.95f, ItemW = 3.75f;
 
     private static SpriteRenderer _panel; // 開いた板 (本編の設定画面の子なので画面と一緒に消える)

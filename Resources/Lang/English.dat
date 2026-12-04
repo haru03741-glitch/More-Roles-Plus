@@ -2446,3 +2446,25 @@ Battle.Touch: Touch
 Battle.TouchedYou: The husk was {name}. The link to the monster is cut
 Battle.Severed: The link to the monster is cut
 Battle.Repelled: The monster was driven off
+ClientOptions.CatFlight: 3D battle
+FlightView.Sickness: Motion sickness
+FlightView.PresetNone: None
+FlightView.PresetWeak: Light
+FlightView.PresetStrong: Strong
+FlightView.PresetCustom: Custom
+FlightView.Fov: Field of view
+FlightView.FovNarrow: Narrow
+FlightView.FovNormal: Normal
+FlightView.FovWide: Wide
+FlightView.Tilt: Camera tilt
+FlightView.Shake: Camera shake
+FlightView.SpeedFx: Speed effects
+FlightView.Strong: Strong
+FlightView.Weak: Light
+FlightView.Off: OFF
+FlightView.Frame: Screen frame
+FlightView.FrameNone: None
+FlightView.FrameOuter: Outer
+FlightView.FrameCross: Outer + center lines
+FlightView.FrameAll: All
+FlightView.Center: Center mark

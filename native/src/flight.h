@@ -47,6 +47,7 @@ enum Param
     PAnchorTurn, PAnchorPitch, PAnchorPitchMax, PAnchorPitchDown,
     PCrashFriction, PCrashSpin,
     PGrip, PBoostTurn, PTurnBleed, PAnchorAccel, PAnchorLag, PAnchorBank,
+    PCamTilt, PShakeK, PMist,
     ParamCount
 };
 

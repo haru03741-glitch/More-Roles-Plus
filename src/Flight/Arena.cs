@@ -111,6 +111,7 @@ internal static unsafe class Arena
         FlightParams.Values[FlightParams.Find("dustAlpha")] = city ? 0.45f : 0.8f;
         FlightWire.RefreshHz();
         FlightParams.Values[FlightParams.Find("interpDelay")] = FlightWire.InterpDelay;
+        FlightView.Apply();
         PushParams();
         ShipTasks.Begin();
         Register(0, skeld);
@@ -243,6 +244,12 @@ internal static unsafe class Arena
         return true;
     }
 
+    // 見え方の設定を変えた時: 枠線と中央の印を作り直す
+    internal static void RefreshGuide()
+    {
+        if (Active && _cam) FlightView.BuildGuide(_cam, Layer, _fov);
+    }
+
     internal static void PushParams()
     {
         if (_world == IntPtr.Zero) return;
@@ -353,6 +360,7 @@ internal static unsafe class Arena
         var main = Camera.main;
         _cam.depth = (main ? main.depth : 0) + 10;
         _camT = camGo.transform;
+        FlightView.BuildGuide(_cam, Layer, _fov);
 
         // 宇宙の背景 = カメラと一緒に動く内向きの球
         var sky = new GameObject("MrpFlightSky") { layer = Layer };
@@ -603,7 +611,7 @@ internal static unsafe class Arena
         _camT.localPosition = cp;
         _camT.localRotation = cq;
         _skyT.localPosition = cp;
-        if (Mathf.Abs(_camOut[7] - _fov) > 0.05f) { _fov = _camOut[7]; _cam.fieldOfView = _fov; }
+        if (Mathf.Abs(_camOut[7] - _fov) > 0.05f) { _fov = _camOut[7]; _cam.fieldOfView = _fov; FlightView.SetFov(_fov); }
 
         // 照準: 機首の先 (見た目の傾きを除いた向き) に 2 つ。カメラへ向ける
         {
@@ -639,6 +647,7 @@ internal static unsafe class Arena
         float frameDt = Time.deltaTime;
         FlightSound.TickScrape(frameDt);
         FlightCity.Tick(frameDt);
+        FlightCity.Props(_camOut[0], _camOut[2]);
         TickFlash();
 
         _statT += Time.deltaTime;

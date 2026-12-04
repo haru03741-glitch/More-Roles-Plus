@@ -379,6 +379,56 @@ int WriteFlames(World* w, FrameArgs* a, V3 cam, V3 cr, V3 cu);
 int WriteMuzzle(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
 int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
 
+static inline uint32_t Hash32(uint32_t x);
+
+// 街の低い所に漂う霧の塊。升ごとに種から決まる (状態を持たない・どの端末でも同じ所)。
+// 動かない霧の横を抜けると、近い塊ほど速く後ろへ流れて自分の速さが分かる。カメラが塊の中に入る前に薄れて消える (画面を幕で埋めない)
+static int WriteMist(World* w, FrameArgs* a, int n, V3 cam, V3 cr)
+{
+    const float* P = w->prm;
+    float k = P[PMist];
+    if (k < 0.01f || P[PGroundY] < -1e5f) return n;
+    const float C = 120.0f, R = 560.0f, G = P[PGroundY];
+    static const float uvMist[4][2] = { { -10, 0 }, { -9, 0 }, { -9, 1 }, { -10, 1 } };
+    float tm = (float)fmod(w->time, 3600.0);
+    int x0 = (int)floorf((cam.x - R) / C), x1 = (int)floorf((cam.x + R) / C);
+    int z0 = (int)floorf((cam.z - R) / C), z1 = (int)floorf((cam.z + R) / C);
+    uint8_t* out = a->fxVerts;
+    for (int ly = 0; ly < 3; ly++)
+    {
+        // 低いほど多い (地面を這う層・ビルの谷の中ほど・低い屋上の高さ)
+        float base = G + 6.0f + ly * 70.0f, dens = ly == 0 ? 0.7f : (ly == 1 ? 0.4f : 0.2f);
+        if (cam.y - base > R) continue;
+        for (int ix = x0; ix <= x1; ix++)
+            for (int iz = z0; iz <= z1 && n < a->fxCap; iz++)
+            {
+                uint32_t h = Hash32((uint32_t)ix * 73856093u ^ (uint32_t)iz * 19349663u ^ (uint32_t)(ly + 1) * 83492791u ^ 0x5eedu);
+                if ((h & 0xffff) * (1.0f / 65536.0f) > dens) continue;
+                uint32_t h2 = Hash32(h ^ 0x9e3779b9u), h3 = Hash32(h2 ^ 0x85ebca6bu);
+                float u1 = (h2 & 0xffff) * (1.0f / 65536.0f), u2 = (h2 >> 16) * (1.0f / 65536.0f), u3 = (h3 & 0xffff) * (1.0f / 65536.0f), u4 = (h3 >> 16) * (1.0f / 65536.0f);
+                float hw = (ly == 0 ? 28.0f : 45.0f) + (ly == 0 ? 40.0f : 70.0f) * u4, hh = hw * (0.3f + 0.15f * u3); // 地面の層は道の幅に収まる大きさ
+                // 風でゆっくり流れる (升の中を行き来する)
+                V3 p = v3((ix + u1) * C + 18.0f * sinf(tm * 0.045f + u3 * 6.28f), base + hh * 0.6f + 45.0f * u3 * u3, (iz + u2) * C + 14.0f * sinf(tm * 0.037f + u4 * 6.28f));
+                V3 rel = p - cam;
+                float dist = len(rel);
+                float far = clampf(1.0f - (dist - R * 0.55f) / (R * 0.45f), 0, 1);
+                float near = clampf((dist - hw * 0.45f) / (hw * 0.9f), 0, 1);
+                float al = fminf(far * near * k, 1.0f);
+                if (al < 0.02f) continue;
+                // 横は水平に保つ (カメラが傾いても霧の層は傾かない)・縦はカメラへ向ける
+                V3 tc = rel * (-1.0f / (dist + 1e-3f));
+                V3 rx = norm(cross(v3(0, 1, 0), tc), cr);
+                V3 uy = norm(cross(tc, rx), v3(0, 1, 0));
+                V3 r = rx * hw, u = uy * hh;
+                V3 vs[4] = { p - r - u, p + r - u, p + r + u, p - r + u };
+                // 下の街の赤い明かりを受けて少し光り、後ろを薄く隠す (乗算済み)
+                uint8_t col[4] = { (uint8_t)(84 * al), (uint8_t)(23 * al), (uint8_t)(26 * al), (uint8_t)(150 * al) };
+                PutQuad(out, n++, vs, col, uvMist);
+            }
+    }
+    return n;
+}
+
 void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
 {
     const float* P = w->prm;
@@ -388,6 +438,7 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
     int n = WriteFlames(w, a, cam, cr, cu);
     n = WriteMuzzle(w, a, n, cam, cr, cu);
     n = WriteAbyss(w, a, n, cam, cr, cu);
+    n = WriteMist(w, a, n, cam, cr);
     static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
     static const float uvStreak[4][2] = { { 2, 0 }, { 2, 1 }, { 3, 1 }, { 3, 0 } };
     for (int i = 0; i < MaxParticles && n < a->fxCap; i++)
@@ -3071,6 +3122,19 @@ void Camera(World* w, int local, float dt)
         tu = u0;
         distK = sizeK * (1.0f + P[PUTurnCamBack] * sinf(u * Pi));
     }
+    else if (P[PCamTilt] < 0.999f)
+    {
+        // 地平線を水平に保つ (横転しても画面が回らない)。機首が真上/真下に近いと水平の上向きが決まらないので船の上向きへ戻す
+        V3 wu = v3(0, 1, 0) - tf * tf.y;
+        float wl = sqrtf(dot(wu, wu));
+        if (wl > 1e-3f)
+        {
+            wu = wu * (1.0f / wl);
+            float t = clampf(P[PCamTilt], 0, 1), fade = clampf((wl - 0.15f) / 0.25f, 0, 1);
+            float mix = 1.0f - (1.0f - t) * fade; // 船の上向きを使う割合 (真上/真下の近くでは 1 へ)
+            tu = norm(lerp(wu, tu, mix), tu);
+        }
+    }
     V3 cf = ld(w->camF), cu = ld(w->camU);
     if (!w->camInit) { cf = tf; cu = tu; }
     else
@@ -3901,7 +3965,7 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
         }
     }
     V3 cp = ld(w->camP);
-    float sh = w->shake;
+    float sh = w->shake * clampf(w->prm[PShakeK], 0, 2); // 揺れを切っても乱数を引く回数は変えない (同じ並びを保つ)
     V3 jit = v3((rnd(w) - 0.5f) * sh, (rnd(w) - 0.5f) * sh, 0);
     Q4 cq = ldq(w->camQ);
     V3 cpo = cp + rot(cq, jit);

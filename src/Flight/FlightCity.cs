@@ -20,6 +20,7 @@ internal static unsafe class FlightCity
     private static delegate* unmanaged[Cdecl]<byte*, int, float, IntPtr> _createReal;
     private static delegate* unmanaged[Cdecl]<IntPtr, int> _count;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, int*, int*, float*, int> _info;
+    private static delegate* unmanaged[Cdecl]<IntPtr, int*, void> _props;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, byte*, int*, void> _fill;
     private static delegate* unmanaged[Cdecl]<IntPtr, void> _destroy;
     private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr> _col;
@@ -72,6 +73,7 @@ internal static unsafe class FlightCity
             _createReal = (delegate* unmanaged[Cdecl]<byte*, int, float, IntPtr>)Need("mrp_flt_city_create_real");
             _count = (delegate* unmanaged[Cdecl]<IntPtr, int>)Need("mrp_flt_city_count");
             _info = (delegate* unmanaged[Cdecl]<IntPtr, int, int*, int*, float*, int>)Need("mrp_flt_city_info");
+            _props = (delegate* unmanaged[Cdecl]<IntPtr, int*, void>)Need("mrp_flt_city_props");
             _fill = (delegate* unmanaged[Cdecl]<IntPtr, int, byte*, int*, void>)Need("mrp_flt_city_fill");
             _destroy = (delegate* unmanaged[Cdecl]<IntPtr, void>)Need("mrp_flt_city_destroy");
             _col = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr>)Need("mrp_flt_city_col");
@@ -153,16 +155,18 @@ internal static unsafe class FlightCity
                 var mx = new Vector3(b[3], b[4], b[5]);
                 // 崩れる棟は傾いて瓦礫が外へ広がり、高い棟は折れて上の塊が最大で約 330 先まで倒れるので、横に余白を足す
                 // (区画の端の棟の倒れた塊が、区画が画面の外にある時に消えないように)
-                mesh.bounds = new Bounds((mn + mx) * 0.5f, mx - mn + new Vector3(700f, 2f, 700f));
+                // 小物 (種類 2 = 形・3 = 灯の板) は崩れないので余白は要らない
+                mesh.bounds = new Bounds((mn + mx) * 0.5f, mx - mn + (kind >= 2 ? new Vector3(8f, 8f, 8f) : new Vector3(700f, 2f, 700f)));
                 Meshes.Add(mesh);
                 _chunk[k] = mesh;
                 var go = new GameObject(mesh.name) { layer = layer };
                 go.transform.SetParent(root, false);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var mr = go.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = MrpBundle.FlightMaterials[kind == 1 ? 5 : 4];
+                mr.sharedMaterial = MrpBundle.FlightMaterials[kind == 1 || kind == 3 ? 5 : 4];
                 mr.shadowCastingMode = ShadowCastingMode.Off;
                 mr.receiveShadows = false;
+                if (kind >= 2) PropSlots.Add(new PropSlot { R = mr, X = (b[0] + b[3]) * 0.5f, Z = (b[2] + b[5]) * 0.5f, Lamp = kind == 3, On = true });
                 verts += vn;
                 chunks++;
             }
@@ -196,7 +200,9 @@ internal static unsafe class FlightCity
         }
         Active = true;
         double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        Plugin.Logger.LogInfo($"flight city: chunks={chunks} verts={verts} {ms:0.0}ms");
+        int* pn = stackalloc int[6];
+        _props(c, pn);
+        Plugin.Logger.LogInfo($"flight city: chunks={chunks} verts={verts} props={PropSlots.Count} lamp/tree/vend/bench/park/car={pn[0]}/{pn[1]}/{pn[2]}/{pn[3]}/{pn[4]}/{pn[5]} {ms:0.0}ms");
         return true;
     }
 
@@ -690,6 +696,34 @@ internal static unsafe class FlightCity
             MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers | MeshUpdateFlags.DontResetBoneBounds);
     }
 
+    // ---- 小物の升の出し入れ ----
+    // 形 (ベンチ・木・車…) は近くの升だけ描く (遠くでは画素より小さく、頂点の処理だけが残る)。灯の板はもっと遠くまで。
+    // カメラが 40 動くたびに見直し、変わった升の enabled だけを書く
+    private struct PropSlot { public MeshRenderer R; public float X, Z; public bool Lamp, On; }
+    private static readonly System.Collections.Generic.List<PropSlot> PropSlots = new();
+    private static float _propX = 1e9f, _propZ = 1e9f;
+    private const float PropHalfDiag = 283f; // 升 (400) の中心から角まで
+
+    internal static void Props(float camX, float camZ)
+    {
+        if (PropSlots.Count == 0) return;
+        float mx = camX - _propX, mz = camZ - _propZ;
+        if (mx * mx + mz * mz < 40f * 40f) return;
+        _propX = camX; _propZ = camZ;
+        bool phone = OperatingSystem.IsAndroid();
+        float rGeo = (phone ? 650f : 950f) + PropHalfDiag, rLamp = (phone ? 1700f : 2600f) + PropHalfDiag;
+        for (int i = 0; i < PropSlots.Count; i++)
+        {
+            var s = PropSlots[i];
+            float dx = s.X - camX, dz = s.Z - camZ, r = s.Lamp ? rLamp : rGeo;
+            bool on = dx * dx + dz * dz < r * r;
+            if (on == s.On || !s.R) continue;
+            s.On = on;
+            s.R.enabled = on;
+            PropSlots[i] = s;
+        }
+    }
+
     internal static void Clear()
     {
         if (_city != IntPtr.Zero) _destroy(_city);
@@ -700,6 +734,8 @@ internal static unsafe class FlightCity
         _clockUntil = -1f;
         foreach (var m in Meshes) if (m) UnityEngine.Object.Destroy(m);
         Meshes.Clear();
+        PropSlots.Clear();
+        _propX = _propZ = 1e9f;
         _debrisMesh = null;
         if (_debrisBuf != null) { System.Runtime.InteropServices.NativeMemory.Free(_debrisBuf); _debrisBuf = null; }
         Shattered.Clear();

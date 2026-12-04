@@ -62,6 +62,18 @@ Shader "MRP/FlightFx"
                     m = prof * along * (lv > 1.5 ? 0.85 + 0.3 * n1 : flow);
                     return fixed4(i.color.rgb * m, 0);
                 }
+                if (i.uv.x < -7.5)
+                {
+                    // 低く漂う霧の塊: 横長の楕円を 2 つの大きさのノイズで崩し、ゆっくり形を変える。縁ほど薄い
+                    float2 q = float2(i.uv.x + 10.0, i.uv.y) * 2.0 - 1.0;
+                    float r = length(q * float2(1.0, 1.15));
+                    float body = saturate(1.0 - r);
+                    body = body * body * (3.0 - 2.0 * body);
+                    float n1 = tex2D(_Noise, q * float2(0.32, 0.22) + i.wn * 0.08 + _Time.y * float2(0.011, 0.004)).r;
+                    float n2 = tex2D(_Noise, q * float2(0.8, 0.55) + i.wn * 0.15 - _Time.y * float2(0.017, 0.006)).r;
+                    m = body * saturate((n1 * 0.75 + n2 * 0.45) * 1.7 - 0.55);
+                    return fixed4(i.color.rgb * m, i.color.a * m);
+                }
                 if (i.uv.x < -1.5)
                 {
                     float k = floor(i.uv.y * 0.5);

@@ -95,6 +95,7 @@ struct City
     std::vector<uint8_t> wet;
     int32_t wetNx = 0, wetNz = 0;
     float wetOrg[2] = { 0, 0 }, wetCell = 8.0f, wetDip = 0;
+    int32_t propN[6] = {}; // 小物の数 (街灯・街路樹・自販機・ベンチ・公園の灯と木・車)
 };
 
 void AddBox(City& c, float x0, float z0, float x1, float z1, float y0, float y1, int bld)
@@ -1317,6 +1318,351 @@ void PropCyl(Mesh& m, float cx, float cz, float r0, float r1, float y0, float y1
     }
 }
 
+// ---- 街の小物 (街灯・街路樹・自販機・公園の木とベンチと灯・駐車場の車) ----
+// 飛ぶ場の周り (PropR) だけに置き、PropCell の升ごとの網目に分ける。升の網目は C# が船から近い升だけ描く (遠くでは画素より小さい)。
+// 灯の板は升ごとの別の網目 (種類 3) に入れ、形より遠くまで描く (夜の街で遠くから見えるのは形より光)。
+// 置き場所は地面の区分を細かい升に写した表から決める (歩道・公園・駐車場)。当たりの箱は持たない (船は抜ける)
+const float PropR = 2400.0f, PropCell = 400.0f;
+const int PropN = 12;                // 升の数 (片側)・PropN × PropCell = 2 × PropR
+const float GC = 3.0f;               // 地面の区分を写す升の大きさ
+const float PH = RH, PS = 2.0f;      // 小物の高さの倍率 (背の高い物は街と同じ・小さな物は少し高めにして平たく見せない)
+
+// 区分の升の表 (区分 + 1・0 = 地面の面が無い)。重なる面は番号の大きい区分が上に見える (シェーダが寄せる順) ので大きい方を残す
+struct GroundGrid
+{
+    int n = 0;
+    float org = 0;
+    std::vector<uint8_t> v;
+    int At(float x, float z) const
+    {
+        int i = (int)floorf((x - org) / GC), j = (int)floorf((z - org) / GC);
+        if (i < 0 || j < 0 || i >= n || j >= n) return 0;
+        return v[(size_t)j * n + i];
+    }
+    void Fill(const float* a, const float* b, const float* cc, uint8_t val)
+    {
+        float x0 = fminf(a[0], fminf(b[0], cc[0])), x1 = fmaxf(a[0], fmaxf(b[0], cc[0]));
+        float z0 = fminf(a[2], fminf(b[2], cc[2])), z1 = fmaxf(a[2], fmaxf(b[2], cc[2]));
+        int i0 = (int)floorf((x0 - org) / GC), i1 = (int)floorf((x1 - org) / GC);
+        int j0 = (int)floorf((z0 - org) / GC), j1 = (int)floorf((z1 - org) / GC);
+        if (i1 < 0 || j1 < 0 || i0 >= n || j0 >= n) return;
+        i0 = i0 < 0 ? 0 : i0; j0 = j0 < 0 ? 0 : j0; i1 = i1 >= n ? n - 1 : i1; j1 = j1 >= n ? n - 1 : j1;
+        float d = (b[0] - a[0]) * (cc[2] - a[2]) - (b[2] - a[2]) * (cc[0] - a[0]);
+        if (fabsf(d) < 1e-6f) return;
+        for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++)
+            {
+                float px = org + (i + 0.5f) * GC, pz = org + (j + 0.5f) * GC;
+                float w0 = ((b[0] - px) * (cc[2] - pz) - (b[2] - pz) * (cc[0] - px)) / d;
+                float w1 = ((cc[0] - px) * (a[2] - pz) - (cc[2] - pz) * (a[0] - px)) / d;
+                if (w0 < 0 || w1 < 0 || w0 + w1 > 1) continue;
+                uint8_t& o = v[(size_t)j * n + i];
+                if (val > o) o = val;
+            }
+    }
+};
+
+inline float Frac(float x) { return x - floorf(x); }
+// シェーダの Hash12 と同じ式 (地面の街灯の光の溜まりと同じ所に柱を立てる)
+inline float Hash12f(float px, float py)
+{
+    float qx = Frac(px * 0.1031f), qy = Frac(py * 0.1031f), qz = qx;
+    float d = qx * (qy + 33.33f) + qy * (qz + 33.33f) + qz * (qx + 33.33f);
+    qx += d; qy += d; qz += d;
+    return Frac((qx + qy) * qz);
+}
+
+struct Props
+{
+    City* c;
+    const GroundGrid* g;
+    int geo[PropN * PropN], lamp[PropN * PropN];
+    int Slot(float x, float z) const
+    {
+        int i = (int)floorf((x + PropR) / PropCell), j = (int)floorf((z + PropR) / PropCell);
+        if (i < 0 || j < 0 || i >= PropN || j >= PropN) return -1;
+        return j * PropN + i;
+    }
+    Mesh* Geo(float x, float z)
+    {
+        int s = Slot(x, z);
+        if (s < 0) return nullptr;
+        if (geo[s] < 0) { c->mesh.emplace_back(); geo[s] = (int)c->mesh.size() - 1; c->mesh.back().kind = 2; }
+        Mesh& m = c->mesh[geo[s]];
+        return m.v.size() + 400 > (size_t)ChunkCap ? nullptr : &m;
+    }
+    Mesh* Lamps(float x, float z)
+    {
+        int s = Slot(x, z);
+        if (s < 0) return nullptr;
+        if (lamp[s] < 0) { c->mesh.emplace_back(); lamp[s] = (int)c->mesh.size() - 1; c->mesh.back().kind = 3; }
+        Mesh& m = c->mesh[lamp[s]];
+        return m.v.size() + 4 > (size_t)ChunkCap ? nullptr : &m;
+    }
+    bool Is(float x, float z, int cls) const { return g->At(x, z) == cls + 1; }
+    bool IsRoad(float x, float z) const { int v = g->At(x, z) - 1; return v == GRoad || v == GRoad1 || v == GCross; }
+};
+
+// 小物の面: 材質 6・uv = 電波塔からの位置 (シェーダが地面の街灯の溜まりと同じ光を当てる)・色 a = 自ら光る強さ
+void PQuad(Mesh& m, const float* a, const float* b, const float* cc, const float* d, const float* n, const uint8_t* col)
+{
+    int base = (int)m.v.size();
+    const float* ps[4] = { a, b, cc, d };
+    for (int k = 0; k < 4; k++)
+    {
+        V vx;
+        memcpy(vx.p, ps[k], 12);
+        vx.n[0] = Sn(n[0]); vx.n[1] = Sn(n[1]); vx.n[2] = Sn(n[2]); vx.n[3] = 6;
+        memcpy(vx.c, col, 4);
+        vx.uv[0] = ps[k][0] - TowerX; vx.uv[1] = ps[k][2] - TowerZ;
+        vx.k[0] = vx.k[1] = vx.k[2] = vx.k[3] = 0;
+        m.v.push_back(vx);
+        Grow(m, ps[k]);
+    }
+    float e1[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, e2[3] = { cc[0] - a[0], cc[1] - a[1], cc[2] - a[2] };
+    float cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+    bool fwd = cx * n[0] + cy * n[1] + cz * n[2] > 0;
+    int32_t t[6] = { base, base + 1, base + 2, base, base + 2, base + 3 };
+    if (!fwd) { t[1] = base + 2; t[2] = base + 1; t[4] = base + 3; t[5] = base + 2; }
+    m.i.insert(m.i.end(), t, t + 6);
+}
+
+// 向きの付いた箱 (中心 cx cz・向き (dx, dz) に沿って半長 hl・横に半幅 hw・底は描かない)。front = 前 (+d) の面だけの色 (null = 同じ)
+void PBox(Mesh& m, float cx, float cz, float dx, float dz, float hl, float hw, float y0, float y1, const uint8_t* col, const uint8_t* front = nullptr, bool top = true)
+{
+    float nx = -dz, nz = dx;
+    float P[4][2];
+    for (int k = 0; k < 4; k++)
+    {
+        float su = (k == 0 || k == 3) ? -1.0f : 1.0f, sv = (k < 2) ? -1.0f : 1.0f;
+        P[k][0] = cx + dx * hl * su + nx * hw * sv; P[k][1] = cz + dz * hl * su + nz * hw * sv;
+    }
+    for (int k = 0; k < 4; k++)
+    {
+        int k1 = (k + 1) & 3;
+        float ex = P[k1][0] - P[k][0], ez = P[k1][1] - P[k][1], el = sqrtf(ex * ex + ez * ez);
+        if (el < 1e-5f) continue;
+        float fn[3] = { ez / el, 0, -ex / el };
+        float mx = (P[k][0] + P[k1][0]) * 0.5f - cx, mz = (P[k][1] + P[k1][1]) * 0.5f - cz;
+        if (fn[0] * mx + fn[2] * mz < 0) { fn[0] = -fn[0]; fn[2] = -fn[2]; }
+        float a[3] = { P[k][0], y0, P[k][1] }, b[3] = { P[k1][0], y0, P[k1][1] }, cc[3] = { P[k1][0], y1, P[k1][1] }, dd[3] = { P[k][0], y1, P[k][1] };
+        bool isFront = front && fn[0] * dx + fn[2] * dz > 0.7f;
+        PQuad(m, a, b, cc, dd, fn, isFront ? front : col);
+    }
+    if (!top) return;
+    float up[3] = { 0, 1, 0 };
+    float a[3] = { P[0][0], y1, P[0][1] }, b[3] = { P[1][0], y1, P[1][1] }, cc[3] = { P[2][0], y1, P[2][1] }, dd[3] = { P[3][0], y1, P[3][1] };
+    PQuad(m, a, b, cc, dd, up, col);
+}
+
+// 角錐台 (木の葉の塊・sides 面)。上の半径 0 で尖る。上と下の面は描かない (下から見上げる位置へは飛べない)
+void PCone(Mesh& m, float cx, float cz, float r0, float r1, float y0, float y1, int sides, float rot, const uint8_t* col)
+{
+    float slope = (r0 - r1) / fmaxf(y1 - y0, 1e-3f), nl = sqrtf(1 + slope * slope);
+    for (int s = 0; s < sides; s++)
+    {
+        float t0 = rot + 6.2831853f * s / sides, t1 = rot + 6.2831853f * (s + 1) / sides, tm = (t0 + t1) * 0.5f;
+        float a[3] = { cx + cosf(t0) * r0, y0, cz + sinf(t0) * r0 }, b[3] = { cx + cosf(t1) * r0, y0, cz + sinf(t1) * r0 };
+        float d[3] = { cx + cosf(t1) * r1, y1, cz + sinf(t1) * r1 }, e[3] = { cx + cosf(t0) * r1, y1, cz + sinf(t0) * r1 };
+        float n[3] = { cosf(tm) / nl, slope / nl, sinf(tm) / nl };
+        PQuad(m, a, b, d, e, n, col);
+    }
+}
+
+// 道へ向かう向き (近くに車道があれば、その向きの単位ベクトル)。無ければ false
+bool RoadDir(const Props& pr, float x, float z, float reach, float& dx, float& dz)
+{
+    float best = 1e9f;
+    for (int k = 0; k < 16; k++)
+    {
+        float a = k * (6.2831853f / 16.0f), ux = cosf(a), uz = sinf(a);
+        for (float r = GC; r <= reach; r += GC)
+            if (pr.IsRoad(x + ux * r, z + uz * r)) { if (r < best) { best = r; dx = ux; dz = uz; } break; }
+    }
+    return best < 1e8f;
+}
+
+// 区分 cls でない所までの向き (公園の縁・歩道の建物側)。一番近い向きの単位ベクトル
+bool EdgeDir(const Props& pr, float x, float z, int cls, float reach, float& dx, float& dz, float& dist)
+{
+    dist = 1e9f;
+    for (int k = 0; k < 16; k++)
+    {
+        float a = k * (6.2831853f / 16.0f), ux = cosf(a), uz = sinf(a);
+        for (float r = GC; r <= reach; r += GC)
+            if (!pr.Is(x + ux * r, z + uz * r, cls)) { if (r < dist) { dist = r; dx = ux; dz = uz; } break; }
+    }
+    return dist < 1e8f;
+}
+
+void Tree(Mesh& m, float x, float z, float G, float k, uint32_t h)
+{
+    float ht = (2.2f + 1.2f * U(H(h ^ 0x11))) * PH * k, cr = (1.6f + 0.8f * U(H(h ^ 0x22))) * RS * k;
+    uint8_t trunk[4] = { 52, 38, 30, 0 };
+    float g = U(H(h ^ 0x33));
+    uint8_t leaf[4] = { (uint8_t)(16 + 10 * g), (uint8_t)(34 + 16 * g), (uint8_t)(18 + 6 * g), 0 };
+    uint8_t leaf2[4] = { (uint8_t)(leaf[0] + 6), (uint8_t)(leaf[1] + 10), (uint8_t)(leaf[2] + 4), 0 };
+    PBox(m, x, z, 1, 0, 0.18f * RS * k, 0.18f * RS * k, G, G + ht + 0.4f, trunk, nullptr, false);
+    float rot = U(H(h ^ 0x44)) * 6.28f, top = G + ht + cr * 1.5f;
+    // 葉の塊: 下へ広がる台 + 上へすぼまる錐 (4 面ずつ・継ぎ目で角を揃える)
+    PCone(m, x, z, cr * 0.55f, cr, G + ht, G + ht + cr * 0.55f, 4, rot, leaf);
+    PCone(m, x, z, cr, 0.0f, G + ht + cr * 0.55f, top, 4, rot, leaf2);
+}
+
+// 地面の区分の表から小物を組む (BuildReal の地面を読んだ後)
+void BuildProps(City& c, const GroundGrid& g)
+{
+    Props pr;
+    pr.c = &c; pr.g = &g;
+    for (int i = 0; i < PropN * PropN; i++) pr.geo[i] = pr.lamp[i] = -1;
+    const float G = c.ground;
+    // 1) 街灯: 地面のシェーダが光の溜まりを描く所 (32 ごとの升に 1 つ) のうち、歩道の上だけに柱を立て、腕を車道へ伸ばす
+    for (float qz = -PropR - TowerZ; qz < PropR - TowerZ; qz += 32.0f)
+        for (float qx = -PropR - TowerX; qx < PropR - TowerX; qx += 32.0f)
+        {
+            float cx = floorf(qx / 32.0f), cz = floorf(qz / 32.0f);
+            if (Hash12f(cx * 1.37f + 2.1f, cz * 1.37f + 2.1f) > 0.6f) continue;
+            float lx = (cx + 0.5f + (Hash12f(cx + 1.7f, cz + 1.7f) - 0.5f) * 0.6f) * 32.0f + TowerX;
+            float lz = (cz + 0.5f + (Hash12f(cx + 9.3f, cz + 9.3f) - 0.5f) * 0.6f) * 32.0f + TowerZ;
+            if (lx * lx + lz * lz > PropR * PropR || !pr.Is(lx, lz, GWalk)) continue;
+            Mesh* m = pr.Geo(lx, lz);
+            if (!m) continue;
+            float dx = 1, dz = 0;
+            bool arm = RoadDir(pr, lx, lz, 15.0f, dx, dz);
+            float y = G + GLift(GWalk), top = y + 8.0f * PH;
+            uint8_t pole[4] = { 70, 70, 74, 0 }, headC[4] = { 40, 40, 44, 0 };
+            PBox(*m, lx, lz, 1, 0, 0.14f * RS, 0.14f * RS, y, top, pole);
+            float hx = lx, hz = lz;
+            if (arm)
+            {
+                float L = 1.6f * RS;
+                PBox(*m, lx + dx * L * 0.5f, lz + dz * L * 0.5f, dx, dz, L * 0.5f, 0.06f * RS, top - 0.25f, top, pole);
+                hx = lx + dx * L; hz = lz + dz * L;
+            }
+            PBox(*m, hx, hz, dx, dz, 0.35f * RS, 0.16f * RS, top - 0.55f, top - 0.1f, headC);
+            if (Mesh* lm = pr.Lamps(hx, hz)) Lamp(*lm, hx, top - 0.7f, hz, 2.4f, 255, 120, 62, 0, 0);
+            c.propN[0]++;
+        }
+    // 2) 街路樹: 車道に面した歩道に 22 ごと (街灯から離す・建物の際には植えない)
+    for (float z = -PropR; z < PropR; z += 22.0f)
+        for (float x = -PropR; x < PropR; x += 22.0f)
+        {
+            uint32_t h = H3((int)floorf(x / 22.0f), (int)floorf(z / 22.0f), 0x7EE5);
+            if (U(h) > 0.55f) continue;
+            float tx = x + 22.0f * U(H(h ^ 1)), tz = z + 22.0f * U(H(h ^ 2));
+            if (tx * tx + tz * tz > PropR * PropR || !pr.Is(tx, tz, GWalk)) continue;
+            float dx, dz, ex, ez, ed;
+            if (!RoadDir(pr, tx, tz, 9.0f, dx, dz)) continue;
+            if (EdgeDir(pr, tx, tz, GWalk, 6.0f, ex, ez, ed) && ed < 4.0f && !pr.IsRoad(tx + ex * (ed + 1), tz + ez * (ed + 1))) continue;
+            Mesh* m = pr.Geo(tx, tz);
+            if (m) { Tree(*m, tx, tz, G + GLift(GWalk), 1.0f, h); c.propN[1]++; }
+        }
+    // 3) 自販機: 建物の敷地に背を付けた歩道の際に 1〜3 台並ぶ。前面が白く光る (遠くでも点に見えるよう灯の板も小さく置く)
+    for (float z = -PropR; z < PropR; z += 34.0f)
+        for (float x = -PropR; x < PropR; x += 34.0f)
+        {
+            uint32_t h = H3((int)floorf(x / 34.0f), (int)floorf(z / 34.0f), 0xD21C);
+            if (U(h) > 0.32f) continue;
+            float vx = x + 34.0f * U(H(h ^ 1)), vz = z + 34.0f * U(H(h ^ 2));
+            if (vx * vx + vz * vz > PropR * PropR || !pr.Is(vx, vz, GWalk)) continue;
+            // 背 (敷地) の向き: 歩道の外の一番近い所が敷地 (車道でない)
+            float bx, bz, bd;
+            if (!EdgeDir(pr, vx, vz, GWalk, 9.0f, bx, bz, bd)) continue;
+            int back = g.At(vx + bx * (bd + 1.5f), vz + bz * (bd + 1.5f)) - 1;
+            if (back != GLot && back != GVacant && back != GParking) continue;
+            // 際に寄せる・前 = 背の逆・並ぶ向き = 際に沿う
+            float fx = -bx, fz = -bz, sx = -fz, sz = fx;
+            float hd = 0.38f * RS, hw = 0.5f * RS;
+            float px = vx + bx * (bd - GC * 0.5f - hd), pz = vz + bz * (bd - GC * 0.5f - hd);
+            int n = 1 + (int)(U(H(h ^ 3)) * 2.99f);
+            Mesh* m = pr.Geo(px, pz);
+            if (!m) continue;
+            float y = G + GLift(GWalk);
+            for (int k = 0; k < n; k++)
+            {
+                uint32_t hk = H(h ^ (0x100 + k));
+                float o = (k - (n - 1) * 0.5f) * hw * 2.05f;
+                float mx = px + sx * o, mz = pz + sz * o;
+                float u = U(hk);
+                // 箱の色 (白・赤・青・黒)・前面は飲み物の並ぶ明るい窓 (色 a = 光る強さ)
+                uint8_t body[4] = { 200, 200, 204, 0 };
+                if (u < 0.3f) { body[0] = 170; body[1] = 28; body[2] = 30; }
+                else if (u < 0.5f) { body[0] = 30; body[1] = 70; body[2] = 160; }
+                else if (u < 0.6f) { body[0] = 30; body[1] = 30; body[2] = 34; }
+                uint8_t face[4] = { 235, 240, 255, 200 };
+                if (U(H(hk ^ 7)) < 0.25f) { face[0] = 255; face[1] = 230; face[2] = 200; }
+                PBox(*m, mx, mz, fx, fz, hd, hw, y, y + 1.83f * PS, body, face);
+                c.propN[2]++;
+            }
+            if (Mesh* lm = pr.Lamps(px, pz)) Lamp(*lm, px + fx * (hd + 0.6f), y + 1.1f * PS, pz + fz * (hd + 0.6f), 1.1f, 200, 220, 255, 0, 0);
+        }
+    // 4) 公園: 木立 (20 ごと)・縁の園路に沿ったベンチ (公園の内側を向く)・低い灯
+    const float PG = 20.0f;
+    for (float z = -PropR; z < PropR; z += PG)
+        for (float x = -PropR; x < PropR; x += PG)
+        {
+            uint32_t h = H3((int)floorf(x / PG), (int)floorf(z / PG), 0xBA12);
+            float px = x + PG * U(H(h ^ 1)), pz = z + PG * U(H(h ^ 2));
+            if (px * px + pz * pz > PropR * PropR || !pr.Is(px, pz, GPark)) continue;
+            float ex, ez, ed;
+            EdgeDir(pr, px, pz, GPark, 14.0f, ex, ez, ed);
+            float u = U(h);
+            Mesh* m = pr.Geo(px, pz);
+            if (!m) continue;
+            float y = G + GLift(GPark);
+            if (ed > 5.0f && ed < 13.0f && u < 0.3f)
+            {
+                // ベンチ: 公園の縁から内側へ 1 列入った所に、縁と平行に置き内側を向く
+                float fx = -ex, fz = -ez, sx = -fz, sz = fx;
+                uint8_t wood[4] = { 92, 58, 34, 0 }, iron[4] = { 34, 34, 38, 0 };
+                float L = 0.9f * RS, D = 0.22f * RS;
+                PBox(*m, px, pz, sx, sz, L, D, y + 0.40f * PS, y + 0.46f * PS, wood);                        // 座面
+                PBox(*m, px - fx * D, pz - fz * D, sx, sz, L, 0.03f * RS, y + 0.5f * PS, y + 0.85f * PS, wood); // 背もたれ
+                for (int s = -1; s <= 1; s += 2)
+                    PBox(*m, px + sx * L * 0.85f * s, pz + sz * L * 0.85f * s, fx, fz, D, 0.04f * RS, y, y + 0.85f * PS, iron, nullptr, false); // 脚と肘掛け
+                c.propN[3]++;
+            }
+            else if (ed > 4.0f && u < 0.37f)
+            {
+                // 園路の灯: 細い柱の上の丸い灯
+                uint8_t pole[4] = { 46, 48, 50, 0 };
+                float top = y + 4.0f * PH;
+                PBox(*m, px, pz, 1, 0, 0.08f * RS, 0.08f * RS, y, top, pole);
+                if (Mesh* lm = pr.Lamps(px, pz)) Lamp(*lm, px, top + 0.3f, pz, 1.3f, 255, 205, 160, 0, 0);
+            }
+            else if (u < 0.85f && ed > 2.5f)
+            {
+                Tree(*m, px, pz, y, 0.9f + 0.35f * U(H(h ^ 5)), h);
+                c.propN[4]++;
+            }
+        }
+    // 5) 平面駐車場の車: 地面の白線の区画 (横 7.5・奥 15) に合わせて、夜なので半分ほど
+    for (float qz = -PropR - TowerZ; qz < PropR - TowerZ; qz += 15.0f)
+        for (float qx = -PropR - TowerX; qx < PropR - TowerX; qx += 7.5f)
+        {
+            float sx = (floorf(qx / 7.5f) + 0.5f) * 7.5f, sz = (floorf(qz / 15.0f) + 0.425f) * 15.0f;
+            float x = sx + TowerX, z = sz + TowerZ;
+            if (x * x + z * z > PropR * PropR) continue;
+            uint32_t h = H3((int)floorf(qx / 7.5f), (int)floorf(qz / 15.0f), 0xCA25);
+            if (U(h) > 0.45f) continue;
+            const float hl = 2.2f * RS * 0.82f, hw = 0.85f * RS * 0.88f;
+            if (!pr.Is(x, z - hl, GParking) || !pr.Is(x, z + hl, GParking) || !pr.Is(x - hw, z, GParking) || !pr.Is(x + hw, z, GParking)) continue;
+            Mesh* m = pr.Geo(x, z);
+            if (!m) continue;
+            float u = U(H(h ^ 9));
+            uint8_t body[4] = { 210, 210, 214, 0 };
+            if (u < 0.22f) { body[0] = 24; body[1] = 24; body[2] = 28; }
+            else if (u < 0.42f) { body[0] = 130; body[1] = 134; body[2] = 140; }
+            else if (u < 0.52f) { body[0] = 140; body[1] = 26; body[2] = 26; }
+            else if (u < 0.6f) { body[0] = 30; body[1] = 48; body[2] = 110; }
+            uint8_t glass[4] = { 14, 16, 20, 0 };
+            float fwd = U(H(h ^ 4)) < 0.5f ? 1.0f : -1.0f, y = G + GLift(GParking);
+            PBox(*m, x, z, 0, fwd, hl, hw, y + 0.18f * PS, y + 0.8f * PS, body);
+            PBox(*m, x, z - fwd * hl * 0.12f, 0, fwd, hl * 0.55f, hw * 0.88f, y + 0.8f * PS, y + 1.42f * PS, glass);
+            c.propN[5]++;
+        }
+}
+
 bool BuildReal(City& c, const uint8_t* data, int32_t len)
 {
     Rd r{ data, data + len };
@@ -1666,6 +2012,10 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
     }
     // 地面の面: 区分ごと (区分 u8・頂点の数・添字の数・頂点 i16x2 dm・添字 u32)
     std::vector<float> gv;
+    GroundGrid gg; // 小物の置き場所を決める区分の升 (飛ぶ場の周りだけ)
+    gg.n = (int)(2.0f * PropR / GC);
+    gg.org = -PropR;
+    gg.v.assign((size_t)gg.n * gg.n, 0);
     for (uint32_t gi = 0; gi < ng && r.ok; gi++)
     {
         uint8_t g = r.Get<uint8_t>();
@@ -1692,6 +2042,7 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
             uint8_t col[4] = { (uint8_t)(H(t ^ (g << 24)) >> 24), (uint8_t)(g + 1), 0, 0 };
             Mesh& m = ch.At((a[0] + b[0] + cc[0]) / 3, (a[2] + b[2] + cc[2]) / 3, 3);
             Tri(m, a, b, cc, up, MGround, col, ua, ub, uc);
+            gg.Fill(a, b, cc, (uint8_t)(g + 1));
         }
     }
     // 護岸: 水の縁の線 (点の数 u16・点 i16x2 dm)
@@ -1734,6 +2085,7 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
         c.mesh.emplace_back();
         RadioTower(c, c.mesh.back(), TowerX, TowerZ, TowerK);
     }
+    BuildProps(c, gg);
     return true;
 }
 }
@@ -2045,6 +2397,13 @@ MRP_API int32_t mrp_flt_city_info(void* p, int32_t k, int32_t* vn, int32_t* in, 
     *vn = (int32_t)m.v.size(); *in = (int32_t)m.i.size();
     memcpy(bounds, m.mn, 12); memcpy(bounds + 3, m.mx, 12);
     return m.kind;
+}
+
+// 小物の数 (6 つ・確かめ用)
+MRP_API void mrp_flt_city_props(void* p, int32_t* out)
+{
+    City* c = (City*)p;
+    for (int k = 0; k < 6; k++) out[k] = c ? c->propN[k] : 0;
 }
 
 MRP_API void mrp_flt_city_fill(void* p, int32_t k, uint8_t* verts, int32_t* idx)

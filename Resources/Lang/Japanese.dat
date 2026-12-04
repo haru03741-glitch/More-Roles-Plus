@@ -2446,3 +2446,25 @@ Battle.Touch: 触る
 Battle.TouchedYou: 抜け殻は {name} だった。化物とのつながりが切れた
 Battle.Severed: 化物とのつながりが切れた
 Battle.Repelled: 化物を退けた
+ClientOptions.CatFlight: 3D の戦い
+FlightView.Sickness: 酔い対策
+FlightView.PresetNone: なし
+FlightView.PresetWeak: 弱め
+FlightView.PresetStrong: 強め
+FlightView.PresetCustom: 個別
+FlightView.Fov: 視界の広さ
+FlightView.FovNarrow: 狭め
+FlightView.FovNormal: 普通
+FlightView.FovWide: 広め
+FlightView.Tilt: カメラの傾き
+FlightView.Shake: カメラの揺れ
+FlightView.SpeedFx: 加速の演出
+FlightView.Strong: 強
+FlightView.Weak: 弱
+FlightView.Off: OFF
+FlightView.Frame: 画面の枠線
+FlightView.FrameNone: なし
+FlightView.FrameOuter: 外枠
+FlightView.FrameCross: 外枠と中央線
+FlightView.FrameAll: すべて
+FlightView.Center: 中央の印
