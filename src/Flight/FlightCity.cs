@@ -28,8 +28,9 @@ internal static unsafe class FlightCity
     private static delegate* unmanaged[Cdecl]<IntPtr, int, int*, float*, int> _bldInfo;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, byte*> _verts;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, int, float, int> _mark;
-    private static delegate* unmanaged[Cdecl]<IntPtr, int, int> _flatten;
-    private static delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, void> _ruin;
+    private static delegate* unmanaged[Cdecl]<IntPtr, int, float, int> _flatten;
+    private static delegate* unmanaged[Cdecl]<IntPtr, int, float, float, float, float, float*, int> _topple;
+    private static delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, float*, void> _ruin;
     private static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, int, void> _burn;
     private static int _state;
     private static IntPtr _city;
@@ -75,8 +76,9 @@ internal static unsafe class FlightCity
             _bldInfo = (delegate* unmanaged[Cdecl]<IntPtr, int, int*, float*, int>)Need("mrp_flt_city_bld");
             _verts = (delegate* unmanaged[Cdecl]<IntPtr, int, byte*>)Need("mrp_flt_city_verts");
             _mark = (delegate* unmanaged[Cdecl]<IntPtr, int, int, float, int>)Need("mrp_flt_city_mark");
-            _flatten = (delegate* unmanaged[Cdecl]<IntPtr, int, int>)Need("mrp_flt_city_flatten");
-            _ruin = (delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, void>)Need("mrp_flt_ruin");
+            _flatten = (delegate* unmanaged[Cdecl]<IntPtr, int, float, int>)Need("mrp_flt_city_flatten");
+            _topple = (delegate* unmanaged[Cdecl]<IntPtr, int, float, float, float, float, float*, int>)Need("mrp_flt_city_topple");
+            _ruin = (delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, float*, void>)Need("mrp_flt_ruin");
             _burn = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, int, void>)Need("mrp_flt_burn");
             _state = 1;
         }
@@ -141,8 +143,9 @@ internal static unsafe class FlightCity
                 mesh.triangles = ibuf;
                 var mn = new Vector3(b[0], b[1], b[2]);
                 var mx = new Vector3(b[3], b[4], b[5]);
-                // 崩れる棟は傾いて瓦礫が外へ広がるので、横に余白を足す (区画の端の棟が欠けないように)
-                mesh.bounds = new Bounds((mn + mx) * 0.5f, mx - mn + new Vector3(120f, 2f, 120f));
+                // 崩れる棟は傾いて瓦礫が外へ広がり、高い棟は折れて上の塊が最大で約 330 先まで倒れるので、横に余白を足す
+                // (区画の端の棟の倒れた塊が、区画が画面の外にある時に消えないように)
+                mesh.bounds = new Bounds((mn + mx) * 0.5f, mx - mn + new Vector3(700f, 2f, 700f));
                 Meshes.Add(mesh);
                 _chunk[k] = mesh;
                 var go = new GameObject(mesh.name) { layer = layer };
@@ -301,9 +304,14 @@ internal static unsafe class FlightCity
     private static float[] _box = Array.Empty<float>(); // 棟ごとに 6 個 (足元の最小 xyz・最大 xyz)
     private static float[] _hp = Array.Empty<float>(), _hpMax = Array.Empty<float>();
     private static byte[] _bstate = Array.Empty<byte>(); // 0 立っている・1 燃えている・2 崩れた
+    // 棟ごとの最後に当たった所 (HitCode の形: 高さの割合 1..255 (0 = 分からない)・向き 0..255)。高い棟はこの高さで折れて、この向きへ倒れる
+    private static byte[] _hitH = Array.Empty<byte>(), _hitDir = Array.Empty<byte>();
     private static float _clock, _clockUntil = -1f, _clockScale = 1f;
     // 崩れ落ちるのを待って当たりを下げる棟 (落ちている間は見えているビルに弾も船も当たる)
-    private static readonly System.Collections.Generic.List<(int Bld, float At)> Flatten = new();
+    // Cut = 折れた棟の切り株の高さ (それより上の当たりを消す・0 = 足元から崩れた棟は瓦礫の高さへ)
+    private static readonly System.Collections.Generic.List<(int Bld, float At, float Cut)> Flatten = new();
+    // 折れて倒れた塊が地面に着く時刻と所 (その時に崩れの音を鳴らす)
+    private static readonly System.Collections.Generic.List<(float At, Vector3 P, float L)> Impacts = new();
     private static int _clockId;
     internal static int Collapsed { get; private set; }
 
@@ -315,6 +323,8 @@ internal static unsafe class FlightCity
         _hp = new float[n];
         _hpMax = new float[n];
         _bstate = new byte[n];
+        _hitH = new byte[n];
+        _hitDir = new byte[n];
         fixed (int* r = _range)
         fixed (float* b = _box)
             for (int k = 0; k < n; k++)
@@ -327,6 +337,7 @@ internal static unsafe class FlightCity
         _clock = 0f;
         _clockUntil = -1f;
         Flatten.Clear();
+        Impacts.Clear();
         _clockScale = 1f;
         Collapsed = 0;
         _clockId = Shader.PropertyToID("_MrpCityClock");
@@ -340,7 +351,9 @@ internal static unsafe class FlightCity
         _clock += dt * _clockScale;
         Shader.SetGlobalFloat(_clockId, _clock);
         for (int i = Flatten.Count - 1; i >= 0; i--)
-            if (_clock >= Flatten[i].At) { _flatten(_city, Flatten[i].Bld); Flatten.RemoveAt(i); }
+            if (_clock >= Flatten[i].At) { _flatten(_city, Flatten[i].Bld, Flatten[i].Cut); Flatten.RemoveAt(i); }
+        for (int i = Impacts.Count - 1; i >= 0; i--)
+            if (_clock >= Impacts[i].At) { FlightSound.BuildingCollapse(Volume(Impacts[i].P), Impacts[i].L); Impacts.RemoveAt(i); }
         if (_clock > _clockUntil) _clockUntil = -1f;
     }
 
@@ -368,10 +381,26 @@ internal static unsafe class FlightCity
         return best;
     }
 
-    // 棟 k を dmg 削る (hit = 当たった所・場面の中)。燃え始めた/崩れ始めたら true
-    internal static bool Damage(int k, float dmg, Vector3 hit)
+    // 当たった所を棟 k の中の高さの割合 (1..255・0 = 分からない) と、撃った所から当たった所への水平の向き (0..255) に詰める。
+    // 戦いの間はこの 2 つをホストへ送り、崩れを配る時に全員へ同じ値を渡す (どの高さで折れてどちらへ倒れるかを揃える)
+    internal static void HitCode(int k, Vector3 hit, Vector3 from, out byte h, out byte dir)
+    {
+        h = 0; dir = 0;
+        if (k < 0 || k >= _bstate.Length) return;
+        float y0 = _box[k * 6 + 1], y1 = _box[k * 6 + 4];
+        float f = y1 > y0 ? Math.Clamp((hit.y - y0) / (y1 - y0), 0f, 1f) : 0.5f;
+        h = (byte)(1 + (int)MathF.Round(f * 254f));
+        float dx = hit.x - from.x, dz = hit.z - from.z;
+        if (dx * dx + dz * dz < 1e-4f) { dx = hit.x - (_box[k * 6] + _box[k * 6 + 3]) * 0.5f; dz = hit.z - (_box[k * 6 + 2] + _box[k * 6 + 5]) * 0.5f; dx = -dx; dz = -dz; }
+        float a = MathF.Atan2(dz, dx) / (2f * MathF.PI);
+        dir = (byte)((int)MathF.Round(a * 256f) & 255);
+    }
+
+    // 棟 k を dmg 削る (hit = 当たった所・from = 撃った所 (場面の中))。燃え始めた/崩れ始めたら true
+    internal static bool Damage(int k, float dmg, Vector3 hit, Vector3 from)
     {
         if (!Active || _city == IntPtr.Zero || k < 0 || k >= _bstate.Length || _bstate[k] == 2) return false;
+        HitCode(k, hit, from, out _hitH[k], out _hitDir[k]);
         _hp[k] -= dmg;
         if (_hp[k] <= 0f) { Collapse(k); return true; }
         if (_bstate[k] == 0 && _hp[k] < _hpMax[k] * 0.5f)
@@ -391,23 +420,54 @@ internal static unsafe class FlightCity
         return false;
     }
 
+    // 崩れの重力 (場面の 1 = 1 m)。シェーダの Collapse と C++ の StepRuins と同じ値
+    private const float CollapseG = 9.8f;
+
+    // 高い棟を最後に当たった高さで折り、当たった向きへ倒す (折れない棟は false)。tp = mrp_flt_city_topple の out (9 個)
+    private static bool Topple(int k, float t0, float* tp)
+    {
+        byte hc = _hitH[k];
+        float hf = hc == 0 ? -1f : (hc - 1) / 254f;
+        float dx = 0f, dz = 0f;
+        if (hc != 0) { float a = _hitDir[k] / 256f * 2f * MathF.PI; dx = MathF.Cos(a); dz = MathF.Sin(a); }
+        return _topple(_city, k, t0, hf, dx, dz, tp) != 0;
+    }
+
     private static void Collapse(int k)
     {
         _bstate[k] = 2;
         Collapsed++;
         float t0 = _clock + 0.001f;
-        _mark(_city, k, 1, t0);
+        float* tp = stackalloc float[9];
+        bool topple = Topple(k, t0, tp);
+        if (!topple) _mark(_city, k, 1, t0);
         Rewrite(k, true);
         float h = _box[k * 6 + 4] - _box[k * 6 + 1];
-        float fallT = (float)Math.Sqrt(2f * h / 60f) + 0.35f;
+        float fallT = topple ? tp[7] : MathF.Sqrt(2f * h / CollapseG) + 0.35f;
         _clockUntil = Math.Max(_clockUntil, t0 + fallT + 1.5f); // 瓦礫の粉とくすぶりは落ちきって 1 秒で出揃う
-        Flatten.Add((k, t0 + fallT * 0.8f));
+        // 折れた棟は上の塊が傾き始めたら切り株の高さへ (倒れていく塊には当たらない)
+        Flatten.Add(topple ? (k, t0 + 0.35f + tp[6] * 0.35f, tp[0]) : (k, t0 + fallT * 0.8f, 0f));
         Shader.SetGlobalFloat(_clockId, _clock);
         float* c = stackalloc float[3];
         c[0] = (_box[k * 6] + _box[k * 6 + 3]) * 0.5f; c[1] = _box[k * 6 + 1]; c[2] = (_box[k * 6 + 2] + _box[k * 6 + 5]) * 0.5f;
-        if (_world != IntPtr.Zero) _ruin(_world, c, (_box[k * 6 + 3] - _box[k * 6]) * 0.5f, (_box[k * 6 + 5] - _box[k * 6 + 2]) * 0.5f, h, k);
-        FlightSound.BuildingCollapse(Volume(new Vector3(c[0], c[1] + h * 0.3f, c[2])), h);
+        if (_world != IntPtr.Zero) _ruin(_world, c, (_box[k * 6 + 3] - _box[k * 6]) * 0.5f, (_box[k * 6 + 5] - _box[k * 6 + 2]) * 0.5f, h, k, topple ? tp : null);
+        // 折れる棟は折れた時に小さく鳴り、倒れた塊が地面を打つ時に大きく鳴る
+        FlightSound.BuildingCollapse(Volume(new Vector3(c[0], c[1] + h * 0.3f, c[2])) * (topple ? 0.45f : 1f), h);
         FlightCars.OnCollapse(_box[k * 6], _box[k * 6 + 2], _box[k * 6 + 3], _box[k * 6 + 5]);
+        if (topple)
+        {
+            CarsUnderFall(tp);
+            Impacts.Add((t0 + 0.35f + tp[6], new Vector3(tp[1] + tp[3] * tp[5] * 0.6f, c[1], tp[2] + tp[4] * tp[5] * 0.6f), tp[5]));
+        }
+    }
+
+    // 倒れた塊が落ちる筋 (軸から向きの方へ上の塊の長さ) にかかる道の車も止める
+    private static void CarsUnderFall(float* tp)
+    {
+        float ax = tp[1], az = tp[2], ux = tp[3], uz = tp[4], L = tp[5];
+        float ex = ax + ux * L, ez = az + uz * L;
+        float w = tp[8] * 0.5f + 10f;
+        FlightCars.OnCollapse(Math.Min(ax, ex) - w, Math.Min(az, ez) - w, Math.Max(ax, ex) + w, Math.Max(az, ez) + w);
     }
 
     // 足元が (cx, cz) から半径 r にかかる棟を、初めから崩れ落ちた瓦礫にする (化物が根を張った巣・土煙も音も出さない)。
@@ -424,20 +484,23 @@ internal static unsafe class FlightCity
             if (_bstate[k] == 2) continue;
             float nx = Math.Clamp(cx, _box[k * 6], _box[k * 6 + 3]), nz = Math.Clamp(cz, _box[k * 6 + 2], _box[k * 6 + 5]);
             if ((nx - cx) * (nx - cx) + (nz - cz) * (nz - cz) > r * r) continue;
-            Settle(k);
+            Settle(k, false);
             n++;
         }
         return n;
     }
 
-    // 棟 k を落ちきった瓦礫にする (土煙も音も無し)。崩れの時計は Raze か ApplyState が先へ送ってある
-    private static void Settle(int k)
+    // 棟 k を落ちきった瓦礫にする (土煙も音も無し)。崩れの時計は Raze か ApplyState が先へ送ってある。
+    // topple = 高い棟は折れて倒れた姿に (化物の巣はどの棟も足元から崩れた瓦礫の原にする)
+    private static void Settle(int k, bool topple = true)
     {
         _bstate[k] = 2;
         _hp[k] = 0f;
-        _mark(_city, k, 1, 0.001f);
+        float* tp = stackalloc float[9];
+        topple = topple && Topple(k, 0.001f, tp);
+        if (!topple) _mark(_city, k, 1, 0.001f);
         Rewrite(k, true);
-        _flatten(_city, k);
+        _flatten(_city, k, topple ? tp[0] : 0f);
         FlightCars.OnCollapse(_box[k * 6], _box[k * 6 + 2], _box[k * 6 + 3], _box[k * 6 + 5]);
         Collapsed++;
     }
@@ -446,11 +509,13 @@ internal static unsafe class FlightCity
 
     // ホストが決めた棟の状態 (1 燃える・2 崩れる) を当てる。animate = その場で燃え始め/崩れ始める (土煙と音)・
     // false = 後から入った人の街へ、もうそうなっている姿で
-    internal static void ApplyState(int k, byte st, bool animate)
+    // hitH / hitDir = 崩れを決めた当たりの高さと向き (HitCode の形・0 0 = 分からない)
+    internal static void ApplyState(int k, byte st, bool animate, byte hitH = 0, byte hitDir = 0)
     {
         if (!Active || _city == IntPtr.Zero || k < 0 || k >= _bstate.Length || _bstate[k] >= st) return;
         if (st >= 2)
         {
+            if (hitH != 0) { _hitH[k] = hitH; _hitDir[k] = hitDir; }
             if (animate) { Collapse(k); return; }
             const float Settled = 60f;
             if (_clock < Settled) { _clock = Settled; Shader.SetGlobalFloat(_clockId, _clock); }

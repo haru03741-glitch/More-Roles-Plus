@@ -190,7 +190,8 @@ struct FlashLight { float p[3], lp[3], c[3]; float r, age, life; int32_t ship, a
 // 崩れていくビル (土煙と落ちる欠片を出し続ける)・燃えているビルの火元 (煙と火の粉)
 const int MaxRuins = 8;
 const int MaxBurns = 20;
-struct Ruin { float c[3], half[2], H, age, fallT; int32_t alive; };
+// 崩れている棟。tp = 折れて倒れる棟の動き (mrp_flt_city_topple の out と同じ並び・topple = 0 なら足元から沈む)
+struct Ruin { float c[3], half[2], H, age, fallT; int32_t alive, topple; float tp[9]; };
 struct Burn { float p[3], n[3], age, life; int32_t bld, alive; }; // life = 燃え尽きる秒 (0 = 棟が崩れるまで)
 // 撃たれて燃えている車 (ビルの火元とは別の枠・古い物から火が収まって焦げた殻だけになる)
 const int MaxCarFires = 12;

@@ -64,7 +64,9 @@ struct Mesh
 };
 
 // 棟 1 つ: 区画のメッシュの中の頂点の範囲・障害灯の範囲・形の範囲
-struct Bld { int32_t mesh, v0, v1, l0, l1; float mn[3], mx[3]; };
+// seam = 折れる継ぎ目 (0 無し・1 動かせる (上下 2 つの箱の境目を撃たれた高さへ動かす)・2 段の境目で決まっている)。
+// vUp = 上の塊の頂点の始め (v0..vUp が根元の切り株)・seamY = 継ぎ目の今の高さ・wallTop = 壁の上の端・u = 上の塊の足元 (x0 z0 x1 z1)
+struct Bld { int32_t mesh, v0, v1, l0, l1; float mn[3], mx[3]; int32_t seam = 0, vUp = 0; float seamY = 0, wallTop = 0, u[4] = { 0, 0, 0, 0 }; };
 
 struct City
 {
@@ -175,6 +177,13 @@ void Box(Mesh& m, float x0, float z0, float x1, float z1, float y0, float y1, fl
     Quad(m, p[3], p[2], p[6], p[7], nN, wallMat, col, 0, h0, wx, h1, wc[2]);
     Quad(m, p[0], p[3], p[7], p[4], nW, wallMat, col, 0, h0, wz, h1, wc[3]);
     if (roof) Quad(m, p[7], p[6], p[5], p[4], nU, roofMat, col, x0, z0, x1, z1);
+}
+
+// 箱の底の面 (下向き)。高い棟の上の塊の底: 立っている間は箱の中に隠れ、折れて倒れると断面になる
+void Bottom(Mesh& m, float x0, float z0, float x1, float z1, float y, int mat, const uint8_t* col)
+{
+    float a[3] = { x0, y, z0 }, b[3] = { x1, y, z0 }, cc[3] = { x1, y, z1 }, d[3] = { x0, y, z1 }, n[3] = { 0, -1, 0 };
+    Quad(m, a, b, cc, d, n, mat, col, x0, z0, x1, z1);
 }
 
 // 2 点を結ぶ細い角柱 (塔の鉄骨)。4 面だけ (端は塞がない)
@@ -301,15 +310,34 @@ void Building(City& c, uint32_t seed, float x0, float z0, float x1, float z1, fl
         Box(m, x0, z0, x1, z1, G, G + hb, G, MWall, MRoof, col, true, wc);
         AddBox(c, x0, z0, x1, z1, G, G + hb, id);
         float ix = w * 0.18f, iz = d * 0.18f;
+        b.vUp = (int32_t)m.v.size();
         Box(m, x0 + ix, z0 + iz, x1 - ix, z1 - iz, G + hb, G + hgt, G, MWall, MRoof, col, true, wc);
+        Bottom(m, x0 + ix, z0 + iz, x1 - ix, z1 - iz, G + hb, MRoof, col);
         AddBox(c, x0 + ix, z0 + iz, x1 - ix, z1 - iz, G + hb, G + hgt, id);
         x0 += ix; x1 -= ix; z0 += iz; z1 -= iz;
+        // 段の上の細い塔は段の境目で折れる
+        b.seam = 2; b.seamY = G + hb;
+    }
+    else if (hgt >= 50 * S && hgt >= 1.4f * (w < d ? w : d))
+    {
+        // 細長く高い棟は上下 2 つの箱で作り、境目 (下の箱の蓋と上の箱の底・どちらも立っている間は中に隠れる) を
+        // 崩れる時に撃たれた高さへ動かす (mrp_flt_city_topple)。窓の並びは uv が続くので見た目は 1 つの箱と同じ
+        float hs = hgt * 0.5f;
+        Box(m, x0, z0, x1, z1, G, G + hs, G, MWall, MRoof, col, true, wc);
+        AddBox(c, x0, z0, x1, z1, G, G + hs, id);
+        b.vUp = (int32_t)m.v.size();
+        Box(m, x0, z0, x1, z1, G + hs, G + hgt, G, MWall, MRoof, col, true, wc);
+        Bottom(m, x0, z0, x1, z1, G + hs, MRoof, col);
+        AddBox(c, x0, z0, x1, z1, G + hs, G + hgt, id);
+        b.seam = 1; b.seamY = G + hs;
     }
     else
     {
         Box(m, x0, z0, x1, z1, G, G + hgt, G, MWall, MRoof, col, true, wc);
         AddBox(c, x0, z0, x1, z1, G, G + hgt, id);
     }
+    b.wallTop = G + hgt;
+    b.u[0] = x0; b.u[1] = z0; b.u[2] = x1; b.u[3] = z1;
     // 屋上の機械室
     if (U(H(h ^ 0x7171)) < 0.45f && w > 8 * S && d > 8 * S)
     {
@@ -1437,15 +1465,92 @@ MRP_API int32_t mrp_flt_city_mark(void* p, int32_t k, int32_t burn, float t0)
     return 1;
 }
 
-// 崩れ落ちた棟 k の当たりの箱を瓦礫の高さへ下げる (上の段は地面の下へ)
-MRP_API int32_t mrp_flt_city_flatten(void* p, int32_t k)
+// 折れて倒れる棟の動き (シェーダの Collapse と同じ式)。上の塊は根元の縁を軸に倒れる剛体の棒として、
+// 倒立振り子の分離線の解 θ(t) = 4 atan(e^(ωt + x0)) - π で傾く (ω² = 3g / 2L・θ0 = 爆発で押された最初の傾き)。
+// 先が地面に着く角 (cos θ = -折れた高さ / L・最大 1.9 rad) で砕け、そこから重力で落ちて瓦礫になる
+namespace topple
+{
+const float G = 9.8f;       // 重力 (場面の 1 = 1 m)
+const float Shake = 0.35f;  // 崩れる前に震える秒
+const float Theta0 = 0.06f; // 最初の傾き (rad)
+inline float X(float th) { return logf(tanf((3.14159265f + th) * 0.25f)); }
+inline float Omega(float L) { return sqrtf(1.5f * G / (L > 1 ? L : 1)); }
+inline float ThetaC(float hb, float L) { float c = -hb / (L > 1 ? L : 1); float a = acosf(c < -1 ? -1 : c); return a < 1.9f ? a : 1.9f; }
+// 倒れ始めから先が地面に着くまでの秒
+inline float Tc(float hb, float L) { return (X(ThetaC(hb, L)) - X(Theta0)) / Omega(L); }
+}
+
+// 棟 k を折って倒す (t0 = 崩れ始めた時刻・hfrac = 撃たれた高さの割合 (負 = 分からない)・dx dz = 倒れる向き (0 なら棟の種で決める))。
+// 継ぎ目の頂点を折れる高さへ動かし、切り株と上の塊に印を書く。折れない棟は 0 を返す (呼ぶ側は mrp_flt_city_mark で沈み込ませる)。
+// out = 折れた高さ (世界の y)・軸 x・軸 z・向き x・向き z・上の塊の長さ・先が着くまでの秒・落ちきるまでの秒・軸からの奥行き
+MRP_API int32_t mrp_flt_city_topple(void* p, int32_t k, float t0, float hfrac, float dx, float dz, float* out)
+{
+    City* c = (City*)p;
+    if (!c || k < 0 || k >= (int32_t)c->bld.size()) return 0;
+    Bld& b = c->bld[k];
+    if (b.seam == 0) return 0;
+    Mesh& m = c->mesh[b.mesh];
+    float G = b.mn[1];
+    float hb = b.seamY;
+    if (b.seam == 1)
+    {
+        float hw = b.wallTop - G;
+        float f = hfrac < 0 ? 0.5f : (hfrac < 0.3f ? 0.3f : (hfrac > 0.72f ? 0.72f : hfrac));
+        hb = G + floorf(hw * f);
+        // 継ぎ目 (下の箱の上の縁と蓋・上の箱の下の縁と底) を折れる高さへ
+        for (int32_t i = b.v0; i < b.v1; i++)
+        {
+            V& v = m.v[i];
+            if (fabsf(v.p[1] - b.seamY) > 0.01f) continue;
+            v.p[1] = hb;
+            if (v.n[1] == 0) v.uv[1] = hb - G; // 壁の uv の縦 = 地面からの高さ (蓋と底の uv は xz)
+        }
+        b.seamY = hb;
+    }
+    // 向きを 16 方位に (シェーダへ 4 ビットで渡す)
+    float len = sqrtf(dx * dx + dz * dz);
+    int dir;
+    if (len < 1e-4f) dir = (int)(H((uint32_t)k * 2654435761u) & 15);
+    else { float a = atan2f(dz, dx) / 6.2831853f * 16.0f; dir = ((int)floorf(a + 0.5f) % 16 + 16) % 16; }
+    float ang = dir * (6.2831853f / 16.0f), ux = cosf(ang), uz = sinf(ang);
+    // 軸 = 上の塊の足元を向きの方へ測った一番遠い所 (角なら角を通る)。上の塊の点はみな軸より後ろにあるので切り株へ食い込まない
+    float ucx = (b.u[0] + b.u[2]) * 0.5f, ucz = (b.u[1] + b.u[3]) * 0.5f, uhx = (b.u[2] - b.u[0]) * 0.5f, uhz = (b.u[3] - b.u[1]) * 0.5f;
+    float sup = uhx * fabsf(ux) + uhz * fabsf(uz);
+    float hx = ucx + ux * sup, hz = ucz + uz * sup;
+    float Ht = b.mx[1] - G, hbr = hb - G, L = Ht - hbr;
+    if (L < 4) return 0;
+    float cx = (b.mn[0] + b.mx[0]) * 0.5f, cz = (b.mn[2] + b.mx[2]) * 0.5f;
+    // 印: 上の塊 = (t0・軸 x z・-(向き + 16 (折れた高さ + 1024 高さ)) - 1)・切り株 = (t0・中心・-(折れた高さ + 0.5) / 2048)
+    float code = -((float)dir + 16.0f * (floorf(hbr + 0.5f) + 1024.0f * floorf(Ht + 0.5f))) - 1.0f;
+    float stump = -(floorf(hbr + 0.5f) + 0.5f) / 2048.0f;
+    for (int32_t i = b.v0; i < b.v1; i++)
+    {
+        V& v = m.v[i];
+        if (i < b.vUp) { v.k[0] = t0; v.k[1] = cx; v.k[2] = cz; v.k[3] = stump; }
+        else { v.k[0] = t0; v.k[1] = hx; v.k[2] = hz; v.k[3] = code; }
+    }
+    for (int32_t i = b.l0; i < b.l1; i++) c->lampMesh->v[i].uv[0] = 0;
+    float tc = topple::Tc(hbr, L), thc = topple::ThetaC(hbr, L);
+    float hmax = hbr + 2 * sup * sinf(thc);
+    if (out)
+    {
+        out[0] = hb; out[1] = hx; out[2] = hz; out[3] = ux; out[4] = uz; out[5] = L;
+        // 先が着いた後は重心の速さ (2ω sin(θc/2) × L/2) を初速に落ちる (シェーダと同じ)
+        float v0 = 2 * topple::Omega(L) * sinf(thc * 0.5f) * L * 0.5f;
+        out[6] = tc; out[7] = topple::Shake + tc + (sqrtf(v0 * v0 + 2 * topple::G * hmax) - v0) / topple::G; out[8] = 2 * sup;
+    }
+    return 1;
+}
+
+// 崩れ落ちた棟 k の当たりの箱を瓦礫の高さへ下げる (上の段は地面の下へ)。cut > 地面 = 折れた棟の切り株の高さ (それより上を消す)
+MRP_API int32_t mrp_flt_city_flatten(void* p, int32_t k, float cut)
 {
     City* c = (City*)p;
     if (!c || k < 0 || k >= (int32_t)c->bld.size()) return 0;
     const Bld& b = c->bld[k];
     float H = b.mx[1] - b.mn[1];
     {
-        float top = b.mn[1] + RubbleTop(H);
+        float top = cut > b.mn[1] ? cut : b.mn[1] + RubbleTop(H);
         for (flt::CityBox& bx : c->box)
             if (bx.bld == k)
             {

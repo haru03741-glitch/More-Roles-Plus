@@ -2012,6 +2012,60 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
 }
 
 // ビルが崩れる間: 地面を這って外へ広がる土煙と、崩れていく上の縁から落ちる欠片。窓の明かりに下から照らされた色
+// 崩れの重力 (場面の 1 = 1 m)。シェーダの Collapse・C# の FlightCity と同じ値
+const float CollapseG = 9.8f;
+
+// 折れて倒れる棟の粉と欠片: 倒れている間は折れ口から欠片がこぼれて粉が噴き、先が地面に着くと倒れた筋に沿って
+// 土煙の壁が立ち、塊が跳ねる (tp = 折れた高さ y・軸 x z・向き x z・上の塊の長さ・先が着く秒・落ちきる秒・奥行き)
+void StepTopple(World* w, Ruin& r, float dt)
+{
+    static const uint8_t dust0[4] = { 62, 44, 46, 200 }, dust1[4] = { 22, 15, 17, 0 };
+    static const uint8_t puff0[4] = { 80, 60, 60, 170 }, puff1[4] = { 26, 19, 21, 0 };
+    static const uint8_t rock0[4] = { 70, 60, 60, 235 }, rock1[4] = { 40, 34, 36, 200 };
+    const float* t = r.tp;
+    float hbY = t[0], ax = t[1], az = t[2], ux = t[3], uz = t[4], L = t[5], tc = t[6], tEnd = t[7], depth = t[8];
+    float vx = -uz, vz = ux; // 軸の向き (倒れる向きに直角)
+    float half = r.half[0] * fabsf(vx) + r.half[1] * fabsf(vz); // 上の塊の横の半分の幅
+    float tf = r.age - 0.35f;
+    float T = tEnd + 3.0f;
+    if (r.age > T) { r.alive = 0; return; }
+    auto onAxis = [&](float y) { float s = rr(w, -half, half); return v3(ax + vx * s - ux * rr(w, 0, depth), y, az + vz * s - uz * rr(w, 0, depth)); };
+    if (tf < tc)
+    {
+        // 折れ口: 割れていく所から欠片がこぼれ、粉が噴く (傾くほど多い)
+        float k = tf < 0 ? 0.3f : 1.0f;
+        if (rnd(w) < 40.0f * k * dt)
+        {
+            V3 p = onAxis(hbY);
+            Emit(w, 2, p, v3(ux, 0, uz) * rr(w, 2, 10) + v3(0, -rr(w, 4, 20), 0), rr(w, 1.0f, 2.2f), rr(w, 1.5f, 4.5f), rr(w, 1.5f, 4.5f), 0.2f, rock0, rock1);
+        }
+        if (rnd(w) < 22.0f * k * dt)
+        {
+            V3 p = onAxis(hbY);
+            Emit(w, 0, p, v3(ux, 0, uz) * rr(w, 6, 18) + v3(0, rr(w, 0, 8), 0), rr(w, 1.6f, 2.8f), rr(w, 8, 14), rr(w, 26, 42), 0.9f, puff0, puff1);
+        }
+        return;
+    }
+    // 先が着いた後: 倒れた筋 (軸から向きの方へ L) の上で土煙が立ち、外へ這って広がる
+    float since = tf - tc;
+    float rate = since < 1.5f ? 160.0f : 160.0f * fmaxf(0.0f, 1.0f - (since - 1.5f) / (T - 0.35f - tc - 1.5f));
+    if (rnd(w) < rate * dt)
+    {
+        float a = rr(w, 0, L), s = rr(w, -half, half);
+        V3 p = v3(ax + ux * a + vx * s, r.c[1] + rr(w, 2, 14), az + uz * a + vz * s);
+        float side = s >= 0 ? 1.0f : -1.0f;
+        V3 out = v3(vx * side + ux * 0.3f, 0, vz * side + uz * 0.3f);
+        Emit(w, 0, p, out * rr(w, 14, 40) + v3(0, rr(w, 3, 14), 0), rr(w, 3.0f, 5.5f), rr(w, 14, 26), rr(w, 50, 90), 0.7f, dust0, dust1);
+    }
+    // 着いた瞬間の 0.6 秒: 塊が筋から跳ねる
+    if (since < 0.6f && rnd(w) < 90.0f * dt)
+    {
+        float a = rr(w, 0, L), s = rr(w, -half, half);
+        V3 p = v3(ax + ux * a + vx * s, r.c[1] + rr(w, 4, 20), az + uz * a + vz * s);
+        Emit(w, 2, p, v3(vx * rr(w, -12, 12) + ux * rr(w, 0, 10), rr(w, 6, 22), vz * rr(w, -12, 12) + uz * rr(w, 0, 10)), rr(w, 1.4f, 2.6f), rr(w, 2.0f, 5.0f), rr(w, 2.0f, 5.0f), 0.2f, rock0, rock1);
+    }
+}
+
 void StepRuins(World* w, float dt)
 {
     static const uint8_t dust0[4] = { 62, 44, 46, 200 }, dust1[4] = { 22, 15, 17, 0 };
@@ -2024,8 +2078,9 @@ void StepRuins(World* w, float dt)
         r.age += dt;
         float T = r.fallT + 2.5f;
         if (r.age > T) { r.alive = 0; continue; }
+        if (r.topple) { StepTopple(w, r, dt); continue; }
         float hx = r.half[0], hz = r.half[1];
-        float fall = 0.5f * 60.0f * fmaxf(r.age - 0.35f, 0) * fmaxf(r.age - 0.35f, 0);
+        float fall = 0.5f * CollapseG * fmaxf(r.age - 0.35f, 0) * fmaxf(r.age - 0.35f, 0);
         float top = r.c[1] + fmaxf(r.H - fall, 0);
         // 縁を回る点 (周の上の一様な位置)
         auto edge = [&](float y) {
@@ -2748,13 +2803,16 @@ MRP_API World* mrp_flt_create(uint32_t seed)
 MRP_API void mrp_flt_destroy(World* w) { delete w; }
 
 // ビルが崩れ始めた (c = 足元の中心・half = 足元の半分の幅 x/z・H = 高さ)。その棟の火元は消す
-MRP_API void mrp_flt_ruin(World* w, const float* c, float hx, float hz, float H, int32_t bld)
+// tp = 折れて倒れる棟の動き (mrp_flt_city_topple の out・null = 足元から沈む)。折れる棟の hx hz は上の塊の足元の半分の幅
+MRP_API void mrp_flt_ruin(World* w, const float* c, float hx, float hz, float H, int32_t bld, const float* tp)
 {
     int k = 0;
     for (int i = 0; i < MaxRuins; i++) if (!w->ruin[i].alive) { k = i; break; } else if (w->ruin[i].age > w->ruin[k].age) k = i;
     Ruin& r = w->ruin[k];
     memcpy(r.c, c, 12); r.half[0] = hx; r.half[1] = hz; r.H = H; r.age = 0; r.alive = 1;
-    r.fallT = sqrtf(2.0f * H / 60.0f) + 0.35f;
+    r.fallT = sqrtf(2.0f * H / CollapseG) + 0.35f;
+    r.topple = tp ? 1 : 0;
+    if (tp) { memcpy(r.tp, tp, sizeof(r.tp)); r.fallT = tp[7]; }
     for (int i = 0; i < MaxBurns; i++) if (w->burn[i].bld == bld) w->burn[i].alive = 0;
 }
 

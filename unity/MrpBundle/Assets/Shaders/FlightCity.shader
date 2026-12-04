@@ -75,21 +75,94 @@ Shader "MRP/FlightCity"
                 return max(on, re);
             }
 
+            // 崩れの重力 (場面の 1 = 1 m)。土煙を出す側 (flight_sim の StepRuins・StepTopple) と C# の FlightCity も同じ値
+            #define COLLAPSE_G 9.8
+
+            // 倒立振り子の分離線の解の角から時刻の側へ (flight_city の topple と同じ式)
+            float ToppleX(float th) { return log(tan((3.14159265 + th) * 0.25)); }
+
+            // 折れて倒れる棟の上の塊 (k.w ≤ -1)。根元の縁 (軸 = k.yz・高さ = 折れた所) を軸に倒れる剛体の棒として傾き、
+            // 先が地面に着く角で砕け、その場から重力で落ちて低い瓦礫になる
+            float4 Topple(float4 pos, float4 k, float s, float seed, inout float3 nrm, out float2 ruin)
+            {
+                float G = _MrpCity.y;
+                float P = -k.w - 1.0;
+                float dirI = P - floor(P / 16.0) * 16.0;
+                float Q = floor(P / 16.0);
+                float H = floor(Q / 1024.0);
+                float hb = Q - H * 1024.0;
+                float L = max(H - hb, 1.0);
+                float ang = dirI * (6.2831853 / 16.0);
+                float2 d = float2(cos(ang), sin(ang));
+                float3 rel = pos.xyz - float3(k.y, G + hb, k.z);
+                float a = dot(rel.xz, d);
+                float2 perp = rel.xz - a * d;
+                float om = sqrt(1.5 * COLLAPSE_G / L);
+                float thc = min(acos(clamp(-hb / L, -1.0, 1.0)), 1.9);
+                float x0 = ToppleX(0.06);
+                float tc = (ToppleX(thc) - x0) / om;
+                float tf = max(s - 0.35, 0.0);
+                float th = 4.0 * atan(exp(om * min(tf, tc) + x0)) - 3.14159265;
+                th -= 0.06 * (1.0 - saturate(tf / 0.3)); // 震えの後に 0 から傾き始める (最初の傾きへ飛ばない)
+                float cs = cos(th), sn = sin(th);
+                float a2 = a * cs + rel.y * sn;
+                float y2 = -a * sn + rel.y * cs;
+                float under = step(nrm.y, -0.5); // 上の塊の底 = 折れた断面
+                float na = dot(nrm.xz, d);
+                float2 np = nrm.xz - na * d;
+                float na2 = na * cs + nrm.y * sn;
+                nrm = float3(np + na2 * d, -na * sn + nrm.y * cs);
+                // 砕けた後: その場から真下へ落ち、瓦礫の山 (高さ R) へ潰れる
+                // 落ち着く高さは頂点ごとにばらつかせて山にする (元の位置の種なので、面の境で重なる角は同じ高さ = 割れ目が開かない)
+                float tau = max(tf - tc, 0.0);
+                float h = hb + y2;
+                float R = min(0.08 * L + 4.0, 28.0);
+                float rest = min(h, R * (0.3 + 0.7 * Hash12(rel.xz * 0.21 + rel.y * 0.13)));
+                // 着いた瞬間の重心の速さ (角速度 2ω sin(θ/2) × 重心までの L/2) を初速として引き継いで落ちる (止まった所から落ち直さない)
+                float v0 = 2.0 * om * sin(thc * 0.5) * L * 0.5;
+                float fall = v0 * tau + 0.5 * COLLAPSE_G * tau * tau;
+                float y = tau > 0.0 ? max(h - fall, rest) : h;
+                // 落ちながら倒れた向きへ少し崩れ広がる
+                float spread = tau > 0.0 ? saturate(fall / max(h, 1.0)) * 0.12 * max(a2, 0.0) : 0.0;
+                pos.xz = k.yz + d * (a2 + spread) + perp;
+                pos.y = G + max(y, 0.0);
+                float fallT = (sqrt(v0 * v0 + 2.0 * COLLAPSE_G * max(h, 1.0)) - v0) / COLLAPSE_G;
+                // 倒れていく間は窓の明かりがまたたきながら減っていき (傾くほど消えている時が長い)、地面を打った瞬間に消える
+                float blink = step(Hash12(float2(seed + 11.0, floor(s * 9.0))), 0.15 + 0.6 * saturate(tf / tc));
+                float dark = tau > 0.0 ? 1.0 : blink * saturate((s - 0.35) / 0.2);
+                // 断面は折れた時から焼けた瓦礫の色 (屋根の明るい色のままだと白く浮く)
+                float rubble = tau > 0.0 ? saturate(tau - fallT * 0.5) : 0.0;
+                ruin = float2(max(dark, 0.001), max(rubble, under * saturate((s - 0.35) / 0.3))); // x > 0 = 動いた塊に壁のひびを描かない
+                return pos;
+            }
+
             // 崩れ: 一瞬震え → 足元から沈み込みながら種の向きへ少し傾く → 地面より下へ行った分は低い瓦礫の山に潰れて外へ広がる。
-            // 落ちる速さと瓦礫の高さは土煙を出す側 (flight_sim の StepRuins・flight_city の RubbleTop) と同じ式
-            float4 Collapse(float4 pos, float4 k, float seed, out float2 ruin)
+            // 落ちる速さと瓦礫の高さは土煙を出す側 (flight_sim の StepRuins・flight_city の RubbleTop) と同じ式。
+            // k.w < 0 は折れる棟: -1 < k.w < 0 = 根元の切り株 (震えて電気が落ち、折れ口が欠ける)・k.w ≤ -1 = 倒れる上の塊
+            float4 Collapse(float4 pos, float4 k, float seed, inout float3 nrm, out float2 ruin)
             {
                 ruin = 0.0;
                 float s = _MrpCityClock - k.x;
                 if (k.x <= 0.0 || s <= 0.0) return pos;
                 float G = _MrpCity.y;
-                float H = max(k.w, 1.0);
-                float h = pos.y - G;
                 float jt = floor(s * 30.0);
                 float sh = saturate(s / 0.05) * (1.0 - saturate((s - 0.25) / 0.3));
                 pos.xz += (float2(Hash12(float2(seed, jt)), Hash12(float2(seed + 7.0, jt))) - 0.5) * 1.6 * sh;
+                if (k.w <= -1.0) return Topple(pos, k, s, seed, nrm, ruin);
+                if (k.w < 0.0)
+                {
+                    // 切り株: 折れ口の縁の頂点を種ごとにばらばらに欠き下げ、断面 (蓋) は焼けた瓦礫の色に
+                    float hbS = -k.w * 2048.0 - 0.5;
+                    float top = step(hbS - 1.0, pos.y - G);
+                    float chip = Hash12(pos.xz * 0.37 + seed) * min(0.06 * hbS + 2.0, 14.0);
+                    pos.y -= top * chip * saturate((s - 0.35) / 0.4);
+                    ruin = float2(saturate(s / 0.6), top * step(0.5, nrm.y) * saturate((s - 0.35) / 0.6));
+                    return pos;
+                }
+                float H = max(k.w, 1.0);
+                float h = pos.y - G;
                 float tf = max(s - 0.35, 0.0);
-                float fall = min(30.0 * tf * tf, H);
+                float fall = min(0.5 * COLLAPSE_G * tf * tf, H);
                 float R = min(0.08 * H + 4.0, 28.0);
                 float hn = h - fall;
                 float y = hn > R ? hn : min(R * exp((hn - R) / (0.5 * H)), h); // 元の高さより上へは持ち上げない (足元が浮かない)
@@ -99,7 +172,7 @@ Shader "MRP/FlightCity"
                 float2 rel = (pos.xz - k.yz) * (1.0 + spread);
                 pos.xz = k.yz + rel + float2(cos(ang), sin(ang)) * (y * lean);
                 pos.y = G + y;
-                float fallT = sqrt(2.0 * H / 60.0) + 0.35;
+                float fallT = sqrt(2.0 * H / COLLAPSE_G) + 0.35;
                 ruin = float2(saturate(s / 0.6), saturate(s - fallT));
                 return pos;
             }
@@ -108,7 +181,8 @@ Shader "MRP/FlightCity"
             {
                 v2f o;
                 float2 ruin;
-                float4 pos = Collapse(v.vertex, v.k, v.color.r * 255.0, ruin);
+                float3 nrm = v.normal.xyz;
+                float4 pos = Collapse(v.vertex, v.k, v.color.r * 255.0, nrm, ruin);
                 o.ruin = ruin;
                 o.wp = mul(unity_ObjectToWorld, pos).xyz;
                 // 焼いた街の地面の面 (色 g = 区分 + 1) は区分の順に少しだけカメラ側へ寄せる。
@@ -122,7 +196,7 @@ Shader "MRP/FlightCity"
                 if (mat == 3.0 && gcls > 0.5) wp += (_WorldSpaceCameraPos - wp) * (gcls * 4e-5);
                 o.pos = UnityWorldToClipPos(wp);
                 o.rel = o.wp - _WorldSpaceCameraPos;
-                o.n = float4(normalize(mul((float3x3)unity_ObjectToWorld, v.normal.xyz)), mat);
+                o.n = float4(normalize(mul((float3x3)unity_ObjectToWorld, nrm)), mat);
                 o.wcls = wcls;
                 o.col = v.color;
                 o.uv = v.uv;

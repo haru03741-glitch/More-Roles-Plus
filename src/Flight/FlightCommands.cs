@@ -167,14 +167,17 @@ internal static class FlightCommands
                     }
                 case "bdmg":
                     {
-                        // bdmg <削る量> [x y z]: 確かめ用。点 (省略は自分の船の 150 前) に一番近い立っている棟を削る
+                        // bdmg <削る量> [x y z] [撃った所 x y z]: 確かめ用。点 (省略は自分の船の 150 前) に一番近い立っている棟を削る。
+                        // 撃った所 (省略は自分の船) から点への向きへ、高い棟は倒れる
                         float G(int k, float d) => args.Length > k && float.TryParse(args[k], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : d;
                         var at = args.Length > 4 ? new UnityEngine.Vector3(G(2, 0), G(3, 0), G(4, 0)) : Arena.LocalShipPos + Arena.LocalShipForward * 150f;
                         int k = FlightCity.Nearest(at, 400f);
                         if (k < 0) { reply("ERR flight no building"); return; }
                         // 戦いの間は本物の弾と同じくホストへ送る (崩れはホストが配る)
                         bool changed = false;
-                        if (Battle.Active) CitySync.Note(k, G(1, 50)); else changed = FlightCity.Damage(k, G(1, 50), at);
+                        var from = args.Length > 7 ? new UnityEngine.Vector3(G(5, 0), G(6, 0), G(7, 0)) : Arena.LocalShipPos;
+                        if (Battle.Active) { FlightCity.HitCode(k, at, from, out byte hh, out byte hd); CitySync.Note(k, G(1, 50), hh, hd); }
+                        else changed = FlightCity.Damage(k, G(1, 50), at, from);
                         reply($"OK flight bdmg bld={k} changed={changed} collapsed={FlightCity.Collapsed} box={FlightCity.BoxText(k)}");
                         return;
                     }

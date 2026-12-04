@@ -6,49 +6,55 @@ namespace MoreRolesPlus.Flight;
 // 化物との戦いの間のビルの壊れ方を全員で揃える。
 // 当たりは撃った人の画面で決まるので、各自は自分の弾 (と自分の船の衝突) が棟を削った量を溜めてホストへ送るだけで、
 // 棟の状態 (燃える・崩れる) はホストが決めて全員へ配る。ホストは街を持たずに足し算だけをする (ホストは 2D を歩いていることが多い)。
-// 配られた状態は戦いの間ずっと覚え、後から 3D に入った人の街にもその場で当てる (崩れた棟は初めから瓦礫)
+// 配られた状態は戦いの間ずっと覚え、後から 3D に入った人の街にもその場で当てる (崩れた棟は初めから瓦礫)。
+// 高い棟は最後に当たった高さで折れて当たった向きへ倒れるので、削りと一緒に当たりの高さと向き (FlightCity.HitCode) を送り、
+// 崩れを決めた報告の値をホストが配る (全員の街で同じ高さで折れ、同じ向きへ倒れる)
 internal static class CitySync
 {
     private const float FlushSec = 0.5f;   // 溜めた削りを送る間隔 (Bus の本数を食わないように)
     private const int MaxPerMessage = 24;  // 1 通に載せる棟の数
 
     // 自分の端末: 送る前の削り (棟 → 量・耐久の満タン)
-    private static readonly Dictionary<int, (float Dmg, float Max)> Pending = new();
+    private static readonly Dictionary<int, (float Dmg, float Max, byte H, byte Dir)> Pending = new();
     private static double _flushAt;
     // ホスト: 棟ごとの削りの合計・満タン (最初に届いた値)・状態
-    private static readonly Dictionary<int, (float Dmg, float Max, byte State)> Host = new();
-    // 全員: 配られた状態 (1 燃えている・2 崩れた)
-    private static readonly Dictionary<int, byte> States = new();
+    private static readonly Dictionary<int, (float Dmg, float Max, byte State, byte H, byte Dir)> Host = new();
+    // 全員: 配られた状態 (1 燃えている・2 崩れた) と崩れを決めた当たりの高さ・向き
+    private static readonly Dictionary<int, (byte State, byte H, byte Dir)> States = new();
     internal static int Reports, Changes; // 確認用
 
-    // 客 → ホスト: [数][棟 u16・削り ×4 u16・満タン u16]...
-    private static readonly RemoteCall<List<(int Bld, float Dmg, float Max)>> ReportCall = new("City.Damage", Route.ToHost,
+    // 客 → ホスト: [数][棟 u16・削り ×4 u16・満タン u16・当たりの高さ u8・向き u8]...
+    private static readonly RemoteCall<List<(int Bld, float Dmg, float Max, byte H, byte Dir)>> ReportCall = new("City.Damage", Route.ToHost,
         (w, list) =>
         {
             w.Write((byte)list.Count);
-            foreach (var e in list) { w.Write((ushort)e.Bld); w.Write((ushort)System.Math.Min(e.Dmg * 4f, 65535f)); w.Write((ushort)System.Math.Min(e.Max, 65535f)); }
+            foreach (var e in list)
+            {
+                w.Write((ushort)e.Bld); w.Write((ushort)System.Math.Min(e.Dmg * 4f, 65535f)); w.Write((ushort)System.Math.Min(e.Max, 65535f));
+                w.Write(e.H); w.Write(e.Dir);
+            }
         },
         r =>
         {
             int n = r.ReadByte();
-            var list = new List<(int, float, float)>(n);
-            for (int i = 0; i < n; i++) list.Add((r.ReadUInt16(), r.ReadUInt16() / 4f, r.ReadUInt16()));
+            var list = new List<(int, float, float, byte, byte)>(n);
+            for (int i = 0; i < n; i++) list.Add((r.ReadUInt16(), r.ReadUInt16() / 4f, r.ReadUInt16(), r.ReadByte(), r.ReadByte()));
             return list;
         },
         (s, list) => HostReport(s, list), perSecond: 6);
 
-    // ホスト → 全員: [数][棟 u16・状態 u8]...
-    private static readonly RemoteCall<List<(int Bld, byte State)>> StateCall = new("City.State", Route.HostToAll,
+    // ホスト → 全員: [数][棟 u16・状態 u8・当たりの高さ u8・向き u8]...
+    private static readonly RemoteCall<List<(int Bld, byte State, byte H, byte Dir)>> StateCall = new("City.State", Route.HostToAll,
         (w, list) =>
         {
             w.Write((byte)list.Count);
-            foreach (var e in list) { w.Write((ushort)e.Bld); w.Write(e.State); }
+            foreach (var e in list) { w.Write((ushort)e.Bld); w.Write(e.State); w.Write(e.H); w.Write(e.Dir); }
         },
         r =>
         {
             int n = r.ReadByte();
-            var list = new List<(int, byte)>(n);
-            for (int i = 0; i < n; i++) list.Add((r.ReadUInt16(), r.ReadByte()));
+            var list = new List<(int, byte, byte, byte)>(n);
+            for (int i = 0; i < n; i++) list.Add((r.ReadUInt16(), r.ReadByte(), r.ReadByte(), r.ReadByte()));
             return list;
         },
         (_, list) => OnStates(list));
@@ -62,15 +68,15 @@ internal static class CitySync
         Reports = Changes = 0;
     }
 
-    // 自分の弾・船が棟 k を削った (Arena の出来事から)
-    internal static void Note(int k, float dmg)
+    // 自分の弾・船が棟 k を削った (Arena の出来事から・h dir = FlightCity.HitCode の当たりの高さと向き・残すのは最後の当たり)
+    internal static void Note(int k, float dmg, byte h, byte dir)
     {
         if (k < 0 || k > 65535 || dmg <= 0f) return;
-        if (States.TryGetValue(k, out byte st) && st == 2) return;
+        if (States.TryGetValue(k, out var st) && st.State == 2) return;
         float max = FlightCity.HpMax(k);
         if (max <= 0f) return;
         Pending.TryGetValue(k, out var e);
-        Pending[k] = (e.Dmg + dmg, max);
+        Pending[k] = (e.Dmg + dmg, max, h != 0 ? h : e.H, h != 0 ? dir : e.Dir);
     }
 
     // 毎フレーム (戦いの間・3D の中)。溜めた削りを決まった間隔で送る
@@ -80,26 +86,26 @@ internal static class CitySync
         double now = FlightWire.Mono();
         if (now < _flushAt) return;
         _flushAt = now + FlushSec;
-        var list = new List<(int, float, float)>(System.Math.Min(Pending.Count, MaxPerMessage));
+        var list = new List<(int, float, float, byte, byte)>(System.Math.Min(Pending.Count, MaxPerMessage));
         var sent = new List<int>(list.Capacity);
         foreach (var kv in Pending)
         {
             if (list.Count >= MaxPerMessage) break;
-            list.Add((kv.Key, kv.Value.Dmg, kv.Value.Max));
+            list.Add((kv.Key, kv.Value.Dmg, kv.Value.Max, kv.Value.H, kv.Value.Dir));
             sent.Add(kv.Key);
         }
         foreach (int k in sent) Pending.Remove(k);
         ReportCall.Send(list);
     }
 
-    private static void HostReport(PlayerControl sender, List<(int Bld, float Dmg, float Max)> list)
+    private static void HostReport(PlayerControl sender, List<(int Bld, float Dmg, float Max, byte H, byte Dir)> list)
     {
         if (!Battle.Active || !sender) return;
         // 3D の中にいる人 (化物の人・席の人) の報告だけを受ける
         if (sender.PlayerId != Battle.AbyssId && sender.PlayerId != Battle.SeatPid) return;
         Reports++;
-        List<(int, byte)> changed = null;
-        foreach (var (k, dmg, max) in list)
+        List<(int, byte, byte, byte)> changed = null;
+        foreach (var (k, dmg, max, hh, hd) in list)
         {
             if (k < 0 || max < 1f || dmg < 0f || dmg > 5000f) continue;
             Host.TryGetValue(k, out var h);
@@ -108,24 +114,26 @@ internal static class CitySync
             // ホストが替わった後の燃えている棟は、削りの合計が分からないので半分から数える
             float d = (h.Max <= 0f && h.State == 1 ? m * 0.5f : h.Dmg) + dmg;
             byte st = d >= m ? (byte)2 : d >= m * 0.5f ? (byte)1 : h.State;
-            if (st != h.State) (changed ??= new()).Add((k, st));
-            Host[k] = (d, m, st);
+            // 崩れを決めた報告の当たりを配る (高さの分からない報告は前に覚えた当たりのまま)
+            byte ch = hh != 0 ? hh : h.H, cd = hh != 0 ? hd : h.Dir;
+            if (st != h.State) (changed ??= new()).Add((k, st, ch, cd));
+            Host[k] = (d, m, st, ch, cd);
         }
         if (changed == null) return;
         StateCall.Send(changed);
         OnStates(changed);
     }
 
-    private static void OnStates(List<(int Bld, byte State)> list)
+    private static void OnStates(List<(int Bld, byte State, byte H, byte Dir)> list)
     {
         if (!Battle.Active) return;
-        foreach (var (k, st) in list)
+        foreach (var (k, st, hh, hd) in list)
         {
             if (st is < 1 or > 2) continue;
-            if (States.TryGetValue(k, out byte was) && was >= st) continue;
-            States[k] = st;
+            if (States.TryGetValue(k, out var was) && was.State >= st) continue;
+            States[k] = (st, hh, hd);
             Changes++;
-            if (FlightCity.Active) FlightCity.ApplyState(k, st, true);
+            if (FlightCity.Active) FlightCity.ApplyState(k, st, true, hh, hd);
         }
     }
 
@@ -133,14 +141,14 @@ internal static class CitySync
     internal static void OnHostChanged()
     {
         Host.Clear();
-        foreach (var kv in States) Host[kv.Key] = (0f, 0f, kv.Value);
+        foreach (var kv in States) Host[kv.Key] = (0f, 0f, kv.Value.State, kv.Value.H, kv.Value.Dir);
     }
 
     // 3D に入った直後: 戦いの間に配られた状態を、演出なしで今の街に当てる
     internal static void ApplyAll()
     {
         if (!FlightCity.Active) return;
-        foreach (var kv in States) FlightCity.ApplyState(kv.Key, kv.Value, false);
+        foreach (var kv in States) FlightCity.ApplyState(kv.Key, kv.Value.State, false, kv.Value.H, kv.Value.Dir);
     }
 
     internal static string Stat() => $"pending={Pending.Count} host={Host.Count} states={States.Count} reports={Reports} changes={Changes}";
