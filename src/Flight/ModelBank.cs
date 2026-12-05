@@ -21,6 +21,8 @@ internal static unsafe class ModelBank
     // (棺ごとの値を uniform や定数の表で渡すと、頂点の uniform の上限 (GLES の保証 256) に触れる)
     internal const int StrideCoffin = 44;
     internal const int CoffinPartBase = 64;
+    // 版 8 の頂点の部品の番号 64..71 = シェーダが動かす物 (64 棺・65 根・66 幕・67 白菊)。部品の配列は引かない
+    internal const int RitePartEnd = CoffinPartBase + 8;
 
     internal sealed class Model
     {
@@ -37,6 +39,18 @@ internal static unsafe class ModelBank
     private static readonly Model[] Loaded = new Model[Names.Length];
     // 中身が壊れていて読めなかった形は、呼ばれるたびに読み直さない
     private static readonly bool[] Failed = new bool[Names.Length];
+
+    // 化物の大技の根・幕・白菊 (船ではないので Names に入れない = 遠くの船の形の番号として受け付けない)
+    private static Model _rite;
+    private static bool _riteFailed;
+    internal static Model GetRite()
+    {
+        if (_riteFailed) return null;
+        if (_rite != null && _rite.Mesh) return _rite;
+        _rite = Load("rite");
+        if (_rite == null) _riteFailed = true;
+        return _rite;
+    }
 
     internal static Model Get(int id)
     {
@@ -89,7 +103,7 @@ internal static unsafe class ModelBank
             {
                 int part = ((sbyte*)(p + vOff + i * stride))[23];
                 // CoffinPartBase は化物の周りの棺 (部品に乗らず、シェーダが棺ごとに動かす・版 8 だけ)
-                if (part < 0 || (part > partN && !(ver == 8 && part == CoffinPartBase))) { Plugin.Logger.LogError($"flight model {name}: vertex part {part} > {partN}"); return null; }
+                if (part < 0 || (part > partN && !(ver == 8 && part >= CoffinPartBase && part < RitePartEnd))) { Plugin.Logger.LogError($"flight model {name}: vertex part {part} > {partN}"); return null; }
             }
             var tri = new int[inN];
             ushort* ix = (ushort*)(p + iOff);
@@ -121,6 +135,8 @@ internal static unsafe class ModelBank
             mesh.triangles = tri;
             // 動く部品 (開く翼・回る板) が外へ出ても消えないよう、範囲を広めに取る
             mesh.bounds = new Bounds((mn + mx) * 0.5f, (mx - mn) * 1.4f);
+            // シェーダが場面のどこへでも動かす物 (棺の編隊・大技の根と幕) を持つ形は、どこから見ても消えないよう範囲を場の広さにする
+            if (ver == 8) mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 20000f);
             m.Mesh = mesh;
         }
         int sn = I();

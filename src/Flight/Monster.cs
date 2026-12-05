@@ -128,6 +128,7 @@ internal static unsafe class Monster
         input.Dodge = 0;
         input.UTurn = 0;
         bool flinched = now < _flinchUntil;
+        Rites.TickCaster(world, local, ref input, flinched);
         bool hold = !flinched && now >= _biteReady && (ForceHold || Input.GetMouseButton(1));
         bool tongueKey = ForceTongue || Input.GetKeyDown(KeyCode.F);
         ForceTongue = false;
@@ -180,6 +181,9 @@ internal static unsafe class Monster
             Jaw = Math.Max(floor, Jaw - dt / JawShutSec);
             if (val > 0f && Jaw < floor) Jaw = floor;
         }
+        // 大技の構えから隙の終わりまで口を開けたまま
+        float rj = Rites.JawFloor;
+        if (Jaw < rj) Jaw = rj;
         if (Jaw >= FlightWire.JawOpenMin) OpenAt = now;
         if (Jaw < FlightWire.JawShutMax) ShutAt = now;
         // 毎フレーム入れ直す (船を出し直すと C++ の側の値が 0 に戻るので、変わった時だけ送ると口が閉じたまま戻らない)

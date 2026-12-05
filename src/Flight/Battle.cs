@@ -114,6 +114,13 @@ internal static class Battle
     // ホスト → 全員: 席の船が舌に捕まった (席の人が自分の船を引く)
     private static readonly RemoteCall<byte> GrabCall = new("Battle.Grab", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnGrab(v));
+    // 化物の人 → 全員: 大技 (弔いの儀) を出した (種類・狙いの場面の位置)。受け手は受け取った時から同じ形を出す
+    private static readonly RemoteCall<(byte kind, float x, float y, float z)> RiteCall = new("Battle.Rite", Route.Anyone,
+        (w, m) => { w.Write(m.kind); w.Write(m.x); w.Write(m.y); w.Write(m.z); },
+        r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()), (s, m) => OnRite(s, m.kind, new Vector3(m.x, m.y, m.z)), perSecond: 2);
+    // 席の人 → ホスト: 大技が自分の船に触れた (当たりは避ける側の画面で決める)
+    private static readonly RemoteCall<byte> RiteHitCall = new("Battle.RiteHit", Route.ToHost,
+        (w, v) => w.Write(v), r => r.ReadByte(), (s, v) => HostRiteHit(s, v), perSecond: 2);
     // ホスト → 全員: 化物が目を撃たれて怯んだ (化物の人が技を止める)
     private static readonly RemoteCall<byte> FlinchCall = new("Battle.Flinch", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnFlinch(v));
@@ -228,6 +235,69 @@ internal static class Battle
             // 噛まれた所の部屋が大きく裂ける
             BlastRoom(Random.Range(0, RoomOf.Length));
         }
+    }
+
+    // 自分 (化物の人) が大技を出した。狙いは場面の座標
+    internal static void SendRite(byte kind, Vector3 target)
+    {
+        if (!Active) return;
+        RiteCall.Send((kind, target.x, target.y, target.z));
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostNoteRite(kind, target);
+    }
+
+    private static void OnRite(PlayerControl sender, byte kind, Vector3 target)
+    {
+        if (!Active || !sender || sender.PlayerId != AbyssId || kind < Rites.Roots || kind > Rites.Procession) return;
+        if (!float.IsFinite(target.x) || !float.IsFinite(target.y) || !float.IsFinite(target.z)
+            || System.Math.Abs(target.x) > 1e5f || System.Math.Abs(target.y) > 1e5f || System.Math.Abs(target.z) > 1e5f) return;
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostNoteRite(kind, target);
+        var lp = PlayerControl.LocalPlayer;
+        if (Arena.Active && lp && lp.PlayerId != AbyssId) Rites.Begin(kind, target);
+    }
+
+    // 自分 (席の人) の船に大技が触れた
+    internal static void SendRiteHit(byte kind)
+    {
+        if (!Active) return;
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostRiteHit(PlayerControl.LocalPlayer, kind); else RiteHitCall.Send(kind);
+    }
+
+    // ホストが覚える最後の大技 (1 回の大技で当たりは 1 回まで)
+    private static double _hostRiteAt = -1e9;
+    private static int _hostRiteKind;
+    private static bool _hostRiteHit = true;
+    private static Vector3 _hostRiteTarget;
+    public static int RitesRefused;
+    private const float RiteSlack = 260f; // 狙いからの距離の確かめに足す分 (状態の遅れ・席の船の速さ × 遅れ)
+
+    private static void HostNoteRite(byte kind, Vector3 target)
+    {
+        double now = FlightWire.Mono();
+        // 待ちは手元より少し短く見る (電文の揺れで正しい技を捨てないように)
+        if (now - _hostRiteAt < Rites.Wait * 0.8f * 0.85f) { RitesRefused++; return; }
+        _hostRiteAt = now;
+        _hostRiteKind = kind;
+        _hostRiteTarget = target;
+        _hostRiteHit = false;
+    }
+
+    private static void HostRiteHit(PlayerControl sender, byte kind)
+    {
+        if (!Active || !sender || sender.PlayerId != SeatPid || SeatPid < 0 || SeatPid >= 0x80 || MonsterHp <= 0 || HullHp <= 0f) { RitesRefused++; return; }
+        double now = FlightWire.Mono();
+        // 届いた大技と同じ種類で、形が出ている間 (+ 電文の遅れ) だけ
+        if (_hostRiteHit || kind != _hostRiteKind || now - _hostRiteAt > Rites.Total(kind) + 1.5f) { RitesRefused++; return; }
+        if (kind != Rites.Procession && FlightWire.HostPilotPos(SeatPid, out var sp))
+        {
+            float r = Rites.Reach(kind) + RiteSlack;
+            if ((sp - _hostRiteTarget).sqrMagnitude > r * r) { RitesRefused++; return; }
+        }
+        _hostRiteHit = true;
+        if (!FlightWire.HostStrike((byte)SeatPid, Rites.Dmg(kind))) { RitesRefused++; return; }
+        // 納棺は口へ運ぶ (引き寄せ)・ほかは弾き飛ばす (噛みつきの印)
+        byte hit = (byte)(SeatPid | (kind == Rites.Encoffin ? 0 : 0x80));
+        GrabCall.Send(hit);
+        OnGrab(hit);
     }
 
     // 席の船がビルにぶつかった傷 (当たりは席の人の画面で決まる)。溜めて決まった間隔で送る
@@ -408,9 +478,12 @@ internal static class Battle
         Blasts = 0;
         LastEnd = "-";
         _hostTongueAt = _hostBiteAt = _flinchSentAt = -1e9;
+        _hostRiteAt = -1e9; _hostRiteKind = 0; _hostRiteHit = true;
+        RitesRefused = 0;
         System.Array.Clear(MonsterSectorDmg, 0, MonsterSectorDmg.Length);
         Flinches = 0;
         Monster.Reset();
+        Rites.Reset();
         CitySync.Clear();
         _crashDmg = 0f; _crashSector = 255; _crashWindow = 0f;
         CrashSent = CrashTaken = CrashRefused = 0;
@@ -463,6 +536,7 @@ internal static class Battle
             LeaveArena();
         }
         Monster.Reset();
+        Rites.Reset();
         if (wasAbyss && why is EndReason.MonsterDown or EndReason.Touched) MoveSpeed.Add(StunKey, 0f, StunSec);
         if (lp && who == lp.PlayerId && why == EndReason.Touched)
         {
@@ -699,7 +773,7 @@ internal static class Battle
 
     // 確認用
     internal static string Stat() =>
-        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} {Monster.Stat()}";
+        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} rite(refused)={RitesRefused} {Monster.Stat()} {Rites.Stat()}";
 
     // 確かめ用: 自分の端末から頼む (0 = 席・1 = 立つ・2 = 触る)
     internal static void DebugAsk(byte kind)

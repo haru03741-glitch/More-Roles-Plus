@@ -54,6 +54,113 @@ float3 MirageWarp(float3 pos, float t, float amt, float ph)
 #define COF_CAM_CLEAR 420.0
 float _Rite;
 
+// 化物の大技 (弔いの儀)。_RiteAct = 狙いの世界の位置 xyz・w = 種類 × 100 + 始まってからの秒 (0 = 無し)。
+// 時間割と寸法は C# の Rites と同じ値 (形は全員の画面で種類・狙い・秒だけから決まる)
+float4 _RiteAct;
+#define RITE_ROOTS 1.0
+#define RITE_CURTAIN 2.0
+#define RITE_ENCOFFIN 3.0
+#define RITE_PROCESSION 4.0
+#define ROOT_CRAWL 2.2
+#define ROOT_RISE 0.35
+#define ROOT_HOLD 1.3
+#define ROOT_FALL 1.0
+#define ROOT_OVER 220.0
+#define CUR_FALL 1.6
+#define CUR_CLOSE 4.0
+#define CUR_HOLD 0.8
+#define CUR_LIFT 1.2
+#define CUR_HALF0 560.0
+#define CUR_HALF1 170.0
+#define CUR_OVER 260.0
+#define CF_GATHER 2.0
+#define CF_CLOSE 1.8
+#define CF_SEAL 0.7
+#define CF_RETURN 1.6
+#define CF_HALF0 700.0
+#define CF_HALF1 330.0
+#define CF_HALFH 130.0
+#define CF_SCALE 2.2
+#define PRO_FORM 1.8
+#define PRO_CHARGE 2.6
+#define PRO_RETURN 1.8
+#define PRO_GAP 140.0
+#define PRO_WIDE 90.0
+#define PRO_OVER 900.0
+#define PRO_RISE 300.0
+#define PRO_SCALE 1.2
+#define NEST_EDGE 520.0
+
+float RiteKind() { return floor(_RiteAct.w / 100.0 + 0.001); }
+float RiteT() { return _RiteAct.w - RiteKind() * 100.0; }
+float Smooth01(float u) { u = saturate(u); return u * u * (3.0 - 2.0 * u); }
+
+// 狙いの四角の向き: U = 化物から狙いへの水平の向き・V = その横
+void RiteFrame(float3 org, out float3 U, out float3 V)
+{
+    float2 d = _RiteAct.xz - org.xz;
+    float l = length(d);
+    d = l > 1e-3 ? d / l : float2(0, 1);
+    U = float3(d.x, 0, d.y);
+    V = float3(-d.y, 0, d.x);
+}
+
+// 納棺と葬列の棺の場所 (化物の中心 org からの場面の単位)。w = 儀の形へ寄る重み (0 = 普段の編隊)・sk = 大きさの倍率・lid = 蓋の開き (度)
+void RiteCoffin(float k, float3 org, out float3 P, out float3 L, out float3 N, out float w, out float sk, out float lid)
+{
+    P = 0; L = float3(1, 0, 0); N = float3(0, 1, 0); w = 0; sk = 1; lid = 0;
+    float kind = RiteKind(), t = RiteT();
+    if (kind < RITE_ENCOFFIN - 0.5) return;
+    float3 U, V;
+    RiteFrame(org, U, V);
+    float3 T = _RiteAct.xyz - org;
+    float stag = 0.6 * frac(k * 0.618034);
+    if (kind < RITE_ENCOFFIN + 0.5)
+    {
+        // 狙いの四方に立つ棺 (蓋を内へ)・上に寝かせた蓋の棺 8 基。寄って隙間を閉じ、蓋の棺が下りて封じる
+        float te = CF_GATHER + CF_CLOSE + CF_SEAL;
+        w = Smooth01((t - stag) / (CF_GATHER - 0.6)) * (1.0 - Smooth01((t - te) / CF_RETURN));
+        float c = Smooth01((t - CF_GATHER) / CF_CLOSE);
+        float h = lerp(CF_HALF0, CF_HALF1, c);
+        if (k < 35.5)
+        {
+            float wl = floor(k / 9.0), i = k - wl * 9.0;
+            float along = (i - 4.0) * (2.0 * h / 9.0);
+            float3 nw = wl < 0.5 ? U : (wl < 1.5 ? -U : (wl < 2.5 ? V : -V));
+            float3 aw = wl < 1.5 ? V : U;
+            P = T + nw * h + aw * along;
+            L = float3(0, 1, 0); N = -nw;
+        }
+        else
+        {
+            float m = k - 36.0, row = floor(m / 4.0), cc = m - row * 4.0;
+            P = T + U * ((row - 0.5) * 2.0 * 125.0 * h / CF_HALF1) + V * ((cc - 1.5) * 82.0 * h / CF_HALF1)
+                + float3(0, CF_HALFH + 500.0 * (1.0 - c), 0);
+            L = U; N = float3(0, -1, 0);
+        }
+        // 揺れながら寄り、封じた後は動かない
+        P.y += 8.0 * sin(t * 2.3 + k * 1.3) * (1.0 - c);
+        sk = CF_SCALE;
+        lid = t < te - CF_SEAL ? 55.0 * (1.0 - Smooth01((t - (te - CF_SEAL - 0.35)) / 0.35)) : 0.0;
+    }
+    else
+    {
+        // 葬列: 化物の上から狙いを通って一列に行進する (頭を進む向きへ・蓋は上)
+        float3 s0 = float3(0, PRO_RISE, 0);
+        float3 d = T - s0;
+        float Ld = max(length(d), 1e-3);
+        d /= Ld;
+        float u = Smooth01((t - PRO_FORM) / PRO_CHARGE);
+        float run = (Ld + PRO_OVER) * u;
+        w = Smooth01((t - stag) / (PRO_FORM - 0.6)) * (1.0 - Smooth01((t - PRO_FORM - PRO_CHARGE) / PRO_RETURN));
+        // 2 列で並ぶ (棺の長さより間を空ける)
+        float3 sd = normalize(cross(float3(0, 1, 0), d) + float3(1e-4, 0, 0));
+        P = s0 + d * (run - PRO_GAP * floor(k / 2.0)) + sd * ((fmod(k, 2.0) - 0.5) * PRO_WIDE) + float3(0, 10.0 * sin(t * 3.0 + k * 0.7), 0);
+        L = d; N = normalize(float3(0, 1, 0) - d * d.y + 1e-4);
+        sk = PRO_SCALE;
+    }
+}
+
 float3 PlaneRot(float3 r, float3 a, float3 b, float ang)
 {
     float u = dot(r, a), v = dot(r, b);
@@ -124,7 +231,7 @@ void CoffinSlot(float f, float j, out float3 P, out float3 L, out float3 N)
 }
 
 // 棺 k の今の場所 P (化物の中心からの場面の単位)・頭の向き L・蓋の向き N
-void CoffinPlace(float k, float t, float e, float3 fwd, out float3 P, out float3 L, out float3 N)
+void CoffinPlace(float k, float t, float e, float3 fwd, float3 org, out float3 P, out float3 L, out float3 N, out float rw, out float rsk, out float rlid)
 {
     float tau = fmod(t, COF_CYCLE * 3.0);
     float idx = floor(tau / COF_CYCLE), loc = tau - idx * COF_CYCLE;
@@ -156,11 +263,25 @@ void CoffinPlace(float k, float t, float e, float3 fwd, out float3 P, out float3
     L = normalize(lerp(L, Lu, e) - N * dot(lerp(L, Lu, e), N) + 1e-4);
     // ごくわずかに浮き沈みする
     P.y += 4.0 * sin(t * 0.8 + k * 1.7);
+    // 大技 (納棺・葬列) の間は儀の形へ寄る
+    float3 Pr, Lr, Nr;
+    RiteCoffin(k, org, Pr, Lr, Nr, rw, rsk, rlid);
+    if (rw > 0.0)
+    {
+        P = lerp(P, Pr, rw);
+        L = normalize(lerp(L, Lr, rw) + 1e-4);
+        N = normalize(lerp(N, Nr, rw) - L * dot(lerp(N, Nr, rw), L) + 1e-4);
+    }
+    rsk = lerp(1.0, rsk, rw);
 }
+
+void ApplyRiteProp(float pid, float4 c0, float4 c1, inout float3 pos, inout float3 n1, inout float3 n2);
 
 void ApplyCoffin(float part, float2 uv, float4 nrm, float4 c0, float4 c1, float4 c2, inout float3 pos, inout float3 n1, inout float3 n2)
 {
     if (!IsCoffin(part)) return;
+    float pid = floor(part * 127.0 + 0.5);
+    if (pid > COF_PART_BASE + 0.5) { ApplyRiteProp(pid, c0, c1, pos, n1, n2); return; }
     float sub = 1, cloth = 0;
     if (floor(nrm.w * 127.0 + 0.5) < 31.5)
     {
@@ -181,33 +302,143 @@ void ApplyCoffin(float part, float2 uv, float4 nrm, float4 c0, float4 c1, float4
         float side = dot(r, wy) >= 0 ? 1.0 : -1.0;
         r += wy * (side * hang * s * (0.6 + 0.6 * sin(t * 1.3 + dot(r, lx) * 0.1 / s + k)) * (1.0 + 2.0 * e));
     }
-    // 技で揃って蓋を開ける
+    float3 org = mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).xyz;
+    float sc = length(unity_ObjectToWorld._m00_m10_m20);
+    float3 fwd = normalize(unity_ObjectToWorld._m02_m12_m22);
+    float3 P, L, N;
+    float rw, rsk, rlid;
+    CoffinPlace(k, t, e, fwd, org, P, L, N, rw, rsk, rlid);
+    // 技で揃って蓋を開ける (大技の間は儀の開き)
     if (sub > 0.5)
     {
         float3 hinge = nn * (COF_H * 0.5 * s) + wy * ((COF_W * 0.5 + 2.5) * s);
-        float th = radians(e * 35.0);
+        float th = radians(lerp(e * 35.0, rlid, rw));
         r = hinge + PlaneRot(r - hinge, nn, wy, th);
         n1 = PlaneRot(n1, nn, wy, th); n2 = PlaneRot(n2, nn, wy, th);
     }
     // 棺の向きの座標 (頭・横・蓋) → 場面の向き
     float3 q = float3(dot(r, lx), dot(r, wy), dot(r, nn));
     float3 a1 = float3(dot(n1, lx), dot(n1, wy), dot(n1, nn)), a2 = float3(dot(n2, lx), dot(n2, wy), dot(n2, nn));
-    float3 org = mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).xyz;
-    float sc = length(unity_ObjectToWorld._m00_m10_m20);
-    float3 fwd = normalize(unity_ObjectToWorld._m02_m12_m22);
-    float3 P, L, N;
-    CoffinPlace(k, t, e, fwd, P, L, N);
     float3 W = cross(L, N);
     float3 cw = org + P;
-    // カメラの近くの棺は脇へ (棺ごと動かす)
+    // カメラの近くの棺は脇へ (棺ごと動かす)。大技で狙いへ寄る棺はよけない (閉じ込める形が崩れる)
     float3 dc = cw - _WorldSpaceCameraPos;
     float dd = length(dc);
-    cw += dc / max(dd, 1e-3) * max(COF_CAM_CLEAR - dd, 0.0);
-    float3 wp = cw + (L * q.x + W * q.y + N * q.z) * sc;
+    cw += dc / max(dd, 1e-3) * max(COF_CAM_CLEAR - dd, 0.0) * (1.0 - rw);
+    float3 wp = cw + (L * q.x + W * q.y + N * q.z) * (sc * rsk);
     pos = mul(unity_WorldToObject, float4(wp, 1)).xyz;
     float l1 = length(n1), l2 = length(n2);
     n1 = normalize(mul((float3x3)unity_WorldToObject, L * a1.x + W * a1.y + N * a1.z) + 1e-6) * l1;
     n2 = normalize(mul((float3x3)unity_WorldToObject, L * a2.x + W * a2.y + N * a2.z) + 1e-6) * l2;
+}
+
+// 大技の根・幕・白菊・割れた舗装 (別の形 rite.mrpm・巣の地面に置いた描き手)。形の座標は軸に沿って作ってあり、
+// c0 = 物の基準の点 (根は付け根の狙いからのずれ・幕は上の辺の真ん中)・c1.w = 物の番号 / 127。種類の違う儀の間は 1 点に潰して描かない
+#define RP_ROOT 65.0
+#define RP_CURTAIN 66.0
+#define RP_FLOWER 67.0
+#define RP_SLAB 68.0
+#define RP_FLOWERS 40.0
+#define RP_SLABS 36.0
+void ApplyRiteProp(float pid, float4 c0, float4 c1, inout float3 pos, inout float3 n1, inout float3 n2)
+{
+    float kind = RiteKind(), t = RiteT();
+    float idx = floor(c1.w * 127.0 + 0.5);
+    float3 org = mul(unity_ObjectToWorld, float4(0, 0, 0, 1)).xyz; // 巣の真ん中の地面
+    float3 T = _RiteAct.xyz;
+    float3 U, V;
+    RiteFrame(org, U, V);
+    float3 r = pos - c0.xyz;
+    float3 wp = float3(0, -1e5, 0);
+    float3 m1 = n1, m2 = n2;
+    float g = org.y;
+    if (pid < RP_ROOT + 0.5)
+    {
+        // 根の束: 地の下から突き上がり、先は束の真ん中へ寄る・ゆっくり身をよじる・戻る時は地へ沈む
+        float u = (t - ROOT_CRAWL) / ROOT_RISE;
+        float e = u < 1.0 ? 1.0 - (1.0 - saturate(u)) * (1.0 - saturate(u)) : 1.0;
+        float tf = t - ROOT_CRAWL - ROOT_RISE - ROOT_HOLD;
+        if (tf > 0.0) e *= 1.0 - Smooth01(tf / ROOT_FALL);
+        if (kind > RITE_ROOTS - 0.5 && kind < RITE_ROOTS + 0.5 && e > 0.001)
+        {
+            float Hf = T.y - g + ROOT_OVER + 40.0 * frac(idx * 0.37);
+            float3 A = float3(T.x + c0.x, g, T.z + c0.z);
+            float3 B = float3(T.x + c0.x * 0.35, g + Hf, T.z + c0.z * 0.35);
+            float3 D = B - A;
+            float Ld = length(D);
+            D /= Ld;
+            // 形の (x, 上, z) をそのまま (X, D, Z) へ (向きを裏返さない並び: X = D × z・Z = X × D)
+            float3 X = normalize(cross(D, float3(0, 0, 1)));
+            float3 Z = cross(X, D);
+            float s = r.y / 1000.0;
+            // 断面をよじる (付け根ほど遅く)
+            float tw = s * 2.2 + t * (0.5 + 0.2 * idx) + idx;
+            float ct = cos(tw), st = sin(tw);
+            float2 cs = float2(r.x * ct - r.z * st, r.x * st + r.z * ct);
+            // 弓なりの曲がりと、突き上がった勢いの震え
+            float3 bow = X * (sin(s * 3.1416) * (70.0 + 50.0 * sin(idx * 2.1))) + Z * (sin(s * 6.0 + t * 1.7 + idx) * 24.0 * s);
+            wp = A + D * (s * Ld - (1.0 - e) * Ld * 1.05) + bow + X * cs.x + Z * cs.y;
+            float2 a1 = float2(n1.x * ct - n1.z * st, n1.x * st + n1.z * ct), a2 = float2(n2.x * ct - n2.z * st, n2.x * st + n2.z * ct);
+            m1 = X * a1.x + D * n1.y + Z * a1.y;
+            m2 = X * a2.x + D * n2.y + Z * a2.y;
+        }
+    }
+    else if (pid < RP_CURTAIN + 0.5)
+    {
+        // 鯨幕: 狙いの四方に上から垂れ、四角が狭まる。裾ほど大きく波打つ
+        if (kind > RITE_CURTAIN - 0.5 && kind < RITE_CURTAIN + 0.5)
+        {
+            float drop = Smooth01(t / CUR_FALL) * (1.0 - Smooth01((t - CUR_FALL - CUR_CLOSE - CUR_HOLD) / CUR_LIFT));
+            float c = Smooth01((t - CUR_FALL) / CUR_CLOSE);
+            float h = lerp(CUR_HALF0, CUR_HALF1, c);
+            float top = T.y + CUR_OVER;
+            float Hc = max(top - g, 1.0) * drop;
+            float3 nw = idx < 0.5 ? U : (idx < 1.5 ? -U : (idx < 2.5 ? V : -V));
+            // 形の (x, 上, z) = (aw, 上, nw) が裏返らない向き (aw = 上 × nw)
+            float3 aw = float3(nw.z, 0, -nw.x);
+            float a = r.x / 500.0 * (h + 30.0);
+            float dep = saturate(-r.y / 1000.0);
+            float ph = a * 0.011 + t * 1.4 + idx * 1.9;
+            // 波は裾ほど大きい・閉じる間は内へはらむ
+            float wav = (sin(ph) * 22.0 + sin(ph * 2.3 - t * 0.7) * 8.0) * (0.25 + dep) - 40.0 * dep * sin(c * 3.1416);
+            float dw = (cos(ph) * 22.0 * 0.011 + cos(ph * 2.3 - t * 0.7) * 8.0 * 0.0253) * (0.25 + dep);
+            wp = float3(T.x, top, T.z) + nw * (h + wav + r.z) + aw * a + float3(0, r.y / 1000.0 * Hc, 0);
+            float3 nn = normalize(nw - aw * dw);
+            // 形の座標の法線 (z = 幕の表裏) を幕の向きへ
+            m1 = aw * n1.x + float3(0, 1, 0) * n1.y + nn * n1.z;
+            m2 = aw * n2.x + float3(0, 1, 0) * n2.y + nn * n2.z;
+        }
+    }
+    else if (kind > RITE_ROOTS - 0.5 && kind < RITE_ROOTS + 0.5)
+    {
+        // 地の下を這う根の道: 巣の縁から狙いの真下へ。先が通ると舗装が割れて持ち上がり、少し遅れて白菊が咲く。儀の終わりに沈み・しおれる
+        float n = pid < RP_FLOWER + 0.5 ? RP_FLOWERS : RP_SLABS;
+        float sj = (idx + 0.5) / n;
+        float3 S0 = float3(org.x, g, org.z) + U * NEST_EDGE;
+        float3 S1 = float3(T.x, g, T.z);
+        float f = t / ROOT_CRAWL;
+        float tf = t - ROOT_CRAWL - ROOT_RISE - ROOT_HOLD;
+        float fade = 1.0 - Smooth01(tf / ROOT_FALL);
+        float3 Dp = S1 - S0;
+        float3 Up = normalize(float3(Dp.x, 0, Dp.z) + float3(1e-4, 0, 0));
+        float3 Vp = float3(Up.z, 0, -Up.x); // 上 × 道の向き (形の x・裏返らない並び)
+        float3 at = S0 + Dp * sj + Vp * c0.x;
+        float3 lr = float3(r.x, r.y, r.z);
+        float sc = 1.0, lift = 0.0;
+        if (pid < RP_FLOWER + 0.5) sc = Smooth01((f - sj - 0.04) * 9.0) * fade;
+        else { float u = saturate((f - sj) * RP_SLABS * 0.5); lift = (u - 1.0) * 60.0 - (1.0 - fade) * 70.0; sc = u > 0.0 ? 1.0 : 0.0; }
+        if (sc > 0.001)
+        {
+            // 道の向きに回す (形の x = 道の横・z = 道の先)
+            wp = at + (Vp * lr.x + Up * lr.z) * sc + float3(0, lr.y * sc + lift, 0);
+            m1 = Vp * n1.x + float3(0, 1, 0) * n1.y + Up * n1.z;
+            m2 = Vp * n2.x + float3(0, 1, 0) * n2.y + Up * n2.z;
+        }
+    }
+    pos = mul(unity_WorldToObject, float4(wp, 1)).xyz;
+    float l1 = length(n1), l2 = length(n2);
+    n1 = normalize(mul((float3x3)unity_WorldToObject, m1) + 1e-6) * l1;
+    n2 = normalize(mul((float3x3)unity_WorldToObject, m2) + 1e-6) * l2;
 }
 
 // 部品の動きを位置と向き (法線 2 本) に掛ける。返り値 = 部品の大きさ (縁取りの太さにも掛ける)

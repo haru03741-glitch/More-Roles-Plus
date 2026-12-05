@@ -906,6 +906,8 @@ Shader "MRP/FlightToon"
                 if (abs(v.smooth.w) < 0.004) v.vertex.xyz += DentDisp(v.vertex.xyz);
                 v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
                 ApplyCoffin(v.smooth.w, v.uv, v.normal, v.c0, v.c1, v.c2, v.vertex.xyz, sn, dummy);
+                // 表裏 2 枚の薄い幕には縁取りを描かない (押し出すと裏の 1 枚の縁取りが表を覆い、押し出さなくても遠くで表と奥行きが競って黒く斑になる)
+                bool maku = abs(floor(v.smooth.w * 127.0 + 0.5) - 66.0) < 0.5;
                 if (_Mirage > 0) v.vertex.xyz = MirageWarp(v.vertex.xyz, _Time.y, 2.6 * _Mirage, 0.0);
                 // 大きさ 0 に縮めた部品 (止まっている噴射の光) に縁取りの点を残さない
                 float ps = ApplyPart(v.smooth.w, v.vertex, sn, dummy);
@@ -915,7 +917,7 @@ Shader "MRP/FlightToon"
                 // 画面の縦横比を戻して、どの向きにも同じ太さ
                 nc.x *= _ScreenParams.y / _ScreenParams.x;
                 clip.xy += nc * _Outline * clip.w * 2.0 * saturate(ps) * wgt;
-                o.pos = clip;
+                o.pos = maku ? float4(0, 0, 0, 1) : clip;
                 float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.fog = saturate(distance(_WorldSpaceCameraPos, wp) / max(_MrpFltSky.a, 1.0));
                 return o;

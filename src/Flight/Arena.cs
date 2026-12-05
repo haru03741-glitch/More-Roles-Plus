@@ -160,6 +160,7 @@ internal static unsafe class Arena
         Active = false;
         if (was) _exitFrame = Time.frameCount;
         if (was) FlightWire.OnExit();
+        Rites.Reset();
         for (int i = 0; i < SlotPid.Length; i++) SlotPid[i] = -1;
         _respawnAt = -1;
         FlightPost.End();
@@ -377,6 +378,9 @@ internal static unsafe class Arena
         _scarBaseId = Shader.PropertyToID("_ScarBase");
         _mirageId = Shader.PropertyToID("_Mirage");
         _riteId = Shader.PropertyToID("_Rite");
+        _riteActId = Shader.PropertyToID("_RiteAct");
+        _riteGo = null; _riteR = null; _riteShown = 0; _riteAct = default;
+        Shader.SetGlobalVector(_riteActId, Vector4.zero);
         _dentsId = Shader.PropertyToID("_MrpFltDents");
         _dentBaseId = Shader.PropertyToID("_DentBase");
         _cracksId = Shader.PropertyToID("_MrpCityCracks");
@@ -705,6 +709,7 @@ internal static unsafe class Arena
         FlightSound.TickScrape(frameDt);
         FlightCity.Tick(frameDt);
         FlightCity.Props(_camOut[0], _camOut[2]);
+        Rites.Tick();
         TickFlash();
 
         _statT += Time.deltaTime;
@@ -1127,6 +1132,64 @@ internal static unsafe class Arena
         _mpb.SetFloat(_mirageId, ShipModel[k] == 1 ? 1f : 0f);
         _mpb.SetFloat(_riteId, Rite[k]);
         ShipR[k].SetPropertyBlock(_mpb);
+    }
+
+    // 化物の大技 (Rites) の値をシェーダへ: 狙いの世界の位置 xyz・w = 種類 × 100 + 始まってからの秒 (0 = 無し)。
+    // 化物の形 (棺) と、根・幕・白菊の別の形 (rite.mrpm・巣の地面に置く) の両方が同じ値を読む。化物は場に 1 体なので全体の値で渡す
+    // (描き手ごとの値の SetVector は Android の本編に無い)
+    private static Vector4 _riteAct;
+    private static int _riteActId;
+    private static GameObject _riteGo;
+    private static MeshRenderer _riteR;
+    private static int _riteShown;
+    internal static void SetRite(int kind, Vector3 target, Vector3 origin, float elapsed)
+    {
+        // 毎フレーム呼ばれるので Unity の構造体の作り方と比べ方 (interop) を使わず、欄へ直接書く
+        Vector4 act;
+        act.x = kind == 0 ? 0f : Origin.x + target.x;
+        act.y = kind == 0 ? 0f : Origin.y + target.y;
+        act.z = kind == 0 ? 0f : Origin.z + target.z;
+        act.w = kind == 0 ? 0f : kind * 100f + Math.Min(elapsed, 99f);
+        if (kind != 0 || act.x != _riteAct.x || act.y != _riteAct.y || act.z != _riteAct.z || act.w != _riteAct.w)
+        {
+            _riteAct = act;
+            if (_riteActId != 0) Shader.SetGlobalVector(_riteActId, act);
+        }
+        if (!Active || !_root) return;
+        // 根と幕と白菊の形は大技の間だけ描く (化物の位置は根を張って動かないので、始まりに 1 回置く)
+        bool props = kind == Rites.Roots || kind == Rites.Curtain;
+        if (props && !_riteGo)
+        {
+            var m = ModelBank.GetRite();
+            if (m != null)
+            {
+                _riteGo = new GameObject("MrpFlightRite") { layer = Layer };
+                _riteGo.transform.SetParent(_root.transform, false);
+                _riteGo.AddComponent<MeshFilter>().sharedMesh = m.Mesh;
+                _riteR = _riteGo.AddComponent<MeshRenderer>();
+                _riteR.sharedMaterial = MrpBundle.FlightMaterials[0];
+                _riteR.shadowCastingMode = ShadowCastingMode.Off;
+                _riteR.receiveShadows = false;
+                _riteR.enabled = false;
+            }
+        }
+        if (!_riteR) return;
+        int shown = props ? kind : 0;
+        if (shown != _riteShown)
+        {
+            _riteShown = shown;
+            _riteR.enabled = shown != 0;
+            if (shown != 0) _riteGo.transform.localPosition = new Vector3(origin.x, FlightCity.Ground, origin.z);
+        }
+        if (shown == 0) return;
+        _mpb.SetFloat(_flashId, 0f);
+        _mpb.SetFloat(_shieldId, 0f);
+        _mpb.SetFloat(_partBaseId, -1f);
+        _mpb.SetFloat(_scarBaseId, -1f);
+        _mpb.SetFloat(_dentBaseId, -1f);
+        _mpb.SetFloat(_mirageId, 0f);
+        _mpb.SetFloat(_riteId, 0f);
+        _riteR.SetPropertyBlock(_mpb);
     }
 
     // il2cpp の配列の中身の始まりを、添字で書いた値を読み返して確かめる (合わなければ部品は動かさない)

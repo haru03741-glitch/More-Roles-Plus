@@ -272,4 +272,28 @@ internal static class FlightSound
         float vol = System.Math.Clamp(1.1f - d / 2600f, 0.25f, 1f) * (kind == 0 ? 0.7f : 1f);
         sm.PlaySound(clip, false, vol, sm.SfxChannel);
     }
+    // 化物の大技 (Rites) の音。始まり (cue 0) は予告のおりんと種類ごとの前触れ、cue 1 は技が出る瞬間。
+    // 大技は場の広い所で起きるので、狙いが遠いほど小さく (自分が狙いの近くなら一番大きい)
+    private static readonly string[,] RiteNames =
+    {
+        { "rite_roots_crawl", "rite_roots_burst" },
+        { "rite_curtain_fall", "rite_curtain_close" },
+        { "rite_coffin_gather", "rite_coffin_seal" },
+        { "rite_procession_form", "rite_procession_march" },
+    };
+    internal static void Rite(int kind, int cue, Vector3 at, Vector3 me)
+    {
+        if (kind < 1 || kind > 4 || cue < 0 || cue > 1) return;
+        var sm = SoundManager.Instance;
+        if (!sm) return;
+        float d = Vector3.Distance(at, me);
+        float vol = System.Math.Clamp(1.15f - d / 3200f, 0.35f, 1f);
+        if (cue == 0)
+        {
+            var orin = Hearing.Clip("rite_orin");
+            if (orin) sm.PlaySound(orin, false, 0.8f, sm.SfxChannel);
+        }
+        var clip = Hearing.Clip(RiteNames[kind - 1, cue]);
+        if (clip) sm.PlaySound(clip, false, vol, sm.SfxChannel);
+    }
 }
