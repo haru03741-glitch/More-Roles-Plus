@@ -625,6 +625,13 @@ void Signals(World* w, Ship& s, float dt)
     s.sig[SgDodge] = dg;
     s.sig[SgOne] = 1;
     s.sig[SgAimYaw] = s.aux[AxAimYaw];
+    // 根を張った化物には砲塔が無いので、左右の狙いの欄に描く姿の上下の角度 (-1..1 = -90..90 度) を入れる。
+    // 化物の後ろの大きな飾りをこれで逆へ回し、化物が上を向いても飾りを街の中へ振り下ろさない (遠くの画面も向きから出る)
+    if (s.anchored)
+    {
+        V3 f = rot(ldq(s.poseQ), v3(0, 0, 1));
+        s.sig[SgAimYaw] = asinf(clampf(f.y, -1, 1)) / (Pi * 0.5f);
+    }
     s.sig[SgAimPitch] = s.aux[AxAimPitch];
     s.sig[SgShotA] = s.shotPulse[0];
     s.sig[SgShotB] = s.shotPulse[1];
@@ -4000,14 +4007,15 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
     V3 jit = v3((rnd(w) - 0.5f) * sh, (rnd(w) - 0.5f) * sh, 0);
     Q4 cq = ldq(w->camQ);
     V3 cpo = cp + rot(cq, jit);
-    if (w->view[2] > 0 && a->local >= 0 && a->local < w->shipN)
+    if (w->view[2] != 0 && a->local >= 0 && a->local < w->shipN)
     {
-        // 確かめ用: 自分の船の周りの決めた角度から見る。板を向ける先も同じカメラにする (炎や粒が横から潰れない)
+        // 確かめ用: 自分の船の周りの決めた角度から見る。板を向ける先も同じカメラにする (炎や粒が横から潰れない)。
+        // 距離を負で渡すと船の向きに付けず、場面の軸に固定して見る (船が回った時の姿を外から比べる)
         const Ship& vs = w->ship[a->local];
-        Q4 sq = ldq(vs.q); // 描く姿 (横転・傾き) に付けると回っても見えないので、当たりの向きに付ける
+        Q4 sq = w->view[2] < 0 ? Q4{ 0, 0, 0, 1 } : ldq(vs.q); // 描く姿 (横転・傾き) に付けると回っても見えないので、当たりの向きに付ける
         V3 center = ld(vs.drawP) + rot(sq, v3(w->view[3], w->view[4], w->view[5]));
         Q4 rq = qmul(sq, qmul(qaxis(v3(0, 1, 0), w->view[0] * Deg), qaxis(v3(1, 0, 0), w->view[1] * Deg)));
-        cpo = center + rot(rq, v3(0, 0, -w->view[2]));
+        cpo = center + rot(rq, v3(0, 0, -fabsf(w->view[2])));
         cq = qlook(center - cpo, rot(sq, v3(0, 1, 0)));
     }
     st(a->camOut, cpo);

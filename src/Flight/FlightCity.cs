@@ -397,6 +397,22 @@ internal static unsafe class FlightCity
     internal static string BoxText(int k) => k < 0 || k >= _bstate.Length ? "-" :
         $"{_box[k * 6]:0} {_box[k * 6 + 2]:0} {_box[k * 6 + 3]:0} {_box[k * 6 + 5]:0} {_box[k * 6 + 1]:0} {_box[k * 6 + 4]:0} hp={_hp[k]:0}/{_hpMax[k]:0}";
 
+    // 確かめ用: (cx, cz) からの水平の距離 step ごとの輪に入る立っている棟の上の高さの最大 (地面からではなく地面から)
+    internal static string Skyline(float cx, float cz, float step, int rings)
+    {
+        var top = new float[rings];
+        for (int k = 0; k < _bstate.Length; k++)
+        {
+            if (_bstate[k] == 2) continue;
+            float nx = Math.Clamp(cx, _box[k * 6], _box[k * 6 + 3]), nz = Math.Clamp(cz, _box[k * 6 + 2], _box[k * 6 + 5]);
+            int r = (int)(MathF.Sqrt((nx - cx) * (nx - cx) + (nz - cz) * (nz - cz)) / step);
+            if (r < rings) top[r] = Math.Max(top[r], _box[k * 6 + 4] - Ground);
+        }
+        var sb = new System.Text.StringBuilder();
+        for (int r = 0; r < rings; r++) sb.Append($" {r * step:0}:{top[r]:0}");
+        return sb.ToString();
+    }
+
     // p (場面の中の位置) に一番近い立っている棟 (無ければ -1)
     internal static int Nearest(Vector3 p, float maxDist)
     {

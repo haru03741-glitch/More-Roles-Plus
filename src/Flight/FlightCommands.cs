@@ -164,9 +164,16 @@ internal static class FlightCommands
                         reply($"OK flight props lamp={f[0].x:0},{f[0].y:0} tree={f[1].x:0},{f[1].y:0} vend={f[2].x:0},{f[2].y:0} bench={f[3].x:0},{f[3].y:0} park={f[4].x:0},{f[4].y:0} car={f[5].x:0},{f[5].y:0}");
                         return;
                     }
+                case "skyline":
+                    {
+                        // skyline [刻み] [輪の数]: 確かめ用。化物の巣からの距離の輪ごとの、立っている棟の上の高さの最大
+                        float G(int k, float d) => args.Length > k && float.TryParse(args[k], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : d;
+                        reply($"OK flight skyline nest={Battle.NestPos.y:0}{FlightCity.Skyline(Battle.NestPos.x, Battle.NestPos.z, G(1, 200), (int)G(2, 16))}");
+                        return;
+                    }
                 case "view":
                     {
-                        // view <yaw> <pitch> <距離> [見る点 x y z (船の中の座標)] (距離 0 = 普段のカメラへ戻す)
+                        // view <yaw> <pitch> <距離> [見る点 x y z (船の中の座標)] (距離 0 = 普段のカメラへ戻す・負 = 船の向きに付けず場面の軸で見る)
                         float G(int k, float d) => args.Length > k && float.TryParse(args[k], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : d;
                         Arena.SetView(G(1, 0), G(2, 20), G(3, 0), G(4, 0), G(5, 0), G(6, 0));
                         reply($"OK flight view {G(1, 0)} {G(2, 20)} {G(3, 0)}");
