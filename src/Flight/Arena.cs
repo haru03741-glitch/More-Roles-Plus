@@ -120,6 +120,8 @@ internal static unsafe class Arena
         Build();
         if (city && !FlightCity.Build(_root.transform, Layer, 20261118u, _world, Stage == 2)) city = false;
         ApplyStage(city);
+        BossLook();
+        FlightPost.Begin(_cam);
 
         _shipN = 0;
         _local = 0;
@@ -152,6 +154,8 @@ internal static unsafe class Arena
         if (was) FlightWire.OnExit();
         for (int i = 0; i < SlotPid.Length; i++) SlotPid[i] = -1;
         _respawnAt = -1;
+        FlightPost.End();
+        Shader.SetGlobalVector(_bossId, Vector4.zero);
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null;
         if (_boltMesh) UnityEngine.Object.Destroy(_boltMesh);
@@ -242,6 +246,27 @@ internal static unsafe class Arena
         float* pp = stackalloc float[3] { p.x, p.y, p.z };
         FlightNative.Explode(_world, pp, 1.4f);
         return true;
+    }
+
+    // 化物の光の色・届く半径・霞の散乱・照り・照らす強さ (入る時と確かめ用の上書きの時)。大きさは化物の描く倍率に合わせる
+    internal static Vector4 BossFx = new(0.2f, 90f, 1f, 0.8f);
+    internal static Vector4 BossColor = new(1f, 0.5f, 0.58f, 420f);
+    private static readonly int _bossId = Shader.PropertyToID("_MrpFltBoss");
+
+    internal static void BossLook()
+    {
+        float k = DrawScale(1);
+        FlightPost.BossScale = k;
+        Shader.SetGlobalVector("_MrpFltBossCol", new Vector4(BossColor.x, BossColor.y, BossColor.z, BossColor.w * k));
+        Shader.SetGlobalVector("_MrpFltBossFx", new Vector4(BossFx.x, BossFx.y * k, BossFx.z, BossFx.w));
+    }
+
+    // 確かめ用: 画面の仕上げを作り直す (入切・描く解像度を変えた時)
+    internal static void RebuildPost()
+    {
+        if (!Active || !_cam) return;
+        FlightPost.End();
+        FlightPost.Begin(_cam);
     }
 
     // 見え方の設定を変えた時: 枠線と中央の印を作り直す
@@ -612,6 +637,23 @@ internal static unsafe class Arena
         _camT.localRotation = cq;
         _skyT.localPosition = cp;
         if (Mathf.Abs(_camOut[7] - _fov) > 0.05f) { _fov = _camOut[7]; _cam.fieldOfView = _fov; FlightView.SetFov(_fov); }
+        // 化物の光 (花の冠の真ん中): 街と船を照らし、霞に散り、光の筋の元になる。化物がいない・見えない時は消す
+        {
+            var boss = new Vector4(0f, 0f, 0f, 0f);
+            for (int k = 0; k < _shipN; k++)
+            {
+                if (ShipModel[k] != 1 || ShipT[k] is null) continue;
+                float* o = _shipOut + k * 8;
+                if (o[7] < 0.5f) continue;
+                // ゆっくり息づく (光の強さが 1 割ほど上下する)
+                boss = new Vector4(o[0], o[1], o[2], 0.92f + 0.08f * (float)Math.Sin(Time.time * 0.7));
+                break;
+            }
+            FlightPost.SunWorld = boss;
+            boss.x += OriginX;
+            Shader.SetGlobalVector(_bossId, boss);
+            if (FlightPost.On) FlightPost.Tick(_camOut[0], _camOut[1], _camOut[2], _camOut[3], _camOut[4], _camOut[5], _camOut[6], _fov);
+        }
 
         // 照準: 機首の先 (見た目の傾きを除いた向き) に 2 つ。カメラへ向ける
         {

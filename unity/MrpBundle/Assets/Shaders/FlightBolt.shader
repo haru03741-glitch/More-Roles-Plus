@@ -10,7 +10,7 @@ Shader "MRP/FlightBolt"
         Cull Off
         ZWrite Off
         ZTest LEqual
-        Blend One One
+        Blend One One, Zero One
 
         Pass
         {
@@ -19,6 +19,7 @@ Shader "MRP/FlightBolt"
             #pragma fragment frag
             #pragma target 3.0
             #include "UnityCG.cginc"
+            float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
 
             struct appdata { float4 vertex : POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
@@ -32,7 +33,7 @@ Shader "MRP/FlightBolt"
                 return o;
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half4 frag(v2f i) : SV_Target
             {
                 float y = abs(i.uv.y * 2.0 - 1.0);
                 float x = i.uv.x;
@@ -40,7 +41,7 @@ Shader "MRP/FlightBolt"
                 float core = saturate(1.0 - y * 2.6);
                 float halo = pow(saturate(1.0 - y), 2.0);
                 float3 c = i.color.rgb * halo * 0.9 + core * core * 1.1;
-                return fixed4(c * along, 1);
+                return half4(c * along * (1.0 + _MrpFltHdr), 1);
             }
             ENDCG
         }

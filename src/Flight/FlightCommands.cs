@@ -209,6 +209,43 @@ internal static class FlightCommands
                         reply($"OK flight quality fx={FlightQuality.FxScale:0.00}");
                         return;
                     }
+                case "post":
+                    {
+                        // post [on|off] [scale <倍率|auto>] [<名前> <値> ...]: 確かめ用。画面の仕上げを切り替え・値を上書きする
+                        // (名前 = thr knee bloom exp shaft sharp・化物の光の scatter core spec light radius・筋の slen srad)。on/off と scale は作り直す
+                        bool rebuild = false;
+                        for (int k = 1; k < args.Length; k++)
+                        {
+                            string n = args[k];
+                            if (n == "on" || n == "off") { FlightPost.Enabled = n == "on"; rebuild = true; continue; }
+                            if (k + 1 >= args.Length) break;
+                            bool ok = float.TryParse(args[k + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out float f);
+                            k++;
+                            if (!ok && n != "scale") continue;
+                            switch (n)
+                            {
+                                case "scale": FlightPost.Override = ok ? f : -1f; rebuild = true; break;
+                                case "thr": FlightPost.Threshold = f; break;
+                                case "knee": FlightPost.Knee = f; break;
+                                case "bloom": FlightPost.Bloom = f; break;
+                                case "exp": FlightPost.Exposure = f; break;
+                                case "shaft": FlightPost.ShaftK = f; break;
+                                case "sharp": FlightPost.Sharpen = f; break;
+                                case "scatter": Arena.BossFx.x = f; break;
+                                case "core": Arena.BossFx.y = f; break;
+                                case "spec": Arena.BossFx.z = f; break;
+                                case "light": Arena.BossFx.w = f; break;
+                                case "radius": Arena.BossColor.w = f; break;
+                                case "slen": FlightPost.ShaftLen = f; break;
+                                case "srad": FlightPost.ShaftRadius = f; break;
+                            }
+                        }
+                        if (rebuild) Arena.RebuildPost();
+                        FlightPost.ApplyLook();
+                        Arena.BossLook();
+                        reply($"OK flight post on={FlightPost.On} {FlightPost.Info} thr={FlightPost.Threshold} knee={FlightPost.Knee} bloom={FlightPost.Bloom} exp={FlightPost.Exposure} shaft={FlightPost.ShaftK} sharp={FlightPost.Sharpen} boss={Arena.BossFx} r={Arena.BossColor.w}");
+                        return;
+                    }
                 case "marks":
                     {
                         // marks <ひびの数> <潰れの数> [x y z nx ny nz]: 確かめ用。重さを測るため、壁の点のまわりにひびを並べ、

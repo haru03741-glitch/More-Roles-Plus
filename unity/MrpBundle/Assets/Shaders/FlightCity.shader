@@ -40,6 +40,7 @@ Shader "MRP/FlightCity"
             float _MrpCityCrackN;      // 回すひびの数 (後ろの空きは回さない)
             float4 _MrpFltOrg;         // 場面の原点 (シムの座標 = 世界 - これ)
             float _MrpFltDetail;       // 見た目の細かさ (1 = PC・0 = 描画の余裕が小さい端末: ひびの枝と同心のひびを描かない)
+            #include "FlightLight.cginc"
 
             // k = 崩れ (崩れ始めた時刻 (0 = 立っている)・棟の中心 x・z・棟の高さ)
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; fixed4 color : COLOR; float2 uv : TEXCOORD0; float4 k : TEXCOORD1; };
@@ -1041,7 +1042,7 @@ Shader "MRP/FlightCity"
                 }
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half4 frag(v2f i) : SV_Target
             {
                 float mat = i.n.w;
                 float3 n = normalize(i.n.xyz);
@@ -1136,6 +1137,14 @@ Shader "MRP/FlightCity"
                     fl += _MrpFltLights[k * 2 + 1].rgb * (att * att * saturate(dot(n, L * rsqrt(d2 + 1e-4)) * 0.85 + 0.15));
                 }
                 c += fl * albedo;
+                // 化物の光: 近くの棟と地面を照らす。ガラスの壁は鋭く、濡れた地面は縦に滲んで照り、屋根は鈍く照る
+                {
+                    c += BossDiffuse(i.wp, n) * albedo * 0.6;
+                    float3 vd = normalize(_WorldSpaceCameraPos - i.wp);
+                    float glassy = mat < 0.5 || (mat > 3.5 && mat < 4.5) ? (fac < 1.5 ? 1.0 : 0.45) : (mat > 2.5 && mat < 3.5 ? 0.7 : 0.18);
+                    float pw = mat > 2.5 && mat < 3.5 ? 40.0 : (glassy > 0.9 ? 260.0 : 90.0);
+                    c += BossSpec(i.wp, n, vd, pw) * glassy * (1.0 - i.ruin.y);
+                }
                 // 崩れた瓦礫は粉をかぶって暗く鈍い色
                 c = lerp(c, c * 0.35 + float3(0.03, 0.022, 0.024), i.ruin.y * (mat < 1.5 ? 1.0 : 0.0));
                 // 瓦礫の中でくすぶる火 (崩れ終わってから点き、ゆっくり明滅する)
@@ -1150,7 +1159,8 @@ Shader "MRP/FlightCity"
                 // 霧は地面から 320 より上ではほぼ 0 なので計算しない (ビルの上の方の画素の分を省く)
                 if (i.wp.y - _MrpCity.y < 320.0) c =lerp(c, _MrpFltSky.rgb * 1.35, GroundMist(i.wp, dist));
                 c = lerp(c, _MrpFltSky.rgb, fog);
-                return fixed4(c, 1);
+                c += BossScatter(i.wp);
+                return half4(c, BossOcc(i.wp));
             }
             ENDCG
         }

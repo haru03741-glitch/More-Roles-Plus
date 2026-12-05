@@ -17,7 +17,7 @@ Shader "MRP/FlightFx"
         Cull Off
         ZWrite Off
         ZTest LEqual
-        Blend One OneMinusSrcAlpha
+        Blend One OneMinusSrcAlpha, Zero One
 
         Pass
         {
@@ -28,6 +28,7 @@ Shader "MRP/FlightFx"
             #include "UnityCG.cginc"
 
             sampler2D _Noise;
+            float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             float4 _MrpCity; // 夜の街 (x = 停電の暗さ 0..1・FlightCity が書く)
 
             struct appdata { float4 vertex : POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
@@ -44,7 +45,7 @@ Shader "MRP/FlightFx"
                 return o;
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half4 frag(v2f i) : SV_Target
             {
                 float m;
                 if (i.uv.x >= 9.5)
@@ -61,7 +62,7 @@ Shader "MRP/FlightFx"
                     float prof = lv < 0.5 ? pow(saturate(1.0 - y / env), 2.2) : (lv < 1.5 ? pow(saturate(1.0 - y / env), 1.6) : pow(saturate(1.0 - y / (0.55 * env)), 1.8));
                     float along = smoothstep(0.0, 0.03, a) * (1.0 - smoothstep(0.72 + 0.12 * n1, 1.0, a));
                     m = prof * along * (lv > 1.5 ? 0.85 + 0.3 * n1 : flow);
-                    return fixed4(i.color.rgb * m, 0);
+                    return half4(i.color.rgb * m * (1.0 + _MrpFltHdr * 0.8), 0);
                 }
                 if (i.uv.x < -7.5)
                 {
@@ -132,7 +133,7 @@ Shader "MRP/FlightFx"
                     // 芯と節は白へ寄せる (足す白も頂点の明るさに比例させる: 軸を正面から見て薄めた板が白く残らない)
                     float3 hot = i.color.rgb + 0.35 * max(i.color.r, max(i.color.g, i.color.b));
                     float3 c = i.color.rgb * ((body * 0.5 + glow) * (0.85 + 0.3 * n)) + core * 0.75 * hot + dia * 0.9 * hot;
-                    return fixed4(c, 0);
+                    return half4(c * (1.0 + _MrpFltHdr), 0);
                 }
                 if (i.uv.x >= 1.5)
                 {

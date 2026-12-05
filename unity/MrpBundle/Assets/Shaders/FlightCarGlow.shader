@@ -9,7 +9,7 @@ Shader "MRP/FlightCarGlow"
         Cull Off
         ZWrite Off
         ZTest LEqual
-        Blend One OneMinusSrcAlpha
+        Blend One OneMinusSrcAlpha, Zero One
 
         Pass
         {
@@ -18,6 +18,7 @@ Shader "MRP/FlightCarGlow"
             #pragma fragment frag
             #pragma target 3.0
             #include "UnityCG.cginc"
+            float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             #include "FlightCarCommon.cginc"
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 d : TEXCOORD0; };
@@ -68,13 +69,13 @@ Shader "MRP/FlightCarGlow"
                 return o;
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half4 frag(v2f i) : SV_Target
             {
                 float r2 = dot(i.q, i.q);
                 float core = exp(-r2 * 4.0);
                 float halo = exp(-r2 * 0.6) * 0.22;
                 float3 c = i.col * (core * 1.6 + halo) + i.col * core * core * 0.3;
-                return fixed4(c, 0);
+                return half4(c * (1.0 + _MrpFltHdr * 0.5), 0);
             }
             ENDCG
         }

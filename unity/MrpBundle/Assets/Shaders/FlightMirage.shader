@@ -21,7 +21,7 @@ Shader "MRP/FlightMirage"
             Cull Back
             ZWrite Off
             ZTest LEqual
-            Blend SrcAlpha OneMinusSrcAlpha
+            Blend SrcAlpha OneMinusSrcAlpha, Zero One
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag

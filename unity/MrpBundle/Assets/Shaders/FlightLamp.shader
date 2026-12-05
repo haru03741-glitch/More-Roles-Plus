@@ -10,7 +10,7 @@ Shader "MRP/FlightLamp"
         Cull Off
         ZWrite Off
         ZTest LEqual
-        Blend One OneMinusSrcAlpha
+        Blend One OneMinusSrcAlpha, Zero One
 
         Pass
         {
@@ -21,6 +21,7 @@ Shader "MRP/FlightLamp"
             #include "UnityCG.cginc"
 
             float4 _MrpFltSky;
+            float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             float4 _MrpCity;
             float4 _MrpCityAlarm;
 
@@ -74,13 +75,13 @@ Shader "MRP/FlightLamp"
                 return o;
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half4 frag(v2f i) : SV_Target
             {
                 float r2 = dot(i.q, i.q);
                 float core = exp(-r2 * 4.0);
                 float halo = exp(-r2 * 0.55) * 0.28;
                 float3 c = i.col * (core * 1.6 + halo) + core * core * 0.6;
-                return fixed4(c * i.k, 0);
+                return half4(c * i.k * (1.0 + _MrpFltHdr * 0.6), 0);
             }
             ENDCG
         }

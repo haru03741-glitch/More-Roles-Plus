@@ -25,6 +25,7 @@ Shader "MRP/FlightNight"
             sampler2D _Noise;
             float4 _MrpFltSky;
             float4 _MrpCity;
+            #include "FlightLight.cginc"
 
             struct appdata { float4 vertex : POSITION; };
             struct v2f { float4 pos : SV_POSITION; float3 dir : TEXCOORD0; };
@@ -69,6 +70,8 @@ Shader "MRP/FlightNight"
                     c += s * 0.35 * smoothstep(0.08, 0.35, e) * (1.0 - cloud);
                 }
                 else c = lerp(c, fogC, saturate(-e * 20.0));
+                // 化物の光が霞と低い雲に散る (視線は空の果てまで)
+                c += BossScatter(_WorldSpaceCameraPos + d * 20000.0);
                 return fixed4(c, 1);
             }
             ENDCG

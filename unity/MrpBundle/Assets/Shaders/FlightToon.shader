@@ -63,6 +63,8 @@ Shader "MRP/FlightToon"
             float _Shield;   // シールドの光 (0 = 消えている・1 = 点いている)。材質 11 の光る強さに掛ける
             float4 _MrpFltScars[32]; // 撃たれた跡 (船ごとに 4 つ = 形の座標の位置 xyz・w = 半径の整数部 + 熱 0..0.99)
             float _ScarBase;         // この船の跡の始まり (-1 = 跡を描かない)
+            #include "FlightLight.cginc"
+            float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
 
             #define UV_FLAG 32.0
             #define U_PERIOD 105.4
@@ -252,7 +254,7 @@ Shader "MRP/FlightToon"
                 return hgt;
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half4 frag(v2f i) : SV_Target
             {
                 float3 n = normalize(i.n.xyz);
                 float3 l = normalize(_MrpFltLight.xyz);
@@ -710,6 +712,10 @@ Shader "MRP/FlightToon"
                 float rl = dot(r, l);
                 float env = smoothstep(-0.1, 0.1, rl) * 0.6 + smoothstep(0.6, 0.7, rl) * 0.4;
                 c = lerp(c, c * (0.55 + env * 0.9), metal * 0.6);
+                // 周りの映り込み: 下の街明かり・暗い空・化物の光が、金属には色付きで、塗装には浅い角度ほど白く映る
+                float3 envC = EnvRefl(r, rough, i.wp);
+                c += envC * base * metal * (0.5 + 0.5 * Fresnel(ndv, 0.5));
+                c += envC * gloss * Fresnel(ndv, 0.04) * 1.2;
                 // 照り (金属・断熱材・電池は強く、広い塗装面は弱く細く)
                 float3 h = normalize(l + vdir);
                 c += smoothstep(specLo, specHi, dot(ns, h)) * lit * specAmt;
@@ -774,7 +780,7 @@ Shader "MRP/FlightToon"
                     c += base * tint * (back * 0.35 + rim * 0.25) * sss;
                 }
                 glow = max(max(glow, eyeGlow * 0.3), starGlow);
-                c = lerp(c, base * (1.0 + glow * 0.9), saturate(glow * 3.0));
+                c = lerp(c, base * (1.0 + glow * 0.9) * (1.0 + glow * _MrpFltHdr * 1.5), saturate(glow * 3.0));
                 c += pearlGlint * float3(1.0, 0.95, 0.9) * 0.9 + veinLight * float3(1.0, 0.8, 0.55) * 0.4;
                 if (mat > 7.5 && mat < 8.5)
                 {
@@ -799,12 +805,20 @@ Shader "MRP/FlightToon"
                     fl += _MrpFltLights[k * 2 + 1].rgb * (att * att * saturate(dot(n, L * rsqrt(d2 + 1e-4)) * 0.85 + 0.15));
                 }
                 c += base * fl * (1.0 + metal * 0.5);
+                // 化物の光: 化物の体は自分の光を受けない (霞の散乱だけ)。他の船は近いほど照らされ、なめらかな面ほど鋭く照る
+                if (_Mirage <= 0.0)
+                {
+                    c += base * BossDiffuse(i.wp, n) * (1.0 - saturate(glow * 3.0));
+                    float smooth = saturate(gloss + metal + slick);
+                    c += BossSpec(i.wp, ns, vdir, lerp(12.0, 90.0, smooth) * (1.0 - rough * 0.5)) * (0.12 + smooth);
+                }
                 c = lerp(c, float3(1, 1, 1), _Flash);
                 // 奥行きの霞
                 float d = distance(_WorldSpaceCameraPos, i.wp);
                 float fog = saturate(d / max(_MrpFltSky.a, 1.0));
                 c = lerp(c, _MrpFltSky.rgb, fog * fog * 0.7 * (1.0 - glow));
-                return fixed4(c, 1);
+                c += BossScatter(i.wp);
+                return half4(c, BossOcc(i.wp));
             }
             ENDCG
         }
@@ -851,7 +865,7 @@ Shader "MRP/FlightToon"
 
             fixed4 frag(v2f i) : SV_Target
             {
-                return fixed4(lerp(_OutlineColor.rgb, _MrpFltSky.rgb, i.fog * i.fog * 0.7), 1);
+                return fixed4(lerp(_OutlineColor.rgb, _MrpFltSky.rgb, i.fog * i.fog * 0.7), 0);
             }
             ENDCG
         }

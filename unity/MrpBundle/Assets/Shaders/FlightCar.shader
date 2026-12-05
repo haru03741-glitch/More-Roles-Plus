@@ -20,6 +20,7 @@ Shader "MRP/FlightCar"
             #pragma target 3.0
             #include "UnityCG.cginc"
             #include "FlightCarCommon.cginc"
+            #include "FlightLight.cginc"
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 d : TEXCOORD0; float4 n2 : TEXCOORD1; };
             struct v2f
@@ -162,7 +163,7 @@ Shader "MRP/FlightCar"
                 return saturate(0.5 - max(d.x, d.y) / f);
             }
 
-            fixed4 frag(v2f i) : SV_Target
+            half4 frag(v2f i) : SV_Target
             {
                 // 細かさの切り替えは画面の網点でにじませる
                 float2 sp = floor(i.pos.xy);
@@ -345,6 +346,10 @@ Shader "MRP/FlightCar"
                 float fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
                 float3 R = reflect(-V, n);
                 float3 env = Env(R, dist);
+                // 化物の光の方向の明るみを映り込みに足す
+                env += EnvRefl(R, 0.15, wp) * 0.35;
+                dif += BossDiffuse(wp, n);
+                spe += BossSpec(wp, n, V, glass > 0.5 ? 400.0 : 120.0);
                 float3 c;
                 if (glass > 0.5)
                 {
@@ -360,7 +365,8 @@ Shader "MRP/FlightCar"
                 float fog = 1.0 - exp(-dist / max(_MrpFltSky.a, 1.0));
                 c = lerp(c, _MrpFltSky.rgb * 1.35, CarMist(wp, dist));
                 c = lerp(c, _MrpFltSky.rgb, fog);
-                return fixed4(c, 1);
+                c += BossScatter(wp);
+                return half4(c, BossOcc(wp));
             }
             ENDCG
         }
