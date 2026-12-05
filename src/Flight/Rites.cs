@@ -52,12 +52,13 @@ internal static unsafe class Rites
         Procession => ProForm,
         _ => 0f,
     };
-    // 段で出せる種類 (段 3 は 2 つ)
-    internal static bool StageAllows(int stage, int k) => stage switch
+    // 段で出せる種類 (段が上がるほど増える)
+    internal static bool StageAllows(int stage, int k) => k switch
     {
-        0 => k == Roots,
-        1 => k == Curtain,
-        _ => k == Encoffin || k == Procession,
+        Roots => true,
+        Curtain => stage >= 1,
+        Encoffin or Procession => stage >= 2,
+        _ => false,
     };
     // 狙いから当たりうる一番遠い所 (ホストの確かめ・余裕は呼ぶ側が足す)
     internal static float Reach(int k) => k switch
@@ -89,16 +90,24 @@ internal static unsafe class Rites
         _hitSent = false;
         _ready = 0;
         _castAt = -1;
+        _turn = 0;
         Arena.SetRite(0, default, default, 0f);
     }
 
-    // 段の大技の種類 (段 3 は席の船が近ければ納棺・遠ければ葬列)
-    private static int StageKind(int stage, float seatDist) => stage switch
+    // 段が上がるほど出せる大技が増える (段 1 根・段 2 + 鯨幕・段 3 + 納棺か葬列)。R を押すたびに新しい段の物から順に回す。
+    // 段 3 の棺の技は席の船が近ければ納棺・遠ければ葬列
+    private static int _turn;
+    private static int StageKind(int stage, float seatDist)
     {
-        0 => Roots,
-        1 => Curtain,
-        _ => seatDist < 900f * Math.Max(1f, Arena.DrawScale(1) * 0.5f) ? Encoffin : Procession,
-    };
+        int n = Math.Clamp(stage, 0, 2) + 1;
+        int pick = n - 1 - (_turn++ % n); // 新しい段 → 古い段
+        return pick switch
+        {
+            0 => Roots,
+            1 => Curtain,
+            _ => seatDist < 900f * Math.Max(1f, Arena.DrawScale(1) * 0.5f) ? Encoffin : Procession,
+        };
+    }
 
     // 化物の人の手元 (Monster.TickLocal から・技の入力の前)。R で出す。force = 確かめ用 (種類を選んで待ちを無視)
     internal static int Force;

@@ -274,9 +274,8 @@ internal static class Battle
     {
         double now = FlightWire.Mono();
         // 待ちは手元より少し短く見る (電文の揺れで正しい技を捨てないように)
-        // 段に合わない種類は当たりを数えない (段の変わり目の行き違いのため、1 つ前の段の種類も通す)
-        int st = MonsterStage;
-        bool stageOk = Rites.StageAllows(st, kind) || (st > 0 && Rites.StageAllows(st - 1, kind));
+        // まだ出せない段の種類は当たりを数えない
+        bool stageOk = Rites.StageAllows(MonsterStage, kind);
         if (!stageOk || now - _hostRiteAt < Rites.Wait * 0.8f * 0.85f) { _hostRiteHit = true; RitesRefused++; return; }
         _hostRiteAt = now;
         _hostRiteKind = kind;
