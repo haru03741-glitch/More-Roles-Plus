@@ -3189,7 +3189,17 @@ void Camera(World* w, int local, float dt)
     // 根を張った形は街の上にそびえるので、見下ろさずに肩越しの低い所から前を見る (高くすると狙う先の低い船が冠に隠れる)
     float heightK = distK * (s.anchored ? 3.9f + 1.2f * jawK : (s.model > 0 ? 6.0f + 2.0f * jawK : 1.0f));
     float backK = distK * (s.anchored ? 1.55f : 1.0f);
-    V3 want = p - cf * (P[PCamDist] * backK) + cu * (P[PCamHeight] * heightK);
+    // 根を張った形: カメラの台は左右の向きにだけ付き、上下は狙いの一部 (anchorCam) だけ回す。地平線は水平のまま。
+    // 体の前と上に全部付くと、仰げば巣より下 (街の中) へ、俯けば真上へ回り込み、どちらも化物が下を向いた絵になる
+    V3 ou = cu, of = cf;
+    if (s.anchored && P[PAnchorCam] < 0.999f)
+    {
+        V3 hf = norm(v3(cf.x, 0, cf.z), v3(0, 0, 1)), wu = v3(0, 1, 0);
+        float a = asinf(clampf(cf.y, -1, 1)) * clampf(P[PAnchorCam], 0, 1);
+        of = hf * cosf(a) + wu * sinf(a);
+        ou = wu * cosf(a) - hf * sinf(a);
+    }
+    V3 want = p - of * (P[PCamDist] * backK) + ou * (P[PCamHeight] * heightK);
     V3 cp = ld(w->camP);
     if (!w->camInit) { cp = want; w->camInit = 1; w->camFov = P[PFov]; }
     else cp = lerp(cp, want, 1.0f - expf(-P[PCamLag] * dt));
@@ -3202,9 +3212,10 @@ void Camera(World* w, int local, float dt)
     }
     // 曲がる向きへ注視点を少しずらす (狙う先を見せる)
     float steerX = s.sig[SgYaw], steerY = s.sig[SgPitch];
-    V3 cr = norm(cross(cu, cf), right);
-    V3 look = p + cf * (P[PCamLook] * sizeK) + (cr * steerX + cu * steerY) * (P[PCamSteer] * sizeK);
-    Q4 cq = qlook(look - cp, cu);
+    V3 lu = (s.anchored && P[PAnchorCam] < 0.999f) ? v3(0, 1, 0) : cu;
+    V3 cr = norm(cross(lu, cf), right);
+    V3 look = p + cf * (P[PCamLook] * sizeK) + (cr * steerX + lu * steerY) * (P[PCamSteer] * sizeK);
+    Q4 cq = qlook(look - cp, lu);
     st(w->camP, cp);
     stq(w->camQ, cq);
     float fovT = P[PFov];

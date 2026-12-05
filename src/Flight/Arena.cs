@@ -585,6 +585,25 @@ internal static unsafe class Arena
     }
 
     // 毎フレーム (Update)。入っていなければ何もしない
+    private static readonly int PiAim = FlightParams.Find("anchorAim"), PiAimResp = FlightParams.Find("anchorAimResp"),
+        PiPitchRate = FlightParams.Find("anchorPitch"), PiPitchUp = FlightParams.Find("anchorPitchMax"), PiPitchDown = FlightParams.Find("anchorPitchDown");
+
+    // 根を張った化物の上下: マウスの上下の位置 (-1..1) を狙う角度にし、今の角度との差から回る速さの入力へ直す。
+    // 中心へ戻せば正面へ戻る。技 (柱の重さ・大技の構え) は回る速さの入力を変えるので、その前に直す
+    private static void AimToRate(ref FlightNative.Input input)
+    {
+        var v = FlightParams.Values;
+        if (v[PiAim] < 0.5f || v[PiPitchRate] <= 0f) return;
+        float* o = stackalloc float[10];
+        FlightNative.Get(_world, _local, o);
+        float qx = o[6], qy = o[7], qz = o[8], qw = o[9];
+        float fy = 2f * (qy * qz - qw * qx); // 前向きの上の成分
+        float now = MathF.Asin(Math.Clamp(fy, -1f, 1f)) * (180f / MathF.PI);
+        float p = Math.Clamp(input.Pitch, -1f, 1f);
+        float target = p >= 0f ? p * v[PiPitchUp] : p * v[PiPitchDown];
+        input.Pitch = Math.Clamp((target - now) * v[PiAimResp] / v[PiPitchRate], -1f, 1f);
+    }
+
     internal static void Tick()
     {
         if (!Active) return;
@@ -592,6 +611,7 @@ internal static unsafe class Arena
         if (!_hudHidden) HideHud(true);
         var input = FlightInput.Read(out bool leave);
         if (leave && !Battle.LocksLeave) { Exit(); return; }
+        if (MonsterRooted && LocalModel == 1) AimToRate(ref input);
         Monster.TickLocal(_world, _local, LocalModel, ref input, Time.deltaTime);
 
         ShipTasks.Tick(_world, _shipN, ShipModel, Time.time);
