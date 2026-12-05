@@ -10,7 +10,7 @@ namespace MoreRolesPlus.Flight;
 internal static class MonsterFx
 {
     private static readonly int SagId = Shader.PropertyToID("_MrpFltSag");
-    private const float Radius = 1500f; // 電気が吸われる範囲 (巣の中心から・街の数ブロック)
+    private const float Radius = 1200f; // 電気が吸われる範囲 (巣の中心から・化物の大きさの倍率を掛ける)
 
     // 各出来事からの秒 (< 0 = 起きていない)
     private static float _charge = -1f, _beam = -1f, _bite = -1f, _rage = -1f, _riteCue = -1f, _riteHit = -1f;
@@ -58,7 +58,7 @@ internal static class MonsterFx
     {
         float s = 0f, dim = 0f, flare = 0f;
         float t = Age(ref _charge, dt, 1.4f);
-        if (t >= 0f) { float u = Math.Min(t / 0.45f, 1f) * Math.Clamp((1.4f - t) / 0.4f, 0f, 1f); s = Math.Max(s, 0.5f * u); dim = Math.Max(dim, 0.35f * u); }
+        if (t >= 0f) { float u = Math.Min(t / 0.45f, 1f) * Math.Clamp((1.4f - t) / 0.4f, 0f, 1f); s = Math.Max(s, 0.7f * u); dim = Math.Max(dim, 0.5f * u); }
         t = Age(ref _beam, dt, 2.6f);
         if (t >= 0f)
         {
@@ -76,7 +76,7 @@ internal static class MonsterFx
         t = Age(ref _riteHit, dt, 3.0f);
         if (t >= 0f) { float u = Math.Clamp((3.0f - t) / 2.0f, 0f, 1f); s = Math.Max(s, 0.9f * u); flare = Math.Max(flare, 0.7f * u); }
 
-        Light = (1f - dim) * (1f + 0.9f * flare);
+        Light = (1f - dim) * (1f + 0.6f * flare);
         if (!found) s = 0f;
         if (s < 0.01f) s = 0f;
         if (Math.Abs(s - _written) < 0.01f && (s == 0f) == (_written == 0f)) return;
