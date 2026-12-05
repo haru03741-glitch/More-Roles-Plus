@@ -79,9 +79,11 @@ internal static class MonsterFx
         Light = (1f - dim) * (1f + 0.6f * flare);
         if (!found) s = 0f;
         if (s < 0.01f) s = 0f;
-        if (Math.Abs(s - _written) < 0.01f && (s == 0f) == (_written == 0f)) return;
+        float r = Radius * Arena.DrawScale(1);
+        bool moved = s > 0f && (Math.Abs(wx - _sag.x) > 1f || Math.Abs(wz - _sag.y) > 1f || Math.Abs(r - _sag.z) > 1f);
+        if (!moved && Math.Abs(s - _written) < 0.01f && (s == 0f) == (_written == 0f)) return;
         _written = s;
-        _sag.x = wx; _sag.y = wz; _sag.z = Radius * Arena.DrawScale(1); _sag.w = s;
+        _sag.x = wx; _sag.y = wz; _sag.z = r; _sag.w = s;
         Shader.SetGlobalVector(SagId, _sag);
     }
 }

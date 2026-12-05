@@ -306,7 +306,7 @@ internal static class FlightSound
         float v = dist < 0f ? 0f : mine ? 0.16f : System.Math.Clamp(0.55f - dist / 3600f, 0.06f, 0.55f);
         if (v <= 0f)
         {
-            if (_presVol > 0f) { _presence.Stop(); _presVol = -1f; }
+            if (_presVol > 0f) { if (_presence) _presence.Stop(); _presVol = -1f; }
             return;
         }
         if (!Ensure()) return;
