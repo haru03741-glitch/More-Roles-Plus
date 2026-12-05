@@ -33,6 +33,7 @@ Shader "MRP/FlightToon"
         _DentBase ("Dent base", Float) = -1
         _Shield ("Shield lamps", Float) = 0
         _Mirage ("Mirage", Float) = 0
+        _Rite ("Coffin surge", Float) = 0
     }
 
     CGINCLUDE
@@ -76,7 +77,7 @@ Shader "MRP/FlightToon"
             #define STRAP 0.13     // 段の継ぎ目を押さえる帯金の幅の半分
             #define BOLT 0.425     // 帯金のボルトの間隔 (一周 248 本)
 
-            struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; fixed4 color : COLOR; float4 smooth : TEXCOORD1; float2 uv : TEXCOORD2; };
+            struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; fixed4 color : COLOR; float4 smooth : TEXCOORD1; float2 uv : TEXCOORD2; float4 c0 : TEXCOORD3; float4 c1 : TEXCOORD4; float4 c2 : TEXCOORD5; };
             struct v2f
             {
                 float4 pos : SV_POSITION;
@@ -85,6 +86,8 @@ Shader "MRP/FlightToon"
                 float3 lp : TEXCOORD2;     // 形の座標 (部品が動く前)
                 float3 ln : TEXCOORD3;     // 形の座標の法線
                 float2 uv : TEXCOORD4;     // 書き出した模様の座標 (形の単位)
+                float3 cq : TEXCOORD5;     // 棺の向きの座標 (頭の向き・横・蓋の向き / 大きさ・動く前)。棺でなければ 0
+                float3 cn : TEXCOORD6;     // 棺の向きで見た形の座標の法線
                 fixed4 color : COLOR;
             };
 
@@ -97,6 +100,7 @@ Shader "MRP/FlightToon"
                 // 船体 (部品の番号 0) だけをへこませる。模様は lp (へこむ前) に貼るので、塗装は板と一緒に曲がる
                 if (abs(v.smooth.w) < 0.004) v.vertex.xyz += DentDisp(v.vertex.xyz);
                 v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
+                ApplyCoffin(v.smooth.w, v.uv, v.normal, v.c0, v.c1, v.c2, v.vertex.xyz, nrm, dummy);
                 if (_Mirage > 0) v.vertex.xyz = MirageWarp(v.vertex.xyz, _Time.y, 2.6 * _Mirage, 0.0);
                 ApplyPart(v.smooth.w, v.vertex, nrm, dummy);
                 o.pos = UnityObjectToClipPos(v.vertex);
@@ -104,6 +108,15 @@ Shader "MRP/FlightToon"
                 o.wp = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.color = v.color;
                 o.uv = v.uv * 128.0;
+                o.cq = 0; o.cn = 0;
+                if (IsCoffin(v.smooth.w))
+                {
+                    float3 clx, cnn, cwy;
+                    CoffinFrame(v.c1, v.c2, clx, cnn, cwy);
+                    float3 q = (o.lp - v.c0.xyz) / v.c0.w;
+                    o.cq = float3(dot(q, clx), dot(q, cwy), dot(q, cnn));
+                    o.cn = float3(dot(o.ln, clx), dot(o.ln, cwy), dot(o.ln, cnn));
+                }
                 return o;
             }
 
@@ -400,6 +413,50 @@ Shader "MRP/FlightToon"
                     // 金属: 細い照り・映り込み
                     specAmt = 0.5; specLo = 0.965; specHi = 0.985;
                     metal = 0.8;
+                }
+                else if (mat > 16.5 && mat < 18.5)
+                {
+                    // 棺 (模様の座標 x = 棺の番号): 棺の向きの座標で、17 = 桐の白木 (長さの向きに通る柾目・板の矧ぎ目・木口は濃い)、
+                    // 18 = 金襴の棺掛け (地の色の上に金の丸紋の並び。金の所だけ照る)
+                    float qa = i.cq.x, qb = i.cq.y, qc = i.cq.z;
+                    float3 lnn = normalize(i.cn + 1e-5);
+                    const float3 clx = float3(1, 0, 0), cwy = float3(0, 1, 0), cn = float3(0, 0, 1);
+                    float fw = max(fwidth(qa) + fwidth(qb) + fwidth(qc), 1e-4);
+                    if (mat < 17.5)
+                    {
+                        float endGrain = smoothstep(0.6, 0.85, abs(dot(lnn, clx)));
+                        // 柾目: 横切る向きの座標に、長さの向きへゆっくり流れる揺らぎを足した縞
+                        float across = abs(dot(lnn, cn)) > 0.6 ? qb : qc + qb * 0.15;
+                        float g = across * 1.7 + sin(qa * 0.045 + across * 0.3) * 0.9 + (Noise3(float3(qa * 0.02, across * 0.4, 0.0)).x - 0.5) * 1.6;
+                        float grainL = 1.0 - smoothstep(0.0, 0.18 + fw * 1.7, abs(frac(g) - 0.5) * 2.0 - 0.78);
+                        float fade = 1.0 - smoothstep(0.25, 0.9, fw * 1.7);
+                        float seam = 1.0 - smoothstep(0.0, 0.08 + fw, abs(frac(across / 12.0 + 0.5) - 0.5) * 12.0 - 0.05);
+                        base *= 1.0 - (grainL * 0.07 + seam * 0.2) * fade * (1.0 - endGrain);
+                        // 木口: 年輪の細かい輪と、切り口の暗さ
+                        float ring = 1.0 - smoothstep(0.0, 0.2 + fw * 2.0, abs(frac(length(float2(qb, qc) - float2(9.0, -30.0)) * 0.8) - 0.5) * 2.0 - 0.7);
+                        base *= lerp(1.0, 0.84 - ring * 0.06 * fade, endGrain);
+                        specAmt = 0.12; specLo = 0.93; specHi = 0.99;
+                    }
+                    else
+                    {
+                        // 布の上の座標: 面の向きに沿った 2 本 (足の端の垂れ = 横 × 高さ・両脇 = 長さ × 高さ・上 = 長さ × 横)。
+                        // 1 本の座標に 2 つの向きを混ぜると、丸紋が斜めの縞に潰れる
+                        float2 cp = abs(dot(lnn, clx)) > 0.6 ? float2(qb, qc) : (abs(dot(lnn, cwy)) > 0.6 ? float2(qa, qc) : float2(qa, qb));
+                        float2 cell = cp / 11.0;
+                        float2 f = frac(cell + float2(floor(cell.y) * 0.5, 0.0)) - 0.5;
+                        float rd = length(f) * 11.0;
+                        float fwc = fw * 1.2;
+                        float ringM = 1.0 - smoothstep(0.0, 0.35 + fwc, abs(rd - 3.6) - 0.45);
+                        float petal = 1.0 - smoothstep(0.0, 0.35 + fwc, rd - (1.4 + 0.6 * cos(atan2(f.y, f.x) * 8.0)));
+                        float gold = saturate(ringM + petal);
+                        // 細かくて見分けられない距離では、金の面積の割合で混ぜる
+                        gold = lerp(gold, 0.3, smoothstep(0.3, 1.2, fwc));
+                        // 織りの細かい筋
+                        float weave = 0.94 + 0.06 * sin(cp.x * 9.0) * sin(cp.y * 9.0) * (1.0 - smoothstep(0.1, 0.4, fwc));
+                        base = lerp(base * weave, float3(0.74, 0.56, 0.24), gold * 0.85);
+                        specAmt = gold * 0.6; specLo = 0.95; specHi = 0.985;
+                        metal = gold * 0.5;
+                    }
                 }
                 else if (mat > 9.5 && mat < 10.5)
                 {
@@ -838,7 +895,7 @@ Shader "MRP/FlightToon"
             fixed4 _OutlineColor;
             float4 _MrpFltSky;
 
-            struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 smooth : TEXCOORD1; float2 uv : TEXCOORD2; };
+            struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 smooth : TEXCOORD1; float2 uv : TEXCOORD2; float4 c0 : TEXCOORD3; float4 c1 : TEXCOORD4; float4 c2 : TEXCOORD5; };
             struct v2f { float4 pos : SV_POSITION; float fog : TEXCOORD0; };
 
             v2f vert(appdata v)
@@ -848,6 +905,7 @@ Shader "MRP/FlightToon"
                 float wgt = length(sn);
                 if (abs(v.smooth.w) < 0.004) v.vertex.xyz += DentDisp(v.vertex.xyz);
                 v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
+                ApplyCoffin(v.smooth.w, v.uv, v.normal, v.c0, v.c1, v.c2, v.vertex.xyz, sn, dummy);
                 if (_Mirage > 0) v.vertex.xyz = MirageWarp(v.vertex.xyz, _Time.y, 2.6 * _Mirage, 0.0);
                 // 大きさ 0 に縮めた部品 (止まっている噴射の光) に縁取りの点を残さない
                 float ps = ApplyPart(v.smooth.w, v.vertex, sn, dummy);

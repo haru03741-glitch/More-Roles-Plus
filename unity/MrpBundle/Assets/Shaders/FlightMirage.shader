@@ -8,6 +8,7 @@ Shader "MRP/FlightMirage"
     {
         _Mirage ("Mirage", Float) = 0
         _PartBase ("Part base", Float) = -1
+        _Rite ("Coffin surge", Float) = 0
     }
 
     SubShader
@@ -31,7 +32,7 @@ Shader "MRP/FlightMirage"
             sampler2D _MrpMirageGrab;
             float4 _MrpFltSky;
 
-            struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 smooth : TEXCOORD1; float2 uv : TEXCOORD2; };
+            struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 smooth : TEXCOORD1; float2 uv : TEXCOORD2; float4 c0 : TEXCOORD3; float4 c1 : TEXCOORD4; float4 c2 : TEXCOORD5; };
             struct v2f
             {
                 float4 pos : SV_POSITION;
@@ -54,8 +55,13 @@ Shader "MRP/FlightMirage"
                 // 目 (材質 13) と歯 (材質 0) は膜を張らない (小さな物ごとに膜の縁が丸い輪になって見える)
                 float mat = fmod(floor(v.normal.w * 127.0 + 0.5), 32.0);
                 if (mat < 0.5 || abs(mat - 13.0) < 0.5) o.w = 0;
+                // 棺の白木と棺掛け (材質 17/18) も膜を張らない (箱の角ごとに膜の縁が出る)
+                if (mat > 16.5 && mat < 18.5) o.w = 0;
+                // 棺に付いた物 (小窓の指) も張らない: 膜を押し出す向きは棺が動く前の法線なので、動いた棺から膜だけが取り残されて影のように食い込む
+                if (IsCoffin(v.smooth.w)) o.w = 0;
                 float3 dir = sn / max(wgt, 1e-4);
                 v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
+                ApplyCoffin(v.smooth.w, v.uv, v.normal, v.c0, v.c1, v.c2, v.vertex.xyz, sn, dummy);
                 v.vertex.xyz = MirageWarp(v.vertex.xyz, t, 2.6 * _Mirage, 0.0);
                 // 膜は息のようにゆっくり厚みを変え、場所ごとにずれる
                 float breath = 0.8 + 0.2 * sin(t * 0.9 + v.vertex.y * 0.02) + 0.15 * sin(t * 2.3 + v.vertex.x * 0.05);

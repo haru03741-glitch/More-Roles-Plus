@@ -46,6 +46,15 @@ internal static unsafe class Arena
     // シールドの光 (スケルドだけ・0 = 消えている・1 = 点いている)。ShipTasks.ShieldOn へ寄せる
     private static readonly float[] Shield = new float[FlightNative.MaxShips];
     private static int _shieldId;
+    // 化物の周りの棺の高まり (0..1): 技 (光の柱) の値が立つと一気に上がり、収まるとゆっくり戻る。
+    // 柱の値は全員の画面に届いている (自分の化物 = Monster.Tongue・ほかの人の化物 = RemoteMonster) ので、棺は誰の画面でも同じ時に開く。
+    // 技の無い間も時々ひとりでに半ばまで高まる (各自の時計・見た目だけ)
+    private static readonly float[] Rite = new float[FlightNative.MaxShips];
+    private static readonly float[] RiteBeam = new float[FlightNative.MaxShips];
+    private static readonly float[] RiteNext = new float[FlightNative.MaxShips];
+    private static readonly float[] RiteRaw = new float[FlightNative.MaxShips];
+    private static readonly float[] RiteBeamAt = new float[FlightNative.MaxShips];
+    private static int _riteId;
     private static readonly float[] Hp = new float[FlightNative.MaxShips];
     private static readonly int[] ShipModel = new int[FlightNative.MaxShips];
     private static MaterialPropertyBlock _mpb;
@@ -328,6 +337,8 @@ internal static unsafe class Arena
         ShipR[idx] = mr;
         Flash[idx] = 0;
         Shield[idx] = model == 0 && ShipTasks.ShieldOn ? 1f : 0f;
+        Rite[idx] = RiteRaw[idx] = RiteBeam[idx] = 0;
+        RiteNext[idx] = Time.time + 8f + idx * 1.7f;
         SetBlock(idx);
     }
 
@@ -365,6 +376,7 @@ internal static unsafe class Arena
         _scarsId = Shader.PropertyToID("_MrpFltScars");
         _scarBaseId = Shader.PropertyToID("_ScarBase");
         _mirageId = Shader.PropertyToID("_Mirage");
+        _riteId = Shader.PropertyToID("_Rite");
         _dentsId = Shader.PropertyToID("_MrpFltDents");
         _dentBaseId = Shader.PropertyToID("_DentBase");
         _cracksId = Shader.PropertyToID("_MrpCityCracks");
@@ -793,6 +805,7 @@ internal static unsafe class Arena
         if (!Active || _world == IntPtr.Zero) return;
         FlightNative.Aux(_world, slot, FlightNative.AuxHatch, jaw);
         FlightNative.Aux(_world, slot, FlightNative.AuxAimPitch, tongue);
+        if ((uint)slot < (uint)RiteBeam.Length) { RiteBeam[slot] = tongue; RiteBeamAt[slot] = Time.time; }
     }
 
     // 化物の技が当たった船 (pid = 受けた人・from = 化物の人): 当たった側が裂け、化物から離れる向きへ押されて揺れる。
@@ -1064,18 +1077,41 @@ internal static unsafe class Arena
 
     private static void TickFlash()
     {
-        float dt = Time.deltaTime;
+        float dt = Time.deltaTime, now = Time.time;
         for (int k = 0; k < _shipN; k++)
         {
             // 変わる物が無い船は managed の比較だけで抜ける (Unity の物の生存確認は interop)
             float sh = ShipModel[k] == 0 && ShipTasks.ShieldOn ? 1f : 0f;
-            if (Flash[k] <= 0 && Shield[k] == sh) continue;
+            // 棺の高まりは 1/48 刻みで渡す (動いている間も毎フレームは値を送り直さない)
+            float rite = ShipModel[k] == 1 ? MathF.Round(NextRite(k, dt, now) * 48f) / 48f : 0f;
+            if (Flash[k] <= 0 && Shield[k] == sh && Rite[k] == rite) continue;
+            Rite[k] = rite;
             if (!ShipR[k]) continue;
             Flash[k] = Mathf.Max(0, Flash[k] - dt * 8f);
             // 点く時は本編の光と同じくらいで (約 0.6 秒)・消える時は少し速く
             Shield[k] = sh > Shield[k] ? Math.Min(sh, Shield[k] + dt * 1.7f) : Math.Max(sh, Shield[k] - dt * 3f);
             SetBlock(k);
         }
+    }
+
+    // 棺の高まりの次の値。柱の値 (溜め 0..0.3・伸び 0.3..1) が立つと 0.35 秒で 1 へ、無くなると 2.8 秒かけて 0 へ。
+    // 技の無い間は 9〜15 秒ごとに 0.6 まで上がって戻る
+    private static float NextRite(int k, float dt, float now)
+    {
+        // ほかの人の化物の値が 1 秒届かなければ柱は消えた物とする (途切れたまま棺が開きっぱなしにならない)
+        float beam = k == _local ? Monster.Tongue : (now - RiteBeamAt[k] < 1f ? RiteBeam[k] : 0f);
+        float target = beam > 0.02f ? 1f : 0f;
+        if (target == 0f && now >= RiteNext[k])
+        {
+            if (now < RiteNext[k] + 1.6f) target = 0.6f;
+            else RiteNext[k] = now + 9f + (k * 2.3f + now * 0.37f) % 6f;
+        }
+        // 技の間と直後はひとりでに高まらない
+        if (beam > 0.02f) RiteNext[k] = now + 9f;
+        float r = RiteRaw[k];
+        r = r < target ? Math.Min(target, r + dt / 0.35f) : Math.Max(target, r - dt / 2.8f);
+        RiteRaw[k] = r;
+        return r;
     }
 
     // 船ごとの値 (当たりの光・動く部品の配列の始まり) は同じ塊で渡す (片方だけ入れると他方が消える)
@@ -1089,6 +1125,7 @@ internal static unsafe class Arena
         _mpb.SetFloat(_dentBaseId, HasCrush(k) ? k * FlightNative.MaxDents * 2 : -1f);
         // 化物は姿が定まらない (かげろうの揺れ・残像・気配の膜をシェーダが描く)
         _mpb.SetFloat(_mirageId, ShipModel[k] == 1 ? 1f : 0f);
+        _mpb.SetFloat(_riteId, Rite[k]);
         ShipR[k].SetPropertyBlock(_mpb);
     }
 

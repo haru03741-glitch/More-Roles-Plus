@@ -16,6 +16,11 @@ namespace MoreRolesPlus.Flight;
 internal static unsafe class ModelBank
 {
     internal const int Stride = 28;
+    // 版 8 (化物) の頂点は後ろに 16 バイト = 棺の中心と大きさ f16x4 (TEXCOORD3)・頭の向きと位相 i8x4 (TEXCOORD4)・
+    // 蓋の向きと出遅れ i8x4 (TEXCOORD5)。周りに群がる棺の頂点 (部品の番号 CoffinPartBase) を、シェーダが棺ごとに動かすのに使う
+    // (棺ごとの値を uniform や定数の表で渡すと、頂点の uniform の上限 (GLES の保証 256) に触れる)
+    internal const int StrideCoffin = 44;
+    internal const int CoffinPartBase = 64;
 
     internal sealed class Model
     {
@@ -56,17 +61,20 @@ internal static unsafe class ModelBank
         int o = 0;
         uint Magic() { uint v = BitConverter.ToUInt32(data, o); o += 4; return v; }
         int I() { int v = BitConverter.ToInt32(data, o); o += 4; return v; }
-        if (Magic() != 0x4D50524D || I() != 7) { Plugin.Logger.LogError($"flight model bad header: {name}"); return null; }
+        if (Magic() != 0x4D50524D) { Plugin.Logger.LogError($"flight model bad header: {name}"); return null; }
+        int ver = I();
+        if (ver != 7 && ver != 8) { Plugin.Logger.LogError($"flight model bad version {ver}: {name}"); return null; }
+        int stride = ver == 8 ? StrideCoffin : Stride;
         int vn = I(), inN = I();
         float F() { float v = BitConverter.ToSingle(data, o); o += 4; return v; }
         // 範囲 (Mesh の bounds と当たりの粗い判定の確かめ用) は書き出しの時に測ってある
         Vector3 mn = new(F(), F(), F()), mx = new(F(), F(), F());
         int vOff = o;
-        o += vn * Stride;
+        o += vn * stride;
         int iOff = o;
-        // 添字は 16 ビット・全体で 4 バイトの倍数に埋めてある
-        o += (inN * 2 + 3) & ~3;
-        if (vn <= 0 || vn > 65535 || inN <= 0 || inN % 3 != 0 || o + 4 > data.Length) { Plugin.Logger.LogError($"flight model bad counts: {name}"); return null; }
+        // 添字は版 7 = 16 ビット (全体で 4 バイトの倍数に埋めてある)・版 8 = 32 ビット (棺の群れで頂点が 65535 を超える)
+        o += ver == 8 ? inN * 4 : (inN * 2 + 3) & ~3;
+        if (vn <= 0 || (ver == 7 && vn > 65535) || inN <= 0 || inN % 3 != 0 || o + 4 > data.Length) { Plugin.Logger.LogError($"flight model bad counts: {name}"); return null; }
         var m = new Model();
         fixed (byte* p = data)
         {
@@ -79,26 +87,36 @@ internal static unsafe class ModelBank
             if (partN < 0 || partN > FlightNative.MaxParts) { Plugin.Logger.LogError($"flight model {name}: too many parts {partN}"); return null; }
             for (int i = 0; i < vn; i++)
             {
-                int part = ((sbyte*)(p + vOff + i * Stride))[23];
-                if (part < 0 || part > partN) { Plugin.Logger.LogError($"flight model {name}: vertex part {part} > {partN}"); return null; }
+                int part = ((sbyte*)(p + vOff + i * stride))[23];
+                // CoffinPartBase は化物の周りの棺 (部品に乗らず、シェーダが棺ごとに動かす・版 8 だけ)
+                if (part < 0 || (part > partN && !(ver == 8 && part == CoffinPartBase))) { Plugin.Logger.LogError($"flight model {name}: vertex part {part} > {partN}"); return null; }
             }
             var tri = new int[inN];
             ushort* ix = (ushort*)(p + iOff);
+            uint* ix32 = (uint*)(p + iOff);
             for (int i = 0; i < inN; i++)
             {
-                if (ix[i] >= vn) { Plugin.Logger.LogError($"flight model {name}: index {ix[i]} >= {vn}"); return null; }
-                tri[i] = ix[i];
+                uint v = ver == 8 ? ix32[i] : ix[i];
+                if (v >= (uint)vn) { Plugin.Logger.LogError($"flight model {name}: index {v} >= {vn}"); return null; }
+                tri[i] = (int)v;
             }
             var mesh = new Mesh { name = "MrpFlight_" + name };
             mesh.hideFlags |= HideFlags.DontUnloadUnusedAsset;
-            var attrs = new Il2CppStructArray<VertexAttributeDescriptor>((long)5);
+            var attrs = new Il2CppStructArray<VertexAttributeDescriptor>((long)(ver == 8 ? 8 : 5));
             attrs[0] = new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0);
             attrs[1] = new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.SNorm8, 4, 0);
             attrs[2] = new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4, 0);
             attrs[3] = new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.SNorm8, 4, 0);
             attrs[4] = new VertexAttributeDescriptor(VertexAttribute.TexCoord2, VertexAttributeFormat.SNorm16, 2, 0);
+            if (ver == 8)
+            {
+                attrs[5] = new VertexAttributeDescriptor(VertexAttribute.TexCoord3, VertexAttributeFormat.Float16, 4, 0);
+                attrs[6] = new VertexAttributeDescriptor(VertexAttribute.TexCoord4, VertexAttributeFormat.SNorm8, 4, 0);
+                attrs[7] = new VertexAttributeDescriptor(VertexAttribute.TexCoord5, VertexAttributeFormat.SNorm8, 4, 0);
+            }
             mesh.SetVertexBufferParamsFromArray(vn, attrs);
-            mesh.InternalSetVertexBufferData(0, (IntPtr)(p + vOff), 0, 0, vn, Stride, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
+            mesh.InternalSetVertexBufferData(0, (IntPtr)(p + vOff), 0, 0, vn, stride, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
+            if (vn > 65535) mesh.indexFormat = IndexFormat.UInt32;
             // 添字は一度だけなので Mesh.triangles で渡す (添字バッファの直書きと SetSubMesh は削られた本編に無いことがある)
             mesh.triangles = tri;
             // 動く部品 (開く翼・回る板) が外へ出ても消えないよう、範囲を広めに取る
