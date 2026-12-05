@@ -43,6 +43,22 @@ internal static unsafe class Rites
     // 傷と待ち (ホストが使う)
     internal static float Dmg(int k) => k switch { Roots => 28f, Curtain => 18f, Encoffin => 55f, Procession => 32f, _ => 0f };
     internal static float Wait = 13f;
+    // 当たりうる一番早い秒 (形が席に届く前の申告をホストが断る)
+    internal static float Earliest(int k) => k switch
+    {
+        Roots => RootCrawl,
+        Curtain => CurFall,
+        Encoffin => CofGather + CofClose,
+        Procession => ProForm,
+        _ => 0f,
+    };
+    // 段で出せる種類 (段 3 は 2 つ)
+    internal static bool StageAllows(int stage, int k) => stage switch
+    {
+        0 => k == Roots,
+        1 => k == Curtain,
+        _ => k == Encoffin || k == Procession,
+    };
     // 狙いから当たりうる一番遠い所 (ホストの確かめ・余裕は呼ぶ側が足す)
     internal static float Reach(int k) => k switch
     {
@@ -91,8 +107,9 @@ internal static unsafe class Rites
         double now = FlightWire.Mono();
         int force = Force;
         Force = 0;
-        bool key = force > 0 || Input.GetKeyDown(KeyCode.R);
-        if (key && Kind == 0 && !flinched && Arena.MonsterRooted && (force > 0 || now >= _ready))
+        // キーは出せる時だけ読む (Input は interop)
+        bool key = force > 0 || (Kind == 0 && now >= _ready && !flinched && Input.GetKeyDown(KeyCode.R));
+        if (key && Kind == 0 && !flinched && Arena.MonsterRooted)
         {
             float* m = stackalloc float[10];
             FlightNative.Get(world, local, m);
@@ -146,12 +163,15 @@ internal static unsafe class Rites
     internal static void Begin(int kind, Vector3 target, Vector3? origin = null)
     {
         if (kind < Roots || kind > Procession) return;
+        // 出たばかりの儀を出し直さない (同じ電文が続けて届いても形と音を重ねない)
+        if (Kind != 0 && Elapsed < 1f) return;
         if (origin is { } o) _origin = o;
         else if (!MonsterPos(out _origin)) return;
         Kind = kind;
         _at = FlightWire.Mono();
         _target = target;
         _hitSent = false;
+        _cue = 0;
         FlightSound.Rite(kind, 0, target, Arena.LocalShipPos);
         Push();
     }
@@ -194,7 +214,8 @@ internal static unsafe class Rites
     // 席の人の船が儀に触れたか (シェーダの形と同じ式)
     private static bool Touches(float t)
     {
-        var p = Arena.LocalShipPos;
+        if (!Arena.LocalShipXyz(out float sx, out float sy, out float sz)) return false;
+        var p = V3(sx, sy, sz);
         float g = FlightCity.Ground;
         switch (Kind)
         {

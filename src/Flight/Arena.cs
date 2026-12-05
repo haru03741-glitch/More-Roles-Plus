@@ -736,6 +736,16 @@ internal static unsafe class Arena
     }
 
     // 自分の船の位置 (場面の中・シムと同じ座標)
+    // 毎フレーム読む所向け (Vector3 を作らない)
+    internal static bool LocalShipXyz(out float x, out float y, out float z)
+    {
+        x = y = z = 0f;
+        if (_shipOut == null || _local < 0) return false;
+        float* lo = _shipOut + _local * 8;
+        x = lo[0]; y = lo[1]; z = lo[2];
+        return true;
+    }
+
     internal static Vector3 LocalShipPos
     {
         get
@@ -1175,13 +1185,12 @@ internal static unsafe class Arena
         }
         if (!_riteR) return;
         int shown = props ? kind : 0;
-        if (shown != _riteShown)
-        {
-            _riteShown = shown;
-            _riteR.enabled = shown != 0;
-            if (shown != 0) _riteGo.transform.localPosition = new Vector3(origin.x, FlightCity.Ground, origin.z);
-        }
+        if (shown == _riteShown) return;
+        _riteShown = shown;
+        _riteR.enabled = shown != 0;
         if (shown == 0) return;
+        _riteGo.transform.localPosition = new Vector3(origin.x, FlightCity.Ground, origin.z);
+        // 値は変わらないので出す時に 1 回だけ (描き手は渡した中身を写して持つ)
         _mpb.SetFloat(_flashId, 0f);
         _mpb.SetFloat(_shieldId, 0f);
         _mpb.SetFloat(_partBaseId, -1f);

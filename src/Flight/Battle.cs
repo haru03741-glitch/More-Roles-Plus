@@ -274,7 +274,10 @@ internal static class Battle
     {
         double now = FlightWire.Mono();
         // 待ちは手元より少し短く見る (電文の揺れで正しい技を捨てないように)
-        if (now - _hostRiteAt < Rites.Wait * 0.8f * 0.85f) { RitesRefused++; return; }
+        // 段に合わない種類は当たりを数えない (段の変わり目の行き違いのため、1 つ前の段の種類も通す)
+        int st = MonsterStage;
+        bool stageOk = Rites.StageAllows(st, kind) || (st > 0 && Rites.StageAllows(st - 1, kind));
+        if (!stageOk || now - _hostRiteAt < Rites.Wait * 0.8f * 0.85f) { _hostRiteHit = true; RitesRefused++; return; }
         _hostRiteAt = now;
         _hostRiteKind = kind;
         _hostRiteTarget = target;
@@ -286,7 +289,8 @@ internal static class Battle
         if (!Active || !sender || sender.PlayerId != SeatPid || SeatPid < 0 || SeatPid >= 0x80 || MonsterHp <= 0 || HullHp <= 0f) { RitesRefused++; return; }
         double now = FlightWire.Mono();
         // 届いた大技と同じ種類で、形が出ている間 (+ 電文の遅れ) だけ
-        if (_hostRiteHit || kind != _hostRiteKind || now - _hostRiteAt > Rites.Total(kind) + 1.5f) { RitesRefused++; return; }
+        double el = now - _hostRiteAt;
+        if (_hostRiteHit || kind != _hostRiteKind || el > Rites.Total(kind) + 1.5f || el < Rites.Earliest(kind) - 0.6f) { RitesRefused++; return; }
         if (kind != Rites.Procession && FlightWire.HostPilotPos(SeatPid, out var sp))
         {
             float r = Rites.Reach(kind) + RiteSlack;
