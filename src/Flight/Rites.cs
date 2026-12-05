@@ -186,6 +186,7 @@ internal static unsafe class Rites
         _hitSent = false;
         _cue = 0;
         FlightSound.Rite(kind, 0, target, Arena.LocalShipPos);
+        MonsterFx.OnRite(0);
         Push();
     }
 
@@ -221,7 +222,7 @@ internal static unsafe class Rites
         };
         if (c == _cue) return;
         _cue = c;
-        if (c > 0) FlightSound.Rite(Kind, c, _target, Arena.LocalShipPos);
+        if (c > 0) { FlightSound.Rite(Kind, c, _target, Arena.LocalShipPos); MonsterFx.OnRite(c); }
     }
 
     // 席の人の船が儀に触れたか (シェーダの形と同じ式)

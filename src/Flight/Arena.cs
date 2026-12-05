@@ -182,6 +182,7 @@ internal static unsafe class Arena
         for (int k = 0; k < ShipT.Length; k++) { ShipT[k] = null; ShipR[k] = null; }
         _shipN = 0;
         FlightSound.Stop();
+        MonsterFx.Reset();
         // 確かめ用の巣 (flight nest) で決めた値を残さない (戦いは入るたびに決め直し、出る時に Battle が戻す)
         if (!Battle.Active) { MonsterScale = 1f; MonsterAnchored = false; SpawnAt = null; SpawnRot = null; }
         if (was) Plugin.Logger.LogInfo("flight: exit");
@@ -681,6 +682,7 @@ internal static unsafe class Arena
         // 化物の光 (花の冠の真ん中): 街と船を照らし、霞に散り、光の筋の元になる。化物がいない・見えない時は消す
         {
             var boss = new Vector4(0f, 0f, 0f, 0f);
+            int bossK = -1;
             for (int k = 0; k < _shipN; k++)
             {
                 if (ShipModel[k] != 1 || ShipT[k] is null) continue;
@@ -688,8 +690,20 @@ internal static unsafe class Arena
                 if (o[7] < 0.5f) continue;
                 // ゆっくり息づく (光の強さが 1 割ほど上下する)
                 boss = new Vector4(o[0], o[1], o[2], 0.92f + 0.08f * (float)Math.Sin(Time.time * 0.7));
+                bossK = k;
                 break;
             }
+            float fdt = Time.deltaTime;
+            MonsterFx.Tick(fdt, bossK >= 0, boss.x + OriginX, boss.z);
+            boss.w *= MonsterFx.Light;
+            float bdist = -1f;
+            if (bossK >= 0 && _local >= 0)
+            {
+                float* lo = _shipOut + _local * 8;
+                float dx = lo[0] - boss.x, dy = lo[1] - boss.y, dz = lo[2] - boss.z;
+                bdist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+            }
+            FlightSound.TickMonster(fdt, bdist, bossK == _local);
             FlightPost.SunWorld = boss;
             boss.x += OriginX;
             Shader.SetGlobalVector(_bossId, boss);
@@ -1007,7 +1021,7 @@ internal static unsafe class Arena
                 }
                 if (vol > 0.02f) { FlightSound.Fire(e.C == 1, vol); if (e.A != _local) _otherShots++; }
             }
-            if (e.Kind == (int)FlightNative.Ev.Abyss) { FlightSound.Abyss(e.C, new Vector3(e.X, e.Y, e.Z), LocalShipPos, e.A == _local); continue; }
+            if (e.Kind == (int)FlightNative.Ev.Abyss) { MonsterFx.OnAbyss(e.C); FlightSound.Abyss(e.C, new Vector3(e.X, e.Y, e.Z), LocalShipPos, e.A == _local); continue; }
             if (e.Kind == (int)FlightNative.Ev.Graze) { if (e.A == _local) _grazes++; continue; }
             // 自分の船のへこみと、ぶつけた壁のひび: 戦いの間は 3D にいる他の人の画面にも出す
             if (e.Kind == (int)FlightNative.Ev.Dent) { if (e.A == _local && Battle.Active) Battle.NoteDent(new Vector3(e.X, e.Y, e.Z), UnpackDir(e.B), e.F); continue; }

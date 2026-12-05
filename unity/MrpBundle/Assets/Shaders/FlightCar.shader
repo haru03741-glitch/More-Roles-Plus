@@ -117,7 +117,7 @@ Shader "MRP/FlightCar"
                 float blink = step(Hash12(float2(seed * 3.3, floor(_Time.y * 15.0))), 0.5);
                 float on = cut < 0.0 ? 1.0 : (cut < 0.45 ? blink : 0.0);
                 float re = back < 0.0 ? 0.0 : (back < 0.35 ? blink : 1.0);
-                return max(on, re);
+                return max(on, re) * MonsterSag(xz, seed);
             }
 
             // 街灯 1 本の光 (lq = 灯の街の xz・高さ h・広がり s2 は地面の溜まりと同じ)。拡散と照り

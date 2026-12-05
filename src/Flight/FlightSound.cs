@@ -47,7 +47,7 @@ internal static class FlightSound
     internal static void Tick(float thr, float rcs)
     {
         if (!Ensure()) return;
-        float vol = 0.22f + 0.38f * thr;
+        float vol = (0.22f + 0.38f * thr) * Duck;
         float pitch = 0.8f + 0.4f * thr;
         if (_vol < 0f) _engine.Play();
         if (System.Math.Abs(vol - _vol) > 0.01f) { _vol = vol; _engine.volume = vol; }
@@ -83,6 +83,7 @@ internal static class FlightSound
             return;
         }
         if (!Ensure()) return;
+        vol *= Duck;
         if (!_siren)
         {
             var c = MrpBundle.Clip("noise_flt_siren_loop");
@@ -252,6 +253,10 @@ internal static class FlightSound
         _rcs.Stop();
         if (_siren) _siren.Stop();
         if (_carAlarm) _carAlarm.Stop();
+        if (_presence) _presence.Stop();
+        _presVol = -1f;
+        Duck = 1f;
+        _duckHold = 0f;
         _sirenVol = -1f;
         _shot.Stop();
         _vol = _pitch = _rcsVol = -1f;
@@ -271,6 +276,48 @@ internal static class FlightSound
         if (!clip) return;
         float vol = System.Math.Clamp(1.1f - d / 2600f, 0.25f, 1f) * (kind == 0 ? 0.7f : 1f);
         sm.PlaySound(clip, false, vol, sm.SfxChannel);
+        // 重ねる層: 溜め = 空気が化物へ吸い寄せられて街の窓ガラスが枠の中で震える (他の音は沈む)・
+        // 柱 = 空気が焼ける放電の唸りと、遠くで鳴っているようなリードオルガンの和音
+        string layer = kind == 0 ? "abyss_draw" : kind == 1 ? "abyss_beam_arc" : null;
+        if (layer != null)
+        {
+            var lc = Hearing.Clip(far ? layer + "_m" : layer) ?? Hearing.Clip(layer);
+            if (lc) sm.PlaySound(lc, false, vol * (kind == 0 ? 1.2f : 0.9f), sm.SfxChannel);
+        }
+        if (kind == 0) _duckHold = 1.0f;     // 溜めの間は街の音が引く (柱が出た瞬間に戻る)
+        else if (kind == 1) _duckHold = 0f;
+    }
+
+    // 他の音を沈める倍率 (化物が力を溜めている間)。エンジンと警報に掛ける
+    internal static float Duck = 1f;
+    private static float _duckHold;
+    private static AudioSource _presence;
+    private static float _presVol = -1f;
+
+    // 毎フレーム (3D の場面の間だけ): 化物の気配 (巨大な喉の息と、近くの変電設備の唸り) を距離で鳴らし、沈みを戻す。
+    // dist < 0 = 化物がいない。mine = 自分が化物 (自分の息は小さく)
+    internal static void TickMonster(float dt, float dist, bool mine)
+    {
+        _duckHold -= dt;
+        float dt0 = _duckHold > 0f ? 0.3f : 1f;
+        float k = dt0 < Duck ? 1f - (float)System.Math.Exp(-dt * 6f) : 1f - (float)System.Math.Exp(-dt * 3f);
+        float nd = Duck + (dt0 - Duck) * k;
+        if (System.Math.Abs(nd - Duck) > 0.002f) Duck = nd; else Duck = dt0;
+        float v = dist < 0f ? 0f : mine ? 0.16f : System.Math.Clamp(0.55f - dist / 3600f, 0.06f, 0.55f);
+        if (v <= 0f)
+        {
+            if (_presVol > 0f) { _presence.Stop(); _presVol = -1f; }
+            return;
+        }
+        if (!Ensure()) return;
+        if (!_presence)
+        {
+            var c = Hearing.Clip("abyss_presence");
+            if (!c) return;
+            _presence = Make(_sm, true, c);
+        }
+        if (_presVol <= 0f) { _presence.volume = v; _presence.Play(); _presVol = v; return; }
+        if (System.Math.Abs(v - _presVol) > 0.01f) { _presVol = v; _presence.volume = v; }
     }
     // 化物の大技 (Rites) の音。始まり (cue 0) は予告のおりんと種類ごとの前触れ、cue 1 は技が出る瞬間。
     // 大技は場の広い所で起きるので、狙いが遠いほど小さく (自分が狙いの近くなら一番大きい)

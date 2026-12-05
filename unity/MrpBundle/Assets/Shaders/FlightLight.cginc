@@ -9,6 +9,17 @@
 float4 _MrpFltBoss;    // xyz = 化物の光の世界の位置・w = 強さ (0 = 化物がいない)
 float4 _MrpFltBossCol; // rgb = 光の色・a = 光の届く半径
 float4 _MrpFltBossFx;  // x = 霞の散乱の強さ・y = 光の芯の半径・z = 照りの強さ・w = 照らす強さ
+float4 _MrpFltSag;     // 化物が力を使う間に電気が吸われる所: xy = 巣の世界の xz・z = 半径・w = 沈みの深さ (0 = 何もない)
+
+// 化物に電気を吸われた明かりの明るさの倍率 (seed = 建物や灯の種)。巣に近いほど深く沈み、蛍光灯のように不揃いにまたたく
+float MonsterSag(float2 xz, float seed)
+{
+    float sg = _MrpFltSag.w * saturate(1.0 - length(xz - _MrpFltSag.xy) / max(_MrpFltSag.z, 1.0));
+    float3 q = frac(float3(seed * 0.731, floor(_Time.y * 11.0 + seed * 0.37), seed * 0.173) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    float fl = frac((q.x + q.y) * q.z);
+    return 1.0 - sg * (0.4 + 0.6 * step(fl, sg * 0.65));
+}
 
 // 化物の光に照らされる量 (反射の割合を掛ける前)。光へ向いた面ほど明るく、裏にも少しだけ回る
 float3 BossDiffuse(float3 wp, float3 n)

@@ -24,6 +24,7 @@ Shader "MRP/FlightLamp"
             float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             float4 _MrpCity;
             float4 _MrpCityAlarm;
+            #include "FlightLight.cginc"
 
             float Hash12(float2 p)
             {
@@ -64,6 +65,7 @@ Shader "MRP/FlightLamp"
                     float back = s - _MrpCityAlarm.y - Hash12(float2(seed, 8.7)) * 2.5;
                     float blink = step(Hash12(float2(seed * 3.3, floor(t * 15.0))), 0.5);
                     on *= max(cut < 0.0 ? 1.0 : (cut < 0.45 ? blink : 0.0), back < 0.0 ? 0.0 : (back < 0.35 ? blink : 1.0));
+                    on *= MonsterSag(wp.xz, seed);
                 }
                 // 遠くは霞で弱まるが、点の光は霞より残る。大きさを広げた分だけ明るさを落として、遠くの灯が大きな玉に見えないように
                 float fog = 1.0 - exp(-dist / max(_MrpFltSky.a * 1.8, 1.0));
