@@ -63,7 +63,7 @@ internal static unsafe class Rites
     internal static float Reach(int k) => k switch
     {
         Roots => 360f,
-        Curtain => CurHalf0 + 40f,
+        Curtain => CurHalf0 * 1.42f + CurOver + 300f, // 四角の角 (半分の幅 × √2) と、狙いより上下の高さの差
         Encoffin => CofHalf1 + 60f,
         Procession => 1e9f, // 列は化物から狙いの先まで伸びるので、狙いからの距離では確かめない
         _ => 0f,
@@ -137,7 +137,9 @@ internal static unsafe class Rites
         Steer(now, ref input);
     }
 
-    // 体の動き: 0..0.45 秒 反る (上を向く)・0.45..0.8 秒 前へ打ち下ろす・その後 1 秒は向きが重い (隙)
+    // 構えから隙の終わりまでの秒 (この間は口を開けたまま・柱と噛みつきは出ない = 大技の後の撃ち返しの機会)
+    private const float OpenSec = 3.4f;
+    // 体の動き: 0..0.45 秒 反る (上を向く)・0.45..0.8 秒 前へ打ち下ろす・その後 1 秒は向きが重い
     private static void Steer(double now, ref FlightNative.Input input)
     {
         if (_castAt < 0) return;
@@ -145,17 +147,19 @@ internal static unsafe class Rites
         if (t < 0.45f) { input.Pitch = 0.9f; input.Yaw *= 0.2f; }
         else if (t < 0.8f) { input.Pitch = -1f; input.Yaw *= 0.2f; }
         else if (t < 1.8f) { input.Pitch *= 0.3f; input.Yaw *= 0.3f; }
-        else _castAt = -1;
+        else if (t >= OpenSec) _castAt = -1;
     }
 
-    // 構えから隙の終わりまで口を開けたまま (開いた口は弱点 = 大技の後の撃ち返しの機会)
+    // 大技の構えから隙の終わりまで (Monster が柱と噛みつきを止める)
+    internal static bool Casting => _castAt >= 0;
+
     internal static float JawFloor
     {
         get
         {
             if (_castAt < 0) return 0f;
             float t = (float)(FlightWire.Mono() - _castAt);
-            return t < 0.15f ? t / 0.15f : t < 2.6f ? 1f : 0f;
+            return t < 0.15f ? t / 0.15f : t < OpenSec ? 1f : 0f;
         }
     }
 

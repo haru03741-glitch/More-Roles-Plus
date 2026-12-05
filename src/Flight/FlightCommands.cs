@@ -124,6 +124,9 @@ internal static class FlightCommands
                         else if (op == "open") Monster.ForceHold = true;
                         else if (op == "bite") Monster.ForceHold = false;
                         else if (op == "tongue") Monster.ForceTongue = true;
+                        // 化物の耐久を減らす (ホスト・段を変える): mhurt <量>
+                        else if (op == "mhurt" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float mh))
+                        { if (!FlightWire.HostDebugHurtMonster((byte)Battle.AbyssId, mh)) { reply("ERR flight battle mhurt"); return; } }
                         // 大技を 1 回: rite <1 根の葬列 | 2 鯨幕 | 3 納棺 | 4 葬列> (待ちを無視)
                         else if (op == "rite" && args.Length > 2 && int.TryParse(args[2], out int rk) && rk is >= 1 and <= 4) Rites.Force = rk;
                         else if (op == "end") Battle.HostEnd(Battle.EndReason.Aborted);

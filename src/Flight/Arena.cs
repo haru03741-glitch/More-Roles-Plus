@@ -380,6 +380,8 @@ internal static unsafe class Arena
         _riteId = Shader.PropertyToID("_Rite");
         _riteActId = Shader.PropertyToID("_RiteAct");
         _riteGo = null; _riteR = null; _riteShown = 0; _riteAct = default;
+        if (_monsterWide) { var mm = ModelBank.Get(1); if (mm != null && mm.Mesh) mm.Mesh.bounds = mm.Rest; }
+        _monsterWide = false;
         Shader.SetGlobalVector(_riteActId, Vector4.zero);
         _dentsId = Shader.PropertyToID("_MrpFltDents");
         _dentBaseId = Shader.PropertyToID("_DentBase");
@@ -1152,6 +1154,7 @@ internal static unsafe class Arena
     private static GameObject _riteGo;
     private static MeshRenderer _riteR;
     private static int _riteShown;
+    private static bool _monsterWide;
     internal static void SetRite(int kind, Vector3 target, Vector3 origin, float elapsed)
     {
         // 毎フレーム呼ばれるので Unity の構造体の作り方と比べ方 (interop) を使わず、欄へ直接書く
@@ -1166,6 +1169,14 @@ internal static unsafe class Arena
             if (_riteActId != 0) Shader.SetGlobalVector(_riteActId, act);
         }
         if (!Active || !_root) return;
+        // 納棺と葬列は棺が化物から遠くへ飛ぶので、その間だけ化物の描く範囲を場の広さにする
+        bool wide = kind == Rites.Encoffin || kind == Rites.Procession;
+        if (wide != _monsterWide)
+        {
+            _monsterWide = wide;
+            var mm = ModelBank.Get(1);
+            if (mm != null && mm.Mesh) mm.Mesh.bounds = wide ? mm.Wide : mm.Rest;
+        }
         // 根と幕と白菊の形は大技の間だけ描く (化物の位置は根を張って動かないので、始まりに 1 回置く)
         bool props = kind == Rites.Roots || kind == Rites.Curtain;
         if (props && !_riteGo)

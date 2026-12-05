@@ -129,8 +129,9 @@ internal static unsafe class Monster
         input.UTurn = 0;
         bool flinched = now < _flinchUntil;
         Rites.TickCaster(world, local, ref input, flinched);
-        bool hold = !flinched && now >= _biteReady && (ForceHold || Input.GetMouseButton(1));
-        bool tongueKey = ForceTongue || Input.GetKeyDown(KeyCode.F);
+        bool busy = Rites.Casting;
+        bool hold = !flinched && !busy && now >= _biteReady && (ForceHold || Input.GetMouseButton(1));
+        bool tongueKey = !busy && (ForceTongue || Input.GetKeyDown(KeyCode.F));
         ForceTongue = false;
 
         if (tongueKey && !flinched && _tongueAt < 0 && now >= _tongueReady)

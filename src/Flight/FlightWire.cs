@@ -433,6 +433,31 @@ internal static class FlightWire
         Battle.HostDamaged(pid, target.Model, target.Hp, dmg, sector);
     }
 
+    // ホスト・確かめ用: 化物の耐久を撃たれた時と同じ道で減らす (段を変えて大技を確かめる)
+    internal static bool HostDebugHurtMonster(byte pid, float dmg)
+    {
+        var c = AmongUsClient.Instance;
+        if (!c || !c.AmHost) return false;
+        var lp = PlayerControl.LocalPlayer;
+        Pilot target;
+        if (lp && pid == lp.PlayerId)
+        {
+            target = HostSelf;
+            if (!Arena.Active || Arena.LocalModel != 1) return false;
+            if (target.Hp < 0 || target.Life != _life) { target.Life = _life; target.HpMax = Arena.MaxHp(1); target.Hp = Battle.SeedHp(1, target.HpMax); target.DeadAt = -1; }
+            target.Model = 1;
+        }
+        else
+        {
+            target = Pilots[pid];
+            if (target == null || Mono() - target.LastRecv > 1.5 || target.Model != 1) return false;
+            if (target.Hp < 0) { target.HpMax = Arena.MaxHp(1); target.Hp = Battle.SeedHp(1, target.HpMax); target.DeadAt = -1; }
+        }
+        if (target.Hp <= 0) return false;
+        ApplyHost(pid, target, dmg, -1);
+        return true;
+    }
+
     // ホスト: 化物の技 (舌・噛みつき) の傷を席の船へ。申告の確かめは Battle がする。傷を入れたら true
     internal static bool HostStrike(byte pid, float dmg, int sector = -1)
     {

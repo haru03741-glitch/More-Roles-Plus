@@ -32,6 +32,8 @@ internal static unsafe class ModelBank
         public FlightNative.Part[] Parts;
         public int[] MarkerPart;
         public Vector3 Min, Max;
+        // 普段の描く範囲と、シェーダが場面のどこへでも動かす時 (大技) の範囲。版 8 だけ違う
+        public Bounds Rest, Wide;
     }
 
     internal static readonly string[] Names = { "skeld", "monster" };
@@ -135,8 +137,18 @@ internal static unsafe class ModelBank
             mesh.triangles = tri;
             // 動く部品 (開く翼・回る板) が外へ出ても消えないよう、範囲を広めに取る
             mesh.bounds = new Bounds((mn + mx) * 0.5f, (mx - mn) * 1.4f);
-            // シェーダが場面のどこへでも動かす物 (棺の編隊・大技の根と幕) を持つ形は、どこから見ても消えないよう範囲を場の広さにする
-            if (ver == 8) mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 20000f);
+            // 版 8 (棺の編隊・大技の物を持つ形): 普段は巣の上の編隊 (形の座標で上へ約 1000・横へ約 700) まで。
+            // 棺が狙いへ飛ぶ大技の間だけ、呼ぶ側が場の広さ (Wide) にする (広いままだと背を向けても毎フレーム描く)
+            m.Rest = mesh.bounds;
+            m.Wide = new Bounds(Vector3.zero, Vector3.one * 20000f);
+            if (ver == 8)
+            {
+                var b = mesh.bounds;
+                b.Encapsulate(new Vector3(-1000f, -300f, -1000f)); // 根を張った体が上下に傾いても、場面の上に組む編隊が形の座標の範囲から出ない広さ
+                b.Encapsulate(new Vector3(1000f, 1150f, 1000f));
+                m.Rest = b;
+                mesh.bounds = name == "rite" ? m.Wide : b;
+            }
             m.Mesh = mesh;
         }
         int sn = I();
