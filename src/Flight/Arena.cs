@@ -120,7 +120,6 @@ internal static unsafe class Arena
         Build();
         if (city && !FlightCity.Build(_root.transform, Layer, 20261118u, _world, Stage == 2)) city = false;
         ApplyStage(city);
-        BossLook();
         FlightPost.Begin(_cam);
 
         _shipN = 0;
@@ -252,13 +251,15 @@ internal static unsafe class Arena
     internal static Vector4 BossFx = new(0.2f, 90f, 1f, 0.8f);
     internal static Vector4 BossColor = new(1f, 0.5f, 0.58f, 420f);
     private static readonly int _bossId = Shader.PropertyToID("_MrpFltBoss");
+    private static bool _cityStage;
 
     internal static void BossLook()
     {
         float k = DrawScale(1);
         FlightPost.BossScale = k;
         Shader.SetGlobalVector("_MrpFltBossCol", new Vector4(BossColor.x, BossColor.y, BossColor.z, BossColor.w * k));
-        Shader.SetGlobalVector("_MrpFltBossFx", new Vector4(BossFx.x, BossFx.y * k, BossFx.z, BossFx.w));
+        // 宇宙には光を散らす霞が無いので、散乱は夜の街だけ
+        Shader.SetGlobalVector("_MrpFltBossFx", new Vector4(_cityStage ? BossFx.x : 0f, BossFx.y * k, BossFx.z, BossFx.w));
     }
 
     // 確かめ用: 画面の仕上げを作り直す (入切・描く解像度を変えた時)
@@ -429,6 +430,8 @@ internal static unsafe class Arena
     // 場所ごとの光と空: 宇宙 = 恒星の白い光と青い縁の照り返し・夜の街 = 弱い月明かりと下の街明かりの赤
     private static void ApplyStage(bool city)
     {
+        _cityStage = city;
+        BossLook();
         _skyR.sharedMaterial = MrpBundle.FlightMaterials[city ? 6 : 2];
         if (city)
         {
