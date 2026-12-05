@@ -55,7 +55,8 @@ Shader "MRP/FlightLamp"
                 else if (cls > 1.5) on = 0.55 + 0.45 * sin(t * 1.9 + v.uv.y);
                 // 警報の間: 電池で動く航空障害灯 (組 1) だけが揃ってゆっくり脈打ち、ほかの灯は停電の前線が来ると消える (街の壁と同じ決まり)
                 float s = _MrpCityAlarm.x;
-                float p = frac(max(s, 0.0) / 2.2) * 2.2;
+                // 化物が電気を吸っている間 (警報の時計が止まっている) も障害灯は自分の時計で脈打つ
+                float p = frac((s > -100.0 ? max(s, 0.0) : t) / 2.2) * 2.2;
                 float beat = smoothstep(0.0, 0.08, p) * exp(-p / 0.8);
                 if (cls > 0.5 && cls < 1.5) on = lerp(on, 0.22 + 1.4 * beat, _MrpCity.x);
                 else

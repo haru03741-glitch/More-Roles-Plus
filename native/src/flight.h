@@ -170,6 +170,7 @@ struct Ship
     float abyssLen;              // 光の柱が今届いている長さ (ビルに当たるとそこで止まる)・abyssBurn = 棟を焼く削りの溜まり
     float abyssBurn;
     float abyssBlast;            // 柱の当たり所の大きな崩れ (爆ぜ) までの残り
+    float abyssHit;              // 柱が物に当たり続けている秒 (0 = 当たっていない・当たり始めの爆ぜを 1 回だけ出す)
     float rear, rearV, jawPrev, beamPrev, chargePrev; int32_t snapped, stagePrev; // 根を張った化物の描く姿: のけぞり (度)・前の刻みの顎と柱・噛んだ突き出しを出したか
     int32_t anchored;            // 根を張って動かない (向きだけ回る)
     float anchorYaw, anchorPitch; // 根を張った形の向き (ラジアン)
@@ -304,7 +305,7 @@ struct FrameArgs
     int32_t boltN;          // 書いた発数
     Event* evOut;           // 出来事
     int32_t evCap, evN;
-    float* hud;             // 速さ・加速の残り・耐久・回避の待ち・宙返りの待ち・揺れ・溜め・後ろに付かれた・噴射の出力・姿勢制御の噴射の強さ (10 個)
+    float* hud;             // 速さ・加速の残り・耐久・回避の待ち・宙返りの待ち・揺れ・溜め・後ろに付かれた・噴射の出力・姿勢制御の噴射の強さ・根を張った化物が体を回す強さ (11 個)
     int32_t steps;          // 回した固定刻みの数
     uint8_t* fxVerts;       // 火花・炎・煙・塵の頂点 (弾と同じ形・1 枚 4 頂点)
     int32_t fxCap, fxPrev, fxN;

@@ -1087,7 +1087,7 @@ Shader "MRP/FlightCity"
                     }
                     c = i.col.rgb * grad * form;
                     // 停電の間は下からの光が消え、てっぺんと展望台の障害灯の脈にだけ赤く浮かぶ
-                    float p = frac(max(_MrpCityAlarm.x, 0.0) / 2.2) * 2.2;
+                    float p = frac((_MrpCityAlarm.x > -100.0 ? max(_MrpCityAlarm.x, 0.0) : _Time.y) / 2.2) * 2.2;
                     float beat = smoothstep(0.0, 0.08, p) * exp(-p / 0.8);
                     c *= lerp(0.08 + 0.4 * beat * saturate(hgt / 300.0), 1.0, i.power);
                     // 細い鉄骨は覆う割合だけ暗く。塔は格子が重なって不透明の一番手前だけが残るので根を取って明るめに、

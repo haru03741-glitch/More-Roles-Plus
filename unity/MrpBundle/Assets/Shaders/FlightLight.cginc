@@ -9,16 +9,23 @@
 float4 _MrpFltBoss;    // xyz = 化物の光の世界の位置・w = 強さ (0 = 化物がいない)
 float4 _MrpFltBossCol; // rgb = 光の色・a = 光の届く半径
 float4 _MrpFltBossFx;  // x = 霞の散乱の強さ・y = 光の芯の半径・z = 照りの強さ・w = 照らす強さ
-float4 _MrpFltSag;     // 化物が力を使う間に電気が吸われる所: xy = 巣の世界の xz・z = 半径・w = 沈みの深さ (0 = 何もない)
+float4 _MrpFltSag;     // 化物が電気を吸う所: xy = 巣の世界の xz・z = 停電の前線の半径・w = 吸う深さ (0 = 何もない・1 = 前線の内側が全部消える)
 
-// 化物に電気を吸われた明かりの明るさの倍率 (seed = 建物や灯の種)。巣に近いほど深く沈み、蛍光灯のように不揃いにまたたく
+// 化物に電気を吸われた明かりの明るさの倍率 (seed = 建物や灯の種)。前線が届いた建物から消え、手前の帯では不揃いにまたたく。
+// 建物ごとに耐える深さが違うので、吸う深さが浅い時は一部だけが消え、戻る時もばらばらにまたたいて点き直す
 float MonsterSag(float2 xz, float seed)
 {
-    float sg = _MrpFltSag.w * saturate(1.0 - length(xz - _MrpFltSag.xy) / max(_MrpFltSag.z, 1.0));
-    float3 q = frac(float3(seed * 0.731, floor(_Time.y * 11.0 + seed * 0.37), seed * 0.173) * 0.1031);
+    if (_MrpFltSag.w <= 0.0) return 1.0;
+    float3 q = frac(float3(seed * 0.731, seed * 0.173, seed * 0.419) * 0.1031);
     q += dot(q, q.yzx + 33.33);
-    float fl = frac((q.x + q.y) * q.z);
-    return 1.0 - sg * (0.4 + 0.6 * step(fl, sg * 0.65));
+    float h1 = frac((q.x + q.y) * q.z), h2 = frac((q.y + q.z) * q.x);
+    float reach = saturate((_MrpFltSag.z - length(xz - _MrpFltSag.xy)) / 160.0 + h1 * 0.8 - 0.4);
+    float x = (_MrpFltSag.w * reach - (0.05 + 0.8 * h2)) / 0.12;
+    if (x <= 0.0) return 1.0;
+    if (x >= 1.0) return 0.0;
+    float3 f = frac(float3(seed * 0.537, floor(_Time.y * 13.0 + seed * 0.37), seed * 0.291) * 0.1031);
+    f += dot(f, f.yzx + 33.33);
+    return step(0.3 + 0.65 * x, frac((f.x + f.y) * f.z));
 }
 
 // 化物の光に照らされる量 (反射の割合を掛ける前)。光へ向いた面ほど明るく、裏にも少しだけ回る

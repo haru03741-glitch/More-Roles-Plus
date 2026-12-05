@@ -220,6 +220,7 @@ internal static unsafe class FlightCity
         if (!Real) FlightCars.Tick(dt);
         if (_alarmS < 0f)
         {
+            ApplyDark(0f);
             _nextAlarm -= dt;
             if (_nextAlarm <= 0f) StartAlarm(20f);
             return;
@@ -238,14 +239,7 @@ internal static unsafe class FlightCity
         // 街全体の暗さ (空と霞): 前線が街の中ほどへ届く 6 秒で暗くなり、戻り始めて 3 秒で明るさを返す
         float dark = Math.Min(1f, s / 6f) * (1f - Math.Clamp((s - _alarmD) / 3f, 0f, 1f));
         dark = dark * dark * (3f - 2f * dark);
-        if (Math.Abs(dark - _dark) > 0.004f || (dark == 0f) != (_dark == 0f))
-        {
-            _dark = dark;
-            Shader.SetGlobalVector(_cityId, new Vector4(dark, Ground, 1f, _carLost));
-            float k = 1f - 0.45f * dark;
-            Shader.SetGlobalVector(_skyId, new Vector4(Sky.x * k, Sky.y * k, Sky.z * k, Sky.w));
-            Lit(1f - 0.85f * dark);
-        }
+        ApplyDark(dark);
         // 毎フレーム書く値は構造体のフィールドだけを変えて渡す (Vector4 の生成は interop)
         _alarmV.x = s;
         Shader.SetGlobalVector(_alarmId, _alarmV);
@@ -303,18 +297,50 @@ internal static unsafe class FlightCity
     {
         _alarmS = -1f;
         _dark = 0f;
+        _monsterDark = 0f;
         Shader.SetGlobalVector(_cityId, new Vector4(0f, Ground, 1f, _carLost));
         Shader.SetGlobalVector(_alarmId, new Vector4(-1000f, 0f, 0f, 0f));
         Shader.SetGlobalVector(_skyId, Sky);
         Lit(1f);
     }
 
+    // 化物が電気を吸っている間の街全体の暗さ (0..1・MonsterFx が毎フレーム書く)
+    internal static float MonsterDark;
+    private static float _monsterDark;
+
+    // 街全体の暗さ (空と霞・壁の照り返し・縁の光) を、警報の停電と化物の吸い込みの暗い方で書く (変わった時だけ)。
+    // 警報は非常の電気が残る暗さ、化物は街じゅうの電気を吸い尽くすので空の照り返しまでほぼ落とす
+    private static void ApplyDark(float alarm)
+    {
+        float m = MonsterDark;
+        if (Math.Abs(alarm - _dark) <= 0.004f && Math.Abs(m - _monsterDark) <= 0.004f
+            && (alarm == 0f) == (_dark == 0f) && (m == 0f) == (_monsterDark == 0f)) return;
+        _dark = alarm;
+        _monsterDark = m;
+        float dark = Math.Max(alarm, m);
+        // 化物の前線が走る間は毎フレーム変わるので、書く値は構造体のフィールドだけを変えて渡す (Vector4 の生成は interop)
+        _cityV.x = dark; _cityV.y = Ground; _cityV.z = 1f; _cityV.w = _carLost;
+        Shader.SetGlobalVector(_cityId, _cityV);
+        float k = Math.Min(1f - 0.45f * alarm, 1f - 0.88f * m);
+        _skyV.x = Sky.x * k; _skyV.y = Sky.y * k; _skyV.z = Sky.z * k; _skyV.w = Sky.w;
+        Shader.SetGlobalVector(_skyId, _skyV);
+        // 縁の光と塵は 0.02 刻みで変わった時だけ (シムへ値を渡し直すのは重い)
+        float lit = (float)Math.Round((1f - 0.85f * dark) * 50f) / 50f;
+        if (lit != _lit) Lit(lit);
+    }
+    private static Vector4 _cityV, _skyV, _rimV;
+    private static float _lit = 1f;
+    private static int _rimId, _dustIdx = -2;
+
     // 街の明かりの照り返しで光る物 (船の縁の赤・塵) を停電の暗さに合わせる。lit = 1 普段・小さいほど暗い
     private static void Lit(float lit)
     {
-        Shader.SetGlobalVector(Shader.PropertyToID("_MrpFltRim"), new Vector4(Rim.x, Rim.y, Rim.z, Rim.w * lit));
-        int i = FlightParams.Find("dustAlpha");
-        if (i >= 0) FlightParams.Values[i] = DustAlpha * lit;
+        _lit = lit;
+        if (_rimId == 0) _rimId = Shader.PropertyToID("_MrpFltRim");
+        _rimV.x = Rim.x; _rimV.y = Rim.y; _rimV.z = Rim.z; _rimV.w = Rim.w * lit;
+        Shader.SetGlobalVector(_rimId, _rimV);
+        if (_dustIdx == -2) _dustIdx = FlightParams.Find("dustAlpha");
+        if (_dustIdx >= 0) FlightParams.Values[_dustIdx] = DustAlpha * lit;
         Arena.PushParams();
     }
 

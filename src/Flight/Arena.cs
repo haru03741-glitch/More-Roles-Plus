@@ -351,7 +351,7 @@ internal static unsafe class Arena
         _fxPrev = 0;
         _shipOut = (float*)NativeMemory.AllocZeroed((nuint)(FlightNative.MaxShips * 8 * 4));
         _camOut = (float*)NativeMemory.AllocZeroed(8 * 4);
-        _hud = (float*)NativeMemory.AllocZeroed(10 * 4);
+        _hud = (float*)NativeMemory.AllocZeroed(11 * 4);
         _ev = (FlightNative.Event*)NativeMemory.AllocZeroed((nuint)(MaxEvents * sizeof(FlightNative.Event)));
         _boltPrev = 0;
     }
@@ -740,7 +740,7 @@ internal static unsafe class Arena
             FlightNative.Get(_world, _local, so);
             FlightWire.SendState(new Vector3(so[0], so[1], so[2]), new Vector3(so[3], so[4], so[5]), new Quaternion(so[6], so[7], so[8], so[9]), LocalModel, LocalTeam, FlightNative.GetDodge(_world, _local));
         }
-        FlightSound.Tick(_hud[8], _hud[9]);
+        FlightSound.Tick(_hud[8], _hud[9], LocalModel == 1 && MonsterRooted ? _hud[10] : -1f);
         float frameDt = Time.deltaTime;
         FlightSound.TickScrape(frameDt);
         FlightCity.Tick(frameDt);

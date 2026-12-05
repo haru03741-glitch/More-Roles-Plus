@@ -50,8 +50,9 @@ Shader "MRP/FlightFx"
                 float m;
                 if (i.uv.x >= 9.5)
                 {
-                    // 化物の光の柱: a = 根元 (目) 0 → 先 1・y = 軸からの横 (-1..1)・lv = 層 (0 外の淡い光・1 中の光・2 白い芯)。
-                    // 柱の中の明るさの濃淡は先から目へ流れる (捕らえた物を引き寄せる向き)。先は溶けるように消える
+                    // 化物の光の柱: a = 根元 (目) 0 → 先 1・y = 軸からの横 (-1..1)・lv = 層 (0 外の淡い光・1 中の光・2 白い芯・3 焼けた空気)。
+                    // 柱の中の明るさの濃淡は先から目へ流れる (捕らえた物を引き寄せる向き)。先は溶けるように消える。
+                    // 焼けた空気の層は縁が大きく沸き立ち、まだらに揺らぐ (熱で空気が膨らむ)
                     float a = saturate(i.uv.x - 10.0);
                     float lv = floor(i.uv.y * 0.5);
                     float y = abs((i.uv.y - lv * 2.0) * 2.0 - 1.0);
@@ -59,10 +60,19 @@ Shader "MRP/FlightFx"
                     float n2 = tex2D(_Noise, float2(a * 5.3 + _Time.y * 4.1, y * 0.6 + 0.5 + lv * 0.37)).r;
                     float flow = 0.65 + 0.5 * n1 + 0.25 * n2;
                     float env = 0.8 + 0.2 * n2;
-                    float prof = lv < 0.5 ? pow(saturate(1.0 - y / env), 2.2) : (lv < 1.5 ? pow(saturate(1.0 - y / env), 1.6) : pow(saturate(1.0 - y / (0.55 * env)), 1.8));
-                    float along = smoothstep(0.0, 0.03, a) * (1.0 - smoothstep(0.72 + 0.12 * n1, 1.0, a));
-                    m = prof * along * (lv > 1.5 ? 0.85 + 0.3 * n1 : flow);
-                    return half4(i.color.rgb * m * (1.0 + _MrpFltHdr * 0.8), 0);
+                    float prof;
+                    if (lv > 2.5)
+                    {
+                        float n3 = tex2D(_Noise, float2(a * 1.3 - _Time.y * 0.9, y * 0.45 + i.wn.y * 0.3)).r;
+                        float edge = 0.45 + 0.75 * n3 * n1;
+                        prof = pow(saturate(1.0 - y / edge), 2.6) * (0.55 + 0.9 * n3);
+                    }
+                    // 中の光は縁のはっきりした熱い束・白い芯は太さの揃った棒 (縁だけ細くぼける) にして、重い光の量を見せる
+                    else prof = lv < 0.5 ? pow(saturate(1.0 - y / env), 2.2) : (lv < 1.5 ? pow(saturate(1.0 - y / env), 0.9) : 1.0 - smoothstep(0.5 * env, 0.85 * env, y));
+                    float along = smoothstep(0.0, 0.03, a) * (1.0 - smoothstep(0.9 + 0.05 * n1, 1.0, a));
+                    m = prof * along * (lv > 1.5 && lv < 2.5 ? 0.85 + 0.3 * n1 : flow);
+                    // 白い芯は画面の仕上げで強くにじむほど明るく (光の量の重さ)
+                    return half4(i.color.rgb * m * (1.0 + _MrpFltHdr * (lv > 1.5 && lv < 2.5 ? 2.4 : 1.0)), 0);
                 }
                 if (i.uv.x < -7.5)
                 {

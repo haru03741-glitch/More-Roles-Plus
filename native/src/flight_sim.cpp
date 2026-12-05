@@ -1168,6 +1168,49 @@ static void AbyssBiteCity(World* w, Ship& s, int idx, Q4 q)
     if (bld >= 0 && !s.remote) Emit(w, EvBuilding, idx, bld, 0x10000, hp, AbyssBiteDmg);
 }
 
+// 柱が当たり続けている所 (0.08 秒ごと・どの画面でも同じ柱から出る): 当たり所は白く焼け、溶けた滴が弧を描いて飛んで冷めながら落ち、
+// 焼けた物から太い黒煙が立ちのぼる。路面なら砕けた舗装の塊が跳ね、熱で膨らんだ空気が土煙を地面に沿って押し広げる。
+// 遠く (1500 より先) では細かい滴と塊を出さない (粒の枠を船の爆発や煙に残す)
+static void FxBeamImpact(World* w, V3 p, V3 n, V3 td, float K, bool ground)
+{
+    static const uint8_t white0[4] = { 255, 250, 235, 0 }, white1[4] = { 255, 140, 60, 0 };
+    static const uint8_t melt0[4] = { 255, 225, 150, 0 }, melt1[4] = { 220, 55, 10, 0 };
+    static const uint8_t smoke0[4] = { 70, 34, 24, 215 }, smoke1[4] = { 14, 10, 10, 0 };
+    static const uint8_t surge0[4] = { 64, 44, 42, 175 }, surge1[4] = { 16, 12, 13, 0 };
+    static const uint8_t glow0[4] = { 255, 120, 40, 0 }, glow1[4] = { 60, 8, 2, 0 };
+    static const uint8_t fire0[4] = { 255, 190, 90, 40 }, fire1[4] = { 190, 45, 12, 0 };
+    static const uint8_t tar0[4] = { 200, 80, 30, 245 }, tar1[4] = { 30, 26, 26, 225 };
+    V3 out = norm(n - td * 0.3f, n);
+    bool nearCam = dot(p - ld(w->camP), p - ld(w->camP)) < 1500.0f * 1500.0f;
+    Emit(w, 0, p + n * (2.0f * K), v3(0, 0, 0), 0.14f, 36.0f * K, 56.0f * K, 0, white0, white1);
+    for (int i = 0; nearCam && i < 3; i++)
+    {
+        V3 d = norm(out + rdir(w) * 0.7f + v3(0, 0.45f, 0), out);
+        Emit(w, 1, p + d * (3.0f * K), d * rr(w, 18, 42), rr(w, 1.6f, 2.6f), 1.1f * K, 0.5f * K, 0.05f, melt0, melt1)->g = Gravity;
+    }
+    // 焼けた所が赤く光ったまま残り、ゆっくり冷めて暗くなる (消えた街の中で壊れた跡が見える)
+    if (rnd(w) < 0.5f)
+        Emit(w, 0, p + n * (1.5f * K) + rdir(w) * (8.0f * K), v3(0, 0, 0), rr(w, 5.0f, 7.0f), rr(w, 16, 24) * K, rr(w, 9, 14) * K, 0, glow0, glow1);
+    // 燃え上がる炎と、下から火に照らされた太い煙
+    Emit(w, 0, p + out * (4.0f * K) + rdir(w) * (3.0f * K), out * rr(w, 3, 8) + v3(0, rr(w, 10, 20), 0), rr(w, 0.8f, 1.4f), rr(w, 10, 16) * K, rr(w, 24, 36) * K, 0.8f, fire0, fire1);
+    if (rnd(w) < 0.45f)
+        Emit(w, 0, p + out * (8.0f * K) + rdir(w) * (4.0f * K), out * rr(w, 4, 10) + v3(rr(w, -3, 3), rr(w, 16, 28), rr(w, -3, 3)),
+             rr(w, 5.0f, 7.5f), rr(w, 14, 22) * K, rr(w, 70, 110) * K, 0.25f, smoke0, smoke1, rr(w, 0.05f, 0.2f));
+    if (!ground) return;
+    for (int i = 0; i < 2; i++)
+    {
+        float a = rr(w, 0, 6.2831853f);
+        V3 d = v3(cosf(a), 0.08f, sinf(a));
+        Emit(w, 0, p + d * (6.0f * K) + v3(0, 3.0f * K, 0), d * rr(w, 30, 70), rr(w, 2.0f, 3.2f), rr(w, 10, 16) * K, rr(w, 40, 64) * K, 1.1f, surge0, surge1);
+    }
+    for (int i = 0; nearCam && i < 2; i++)
+    {
+        V3 d = norm(v3(0, 1, 0) + rdir(w) * 0.8f - td * 0.3f, v3(0, 1, 0));
+        float sz = rr(w, 1.5f, 3.5f) * K;
+        Emit(w, 2, p + d * (2.0f * K), d * rr(w, 20, 45), rr(w, 2.5f, 3.5f), sz, sz * 0.9f, 0.1f, tar0, tar1)->g = Gravity;
+    }
+}
+
 void StepAbyss(World* w, Ship& s, int idx, float dt)
 {
     static const uint8_t mote0[4] = { 255, 236, 190, 0 }, mote1[4] = { 200, 120, 255, 0 };
@@ -1176,7 +1219,7 @@ void StepAbyss(World* w, Ship& s, int idx, float dt)
     float target = s.sig[SgAimPitch];
     s.abyssV = s.remote ? approach(s.abyssV, target, 18.0f, dt) : target;
     float v = s.abyssV;
-    if (v < 0.01f) { s.abyssEmit = 0; return; }
+    if (v < 0.01f) { s.abyssEmit = 0; s.abyssHit = 0; return; }
     float c = clampf(v / 0.3f, 0, 1), e = clampf((v - 0.3f) / 0.7f, 0, 1);
     V3 tp, td;
     if (!AbyssTip(w, s, tp, td)) return;
@@ -1200,15 +1243,33 @@ void StepAbyss(World* w, Ship& s, int idx, float dt)
             V3 hp = tp + td * s.abyssLen;
             int bld = !ground && cb >= 0 ? w->city->box[cb].bld : -1;
             V3 n = ground ? v3(0, 1, 0) : norm(cn, td * -1.0f);
+            // 当たり所の近くにいるほど画面が揺れる (焼き切る重さ・どの画面でも自分のカメラからの距離で)
+            {
+                float dc = len(hp - ld(w->camP));
+                float near_ = clampf(1.0f - dc / (1400.0f * K), 0, 1);
+                w->shake += dt * 2.4f * near_ * near_;
+            }
             s.abyssBurn += dt;
             s.abyssBlast -= dt;
+            // 当たり始め: 当たり所が一気に爆ぜて火の玉と光が広がり、塊が四方へ飛ぶ (水面は水柱だけ)
+            if (s.abyssHit <= 0 && !CityWet(w->city, hp.x, hp.z))
+            {
+                FxExplode(w, hp + n * (6.0f * K), 1.1f * K);
+                FxGougeBurst(w, hp, n, K);
+                AddLight(w, hp + n * (20.0f * K), 260.0f * K, 2.4f, 1.4f, 0.7f, 2.2f);
+            }
+            s.abyssHit += dt;
             bool wet = ground && CityWet(w->city, hp.x, hp.z);
             if (s.abyssBurn > 0.08f)
             {
                 FxHit(w, hp, td * (-120.0f * K));
                 if (wet) FxWater(w, hp, td * (120.0f * K), true);
-                else if (ground) FxGround(w, hp, td * (120.0f * K));
-                else FxGouge(w, hp, n, td, K);
+                else
+                {
+                    if (ground) FxGround(w, hp, td * (120.0f * K));
+                    else FxGouge(w, hp, n, td, K);
+                    FxBeamImpact(w, hp, n, td, K, ground);
+                }
                 if (bld >= 0 && !s.remote) Emit(w, EvBuilding, idx, bld, 0x10000, hp, AbyssBurnDps * s.abyssBurn);
                 s.abyssBurn = 0;
             }
@@ -1220,18 +1281,26 @@ void StepAbyss(World* w, Ship& s, int idx, float dt)
                 else
                 {
                     FxGougeBurst(w, hp, n, K);
-                    if (bld >= 0) AbyssScorch(w, hp + n * 4.0f, n, bld);
+                    // 薙いだ跡が燃え残る (路面の焼け跡も 18 秒くすぶる)
+                    AbyssScorch(w, hp + n * 4.0f, n, bld);
                     if (ground) Emit(w, EvGround, idx, 0, 1, hp, 0);
                 }
             }
         }
-        else s.abyssBlast = 0;
+        else { s.abyssBlast = 0; s.abyssHit = 0; }
     }
+    else s.abyssHit = 0;
     V3 sv = ld(s.v);
     float I = 0.5f * c + 1.3f * e;
-    AddLight(w, tp + td * (8.0f * K + e * reach * 0.45f), (70.0f + 170.0f * e) * K, 1.0f * I, 0.8f * I, 0.55f * I, 0.1f, -1, v3(0, 0, 0), 760 + idx);
-    // 柱の先が届いた所も照らす (捕らえられる船が光に包まれる・受ける側からは柱が自分の船の陰になるので、これが一番の合図)
-    if (e > 0) AddLight(w, tp + td * s.abyssLen, (90.0f * e + 30.0f) * K, 1.6f * e, 1.3f * e, 0.95f * e, 0.1f, -1, v3(0, 0, 0), 770 + idx);
+    AddLight(w, tp + td * (8.0f * K + s.abyssLen * 0.3f), (90.0f + 200.0f * e) * K, 1.1f * I, 0.85f * I, 0.6f * I, 0.1f, -1, v3(0, 0, 0), 760 + idx);
+    // 柱の先が届いた所も照らす (捕らえられる船が光に包まれる・受ける側からは柱が自分の船の陰になるので、これが一番の合図)。
+    // 物に当たっていれば当たり所が白く焼けて周りの壁を強く照らし、柱の中ほども街を照らす (消えた街の中で柱だけが光る)
+    if (e > 0)
+    {
+        bool hit = s.abyssLen < e * reach - 1.0f;
+        AddLight(w, tp + td * (s.abyssLen - (hit ? 10.0f * K : 0.0f)), ((hit ? 170.0f : 90.0f) * e + 30.0f) * K, 2.2f * e, 1.6f * e, 1.05f * e, 0.1f, -1, v3(0, 0, 0), 770 + idx);
+        AddLight(w, tp + td * (s.abyssLen * 0.7f), (150.0f * e) * K, 0.8f * e, 0.6f * e, 0.5f * e, 0.1f, -1, v3(0, 0, 0), 780 + idx);
+    }
     s.abyssEmit -= dt;
     int guard = 0;
     while (s.abyssEmit <= 0 && guard++ < 8)
@@ -1335,7 +1404,8 @@ static int WriteAbyssMotes(World* w, FrameArgs* a, int n, const Ship& s, V3 cam,
     return n;
 }
 
-// 光の柱と目の光の板 (毎フレーム・描く位置から)。柱は軸に沿った板 3 枚 (外の淡い光・中の光・白い芯)。
+const int AbyssSegs = 8; // 柱の板を軸に沿って区切る数 (幅を区切りごとに揺らす)
+// 光の柱と目の光の板 (毎フレーム・描く位置から)。柱は軸に沿った板 4 層 (焼けた空気・外の淡い光・中の光・白い芯)。
 // uv.x = 10 (根元 = 目) → 11 (先)・uv.y = 横 (0..1) + 層 × 2。軸を正面から見るほど潰れるので薄くし、目の光が受け持つ
 int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
 {
@@ -1361,24 +1431,41 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
             V3 sx = cross(td, toCam);
             float sinv = len(sx);
             float fade = ss01(0.05f, 0.35f, sinv);
-            if (fade > 0.01f)
+            if (fade > 0.01f && n + 4 * AbyssSegs <= a->fxCap)
             {
-                // 柱は先へ広がる光の束 (根元の幅 → 先の幅)。外の淡い光は花の冠ほどの太さ
-                static const float W0[3] = { 70.0f, 30.0f, 11.0f }, W1[3] = { 150.0f, 62.0f, 20.0f };
-                static const float Cr[3][3] = { { 0.6f, 0.36f, 0.8f }, { 1.0f, 0.8f, 0.52f }, { 1.0f, 0.97f, 0.9f } };
-                static const float Gain[3] = { 80.0f, 170.0f, 255.0f };
+                // 柱は先へ広がる光の束 (根元の幅 → 先の幅)。外から: 焼けた空気の淡いにじみ (花の冠より太い)・外の光・中の光・白い芯。
+                // 軸に沿って区切り、幅を区切りごとに揺らす: 目から先へ押し出される光の塊が太く膨らんで流れ、縁は沸き立つ。
+                // 重い光の束に見せるため、芯は太さの揃った白い棒にして先まで明るさを保ち、外へ行くほど広く淡く
+                static const float W0[4] = { 140.0f, 80.0f, 44.0f, 22.0f }, W1[4] = { 240.0f, 130.0f, 64.0f, 28.0f };
+                static const float Cr[4][3] = { { 0.55f, 0.24f, 0.5f }, { 0.6f, 0.36f, 0.8f }, { 1.0f, 0.8f, 0.52f }, { 1.0f, 0.97f, 0.9f } };
+                static const float Gain[4] = { 52.0f, 110.0f, 230.0f, 255.0f };
+                static const int Lv[4] = { 3, 0, 1, 2 }; // シェーダの層 (0 外の光・1 中の光・2 白い芯・3 焼けた空気)
                 V3 dir = sx * (1.0f / sinv);
-                V3 tip = tp + td * L;
-                for (int l = 0; l < 3; l++)
+                float kk = (0.75f + 0.25f * e) * flick * K;
+                for (int l = 0; l < 4; l++)
                 {
-                    float k = (0.75f + 0.25f * e) * flick * K;
-                    V3 s0 = dir * (W0[l] * k), s1 = dir * (W1[l] * k);
-                    V3 vs[4] = { tp - s0, tp + s0, tip + s1, tip - s1 };
-                    float lv = (float)l * 2.0f;
-                    float uv[4][2] = { { 10, lv }, { 10, lv + 1 }, { 11, lv + 1 }, { 11, lv } };
+                    float lv = (float)Lv[l] * 2.0f;
                     float g = Gain[l] * fade * (0.6f + 0.4f * e);
                     uint8_t col[4] = { (uint8_t)clampf(Cr[l][0] * g, 0, 255), (uint8_t)clampf(Cr[l][1] * g, 0, 255), (uint8_t)clampf(Cr[l][2] * g, 0, 255), 0 };
-                    PutQuad(out, n++, vs, col, uv);
+                    V3 pa = tp;
+                    float fa = 0, wa = W0[l] * kk;
+                    for (int j = 1; j <= AbyssSegs; j++)
+                    {
+                        float f = (float)j / AbyssSegs;
+                        // 目から先へ流れる塊 (1 秒に 2.6 個・柱の長さの 1/2.2 ごと) と、縁の細かい沸き
+                        float ph = f * 2.2f - tm * 2.6f;
+                        float lump = sinf(6.2831853f * (ph - floorf(ph)));
+                        lump = lump > 0 ? lump * lump * lump : 0;
+                        float boil = 0.07f * sinf(f * 23.0f + tm * 31.0f + l * 1.7f) + 0.05f * sinf(f * 41.0f - tm * 47.0f + l);
+                        float wb = (W0[l] + (W1[l] - W0[l]) * f) * kk * (1.0f + (l == 3 ? 0.1f : 0.22f) * lump + boil);
+                        if (j == AbyssSegs) wb = (W0[l] + (W1[l] - W0[l]) * f) * kk;
+                        V3 pb = tp + td * (L * f);
+                        V3 s0 = dir * wa, s1 = dir * wb;
+                        V3 vs[4] = { pa - s0, pa + s0, pb + s1, pb - s1 };
+                        float uv[4][2] = { { 10 + fa, lv }, { 10 + fa, lv + 1 }, { 10 + f, lv + 1 }, { 10 + f, lv } };
+                        PutQuad(out, n++, vs, col, uv);
+                        pa = pb; fa = f; wa = wb;
+                    }
                 }
             }
             // 軸を正面から見た時の柱: 柱に沿った輪切りの光 (正面ほど濃い)。受ける側からは光の束が迫って見える
@@ -1397,15 +1484,25 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
                     PutQuad(out, n++, vs, gc, uvRound);
                 }
             }
-            // 柱の先のにじみ
-            if (n < a->fxCap)
+            // 柱の先のにじみ。物に当たっている時は当たり所が白く焼けて目を焼く (広い熱のにじみ + 白い芯)
+            bool hitting = s.abyssLen < e * AbyssReach(w, s) - 1.0f;
+            if (n + 2 <= a->fxCap)
             {
-                float rs = 70.0f * e * K;
-                V3 at = tp + td * (L - 30.0f * K);
-                uint8_t gc[4] = { (uint8_t)(120 * e), (uint8_t)(95 * e), (uint8_t)(80 * e), 0 };
+                float rs = (hitting ? 150.0f : 70.0f) * e * K * flick;
+                V3 at = tp + td * (L - (hitting ? 8.0f : 30.0f) * K);
+                float gk = hitting ? 0.85f : 0.47f;
+                uint8_t gc[4] = { (uint8_t)clampf(255 * gk * e, 0, 255), (uint8_t)clampf(170 * gk * e, 0, 255), (uint8_t)clampf(110 * gk * e, 0, 255), 0 };
                 V3 r = cr * rs, u = cu * rs;
                 V3 vs[4] = { at - r - u, at + r - u, at + r + u, at - r + u };
                 PutQuad(out, n++, vs, gc, uvRound);
+                if (hitting)
+                {
+                    float cs = 46.0f * e * K * flick;
+                    uint8_t wc[4] = { (uint8_t)(255 * e), (uint8_t)(248 * e), (uint8_t)(230 * e), 0 };
+                    r = cr * cs; u = cu * cs;
+                    V3 vc[4] = { at - r - u, at + r - u, at + r + u, at - r + u };
+                    PutQuad(out, n++, vc, wc, uvRound);
+                }
             }
         }
         if (n + 2 <= a->fxCap)
@@ -4063,4 +4160,6 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
         if (lm.mk[i].kind == MkRcs && pi >= 0 && pi < lm.partN && s.partV[pi] > rcs) rcs = s.partV[pi];
     }
     a->hud[9] = rcs;
+    // 根を張った化物が体を回す強さ (化物の体の軋みの音の大きさ)
+    a->hud[10] = s.anchored ? clampf(fabsf(s.sig[SgYaw]) + fabsf(s.sig[SgPitch]), 0, 1) : 0;
 }

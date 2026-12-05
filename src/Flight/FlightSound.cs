@@ -43,10 +43,13 @@ internal static class FlightSound
         return s;
     }
 
-    // 毎フレーム (3D の場面の間だけ): thr = 噴射の出力 0..1・rcs = 姿勢制御の噴射の強さ 0..1
-    internal static void Tick(float thr, float rcs)
+    // 毎フレーム (3D の場面の間だけ): thr = 噴射の出力 0..1・rcs = 姿勢制御の噴射の強さ 0..1。
+    // turn >= 0 = 自分は根を張った化物 (turn = 体を回す強さ 0..1): 船の音の代わりに化物の体の音を鳴らす
+    internal static void Tick(float thr, float rcs, float turn = -1f)
     {
         if (!Ensure()) return;
+        if (turn >= 0f) { TickBody(turn); return; }
+        if (_bodyVol > 0f) StopBody();
         float vol = (0.22f + 0.38f * thr) * Duck;
         float pitch = 0.8f + 0.4f * thr;
         if (_vol < 0f) _engine.Play();
@@ -60,6 +63,48 @@ internal static class FlightSound
             _rcsVol = rv;
             _rcs.volume = rv;
         }
+    }
+
+    // 化物の体の音: 体の内側 (粘い体液の流れと泡・繊維の軋み) が小さく鳴り続け、回すと太い茎がねじれて軋み、
+    // 湿った組織が剥がれ、地中の根が舗装をこする音が回す強さで大きく・少し高くなる。回し終わっても体は遅れて付いてくるので、ゆっくり引く
+    private static AudioSource _body, _turn;
+    private static float _bodyVol = -1f, _turnVol = -1f, _turnPitch = -1f, _turnK;
+    private static void TickBody(float turn)
+    {
+        if (_vol >= 0f) { _engine.Stop(); _vol = _pitch = -1f; }
+        if (_rcsVol > 0f) { _rcs.Stop(); _rcsVol = -1f; }
+        if (!_body)
+        {
+            var b = Hearing.Clip("abyss_body");
+            var t = Hearing.Clip("abyss_turn");
+            if (!b || !t) return;
+            _body = Make(_sm, true, b);
+            _turn = Make(_sm, true, t);
+        }
+        float dt = Time.deltaTime;
+        float k = turn > _turnK ? 1f - (float)System.Math.Exp(-dt * 7f) : 1f - (float)System.Math.Exp(-dt * 1.6f);
+        _turnK += (turn - _turnK) * k;
+        float bv = (0.3f + 0.15f * _turnK) * Duck;
+        if (_bodyVol <= 0f) { _body.volume = bv; _body.Play(); _bodyVol = bv; }
+        else if (System.Math.Abs(bv - _bodyVol) > 0.01f) { _bodyVol = bv; _body.volume = bv; }
+        float tv = _turnK < 0.04f ? 0f : (0.15f + 0.65f * _turnK) * Duck;
+        if (System.Math.Abs(tv - _turnVol) > 0.01f || (tv == 0f) != (_turnVol <= 0f))
+        {
+            if (tv > 0f && _turnVol <= 0f) _turn.Play();
+            else if (tv <= 0f && _turnVol > 0f) _turn.Stop();
+            _turnVol = tv;
+            _turn.volume = tv;
+        }
+        float tp = 0.85f + 0.25f * _turnK;
+        if (System.Math.Abs(tp - _turnPitch) > 0.01f) { _turnPitch = tp; _turn.pitch = tp; }
+    }
+
+    private static void StopBody()
+    {
+        if (_body) _body.Stop();
+        if (_turn) _turn.Stop();
+        _bodyVol = _turnVol = _turnPitch = -1f;
+        _turnK = 0f;
     }
 
     internal static void Ignite()
@@ -255,6 +300,7 @@ internal static class FlightSound
         if (_carAlarm) _carAlarm.Stop();
         if (_presence) _presence.Stop();
         _presVol = -1f;
+        StopBody();
         Duck = 1f;
         _duckHold = 0f;
         _sirenVol = -1f;
