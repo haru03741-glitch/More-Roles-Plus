@@ -26,6 +26,8 @@ public class Plugin : BasePlugin
     public override void Load()
     {
         Logger = Log;
+        // 起動ごとのログを最初に作る (ここから後の行は、落ちても強制終了しても次の起動に残る)
+        Core.SessionLog.Start();
 #if !ANDROID
         Net.JoinLink.RegisterProtocol();
 #endif

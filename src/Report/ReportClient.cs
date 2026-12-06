@@ -366,11 +366,16 @@ internal static class ReportClient
     public static List<(string name, string path)> LogFiles()
     {
         Core.BepLogPath.Flush();
-        var list = new List<(string, string)>
+        Core.SessionLog.Flush(wait: true);
+        var list = new List<(string, string)>();
+        // 起動ごとのログ (LogOutput.log の中身も含む・行ごとの時刻つき) と、前の起動のログ (落ちて起動し直した後の報告用)。作れなかった時は LogOutput.log
+        if (Core.SessionLog.CurrentPath != null)
         {
-            ("LogOutput.log", Core.BepLogPath.Current),
-            ("ErrorLog.log", Path.Combine(BepInEx.Paths.BepInExRootPath, "ErrorLog.log")),
-        };
+            list.Add(("mrp.log", Core.SessionLog.CurrentPath));
+            if (Core.SessionLog.PreviousPath != null) list.Add(("previous.log", Core.SessionLog.PreviousPath));
+        }
+        else list.Add(("LogOutput.log", Core.BepLogPath.Current));
+        list.Add(("ErrorLog.log", Path.Combine(BepInEx.Paths.BepInExRootPath, "ErrorLog.log")));
 #if !ANDROID
         // Application.consoleLogPath は Android 版のゲームに無い (Android のログは logcat)
         try { list.Add(("Player.log", Application.consoleLogPath)); } catch { }

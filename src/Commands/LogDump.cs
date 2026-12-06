@@ -24,7 +24,13 @@ internal static class LogDump
             using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
             {
                 Core.BepLogPath.Flush();
-                n += Add(zip, Core.BepLogPath.Current, "LogOutput.log");
+                Core.SessionLog.Flush(wait: true);
+                if (Core.SessionLog.CurrentPath != null)
+                {
+                    n += Add(zip, Core.SessionLog.CurrentPath, "mrp.log");
+                    if (Core.SessionLog.PreviousPath != null) n += Add(zip, Core.SessionLog.PreviousPath, "previous.log");
+                }
+                else n += Add(zip, Core.BepLogPath.Current, "LogOutput.log");
                 n += Add(zip, Path.Combine(Paths.BepInExRootPath, "ErrorLog.log"), "ErrorLog.log");
                 n += Add(zip, Path.Combine(Application.persistentDataPath, "Player.log"), "Player.log");
                 n += Add(zip, Path.Combine(Application.persistentDataPath, "Player-prev.log"), "Player-prev.log");
