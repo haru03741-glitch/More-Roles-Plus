@@ -20,6 +20,7 @@ Shader "MRP/FlightCarGlow"
             #include "UnityCG.cginc"
             float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             #include "FlightCarCommon.cginc"
+            #include "FlightQuake.cginc"
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 d : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; float2 q : TEXCOORD0; float3 col : TEXCOORD1; };
@@ -56,7 +57,7 @@ Shader "MRP/FlightCarGlow"
                 // 芯は少なくとも約 2 画素。広げた分だけ暗くする (地面の Dot と同じ考え)
                 float r = tail > 0.5 ? 0.16 : 0.2;
                 float core = max(r, dist * 0.0024);
-                float4 vp = mul(UNITY_MATRIX_V, float4(wp, 1.0));
+                float4 vp = mul(UNITY_MATRIX_V, float4(wp + QuakeOffset(center, p.y), 1.0));
                 // 板は車の面の少し手前に出して、車体に半分埋もれないように
                 vp.xyz += mul((float3x3)UNITY_MATRIX_V, toCam) * 0.12;
                 vp.xy += v.normal.xy * core * 3.0;

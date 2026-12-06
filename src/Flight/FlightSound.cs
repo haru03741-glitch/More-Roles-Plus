@@ -334,6 +334,24 @@ internal static class FlightSound
         else if (kind == 1) _duckHold = 0f;
     }
 
+    // 化物の技の地面の波が自分の所を通った (k = 強さ 0..1)。弱い揺れはこもった音で
+    internal static void Quake(float k)
+    {
+        var sm = SoundManager.Instance;
+        if (!sm || k < 0.05f) return;
+        var clip = (k < 0.35f ? Hearing.Clip("abyss_quake_m") : null) ?? Hearing.Clip("abyss_quake");
+        if (clip) sm.PlaySound(clip, false, System.Math.Clamp(0.35f + 0.65f * k, 0f, 1f), sm.SfxChannel);
+    }
+
+    // 停電の前線が自分の船を通り、船の電気も吸われた (席の本人だけ)
+    internal static void Drain()
+    {
+        var sm = SoundManager.Instance;
+        if (!sm) return;
+        var clip = Hearing.Clip("abyss_drain");
+        if (clip) sm.PlaySound(clip, false, 0.6f, sm.SfxChannel);
+    }
+
     // 他の音を沈める倍率 (化物が力を溜めている間)。エンジンと警報に掛ける
     internal static float Duck = 1f;
     private static float _duckHold;

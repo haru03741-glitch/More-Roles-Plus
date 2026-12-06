@@ -4313,6 +4313,8 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
     if (dt < 0) dt = 0;
     if (w->prm[PTimeScale] > 0) dt *= w->prm[PTimeScale];
     w->acc += dt;
+    w->quakeT += dt;
+    if (w->quakeT > 600.0f) w->quakeT -= 600.0f;
     int steps = 0;
     for (int k = 0; k < w->shipN; k++)
         if (w->ship[k].alive && w->ship[k].remote)
@@ -4434,6 +4436,18 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
         Q4 rq = qmul(sq, qmul(qaxis(v3(0, 1, 0), w->view[0] * Deg), qaxis(v3(1, 0, 0), w->view[1] * Deg)));
         cpo = center + rot(rq, v3(0, 0, -fabsf(w->view[2])));
         cq = qlook(center - cpo, rot(sq, v3(0, 1, 0)));
+    }
+    // 地面の揺れ (化物の技の波・巣のまわりの震え・空気の殻): 2〜3 Hz の低い揺れで縦と横転に揺さぶる。
+    // 時刻の式で作る (乱数の並びを変えない)。確かめ用の固定の視点にも掛ける。重い揺れは位置のずれでは遠くが動かないので、向きを回して画面全体を揺らす
+    float qk = clampf(w->sag[7], 0, 3) * clampf(w->prm[PShakeK], 0, 2);
+    if (qk > 0.001f)
+    {
+        float t = w->quakeT;
+        float pitch = (0.6f * sinf(t * 15.1f) + 0.4f * sinf(t * 23.7f + 1.3f)) * qk * 0.55f * Deg;
+        float roll = (0.6f * sinf(t * 12.3f + 0.4f) + 0.4f * sinf(t * 19.9f + 2.1f)) * qk * 0.8f * Deg;
+        float yaw = 0.3f * sinf(t * 9.7f + 0.8f) * qk * 0.3f * Deg;
+        cq = qmul(cq, qmul(qaxis(v3(0, 1, 0), yaw), qmul(qaxis(v3(1, 0, 0), pitch), qaxis(v3(0, 0, 1), roll))));
+        cpo = cpo + rot(cq, v3(0.3f * sinf(t * 17.3f), sinf(t * 14.1f + 0.7f), 0) * (qk * 0.9f));
     }
     st(a->camOut, cpo);
     stq(a->camOut + 3, cq);

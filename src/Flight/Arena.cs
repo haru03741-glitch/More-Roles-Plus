@@ -444,6 +444,7 @@ internal static unsafe class Arena
         _retFar = conv;
         _ret1 = Reticle("MrpFlightReticle1", 2.2f);
         _ret2 = Reticle("MrpFlightReticle2", 3.2f);
+        _retDark = false; _drainT = 0f; _dummyBeamT = -1f;
         _gaugeBack = Bar("MrpFlightRiteGaugeBack", new Color32(0, 0, 0, 200), 99, out _);
         _gaugeFill = Bar("MrpFlightRiteGauge", new Color32(120, 255, 170, 230), 100, out _gaugeFillR);
         _gaugeState = -1;
@@ -721,6 +722,7 @@ internal static unsafe class Arena
             PartOut = _partPtr,
             LightOut = _lightPtr,
         };
+        if (_dummyBeamT >= 0f) DummyBeam(Time.deltaTime);
         // 化物の大技の反り (どの画面でも大技の経過時間から)。化物の番号は前のフレームの描く所で見つけた物
         if (_bossK >= 0) FlightNative.Aux(_world, _bossK, FlightNative.AuxRear, Rites.BodyRear);
         FlightNative.Frame(&a);
@@ -780,10 +782,22 @@ internal static unsafe class Arena
             float fdt = Time.deltaTime;
             _bossK = bossK;
             MonsterFx.Tick(fdt, bossK >= 0, boss.x + OriginX, boss.z);
-            // 前線の放電と閃光は C++ が描く (場面の座標で渡す)
+            // 地面と空気の揺れ (柱を出しているかと柱の線は、どの画面でも描いている柱から)
+            float* seg = stackalloc float[7];
+            bool beamOn = bossK >= 0 && FlightNative.AbyssSeg(_world, bossK, seg) != 0;
+            if (bossK >= 0)
+            {
+                // 回る速さは当たりの向きから (描く姿は息づきや体の遅れで揺れている)
+                float* bs = stackalloc float[10];
+                FlightNative.Get(_world, bossK, bs);
+                MonsterQuake.Tick(fdt, true, boss.x, boss.y, boss.z, bs[6], bs[7], bs[8], bs[9], _camOut[0], _camOut[1], _camOut[2], FlightCity.Ground, beamOn, OriginX);
+            }
+            else MonsterQuake.Tick(fdt, false, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, false, 0f);
+            FlightPost.SetBeam(beamOn, seg);
+            // 前線の放電と閃光は C++ が描く (場面の座標で渡す)・8 つ目はカメラの地面の揺れ
             float* sag = stackalloc float[8];
             sag[0] = boss.x; sag[1] = boss.z; sag[2] = MonsterFx.ArcR; sag[3] = MonsterFx.Arc;
-            sag[4] = MonsterFx.Charge; sag[5] = MonsterFx.FlashR; sag[6] = MonsterFx.Flash; sag[7] = 0f;
+            sag[4] = MonsterFx.Charge; sag[5] = MonsterFx.FlashR; sag[6] = MonsterFx.Flash; sag[7] = MonsterQuake.Camera;
             FlightNative.Sag(_world, sag);
             boss.w *= MonsterFx.Light;
             float bdist = -1f;
@@ -794,6 +808,18 @@ internal static unsafe class Arena
                 bdist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
             }
             FlightSound.TickMonster(fdt, bdist, bossK == _local);
+            // 停電の前線が自分の船の所を通る間は、船の電気も吸われて照準がまたたく (席の画面だけ)
+            if (bossK >= 0 && bossK != _local && _local >= 0)
+            {
+                float* lo = _shipOut + _local * 8;
+                float ex = lo[0] - boss.x, ez = lo[2] - boss.z;
+                if (MonsterFx.FrontAt(MathF.Sqrt(ex * ex + ez * ez)))
+                {
+                    if (_drainT <= 0f) FlightSound.Drain();
+                    _drainT = 1.3f;
+                }
+            }
+            TickDrain(fdt);
             FlightPost.SunWorld = boss;
             boss.x += OriginX;
             Shader.SetGlobalVector(_bossId, boss);
@@ -1238,6 +1264,47 @@ internal static unsafe class Arena
                 }
             }
         }
+    }
+
+    // 確かめ用: 自分が船の時に、的の化物に柱を 1 本撃たせる (遠くの化物の柱と同じ道 = 顎と柱の値を渡す)。
+    // 溜め 0.4 秒 → 伸び 0.18 秒 → 1.4 秒出して → 0.3 秒で引く
+    private static float _dummyBeamT = -1f;
+    internal static bool DebugDummyBeam()
+    {
+        if (!Active || LocalModel == 1) return false;
+        _dummyBeamT = 0f;
+        return true;
+    }
+
+    private static void DummyBeam(float dt)
+    {
+        float t = _dummyBeamT += dt;
+        float v = t < 0.4f ? 0.3f * t / 0.4f : t < 0.58f ? 0.3f + 0.7f * (t - 0.4f) / 0.18f : t < 1.98f ? 1f : 1f - (t - 1.98f) / 0.3f;
+        if (t > 2.28f) { v = 0f; _dummyBeamT = -1f; }
+        for (int k = 0; k < _shipN; k++)
+            if (k != _local && ShipModel[k] == 1 && ShipT[k] is not null) { FlightNative.Aux(_world, k, FlightNative.AuxAimPitch, v); RiteBeam[k] = v; RiteBeamAt[k] = Time.time; }
+    }
+
+    private static float _drainT, _drainClock;
+    private static bool _retDark;
+
+    // 吸われている間: 照準が不揃いに消えたり点いたりし、終わりに近いほど点いている時間が長い
+    private static void TickDrain(float dt)
+    {
+        bool dark = false;
+        if (_drainT > 0f)
+        {
+            _drainT -= dt;
+            _drainClock += dt;
+            float slot = MathF.Floor(_drainClock * 17f);
+            float h = (float)((Math.Sin(slot * 12.9898) * 43758.5453) % 1.0);
+            if (h < 0f) h += 1f;
+            dark = _drainT > 0f && h < 0.25f + 0.45f * Math.Min(_drainT / 1.3f, 1f);
+        }
+        if (dark == _retDark || _ret1 is null) return;
+        _retDark = dark;
+        _ret1.gameObject.SetActive(!dark);
+        _ret2.gameObject.SetActive(!dark);
     }
 
     private static void TickFlash()

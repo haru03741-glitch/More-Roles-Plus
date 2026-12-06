@@ -124,6 +124,8 @@ internal static class FlightCommands
                         else if (op == "open") Monster.ForceHold = true;
                         else if (op == "bite") Monster.ForceHold = false;
                         else if (op == "tongue") Monster.ForceTongue = true;
+                        // 自分が船の時: 的の化物に柱を撃たせる (席の画面の確かめ用)
+                        else if (op == "dummybeam") { if (!Arena.DebugDummyBeam()) { reply("ERR flight battle dummybeam (enter as a ship first)"); return; } }
                         // 攻撃のボタンを押す (本物の押下と同じ道): attack <秒> (0.1 = 噛みつき・1 = 柱・3 = 薙ぎ払い)
                         else if (op == "attack" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float asec)) Monster.PressAttack(asec);
                         // 化物の耐久を減らす (ホスト・段を変える): mhurt <量>
@@ -163,6 +165,10 @@ internal static class FlightCommands
                     return;
                 case "stat":
                     reply($"OK flight active={Arena.Active} {Arena.Stats}");
+                    return;
+                case "quake":
+                    // 確かめ用: 前に読んでからの揺れの一番大きい値 (カメラ・地面の波・震え・殻)
+                    reply($"OK flight quake {MonsterQuake.TakeInfo()}");
                     return;
                 case "props":
                     {

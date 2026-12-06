@@ -191,6 +191,33 @@ internal static class FlightPost
     // 光る物を 1 より明るく書くか (明るさの幅の広い描き先の時だけ。画面へ直接描く時は 1 で切れるので書かない)
     private static readonly int _hdrId = Shader.PropertyToID("_MrpFltHdr");
     private static readonly int _post2Id = Shader.PropertyToID("_Post2"), _post3Id = Shader.PropertyToID("_Post3"), _sunColId = Shader.PropertyToID("_SunCol");
+    private static readonly int _post4Id = Shader.PropertyToID("_Post4"), _post5Id = Shader.PropertyToID("_Post5"), _post6Id = Shader.PropertyToID("_Post6"), _post7Id = Shader.PropertyToID("_Post7");
+
+    // 化物の柱の線 (場面の座標・始まり xyz・向き xyz・長さ)。柱の通り道の空気が揺らぐ
+    private static bool _beamOn;
+    private static float _bx, _by, _bz, _bdx, _bdy, _bdz, _blen;
+    private static bool _warpWritten;
+
+    internal static unsafe void SetBeam(bool on, float* seg)
+    {
+        _beamOn = on;
+        if (!on) return;
+        _bx = seg[0]; _by = seg[1]; _bz = seg[2];
+        _bdx = seg[3]; _bdy = seg[4]; _bdz = seg[5]; _blen = seg[6];
+    }
+
+    // 場面の点を画面の位置 (0..1) へ。カメラの後ろなら false
+    private static bool Project(float px, float py, float pz, float cx, float cy, float cz, float qx, float qy, float qz, float qw, float t, out float sx, out float sy, out float dz)
+    {
+        float dx = px - cx, dy = py - cy;
+        dz = pz - cz;
+        Rot(-qx, -qy, -qz, qw, ref dx, ref dy, ref dz);
+        sx = sy = 0.5f;
+        if (dz <= 1f) return false;
+        sx = 0.5f + dx / (dz * t * _aspect) * 0.5f;
+        sy = 0.5f + dy / (dz * t) * 0.5f;
+        return true;
+    }
 
     // 毎フレーム (3D のカメラを動かした後)。化物の光の画面の位置を、カメラの位置・向き・画角から自前で投影する
     // (Unity の行列の読みを避ける)。cq はカメラの向き (四元数の成分)
@@ -223,6 +250,74 @@ internal static class FlightPost
         _shaftMat.SetVector(_post2Id, new Vector4(sx, sy, k, 0f));
         _shaftMat.SetVector(_post3Id, new Vector4(ShaftLen, rad, _aspect, 0.93f));
         _composite.SetVector(_post2Id, new Vector4(sx, sy, k * ShaftK, _sharp));
+        TickWarp(cx, cy, cz, qx, qy, qz, qw, fov);
+    }
+
+    // 空気の揺らぎ (柱の熱・衝撃の殻) と、画面の外の化物が強く光る時の眩しさ。何も無い間は値を書かない
+    private static void TickWarp(float cx, float cy, float cz, float qx, float qy, float qz, float qw, float fov)
+    {
+        float t = (float)Math.Tan(fov * 0.5 * Math.PI / 180.0);
+        float beamK = 0f, ax = 0f, ay = 0f, bx = 0f, by = 0f, width = 0.02f;
+        if (_beamOn && _blen > 1f)
+        {
+            // 柱の線をカメラの前の所だけに切ってから映す (後ろへ回った端は手前の面で止める)
+            float ex = _bx + _bdx * _blen, ey = _by + _bdy * _blen, ez = _bz + _bdz * _blen;
+            float da = Depth(_bx, _by, _bz, cx, cy, cz, qx, qy, qz, qw), db = Depth(ex, ey, ez, cx, cy, cz, qx, qy, qz, qw);
+            const float Near = 5f;
+            if (da > Near || db > Near)
+            {
+                float u0 = 0f, u1 = 1f;
+                if (da < Near) u0 = (Near - da) / (db - da);
+                if (db < Near) u1 = (Near - da) / (db - da);
+                float sx0 = _bx + (ex - _bx) * u0, sy0 = _by + (ey - _by) * u0, sz0 = _bz + (ez - _bz) * u0;
+                float sx1 = _bx + (ex - _bx) * u1, sy1 = _by + (ey - _by) * u1, sz1 = _bz + (ez - _bz) * u1;
+                Project(sx0, sy0, sz0, cx, cy, cz, qx, qy, qz, qw, t, out ax, out ay, out float d0);
+                Project(sx1, sy1, sz1, cx, cy, cz, qx, qy, qz, qw, t, out bx, out by, out float d1);
+                // 揺らぐ幅 = 柱のまわりの熱い空気 (半径 260 ほど) の見える太さ。近い端の深さで測る
+                width = Math.Clamp(260f * BossScale / (Math.Min(d0, d1) * t) * 0.5f, 0.012f, 0.25f);
+                beamK = 1f;
+            }
+        }
+        float ringK = 0f, ringR = 0f, rx = 0.5f, ry = 0.5f;
+        if (MonsterQuake.ShellK > 0f && SunWorld.w > 0f
+            && Project(SunWorld.x, SunWorld.y, SunWorld.z, cx, cy, cz, qx, qy, qz, qw, t, out rx, out ry, out float dz))
+        {
+            float rr = MonsterQuake.ShellR;
+            // 殻がカメラを越えたら見えない
+            float dist = MathF.Sqrt((SunWorld.x - cx) * (SunWorld.x - cx) + (SunWorld.y - cy) * (SunWorld.y - cy) + (SunWorld.z - cz) * (SunWorld.z - cz));
+            if (rr < dist * 0.95f)
+            {
+                ringR = rr / (dz * t) * 0.5f;
+                ringK = MonsterQuake.ShellK * Math.Clamp(1f - ringR / 1.6f, 0f, 1f);
+            }
+        }
+        // 眩しさ: 化物が力を使う間、画面の外 (や端) にいる化物の方から光が回り込む
+        float glare = 0f, gx = 0f, gy = 0f;
+        if (SunWorld.w > 0f && MonsterFx.Glare > 0.01f)
+        {
+            float dx = SunWorld.x - cx, dy = SunWorld.y - cy, dz2 = SunWorld.z - cz;
+            Rot(-qx, -qy, -qz, qw, ref dx, ref dy, ref dz2);
+            // 画面の上での化物の向き (縦横比をそろえた単位)。後ろにいる時は横の向きだけ
+            float px = dx / (Math.Max(Math.Abs(dz2), 1f) * t), py = dy / (Math.Max(Math.Abs(dz2), 1f) * t);
+            if (dz2 < 0f) { px = dx; py = dy; }
+            float l = MathF.Sqrt(px * px + py * py);
+            if (l > 1e-4f) { gx = px / l; gy = py / l; }
+            glare = MonsterFx.Glare;
+        }
+        bool any = beamK > 0f || ringK > 0f || glare > 0f;
+        if (!any && !_warpWritten) return;
+        _warpWritten = any;
+        _composite.SetVector(_post4Id, new Vector4(ax, ay, bx, by));
+        _composite.SetVector(_post5Id, new Vector4(beamK, width, ringR, ringK));
+        _composite.SetVector(_post6Id, new Vector4(rx, ry, gx, gy));
+        _composite.SetVector(_post7Id, new Vector4(glare, 0f, _aspect, 0f));
+    }
+
+    private static float Depth(float px, float py, float pz, float cx, float cy, float cz, float qx, float qy, float qz, float qw)
+    {
+        float dx = px - cx, dy = py - cy, dz = pz - cz;
+        Rot(-qx, -qy, -qz, qw, ref dx, ref dy, ref dz);
+        return dz;
     }
 
     internal static Vector4 SunColor = new(1f, 0.9f, 0.92f, 1f);
@@ -240,6 +335,8 @@ internal static class FlightPost
 
     internal static void End()
     {
+        _warpWritten = false;
+        _beamOn = false;
         On = false;
         Shader.SetGlobalFloat(_hdrId, 0f);
         if (_cam)

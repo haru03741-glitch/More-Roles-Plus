@@ -25,6 +25,7 @@ Shader "MRP/FlightLamp"
             float4 _MrpCity;
             float4 _MrpCityAlarm;
             #include "FlightLight.cginc"
+            #include "FlightQuake.cginc"
 
             float Hash12(float2 p)
             {
@@ -40,6 +41,7 @@ Shader "MRP/FlightLamp"
             {
                 v2f o;
                 float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
+                wp += QuakeOffset(wp, wp.y - _MrpCity.y);
                 float dist = distance(_WorldSpaceCameraPos, wp);
                 // 芯は少なくとも約 2 画素 (縦の視野 62° の 1080 画素で 1 画素 ≒ 距離 × 0.0011)
                 float core = max(v.uv.x, dist * 0.0024);

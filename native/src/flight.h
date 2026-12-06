@@ -272,8 +272,10 @@ struct World
     Crack crack[MaxCracks];
     int32_t crackNext;
     float fxScale;                  // 見た目だけの粒の数の倍率 (端末ごと・当たりや同期には関わらない)
-    // 化物が電気を吸う前線 (C# の MonsterFx が毎フレーム渡す): 巣の xz・放電の出る前線の半径・放電の強さ・溜めの強さ・閃光の出る前線の半径・閃光の強さ
+    // 化物が電気を吸う前線 (C# の MonsterFx が毎フレーム渡す): 巣の xz・放電の出る前線の半径・放電の強さ・溜めの強さ・閃光の出る前線の半径・閃光の強さ・
+    // カメラの所の地面の揺れ (0..3)
     float sag[8];
+    float quakeT;                   // 地面の揺れの時計 (揺れの形を時刻から作る)
     SagArc sagArc[MaxSagArcs];
     SagFlash sagFlash[MaxSagFlashes];
     float sagArcAcc, sagCrownAcc, sagFlashAcc;

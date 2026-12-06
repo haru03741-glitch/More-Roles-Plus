@@ -30,6 +30,10 @@ Shader "MRP/FlightPost"
         float4 _Post2;  // xy = 化物の光の画面の位置 / z = 筋の強さ (画面の外・見えない時は 0) / w = 縁を立てる強さ
         float4 _Post3;  // x = 筋を集める長さ / y = 光の大きさ (画面の高さに対する割合) / z = 縦横比 / w = 筋の 1 歩ごとの減り
         float4 _SunCol; // 筋の色
+        float4 _Post4;  // 化物の柱の画面の線: xy = 始まり / zw = 終わり
+        float4 _Post5;  // x = 柱のまわりの熱の揺らぎの強さ / y = 揺らぐ幅 (画面の高さに対する割合) / z = 衝撃の殻の半径 (同) / w = 殻の強さ
+        float4 _Post6;  // xy = 殻の真ん中 (化物の画面の位置) / zw = 化物のいる向き (画面の上の単位の向き)
+        float4 _Post7;  // x = 化物の方から回り込む眩しさ / z = 縦横比
 
         struct appdata { float4 vertex : POSITION; };
         struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -153,22 +157,59 @@ Shader "MRP/FlightPost"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
+            // 空気の揺らぎで画面の向こうがずれる量。柱の熱い空気は昇りながら細かく揺れ、衝撃の殻は縁で外へ曲げる
+            float2 Warp(float2 uv)
+            {
+                float2 o = float2(0, 0);
+                float asp = _Post7.z;
+                float tm = _Time.y;
+                if (_Post5.x > 0.0)
+                {
+                    float2 a = _Post4.xy * float2(asp, 1.0), ab = (_Post4.zw - _Post4.xy) * float2(asp, 1.0);
+                    float2 p = uv * float2(asp, 1.0) - a;
+                    float h = saturate(dot(p, ab) / max(dot(ab, ab), 1e-6));
+                    float dd = length(p - ab * h);
+                    float m = _Post5.x * exp(-dd / _Post5.y);
+                    float n1 = sin(uv.x * 173.0 + uv.y * 91.0 - tm * 9.1) * sin(uv.y * 211.0 + uv.x * 37.0 - tm * 13.7);
+                    float n2 = sin(uv.y * 157.0 + tm * 11.3) * sin(uv.x * 199.0 - uv.y * 71.0 + tm * 7.9);
+                    o += float2(n1, n2) * (0.003 * m);
+                }
+                if (_Post5.w > 0.0)
+                {
+                    float2 q = (uv - _Post6.xy) * float2(asp, 1.0);
+                    float r = length(q);
+                    float x = (r - _Post5.z) / (0.02 + 0.08 * _Post5.z);
+                    float k = _Post5.w * x * exp(-x * x);
+                    o -= q / max(r, 1e-4) / float2(asp, 1.0) * (k * 0.014);
+                }
+                return o;
+            }
+
             half4 frag(v2f i) : SV_Target
             {
-                half3 c = tex2D(_MainTex, i.uv).rgb;
+                float2 uv = i.uv;
+                if (_Post5.x > 0.0 || _Post5.w > 0.0) uv += Warp(uv);
+                half3 c = tex2D(_MainTex, uv).rgb;
                 if (_Post2.w > 0.0)
                 {
                     // 低い解像度で描いた時の縁を立てる: 十字の 4 画素との差を足し、4 画素の上限と下限の間に収める
                     float2 t = _MainTex_TexelSize.xy;
-                    half3 n = tex2D(_MainTex, i.uv + float2(0, t.y)).rgb;
-                    half3 s = tex2D(_MainTex, i.uv - float2(0, t.y)).rgb;
-                    half3 e = tex2D(_MainTex, i.uv + float2(t.x, 0)).rgb;
-                    half3 w = tex2D(_MainTex, i.uv - float2(t.x, 0)).rgb;
+                    half3 n = tex2D(_MainTex, uv + float2(0, t.y)).rgb;
+                    half3 s = tex2D(_MainTex, uv - float2(0, t.y)).rgb;
+                    half3 e = tex2D(_MainTex, uv + float2(t.x, 0)).rgb;
+                    half3 w = tex2D(_MainTex, uv - float2(t.x, 0)).rgb;
                     half3 lo = min(min(n, s), min(e, w)), hi = max(max(n, s), max(e, w));
                     c = clamp(c + (c * 4.0 - (n + s + e + w)) * (_Post2.w * 0.25), min(lo, c), max(hi, c));
                 }
-                c += tex2D(_Bloom, i.uv).rgb * _Post.z;
-                c += tex2D(_Shafts, i.uv).rgb * _SunCol.rgb * _Post2.z;
+                c += tex2D(_Bloom, uv).rgb * _Post.z;
+                c += tex2D(_Shafts, uv).rgb * _SunCol.rgb * _Post2.z;
+                if (_Post7.x > 0.0)
+                {
+                    // 化物の方の画面の縁から光が回り込み (覗き窓の縁に強い光が差す)、画面全体も薄く白む
+                    float2 q = (i.uv - 0.5) * float2(_Post7.z, 1.0);
+                    float side = dot(q, _Post6.zw) / (0.5 * max(_Post7.z, 1.0));
+                    c += _SunCol.rgb * _Post7.x * (0.5 * exp((side - 1.0) * 3.2) + 0.05);
+                }
                 c *= _Post.w;
                 // 0.75 を超えた分だけをなだらかに 1 へ寄せる (色ごと。明るすぎる色は白へ寄る)
                 half3 over = max(c - 0.75, 0.0);

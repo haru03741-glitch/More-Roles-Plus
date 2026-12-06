@@ -41,6 +41,7 @@ Shader "MRP/FlightCity"
             float4 _MrpFltOrg;         // 場面の原点 (シムの座標 = 世界 - これ)
             float _MrpFltDetail;       // 見た目の細かさ (1 = PC・0 = 描画の余裕が小さい端末: ひびの枝と同心のひびを描かない)
             #include "FlightLight.cginc"
+            #include "FlightQuake.cginc"
 
             // k = 崩れ (崩れ始めた時刻 (0 = 立っている)・棟の中心 x・z・棟の高さ)
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; fixed4 color : COLOR; float2 uv : TEXCOORD0; float4 k : TEXCOORD1; };
@@ -211,6 +212,7 @@ Shader "MRP/FlightCity"
                     wp += mul((float3x3)unity_ObjectToWorld, ko) * (rr / r - 1.0);
                     o.ruin.y = r / rr;
                 }
+                wp += QuakeOffset(o.wp, pos.y - _MrpCity.y);
                 o.pos = UnityWorldToClipPos(wp);
                 o.rel = o.wp - _WorldSpaceCameraPos;
                 o.n = float4(normalize(mul((float3x3)unity_ObjectToWorld, nrm)), mat);

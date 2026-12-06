@@ -29,10 +29,21 @@ internal static class MonsterFx
 
     // 光の強さの倍率 (化物の光に掛ける)
     internal static float Light = 1f;
+    // 画面の外から回り込む眩しさ (0..1): 溜めで高まり、柱・段上がり・大技の瞬間に強く光る
+    internal static float Glare;
     // C++ へ渡す値: 放電の出る前線の半径と強さ (0..1)・溜めの強さ (0..1)・閃光の出る前線の半径と強さ (0..1)
     internal static float ArcR, Arc, Charge, Flash, FlashR;
 
     private static float _flare, _dim, _flareT = -1f;
+    private static readonly float[] _front = new float[6];
+
+    // 広がっている停電の前線が、巣から dist の所を今通っているか (席の船の電気も一瞬吸われる)
+    internal static bool FrontAt(float dist)
+    {
+        for (int k = 0; k < _wn; k++)
+            if (_front[k] >= 0f && Math.Abs(_front[k] - dist) < 240f) return true;
+        return false;
+    }
 
     private static void Add(byte kind, float r0, float speed, float depth, float hold, float restore)
     {
@@ -45,6 +56,7 @@ internal static class MonsterFx
         }
         else _wn++;
         _w[i] = new Wave { T = 0f, R0 = r0, Speed = speed, Depth = depth, Hold = hold, Restore = restore, Kind = kind };
+        _front[i] = -1f;
     }
 
     // 溜め (と大技の予告) の前線を取り除き、その半径を返す (続く技の前線がそこから広がる)
@@ -64,6 +76,7 @@ internal static class MonsterFx
 
     internal static void OnAbyss(int kind)
     {
+        MonsterQuake.OnAbyss(kind);
         switch (kind)
         {
             case 0: TakeCharge(KCharge); Add(KCharge, 0f, 0f, 1f, 0f, 0f); break;
@@ -85,6 +98,7 @@ internal static class MonsterFx
     // 大技: cue 0 = 予告の始まり・それ以外 = 技が出た瞬間
     internal static void OnRite(int cue)
     {
+        MonsterQuake.OnRite(cue);
         if (cue == 0) { TakeCharge(KCue); Add(KCue, 0f, 0f, 0.7f, 0f, 0f); }
         else
         {
@@ -96,9 +110,11 @@ internal static class MonsterFx
 
     internal static void Reset()
     {
+        MonsterQuake.Reset();
         _wn = 0;
         _flareT = -1f;
         Light = 1f;
+        Glare = 0f;
         ArcR = Arc = Charge = Flash = FlashR = 0f;
         FlightCity.MonsterDark = 0f;
         if (_written != 0f || _written2 != 0f)
@@ -155,6 +171,7 @@ internal static class MonsterFx
                 continue;
             }
             rs[k] = r; ds[k] = d;
+            _front[k] = spreading && _w[k].Kind == KSpread && d > 0.5f ? r : -1f;
             float cover = Math.Clamp(r / CityReach, 0f, 1f);
             city = Math.Max(city, d * cover * cover * (3f - 2f * cover));
             if (_w[k].Kind == KCharge) charge = Math.Max(charge, d);
@@ -184,6 +201,7 @@ internal static class MonsterFx
         }
         _flare = flare;
         Light = (1f - _dim) * (1f + 0.6f * _flare);
+        Glare = found ? Math.Max(0.55f * charge, _flare) : 0f;
 
         if (!found) { dA = dB = 0f; city = 0f; charge = arc = flash = 0f; }
         if (dA < 0.01f) { dA = 0f; rA = 0f; }
