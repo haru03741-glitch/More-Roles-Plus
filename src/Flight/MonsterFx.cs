@@ -4,114 +4,206 @@ using UnityEngine;
 namespace MoreRolesPlus.Flight;
 
 // 化物が力を使う時に街で起きること (どの画面でも技の出来事から同じに決まり、通信は増えない):
-//   電気が化物へ吸われ、巣から外へ停電の前線が走って窓・街灯・看板が消えていく。溜めで巣のまわりが消え、柱と段上がりと
-//   大技では前線が街の端まで走り切って街じゅうが真っ暗になる (空と霞の照り返しも落ちる)。吸い尽くした後しばらく暗いまま、
-//   建物ごとにばらばらにまたたきながら点き直す。化物の光は溜めの間ふっと弱まり、柱が出た瞬間に強く膨らむ。
-// 値は巣の位置・前線の半径・吸う深さを 1 本の全体の値 (_MrpFltSag) にまとめ、変わった時だけ書く。街全体の暗さは FlightCity へ渡す
+//   電気が化物へ吸われ、巣から外へ停電の前線が走って窓・街灯・看板が消えていく。前線のすぐ先では電圧が跳ねて明かりが一瞬
+//   強まり、前線の帯の中で不揃いにまたたいて落ちる。柱と段上がりと大技では前線が数秒かけて街の端まで走り切り、端に届いてから
+//   しばらく真っ暗なまま (空と霞の照り返しも落ちる)、区画ごとにばらばらに点き直す。化物の光は溜めの間ふっと弱まり、柱が出た瞬間に強く膨らむ。
+// 技ごとに前線を 1 本ずつ持ち (前の前線は自分の時計で戻り続ける)、暗い間に次の技が出ても街が点き直さない。
+// シェーダへは「一番外まで届いた前線」と「一番深い前線」の 2 本を全体の値 (_MrpFltSag・_MrpFltSag2) で渡し、明かりは 2 本の暗い方に従う。
+// 前線の位置と強さは C++ (FlightNative.Sag) にも渡し、前線の建物の屋上から化物へ走る放電と、変電設備の閃光を出す
 internal static class MonsterFx
 {
     private static readonly int SagId = Shader.PropertyToID("_MrpFltSag");
-    private const float Front = 9000f;   // 吸い尽くす時の前線の速さ (毎秒・街の端まで 1 秒あまり)
-    private const float CityReach = 4000f; // 前線がここまで届くと街全体の空と霞も暗くなり切る
+    private static readonly int Sag2Id = Shader.PropertyToID("_MrpFltSag2");
+    private const float Edge = 7200f;       // 巣から街の端 (角) までの距離。前線がここへ届いてから暗いままの秒を数える
+    private const float CityReach = 6000f;  // 前線がここまで届くと街全体の空と霞も暗くなり切る (近くの窓が先に消えて見えるよう、空は遅れて落とす)
+    private const float ArcReach = 2600f;   // 屋上から化物へ放電が走るのは前線がここより内の間 (それより先は変電設備の閃光だけ)
 
-    // 各出来事からの秒 (< 0 = 起きていない)
-    private static float _charge = -1f, _beam = -1f, _bite = -1f, _rage = -1f, _riteCue = -1f, _riteHit = -1f;
-    private static Vector4 _sag;
-    private static float _written = -1f;
+    // 前線 1 本: 年齢・始まりの半径・速さ (0 = 広がらない)・深さ・端に届いてから暗いままの秒・戻る秒
+    private struct Wave { public float T, R0, Speed, Depth, Hold, Restore; public byte Kind; }
+    private const byte KCharge = 1, KCue = 2, KSpread = 3;
+    private static readonly Wave[] _w = new Wave[6];
+    private static int _wn;
+
+    private static Vector4 _sag, _sag2;
+    private static float _written = -1f, _written2 = -1f;
 
     // 光の強さの倍率 (化物の光に掛ける)
     internal static float Light = 1f;
+    // C++ へ渡す値: 放電の出る前線の半径と強さ (0..1)・溜めの強さ (0..1)・閃光の出る前線の半径と強さ (0..1)
+    internal static float ArcR, Arc, Charge, Flash, FlashR;
+
+    private static float _flare, _dim, _flareT = -1f;
+
+    private static void Add(byte kind, float r0, float speed, float depth, float hold, float restore)
+    {
+        int i = _wn;
+        if (_wn >= _w.Length)
+        {
+            // 一番古い前線を捨てる
+            i = 0;
+            for (int k = 1; k < _wn; k++) if (_w[k].T > _w[i].T) i = k;
+        }
+        else _wn++;
+        _w[i] = new Wave { T = 0f, R0 = r0, Speed = speed, Depth = depth, Hold = hold, Restore = restore, Kind = kind };
+    }
+
+    // 溜め (と大技の予告) の前線を取り除き、その半径を返す (続く技の前線がそこから広がる)
+    private static float TakeCharge(byte kind)
+    {
+        float r = 0f;
+        for (int k = _wn - 1; k >= 0; k--)
+        {
+            if (_w[k].Kind != kind) continue;
+            r = Math.Max(r, ChargeR(_w[k]));
+            _w[k] = _w[--_wn];
+        }
+        return r;
+    }
+
+    private static float ChargeR(in Wave w) => w.Kind == KCharge ? 1500f * w.T : 2500f * Math.Min(w.T / 1.2f, 1f);
 
     internal static void OnAbyss(int kind)
     {
         switch (kind)
         {
-            case 0: _charge = 0f; break;
-            case 1: _beam = 0f; _charge = -1f; break;
-            case 2: _bite = 0f; break;
-            case 3: _rage = 0f; break;
+            case 0: TakeCharge(KCharge); Add(KCharge, 0f, 0f, 1f, 0f, 0f); break;
+            case 1:
+            {
+                // 柱: 前線が巣から 1 秒に 1000 ずつ街の端まで走り、端に届いてから 3.5 秒は真っ暗なまま、5 秒かけて区画ごとに点き直す
+                float r = Math.Max(TakeCharge(KCharge), 600f);
+                Add(KSpread, r, 1000f, 1f, 3.5f, 5f);
+                _flareT = 0f;
+                break;
+            }
+            // 噛む: 巣のまわりだけ深く沈む
+            case 2: Add(KSpread, 900f, 0f, 0.75f, 0.3f, 1.4f); break;
+            // 段が上がる: 巣から街の端まで吸い尽くす
+            case 3: Add(KSpread, 0f, 1300f, 1f, 4f, 5f); _flareT = 0f; break;
         }
     }
 
     // 大技: cue 0 = 予告の始まり・それ以外 = 技が出た瞬間
     internal static void OnRite(int cue)
     {
-        if (cue == 0) _riteCue = 0f;
-        else { _riteHit = 0f; _riteCue = -1f; }
+        if (cue == 0) { TakeCharge(KCue); Add(KCue, 0f, 0f, 0.7f, 0f, 0f); }
+        else
+        {
+            float r = TakeCharge(KCue);
+            Add(KSpread, r, 1300f, 1f, 3.5f, 5f);
+            _flareT = 0f;
+        }
     }
 
     internal static void Reset()
     {
-        _charge = _beam = _bite = _rage = _riteCue = _riteHit = -1f;
+        _wn = 0;
+        _flareT = -1f;
         Light = 1f;
+        ArcR = Arc = Charge = Flash = FlashR = 0f;
         FlightCity.MonsterDark = 0f;
-        if (_written != 0f) { _written = 0f; _sag.w = 0f; Shader.SetGlobalVector(SagId, _sag); }
+        if (_written != 0f || _written2 != 0f)
+        {
+            _written = _written2 = 0f;
+            _sag.w = 0f; _sag2.y = 0f;
+            Shader.SetGlobalVector(SagId, _sag);
+            Shader.SetGlobalVector(Sag2Id, _sag2);
+        }
     }
 
-    private static float Age(ref float t, float dt, float life)
+    // 前線の今の半径と深さ。false = 終わった
+    private static bool Eval(ref Wave w, float dt, out float r, out float d, out bool spreading)
     {
-        if (t < 0f) return -1f;
-        t += dt;
-        if (t > life) { t = -1f; return -1f; }
-        return t;
-    }
-
-    private static float _r, _d;
-    private static void Take(float r, float d)
-    {
-        if (d <= 0f) return;
-        if (d > _d) _d = d;
-        if (r > _r) _r = r;
+        w.T += dt;
+        float t = w.T;
+        spreading = false;
+        if (w.Kind == KCharge)
+        {
+            // 溜め: 巣のまわりから吸われ始める (柱が出るまでの 0.4 秒で 600 ほど)。柱が出なければ引いていく
+            r = ChargeR(w);
+            d = Math.Min(t / 0.12f, 1f) * Math.Clamp((1.4f - t) / 0.4f, 0f, 1f);
+            spreading = true;
+            return t < 1.4f;
+        }
+        if (w.Kind == KCue)
+        {
+            float u = Math.Min(t / 1.2f, 1f);
+            r = ChargeR(w);
+            d = w.Depth * u;
+            spreading = u < 1f;
+            return t < 2.6f;
+        }
+        r = Math.Min(w.R0 + w.Speed * t, 20000f);
+        float edgeT = w.Speed > 0f ? Math.Max(0f, (Edge - w.R0) / w.Speed) : 0f;
+        spreading = w.Speed > 0f && t < edgeT;
+        float back = t - edgeT - w.Hold;
+        d = back <= 0f ? w.Depth : w.Depth * (1f - back / w.Restore);
+        return d > 0f;
     }
 
     // 毎フレーム (3D の場面の間だけ)。wx, wz = 化物の世界の位置 (いなければ found = false)
     internal static void Tick(float dt, bool found, float wx, float wz)
     {
-        float dim = 0f, flare = 0f;
-        _r = 0f; _d = 0f;
-        float t = Age(ref _charge, dt, 1.4f);
-        if (t >= 0f)
+        float rA = 0f, dA = 0f, rB = 0f, dB = 0f, city = 0f, charge = 0f, arcR = 0f, arc = 0f, flash = 0f, flashR = 0f;
+        int a = -1;
+        Span<float> rs = stackalloc float[6], ds = stackalloc float[6];
+        for (int k = 0; k < _wn; k++)
         {
-            // 溜め: 巣のまわりから吸われ始める (柱が出るまでの 0.4 秒で 600 ほど)
-            float u = Math.Min(t / 0.12f, 1f) * Math.Clamp((1.4f - t) / 0.4f, 0f, 1f);
-            Take(1500f * t, u);
-            dim = Math.Max(dim, 0.5f * u);
+            if (!Eval(ref _w[k], dt, out float r, out float d, out bool spreading))
+            {
+                _w[k] = _w[--_wn];
+                k--;
+                continue;
+            }
+            rs[k] = r; ds[k] = d;
+            float cover = Math.Clamp(r / CityReach, 0f, 1f);
+            city = Math.Max(city, d * cover * cover * (3f - 2f * cover));
+            if (_w[k].Kind == KCharge) charge = Math.Max(charge, d);
+            else if (_w[k].Kind == KCue) charge = Math.Max(charge, 0.7f * d);
+            if (spreading && d > 0.5f && _w[k].Kind == KSpread)
+            {
+                // 広がっている前線: 放電は内の間だけ・閃光は端まで
+                if (r < ArcReach) { arc = 1f; arcR = Math.Max(arcR, r); }
+                flash = 1f;
+                flashR = Math.Max(flashR, r);
+            }
+            // 1 本目 = 一番外まで届いた前線
+            if (d > 0.01f && (a < 0 || r > rA)) { a = k; rA = r; dA = d; }
         }
-        t = Age(ref _beam, dt, 6.4f);
-        if (t >= 0f)
-        {
-            // 柱: 前線が街の端まで走り切り、3.4 秒は真っ暗なまま、3 秒かけてばらばらに点き直す
-            Take(600f + Front * t, t < 3.4f ? 1f : 1f - (t - 3.4f) / 3f);
-            flare = Math.Max(flare, (t < 0.1f ? t / 0.1f : 1f) * Math.Clamp((2.2f - t) / 1.6f, 0f, 1f));
-        }
-        t = Age(ref _bite, dt, 1.2f);
-        if (t >= 0f) Take(900f, 0.6f * (1f - t / 1.2f));
-        t = Age(ref _rage, dt, 6.6f);
-        if (t >= 0f)
-        {
-            Take(Front * 0.6f * t, t < 3.6f ? 1f : 1f - (t - 3.6f) / 3f);
-            flare = Math.Max(flare, 0.6f * Math.Min(t / 0.3f, 1f) * Math.Clamp((3.6f - t) / 1.4f, 0f, 1f));
-        }
-        t = Age(ref _riteCue, dt, 2.6f);
-        if (t >= 0f) { float u = Math.Min(t / 1.2f, 1f); Take(2500f * u, 0.7f * u); dim = Math.Max(dim, 0.3f * u); }
-        t = Age(ref _riteHit, dt, 4.6f);
-        if (t >= 0f)
-        {
-            Take(Front * t, t < 1.6f ? 1f : 1f - (t - 1.6f) / 3f);
-            flare = Math.Max(flare, 0.7f * Math.Clamp((3.0f - t) / 2.0f, 0f, 1f));
-        }
+        // 2 本目 = 残りのうち一番深い前線 (戻っている外の前線の内側で、新しい前線が深く沈めている所)
+        for (int k = 0; k < _wn; k++)
+            if (k != a && ds[k] > dB) { dB = ds[k]; rB = rs[k]; }
 
-        Light = (1f - dim) * (1f + 0.6f * flare);
-        float s = found ? _d : 0f;
-        if (s < 0.01f) s = 0f;
-        float r = s > 0f ? Math.Min(_r, 20000f) : 0f;
-        // 街全体の暗さ (空と霞・壁の照り返し): 前線が街の中ほどまで届いた割合と深さ
-        float cover = Math.Clamp(r / CityReach, 0f, 1f);
-        FlightCity.MonsterDark = s * cover * cover * (3f - 2f * cover);
-        bool moved = s > 0f && (Math.Abs(wx - _sag.x) > 1f || Math.Abs(wz - _sag.y) > 1f || Math.Abs(r - _sag.z) > 1f);
-        if (!moved && Math.Abs(s - _written) < 0.01f && (s == 0f) == (_written == 0f)) return;
-        _written = s;
-        _sag.x = wx; _sag.y = wz; _sag.z = r; _sag.w = s;
-        Shader.SetGlobalVector(SagId, _sag);
+        // 化物の光: 溜めで弱まり、柱・段上がり・大技の瞬間に膨らむ
+        _dim = 0.5f * charge;
+        float flare = 0f;
+        if (_flareT >= 0f)
+        {
+            float t = _flareT += dt;
+            flare = (t < 0.1f ? t / 0.1f : 1f) * Math.Clamp((2.2f - t) / 1.6f, 0f, 1f);
+            if (t > 2.2f) _flareT = -1f;
+        }
+        _flare = flare;
+        Light = (1f - _dim) * (1f + 0.6f * _flare);
+
+        if (!found) { dA = dB = 0f; city = 0f; charge = arc = flash = 0f; }
+        if (dA < 0.01f) { dA = 0f; rA = 0f; }
+        if (dB < 0.01f) { dB = 0f; rB = 0f; }
+        ArcR = arcR; Arc = arc; Charge = charge; Flash = flash; FlashR = flashR;
+        FlightCity.MonsterDark = city;
+
+        bool moved = dA > 0f && (Math.Abs(wx - _sag.x) > 1f || Math.Abs(wz - _sag.y) > 1f || Math.Abs(rA - _sag.z) > 1f);
+        if (moved || Math.Abs(dA - _written) >= 0.01f || (dA == 0f) != (_written == 0f))
+        {
+            _written = dA;
+            _sag.x = wx; _sag.y = wz; _sag.z = rA; _sag.w = dA;
+            Shader.SetGlobalVector(SagId, _sag);
+        }
+        bool moved2 = dB > 0f && Math.Abs(rB - _sag2.x) > 1f;
+        if (moved2 || Math.Abs(dB - _written2) >= 0.01f || (dB == 0f) != (_written2 == 0f))
+        {
+            _written2 = dB;
+            _sag2.x = rB; _sag2.y = dB;
+            Shader.SetGlobalVector(Sag2Id, _sag2);
+        }
     }
 }

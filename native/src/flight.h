@@ -221,6 +221,11 @@ const int MaxShatters = 8;
 struct Shatter { float hit[3], dir[2], layerH, age, c[2]; int32_t bld, c0, c1, alive, started, splitLeft; }; // splitLeft = まだ割ってよい回数
 // 撃たれて燃えている車 (ビルの火元とは別の枠・古い物から火が収まって焦げた殻だけになる)
 const int MaxCarFires = 12;
+// 化物が電気を吸う時の放電 (前線の屋上から化物へ・溜めの間は冠のまわり) と、前線で弾ける変電設備の閃光
+const int MaxSagArcs = 10;
+const int MaxSagFlashes = 8;
+struct SagArc { float age, life; float a[3]; uint32_t seed; int32_t kind; };  // a = 始まりの点 (屋上・kind 1 は目からのずれ)
+struct SagFlash { float age, life; float p[3]; uint32_t seed; };
 struct CarFire { float p[3], age; int32_t alive; };
 // 船がぶつかった壁のひび (当たった点・壁の外向きの法線・広がる半径・強さ 0..1)。棟が崩れるとシェーダが描かなくなる
 struct Crack { float p[3], n[3], r, k, born; int32_t bld, seed, alive; };
@@ -267,6 +272,11 @@ struct World
     Crack crack[MaxCracks];
     int32_t crackNext;
     float fxScale;                  // 見た目だけの粒の数の倍率 (端末ごと・当たりや同期には関わらない)
+    // 化物が電気を吸う前線 (C# の MonsterFx が毎フレーム渡す): 巣の xz・放電の出る前線の半径・放電の強さ・溜めの強さ・閃光の出る前線の半径・閃光の強さ
+    float sag[8];
+    SagArc sagArc[MaxSagArcs];
+    SagFlash sagFlash[MaxSagFlashes];
+    float sagArcAcc, sagCrownAcc, sagFlashAcc;
 };
 
 // 塊の細かさ (端末の粒の倍率 0.3..1)。塊の動きは端末ごとの見た目なので、余裕の小さい端末は層を厚くして塊の枠と割れる回数を減らす

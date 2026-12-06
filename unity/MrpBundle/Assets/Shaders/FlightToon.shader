@@ -315,6 +315,7 @@ Shader "MRP/FlightToon"
                 float specAmt = 0.0, specLo = 0.955, specHi = 0.975, metal = 0.0, seamDark = 0.0, gloss = 0.0;
                 float aniso = 0.0;   // 縦のヘアラインの照り (横に長く伸びる) の強さ
                 float sss = 0.0;     // 陰の側に透ける血の色 (肉・花びら)
+                float nap = 0.0;     // 布の毛羽の浅い角度の光 (棺掛けの地)
                 float eyeGlow = 0.0; // 目の虹彩の光 (陰に関係なく見える)
                 float starGlow = 0.0; // 喉の星空 (光を受けず自ら光る)
                 float slick = 0.0;   // 粘液の膜の照り (化物の肉・花びら・目。なめらかな広い照り + 鋭い照り + 浅い角度の映り込み)
@@ -416,26 +417,81 @@ Shader "MRP/FlightToon"
                 }
                 else if (mat > 16.5 && mat < 18.5)
                 {
-                    // 棺 (模様の座標 x = 棺の番号): 棺の向きの座標で、17 = 桐の白木 (長さの向きに通る柾目・板の矧ぎ目・木口は濃い)、
-                    // 18 = 金襴の棺掛け (地の色の上に金の丸紋の並び。金の所だけ照る)
+                    // 棺 (模様の座標 x = 棺の番号・y = 部分 × 2 + 布): 棺の向きの座標 (長さ ±60・幅 ±19・高さ ±14 + 蓋) で描く。
+                    // 17 = 桐の白木: 板ごとに色の違う矧ぎ板 (銀白〜淡い飴色)・長さの向きに流れる柾目の濃淡の筋と細い年輪の線・
+                    //   板の継ぎ目・蓋の張り出しの下の陰と台輪との境の暗がり・下ほど付く薄いくすみ・頭の側の小窓の観音開きの扉と摘み。
+                    //   塗らない白木なので照りは広く弱い絹のような光だけ。
+                    // 18 = 金襴の棺掛け: 紫の地に金の丸紋・金糸の綾の筋・裾と端の金の縁取り・浅い角度で光る布の毛羽
                     float qa = i.cq.x, qb = i.cq.y, qc = i.cq.z;
                     float3 lnn = normalize(i.cn + 1e-5);
                     const float3 clx = float3(1, 0, 0), cwy = float3(0, 1, 0), cn = float3(0, 0, 1);
                     float fw = max(fwidth(qa) + fwidth(qb) + fwidth(qc), 1e-4);
+                    float cid = floor(i.uv.x + 0.5);
+                    float sub = floor(floor(i.uv.y + 0.5) / 2.0 + 0.01);
+                    bool side = abs(dot(lnn, cn)) < 0.5;
                     if (mat < 17.5)
                     {
                         float endGrain = smoothstep(0.6, 0.85, abs(dot(lnn, clx)));
-                        // 柾目: 横切る向きの座標に、長さの向きへゆっくり流れる揺らぎを足した縞
                         float across = abs(dot(lnn, cn)) > 0.6 ? qb : qc + qb * 0.15;
-                        float g = across * 1.7 + sin(qa * 0.045 + across * 0.3) * 0.9 + (Noise3(float3(qa * 0.02, across * 0.4, 0.0)).x - 0.5) * 1.6;
-                        float grainL = 1.0 - smoothstep(0.0, 0.18 + fw * 1.7, abs(frac(g) - 0.5) * 2.0 - 0.78);
+                        // 矧ぎ板: 幅 9.5 の板ごとに色を変える (遠くからも板の並びが読める大きさ)
+                        float bid = floor(across / 9.5 + 0.5);
+                        float hb = Hash12(float2(bid + cid * 7.13, sub * 3.1 + 1.7));
+                        base *= lerp(float3(1.04, 1.03, 1.0), float3(0.93, 0.88, 0.8), hb * hb);
                         float fade = 1.0 - smoothstep(0.25, 0.9, fw * 1.7);
-                        float seam = 1.0 - smoothstep(0.0, 0.08 + fw, abs(frac(across / 12.0 + 0.5) - 0.5) * 12.0 - 0.05);
-                        base *= 1.0 - (grainL * 0.07 + seam * 0.2) * fade * (1.0 - endGrain);
+                        float midFade = 1.0 - smoothstep(1.5, 5.0, fw);
+                        // 柾目の濃淡の筋 (幅 1〜3 の帯が長さの向きに流れて少しずつ揺らぐ・中くらいの距離まで残る)
+                        float streak = Noise3(float3(qa * 0.012 + bid * 1.7, across * 0.42 + bid * 3.1, cid * 0.37)).x;
+                        base *= 1.0 - (streak - 0.5) * 0.16 * midFade * (1.0 - endGrain);
+                        // 年輪の細い線 (夏の柔らかい層と冬の締まった線)・間隔が不揃いに揺らぐ
+                        float g = across * 1.7 + sin(qa * 0.045 + across * 0.3) * 0.9 + (Noise3(float3(qa * 0.02, across * 0.4, bid)).x - 0.5) * 1.6;
+                        float grainL = 1.0 - smoothstep(0.0, 0.18 + fw * 1.7, abs(frac(g) - 0.5) * 2.0 - 0.78);
+                        // 板の継ぎ目 (細い暗い溝・遠くでは面積の割合の暗さ)
+                        float sd = abs(frac(across / 9.5 + 0.5) - 0.5) * 9.5;
+                        float seam = 1.0 - smoothstep(0.08, 0.08 + fw * 1.2, sd);
+                        seam = lerp(seam, 0.03, smoothstep(0.3, 1.2, fw));
+                        base *= 1.0 - (grainL * 0.09 * fade + seam * 0.35) * (1.0 - endGrain);
                         // 木口: 年輪の細かい輪と、切り口の暗さ
                         float ring = 1.0 - smoothstep(0.0, 0.2 + fw * 2.0, abs(frac(length(float2(qb, qc) - float2(9.0, -30.0)) * 0.8) - 0.5) * 2.0 - 0.7);
-                        base *= lerp(1.0, 0.84 - ring * 0.06 * fade, endGrain);
-                        specAmt = 0.12; specLo = 0.93; specHi = 0.99;
+                        base *= lerp(1.0, 0.82 - ring * 0.07 * fade, endGrain);
+                        // 箱の稜: 削って丸めた角が光を受けて明るい細い線になる (箱ごとの寸法は形の作りと同じ)。
+                        // 蓋の下の板の上面は、上の板との段の際が暗い
+                        float2 hab = sub < 0.5 ? (qc < -11.6 ? float2(62.5, 21.0) : float2(60.0, 19.0))
+                                               : (qc < 16.6 ? float2(63.0, 21.5) : (qc < 18.85 ? float2(60.5, 19.0) : float2(12.0, 9.0)));
+                        float2 zr = sub < 0.5 ? (qc < -11.6 ? float2(-14.0, -11.6) : float2(-11.6, 14.0))
+                                              : (qc < 16.6 ? float2(14.0, 16.6) : (qc < 18.85 ? float2(16.6, 18.8) : float2(18.8, 19.4)));
+                        float qa2 = qc > 18.85 ? qa - 36.0 : qa;
+                        float3 ed = float3(hab.x - abs(qa2), hab.y - abs(qb), min(qc - zr.x, zr.y - qc));
+                        float3 an = abs(lnn);
+                        float edge = an.x > 0.6 ? min(ed.y, ed.z) : (an.y > 0.6 ? min(ed.x, ed.z) : min(ed.x, ed.y));
+                        float bev = (1.0 - smoothstep(0.15, 0.55 + fw, edge)) * (1.0 - smoothstep(0.6, 2.0, fw));
+                        base *= 1.0 + 0.22 * bev;
+                        if (sub > 0.5 && qc < 16.6 && an.z > 0.6)
+                        {
+                            float ds = max(abs(qb) - 19.0, abs(qa) - 60.5);
+                            base *= 1.0 - 0.4 * (1.0 - smoothstep(0.0, 1.6, ds)) * step(0.0, ds);
+                        }
+                        if (sub < 0.5 && side)
+                        {
+                            // 身の横: 蓋の張り出しの下は光が回らず暗い・台輪との境に溜まる暗がり・下ほど手垢と埃で薄くくすむ
+                            float under = smoothstep(9.0, 13.8, qc);
+                            float foot = 1.0 - smoothstep(-11.6, -9.0, qc);
+                            base *= (1.0 - 0.45 * under) * (1.0 - 0.3 * foot * step(-11.7, qc)) * (1.0 - 0.1 * saturate(-qc / 14.0));
+                        }
+                        if (sub > 0.5 && !side)
+                        {
+                            // 頭の側の小窓: 一段高い板を真ん中で割る観音開きの扉・扉ごとの縁の線・真ん中の小さな摘み
+                            float wa = qa - 36.0;
+                            float inWin = step(abs(wa), 12.0) * step(abs(qb), 9.0) * step(18.7, qc);
+                            float split = 1.0 - smoothstep(0.12, 0.12 + fw * 1.2, abs(qb));
+                            float rim = 1.0 - smoothstep(0.1, 0.1 + fw * 1.2, min(12.0 - abs(wa), 9.0 - abs(qb)) - 1.0);
+                            float knob = 1.0 - smoothstep(0.7, 0.7 + fw, length(float2(wa, abs(qb) - 1.4)));
+                            float wf = 1.0 - smoothstep(0.4, 1.5, fw);
+                            base *= 1.0 - inWin * (split * 0.5 + rim * 0.25) * wf;
+                            base = lerp(base, float3(0.16, 0.13, 0.1), inWin * knob * wf);
+                            metal = inWin * knob * wf * 0.8;
+                        }
+                        specAmt = 0.05; specLo = 0.93; specHi = 0.99;
+                        gloss = 0.28 * (1.0 - endGrain * 0.7);
                     }
                     else
                     {
@@ -446,16 +502,27 @@ Shader "MRP/FlightToon"
                         float2 f = frac(cell + float2(floor(cell.y) * 0.5, 0.0)) - 0.5;
                         float rd = length(f) * 11.0;
                         float fwc = fw * 1.2;
+                        float ang = atan2(f.y, f.x);
                         float ringM = 1.0 - smoothstep(0.0, 0.35 + fwc, abs(rd - 3.6) - 0.45);
-                        float petal = 1.0 - smoothstep(0.0, 0.35 + fwc, rd - (1.4 + 0.6 * cos(atan2(f.y, f.x) * 8.0)));
-                        float gold = saturate(ringM + petal);
-                        // 細かくて見分けられない距離では、金の面積の割合で混ぜる
-                        gold = lerp(gold, 0.3, smoothstep(0.3, 1.2, fwc));
-                        // 織りの細かい筋
+                        // 十六の花びらの菊 (細い花びらの間に地が見える)
+                        float petal = 1.0 - smoothstep(0.0, 0.35 + fwc, rd - (1.6 + 0.55 * abs(cos(ang * 8.0))));
+                        float gold = saturate(ringM + petal * (0.55 + 0.45 * smoothstep(0.2, 0.9, abs(cos(ang * 8.0)))));
+                        // 裾と端の金の縁取り (幅 3・中に細い地の線が 2 本)
+                        // 縁までの距離: 垂れの裾 (高さ -13)・頭の側の端 (長さ 21・足の端の垂れには無い)
+                        float bd = min(qc + 13.0, abs(dot(lnn, clx)) > 0.6 ? 1e3 : 21.0 - qa);
+                        float border = 1.0 - smoothstep(3.0, 3.0 + fwc, bd);
+                        float bline = (1.0 - smoothstep(0.15, 0.15 + fwc, abs(bd - 0.9))) + (1.0 - smoothstep(0.15, 0.15 + fwc, abs(bd - 2.1)));
+                        gold = max(gold, border * (1.0 - 0.8 * saturate(bline)));
+                        // 細くて見分けられない距離では、金の面積の割合で混ぜる
+                        gold = lerp(gold, lerp(0.3, 0.75, border), smoothstep(0.3, 1.2, fwc));
+                        // 金糸の綾 (斜めに走る細い畝)・地の織りの細かい筋
+                        float twill = 0.9 + 0.1 * sin((cp.x + cp.y) * 6.0) * (1.0 - smoothstep(0.1, 0.4, fwc));
                         float weave = 0.94 + 0.06 * sin(cp.x * 9.0) * sin(cp.y * 9.0) * (1.0 - smoothstep(0.1, 0.4, fwc));
-                        base = lerp(base * weave, float3(0.74, 0.56, 0.24), gold * 0.85);
-                        specAmt = gold * 0.6; specLo = 0.95; specHi = 0.985;
+                        base = lerp(base * weave, float3(0.74, 0.56, 0.24) * twill, gold * 0.85);
+                        specAmt = gold * 0.5; specLo = 0.95; specHi = 0.985;
                         metal = gold * 0.5;
+                        // 布の毛羽: 浅い角度で地の色が明るく光る (照らし方で足す)
+                        nap = 1.0 - gold;
                     }
                 }
                 else if (mat > 9.5 && mat < 10.5)
@@ -757,6 +824,13 @@ Shader "MRP/FlightToon"
                     mid = smoothstep(-0.55, 0.1, ndl);
                     shade = base * float3(0.16, 0.1, 0.17);
                 }
+                else if (mat > 16.5 && mat < 18.5)
+                {
+                    // 棺の木と布は段を切らずになめらかに (箱の面ごとの明暗の差で立体を見せる)
+                    lit = smoothstep(-0.05, 0.85, ndl);
+                    mid = smoothstep(-0.6, 0.05, ndl);
+                    shade = base * float3(0.3, 0.29, 0.36);
+                }
                 float3 c = lerp(shade, base * 0.8, mid);
                 c = lerp(c, base * 1.06, lit);
                 c *= 1.0 - seamDark;
@@ -773,6 +847,8 @@ Shader "MRP/FlightToon"
                 float3 envC = EnvRefl(r, rough, i.wp);
                 c += envC * base * metal * (0.5 + 0.5 * Fresnel(ndv, 0.5));
                 c += envC * gloss * Fresnel(ndv, 0.04) * 1.2;
+                // 布の毛羽: 浅い角度ほど繊維の先が光を受けて地の色が明るむ
+                if (nap > 0.0) c += pow(1.0 - ndv, 2.5) * nap * (base * 1.4 + 0.03) * saturate(ndl + 0.7);
                 // 照り (金属・断熱材・電池は強く、広い塗装面は弱く細く)
                 float3 h = normalize(l + vdir);
                 c += smoothstep(specLo, specHi, dot(ns, h)) * lit * specAmt;

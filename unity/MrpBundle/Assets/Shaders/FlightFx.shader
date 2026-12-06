@@ -1,6 +1,6 @@
 // 3D の艦隊戦の火花・炎・煙・宇宙の塵。C++ が 1 枚 4 頂点の板を書く。
 // uv.x < 1.5 = 丸いにじみ (uv 0〜1 の中心からの距離で形)・uv.x >= 2 = 速さの向きに伸びる筋 (uv.x - 2 = 後ろ 0 → 前 1・uv.y = 幅)・
-// uv.x >= 4.5 = 噴射口の炎 (uv.x - 5 = 根元 0 → 先 1・uv.y の小数 = 横・uv.y の 2 ごとが出力の段 0..7)・
+// uv.x >= 4.5 = 噴射口の炎 (uv.x - 5 = 根元 0 → 先 1・uv.y の小数 = 横・uv.y の 2 ごとが出力の段 0..7)・uv.x 6.5..9.5 = 放電の線 (uv.x - 7 = 通り道に沿った位置)・uv.x >= 9.5 = 化物の光の柱・
 // uv.x < -7.5 = 街の低い所に漂う霧の塊 (uv.x + 10 と uv.y が板の中)・uv.x < -1.5 = 固い欠片 (岩・ゴミ・外板の破片 (形 4〜6)・ちぎれた花びら (形 7)。uv.x + 4 と uv.y の小数が板の中・uv.y の 2 ごとが形の番号。縁はくっきり・左上から光が当たった濃淡)。
 // 色は乗算済み: rgb = 足す光・a = 後ろを隠す量。炎は光りながら少し隠し、黒煙は光らずに隠す (One / OneMinusSrcAlpha)。
 // 丸い板はノイズで縁を崩して、きれいな円に見せない
@@ -121,6 +121,16 @@ Shader "MRP/FlightFx"
                     float lit = 0.62 + 0.38 * saturate(dot(d, float2(-0.55, 0.65)) * 0.8 + 0.5);
                     lit *= 1.0 - 0.25 * smoothstep(0.55, 0.92, r);
                     return fixed4(i.color.rgb * lit * m, i.color.a * m);
+                }
+                if (i.uv.x >= 6.5)
+                {
+                    // 放電の線の 1 区切り (uv.x - 7 = 通り道に沿った位置・uv.y = 横)。細く白い芯と、空気が光る青白いにじみ。
+                    // 芯は画面の仕上げで強くにじむほど明るく (一瞬の強い光)
+                    float y = abs(i.uv.y * 2.0 - 1.0);
+                    float core = 1.0 - smoothstep(0.05, 0.15, y);
+                    float glow = exp(-y * y * 16.0) * 0.55 + exp(-y * 4.5) * 0.18;
+                    float3 hot = i.color.rgb + 0.7 * max(i.color.r, max(i.color.g, i.color.b));
+                    return half4((i.color.rgb * glow + hot * core) * (1.0 + 1.5 * _MrpFltHdr), 0);
                 }
                 if (i.uv.x >= 4.5)
                 {

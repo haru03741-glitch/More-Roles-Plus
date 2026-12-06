@@ -9,23 +9,57 @@
 float4 _MrpFltBoss;    // xyz = 化物の光の世界の位置・w = 強さ (0 = 化物がいない)
 float4 _MrpFltBossCol; // rgb = 光の色・a = 光の届く半径
 float4 _MrpFltBossFx;  // x = 霞の散乱の強さ・y = 光の芯の半径・z = 照りの強さ・w = 照らす強さ
-float4 _MrpFltSag;     // 化物が電気を吸う所: xy = 巣の世界の xz・z = 停電の前線の半径・w = 吸う深さ (0 = 何もない・1 = 前線の内側が全部消える)
+float4 _MrpFltSag;     // 化物が電気を吸う所 (一番外まで届いた前線): xy = 巣の世界の xz・z = 停電の前線の半径・w = 吸う深さ (0 = 何もない・1 = 前線の内側が全部消える)
+float4 _MrpFltSag2;    // 2 本目の前線 (外の前線が戻っている内側で、新しい前線が深く沈めている所): x = 半径・y = 深さ
 
-// 化物に電気を吸われた明かりの明るさの倍率 (seed = 建物や灯の種)。前線が届いた建物から消え、手前の帯では不揃いにまたたく。
-// 建物ごとに耐える深さが違うので、吸う深さが浅い時は一部だけが消え、戻る時もばらばらにまたたいて点き直す
+float SagHash(float3 q)
+{
+    q = frac(q * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return frac((q.x + q.y) * q.z);
+}
+
+// 1 本の前線での明るさの倍率。dist = 巣からの距離・h1 = 前線の届くずれ・tol = 耐える深さ (建物と区画で決まる)・fl = またたきの乱数。
+// 前線のすぐ先では電圧が跳ねて一瞬明るくなり、前線の帯の中で暗くなりながら不揃いにまたたいて落ちる
+float SagLayer(float dist, float r, float d, float h1, float tol, float fl)
+{
+    if (d <= 0.0) return 1.0;
+    float f = (r - dist) / 260.0 + (h1 - 0.5) * 0.9;
+    if (f <= -0.6) return 1.0;
+    float x = (d - tol) / 0.12;
+    if (x <= 0.0) return 1.0;
+    if (f < 0.0)
+    {
+        // 前線の手前: 跳ねた電圧で明るくなりながら細かく揺らぐ
+        float u = (f + 0.6) / 0.6;
+        return 1.0 + saturate(x) * u * u * (0.9 + 0.9 * fl);
+    }
+    // 前線の帯の中と内側: 帯の中ほど暗く、点いている割合が減る。深さが耐える深さに近い建物は内側でもまたたき続ける
+    float k = min(saturate(f), saturate(x));
+    if (k >= 1.0) return 0.0;
+    return step(0.3 + 0.65 * k, fl) * (1.0 - 0.6 * k);
+}
+
+// 化物に電気を吸われた明かりの明るさの倍率 (seed = 建物や灯の種)。前線が届いた建物から消える。
+// 耐える深さは区画 (約 650 の升) と建物で決まるので、戻る時は区画ごとにまとまって、その中でばらばらに点き直す
 float MonsterSag(float2 xz, float seed)
 {
-    if (_MrpFltSag.w <= 0.0) return 1.0;
-    float3 q = frac(float3(seed * 0.731, seed * 0.173, seed * 0.419) * 0.1031);
-    q += dot(q, q.yzx + 33.33);
-    float h1 = frac((q.x + q.y) * q.z), h2 = frac((q.y + q.z) * q.x);
-    float reach = saturate((_MrpFltSag.z - length(xz - _MrpFltSag.xy)) / 160.0 + h1 * 0.8 - 0.4);
-    float x = (_MrpFltSag.w * reach - (0.05 + 0.8 * h2)) / 0.12;
-    if (x <= 0.0) return 1.0;
-    if (x >= 1.0) return 0.0;
-    float3 f = frac(float3(seed * 0.537, floor(_Time.y * 13.0 + seed * 0.37), seed * 0.291) * 0.1031);
-    f += dot(f, f.yzx + 33.33);
-    return step(0.3 + 0.65 * x, frac((f.x + f.y) * f.z));
+    if (_MrpFltSag.w <= 0.0 && _MrpFltSag2.y <= 0.0) return 1.0;
+    float h1 = SagHash(float3(seed * 0.731, seed * 0.173, seed * 0.419));
+    float h2 = SagHash(float3(seed * 0.291, seed * 0.613, seed * 0.157));
+    float hd = SagHash(float3(floor(xz / 650.0), 7.7));
+    float tol = 0.05 + 0.8 * lerp(h2, hd, 0.65);
+    float fl = SagHash(float3(seed * 0.537, floor(_Time.y * 13.0 + seed * 0.37), seed * 0.291));
+    float dist = length(xz - _MrpFltSag.xy);
+    return min(SagLayer(dist, _MrpFltSag.z, _MrpFltSag.w, h1, tol, fl), SagLayer(dist, _MrpFltSag2.x, _MrpFltSag2.y, h1, tol, fl));
+}
+
+// 前線の内側の面の暗さ (0..1・壁や路面の照り返しを場所ごとに落とす。建物ごとの乱れは無い)
+float MonsterShade(float2 xz)
+{
+    if (_MrpFltSag.w <= 0.0 && _MrpFltSag2.y <= 0.0) return 0.0;
+    float dist = length(xz - _MrpFltSag.xy);
+    return max(_MrpFltSag.w * saturate((_MrpFltSag.z - dist) / 500.0 + 0.3), _MrpFltSag2.y * saturate((_MrpFltSag2.x - dist) / 500.0 + 0.3));
 }
 
 // 化物の光に照らされる量 (反射の割合を掛ける前)。光へ向いた面ほど明るく、裏にも少しだけ回る

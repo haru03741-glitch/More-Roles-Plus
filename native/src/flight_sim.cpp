@@ -378,6 +378,7 @@ inline void PutQuad(uint8_t* out, int n, const V3* vs, const uint8_t* col, const
 int WriteFlames(World* w, FrameArgs* a, V3 cam, V3 cr, V3 cu);
 int WriteMuzzle(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
 int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
+int WriteSag(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
 
 static inline uint32_t Hash32(uint32_t x);
 
@@ -438,6 +439,7 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
     int n = WriteFlames(w, a, cam, cr, cu);
     n = WriteMuzzle(w, a, n, cam, cr, cu);
     n = WriteAbyss(w, a, n, cam, cr, cu);
+    n = WriteSag(w, a, n, cam, cr, cu);
     n = WriteMist(w, a, n, cam, cr);
     static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
     static const float uvStreak[4][2] = { { 2, 0 }, { 2, 1 }, { 3, 1 }, { 3, 0 } };
@@ -1214,7 +1216,7 @@ static void FxBeamImpact(World* w, V3 p, V3 n, V3 td, float K, bool ground)
 void StepAbyss(World* w, Ship& s, int idx, float dt)
 {
     static const uint8_t mote0[4] = { 255, 236, 190, 0 }, mote1[4] = { 200, 120, 255, 0 };
-    static const uint8_t suck0[4] = { 170, 120, 255, 0 }, suck1[4] = { 255, 230, 180, 0 };
+    static const uint8_t suck0[4] = { 150, 175, 255, 0 }, suck1[4] = { 235, 245, 255, 0 }; // 吸い込む電気の青白さ
     if (s.model != 1) { s.abyssV = 0; return; }
     float target = s.sig[SgAimPitch];
     s.abyssV = s.remote ? approach(s.abyssV, target, 18.0f, dt) : target;
@@ -1521,6 +1523,286 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
             V3 vc[4] = { at - r - u, at + r - u, at + r + u, at - r + u };
             PutQuad(out, n++, vc, core, uvRound);
         }
+    }
+    return n;
+}
+
+// ---- 化物が電気を吸う時の放電と変電設備の閃光 ----
+// 本当の放電と同じに、通り道 (太い曲がり) は 1 回の放電の間は変わらず、細かい折れだけが毎コマ揺らぐ。
+// 明るさは 2〜3 回の打ち返し (一瞬強く光ってすぐ減る) を重ねる。色は空気中の放電の青白さ (化物の光の赤紫と分ける)。
+// 閃光は前線で過負荷になった変電設備が弾ける青緑の光で、霞の中に広がって数回またたく
+
+static float SagU(uint32_t h) { return (float)(h & 0xffffu) * (1.0f / 65536.0f); }
+
+// (x, z) の升で一番高い箱の屋上の真ん中 (無ければ false)
+static bool SagRoof(const CityCol* c, float x, float z, V3& top)
+{
+    if (!c) return false;
+    int i = (int)floorf((x - c->org[0]) / c->cell), j = (int)floorf((z - c->org[1]) / c->cell);
+    if (i < 0 || j < 0 || i >= c->nx || j >= c->nz) return false;
+    int cell = j * c->nx + i;
+    float best = -1e30f;
+    for (int k = c->start[cell]; k < c->start[cell + 1]; k++)
+    {
+        const CityBox& b = c->box[c->item[k]];
+        if (b.mx[1] <= best) continue;
+        float lx = (b.mn[0] + b.mx[0]) * 0.5f, lz = (b.mn[2] + b.mx[2]) * 0.5f;
+        best = b.mx[1];
+        top = v3(b.pv[0] + b.rc * lx - b.rs * lz, b.mx[1], b.pv[1] + b.rs * lx + b.rc * lz);
+    }
+    return best > -1e29f;
+}
+
+static bool SagMonster(World* w, V3& eye, float& K)
+{
+    for (int k = 0; k < w->shipN; k++)
+    {
+        const Ship& s = w->ship[k];
+        if (!s.alive || s.model != 1) continue;
+        V3 td;
+        if (!AbyssTip(w, s, eye, td)) eye = ld(s.drawP);
+        K = AbyssK(w, s);
+        return true;
+    }
+    return false;
+}
+
+static int SagSlot(World* w)
+{
+    int best = 0;
+    float worst = -1.0f;
+    for (int i = 0; i < MaxSagArcs; i++)
+    {
+        const SagArc& a = w->sagArc[i];
+        float left = a.life > 0 && a.age < a.life ? a.age / a.life : 2.0f;
+        if (left > worst) { worst = left; best = i; }
+    }
+    return best;
+}
+
+// 打ち返しを重ねた放電の明るさ (t = 放電からの秒)
+static float SagStroke(const SagArc& a, float t)
+{
+    if (a.kind == 1) return clampf(1.0f - t / a.life, 0, 1);
+    float I = 0;
+    for (int k = 0; k < 3; k++)
+    {
+        float tk = k == 0 ? 0.0f : (k == 1 ? 0.06f + 0.05f * SagU(a.seed >> 3) : 0.15f + 0.08f * SagU(a.seed >> 7));
+        if (t >= tk) I += expf(-(t - tk) / 0.04f) * (k == 0 ? 1.0f : 0.8f);
+    }
+    // 通り道に残る淡い光 (打ち返しの間も消え切らない)
+    I += 0.22f * clampf(1.0f - t / a.life, 0, 1);
+    return fminf(I, 1.4f);
+}
+
+static void SagSparks(World* w, V3 p)
+{
+    static const uint8_t sp0[4] = { 200, 225, 255, 0 }, sp1[4] = { 255, 150, 60, 0 };
+    int n = 2 + (int)(4.0f * w->fxScale);
+    for (int i = 0; i < n; i++)
+    {
+        V3 d = norm(rdir(w) + v3(0, 0.6f, 0), v3(0, 1, 0));
+        Particle* q = Emit(w, 1, p, d * rr(w, 18.0f, 55.0f), rr(w, 0.5f, 1.1f), rr(w, 1.2f, 2.6f), 0.6f, 0.2f, sp0, sp1);
+        if (q) q->g = Gravity;
+    }
+}
+
+// 毎フレーム (刻みの後): 前線の強さから放電と閃光を生み、光を置く
+void StepSag(World* w, float dt)
+{
+    const float* g = w->sag;
+    V3 eye; float K = 1.0f;
+    bool on = SagMonster(w, eye, K) && w->city;
+    float tm = (float)w->time;
+    // 生まれる数 (毎秒): 前線の屋上からの放電・溜めの間の屋上からの放電と冠のまわりの放電・前線の閃光
+    float arcRate = on ? 12.0f * g[3] + 18.0f * g[4] : 0.0f;
+    float crownRate = on ? 28.0f * g[4] : 0.0f;
+    float flashRate = on && g[5] < 7600.0f ? 5.0f * g[6] : 0.0f;
+    w->sagArcAcc += arcRate * dt;
+    for (int guard = 0; w->sagArcAcc >= 1.0f && guard < 4; guard++)
+    {
+        w->sagArcAcc -= 1.0f;
+        // 溜めの間は巣のまわり、柱の前線では前線のすぐ内側の屋上から
+        bool charge = g[4] > 0.05f && (g[3] <= 0.0f || rnd(w) < 0.6f);
+        float rho = charge ? rr(w, 250.0f, 1100.0f) : fmaxf(g[2] - rr(w, 0.0f, 350.0f), 250.0f);
+        V3 top;
+        bool got = false;
+        for (int tries = 0; tries < 3 && !got; tries++)
+        {
+            float th = rr(w, 0.0f, 6.2831853f);
+            got = SagRoof(w->city, g[0] + cosf(th) * rho, g[1] + sinf(th) * rho, top);
+        }
+        if (!got) continue;
+        SagArc& a = w->sagArc[SagSlot(w)];
+        a.age = 0; a.life = charge ? rr(w, 0.25f, 0.4f) : rr(w, 0.35f, 0.6f);
+        st(a.a, top); a.kind = 0;
+        a.seed = (uint32_t)(rnd(w) * 4294967040.0f) | 1u;
+        SagSparks(w, top);
+    }
+    w->sagCrownAcc += crownRate * dt;
+    for (int guard = 0; w->sagCrownAcc >= 1.0f && guard < 4; guard++)
+    {
+        w->sagCrownAcc -= 1.0f;
+        // 冠のまわりの放電: 目のまわりの空気から目へ短く走る
+        SagArc& a = w->sagArc[SagSlot(w)];
+        a.age = 0; a.life = rr(w, 0.1f, 0.2f); a.kind = 1;
+        V3 off = rdir(w) * (rr(w, 70.0f, 170.0f) * K);
+        st(a.a, off);
+        a.seed = (uint32_t)(rnd(w) * 4294967040.0f) | 1u;
+    }
+    w->sagFlashAcc += flashRate * dt;
+    for (int guard = 0; w->sagFlashAcc >= 1.0f && guard < 3; guard++)
+    {
+        w->sagFlashAcc -= 1.0f;
+        int k = 0;
+        float worst = -1.0f;
+        for (int i = 0; i < MaxSagFlashes; i++)
+        {
+            const SagFlash& f = w->sagFlash[i];
+            float left = f.life > 0 && f.age < f.life ? f.age / f.life : 2.0f;
+            if (left > worst) { worst = left; k = i; }
+        }
+        float th = rr(w, 0.0f, 6.2831853f), rho = fmaxf(g[5] - rr(w, 0.0f, 350.0f), 300.0f);
+        SagFlash& f = w->sagFlash[k];
+        f.age = 0; f.life = rr(w, 0.7f, 1.2f);
+        st(f.p, v3(g[0] + cosf(th) * rho, w->prm[PGroundY] + rr(w, 6.0f, 30.0f), g[1] + sinf(th) * rho));
+        f.seed = (uint32_t)(rnd(w) * 4294967040.0f) | 1u;
+    }
+    if (!on) { w->sagArcAcc = w->sagCrownAcc = w->sagFlashAcc = 0; }
+    // 年を取らせ、一番明るい放電と閃光に光を置く (光の枠は 8 しかないので 1 つずつ)
+    float bestA = 0.0f, bestF = 0.0f;
+    V3 pa = v3(0, 0, 0), pf = v3(0, 0, 0);
+    for (int i = 0; i < MaxSagArcs; i++)
+    {
+        SagArc& a = w->sagArc[i];
+        if (a.life <= 0 || a.age >= a.life) continue;
+        a.age += dt;
+        float I = a.kind == 0 ? SagStroke(a, a.age) : 0.0f;
+        if (I > bestA) { bestA = I; pa = ld(a.a); }
+    }
+    for (int i = 0; i < MaxSagFlashes; i++)
+    {
+        SagFlash& f = w->sagFlash[i];
+        if (f.life <= 0 || f.age >= f.life) continue;
+        f.age += dt;
+        float u = f.age / f.life;
+        float I = (1.0f - u) * (Hash32(f.seed ^ (uint32_t)(int)(tm * 24.0f)) & 0xff) * (1.0f / 255.0f);
+        if (I > bestF) { bestF = I; pf = ld(f.p); }
+    }
+    if (bestA > 0.05f) AddLight(w, pa + v3(0, 20, 0), 380.0f, 0.55f * 2.6f * bestA, 0.65f * 2.6f * bestA, 1.0f * 2.6f * bestA, 0.1f, -1, v3(0, 0, 0), 800);
+    if (bestF > 0.05f) AddLight(w, pf + v3(0, 40, 0), 650.0f, 0.35f * 3.2f * bestF, 0.95f * 3.2f * bestF, 1.0f * 3.2f * bestF, 0.1f, -1, v3(0, 0, 0), 801);
+}
+
+// 放電の線の 1 区切り (カメラへ向けた細長い板)。uv.x = 7 + 道に沿った位置 (0..1)・uv.y = 横 (0..1)。hw = 板の半分の幅
+static int SagSeg(uint8_t* out, int n, int cap, V3 p0, V3 p1, float hw, V3 cam, const uint8_t* col, float a0, float a1)
+{
+    if (n >= cap) return n;
+    V3 d = p1 - p0, mid = (p0 + p1) * 0.5f;
+    V3 side = norm(cross(d, cam - mid), v3(0, 1, 0)) * hw;
+    // 継ぎ目に隙間が出ないよう、区切りを幅の分だけ前後へ伸ばす
+    V3 ext = norm(d, v3(0, 1, 0)) * (hw * 0.25f);
+    V3 vs[4] = { p0 - ext - side, p0 - ext + side, p1 + ext + side, p1 + ext - side };
+    float uv[4][2] = { { 7.0f + a0, 0 }, { 7.0f + a0, 1 }, { 7.0f + a1, 1 }, { 7.0f + a1, 0 } };
+    PutQuad(out, n, vs, col, uv);
+    return n + 1;
+}
+
+const int SagPts = 17; // 放電の通り道の点 (中点を 4 回ずらす)
+
+// 放電の通り道: 太い曲がり (seed) は放電の間変わらず、細かい折れ (flut) は毎コマ揺らぐ
+static void SagPath(V3 A, V3 B, uint32_t seed, uint32_t flut, float amp, V3* P)
+{
+    P[0] = A; P[SagPts - 1] = B;
+    V3 D = B - A;
+    float L = len(D);
+    V3 dn = D * (1.0f / fmaxf(L, 1e-3f));
+    V3 e1 = norm(cross(dn, v3(0, 1, 0)), v3(1, 0, 0)), e2 = cross(dn, e1);
+    for (int step = SagPts - 1; step >= 2; step >>= 1)
+    {
+        uint32_t base = step >= 8 ? seed : (seed ^ flut);
+        float k = amp * L * powf((float)step / (SagPts - 1), 0.85f) * 0.5f;
+        for (int i = step / 2; i < SagPts; i += step)
+        {
+            uint32_t h = Hash32(base ^ (uint32_t)(i * 2654435761u) ^ (uint32_t)step * 97u);
+            float u = SagU(h) * 2.0f - 1.0f, v = SagU(h >> 16) * 2.0f - 1.0f;
+            P[i] = (P[i - step / 2] + P[i + step / 2]) * 0.5f + e1 * (u * k) + e2 * (v * k);
+        }
+    }
+}
+
+int WriteSag(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
+{
+    uint8_t* out = a->fxVerts;
+    int cap = a->fxCap;
+    static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+    V3 eye; float K = 1.0f;
+    bool mon = SagMonster(w, eye, K);
+    float tm = (float)w->time;
+    uint32_t flut = (uint32_t)(int)(tm * 30.0f);
+    for (int i = 0; i < MaxSagArcs && mon; i++)
+    {
+        const SagArc& s = w->sagArc[i];
+        if (s.life <= 0 || s.age >= s.life) continue;
+        float I = SagStroke(s, s.age) * (0.85f + 0.3f * SagU(Hash32(s.seed ^ flut)));
+        if (I < 0.03f) continue;
+        bool crown = s.kind == 1;
+        V3 A = crown ? eye + ld(s.a) : ld(s.a);
+        // 屋上の放電は目の少し手前で終える (目の光の中へ吸い込まれる)
+        V3 B = eye + norm(A - eye, v3(0, 1, 0)) * ((crown ? 6.0f : 30.0f) * K);
+        V3 P[SagPts];
+        SagPath(A, B, s.seed, flut * 7919u + (uint32_t)i, crown ? 0.28f : 0.14f, P);
+        float dist = len((A + B) * 0.5f - cam);
+        float hw = crown ? fmaxf(2.5f * K, dist * 0.005f) : fmaxf(6.0f, dist * 0.0065f);
+        uint8_t col[4] = { (uint8_t)clampf(150 * I, 0, 255), (uint8_t)clampf(170 * I, 0, 255), (uint8_t)clampf(255 * I, 0, 255), 0 };
+        for (int k = 0; k + 1 < SagPts; k++)
+        {
+            float d0 = len(P[k] - cam), d1 = len(P[k + 1] - cam);
+            float hk = crown ? hw : fmaxf(6.0f, (d0 + d1) * 0.5f * 0.0065f);
+            n = SagSeg(out, n, cap, P[k], P[k + 1], hk, cam, col, (float)k / (SagPts - 1), (float)(k + 1) / (SagPts - 1));
+        }
+        if (crown) continue;
+        // 枝: 通り道の途中から先へ向かって細く短く分かれ、先ほど暗い
+        for (int b = 0; b < 3; b++)
+        {
+            uint32_t h = Hash32(s.seed ^ (uint32_t)(b * 40503u + 11u));
+            int at = 2 + (int)(SagU(h) * 11.0f);
+            V3 dir = norm(P[at + 1] - P[at], v3(0, 1, 0));
+            uint32_t h2 = Hash32(h ^ 0x51ed27u);
+            V3 r = norm(v3(SagU(h2) - 0.5f, SagU(h2 >> 8) - 0.5f, SagU(h2 >> 16) - 0.5f), v3(1, 0, 0));
+            V3 bdir = norm(dir + r * 1.1f, dir);
+            float bl = len(B - A) * (0.05f + 0.07f * SagU(h >> 16));
+            V3 Q[SagPts];
+            SagPath(P[at], P[at] + bdir * bl, h, flut * 31u + (uint32_t)b, 0.22f, Q);
+            float bI = I * (0.45f + 0.25f * SagU(h >> 24));
+            for (int k = 0; k + 1 < SagPts; k += 4)
+            {
+                float fade = 1.0f - (float)k / (SagPts - 1);
+                uint8_t bc[4] = { (uint8_t)clampf(150 * bI * fade, 0, 255), (uint8_t)clampf(170 * bI * fade, 0, 255), (uint8_t)clampf(255 * bI * fade, 0, 255), 0 };
+                float bh = fmaxf(3.0f, len(Q[k] - cam) * 0.003f);
+                n = SagSeg(out, n, cap, Q[k], Q[k + 4], bh, cam, bc, 0.25f, 0.75f);
+            }
+        }
+    }
+    // 変電設備の閃光: 地面の白い芯と、霞に広がる青緑の光
+    for (int i = 0; i < MaxSagFlashes && n + 2 <= cap; i++)
+    {
+        const SagFlash& f = w->sagFlash[i];
+        if (f.life <= 0 || f.age >= f.life) continue;
+        float u = f.age / f.life;
+        uint32_t h = Hash32(f.seed ^ (uint32_t)(int)(tm * 24.0f));
+        // 弾けた瞬間が一番強く、残りは過負荷で不規則にまたたく
+        float I = (u < 0.06f ? 1.0f : (0.25f + 0.75f * SagU(h)) * (1.0f - u)) * (SagU(h >> 16) < 0.18f ? 0.15f : 1.0f);
+        V3 p = ld(f.p);
+        float hs = (230.0f + 160.0f * SagU(f.seed)) * (0.8f + 0.4f * I);
+        uint8_t haze[4] = { (uint8_t)clampf(45 * I, 0, 255), (uint8_t)clampf(140 * I, 0, 255), (uint8_t)clampf(165 * I, 0, 255), 0 };
+        V3 r = cr * hs, uu = cu * hs, c = p + v3(0, hs * 0.35f, 0);
+        V3 vs[4] = { c - r - uu, c + r - uu, c + r + uu, c - r + uu };
+        PutQuad(out, n++, vs, haze, uvRound);
+        float cs = fmaxf(10.0f, len(p - cam) * 0.006f);
+        uint8_t core[4] = { (uint8_t)clampf(190 * I, 0, 255), (uint8_t)clampf(255 * I, 0, 255), (uint8_t)clampf(255 * I, 0, 255), 0 };
+        r = cr * cs; uu = cu * cs;
+        V3 vc[4] = { p - r - uu, p + r - uu, p + r + uu, p - r + uu };
+        PutQuad(out, n++, vc, core, uvRound);
     }
     return n;
 }
@@ -3983,6 +4265,9 @@ MRP_API void mrp_flt_add_crack(World* w, const float* p, const float* n, float i
 // 見た目だけの粒の数の倍率 (端末ごと)。当たり・潰れ・ひびの大きさは変えない
 MRP_API void mrp_flt_fx_scale(World* w, float s) { w->fxScale = clampf(s, 0.1f, 1.0f); }
 
+// 化物が電気を吸う前線 (8 個: 巣の xz・放電の前線の半径・放電の強さ・溜めの強さ・閃光の前線の半径・閃光の強さ・空き)
+MRP_API void mrp_flt_sag(World* w, const float* v8) { memcpy(w->sag, v8, sizeof(float) * 8); }
+
 MRP_API void mrp_flt_hp(World* w, int32_t idx, float hp)
 {
     if (idx < 0 || idx >= MaxShips) return;
@@ -4078,6 +4363,7 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
             stq(s.drawQ, qnorm(qmul(e, dq)));
         }
     }
+    StepSag(w, dt);
     Camera(w, a->local, dt);
     // 被弾で押されたずれはカメラが追わない所で足す (カメラごと動くと押されたように見えない)
     for (int k = 0; k < w->shipN; k++)

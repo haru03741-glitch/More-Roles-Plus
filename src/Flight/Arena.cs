@@ -695,6 +695,11 @@ internal static unsafe class Arena
             }
             float fdt = Time.deltaTime;
             MonsterFx.Tick(fdt, bossK >= 0, boss.x + OriginX, boss.z);
+            // 前線の放電と閃光は C++ が描く (場面の座標で渡す)
+            float* sag = stackalloc float[8];
+            sag[0] = boss.x; sag[1] = boss.z; sag[2] = MonsterFx.ArcR; sag[3] = MonsterFx.Arc;
+            sag[4] = MonsterFx.Charge; sag[5] = MonsterFx.FlashR; sag[6] = MonsterFx.Flash; sag[7] = 0f;
+            FlightNative.Sag(_world, sag);
             boss.w *= MonsterFx.Light;
             float bdist = -1f;
             if (bossK >= 0 && _local >= 0)

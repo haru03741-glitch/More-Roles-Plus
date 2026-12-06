@@ -258,7 +258,9 @@ Shader "MRP/FlightCity"
                     float st = Hash12(floor(q / 9.0) + seed * 0.37);
                     base *= 0.82 + 0.3 * st;
                 }
-                return base * 1.5 + float3(0.075, 0.009, 0.016) * refl * (0.55 + 0.45 * saturate(n.y));
+                // 屋上は空の赤い照り返しを受ける (停電で街明かりが消えると、照り返しも落ちる)
+                float md = MonsterShade(wp.xz);
+                return base * 1.5 * (1.0 - 0.6 * md) + float3(0.075, 0.009, 0.016) * refl * (0.55 + 0.45 * saturate(n.y)) * (1.0 - 0.6 * max(_MrpCity.x, md));
             }
 
             // ふだんの蛍光灯の小さなちらつき
@@ -384,6 +386,9 @@ Shader "MRP/FlightCity"
             {
                 float bw; float4 r; float pr, nw, kind, ln;
                 FacLayout(fac, bw, r, pr, nw, kind, ln);
+                // 化物に吸われた所は前線の内側から照り返しも消える (街全体の暗さより先に、巣に近い所から)
+                float md = MonsterShade(i.wp.xz);
+                float cdk = max(_MrpCity.x, md);
                 float3 nn = normalize(i.n.xyz);
                 float hb = Hash12(float2(seed * 3.7, 11.3));
                 // マンションの面の向き: ベランダは南寄り (棟ごとに ±40°)・反対が共用廊下・残りの面は小さな窓
@@ -470,7 +475,7 @@ Shader "MRP/FlightCity"
                 }
                 float3 near = pane * lit * paneMask * (0.45 + 0.6 * frac(h2 * 7.31)) * rv * 1.7;
                 // 消えている部屋も外の赤い街明かりで天井や壁がわずかに見える。ガラスには赤黒い空が浅い角度ほど映る
-                near += (float3(0.045, 0.007, 0.01) * rv * (1.0 - lit) * (1.0 - 0.75 * _MrpCity.x) + _MrpFltSky.rgb * (0.05 + 0.6 * pow(1.0 - Vn, 5.0))) * paneMask;
+                near += (float3(0.045, 0.007, 0.01) * rv * (1.0 - lit) * (1.0 - 0.75 * cdk) + _MrpFltSky.rgb * (0.05 + 0.6 * pow(1.0 - Vn, 5.0))) * paneMask;
                 // マンションのベランダ: 窓の下は手すりの板 (中の明かりを遮る)・上の床の縁は街明かりを受けて淡く光る
                 float rail = 0.0;
                 if (side > 0.5 && isDeck < 0.5)
@@ -543,7 +548,7 @@ Shader "MRP/FlightCity"
                 // 窓のある壁は床の縁の帯が淡く光る (窓の並びの階が読める)
                 float slab = Band(frac(g.y + 0.5) - 0.5, 0.05, fw.y) * (1.0 - blank) * (1.0 - step(0.5, ln)) * 0.09 * (1.0 - far * 0.5);
                 // 壁の面: 赤黒い空と街明かりの照り返し (停電で暗くなる)
-                float3 wallC = float3(0.032, 0.011, 0.015) + float3(0.03, 0.003, 0.006) * (1.0 - 0.75 * _MrpCity.x);
+                float3 wallC = (float3(0.032, 0.011, 0.015) + float3(0.03, 0.003, 0.006) * (1.0 - 0.75 * cdk)) * (1.0 - 0.7 * md);
                 float3 c = wallC * wallI + (win + lineCol * (lineCov * lineI + slab) * pw) * fl * _MrpCity.z;
                 // 燃えている棟: 一部の窓の奥で火が揺れ、枠は煤けて暗い
                 if (flags >= 64.0 && isDeck < 0.5)
@@ -556,7 +561,7 @@ Shader "MRP/FlightCity"
                 }
                 // 下の街明かりで足元ほど赤く照らされる
                 float hgt = i.wp.y - _MrpCity.y;
-                c += float3(0.05, 0.006, 0.008) * exp(-hgt / 90.0) * (1.0 - 0.75 * _MrpCity.x) * (0.8 + 0.4 * tone);
+                c += float3(0.05, 0.006, 0.008) * exp(-hgt / 90.0) * (1.0 - 0.75 * cdk) * (1.0 - 0.7 * md) * (0.8 + 0.4 * tone);
                 return c;
             }
 
@@ -843,10 +848,12 @@ Shader "MRP/FlightCity"
                 // 停電: 街灯は消える。ごく一部だけ電気が残り、切れかけて不規則にまたたく
                 float2 lamp = floor(q / 32.0 + 0.5);
                 float pw = Power(wp.xz, Hash12(lamp) * 97.0);
-                float alive = step(Hash12(lamp * 1.91 + 3.7), 0.04) * step(Hash12(lamp + floor(_Time.y * 9.0)), 0.7);
+                // 化物は残った電気まで吸うので、切れかけの灯も前線の内側では残らない
+                float md = MonsterShade(wp.xz);
+                float alive = step(Hash12(lamp * 1.91 + 3.7), 0.04) * step(Hash12(lamp + floor(_Time.y * 9.0)), 0.7) * (1.0 - md);
                 float3 lampL = float3(1.0, 0.16, 0.07) * 2.2 * pool * _MrpCity.z * Flicker(li.x * 7.0 + li.y * 3.0, 0) * max(pw, lerp(alive * 0.8, 0.02, far));
                 // 空の照り返し (停電で暗くなる)
-                float3 amb = float3(0.24, 0.11, 0.12) * (1.0 - 0.6 * _MrpCity.x) * _MrpCity.z;
+                float3 amb = float3(0.24, 0.11, 0.12) * min(1.0 - 0.6 * _MrpCity.x, 1.0 - 0.9 * md) * _MrpCity.z;
                 // 濡れた車道は灯の光を鈍く照り返す
                 return alb * (amb + lampL) + lampL * onRoad * (1.0 - med) * 0.05 + emis;
             }
@@ -910,9 +917,10 @@ Shader "MRP/FlightCity"
                 float far = saturate(fm / 8.0 - 0.3);
                 pool = lerp(pool, 0.12, far) * max(isRoad, isWalk);
                 float pw = Power(wp.xz, Hash12(cell) * 97.0);
-                float alive = step(Hash12(cell * 1.91 + 3.7), 0.04) * step(Hash12(cell + floor(_Time.y * 9.0)), 0.7);
+                float md = MonsterShade(wp.xz);
+                float alive = step(Hash12(cell * 1.91 + 3.7), 0.04) * step(Hash12(cell + floor(_Time.y * 9.0)), 0.7) * (1.0 - md);
                 float3 lampL = float3(1.0, 0.16, 0.07) * 2.2 * pool * _MrpCity.z * max(pw, lerp(alive * 0.8, 0.02, far));
-                float3 amb = float3(0.24, 0.11, 0.12) * (1.0 - 0.6 * _MrpCity.x) * _MrpCity.z;
+                float3 amb = float3(0.24, 0.11, 0.12) * min(1.0 - 0.6 * _MrpCity.x, 1.0 - 0.9 * md) * _MrpCity.z;
                 float3 c = alb * (amb + lampL) + lampL * isRoad * 0.05;
                 if (water > 0.5)
                 {
@@ -967,7 +975,7 @@ Shader "MRP/FlightCity"
                 float pw = Power(wp.xz, Hash12(cell) * 97.0);
                 float3 lampL = float3(1.0, 0.16, 0.07) * 1.2 * pool * _MrpCity.z * pw * (0.3 + 0.7 * saturate(n.y));
                 // 地面より明るめに受ける (店先や窓の明かりが回り込む分・暗い路面の上で形が読めるように)
-                float3 amb = float3(0.24, 0.11, 0.12) * 1.8 * (1.0 - 0.6 * _MrpCity.x) * _MrpCity.z * (0.6 + 0.4 * saturate(n.y * 0.5 + 0.5));
+                float3 amb = float3(0.24, 0.11, 0.12) * 1.8 * min(1.0 - 0.6 * _MrpCity.x, 1.0 - 0.9 * MonsterShade(wp.xz)) * _MrpCity.z * (0.6 + 0.4 * saturate(n.y * 0.5 + 0.5));
                 float3 c = col.rgb * (amb + lampL);
                 c += col.rgb * col.a * 2.6 * power;
                 return c;

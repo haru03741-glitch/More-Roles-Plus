@@ -321,11 +321,11 @@ internal static unsafe class FlightCity
         // 化物の前線が走る間は毎フレーム変わるので、書く値は構造体のフィールドだけを変えて渡す (Vector4 の生成は interop)
         _cityV.x = dark; _cityV.y = Ground; _cityV.z = 1f; _cityV.w = _carLost;
         Shader.SetGlobalVector(_cityId, _cityV);
-        float k = Math.Min(1f - 0.45f * alarm, 1f - 0.88f * m);
+        float k = Math.Min(1f - 0.45f * alarm, 1f - 0.95f * m);
         _skyV.x = Sky.x * k; _skyV.y = Sky.y * k; _skyV.z = Sky.z * k; _skyV.w = Sky.w;
         Shader.SetGlobalVector(_skyId, _skyV);
         // 縁の光と塵は 0.02 刻みで変わった時だけ (シムへ値を渡し直すのは重い)
-        float lit = (float)Math.Round((1f - 0.85f * dark) * 50f) / 50f;
+        float lit = (float)Math.Round(Math.Min(1f - 0.85f * alarm, 1f - 0.95f * m) * 50f) / 50f;
         if (lit != _lit) Lit(lit);
     }
     private static Vector4 _cityV, _skyV, _rimV;
