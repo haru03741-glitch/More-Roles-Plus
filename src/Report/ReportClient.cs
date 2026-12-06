@@ -365,9 +365,10 @@ internal static class ReportClient
 
     public static List<(string name, string path)> LogFiles()
     {
+        Core.BepLogPath.Flush();
         var list = new List<(string, string)>
         {
-            ("LogOutput.log", Path.Combine(BepInEx.Paths.BepInExRootPath, "LogOutput.log")),
+            ("LogOutput.log", Core.BepLogPath.Current),
             ("ErrorLog.log", Path.Combine(BepInEx.Paths.BepInExRootPath, "ErrorLog.log")),
         };
 #if !ANDROID
