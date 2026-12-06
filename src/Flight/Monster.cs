@@ -4,9 +4,10 @@ using UnityEngine;
 namespace MoreRolesPlus.Flight;
 
 // 宇宙の化物 (形 1) の技。化物の人の手元で決め、当たった時だけホストへ申告する (Battle の Strike)。
-//   光の柱 (F): 柱頭の裂片が反り返って目に光が溜まり、目から光の柱が前へ伸びて戻る。柱が席のスケルドに触れると
+//   攻撃のボタン (左) 1 つで出し分ける: 短く押す = 噛みつき・押し続ける = 光の柱・柱が出切るまで押したまま = 薙ぎ払い。大技は右 (Rites)。
+//   光の柱: 柱頭の裂片が反り返って目に光が溜まり、目から光の柱が前へ伸びて戻る。柱が席のスケルドに触れると
 //   傷 + 口へ引き寄せる (席の人の手元で船を引く)。柱の見た目は状態で届く技の値から C++ が全員の画面に出す。
-//   噛みつき (右を押している間に口が開き、離すと閉じる): 十分に開いてから閉じた時、口の前にスケルドがいれば大きな傷。
+//   噛みつき (押している間に口が開き、離すと閉じる): 十分に開いてから閉じた時、口の前にスケルドがいれば大きな傷。
 //   怯み: 目に当たるとホストが配る。口が閉じ、少しの間は技が出ない。
 // 顎の開きと光の柱の値 (Tongue: 0..0.3 = 溜め・0.3..1 = 柱の伸び) は状態の電文に載り、受け手は部品を動かし、ホストは弱点の倍率に使う。
 // 光の柱の付け根・噛む点・体の半径は化物の形 (monster.mrpm) の印から読む (無ければ下の値)
@@ -27,7 +28,7 @@ internal static unsafe class Monster
     internal static float TongueWaitAt(int st) => TongueWait * BeamWaitK[Math.Clamp(st, 0, 2)];
     // 柱を押してから当たりうる時間の幅 (溜めの終わり〜保ちの終わり)。待ちは押した時から数えるので、続けて当てた 2 本の当たりの申告の間隔は
     // 待ちよりこの幅だけ短くなりうる (ホストはこの分を引いて確かめる)
-    internal static float BeamHitSpanAt(int st) => TongueOut + (Arena.MonsterRooted ? HoldSec[Math.Clamp(st, 0, 2)] : HoldSec[0]);
+    internal static float BeamHitSpanAt(int st) => TongueOut + MathF.Max(SweepHold, Arena.MonsterRooted ? HoldSec[Math.Clamp(st, 0, 2)] : HoldSec[0]); // 薙ぎ払いは保つ秒を延ばす
     internal static float BiteWaitAt(int st) => BiteWait * WaitK[Math.Clamp(st, 0, 2)];
     internal static float TongueDmgAt(int st) => TongueDmg * DmgK[Math.Clamp(st, 0, 2)];
     internal static float BiteDmgAt(int st) => BiteDmg * DmgK[Math.Clamp(st, 0, 2)];
@@ -103,6 +104,16 @@ internal static unsafe class Monster
     private static bool _tongueHit;
     private static int _beamStage;
     private static float _openT;
+    // 攻撃のボタン: 押した時刻・0 なし / 1 押している (口が開く) / 2 柱へ移った・短く離した噛みつきの待ち・薙ぐ向き
+    private static double _atkAt, _forceAtkUntil;
+    private static int _atkMode, _sweep;
+    private static bool _atkPrev, _tapBite;
+    private const float TapMax = 0.4f;   // これより長く押すと柱 (短ければ噛みつき)
+    private const float SweepHold = 1.4f; // 薙ぎ払いで柱を保つ秒の下限
+    private const float SweepTurnK = 0.8f; // 薙ぐ回りの速さ (柱を吐く間の重さ 0.55 より速く・受ける側の画面の遅れを柱の太さの近くに収める)
+    private const float FeedSec = 1.5f;  // 当てると大技のゲージが早まる秒
+    // 確かめ用 (bridge): 攻撃のボタンを sec 秒押す
+    internal static void PressAttack(float sec) => _forceAtkUntil = FlightWire.Mono() + sec;
     internal static int Bites, Tongues, Grabs; // 確認用: 申告した数・引かれた数
     internal static float BeamErrMax; // 確認用: 最後の柱の、向きの値の線と描いている柱の向きの差の最大 (度)
 
@@ -111,7 +122,7 @@ internal static unsafe class Monster
     internal static bool ForceTongue;
 
     internal static string Stat() =>
-        $"jaw={Jaw:0.00} tongue={Tongue:0.00} open={_openT:0.00} bites={Bites} tongues={Tongues} grabs={Grabs} flinch={(_flinchUntil > FlightWire.Mono() ? 1 : 0)} pull={(_pullUntil > FlightWire.Mono() ? 1 : 0)} beamErr={BeamErrMax:0.0}";
+        $"jaw={Jaw:0.00} tongue={Tongue:0.00} atk={_atkMode} sweep={_sweep} open={_openT:0.00} bites={Bites} tongues={Tongues} grabs={Grabs} flinch={(_flinchUntil > FlightWire.Mono() ? 1 : 0)} pull={(_pullUntil > FlightWire.Mono() ? 1 : 0)} beamErr={BeamErrMax:0.0}";
 
     // 毎フレーム (Arena.Tick のシムの前)。化物なら技を進め、席の船なら光の柱に引かれる
     internal static void TickLocal(IntPtr world, int local, int model, ref FlightNative.Input input, float dt)
@@ -126,15 +137,35 @@ internal static unsafe class Monster
             if (Battle.Active) Repel(world, local);
             return;
         }
-        // 化物は横転でかわさない (右は口を開くのに使う)
+        // 化物は横転でかわさない (右は大技に使う)
         input.Dodge = 0;
         input.UTurn = 0;
         bool flinched = now < _flinchUntil;
         Rites.TickCaster(world, local, ref input, flinched);
         bool busy = Rites.Casting;
-        bool hold = !flinched && !busy && now >= _biteReady && (ForceHold || Input.GetMouseButton(1));
+        // 攻撃のボタン (左): 短く押すと噛みつき・押し続けると光の柱・柱が出切るまで押したままなら薙ぎ払い。
+        // 化物は主砲を持たないので、撃つ入力は C++ へ渡さない
+        bool atk = !flinched && !busy && (now < _forceAtkUntil || input.Fire != 0); // 撃つ入力 = 左クリック / Space (FlightInput が読んだ物)
+        input.Fire = 0;
+        if (atk && !_atkPrev) { _atkAt = now; _atkMode = 1; }
         bool tongueKey = !busy && (ForceTongue || Input.GetKeyDown(KeyCode.F));
         ForceTongue = false;
+        if (_atkMode == 1 && atk && now - _atkAt >= TapMax && _tongueAt < 0 && now >= _tongueReady)
+        {
+            // 押し続けた: 開きかけた口は噛まずに柱の溜めへ移る
+            tongueKey = true;
+            _atkMode = 2;
+            _openT = 0f;
+        }
+        if (!atk && _atkPrev)
+        {
+            // 短く離した: 口が噛める所まで開くのを待ってから閉じる
+            if (_atkMode == 1 && _openT < BiteMinOpen && now >= _biteReady) _tapBite = true;
+            _atkMode = 0;
+        }
+        _atkPrev = atk;
+        if (_tapBite && (flinched || busy || _openT >= BiteMinOpen)) _tapBite = false;
+        bool hold = !flinched && !busy && now >= _biteReady && (ForceHold || (_atkMode == 1 && atk) || _tapBite);
 
         if (tongueKey && !flinched && _tongueAt < 0 && now >= _tongueReady)
         {
@@ -145,6 +176,7 @@ internal static unsafe class Monster
             _tongueReady = now + TongueWaitAt(st);
             TongueHold = Arena.MonsterRooted ? HoldSec[st] : HoldSec[0];
             _beamStage = st;
+            _sweep = 0;
         }
         float val = 0f, ext = 0f;
         if (_tongueAt >= 0)
@@ -159,11 +191,19 @@ internal static unsafe class Monster
             else if (t < t5) { float e = 1f - (t - t4) / TongueClose; val = ChargeTop * e; }
             else _tongueAt = -1;
             if (ext > 0f) val = ChargeTop + (1f - ChargeTop) * ext;
-            if (ext > 0f && !_tongueHit && TongueTouches(world, local, ext)) { _tongueHit = true; Tongues++; Battle.SendStrike(0); }
+            if (ext > 0f && !_tongueHit && TongueTouches(world, local, ext)) { _tongueHit = true; Tongues++; Battle.SendStrike(0); Rites.Feed(FeedSec); }
         }
         Tongue = val;
         // 柱を吐いている間は重く回る
         if (ext > 0f) { input.Pitch *= BeamTurnK; input.Yaw *= BeamTurnK; }
+        // 溜め切り = 柱が出切った時にまだ押していれば薙ぎ払い: 保つ間を延ばし、回していた向き (無ければ右) へ一気に薙ぐ。
+        // 向きは状態で全員に届くので、薙ぐ柱も全員の画面で同じに出る
+        if (_tongueAt >= 0 && _sweep == 0 && _atkMode == 2 && atk && now - _tongueAt >= TongueCharge + TongueOut)
+        {
+            _sweep = input.Yaw < -0.05f ? -1 : 1;
+            TongueHold = MathF.Max(TongueHold, SweepHold);
+        }
+        if (_sweep != 0 && ext > 0f) { input.Yaw = _sweep * SweepTurnK; input.Pitch = 0f; }
 
         if (hold)
         {
@@ -176,7 +216,7 @@ internal static unsafe class Monster
             if (_openT >= BiteMinOpen && Jaw > 0.5f && !flinched)
             {
                 _biteReady = now + BiteWaitAt(Battle.MonsterStage);
-                if (BiteTouches(world, local)) { Bites++; Battle.SendStrike(1); }
+                if (BiteTouches(world, local)) { Bites++; Battle.SendStrike(1); Rites.Feed(FeedSec); }
             }
             _openT = 0f;
             // 光の柱の技の間は口を開けたまま
@@ -225,6 +265,7 @@ internal static unsafe class Monster
         _tongueReady = _biteReady = 0;
         OpenAt = ShutAt = -1e9;
         ForceHold = ForceTongue = false;
+        _atkMode = _sweep = 0; _atkPrev = _tapBite = false; _forceAtkUntil = 0;
         BeamErrMax = 0f;
     }
 

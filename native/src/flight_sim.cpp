@@ -3721,7 +3721,7 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
         swayR += amp * (0.5f * sinf(tm * 71.0f + 0.4f) + 0.5f * sinf(tm * 97.0f + 2.9f));
         // 傷むほど息が荒くなる (うねりを足す)
         swayP += rage * 2.0f * Deg * sinf(tm * (1.4f + 1.6f * rage));
-        rearRad = s.rear * Deg;
+        rearRad = (s.rear + s.aux[AxRear]) * Deg; // 大技の構えの反りは、どの画面でも大技の経過時間から C# が入れる
     }
     // 横転の回避: 押した瞬間に一番速く回り、終わりへ向けて止める (ease-out)・機首を逃げる向きへ振る
     float spin = 0, dyaw = 0;

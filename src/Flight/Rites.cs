@@ -75,12 +75,29 @@ internal static unsafe class Rites
     private static double _at;
     private static Vector3 _target, _origin; // 狙いと、始まった時の化物の中心 (場面の座標 = 飛ぶ場の中心から)
     private static bool _hitSent;
-    private static double _ready;
+    private static double _ready, _readyFrom = -1; // 次に出せる時刻・その待ちが始まった時刻 (= 前に出した時刻・ゲージの 0)
     internal static int Casts, HitsSent; // 確認用
     internal static float Elapsed => Kind == 0 ? 0f : (float)(FlightWire.Mono() - _at);
 
     // 化物の手元の体の動き (構えで反り、放つ時に前へ打ち下ろす)。体の向きは状態で全員に届く
     private static double _castAt = -1;
+
+    // 大技のゲージ (0..1・1 で出せる)。時間で溜まり、攻撃を当てると少し早まる (Feed)
+    internal static float Gauge
+    {
+        get
+        {
+            if (Kind != 0) return 0f;
+            double now = FlightWire.Mono(), span = _ready - _readyFrom;
+            return _readyFrom < 0 || span <= 1e-3 ? 1f : (float)Math.Clamp((now - _readyFrom) / span, 0.0, 1.0);
+        }
+    }
+    // 攻撃が当たった時: 待ちを sec 秒縮める。ホストは前の大技から Wait × 0.68 より早い物を断るので、Wait × 0.72 より前へは寄せない
+    internal static void Feed(float sec)
+    {
+        if (_readyFrom < 0 || Kind != 0) return;
+        _ready = Math.Max(_readyFrom + Wait * 0.72f, _ready - sec);
+    }
 
     internal static string Stat() => $"rite={Kind} t={Elapsed:0.00} casts={Casts} hits={HitsSent} ready={Math.Max(0, _ready - FlightWire.Mono()):0.0}";
 
@@ -89,6 +106,7 @@ internal static unsafe class Rites
         Kind = 0;
         _hitSent = false;
         _ready = 0;
+        _readyFrom = -1;
         _castAt = -1;
         _turn = 0;
         Arena.SetRite(0, default, default, 0f);
@@ -109,7 +127,7 @@ internal static unsafe class Rites
         };
     }
 
-    // 化物の人の手元 (Monster.TickLocal から・技の入力の前)。R で出す。force = 確かめ用 (種類を選んで待ちを無視)
+    // 化物の人の手元 (Monster.TickLocal から・技の入力の前)。右クリック (R も) で出す。force = 確かめ用 (種類を選んで待ちを無視)
     internal static int Force;
     internal static void TickCaster(IntPtr world, int local, ref FlightNative.Input input, bool flinched)
     {
@@ -117,7 +135,7 @@ internal static unsafe class Rites
         int force = Force;
         Force = 0;
         // キーは出せる時だけ読む (Input は interop)
-        bool key = force > 0 || (Kind == 0 && now >= _ready && !flinched && Input.GetKeyDown(KeyCode.R));
+        bool key = force > 0 || (Kind == 0 && now >= _ready && !flinched && (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.R)));
         if (key && Kind == 0 && !flinched && Arena.MonsterRooted)
         {
             float* m = stackalloc float[10];
@@ -138,6 +156,7 @@ internal static unsafe class Rites
             float dx = tgt.x - me.x, dz = tgt.z - me.z;
             int kind = force > 0 ? force : StageKind(Battle.Active ? Battle.MonsterStage : 0, MathF.Sqrt(dx * dx + dz * dz));
             _ready = now + Wait * (Battle.MonsterStage >= 2 ? 0.85f : 1f);
+            _readyFrom = now;
             _castAt = now;
             Casts++;
             Battle.SendRite((byte)kind, tgt);
@@ -148,15 +167,29 @@ internal static unsafe class Rites
 
     // 構えから隙の終わりまでの秒 (この間は口を開けたまま・柱と噛みつきは出ない = 大技の後の撃ち返しの機会)
     private const float OpenSec = 3.4f;
-    // 体の動き: 0..0.45 秒 反る (上を向く)・0.45..0.8 秒 前へ打ち下ろす・その後 1 秒は向きが重い
+    // 体の動き: 0..0.45 秒 反る・0.45..0.8 秒 前へ打ち下ろす・その後 1 秒で戻る (BodyRear)。その間は向きが重く、照準は止める
     private static void Steer(double now, ref FlightNative.Input input)
     {
         if (_castAt < 0) return;
         float t = (float)(now - _castAt);
-        if (t < 0.45f) { input.Pitch = 0.9f; input.Yaw *= 0.2f; }
-        else if (t < 0.8f) { input.Pitch = -1f; input.Yaw *= 0.2f; }
+        if (t < 0.8f) { input.Pitch = 0f; input.Yaw *= 0.2f; }
         else if (t < 1.8f) { input.Pitch *= 0.3f; input.Yaw *= 0.3f; }
         else if (t >= OpenSec) _castAt = -1;
+    }
+
+    // 化物の体を反らす角度 (度・正 = 反る)。体は上下を向かないので、構えの反りと打ち下ろしは描く姿にだけ足す。
+    // 大技の経過時間から出すので、受けた画面でも同じ動きになる
+    internal static float BodyRear
+    {
+        get
+        {
+            if (Kind == 0) return 0f;
+            float t = Elapsed;
+            if (t < 0.45f) { float e = t / 0.45f; return 12f * (1f - (1f - e) * (1f - e)); }
+            if (t < 0.8f) { float e = (t - 0.45f) / 0.35f; return 12f - 20f * e * e; }
+            if (t < 1.8f) { float e = (t - 0.8f) / 1f; return -8f * (1f - e) * (1f - e); }
+            return 0f;
+        }
     }
 
     // 大技の構えから隙の終わりまで (Monster が柱と噛みつきを止める)

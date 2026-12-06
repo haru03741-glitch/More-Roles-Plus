@@ -20,7 +20,7 @@ internal static unsafe class FlightNative
     internal const int SignalCount = 14;
     internal const int OutLights = 4;
     // Ship.aux の並び (flight.h の Aux と同じ)
-    internal const int AuxAimYaw = 0, AuxAimPitch = 1, AuxHatch = 2;
+    internal const int AuxAimYaw = 0, AuxAimPitch = 1, AuxHatch = 2, AuxRear = 3;
 
     internal enum Ev { Fire = 1, Hit = 2, BoltEnd = 3, Dodge = 4, UTurn = 5, Graze = 6, Ignite = 7, Building = 8, Scrape = 9, Ground = 10, Abyss = 11, Dent = 12, Crack = 13, Rubble = 14 }
 

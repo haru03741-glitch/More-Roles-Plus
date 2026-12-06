@@ -38,7 +38,9 @@ internal static unsafe class Arena
     private static IntPtr _world;
     private static GameObject _root;
     private static Camera _cam;
-    private static Transform _camT, _skyT, _ret1, _ret2;
+    private static Transform _camT, _skyT, _ret1, _ret2, _gaugeBack, _gaugeFill;
+    private static SpriteRenderer _gaugeFillR;
+    private static int _gaugeState = -1; // 大技のゲージの見た目: -1 隠す / 0 溜めている / 1 満ちた
     private static MeshRenderer _skyR;
     private static readonly Transform[] ShipT = new Transform[FlightNative.MaxShips];
     private static readonly MeshRenderer[] ShipR = new MeshRenderer[FlightNative.MaxShips];
@@ -442,6 +444,12 @@ internal static unsafe class Arena
         _retFar = conv;
         _ret1 = Reticle("MrpFlightReticle1", 2.2f);
         _ret2 = Reticle("MrpFlightReticle2", 3.2f);
+        _gaugeBack = Bar("MrpFlightRiteGaugeBack", new Color32(0, 0, 0, 200), 99, out _);
+        _gaugeFill = Bar("MrpFlightRiteGauge", new Color32(120, 255, 170, 230), 100, out _gaugeFillR);
+        _gaugeState = -1;
+        _bossK = -1;
+        _gaugeBack.gameObject.SetActive(false);
+        _gaugeFill.gameObject.SetActive(false);
 
         MrpBundle.FlightMaterials[0].SetFloat("_Outline", 0.0052f);
     }
@@ -471,6 +479,7 @@ internal static unsafe class Arena
     private static Mesh _skyMesh;
     private static Sprite _reticle;
     private static bool _retWide; // 照準を化物の遠い照準の大きさにしている
+    private static int _bossK = -1; // 化物の船の番号 (前のフレーム)
 
     private static Mesh SkyMesh()
     {
@@ -530,11 +539,76 @@ internal static unsafe class Arena
         return mesh;
     }
 
-    // 照準の枠をカメラからの距離に合わせて広げる (船の照準はカメラから約 120 の所に置いた大きさが基準)
-    private static void PlaceReticle(Transform t, Vector3 p, Vector3 cam, float scale)
+    // 大技のゲージ: 遠い照準の枠のすぐ上に細い棒 (下は近い照準の枠が来る)。溜まる間は淡く、満ちると照準と同じ色。大きさは照準と同じく距離で広げる
+    private static void PlaceGauge(Vector3 ret, float k, Quaternion cq)
+    {
+        float g = Rites.Gauge;
+        SetGauge(g >= 1f ? 1 : 0);
+        // 向きの軸は四元数から自分で出す (Unity の演算を呼ばない)
+        float x = cq.x, y = cq.y, z = cq.z, w = cq.w;
+        var right = new Vector3(1f - 2f * (y * y + z * z), 2f * (x * y + w * z), 2f * (x * z - w * y));
+        var up = new Vector3(2f * (x * y - w * z), 1f - 2f * (x * x + z * z), 2f * (y * z + w * x));
+        var back = new Vector3(-2f * (x * z + w * y), -2f * (y * z - w * x), -(1f - 2f * (x * x + y * y)));
+        const float W = 11f, H = 1.1f, Above = 8.2f; // 枠 (3.2 倍の 64px 絵 = 一辺 12.8) の上端から少し上
+        var c = ret + up * (Above * k);
+        _gaugeBack.localPosition = c;
+        _gaugeBack.localRotation = cq;
+        _gaugeBack.localScale = new Vector3(W * k, H * k, 1f);
+        _gaugeFill.localPosition = c - right * (W * k * (1f - g) * 0.5f) + back * (0.02f * k);
+        _gaugeFill.localRotation = cq;
+        _gaugeFill.localScale = new Vector3(W * k * Math.Max(g, 0.001f), H * k, 1f);
+    }
+
+    private static void SetGauge(int state)
+    {
+        if (state == _gaugeState || !_gaugeFill) return;
+        bool show = state >= 0;
+        if (show != (_gaugeState >= 0))
+        {
+            _gaugeBack.gameObject.SetActive(show);
+            _gaugeFill.gameObject.SetActive(show);
+        }
+        if (show) _gaugeFillR.color = state == 1 ? new Color32(120, 255, 170, 230) : new Color32(245, 248, 255, 255);
+        _gaugeState = state;
+    }
+
+    private static Sprite _white;
+    // 1 × 1 の板 (色は SpriteRenderer で付ける)
+    private static Transform Bar(string name, Color32 col, int order, out SpriteRenderer sr)
+    {
+        if (!_white)
+        {
+            var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            var px = new Color32[16];
+            for (int i = 0; i < 16; i++) px[i] = new Color32(255, 255, 255, 255);
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            tex.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            _white = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f), 4f, 0, SpriteMeshType.FullRect);
+            _white.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+        }
+        var go = new GameObject(name) { layer = Layer };
+        go.transform.SetParent(_root.transform, false);
+        sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = _white;
+        sr.color = col;
+        sr.sortingOrder = order;
+        return go.transform;
+    }
+
+    private const float RetNear = 30f; // 化物の照準を置く、カメラからの距離 (近くの切り捨て 0.5 より十分先・化物の体より手前)
+    // カメラから p への線の上で、カメラから d の所
+    private static Vector3 OnSight(Vector3 p, Vector3 cam, float d)
+    {
+        var v = p - cam;
+        float l = v.magnitude;
+        return l < 1e-3f ? p : cam + v * (d / l);
+    }
+
+    private static void PlaceReticle(Transform t, Vector3 p, float scale)
     {
         t.localPosition = p;
-        t.localScale = Vector3.one * (scale * Math.Max(1f, (p - cam).magnitude / 120f));
+        t.localScale = Vector3.one * scale;
     }
 
     private static Transform Reticle(string name, float scale)
@@ -647,6 +721,8 @@ internal static unsafe class Arena
             PartOut = _partPtr,
             LightOut = _lightPtr,
         };
+        // 化物の大技の反り (どの画面でも大技の経過時間から)。化物の番号は前のフレームの描く所で見つけた物
+        if (_bossK >= 0) FlightNative.Aux(_world, _bossK, FlightNative.AuxRear, Rites.BodyRear);
         FlightNative.Frame(&a);
         if (_partPtr != null) Shader.SetGlobalVectorArray(_partsId, _partArr);
         if (_lightPtr != null)
@@ -702,6 +778,7 @@ internal static unsafe class Arena
                 break;
             }
             float fdt = Time.deltaTime;
+            _bossK = bossK;
             MonsterFx.Tick(fdt, bossK >= 0, boss.x + OriginX, boss.z);
             // 前線の放電と閃光は C++ が描く (場面の座標で渡す)
             float* sag = stackalloc float[8];
@@ -735,10 +812,13 @@ internal static unsafe class Arena
                 float* g = stackalloc float[10];
                 FlightNative.Get(_world, _local, g);
                 fwd = new Quaternion(g[6], g[7], g[8], g[9]) * Vector3.forward;
+                // 狙う点は化物の体の向こうにあって体に隠れるので、カメラからその点への線の上でカメラのすぐ前に置く (見える大きさは船の照準と同じ)
                 float r = Monster.AimRange;
-                PlaceReticle(_ret1, sp + fwd * (r * 0.55f), cp, 2.2f);
-                PlaceReticle(_ret2, sp + fwd * r, cp, 3.2f);
+                var near = OnSight(sp + fwd * r, cp, RetNear);
+                PlaceReticle(_ret1, OnSight(sp + fwd * (r * 0.55f), cp, RetNear + 2f), 2.2f * (RetNear + 2f) / 120f);
+                PlaceReticle(_ret2, near, 3.2f * RetNear / 120f);
                 _retWide = true;
+                PlaceGauge(near, RetNear / 120f, cq);
             }
             else
             {
@@ -747,6 +827,7 @@ internal static unsafe class Arena
                 if (_retWide)
                 {
                     _retWide = false;
+                    SetGauge(-1);
                     _ret1.localScale = Vector3.one * 2.2f;
                     _ret2.localScale = Vector3.one * 3.2f;
                 }

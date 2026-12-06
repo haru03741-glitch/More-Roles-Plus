@@ -99,7 +99,7 @@ struct Marker { int32_t kind, id; float p[3]; float d[3]; };
 // 砲台の向き (横・縦)・砲身ごとの撃った揺れ (0..1)・ゴミの口の開き (0..1) は船の中の出来事 (本編の船のタスク) から C# が決める (Ship.aux)
 enum Signal { SgPitch, SgYaw, SgRoll, SgBank, SgBoost, SgBrake, SgFire, SgDodge, SgOne, SgAimYaw, SgAimPitch, SgShotA, SgShotB, SgHatch, SgCount };
 // Ship.aux の並び (mrp_flt_aux の which)
-enum Aux { AxAimYaw, AxAimPitch, AxHatch, AuxCount };
+enum Aux { AxAimYaw, AxAimPitch, AxHatch, AxRear, AuxCount }; // AxRear = 根を張った化物の体を反らす角度 (度・大技の構え)
 // 動き方: 軸の周りに回す (度)・軸の点を中心に大きさを変える (0..1)・軸の向きへずらす
 enum PartMode { PmRotate = 0, PmScale = 1, PmSlide = 2 };
 

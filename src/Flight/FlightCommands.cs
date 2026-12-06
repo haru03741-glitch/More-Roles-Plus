@@ -124,6 +124,8 @@ internal static class FlightCommands
                         else if (op == "open") Monster.ForceHold = true;
                         else if (op == "bite") Monster.ForceHold = false;
                         else if (op == "tongue") Monster.ForceTongue = true;
+                        // 攻撃のボタンを押す (本物の押下と同じ道): attack <秒> (0.1 = 噛みつき・1 = 柱・3 = 薙ぎ払い)
+                        else if (op == "attack" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float asec)) Monster.PressAttack(asec);
                         // 化物の耐久を減らす (ホスト・段を変える): mhurt <量>
                         else if (op == "mhurt" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float mh))
                         { if (!FlightWire.HostDebugHurtMonster((byte)Battle.AbyssId, mh)) { reply("ERR flight battle mhurt"); return; } }
