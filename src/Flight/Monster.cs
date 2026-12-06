@@ -31,6 +31,8 @@ internal static unsafe class Monster
     internal static float BiteWaitAt(int st) => BiteWait * WaitK[Math.Clamp(st, 0, 2)];
     internal static float TongueDmgAt(int st) => TongueDmg * DmgK[Math.Clamp(st, 0, 2)];
     internal static float BiteDmgAt(int st) => BiteDmg * DmgK[Math.Clamp(st, 0, 2)];
+    // 照準を置く距離 = 今の段の柱の届く所 (体の中心から)
+    internal static float AimRange => MathF.Sqrt(_tongueBaseY * _tongueBaseY + _tongueBaseZ * _tongueBaseZ) + _tongueRest + ReachAt(Battle.MonsterStage);
     private static float ReachAt(int st) => _tongueReach * (Arena.MonsterRooted ? ReachK[Math.Clamp(st, 0, 2)] : 1f);
     // 光の柱の時間割: 溜め (裂片が開いて目に光が集まる = 予告) → 一気に伸びる → 保つ → 引き戻す → 裂片が閉じる
     private const float TongueCharge = 0.4f, TongueOut = 0.18f, TongueBack = 0.4f, TongueClose = 0.3f;

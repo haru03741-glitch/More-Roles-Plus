@@ -1032,6 +1032,22 @@ void FxCharge(World* w, const Ship& s, V3 p, Q4 q, V3 v, bool burst)
 // 0.3..1 = 目から光の柱が伸びる (伸びは印 7 の Id)。柱の中を光の粒が目へ流れ戻る (捕らえた物を引き寄せる向き)。
 // 値は状態で全員に届くので、どの画面でも同じ所に出る。印 7 = 柱の付け根・印 8 = 柱頭の目の前 (柱の出る所)
 const int MkAbyssBase = 7, MkAbyssTip = 8, MkAbyssBite = 9;
+// 根を張った形の体の向き = 狙い (s.q) の左右だけ (上下を除いて水平にした物)
+static Q4 AnchorBodyQ(const Ship& s)
+{
+    V3 f = rot(ldq(s.q), v3(0, 0, 1));
+    return qlook(norm(v3(f.x, 0, f.z), v3(0, 0, 1)), v3(0, 1, 0));
+}
+// 水平の体の前 → 狙いの前 へ回す分 (照準の上下)
+static Q4 AnchorAimQ(const Ship& s)
+{
+    V3 f = rot(ldq(s.q), v3(0, 0, 1));
+    V3 h = norm(v3(f.x, 0, f.z), v3(0, 0, 1));
+    V3 ax = cross(h, f);
+    float sl = len(ax);
+    if (sl < 1e-5f) return { 0, 0, 0, 1 };
+    return qaxis(ax * (1.0f / sl), atan2f(sl, dot(h, f)));
+}
 // 化物の印 (種類 kind・番号は問わない) の今の位置と向き (描く姿から)。無ければ false
 static bool AbyssMarker(World* w, const Ship& s, int kind, V3& pos, V3& dir)
 {
@@ -1055,8 +1071,14 @@ static bool AbyssMarker(World* w, const Ship& s, int kind, V3& pos, V3& dir)
     }
     return false;
 }
-// 柱の出る所 (印 8) の今の位置と向き
-static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir) { return AbyssMarker(w, s, MkAbyssTip, pos, dir); }
+// 柱の出る所 (印 8) の今の位置と向き。根を張った形は体が上下を向かないので、向きを照準の上下 (s.q) の分だけ回す。
+// s.q は状態で全員に届くので、遠くの画面でも同じ向きに出る
+static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir)
+{
+    if (!AbyssMarker(w, s, MkAbyssTip, pos, dir)) return false;
+    if (s.anchored) dir = rot(AnchorAimQ(s), dir);
+    return true;
+}
 float CitySeg(const CityCol* c, V3 a, V3 b, float r, int* hitBox, V3* nOut);
 void FxHit(World* w, V3 p, V3 boltV);
 void FxExplode(World* w, V3 p, float sc);
@@ -3618,7 +3640,7 @@ static inline void Spring(float& x, float& v, float target, float freq, float da
 void DrawPose(World* w, Ship& s, int idx, float dt)
 {
     const float* P = w->prm;
-    Q4 q = ldq(s.q);
+    Q4 q = s.anchored ? AnchorBodyQ(s) : ldq(s.q);
     // 曲がる向きへ傾け、機首を引く向きへ少し寄せる。遠くの船も向きの差の信号から同じに動く
     float yawN = s.sig[SgYaw], pitchN = s.sig[SgPitch];
     float bankT = -yawN * P[PBankMax] * Deg;
@@ -3710,7 +3732,7 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
         spin = -(float)s.dodgeDir * 2 * Pi * e;
         dyaw = (float)s.dodgeDir * P[PDodgeYaw] * Deg * sinf(u * Pi) * (1.0f - u * 0.5f);
     }
-    float lean = s.anchored ? s.lagPitch : s.lean; // 根を張った形の上下は遅れの分だけ (船の機首の寄せは使わない)
+    float lean = s.anchored ? 0.0f : s.lean; // 根を張った形の体は上下を向かない (上下は照準と技の向きだけ)
     Q4 d = qmul(qaxis(v3(0, 1, 0), dyaw + s.jolt[1] + s.lagYaw), qaxis(v3(1, 0, 0), -lean + swayP + s.jolt[0] - rearRad));
     d = qmul(d, qaxis(v3(0, 0, 1), s.bank + spin + swayR + s.jolt[2]));
     stq(s.poseQ, qnorm(qmul(q, d)));
@@ -4357,8 +4379,9 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
         if (!s.remote && posed && s.uturnT <= 0 && w->acc > 0)
         {
             // 描く向きも刻みの余りの分だけ回して進める (画面の更新が刻みより速いと、遅れて追うカメラは滑らかで船の回りだけが段になる)
-            Q4 q = ldq(s.q), dq = qmul({ -q.x, -q.y, -q.z, q.w }, ldq(s.poseQ));
-            Q4 e = qmul(qmul(q, qaxis(v3(1, 0, 0), -s.pitchV * w->acc)), qaxis(v3(0, 1, 0), s.yawV * w->acc));
+            // 根を張った形の体は上下を向かない (描く姿は水平の向きから作っている) ので、差もその向きから取る
+            Q4 q = s.anchored ? AnchorBodyQ(s) : ldq(s.q), dq = qmul({ -q.x, -q.y, -q.z, q.w }, ldq(s.poseQ));
+            Q4 e = qmul(qmul(q, qaxis(v3(1, 0, 0), s.anchored ? 0.0f : -s.pitchV * w->acc)), qaxis(v3(0, 1, 0), s.yawV * w->acc));
             e = qmul(e, qaxis(v3(0, 0, 1), -s.rollV * w->acc));
             stq(s.drawQ, qnorm(qmul(e, dq)));
         }

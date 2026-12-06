@@ -470,6 +470,7 @@ internal static unsafe class Arena
 
     private static Mesh _skyMesh;
     private static Sprite _reticle;
+    private static bool _retWide; // 照準を化物の遠い照準の大きさにしている
 
     private static Mesh SkyMesh()
     {
@@ -527,6 +528,13 @@ internal static unsafe class Arena
         mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 8000f);
         mesh.hideFlags |= HideFlags.DontUnloadUnusedAsset;
         return mesh;
+    }
+
+    // 照準の枠をカメラからの距離に合わせて広げる (船の照準はカメラから約 120 の所に置いた大きさが基準)
+    private static void PlaceReticle(Transform t, Vector3 p, Vector3 cam, float scale)
+    {
+        t.localPosition = p;
+        t.localScale = Vector3.one * (scale * Math.Max(1f, (p - cam).magnitude / 120f));
     }
 
     private static Transform Reticle(string name, float scale)
@@ -721,8 +729,28 @@ internal static unsafe class Arena
             var sp = new Vector3(o[0], o[1], o[2]);
             var sq = new Quaternion(o[3], o[4], o[5], o[6]);
             var fwd = sq * Vector3.forward;
-            _ret1.localPosition = sp + fwd * _retNear;
-            _ret2.localPosition = sp + fwd * _retFar;
+            if (MonsterRooted && LocalModel == 1)
+            {
+                // 根を張った化物: 体は上下を向かないので、照準は狙い (向きの値) の先・柱の届く所に置く。遠いので近い船の照準と同じ大きさに見えるよう広げる
+                float* g = stackalloc float[10];
+                FlightNative.Get(_world, _local, g);
+                fwd = new Quaternion(g[6], g[7], g[8], g[9]) * Vector3.forward;
+                float r = Monster.AimRange;
+                PlaceReticle(_ret1, sp + fwd * (r * 0.55f), cp, 2.2f);
+                PlaceReticle(_ret2, sp + fwd * r, cp, 3.2f);
+                _retWide = true;
+            }
+            else
+            {
+                _ret1.localPosition = sp + fwd * _retNear;
+                _ret2.localPosition = sp + fwd * _retFar;
+                if (_retWide)
+                {
+                    _retWide = false;
+                    _ret1.localScale = Vector3.one * 2.2f;
+                    _ret2.localScale = Vector3.one * 3.2f;
+                }
+            }
             _ret1.localRotation = cq;
             _ret2.localRotation = cq;
         }

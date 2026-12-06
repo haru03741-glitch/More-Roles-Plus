@@ -28,8 +28,8 @@ internal static class FlightParams
         ("crashSpeed", 26f), ("crashDamage", 22f), ("crashBounce", 0.15f), ("scrapeDamage", 2f), ("scrapeDrag", 2.5f), ("scrapeTurn", 70f), // ビル: 壁へ向かう速さがこれを超えると正面衝突・その削れ (全速の正面・速さの 2 乗で減る)・跳ね返り係数 (壁に垂直な速さに掛ける)・擦る削れ (毎秒)・擦る減速・機首が壁に沿う速さ (度/秒)
         ("groundY", -1e6f), // 弾が止まる地面の高さ (街の場面だけ・-1e6 = 無し)
         ("carTime", 1f), // 確かめ用: 夜の街の車の時計の速さ (シムは読まない)
-        ("anchorTurn", 34f), ("anchorPitch", 24f), ("anchorPitchMax", 75f), // 根を張った形 (街の化物): 左右に回る速さ・上下に回る速さ (度/秒)・上向きの上限 (度)
-        ("anchorPitchDown", 30f), // 根を張った形の下向きの上限 (度・深く俯くと後ろへ垂れた根が地面から浮く)
+        ("anchorTurn", 34f), ("anchorPitch", 24f), ("anchorPitchMax", 75f), // 根を張った形 (街の化物): 左右に回る速さ・照準の上下の速さ (度/秒)・照準の上向きの上限 (度)
+        ("anchorPitchDown", 30f), // 根を張った形の照準の下向きの上限 (度・体は上下を向かず照準と柱だけが向く)
         ("crashFriction", 0.55f), ("crashSpin", 1f), // ビルにぶつかった時の摩擦係数 (斜めに当たると壁に沿う速さが減る)・当たり所で船の向きが回る強さ (0 = 回らない)
         ("grip", 7f), ("boostTurn", 0.8f), ("turnBleed", 0.1f), // 横滑りが機首の向きへ揃う速さ (1/秒・0 = 滑らない)・全開の加速の時の曲がる速さの倍率・全開で曲がった時に落ちる速さの割合
         ("anchorAccel", 70f), ("anchorLag", 0.12f), ("anchorBank", 9f), // 根を張った形: 回る速さが変わる速さの上限 (度/秒²・0 = なし)・体が狙いに遅れる秒・回る向きへ傾く角度 (度)
