@@ -103,6 +103,8 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, float*, float, void> AddDent;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float, void> FxScale;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, void> Sag;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, void> Wind;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, void> WindAt;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int, int, void> AddCrack;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float, void> ModelScale;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, int, void> Anchor;
@@ -147,6 +149,8 @@ internal static unsafe class FlightNative
             AddDent = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float*, float, void>)Need("mrp_flt_add_dent");
             FxScale = (delegate* unmanaged[Cdecl]<IntPtr, float, void>)Need("mrp_flt_fx_scale");
             Sag = (delegate* unmanaged[Cdecl]<IntPtr, float*, void>)Need("mrp_flt_sag");
+            Wind = (delegate* unmanaged[Cdecl]<IntPtr, float*, void>)Need("mrp_flt_wind");
+            WindAt = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, void>)Need("mrp_flt_wind_at");
             AddCrack = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int, int, void>)Need("mrp_flt_add_crack");
             ModelScale = (delegate* unmanaged[Cdecl]<IntPtr, int, float, void>)Need("mrp_flt_model_scale");
             Anchor = (delegate* unmanaged[Cdecl]<IntPtr, int, int, void>)Need("mrp_flt_anchor");

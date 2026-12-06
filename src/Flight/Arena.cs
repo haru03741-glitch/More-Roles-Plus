@@ -173,6 +173,7 @@ internal static unsafe class Arena
         _boltMesh = null;
         if (_fxMesh) UnityEngine.Object.Destroy(_fxMesh);
         _fxMesh = null;
+        MonsterWeather.Reset(_world);
         FlightCity.Unlend(_world);
         if (_world != IntPtr.Zero) FlightNative.Destroy(_world);
         _world = IntPtr.Zero;
@@ -265,6 +266,7 @@ internal static unsafe class Arena
     internal static Vector4 BossColor = new(1f, 0.5f, 0.58f, 420f);
     private static readonly int _bossId = Shader.PropertyToID("_MrpFltBoss");
     private static bool _cityStage;
+    private static readonly int _cruiseIdx = FlightParams.Find("cruise");
 
     internal static void BossLook()
     {
@@ -793,6 +795,8 @@ internal static unsafe class Arena
                 MonsterQuake.Tick(fdt, true, boss.x, boss.y, boss.z, bs[6], bs[7], bs[8], bs[9], _camOut[0], _camOut[1], _camOut[2], FlightCity.Ground, beamOn, OriginX);
             }
             else MonsterQuake.Tick(fdt, false, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, false, 0f);
+            // 空と風 (街の場面だけ・巣の位置は化物が見えない間も前の値のまま)
+            if (_cityStage) MonsterWeather.Tick(_world, fdt, bossK >= 0, boss.x, boss.z, OriginX, FlightParams.Values[_cruiseIdx]);
             FlightPost.SetBeam(beamOn, seg);
             // 前線の放電と閃光は C++ が描く (場面の座標で渡す)・8 つ目はカメラの地面の揺れ
             float* sag = stackalloc float[8];
@@ -1105,7 +1109,7 @@ internal static unsafe class Arena
         if (hp > 0) return;
         Sink(_local);
         // 化物との戦いでは落ちたら戦いが終わる (出し直さない)
-        if (!Battle.Active) _respawnAt = FlightWire.Mono() + FlightWire.RespawnSec;
+        if (!Battle.Active && !Battle.Lingering) _respawnAt = FlightWire.Mono() + FlightWire.RespawnSec;
     }
 
     // 落ちた船の真ん中で爆発させてから消す (閃光の陰で消えるので途切れが見えない)
@@ -1181,7 +1185,8 @@ internal static unsafe class Arena
                 // 撃った船 (e.A) から当たった所への向きと当たった高さで、高い棟の折れる高さと倒れる向きが決まる
                 // (戦いの間に他人の弾の出来事では何も作らない)
                 bool mineBld = (e.C & 0x10000) != 0 || ((e.C & 0x20000) != 0 && e.A == _local);
-                if (!Battle.Active || mineBld)
+                // 倒した後に残っている間も戦いの街のまま (同期しない削りを作らない)
+                if ((!Battle.Active && !Battle.Lingering) || mineBld)
                 {
                     float* so = _shipOut + Math.Clamp(e.A, 0, FlightNative.MaxShips - 1) * 8;
                     var hit = new Vector3(e.X, e.Y, e.Z);

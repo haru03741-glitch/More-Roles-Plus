@@ -470,6 +470,7 @@ internal static class Battle
     private static void OnStart(byte abyss, float sec)
     {
         if (Active || !ShipStatus.Instance) return;
+        EndLinger(false);
         Active = true;
         AbyssId = abyss;
         SeatPid = -1;
@@ -533,14 +534,22 @@ internal static class Battle
         _readoutLife?.Release();
         _readoutLife = null;
         _readout = null;
-        if (wasAbyss || wasSeat)
+        // 化物を倒した時は、席の人と化物の人が少しの間 3D に残り、雲が裂けて晴れていく空を見てから 2D へ戻る
+        bool linger = (wasAbyss || wasSeat) && why == EndReason.MonsterDown && _inArena && Arena.Active;
+        if (linger)
+        {
+            _lingerUntil = FlightWire.Mono() + LingerSec;
+            _lingerAbyss = wasAbyss;
+            MonsterWeather.OnDown();
+        }
+        else if (wasAbyss || wasSeat)
         {
             MoveSpeed.Remove(HuskKey);
             LeaveArena();
         }
         Monster.Reset();
         Rites.Reset();
-        if (wasAbyss && why is EndReason.MonsterDown or EndReason.Touched) MoveSpeed.Add(StunKey, 0f, StunSec);
+        if (wasAbyss && !linger && why is EndReason.MonsterDown or EndReason.Touched) MoveSpeed.Add(StunKey, 0f, StunSec);
         if (lp && who == lp.PlayerId && why == EndReason.Touched)
         {
             var abyss = PortKit.ById(AbyssId);
@@ -548,6 +557,43 @@ internal static class Battle
             PortKit.Notice(new Text("Battle.TouchedYou").With("name", name));
         }
         else if (why is EndReason.MonsterDown or EndReason.Touched) PortKit.Notice(new Text(why == EndReason.Touched ? "Battle.Severed" : "Battle.Repelled"));
+        if (!linger) ShowReport();
+    }
+
+    private const double LingerSec = 6.5;
+    private static double _lingerUntil = -1;
+    private static bool _lingerAbyss;
+
+    // 化物を倒した後に 3D に残っている間 (戦いはもう終わっている)
+    internal static bool Lingering => _lingerUntil >= 0;
+
+    // 倒した後に 3D に残っている間 (Tick から・戦いはもう終わっている)。時間・会議・自分で出た・船が替わったで 2D へ戻る
+    private static void TickLinger()
+    {
+        if (_lingerUntil < 0) return;
+        var lp = PlayerControl.LocalPlayer;
+        bool gone = !ShipStatus.Instance || _shipGen != Terrain.GameClock.ShipGen || !lp;
+        // 残っている間に 2D の体が倒された
+        if (!gone && !PortKit.Alive(lp)) { EndLinger(false); return; }
+        if (!gone && FlightWire.Mono() < _lingerUntil && !MeetingHud.Instance && Arena.Active) return;
+        EndLinger(!gone);
+    }
+
+    private static void EndLinger(bool show)
+    {
+        if (_lingerUntil < 0) return;
+        _lingerUntil = -1;
+        MoveSpeed.Remove(HuskKey);
+        LeaveArena();
+        // 気絶は試合が続いている時だけ (試合の終わり・次の戦いの始まりへ持ち越さない)
+        if (_lingerAbyss && show) MoveSpeed.Add(StunKey, 0f, StunSec);
+        _lingerAbyss = false;
+        if (show) ShowReport();
+    }
+
+    private static void ShowReport()
+    {
+        var lp = PlayerControl.LocalPlayer;
         // 会議を止めていた間に隠した通報のボタンを戻す (生きていて会議ありの試合なら)
         var hud = Vanilla.Hud;
         if (hud && hud.ReportButton && lp && lp.Data != null && !lp.Data.IsDead && !Rules.GameRules.MeetingsOff && !Arena.Active)
@@ -660,7 +706,7 @@ internal static class Battle
     // 毎フレーム (Plugin の Update から)
     internal static void Tick()
     {
-        if (!Active) return;
+        if (!Active) { TickLinger(); return; }
         var lp = PlayerControl.LocalPlayer;
         // 船が替わった (試合の終わり・ロビー) は配る物なしで片付ける
         if (!ShipStatus.Instance || _shipGen != Terrain.GameClock.ShipGen || !lp) { Reset(); return; }
@@ -718,6 +764,7 @@ internal static class Battle
     // 船が替わった・試合を抜けた: 配る物なしで手元を片付ける
     internal static void Reset()
     {
+        if (_lingerUntil >= 0) { EndLinger(false); return; }
         if (!Active && !_inArena) return;
         bool wasMine = LocalIsAbyss || LocalSeated;
         Active = false;

@@ -333,8 +333,47 @@ void FxGarbage(World* w, V3 p, V3 dir, V3 shipV)
     }
 }
 
+// 化物の力が起こす風 (場面の座標の点 p での速さ m/秒)。巣を回る渦・巣へ吸い込む/吹き出す流れ・外へ走る突風の前線・
+// 巣のまわりの吹き下ろし (地面に当たって外へ広がる)。ビルの谷 (低い所) は弱い。乱れは時刻と場所の正弦の和
+// (乱数を使わないので、どの画面でも同じ場所は同じ風)。合計を上限で切る (逆らえば必ず進める)
+V3 WindAt(const World* w, V3 p)
+{
+    const float* x = w->wx;
+    if (x[11] <= 0) return v3(0, 0, 0);
+    float dx = p.x - x[0], dz = p.z - x[1];
+    float r = sqrtf(dx * dx + dz * dz) + 1e-3f;
+    float ux = dx / r, uz = dz / r;
+    float rp = x[3] > 1 ? x[3] : 1;
+    float vt = x[2] * (r / rp) * expf(1.0f - r / rp);
+    float vr = x[4] / (1.0f + r / 1500.0f) * clampf(r / 250.0f, 0, 1);
+    if (x[5] > 0 && x[7] > 1)
+    {
+        float f = (r - x[5]) / x[7];
+        vr += x[6] * expf(-f * f);
+    }
+    float G = w->prm[PGroundY] > -1e5f ? w->prm[PGroundY] : 0.0f;
+    float hgt = p.y - G > 0 ? p.y - G : 0;
+    float db = x[8] * expf(-r / 2200.0f);
+    float vy = -db * clampf(hgt / 150.0f, 0, 1);
+    vr += db * 1.2f * expf(-hgt / 250.0f) * clampf(r / 400.0f, 0, 1);
+    float low = 0.45f + 0.55f * clampf(hgt / 300.0f, 0, 1);
+    V3 v = v3((ux * vr - uz * vt) * low, vy, (uz * vr + ux * vt) * low);
+    if (x[9] > 0)
+    {
+        float t = (float)fmod(w->time, 3600.0);
+        float a = x[9] * len(v) * 0.35f;
+        v.x += a * (sinf(t * 1.7f + p.z * 0.004f) + 0.5f * sinf(t * 4.3f + p.x * 0.011f));
+        v.y += a * 0.5f * sinf(t * 2.3f + p.x * 0.005f + 0.7f);
+        v.z += a * (sinf(t * 1.3f + p.x * 0.003f + 1.1f) + 0.5f * sinf(t * 3.7f + p.z * 0.009f + 2.0f));
+    }
+    float L = len(v);
+    if (L > x[11]) v = v * (x[11] / L);
+    return v;
+}
+
 void StepParticles(World* w, float dt)
 {
+    bool wind = w->wx[11] > 0;
     for (int i = 0; i < MaxParticles; i++)
     {
         Particle& q = w->part[i];
@@ -344,6 +383,8 @@ void StepParticles(World* w, float dt)
         if (q.age >= q.life) { q.alive = 0; continue; }
         V3 v = ld(q.v);
         V3 p = ld(q.p) + v * dt;
+        // 軽い物 (煙・もや・火の粉・花びら) は風に流される (重い欠片は流されない)
+        if (wind && q.g <= 0) p = p + WindAt(w, p) * dt;
         v = v * expf(-q.drag * dt);
         // 重さのある欠片は放物線で落ち、路面で跳ねて転がり止まる (跳ね返りは 0.25・路面に沿う速さは半分に)
         if (q.g > 0)
@@ -392,8 +433,10 @@ static int WriteMist(World* w, FrameArgs* a, int n, V3 cam, V3 cr)
     const float C = 120.0f, R = 560.0f, G = P[PGroundY];
     static const float uvMist[4][2] = { { -10, 0 }, { -9, 0 }, { -9, 1 }, { -10, 1 } };
     float tm = (float)fmod(w->time, 3600.0);
-    int x0 = (int)floorf((cam.x - R) / C), x1 = (int)floorf((cam.x + R) / C);
-    int z0 = (int)floorf((cam.z - R) / C), z1 = (int)floorf((cam.z + R) / C);
+    // 化物の風で霧の場ごと流れる (流れた量だけ升をずらして読む)
+    float ox = w->windAcc[0], oz = w->windAcc[2];
+    int x0 = (int)floorf((cam.x - ox - R) / C), x1 = (int)floorf((cam.x - ox + R) / C);
+    int z0 = (int)floorf((cam.z - oz - R) / C), z1 = (int)floorf((cam.z - oz + R) / C);
     uint8_t* out = a->fxVerts;
     for (int ly = 0; ly < 3; ly++)
     {
@@ -409,7 +452,7 @@ static int WriteMist(World* w, FrameArgs* a, int n, V3 cam, V3 cr)
                 float u1 = (h2 & 0xffff) * (1.0f / 65536.0f), u2 = (h2 >> 16) * (1.0f / 65536.0f), u3 = (h3 & 0xffff) * (1.0f / 65536.0f), u4 = (h3 >> 16) * (1.0f / 65536.0f);
                 float hw = (ly == 0 ? 28.0f : 45.0f) + (ly == 0 ? 40.0f : 70.0f) * u4, hh = hw * (0.3f + 0.15f * u3); // 地面の層は道の幅に収まる大きさ
                 // 風でゆっくり流れる (升の中を行き来する)
-                V3 p = v3((ix + u1) * C + 18.0f * sinf(tm * 0.045f + u3 * 6.28f), base + hh * 0.6f + 45.0f * u3 * u3, (iz + u2) * C + 14.0f * sinf(tm * 0.037f + u4 * 6.28f));
+                V3 p = v3((ix + u1) * C + 18.0f * sinf(tm * 0.045f + u3 * 6.28f) + ox, base + hh * 0.6f + 45.0f * u3 * u3, (iz + u2) * C + 14.0f * sinf(tm * 0.037f + u4 * 6.28f) + oz);
                 V3 rel = p - cam;
                 float dist = len(rel);
                 float far = clampf(1.0f - (dist - R * 0.55f) / (R * 0.45f), 0, 1);
@@ -495,21 +538,46 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
     float D = P[PDustCell];
     if (D > 1)
     {
-        float sp = len(shipV);
-        V3 dir = norm(shipV, rot(camQ, v3(0, 0, 1)));
+        // 塵は化物の風に乗って流れる: 見かけの流れ = 自分の速さ − 風 (向かい風では筋が長く、追い風では短くなる)
+        V3 windV = v3(0, 0, 0), off = ld(w->windAcc);
+        if (w->wx[11] > 0) windV = WindAt(w, cam);
+        V3 app = shipV - windV;
+        float sp = len(app);
+        V3 dir = norm(app, rot(camQ, v3(0, 0, 1)));
         float L = sp * P[PDustStreak] + 0.25f;
+        // 霧雨: 塵の一部を、カメラのまわりの小さな箱で巻き戻る雨粒にする (風に流されながら 1 秒に 7 m 落ちる)
+        float rain = clampf(w->wx[10], 0, 1);
+        int rainN = (int)(MaxDust * 0.85f * rain);
+        const float DR = 46.0f;
+        V3 rainV = windV - v3(0, 7.0f, 0);
+        V3 rapp = shipV - rainV;
+        V3 rdir = norm(rapp, v3(0, 1, 0));
+        float rL = len(rapp) * 0.045f + 0.5f;
         for (int i = 0; i < MaxDust && n < a->fxCap; i++)
         {
-            V3 d = ld(w->dust[i]);
+            bool drop = i < rainN;
+            float B = drop ? DR : D;
+            V3 d = ld(w->dust[i]) + off;
+            if (drop) d.y -= w->rainAcc;
             V3 rel = d - cam;
-            rel.x -= D * floorf(rel.x / D + 0.5f);
-            rel.y -= D * floorf(rel.y / D + 0.5f);
-            rel.z -= D * floorf(rel.z / D + 0.5f);
+            rel.x -= B * floorf(rel.x / B + 0.5f);
+            rel.y -= B * floorf(rel.y / B + 0.5f);
+            rel.z -= B * floorf(rel.z / B + 0.5f);
             float dist = len(rel);
-            float near = clampf((dist - 4.0f) / 10.0f, 0, 1), far = clampf(1.0f - (dist - D * 0.25f) / (D * 0.25f), 0, 1);
-            float al = near * far * P[PDustAlpha];
+            float near = clampf((dist - (drop ? 2.0f : 4.0f)) / (drop ? 5.0f : 10.0f), 0, 1), far = clampf(1.0f - (dist - B * 0.25f) / (B * 0.25f), 0, 1);
+            float al = near * far * (drop ? 0.55f * rain : P[PDustAlpha]);
             if (al < 0.02f) continue;
             V3 p = cam + rel;
+            if (drop)
+            {
+                // 雨粒は下の街明かりと霞の色を受けた薄い灰の筋
+                uint8_t col[4] = { (uint8_t)(150 * al), (uint8_t)(128 * al), (uint8_t)(136 * al), 0 };
+                V3 side = norm(cross(rdir, rel * -1.0f), cr) * 0.035f;
+                V3 tail = p - rdir * rL;
+                V3 vs[4] = { tail - side, tail + side, p + side, p - side };
+                PutQuad(out, n++, vs, col, uvStreak);
+                continue;
+            }
             // 宇宙は星明かりの青白・夜の街は下の赤い明かりを受けた色
             float dr = P[PDustRed];
             uint8_t col[4] = { (uint8_t)((170 + 70 * dr) * al), (uint8_t)((190 - 120 * dr) * al), (uint8_t)((230 - 150 * dr) * al), 0 };
@@ -3348,6 +3416,21 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
     v = v + bump;
     st(s.bumpV, bump * expf(-5.0f * dt));
     st(s.slipV, slip);
+    // 化物の力の風: 船を流し、乱れで機体を揺さぶる。速さ (s.speed) へは入れない = 壁への当たりの強さと傷みは風で増えない。
+    // 動きの速さ (s.v) には入る (遠くの画面の先読みと弾の初速は実際の動きに合わせる)
+    if (w->wx[11] > 0)
+    {
+        V3 wv = WindAt(w, p);
+        v = v + wv;
+        float cr = P[PCruise] > 1 ? P[PCruise] : 1;
+        float bf = w->wx[9] * clampf(len(wv) / cr, 0, 1);
+        if (bf > 0)
+        {
+            float t = (float)fmod(w->time, 3600.0) + idx * 1.7f;
+            s.rollV += bf * 0.35f * (sinf(t * 2.7f) + 0.6f * sinf(t * 6.1f + 1.3f)) * dt * 9.0f;
+            s.pitchV += bf * 0.15f * (sinf(t * 3.3f + 0.4f) + 0.5f * sinf(t * 7.9f + 2.1f)) * dt * 9.0f;
+        }
+    }
     p = p + v * dt;
     if (w->city) CityShip(w, s, idx, p, q, dt);
     // 下限 (街の地面のすぐ上) を抜けない
@@ -4290,6 +4373,16 @@ MRP_API void mrp_flt_fx_scale(World* w, float s) { w->fxScale = clampf(s, 0.1f, 
 // 化物が電気を吸う前線 (8 個: 巣の xz・放電の前線の半径・放電の強さ・溜めの強さ・閃光の前線の半径・閃光の強さ・空き)
 MRP_API void mrp_flt_sag(World* w, const float* v8) { memcpy(w->sag, v8, sizeof(float) * 8); }
 
+// 化物の力が起こす風の場 (12 個・並びは World::wx)
+MRP_API void mrp_flt_wind(World* w, const float* v12) { memcpy(w->wx, v12, sizeof(float) * 12); }
+
+// 確かめ用: 点 p (場面の座標) の風
+MRP_API void mrp_flt_wind_at(World* w, const float* p, float* out)
+{
+    V3 v = WindAt(w, v3(p[0], p[1], p[2]));
+    out[0] = v.x; out[1] = v.y; out[2] = v.z;
+}
+
 MRP_API void mrp_flt_hp(World* w, int32_t idx, float hp)
 {
     if (idx < 0 || idx >= MaxShips) return;
@@ -4367,6 +4460,15 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
         w->latchDodge = 0; w->latchUTurn = 0;
     }
     if (steps == MaxSteps) w->acc = 0;
+    // 霧と塵を流す量: 自分の船の所の風を積む (場ごと平行に流す・遠くの風の違いは見た目では追わない)。霧雨は 1 秒に 7 m 落ちる
+    if (w->wx[11] > 0 && a->local >= 0 && a->local < w->shipN)
+    {
+        V3 wv = WindAt(w, ld(w->ship[a->local].p));
+        float d3[3] = { wv.x, wv.y, wv.z };
+        // 巻き戻しの周期は霧の升 120・塵の箱 180・雨の箱 46 の公倍数 (巻き戻した瞬間に模様が跳ばない)
+        for (int k = 0; k < 3; k++) w->windAcc[k] = (float)fmod(w->windAcc[k] + d3[k] * dt, 8280.0);
+    }
+    if (w->wx[10] > 0) w->rainAcc = (float)fmod(w->rainAcc + 7.0f * dt, 8280.0);
     a->steps = steps;
     // 描く位置 = 最後の刻み + 刻みの余りの分だけ進めた所 (画面の更新が刻みと合わない時のがたつきを消す)
     for (int k = 0; k < w->shipN; k++)

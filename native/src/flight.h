@@ -275,7 +275,14 @@ struct World
     // 化物が電気を吸う前線 (C# の MonsterFx が毎フレーム渡す): 巣の xz・放電の出る前線の半径・放電の強さ・溜めの強さ・閃光の出る前線の半径・閃光の強さ・
     // カメラの所の地面の揺れ (0..3)
     float sag[8];
-    float quakeT;                   // 地面の揺れの時計 (揺れの形を時刻から作る)
+    // 化物の力が起こす風の場 (C# の MonsterWeather が毎フレーム渡す・場面の座標)。WindAt がこの値から場所ごとの風を出す:
+    // 0,1 = 巣の xz・2 = 巣を回る渦の速さ (m/秒・山の所)・3 = 渦が一番速い半径・4 = 巣へ吸い込む (負) / 吹き出す (正) 速さ・
+    // 5 = 外へ走る突風の前線の半径 (0 = 無し)・6 = 突風の速さ・7 = 前線の幅・8 = 巣のまわりの吹き下ろしの速さ・9 = 乱れ (0..1)・
+    // 10 = 霧雨 (0..1)・11 = 風の速さの上限 (0 = 風なし)
+    float wx[12];
+    float windAcc[3];               // 見た目の風の流れの積み (霧と塵を場ごと流す・自分の船の所の風を積む)
+    float rainAcc;                  // 霧雨の落ちた量の積み
+    float quakeT;                 // 地面の揺れの時計 (揺れの形を時刻から作る)
     SagArc sagArc[MaxSagArcs];
     SagFlash sagFlash[MaxSagFlashes];
     float sagArcAcc, sagCrownAcc, sagFlashAcc;

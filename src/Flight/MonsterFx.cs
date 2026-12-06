@@ -77,6 +77,7 @@ internal static class MonsterFx
     internal static void OnAbyss(int kind)
     {
         MonsterQuake.OnAbyss(kind);
+        MonsterWeather.OnAbyss(kind);
         switch (kind)
         {
             case 0: TakeCharge(KCharge); Add(KCharge, 0f, 0f, 1f, 0f, 0f); break;
@@ -99,6 +100,7 @@ internal static class MonsterFx
     internal static void OnRite(int cue)
     {
         MonsterQuake.OnRite(cue);
+        MonsterWeather.OnRite(cue, Rites.Kind);
         if (cue == 0) { TakeCharge(KCue); Add(KCue, 0f, 0f, 0.7f, 0f, 0f); }
         else
         {

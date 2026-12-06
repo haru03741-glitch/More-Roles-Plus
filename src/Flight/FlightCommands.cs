@@ -170,6 +170,19 @@ internal static class FlightCommands
                     // 確かめ用: 前に読んでからの揺れの一番大きい値 (カメラ・地面の波・震え・殻)
                     reply($"OK flight quake {MonsterQuake.TakeInfo()}");
                     return;
+                case "weather":
+                    {
+                        // 確かめ用: weather = 今の空と風 / weather <0|1|2> = 段を固定 / weather auto = 耐久から / weather down = 倒した時の晴れ間 /
+                        // weather abyss <0..3> = 技の出来事 / weather rite <cue> <種類> = 大技の出来事
+                        string w = args.Length > 1 ? args[1] : "";
+                        if (w == "auto") MonsterWeather.ForceStage = -1;
+                        else if (w == "down") MonsterWeather.OnDown();
+                        else if (w == "abyss" && args.Length > 2 && int.TryParse(args[2], out int ak)) MonsterWeather.OnAbyss(ak);
+                        else if (w == "rite" && args.Length > 3 && int.TryParse(args[2], out int rc) && int.TryParse(args[3], out int rk)) MonsterWeather.OnRite(rc, rk);
+                        else if (w.Length > 0 && int.TryParse(w, NumberStyles.Integer, CultureInfo.InvariantCulture, out int st)) MonsterWeather.ForceStage = Math.Clamp(st, 0, 2);
+                        reply($"OK flight weather {MonsterWeather.Info()}");
+                        return;
+                    }
                 case "props":
                     {
                         // props: 街の小物の種類ごとの最初の 1 つの位置 (街灯・街路樹・自販機・ベンチ・公園の灯と木・車)。近くで撮る確かめ用
