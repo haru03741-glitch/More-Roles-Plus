@@ -102,17 +102,19 @@ internal static class MonsterQuake
         // 化物が向きを回す速さ (度/秒)。描く姿の前の向きの左右の角度の差から
         float fx = 2f * (qx * qz + qw * qy), fz = 1f - 2f * (qx * qx + qy * qy);
         float yaw = MathF.Atan2(fx, fz);
-        float turn = 0f;
-        if (!float.IsNaN(_lastYaw) && dt > 1e-4f)
+        // 回る速さは 0.25 秒の窓の向きの差で測る (遠くの化物の向きは受信ごとに段になり、フレームごとの差は跳ねる)。
+        // ゆっくり向ける程度 (毎秒 6 度まで) は揺らさない
+        if (float.IsNaN(_lastYaw)) { _lastYaw = yaw; _yawT = 0f; }
+        _yawT += dt;
+        if (_yawT >= 0.25f)
         {
             float dy = yaw - _lastYaw;
             if (dy > MathF.PI) dy -= 2f * MathF.PI; else if (dy < -MathF.PI) dy += 2f * MathF.PI;
-            turn = MathF.Abs(dy) / dt * (180f / MathF.PI);
+            _turn = MathF.Abs(dy) / _yawT * (180f / MathF.PI);
+            _lastYaw = yaw;
+            _yawT = 0f;
         }
-        _lastYaw = yaw;
-        // 1 フレームの跳ねを均し、ゆっくり向ける程度 (毎秒 6 度まで) は揺らさない
-        _turn += (turn - _turn) * Math.Min(dt * 8f, 1f);
-        turn = Math.Max(_turn - 6f, 0f);
+        float turn = Math.Max(_turn - 6f, 0f);
 
         // 巣のまわりの震え: 回す (根が舗装をこする)・溜め・大技の予告・柱を出している間
         float charge = 0f;
@@ -148,12 +150,13 @@ internal static class MonsterQuake
                 if (!_shellHit && shellR >= camDist)
                 {
                     _shellHit = true;
-                    jolt = shellK * 2.4f / (1f + camDist / 3000f);
+                    jolt = shellK * 1.0f / (1f + camDist / 3000f);
                 }
             }
         }
         ShellR = shellR; ShellK = shellK;
         BeamHaze = beam ? 1f : 0f;
+        _beamNow = beam;
 
         // カメラ: 地面の波と震えは低い所ほど強く (空の高い所では地面の揺れは伝わらない)・殻は高さに関わらず
         float hc = cy - ground;
@@ -169,9 +172,9 @@ internal static class MonsterQuake
         if (ringA > 0f && ringR > dxz)
         {
             float behind = ringR - dxz;
-            cam += ringA * Math.Min(behind / 80f, 1f) * MathF.Exp(-behind / RingTail) / (1f + dxz / 4000f) * 0.3f;
+            cam += ringA * Math.Min(behind / 80f, 1f) * MathF.Exp(-behind / RingTail) / (1f + dxz / 4000f) * 0.1f;
         }
-        cam += _tremor * Math.Clamp(1f - dxz / (TremorR * 1.6f), 0f, 1f) * 0.2f;
+        cam += _tremor * Math.Clamp(1f - dxz / (TremorR * 1.6f), 0f, 1f) * 0.1f;
         cam *= low;
         // 殻の一撃は 0.2 秒ほどで引く
         _joltV = _joltV * MathF.Exp(-dt * 5f) + jolt;
@@ -189,10 +192,10 @@ internal static class MonsterQuake
             _wroteQ = on;
             Shader.SetGlobalVector(QuakeId, _q);
         }
-        if (_tremor > 0f || _wroteQ2)
+        if (_tremor > 0f || ringA > 0f || _wroteQ2)
         {
-            _q2.x = _tremor; _q2.y = TremorR;
-            _wroteQ2 = _tremor > 0f;
+            _q2.x = _tremor; _q2.y = TremorR; _q2.z = Battle.NestRadius + 60f;
+            _wroteQ2 = _tremor > 0f || ringA > 0f;
             Shader.SetGlobalVector(Quake2Id, _q2);
         }
         // 空: 化物のまわりの熱の揺らぎはいる間ずっと薄く、溜め・大技の予告・柱で強く。殻はカメラから見た広がりの角度で
@@ -206,12 +209,13 @@ internal static class MonsterQuake
         }
     }
 
-    private static float _joltV, _turn;
+    private static float _joltV, _turn, _yawT;
+    private static bool _beamNow;
     private static float _maxCam, _maxRing, _maxTremor, _maxShell;
 
     internal static string TakeInfo()
     {
-        string s = $"cam={_maxCam:0.00} ring={_maxRing:0.0} tremor={_maxTremor:0.00} shell={_maxShell:0.00} now={Camera:0.00}";
+        string s = $"cam={_maxCam:0.00} ring={_maxRing:0.0} tremor={_maxTremor:0.00} shell={_maxShell:0.00} now={Camera:0.00} turn={_turn:0.0} beam={_beamNow}";
         _maxCam = _maxRing = _maxTremor = _maxShell = 0f;
         return s;
     }

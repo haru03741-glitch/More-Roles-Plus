@@ -292,7 +292,7 @@ internal static class FlightPost
             }
         }
         // 眩しさ: 化物が力を使う間、画面の外 (や端) にいる化物の方から光が回り込む
-        float glare = 0f, gx = 0f, gy = 0f;
+        float glare = 0f, gx = 0f, gy = 0f, edge = 1f;
         if (SunWorld.w > 0f && MonsterFx.Glare > 0.01f)
         {
             float dx = SunWorld.x - cx, dy = SunWorld.y - cy, dz2 = SunWorld.z - cz;
@@ -300,9 +300,21 @@ internal static class FlightPost
             // 画面の上での化物の向き (縦横比をそろえた単位)。後ろにいる時は横の向きだけ
             float px = dx / (Math.Max(Math.Abs(dz2), 1f) * t), py = dy / (Math.Max(Math.Abs(dz2), 1f) * t);
             if (dz2 < 0f) { px = dx; py = dy; }
+            else
+            {
+                // 画面の中にいる時は縁から回り込まない (光そのものが見えている)・外へ出た量で縁の光を強める
+                float ox = Math.Max(Math.Abs(px / _aspect) - 1f, Math.Abs(py) - 1f);
+                edge = Math.Clamp((ox + 0.1f) / 0.4f, 0f, 1f);
+            }
             float l = MathF.Sqrt(px * px + py * py);
             if (l > 1e-4f) { gx = px / l; gy = py / l; }
             glare = MonsterFx.Glare;
+        }
+        // 画面の歪みはカメラの揺れの設定に従う (酔いやすい人は切れる)
+        if (beamK > 0f || ringK > 0f)
+        {
+            float shakeK = Math.Clamp(FlightParams.Get("shakeK"), 0f, 1f);
+            beamK *= shakeK; ringK *= shakeK;
         }
         bool any = beamK > 0f || ringK > 0f || glare > 0f;
         if (!any && !_warpWritten) return;
@@ -310,7 +322,7 @@ internal static class FlightPost
         _composite.SetVector(_post4Id, new Vector4(ax, ay, bx, by));
         _composite.SetVector(_post5Id, new Vector4(beamK, width, ringR, ringK));
         _composite.SetVector(_post6Id, new Vector4(rx, ry, gx, gy));
-        _composite.SetVector(_post7Id, new Vector4(glare, 0f, _aspect, 0f));
+        _composite.SetVector(_post7Id, new Vector4(glare, edge, _aspect, 0f));
     }
 
     private static float Depth(float px, float py, float pz, float cx, float cy, float cz, float qx, float qy, float qz, float qw)

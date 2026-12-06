@@ -4,7 +4,7 @@
 // 波は地表を伝わる波のように、縦と外向きの横が楕円を描いて回り、前線の後ろ 700 ほどで減っていく。
 
 float4 _MrpFltQuake;  // xy = 巣の世界の xz・z = 波の前線の半径・w = 前線の揺れの強さ (世界の単位・0 = 波なし)
-float4 _MrpFltQuake2; // x = 巣のまわりの震えの強さ・y = 震えの届く半径
+float4 _MrpFltQuake2; // x = 巣のまわりの震えの強さ・y = 震えの届く半径・z = 揺らさない巣の半径 (化物の根元と巣に置いた物が浮かない)
 
 // h = 地面からの高さ
 float3 QuakeOffset(float3 wp, float h)
@@ -25,6 +25,9 @@ float3 QuakeOffset(float3 wp, float h)
     float a2 = _MrpFltQuake2.x * saturate(1.0 - dist / max(_MrpFltQuake2.y, 1.0));
     v += a2 * (0.6 * sin(t * 71.0 + dist * 0.004) + 0.4 * sin(t * 43.0 - dist * 0.003));
     r += a2 * (0.6 * sin(t * 59.0 + dist * 0.0035 + 1.7) + 0.4 * sin(t * 37.0 + 0.9));
+    // 巣の中 (化物の根元・大技の根と幕・焼け跡) は動かさず、縁から 250 で揺れへつなぐ
+    float nest = saturate((dist - _MrpFltQuake2.z) / 250.0);
+    v *= nest; r *= nest;
     // 横のずれは高さで大きくなる (路面はほぼ縦だけ・高い棟の上は大きく振れる)
     float sway = 0.25 + 1.6 * saturate(h / 180.0);
     return float3(radial.x * r * sway, v * 0.5, radial.y * r * sway);

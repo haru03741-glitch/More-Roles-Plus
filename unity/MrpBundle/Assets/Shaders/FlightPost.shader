@@ -33,7 +33,7 @@ Shader "MRP/FlightPost"
         float4 _Post4;  // 化物の柱の画面の線: xy = 始まり / zw = 終わり
         float4 _Post5;  // x = 柱のまわりの熱の揺らぎの強さ / y = 揺らぐ幅 (画面の高さに対する割合) / z = 衝撃の殻の半径 (同) / w = 殻の強さ
         float4 _Post6;  // xy = 殻の真ん中 (化物の画面の位置) / zw = 化物のいる向き (画面の上の単位の向き)
-        float4 _Post7;  // x = 化物の方から回り込む眩しさ / z = 縦横比
+        float4 _Post7;  // x = 化物の方から回り込む眩しさ / y = 縁から回り込む割合 (化物が画面の外にいるほど 1) / z = 縦横比
 
         struct appdata { float4 vertex : POSITION; };
         struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -208,7 +208,7 @@ Shader "MRP/FlightPost"
                     // 化物の方の画面の縁から光が回り込み (覗き窓の縁に強い光が差す)、画面全体も薄く白む
                     float2 q = (i.uv - 0.5) * float2(_Post7.z, 1.0);
                     float side = dot(q, _Post6.zw) / (0.5 * max(_Post7.z, 1.0));
-                    c += _SunCol.rgb * _Post7.x * (0.5 * exp((side - 1.0) * 3.2) + 0.05);
+                    c += _SunCol.rgb * _Post7.x * (0.5 * _Post7.y * exp((side - 1.0) * 3.2) + 0.05);
                 }
                 c *= _Post.w;
                 // 0.75 を超えた分だけをなだらかに 1 へ寄せる (色ごと。明るすぎる色は白へ寄る)
