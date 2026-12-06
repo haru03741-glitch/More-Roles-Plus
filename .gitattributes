@@ -60,3 +60,9 @@ gradlew     text eol=lf
 *.json linguist-vendored
 *.js linguist-vendored
 *.h linguist-language=C++
+*.py linguist-vendored
+*.hlsl linguist-vendored
+*.cginc linguist-vendored
+*.kt linguist-vendored
+*.kts linguist-vendored
+
