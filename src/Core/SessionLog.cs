@@ -13,11 +13,10 @@ namespace MoreRolesPlus.Core;
 // BepInEx の LogOutput.log は起動のたびに上書きされるので、落ちた・強制終了した後に起動し直すと前のログが消える。
 // BepInEx の listener として全部のログ (MRP・BepInEx・Harmony・ほかのプラグイン・Unity の警告とエラー) を受け、
 // 行ごとに時刻 (ミリ秒まで) を付けて、裏のスレッドで FlushIntervalMs ごとに OS まで書き出す。警告以上はすぐに書き出す。
-// 古いファイルは起動の後に裏で消す。同じフォルダを別の Among Us (Steam・Epic・ほかの置き場) も使うので、書き込み中のファイルは消さない。
+// 日数や本数では消さない。合計が KeepBytes を超えた時だけ、起動の後に裏で古い物から消す (試験で 1 日に何十回も起動しても、その日の朝のログが押し出されない)。
+// 同じフォルダを別の Among Us (Steam・Epic・ほかの置き場) も使うので、書き込み中のファイルは消さない。
 internal sealed class SessionLog : ILogListener
 {
-    private const int KeepDays = 7;
-    private const int KeepFiles = 30;
 #if ANDROID
     private const long KeepBytes = 50L * 1024 * 1024;
 #else
@@ -307,19 +306,20 @@ internal sealed class SessionLog : ILogListener
     {
         try
         {
-            var now = DateTime.Now;
-            long total = 0;
-            int count = 0;
-            foreach (var f in new DirectoryInfo(_folder).EnumerateFiles("*.log").OrderByDescending(f => f.LastWriteTimeUtc).ToList())
+            var files = new DirectoryInfo(_folder).EnumerateFiles("*.log").ToList();
+            long total = files.Sum(f => f.Length);
+            if (total <= KeepBytes) return;
+            foreach (var f in files.OrderBy(f => f.LastWriteTimeUtc))
             {
-                bool mine = string.Equals(f.FullName, CurrentPath, StringComparison.OrdinalIgnoreCase);
-                bool drop = !mine && (f.LastWriteTime < now.AddDays(-KeepDays) || ++count > KeepFiles || total + f.Length > KeepBytes);
-                if (drop && !InUse(f.FullName))
+                if (total <= KeepBytes) break;
+                if (string.Equals(f.FullName, CurrentPath, StringComparison.OrdinalIgnoreCase) || InUse(f.FullName)) continue;
+                try
                 {
-                    try { f.Delete(); continue; }
-                    catch { }
+                    long len = f.Length;
+                    f.Delete();
+                    total -= len;
                 }
-                total += f.Length;
+                catch { }
             }
         }
         catch { }
