@@ -22,7 +22,8 @@ internal static class MrpBackSkin
         public Transform T;
         public MeshRenderer R;
         public Material M;
-        public bool Shown, Flip, Moving, Masked, Placed, Sorted, Rai;
+        public bool Shown, Flip, Moving, Placed, Rai;
+        public MrpBodySkin.ClipState Clip;
         public float Alpha = -1f, LastX, LastY, StillFor, Move;
         public int Order = int.MinValue, RaiColor = -1;
     }
@@ -90,15 +91,9 @@ internal static class MrpBackSkin
         int color = layer.ColorId;
         if (raiment != v.Rai || raiment && color != v.RaiColor) { v.Rai = raiment; v.RaiColor = color; MrpBodySkin.SyncRing(v.M, raiment, color); }
 
-        // 会議の札・着せ替えの見本などの枠の中だけに出す所は、枠の外を切る。
+        // 会議の札・着せ替えの見本などの枠の中だけに出す所は、枠の外を切る (MrpBodySkin.Stencil)。
         // 描く順は体と同じ段にそろえ、前後は z で決める (帽子の段だと、段で並べる画面 (役職の紹介など) で体の手前に出る)
-        bool masked = f && f.maskInteraction != SpriteMaskInteraction.None;
-        if (masked != v.Masked || !v.Sorted)
-        {
-            v.Masked = masked;
-            v.Sorted = true;
-            v.M.SetFloat(StencilCompId, masked ? 4f : 8f);
-        }
+        MrpBodySkin.Stencil(v.M, body, f, ref v.Clip);
         var by = body ? body : f;
         if (by)
         {
@@ -138,7 +133,6 @@ internal static class MrpBackSkin
 
     private static readonly int AlphaId = Shader.PropertyToID("_Alpha");
     private static readonly int MoveId = Shader.PropertyToID("_Move");
-    private static readonly int StencilCompId = Shader.PropertyToID("_StencilComp");
     private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
 
     private static View Create(HatParent hp, Material baseMat, SpriteRenderer f)

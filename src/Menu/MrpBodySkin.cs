@@ -22,7 +22,8 @@ internal static class MrpBodySkin
         public Transform T;
         public MeshRenderer R;
         public Material M;
-        public bool Shown, Flip, Moving, Masked, Placed, Sorted;
+        public bool Shown, Flip, Moving, Placed;
+        public ClipState Clip;
         public float Alpha = -1f, LastX, LastY, StillFor, Move, Seed = -1f;
         public int Order = int.MinValue;
         // 模様を掛けた体の絵とその材質 (差し替わったら掛け直す)
@@ -44,6 +45,64 @@ internal static class MrpBodySkin
     private static readonly int AlphaId = Shader.PropertyToID("_Alpha");
     private static readonly int MoveId = Shader.PropertyToID("_Move");
     private static readonly int StencilCompId = Shader.PropertyToID("_StencilComp");
+    private static readonly int StencilRefId = Shader.PropertyToID("_StencilRef");
+    private static readonly int MaskLayerId = Shader.PropertyToID("_MaskLayer");
+    private static readonly int MrpMaskedId = Shader.PropertyToID("_MrpMasked");
+
+    // 枠で切り抜く所の写し (体の材質が替わった時だけ調べ直す)
+    internal struct ClipState
+    {
+        public IntPtr Mat;
+        public bool Sprite, Set;
+        public float Comp, Ref;
+    }
+
+    // 背中の輪・帯を、体と同じ所だけに描く。
+    //  ・会議の札の人形: 体は札ごとの番号 (_MaskLayer) と同じステンシルの所だけに描かれる (Unlit/SimpleMaskedPlayer)。
+    //    同じ番号・同じ比べ方 (Equal) にしないと札の外や隣の札へはみ出す
+    //  ・着せ替えの見本など SpriteMask で切る所: 帽子の絵と同じく、マスクの中 (1 以上) だけ
+    //  ・それ以外: 切らない
+    // 体が会議の札の切り抜き (札ごとの番号) で描かれているなら、その番号。違えば -1。材質ごとに 1 回だけ調べる
+    // (同じ材質のシェーダを 2 色塗りの物へ替えても、札の人形かどうかと番号は変わらない)
+    private static readonly Dictionary<IntPtr, float> CardOf = new();
+
+    internal static float CardLayer(SpriteRenderer body)
+    {
+        var mat = body ? body.sharedMaterial : null;
+        var ptr = mat != null ? mat.Pointer : IntPtr.Zero;
+        if (ptr == IntPtr.Zero) return -1f;
+        if (CardOf.TryGetValue(ptr, out float got)) return got;
+        var sh = mat.shader;
+        string name = sh ? sh.name : "";
+        bool card = name == "Unlit/SimpleMaskedPlayer" || name == "MRP/PlayerGradient" && mat.GetFloat(MrpMaskedId) > 0.5f;
+        got = card && mat.HasProperty(MaskLayerId) ? mat.GetFloat(MaskLayerId) : -1f;
+        if (CardOf.Count > 256) CardOf.Clear();
+        CardOf[ptr] = got;
+        return got;
+    }
+
+    internal static void Stencil(Material m, SpriteRenderer body, SpriteRenderer f, ref ClipState c)
+    {
+        var mat = body ? body.sharedMaterial : null;
+        var ptr = mat != null ? mat.Pointer : IntPtr.Zero;
+        bool sprite = f && f.maskInteraction != SpriteMaskInteraction.None;
+        if (c.Set && ptr == c.Mat && sprite == c.Sprite) return;
+        c.Mat = ptr;
+        c.Sprite = sprite;
+        c.Set = true;
+        float comp = 8f, rf = 1f;
+        if (mat != null)
+        {
+            var sh = mat.shader;
+            string name = sh ? sh.name : "";
+            bool card = name == "Unlit/SimpleMaskedPlayer" || name == "MRP/PlayerGradient" && mat.GetFloat(MrpMaskedId) > 0.5f;
+            if (card && mat.HasProperty(MaskLayerId)) { comp = 3f; rf = mat.GetFloat(MaskLayerId); }
+            else if (sprite) comp = 4f;
+        }
+        else if (sprite) comp = 4f;
+        if (comp != c.Comp) { c.Comp = comp; m.SetFloat(StencilCompId, comp); }
+        if (rf != c.Ref) { c.Ref = rf; m.SetFloat(StencilRefId, rf); }
+    }
 
     // 人ごとの稲妻の時刻のずれ (色は部屋の中で 1 人 1 つ)。背中の輪の太鼓も同じ値で光らせる
     internal static float SeedOf(int colorId) => (colorId * 0.618034f) % 1f;
@@ -115,13 +174,7 @@ internal static class MrpBodySkin
         float seed = SeedOf(layer.ColorId);
         if (seed != v.Seed) { v.Seed = seed; v.M.SetFloat(RaiSeedId, seed); }
 
-        bool masked = f && f.maskInteraction != SpriteMaskInteraction.None;
-        if (masked != v.Masked || !v.Sorted)
-        {
-            v.Masked = masked;
-            v.Sorted = true;
-            v.M.SetFloat(StencilCompId, masked ? 4f : 8f);
-        }
+        MrpBodySkin.Stencil(v.M, body, f, ref v.Clip);
         var by = body ? body : f;
         if (by)
         {
@@ -203,7 +256,7 @@ internal static class MrpBodySkin
     }
 
     // 部屋に入り直した: 絵のアドレスは使い回されるので、コマの判定の表を作り直す
-    internal static void OnJoined() => FullOf.Clear();
+    internal static void OnJoined() { FullOf.Clear(); CardOf.Clear(); }
 
     internal static void Forget(HatParent hp)
     {
@@ -260,7 +313,7 @@ internal static class MrpBodySkin
         if (f) { r.sortingLayerID = f.sortingLayerID; r.sortingOrder = f.sortingOrder; }
         r.enabled = false;
         v.Go = go; v.T = go.transform; v.R = r; v.M = m;
-        v.Shown = false; v.Placed = false; v.Sorted = false; v.Order = int.MinValue; v.Alpha = -1f; v.Seed = -1f;
+        v.Shown = false; v.Placed = false; v.Clip = default; v.Order = int.MinValue; v.Alpha = -1f; v.Seed = -1f;
     }
 
     // 帯 2 本 (付け根から先へ Segments 区切りの帯)。形はシェーダが時刻から出すので、頂点には帯の中の位置だけを持たせる

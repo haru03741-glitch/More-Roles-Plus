@@ -570,7 +570,7 @@ internal static class MrpCosmetics
             if (f.sprite != sp) f.sprite = sp;
             f.enabled = show && sp;
             f.flipX = !st.Climb && layer.FlipX;
-            SetMaterial(f, hat.Adaptive, layer.ColorId);
+            SetMaterial(f, hat.Adaptive, layer.ColorId, CardLayer(layer));
             if (hp.BackLayer) hp.BackLayer.enabled = false;
             st.HatOn = true;
         }
@@ -607,7 +607,7 @@ internal static class MrpCosmetics
             r.flipX = !st.Climb && layer.FlipX;
             Follow(r, f, Z(1));
             r.color = f.color;
-            SetMaterial(r, top.Adaptive, layer.ColorId);
+            SetMaterial(r, top.Adaptive, layer.ColorId, CardLayer(layer));
             r.enabled = show && sp && f.enabled;
         }
         else if (st.Hat2) st.Hat2.enabled = false;
@@ -625,7 +625,7 @@ internal static class MrpCosmetics
             var body = layer.currentBodySprite != null ? layer.currentBodySprite.BodySprite : null;
             float a = body ? body.color.a : 1f;
             r.color = new Color(1f, 1f, 1f, a);
-            SetMaterial(r, visor.Adaptive, layer.ColorId);
+            SetMaterial(r, visor.Adaptive, layer.ColorId, CardLayer(layer));
             r.enabled = show && sp && !st.Climb;
             st.VisorOn = true;
         }
@@ -826,13 +826,41 @@ internal static class MrpCosmetics
         r.maskInteraction = f.maskInteraction;
     }
 
-    private static void SetMaterial(SpriteRenderer r, bool adaptive, int color)
+    // 会議の札の人形か (体が札ごとの番号 _MaskLayer で切り抜かれている)。札の番号、札でなければ -1
+    private static float CardLayer(CosmeticsLayer layer)
+    {
+        var body = layer.currentBodySprite != null ? layer.currentBodySprite.BodySprite : null;
+        return MrpBodySkin.CardLayer(body);
+    }
+
+    // 札ごとの番号を入れた切り抜きの材質 (本編の共有の材質は番号が札と合わず、札の外や隣の札へはみ出す)
+    private static readonly Dictionary<(bool, int), Material> CardMats = new();
+    private static readonly HashSet<IntPtr> CardMatPtrs = new();
+
+    private static Material CardMaterial(Material baseMat, bool adaptive, float cardLayer)
+    {
+        if (!baseMat || !baseMat.HasProperty("_MaskLayer")) return baseMat;
+        int n = (int)Math.Round(cardLayer);
+        if (CardMats.TryGetValue((adaptive, n), out var m) && m) return m;
+        m = new Material(baseMat) { name = (adaptive ? "MrpCardPlayer" : "MrpCard") + n, hideFlags = HideFlags.DontUnloadUnusedAsset };
+        m.SetFloat("_MaskLayer", n);
+        CardMats[(adaptive, n)] = m;
+        CardMatPtrs.Add(m.Pointer);
+        return m;
+    }
+
+    private static void SetMaterial(SpriteRenderer r, bool adaptive, int color, float cardLayer)
     {
         var hm = HatManager.Instance;
         if (!hm) return;
         var cur = r.sharedMaterial;
-        bool masked = cur && (cur == hm.MaskedMaterial || cur == hm.MaskedPlayerMaterial);
-        var want = adaptive ? (masked ? hm.MaskedPlayerMaterial : hm.PlayerMaterial) : (masked ? hm.MaskedMaterial : hm.DefaultShader);
+        Material want;
+        if (cardLayer >= 0f) want = CardMaterial(adaptive ? hm.MaskedPlayerMaterial : hm.MaskedMaterial, adaptive, cardLayer);
+        else
+        {
+            bool masked = cur && (cur == hm.MaskedMaterial || cur == hm.MaskedPlayerMaterial || CardMatPtrs.Contains(cur.Pointer));
+            want = adaptive ? (masked ? hm.MaskedPlayerMaterial : hm.PlayerMaterial) : (masked ? hm.MaskedMaterial : hm.DefaultShader);
+        }
         if (want && cur != want) r.sharedMaterial = want;
         if (adaptive) PlayerMaterial.SetColors(color, r);
     }
