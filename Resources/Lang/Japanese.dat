@@ -2381,6 +2381,9 @@ Cos.PickHat: 帽子 {n} に付ける物 (MRP を入れている人に見えま�
 Cos.PickVisor: バイザーに付ける物 (MRP を入れている人に見えます)
 Cos.Order: 重ね順 (奥→手前)
 Cos.Swap: 入替
+Cos.candyraiko: お菓子の雷鼓
+Cos.Slot.Back: 背中
+Cos.PickBack: 背中に付ける物 (開発者だけ・MRP を入れている人に見えます)
 Command.replay: 前の試合のリプレイを開く (地図の上で全員の動きを戻したり進めたりして見る)
 Replay.Title: リプレイ
 Replay.Button: リプレイ

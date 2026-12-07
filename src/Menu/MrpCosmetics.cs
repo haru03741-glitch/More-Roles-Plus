@@ -19,7 +19,7 @@ namespace MoreRolesPlus.Menu;
 // 外した時は本編の帽子・バイザーを付け直して元に戻す
 internal static class MrpCosmetics
 {
-    internal enum Kind : byte { Hat, Visor }
+    internal enum Kind : byte { Hat, Visor, Back }
 
     internal sealed class Item
     {
@@ -34,6 +34,7 @@ internal static class MrpCosmetics
         public Vector2? Mouth;
         public float MouthScale = 1f;
         public string Walk;                // 全身の物の歩きの絵 (<Walk>0..<WalkFrames-1>)。無ければ歩く間も正面の絵
+        public bool Owned;                 // 持ち主を決めた物 (開発者の名簿で着てよい人を決める・名簿に無い人には一覧にも出さない)
         public string NameKey => "Cos." + Id;
     }
 
@@ -48,6 +49,8 @@ internal static class MrpCosmetics
         new() { Id = "tyrannocolor", Author = "あいぬあ", Kind = Kind.Hat, Adaptive = true, FullBody = true, Front = "tyrannocolor_front", Climb = "tyrannocolor_climb", ClimbLeft = "tyrannocolor_climbleft", Walk = "tyrannocolor_walk", ClimbSteps = true, Mouth = new Vector2(194f, 192f), MouthScale = 0.85f },
         new() { Id = "wakusei", Author = "あいぬあ", Kind = Kind.Hat, Front = "wakusei_front", Climb = "wakusei_climb" },
         new() { Id = "owo", Author = "ポテサラ", Kind = Kind.Visor, Front = "owo_front" },
+        // 背中に浮かぶ輪 (部品をシェーダで動かす。Front は一覧の札の絵だけ)
+        new() { Id = "candyraiko", Author = "MRP", Kind = Kind.Back, Front = "candyraiko_thumb", Owned = true },
     };
 
     internal static Item Find(string id)
@@ -130,7 +133,7 @@ internal static class MrpCosmetics
 
     // ── 自分の装備 ─────────────────────────────────────────
 
-    private static ConfigEntry<string> _hat, _hat2, _visor;
+    private static ConfigEntry<string> _hat, _hat2, _visor, _back;
     private static ConfigEntry<string> _order;
     public static int Version { get; private set; }
 
@@ -139,12 +142,40 @@ internal static class MrpCosmetics
         _hat = cfg.Bind("Client", "MrpHat", "", "MRP-only hat id (empty = none)");
         _hat2 = cfg.Bind("Client", "MrpHat2", "", "Second MRP-only hat id, drawn in front of the first (empty = none)");
         _visor = cfg.Bind("Client", "MrpVisor", "", "MRP-only visor id (empty = none)");
+        _back = cfg.Bind("Client", "MrpBack", "", "MRP-only back item id (empty = none)");
         _order = cfg.Bind("Client", "MrpLayerOrder", "201", "Stacking order of the MRP items from back to front (0 = hat 1, 1 = hat 2, 2 = visor)");
     }
 
     public static Item MyHat => Find(_hat?.Value);
     public static Item MyHat2 => Find(_hat2?.Value);
     public static Item MyVisor => Find(_visor?.Value);
+    public static Item MyBack => IfWearable(Find(_back?.Value));
+
+    // 持ち主を決めた物は、自分が名簿にある時だけ (フレンドコードはログインの後に決まるので、決まるまでは毎回確かめる)
+    private static readonly Dictionary<string, bool> MineOk = new();
+
+    internal static bool CanWear(Item item)
+    {
+        if (item == null) return false;
+        if (!item.Owned) return true;
+        if (MineOk.TryGetValue(item.Id, out bool ok)) return ok;
+        if (string.IsNullOrEmpty(Dev.DevUsers.LocalFriendCode)) return false;
+        ok = Dev.DevUsers.AmSkinOwner(item.Id);
+        MineOk[item.Id] = ok;
+        return ok;
+    }
+
+    private static Item IfWearable(Item item) => CanWear(item) ? item : null;
+
+    // 背中の枠を出すか (着てよい物が 1 つでもある)
+    internal static bool AnyBack
+    {
+        get
+        {
+            foreach (var i in All) if (i.Kind == Kind.Back && CanWear(i)) return true;
+            return false;
+        }
+    }
 
     // 重ねる順 (奥 → 手前に並べた枠の番号。0 = 帽子 1・1 = 帽子 2・2 = バイザー)。既定はバイザー・帽子 1・帽子 2
     private static readonly int[] DefaultOrder = { 2, 0, 1 };
@@ -225,12 +256,20 @@ internal static class MrpCosmetics
         else EquipSlot(2, item);
     }
 
-    // 枠 (0 = 帽子 1・1 = 帽子 2・2 = バイザー) に付ける (item = null で外す)。
+    // 枠 (0 = 帽子 1・1 = 帽子 2・2 = バイザー・3 = 背中) に付ける (item = null で外す)。
     // もう片方の帽子の枠に同じ物があれば入れ替える。部屋にいれば全員へ配る
     public static void EquipSlot(int slot, Item item)
     {
-        var want = slot == 2 ? Kind.Visor : Kind.Hat;
-        if (item != null && item.Kind != want) return;
+        var want = slot switch { 2 => Kind.Visor, 3 => Kind.Back, _ => Kind.Hat };
+        if (item != null && (item.Kind != want || !CanWear(item))) return;
+        if (slot == 3)
+        {
+            if (_back == null || _back.Value == (item?.Id ?? "")) return;
+            _back.Value = item?.Id ?? "";
+            Version++;
+            if (PlayerControl.LocalPlayer && AmongUsClient.Instance && AmongUsClient.Instance.AmConnected) ShareBack.Send(MyBack?.Id ?? "");
+            return;
+        }
         var entry = slot switch { 0 => _hat, 1 => _hat2, _ => _visor };
         if (entry == null) return;
         string v = item?.Id ?? "";
@@ -251,6 +290,8 @@ internal static class MrpCosmetics
     // ── 配る ─────────────────────────────────────────────
 
     private static readonly Dictionary<int, (Item Hat, Item Hat2, Item Visor, int Front)> ByClient = new();
+    // 背中の物 (持ち主を確かめた物だけ)
+    private static readonly Dictionary<int, Item> BackByClient = new();
     private static bool _sendPending;
     private static long _sendAt;
     private static int _room;
@@ -270,6 +311,56 @@ internal static class MrpCosmetics
         else ByClient[sender.OwnerId] = (hat, hat2, visor, v.Front);
     }
 
+    // 背中の物は別に配る。持ち主を決めた物は、送った人のフレンドコードが名簿にある時だけ受け取る
+    internal static readonly RemoteCall<string> ShareBack = new("Cosmetic.Back", Route.Anyone,
+        (w, v) => w.Write(v ?? ""), r => r.ReadString(), (sender, v) => ReceiveBack(sender, v));
+
+    private static void ReceiveBack(PlayerControl sender, string id)
+    {
+        if (!sender) return;
+        var item = Of(id, Kind.Back);
+        if (item is { Owned: true })
+        {
+            string fc = sender.Data != null ? sender.Data.FriendCode : null;
+            if (string.IsNullOrEmpty(fc))
+            {
+                // 入った直後などでフレンドコードがまだ届いていない: 届いてから確かめ直す
+                PendingBack[sender.OwnerId] = (sender, item);
+                return;
+            }
+            if (!Dev.DevUsers.OwnsSkin(item.Id, fc))
+            {
+                Plugin.Logger.LogInfo($"cosmetic back {item.Id} from {sender.PlayerId} ignored (not an owner)");
+                item = null;
+            }
+        }
+        PendingBack.Remove(sender.OwnerId);
+        if (item == null) BackByClient.Remove(sender.OwnerId);
+        else BackByClient[sender.OwnerId] = item;
+    }
+
+    // フレンドコードの届いていない送り主の背中の物 (1 秒ごとに確かめ直す)
+    private static readonly Dictionary<int, (PlayerControl Sender, Item Item)> PendingBack = new();
+    private static long _pendingAt;
+
+    private static void TickPending()
+    {
+        if (PendingBack.Count == 0 || Environment.TickCount64 < _pendingAt) return;
+        _pendingAt = Environment.TickCount64 + 1000;
+        List<int> done = null;
+        foreach (var kv in PendingBack)
+        {
+            var (pc, item) = kv.Value;
+            if (!pc) { (done ??= new()).Add(kv.Key); continue; }
+            string fc = pc.Data != null ? pc.Data.FriendCode : null;
+            if (string.IsNullOrEmpty(fc)) continue;
+            (done ??= new()).Add(kv.Key);
+            if (Dev.DevUsers.OwnsSkin(item.Id, fc)) BackByClient[kv.Key] = item;
+            else Plugin.Logger.LogInfo($"cosmetic back {item.Id} from {pc.PlayerId} ignored (not an owner)");
+        }
+        if (done != null) foreach (int k in done) PendingBack.Remove(k);
+    }
+
     private static Item Of(string id, Kind kind)
     {
         var i = Find(id);
@@ -285,10 +376,13 @@ internal static class MrpCosmetics
 
     public static void Tick()
     {
+        TickPending();
         if (!_sendPending || Environment.TickCount64 < _sendAt) return;
         _sendPending = false;
         if (!PlayerControl.LocalPlayer) return;
         Share.Send(Pack());
+        var back = MyBack;
+        if (back != null) ShareBack.Send(back.Id);
     }
 
     public static void OnJoined()
@@ -297,13 +391,15 @@ internal static class MrpCosmetics
         if (room == _room) return;
         _room = room;
         ByClient.Clear();
+        BackByClient.Clear();
+        PendingBack.Clear();
     }
 
     public static void OnExit() { _room = 0; HideAll = false; }
 
     public static void OnLeft(ClientData c)
     {
-        if (c != null) ByClient.Remove(c.Id);
+        if (c != null) { ByClient.Remove(c.Id); BackByClient.Remove(c.Id); PendingBack.Remove(c.Id); }
     }
 
     // ── 誰の装備を描くか ─────────────────────────────────────
@@ -323,26 +419,28 @@ internal static class MrpCosmetics
         return l;
     }
 
-    private static (Item Hat, Item Hat2, Item Visor, int Front) Mine => (MyHat, MyHat2, MyVisor, MyCode);
+    private static (Item Hat, Item Hat2, Item Visor, int Front, Item Back) Mine => (MyHat, MyHat2, MyVisor, MyCode, MyBack);
 
-    private static (Item Hat, Item Hat2, Item Visor, int Front) ItemsOf(PlayerControl pc)
+    private static (Item Hat, Item Hat2, Item Visor, int Front, Item Back) ItemsOf(PlayerControl pc)
     {
         if (!pc) return default;
         if (pc.AmOwner) return Mine;
-        return ByClient.TryGetValue(pc.OwnerId, out var v) ? v : default;
+        int id = pc.OwnerId;
+        BackByClient.TryGetValue(id, out var back);
+        return ByClient.TryGetValue(id, out var v) ? (v.Hat, v.Hat2, v.Visor, v.Front, back) : (null, null, null, 0, back);
     }
 
     // 部屋の中の人の MRP の着せ替えを全部隠す (カモフラージャーの灰色の間)
     internal static bool HideAll;
 
-    private static (Item Hat, Item Hat2, Item Visor, int Front) Resolve(CosmeticsLayer layer, HatParent hp)
+    private static (Item Hat, Item Hat2, Item Visor, int Front, Item Back) Resolve(CosmeticsLayer layer, HatParent hp)
     {
         // 着せ替え画面の右の見本
         var menu = PlayerCustomizationMenu.Instance;
         if (menu && menu.PreviewArea && menu.PreviewArea.cosmetics == layer)
         {
             var m = Mine;
-            return (PreviewVanillaHat ? null : m.Hat, PreviewVanillaHat ? null : m.Hat2, PreviewVanillaVisor ? null : m.Visor, m.Front);
+            return (PreviewVanillaHat ? null : m.Hat, PreviewVanillaHat ? null : m.Hat2, PreviewVanillaVisor ? null : m.Visor, m.Front, m.Back);
         }
         string hatId = hp.Hat != null ? hp.Hat.ProdId : CosmeticsLayer.EMPTY_HAT_ID;
         int color = layer.ColorId;
@@ -380,7 +478,7 @@ internal static class MrpCosmetics
 
     private sealed class State
     {
-        public bool HatOn, VisorOn, Climb, Visible = true, BodyHidden, Drew;
+        public bool HatOn, VisorOn, Climb, Visible = true, BodyHidden, Drew, BackOn;
         public SpriteRenderer Visor, Hat2;
     }
 
@@ -407,6 +505,7 @@ internal static class MrpCosmetics
         if (!hp) return;
         States.Remove(hp.Pointer);
         LayerOf.Remove(hp.Pointer);
+        MrpBackSkin.Forget(hp);
     }
 
     // 本編の帽子が毎フレームの片付けを終えた後
@@ -414,11 +513,11 @@ internal static class MrpCosmetics
     {
         // 部屋の誰も MRP の物を着けておらず、この帽子にも前に描いた物が残っていなければ何もしない
         // (全員の帽子で毎フレーム持ち主を探すと人数の 2 乗の interop になる)
-        if (ByClient.Count == 0 && NoneOfMine() && (!States.TryGetValue(hp.Pointer, out var s0) || !s0.Drew)) return;
+        if (ByClient.Count == 0 && BackByClient.Count == 0 && NoneOfMine() && (!States.TryGetValue(hp.Pointer, out var s0) || !s0.Drew)) return;
         var layer = Layer(hp);
         if (!layer) return;
         var st = St(hp);
-        var (h1, h2, visor, front) = Resolve(layer, hp);
+        var (h1, h2, visor, front, back) = Resolve(layer, hp);
         // 1 つ目に入っている物を本編の帽子の所へ、2 つ目をその手前へ (1 つ目が空なら 2 つ目を本編の所へ)
         var hat = h1 ?? h2;
         var top = h1 != null ? h2 : null;
@@ -518,11 +617,17 @@ internal static class MrpCosmetics
             }
             catch (Exception e) { Plugin.Logger.LogWarning($"cosmetic visor restore: {e.Message}"); }
         }
-        st.Drew = st.HatOn || st.VisorOn || st.BodyHidden || st.Hat2 && st.Hat2.enabled;
+        // 背中の物 (体の後ろ)
+        if (back != null || st.BackOn)
+        {
+            MrpBackSkin.Apply(hp, layer, back, show, f, bodyZ);
+            st.BackOn = back != null;
+        }
+        st.Drew = st.HatOn || st.VisorOn || st.BodyHidden || st.Hat2 && st.Hat2.enabled || st.BackOn;
     }
 
     private static bool NoneOfMine() =>
-        string.IsNullOrEmpty(_hat?.Value) && string.IsNullOrEmpty(_hat2?.Value) && string.IsNullOrEmpty(_visor?.Value);
+        string.IsNullOrEmpty(_hat?.Value) && string.IsNullOrEmpty(_hat2?.Value) && string.IsNullOrEmpty(_visor?.Value) && string.IsNullOrEmpty(_back?.Value);
 
     private static Sprite HatSprite(Item hat, bool climb, bool left, int pose, bool hole)
     {
@@ -703,7 +808,7 @@ internal static class MrpCosmetics
 
     internal static string Describe()
     {
-        var sb = new System.Text.StringBuilder($"cosmetics hat={MyHat?.Id ?? "-"} hat2={MyHat2?.Id ?? "-"} visor={MyVisor?.Id ?? "-"} order={string.Join("", MyOrder)} remote={ByClient.Count} drawn=");
+        var sb = new System.Text.StringBuilder($"cosmetics hat={MyHat?.Id ?? "-"} hat2={MyHat2?.Id ?? "-"} visor={MyVisor?.Id ?? "-"} back={MyBack?.Id ?? "-"}({Find(_back?.Value)?.Id ?? "-"}) backs={BackByClient.Count} backdrawn={MrpBackSkin.Drawn} order={string.Join("", MyOrder)} remote={ByClient.Count} drawn=");
         int on = 0;
         foreach (var s in States.Values) if (s.HatOn || s.VisorOn) on++;
         return sb.Append(on).ToString();
@@ -713,7 +818,18 @@ internal static class MrpCosmetics
     internal static string Simulate(string args)
     {
         var a = (args ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (a.Length == 2 && (a[0] == "hat" || a[0] == "hat2" || a[0] == "visor"))
+        if (a.Length == 2 && a[0] == "back")
+        {
+            var item = a[1] == "none" ? null : Find(a[1]);
+            if (a[1] != "none" && (item == null || item.Kind != Kind.Back)) return "ERR cosmetic unknown " + a[1];
+            if (item != null && !CanWear(item)) return "ERR cosmetic not an owner of " + a[1];
+            EquipSlot(3, item);
+        }
+        else if (a.Length == 4 && a[0] == "backtune" && float.TryParse(a[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float tr)
+            && float.TryParse(a[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float tx)
+            && float.TryParse(a[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ty))
+            MrpBackSkin.Tune(tr, tx, ty);
+        else if (a.Length == 2 && (a[0] == "hat" || a[0] == "hat2" || a[0] == "visor"))
         {
             int slot = a[0] == "hat" ? 0 : a[0] == "hat2" ? 1 : 2;
             var item = a[1] == "none" ? null : Find(a[1]);
@@ -738,7 +854,7 @@ internal static class MrpCosmetics
             list.Sort((x, y) => x.Item1.CompareTo(y.Item1));
             return "OK z\n" + string.Join("\n", list.ConvertAll(x => x.Item2));
         }
-        else if (a.Length > 0) return "ERR cosmetic [hat|hat2|visor] <id|none> | order <奥→手前の 3 桁>";
+        else if (a.Length > 0) return "ERR cosmetic [hat|hat2|visor|back] <id|none> | order <奥→手前の 3 桁> | backtune <半径> <背中へ> <上へ>";
         return "OK " + Describe();
     }
 }

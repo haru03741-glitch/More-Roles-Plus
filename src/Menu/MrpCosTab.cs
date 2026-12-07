@@ -22,7 +22,7 @@ internal static class MrpCosTab
     private static SpriteRenderer _tabBg;
     private static bool _open;
     private static (bool On, Color C) _sel, _unsel;
-    private static int _slot; // 0 = 帽子 1・1 = 帽子 2・2 = バイザー
+    private static int _slot; // 0 = 帽子 1・1 = 帽子 2・2 = バイザー・3 = 背中 (着てよい物がある人だけ)
     private static int _seen = -1;
 
     private const float Left = -1.95f;
@@ -169,6 +169,7 @@ internal static class MrpCosTab
     {
         0 => MrpCosmetics.MyHat,
         1 => MrpCosmetics.MyHat2,
+        3 => MrpCosmetics.MyBack,
         _ => MrpCosmetics.MyVisor,
     };
 
@@ -188,11 +189,15 @@ internal static class MrpCosTab
         var title = EmoteTab.Label(proto, root, new Text("Cos.Tab").ToString(), new Vector3(Left, 2.2f, -1f), 4.2f, TextAlignmentOptions.Left, new Vector2(3.8f, 0.7f));
         title.rectTransform.pivot = new Vector2(0f, 0.5f);
 
-        // 枠 (帽子 1・帽子 2・バイザー)
+        // 枠 (帽子 1・帽子 2・バイザー・背中)。背中は着てよい物がある人だけ
+        bool anyBack = MrpCosmetics.AnyBack;
+        if (_slot == 3 && !anyBack) _slot = 0;
+        int slotCount = anyBack ? 4 : 3;
         Caption(proto, root, new Text("Cos.Slots").ToString(), 1.68f);
-        const float sw = 1.18f, sh = 0.82f, sg = 0.07f;
-        string[] slotKeys = { "Cos.Slot.Hat1", "Cos.Slot.Hat2", "Cos.Slot.Visor" };
-        for (int i = 0; i < 3; i++)
+        float sw = anyBack ? 0.87f : 1.18f;
+        const float sh = 0.82f, sg = 0.07f;
+        string[] slotKeys = { "Cos.Slot.Hat1", "Cos.Slot.Hat2", "Cos.Slot.Visor", "Cos.Slot.Back" };
+        for (int i = 0; i < slotCount; i++)
         {
             int slot = i;
             var item = InSlot(slot);
@@ -235,11 +240,16 @@ internal static class MrpCosTab
         }
 
         // 一覧
-        bool visor = _slot == 2;
-        Caption(proto, root, visor ? new Text("Cos.PickVisor").ToString() : new Text("Cos.PickHat").With("n", _slot + 1).ToString(), 0.08f);
+        var kind = _slot switch { 2 => MrpCosmetics.Kind.Visor, 3 => MrpCosmetics.Kind.Back, _ => MrpCosmetics.Kind.Hat };
+        Caption(proto, root, kind switch
+        {
+            MrpCosmetics.Kind.Visor => new Text("Cos.PickVisor").ToString(),
+            MrpCosmetics.Kind.Back => new Text("Cos.PickBack").ToString(),
+            _ => new Text("Cos.PickHat").With("n", _slot + 1).ToString(),
+        }, 0.08f);
         var items = new List<MrpCosmetics.Item> { null };
         foreach (var it in MrpCosmetics.All)
-            if (it.Kind == (visor ? MrpCosmetics.Kind.Visor : MrpCosmetics.Kind.Hat)) items.Add(it);
+            if (it.Kind == kind && MrpCosmetics.CanWear(it)) items.Add(it);
         var mine = InSlot(_slot);
         var other = _slot == 0 ? MrpCosmetics.MyHat2 : _slot == 1 ? MrpCosmetics.MyHat : null;
         const float w = 0.68f, h = 0.82f, gap = 0.07f;

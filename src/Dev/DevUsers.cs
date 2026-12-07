@@ -9,14 +9,29 @@ namespace MoreRolesPlus.Dev;
 internal static partial class DevUsers
 {
     static partial void PopulateCodes(HashSet<string> codes);
+    // 持ち主を決めた着せ替え (着せ替えの名前 → 着てよい人のフレンドコード)
+    static partial void PopulateSkinOwners(Dictionary<string, HashSet<string>> owners);
 
     private static readonly HashSet<string> Codes;
+    private static readonly Dictionary<string, HashSet<string>> SkinOwners = new();
     private static bool _resolved, _amDev;
 
     static DevUsers()
     {
         Codes = new(StringComparer.OrdinalIgnoreCase);
         PopulateCodes(Codes);
+        PopulateSkinOwners(SkinOwners);
+    }
+
+    // その人がこの着せ替えを着てよいか。名簿に無い着せ替えは誰も着られない
+    public static bool OwnsSkin(string skinId, string friendCode)
+        => !string.IsNullOrEmpty(friendCode) && SkinOwners.TryGetValue(skinId, out var set) && set.Contains(friendCode.Replace(':', '#'));
+
+    public static bool AmSkinOwner(string skinId)
+    {
+        if (SkinOwners.Count == 0) return false;
+        string fc = LocalFriendCode;
+        return OwnsSkin(skinId, fc);
     }
 
     // 名簿が空のビルドで毎フレームの確認をすぐ終えるためだけに使う (開発者かどうかの判定には使わない)
