@@ -2384,6 +2384,9 @@ Cos.Swap: Swap
 Cos.candyraiko: Candy Thunder Drums
 Cos.Slot.Back: Back
 Cos.PickBack: Put on your back (developers only, seen by players with MRP)
+Cos.candyraiment: Thunder God's Garb
+Cos.Slot.Body: Body
+Cos.PickBody: Wear on your body (developers only, seen by players with MRP)
 Command.replay: Open the last game's replay (rewind and fast-forward everyone's moves on the map)
 Replay.Title: Replay
 Replay.Button: Replay

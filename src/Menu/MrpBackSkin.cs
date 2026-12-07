@@ -22,9 +22,9 @@ internal static class MrpBackSkin
         public Transform T;
         public MeshRenderer R;
         public Material M;
-        public bool Shown, Flip, Moving, Masked, Placed, Sorted;
+        public bool Shown, Flip, Moving, Masked, Placed, Sorted, Rai;
         public float Alpha = -1f, LastX, LastY, StillFor, Move;
-        public int Order = int.MinValue;
+        public int Order = int.MinValue, RaiColor = -1;
     }
 
     private static readonly Dictionary<IntPtr, View> Views = new();
@@ -32,8 +32,8 @@ internal static class MrpBackSkin
     private static Texture2D _atlas;
     private static bool _atlasFailed;
 
-    // 帽子の毎フレームの片付けの後に呼ぶ。item が null なら隠す
-    internal static void Apply(HatParent hp, CosmeticsLayer layer, MrpCosmetics.Item item, bool show, SpriteRenderer f, float bodyZ)
+    // 帽子の毎フレームの片付けの後に呼ぶ。item が null なら隠す。raiment = 雷神の装いも着ている (太鼓が稲妻と一緒に光る)
+    internal static void Apply(HatParent hp, CosmeticsLayer layer, MrpCosmetics.Item item, bool show, SpriteRenderer f, float bodyZ, bool raiment)
     {
         Views.TryGetValue(hp.Pointer, out var v);
         if (item == null || !show)
@@ -87,6 +87,8 @@ internal static class MrpBackSkin
         var body = layer.currentBodySprite != null ? layer.currentBodySprite.BodySprite : null;
         float a = body ? body.color.a : 1f;
         if (a != v.Alpha) { v.Alpha = a; v.M.SetFloat(AlphaId, a); }
+        int color = layer.ColorId;
+        if (raiment != v.Rai || raiment && color != v.RaiColor) { v.Rai = raiment; v.RaiColor = color; MrpBodySkin.SyncRing(v.M, raiment, color); }
 
         // 会議の札・着せ替えの見本などの枠の中だけに出す所は、枠の外を切る。
         // 描く順は体と同じ段にそろえ、前後は z で決める (帽子の段だと、段で並べる画面 (役職の紹介など) で体の手前に出る)

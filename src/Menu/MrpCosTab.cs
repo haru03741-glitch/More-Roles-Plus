@@ -170,6 +170,7 @@ internal static class MrpCosTab
         0 => MrpCosmetics.MyHat,
         1 => MrpCosmetics.MyHat2,
         3 => MrpCosmetics.MyBack,
+        4 => MrpCosmetics.MyBody,
         _ => MrpCosmetics.MyVisor,
     };
 
@@ -189,21 +190,23 @@ internal static class MrpCosTab
         var title = EmoteTab.Label(proto, root, new Text("Cos.Tab").ToString(), new Vector3(Left, 2.2f, -1f), 4.2f, TextAlignmentOptions.Left, new Vector2(3.8f, 0.7f));
         title.rectTransform.pivot = new Vector2(0f, 0.5f);
 
-        // 枠 (帽子 1・帽子 2・バイザー・背中)。背中は着てよい物がある人だけ
-        bool anyBack = MrpCosmetics.AnyBack;
-        if (_slot == 3 && !anyBack) _slot = 0;
-        int slotCount = anyBack ? 4 : 3;
+        // 枠 (帽子 1・帽子 2・バイザー・背中・体)。背中と体は着てよい物がある人だけ
+        var slots = new List<int> { 0, 1, 2 };
+        if (MrpCosmetics.AnyOf(MrpCosmetics.Kind.Back)) slots.Add(3);
+        if (MrpCosmetics.AnyOf(MrpCosmetics.Kind.Body)) slots.Add(4);
+        if (!slots.Contains(_slot)) _slot = 0;
+        int slotCount = slots.Count;
         Caption(proto, root, new Text("Cos.Slots").ToString(), 1.68f);
-        float sw = anyBack ? 0.87f : 1.18f;
-        const float sh = 0.82f, sg = 0.07f;
-        string[] slotKeys = { "Cos.Slot.Hat1", "Cos.Slot.Hat2", "Cos.Slot.Visor", "Cos.Slot.Back" };
+        const float sh = 0.82f, sg = 0.07f, rowW = 1.18f * 3f + sg * 2f;
+        float sw = (rowW - sg * (slotCount - 1)) / slotCount;
+        string[] slotKeys = { "Cos.Slot.Hat1", "Cos.Slot.Hat2", "Cos.Slot.Visor", "Cos.Slot.Back", "Cos.Slot.Body" };
         for (int i = 0; i < slotCount; i++)
         {
-            int slot = i;
+            int slot = slots[i];
             var item = InSlot(slot);
             var pos = new Vector3(Left + sw * 0.5f + i * (sw + sg), 1.07f, -1f);
             var card = Card(root, "Slot" + i, pos, new Vector2(sw, sh), slot == _slot ? CardPicked : CardColor, () => { _slot = slot; Show(InSlot(slot)); Rebuild(); });
-            var head = EmoteTab.Label(proto, card.transform, new Text(slotKeys[i]).ToString(), new Vector3(0f, sh * 0.5f - 0.12f, -0.02f), 1.1f, TextAlignmentOptions.Center, new Vector2(sw, 0.2f));
+            var head = EmoteTab.Label(proto, card.transform, new Text(slotKeys[slot]).ToString(), new Vector3(0f, sh * 0.5f - 0.12f, -0.02f), 1.1f, TextAlignmentOptions.Center, new Vector2(sw, 0.2f));
             head.color = new Color(0.75f, 0.8f, 0.95f, 1f);
             if (item == null)
             {
@@ -240,11 +243,12 @@ internal static class MrpCosTab
         }
 
         // 一覧
-        var kind = _slot switch { 2 => MrpCosmetics.Kind.Visor, 3 => MrpCosmetics.Kind.Back, _ => MrpCosmetics.Kind.Hat };
+        var kind = MrpCosmetics.KindOfSlot(_slot);
         Caption(proto, root, kind switch
         {
             MrpCosmetics.Kind.Visor => new Text("Cos.PickVisor").ToString(),
             MrpCosmetics.Kind.Back => new Text("Cos.PickBack").ToString(),
+            MrpCosmetics.Kind.Body => new Text("Cos.PickBody").ToString(),
             _ => new Text("Cos.PickHat").With("n", _slot + 1).ToString(),
         }, 0.08f);
         var items = new List<MrpCosmetics.Item> { null };

@@ -464,6 +464,11 @@ internal static class CustomColors
             if (sz.x > 0.01f && sz.y > 0.01f) { w = sz.x * BodyShare; h = sz.y * BodyShare; x0 = c.x - w / 2f; y0 = c.y - h / 2f; }
         }
         _lastRect = $"{x0:F2},{y0:F2} {w:F2}x{h:F2}";
+        // 体の枠は 1 色の時も書く (雷神の装いの模様がこの枠で体に付く)
+        mat.SetFloat("_GradX0", x0);
+        mat.SetFloat("_GradY0", y0);
+        mat.SetFloat("_GradSX", 1f / w);
+        mat.SetFloat("_GradSY", 1f / h);
         if (solid)
         {
             // 替える前のシェーダと同じ名前の色はそのまま残っている
@@ -475,10 +480,6 @@ internal static class CustomColors
         mat.SetColor("_BackColor", Shade(look.A));
         mat.SetColor("_BodyColor2", look.B);
         mat.SetColor("_BackColor2", Shade(look.B));
-        mat.SetFloat("_GradX0", x0);
-        mat.SetFloat("_GradY0", y0);
-        mat.SetFloat("_GradSX", 1f / w);
-        mat.SetFloat("_GradSY", 1f / h);
         // t = u * wx + v * wy + w0 (u = 左 0 → 右 1・v = 下 0 → 上 1)
         var (wx, wy, w0) = DirWeights(look.Dir);
         mat.SetFloat("_GradWX", wx);
