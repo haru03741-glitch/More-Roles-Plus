@@ -569,6 +569,7 @@ internal static partial class MrpBodySkin
 
     private static void ForgetSuit()
     {
+        Plugin.Logger.LogInfo($"cosmetic suit art lost, rebuilding (tex alive={(bool)_suitTex})");
         // テクスチャだけ生き残っていたら捨てる (作り直すたびに同じ大きさが残らないように)
         if (_suitTex) UnityEngine.Object.Destroy(_suitTex);
         _suitTex = null;
