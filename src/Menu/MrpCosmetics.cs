@@ -645,7 +645,7 @@ internal static class MrpCosmetics
         // 背中の物 (体の後ろ)
         if (back != null || st.BackOn)
         {
-            MrpBackSkin.Apply(hp, layer, back, show, f, bodyZ, bodyItem != null);
+            MrpBackSkin.Apply(hp, layer, back, show, f, bodyZ, bodyItem != null, st.Climb);
             st.BackOn = back != null;
         }
         // 体の物 (体の絵の模様と、体の後ろの帯)。全身の物を着ている間は中の体を描かないので帯も出さない

@@ -15,6 +15,8 @@ internal static class MrpBackSkin
     internal static float Radius = 1.05f, BackX = 0.15f, UpY = -0.02f;
     // 体と肌着の一番手前からどれだけ奥に置くか (本編の帽子の後ろの絵より奥・他の人の体より手前)
     private const float BehindZ = 0.000004f;
+    // 梯子 (背中をこちらへ向けている) の時の手前へのずれ: 帽子・バイザー (体から 0.000001 ずつ手前に 3 段) よりさらに手前
+    private const float FrontZ = 0.000005f;
 
     private sealed class View
     {
@@ -22,7 +24,7 @@ internal static class MrpBackSkin
         public Transform T;
         public MeshRenderer R;
         public Material M;
-        public bool Shown, Flip, Moving, Placed, Rai;
+        public bool Shown, Flip, Moving, Placed, Rai, Climb;
         public MrpBodySkin.ClipState Clip;
         public float Alpha = -1f, LastX, LastY, StillFor, Move;
         public int Order = int.MinValue, RaiColor = -1;
@@ -33,8 +35,9 @@ internal static class MrpBackSkin
     private static Texture2D _atlas;
     private static bool _atlasFailed;
 
-    // 帽子の毎フレームの片付けの後に呼ぶ。item が null なら隠す。raiment = 雷神の装甲も着ている (太鼓が稲妻と一緒に光る)
-    internal static void Apply(HatParent hp, CosmeticsLayer layer, MrpCosmetics.Item item, bool show, SpriteRenderer f, float bodyZ, bool raiment)
+    // 帽子の毎フレームの片付けの後に呼ぶ。item が null なら隠す。raiment = 雷神の装甲も着ている (太鼓が稲妻と一緒に光る)。
+    // climb = 梯子 (背中をこちらへ向けている): 輪は背中の真ん中に、体と帽子より手前に出す
+    internal static void Apply(HatParent hp, CosmeticsLayer layer, MrpCosmetics.Item item, bool show, SpriteRenderer f, float bodyZ, bool raiment, bool climb)
     {
         Views.TryGetValue(hp.Pointer, out var v);
         if (item == null || !show)
@@ -54,18 +57,19 @@ internal static class MrpBackSkin
 
         // 向き: 輪の中心を背中の側へ (輪の絵は裏返さない。光は左上のまま)
         bool flip = layer.FlipX;
-        if (!v.Placed || flip != v.Flip)
+        if (!v.Placed || flip != v.Flip || climb != v.Climb)
         {
             v.Flip = flip;
+            v.Climb = climb;
             v.Placed = true;
-            v.T.localPosition = new Vector3(flip ? BackX : -BackX, UpY, 0f);
+            v.T.localPosition = new Vector3(climb ? 0f : flip ? BackX : -BackX, UpY, 0f);
             v.T.localScale = new Vector3(Radius, Radius, 1f);
         }
 
-        // 前後: 体と肌着の一番手前より少しだけ奥
+        // 前後: 体と肌着の一番手前より少しだけ奥 (梯子の時は帽子より手前)
         var p = v.T.position;
         // z が大きい所 (着せ替えの見本など) では 0.000004 が float の刻みより細かく体と同じ z になるので、z の大きさに合わせて離す
-        float z = bodyZ + Math.Max(BehindZ, Math.Abs(bodyZ) * 0.000004f);
+        float z = climb ? bodyZ - Math.Max(FrontZ, Math.Abs(bodyZ) * FrontZ) : bodyZ + Math.Max(BehindZ, Math.Abs(bodyZ) * 0.000004f);
         if (p.z != z) v.T.position = new Vector3(p.x, p.y, z);
 
         // 歩いているか: 輪の位置が動いたか (止まって 0.12 秒で止まったとみなす)
