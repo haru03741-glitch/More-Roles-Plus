@@ -23,9 +23,9 @@ internal static class FxSprites
         tex.wrapMode = TextureWrapMode.Clamp;
         fixed (byte* p = px) tex.LoadRawTextureData((IntPtr)p, px.Length);
         tex.Apply(false, true);
-        tex.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        tex.hideFlags = HideFlags.HideAndDontSave;
         var sp = Sprite.Create(tex, new UnityEngine.Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), h);
-        sp.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        sp.hideFlags = HideFlags.HideAndDontSave;
         return sp;
     }
 

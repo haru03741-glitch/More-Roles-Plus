@@ -407,7 +407,8 @@ internal static class ShadowPatch
         RenderTexture.active = rt;
         GL.Clear(false, true, new Color(0f, 0f, 0f, 1f));
         RenderTexture.active = prev;
-        _quad ??= MakeQuad();
+        // 静的にだけ持つ網目はシーンの切り替えの後片付けで捨てられうるので、死んでいたら作り直す
+        if (!_quad) _quad = MakeQuad();
         _patchShader ??= Shader.Find("Sprites/Default");
         var go = new GameObject("MrpShadowPatch") { layer = PatchLayer };
         go.SetActive(false);
@@ -437,6 +438,7 @@ internal static class ShadowPatch
         m.uv = new[] { new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f) };
         m.triangles = new[] { 0, 1, 2, 2, 3, 0 };
         m.RecalculateBounds();
+        m.hideFlags = HideFlags.HideAndDontSave;
         return m;
     }
 

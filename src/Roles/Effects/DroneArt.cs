@@ -92,7 +92,7 @@ internal static partial class DroneArt
         }
         int i = (u * Pitches + pitch) * Kinds + kind;
         var sp = Sprites[i];
-        if (sp is not null) return sp; // 消さない絵なので Unity の生存確認は要らない
+        if (sp is not null) return sp; // 画素を手放すので作り直せない: シーンの切り替えでも捨てられない旗を付けてある
         return Sprites[i] = Make(i, "MrpDrone" + i);
     }
 
@@ -110,12 +110,12 @@ internal static partial class DroneArt
         tex.wrapMode = TextureWrapMode.Clamp;
         fixed (byte* q = px) tex.LoadRawTextureData((IntPtr)q, px.Length);
         tex.Apply(false, true);
-        tex.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        tex.hideFlags = HideFlags.HideAndDontSave;
         pxs[i] = null; // 絵はもう GPU にあるので手元の画素は捨てる
         // 原点 = 胴の真ん中 (切り抜く前の絵の中の位置から)
         float ox = (0f - Left) * Ppu - x0, oy = (PivotY * Cos - Bottom) * Ppu - y0;
         var sp = Sprite.Create(tex, new UnityEngine.Rect(0, 0, w, h), new Vector2(ox / w, oy / h), Ppu / Shown);
-        sp.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        sp.hideFlags = HideFlags.HideAndDontSave;
         return sp;
     }
 
