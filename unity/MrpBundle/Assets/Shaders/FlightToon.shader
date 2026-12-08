@@ -13,8 +13,9 @@
 // 12 = 肉 (まだらと透ける血管・湿った照り・陰の側に血の色が透ける) / 13 = 目 (黒目は見ている人の方を向く・濡れた照り) /
 // 14 = 真珠層の花びら (模様の座標 = 横 -1..1 と根元からの長さ。見る角度で色のずれる膜・筋・成長の縞・縁へにじむ血の色・逆光で透ける) /
 // 15 = 呑んだ星空 (見ている向きの先に瞬く星と星雲・光を受けず自ら光る) /
-// 16 = 花びらの内の肉 (肉の上に、根元から扇に広がる葉脈・根元の暗い蜜の溜まり・先へ透けていく色・縁の薄い膜・
-// 根元へ誘う淡く光る筋)。
+// 16 = 花びらの内の肉 (血の気の引いた白い肉に、根元から扇に広がる赤い脈と長さの揃わない血の筋・根元の血の溜まり・
+// 縮れた皺・血の滲んだ縁・乾いて透ける先・根元へ誘う淡く光る筋) /
+// 17 = 桐の白木・18 = 金襴 (棺) / 19 = 褪せた遺影の写真 (模様の座標の横に写真の番号)。
 // 番号に 32 を足した面は、投影でなく頂点の TEXCOORD2 (模様の座標 × 1/128) で模様を描く (船体の丸い肩: 縁に沿って巻く座標)。
 // その座標は一周 U_PERIOD で戻るので、板やタイルの番号は一周の個数で折り返して、戻った所で模様をつなげる。
 // 模様は部品が動く前の位置 (形の座標) で描くので、動く部品に貼り付いたまま動く。
@@ -525,6 +526,38 @@ Shader "MRP/FlightToon"
                         nap = 1.0 - gold;
                     }
                 }
+                else if (mat > 18.5 && mat < 19.5)
+                {
+                    // 19 = 褪せた遺影の写真 (模様の座標 x = 横 -1..1 + 4 × 写真の番号・y = 下 0 → 上 1)。
+                    // 誰でもない人の上半身 (髪・顔の陰影・襟元・黒い服) が色の抜けた写真の中でにじむ。目鼻ははっきり描かない。
+                    // にじみの幅は画面の 1 画素の大きさより狭くしない (遠目でちらつかない)
+                    float sd = floor((uvp.x + 2.0) / 4.0);
+                    float x = uvp.x - 4.0 * sd, y = uvp.y;
+                    float h1 = Hash12(float2(sd, 3.7)), h2 = Hash12(float2(sd, 8.1)), h3 = Hash12(float2(sd, 1.3));
+                    float bl = 0.05 + 0.05 * h3 + max(fwidth(x), fwidth(y)) * 1.5;
+                    float cx = x - (h1 - 0.5) * 0.12;
+                    float hx = cx / (0.26 + 0.05 * h2), hy = (y - 0.6) / (0.2 + 0.03 * h1);
+                    float head = 1.0 - smoothstep(1.0 - bl * 3.0, 1.0 + bl * 3.0, length(float2(hx, hy)));
+                    float hair = 1.0 - smoothstep(1.0 - bl * 3.0, 1.0 + bl * 3.0, length(float2(hx / 1.13, (hy - 0.16 - 0.1 * h2) / 1.1)));
+                    float hairline = smoothstep(0.7 + 0.06 * h2 - bl, 0.7 + 0.06 * h2 + bl, y + abs(cx) * (0.35 + 0.4 * h3));
+                    float sw = 0.8 * sqrt(saturate((0.43 - y) / 0.2));
+                    float body = (1.0 - smoothstep(sw - bl, sw + bl, abs(cx))) * (1.0 - smoothstep(0.4, 0.46, y));
+                    float neck = (1.0 - smoothstep(0.08, 0.08 + bl, abs(cx))) * smoothstep(0.34, 0.38, y) * (1.0 - smoothstep(0.46, 0.5, y));
+                    float collar = (1.0 - smoothstep(0.0, bl * 2.0, abs(cx) - (0.42 - y) * 0.55)) * smoothstep(0.18, 0.26, y) * body;
+                    float socket = exp(-(pow((abs(cx) - 0.1) / (0.06 + bl), 2.0) + pow((y - 0.62) / (0.035 + bl * 0.5), 2.0)));
+                    float g = 0.74 + 0.1 * y - 0.18 * dot(float2(x, y - 0.5), float2(x, y - 0.5));
+                    g = lerp(g, 0.16 + 0.08 * h1, saturate(hair));
+                    float facev = 0.72 + 0.12 * (cx / 0.26) * (h2 - 0.5) - 0.24 * socket;
+                    g = lerp(g, facev, head * (1.0 - hairline));
+                    g = lerp(g, 0.42, neck);
+                    g = lerp(g, 0.1 + 0.06 * h3, saturate(body));
+                    g = lerp(g, 0.7, collar);
+                    // 褪せ・粒子・細かい傷 (寄った時だけ)
+                    float grain = (Noise3(float3(uvp * 60.0, sd)).x - 0.5) * 0.1 * near;
+                    float scratch = (1.0 - smoothstep(0.0, 0.03, abs(frac(x * 3.1 + y * 0.7 + h1 * 5.0) - 0.5))) * step(0.75, Noise3(float3(x * 2.0, y * 9.0, sd)).y) * near;
+                    g = saturate(lerp(g, 0.62, 0.2) + grain + scratch * 0.3);
+                    base *= g * float3(1.0, 0.95, 0.86);
+                }
                 else if (mat > 9.5 && mat < 10.5)
                 {
                     // 装甲帯: 段ごとにずらした厚い板 (縦の継ぎ目)・段の継ぎ目にかぶさる帯金 (縁は塗装が擦れて地の金属が出る)・
@@ -592,7 +625,9 @@ Shader "MRP/FlightToon"
                     // 血管は鼓動に合わせて血を送られて黒ずむ (1 分に約 50 回・脈は根元から先へ流れる)
                     float beat = frac(_Time.y * 0.82 - dot(lp, float3(0.004, 0.003, 0.006)));
                     float pulse = exp(-beat * 9.0) + 0.45 * exp(-abs(beat - 0.2) * 14.0);
-                    base = lerp(base, base * float3(0.55, 0.42, 0.62), saturate(vein * 0.35 + cap * 0.3));
+                    // 白い花びらの肉では血管は紫でなく赤く透ける
+                    float3 veinTint = mat > 15.5 ? float3(0.8, 0.36, 0.34) : float3(0.55, 0.42, 0.62);
+                    base = lerp(base, base * veinTint, saturate(vein * 0.35 + cap * 0.3) * (mat > 15.5 ? 0.45 : 1.0));
                     base = lerp(base, float3(0.22, 0.01, 0.04), vein * pulse * 0.4);
                     // 大きなうねり (肉のこぶ) は陰にも効かせ、細かいしわは照りにだけ
                     float3 bq = lp * 0.11;
@@ -616,10 +651,10 @@ Shader "MRP/FlightToon"
                     {
                         // 花びらの内: 横 u = -1..1・根元 0 → 先 1 の v で、本物の花びらの作りを描く
                         float u = uvp.x, au = abs(u), v = saturate(uvp.y / 64.0);
-                        // 色: 根元は黒ずんだ蜜の溜まり → 中ほどは濃い血の赤 → 先は薄く透けて淡い薔薇色
-                        float3 deep = base * float3(0.32, 0.18, 0.3);
-                        float3 tipc = lerp(base, float3(0.86, 0.52, 0.6), 0.45);
-                        base = lerp(deep, base, smoothstep(0.02, 0.3, v));
+                        // 色: 血の気の引いた白い肉。根元は血が溜まって赤黒く、先は乾いて薄い象牙色へ抜ける
+                        float3 deep = float3(0.3, 0.025, 0.04);
+                        float3 tipc = lerp(base, float3(0.9, 0.82, 0.74), 0.4);
+                        base = lerp(deep, base, smoothstep(0.03, 0.26, v + (Noise3(lp * 0.07 + 5.0).x - 0.5) * 0.12));
                         base = lerp(base, tipc, smoothstep(0.55, 1.0, v) * (0.6 + 0.4 * au));
                         // 葉脈: 根元から扇に開く太い脈 7 本と、間を枝分かれして先へ向かう細い脈 (1 画素より細くなると平均)
                         float fan = u / (0.18 + 0.82 * v);
@@ -631,20 +666,43 @@ Shader "MRP/FlightToon"
                         float f2 = max(fwidth(ph2), 1e-4);
                         float v2 = (1.0 - smoothstep(0.06, 0.06 + f2 * 1.5, abs(frac(ph2) - 0.5))) * smoothstep(0.15, 0.5, v);
                         v2 = lerp(v2, 0.08, smoothstep(0.2, 0.6, f2));
-                        base = lerp(base, base * float3(0.52, 0.3, 0.42), saturate(v1 * 0.6 + v2 * 0.35));
-                        // 脈は少し盛り上がり、照りを割る
+                        float3 blood = float3(0.46, 0.05, 0.06);
+                        base = lerp(base, blood, saturate(v1 * (0.12 + 0.3 * Noise3(lp * 0.05 + 7.7).z) + v2 * 0.1));
+                        // 血の筋: 根元から太い脈に沿って、筋ごとに違う長さまで血が染みて先へ細る (乾いた所は茶に褪せる)
+                        float lane = floor(ph1);
+                        float reach = 0.22 + 0.55 * Hash12(float2(lane, 5.3));
+                        float lw = abs(frac(ph1) - 0.5);
+                        // 筋は一部の脈だけ (全部の脈に出すと縞の布に見える)・幅は場所ごとに揺らす
+                        float lwid = (0.03 + 0.16 * (1.0 - v / reach)) * (0.5 + Noise3(lp * 0.21 + 6.1).x);
+                        float streak = (1.0 - smoothstep(lwid, lwid + f1 + 0.02, lw)) * (1.0 - smoothstep(reach * 0.7, reach, v));
+                        streak *= step(0.55, Hash12(float2(lane, 9.1))) * (0.55 + 0.45 * Noise3(lp * 0.16 + 2.7).y);
+                        base = lerp(base, lerp(blood, float3(0.34, 0.12, 0.08), smoothstep(0.2, 0.7, v)), saturate(streak) * 0.85);
+                        // 皺: 薄い花びらが縮れて寄った細かい折れ (脈に沿って長く・所々で横に折れる)。陰にも効かせて紙のような手触りに
                         float3 tuw = mul((float3x3)unity_ObjectToWorld, tu);
                         float tl = length(tuw);
                         tuw = tl > 1e-6 ? tuw / tl : 0;
+                        float3 tvw2 = mul((float3x3)unity_ObjectToWorld, tv);
+                        float tvl2 = length(tvw2);
+                        tvw2 = tvl2 > 1e-6 ? tvw2 / tvl2 : 0;
                         float rd = sin(6.2831853 * ph1) * (1.0 - smoothstep(0.15, 0.45, f1));
-                        ns = normalize(ns + tuw * rd * 0.18);
-                        // 縁の薄い膜: 先と両脇の縁が細く淡く透ける
+                        // 規則的な波にすると縞の布に見えるので、長さの向きに引き伸ばしたノイズで不揃いに寄せる
+                        float3 cq2 = float3(fan * 5.0, v * 2.2, 1.7);
+                        float crw = (1.0 - smoothstep(0.2, 0.6, length(fwidth(cq2)) * 0.5));
+                        float crumple = ((Noise3(cq2).x - 0.5) * 1.6 + (Noise3(cq2 * 2.3 + 4.1).y - 0.5) * 0.8) * crw;
+                        float fold = (Noise3(float3(fan * 2.0, v * 9.0, 3.3)).z - 0.5) * 2.0 * crw;
+                        ns = normalize(ns + tuw * (rd * 0.18 + crumple * 0.22) + tvw2 * fold * 0.18);
+                        n = normalize(n + tuw * crumple * 0.16 + tvw2 * fold * 0.12);
+                        base *= 0.93 + 0.07 * crumple;
+                        // 縁: 両脇の縁は血が滲んで赤く、先の縁は乾いて薄く透ける
                         float rim0 = smoothstep(0.86, 0.99, au) + smoothstep(0.9, 1.0, v);
-                        base = lerp(base, float3(0.92, 0.66, 0.7), saturate(rim0) * 0.45);
+                        float edgeBlood = smoothstep(0.72, 0.97, au) * (0.5 + 0.5 * Noise3(lp * 0.12 + 8.0).x) * (1.0 - smoothstep(0.8, 1.0, v));
+                        base = lerp(base, blood * 1.1, edgeBlood * 0.6);
+                        base = lerp(base, float3(0.92, 0.8, 0.74), saturate(rim0) * 0.3);
                         // 根元へ誘う光る筋: 太い脈の根元側だけが淡い金に光り、光はゆっくり根元へ吸い込まれる
                         float pull = frac(v * 1.6 + _Time.y * 0.35 + Hash12(float2(floor(ph1), 4.1)));
-                        veinLight = v1 * (1.0 - smoothstep(0.1, 0.55, v)) * (0.35 + 0.65 * smoothstep(0.6, 1.0, pull)) * 0.9;
-                        slick *= 0.75;
+                        veinLight = v1 * (1.0 - smoothstep(0.1, 0.55, v)) * (0.35 + 0.65 * smoothstep(0.6, 1.0, pull)) * 0.6;
+                        // 濡れは根元の血の溜まりと筋だけ (先へ行くほど乾いた花びらの鈍い照り)
+                        slick *= 0.25 + 0.6 * saturate(streak + 1.0 - smoothstep(0.05, 0.3, v));
                         sss = 0.95;
                     }
                 }
@@ -700,7 +758,7 @@ Shader "MRP/FlightToon"
                     float ndv0 = saturate(dot(n0, vdir));
                     float film = v * 1.6 + (1.0 - ndv0) * 1.8 + Noise3(lp * 0.025).x * 1.2;
                     float3 irid = 0.5 + 0.5 * cos(6.2831853 * (film + float3(0.0, 0.33, 0.67)));
-                    base = lerp(base, base * (0.8 + 0.36 * irid), 0.32);
+                    base = lerp(base, base * (0.8 + 0.36 * irid), 0.14);
                     float vph = u * 5.0 + 0.25 * sin(v * 9.0 + u * 2.0) + (Noise3(lp * 0.045 + 1.7).x - 0.5) * 1.6;
                     float vfw = max(fwidth(vph), 1e-4);
                     float vein = 1.0 - smoothstep(0.06, 0.06 + vfw * 1.5, abs(frac(vph) - 0.5) * (1.0 - v * 0.4));
@@ -710,16 +768,16 @@ Shader "MRP/FlightToon"
                     float band = 1.0 - smoothstep(0.1, 0.1 + gfw * 1.5, abs(frac(gph) - 0.5));
                     band = lerp(band, 0.2, smoothstep(0.2, 0.6, gfw));
                     base *= 1.0 - 0.035 * band;
-                    // 筋は薄い膜の下に透ける暗い血管 (死んだ肌の青紫)。枝分かれした細い血管が筋から横へにじむ
+                    // 筋は薄い膜の下に透ける血管 (血の気の引いた肌に赤く)。枝分かれした細い血管が筋から横へにじむ
                     float3 cq = lp * 0.2;
                     float cfw = length(fwidth(cq));
                     float capv = (1.0 - smoothstep(0.025, 0.025 + cfw * 1.5, abs(Noise3(cq + 9.1).y - 0.5))) * (1.0 - smoothstep(0.03, 0.1, cfw));
-                    base = lerp(base, base * float3(0.5, 0.42, 0.62), saturate(vein * (0.12 + 0.3 * Noise3(lp * 0.03 + 6.0).y) + capv * 0.35));
+                    base = lerp(base, base * float3(0.72, 0.36, 0.36), saturate(vein * (0.12 + 0.3 * Noise3(lp * 0.03 + 6.0).y) + capv * 0.35));
                     float bleed = smoothstep(0.7, 1.0, au) * 0.5 + smoothstep(0.75, 1.0, v) * 0.6;
                     bleed *= 0.6 + 0.4 * Noise3(lp * 0.08 + 4.0).z;
                     base = lerp(base, float3(0.45, 0.04, 0.1), saturate(bleed));
                     // 根元は濃い血の色が透け、先へ行くほど真珠の白へ抜ける (本物の花びらの根元の色の溜まり)
-                    base = lerp(base * float3(0.8, 0.55, 0.66), base, smoothstep(0.0, 0.22, v));
+                    base = lerp(base * float3(0.78, 0.44, 0.42), base, smoothstep(0.0, 0.22, v));
                     // 筋と成長の縞は凹凸として照りを割る (筋は盛り上がった稜線・縞は細かい段)。
                     // 見分けられない距離では平らに戻し、照りの広がりで受ける
                     float3 tuw = mul((float3x3)unity_ObjectToWorld, tu);
@@ -822,11 +880,12 @@ Shader "MRP/FlightToon"
                 {
                     lit = smoothstep(0.0, 0.8, ndl);
                     mid = smoothstep(-0.55, 0.1, ndl);
-                    shade = base * float3(0.16, 0.1, 0.17);
+                    // 白い花びらの陰は赤茶へ沈む (紫に沈めると血の気の引いた白が灰紫の斑に見える)
+                    shade = base * (mat > 13.5 ? float3(0.26, 0.12, 0.11) : float3(0.16, 0.1, 0.17));
                 }
-                else if (mat > 16.5 && mat < 18.5)
+                else if (mat > 16.5 && mat < 19.5)
                 {
-                    // 棺の木と布は段を切らずになめらかに (箱の面ごとの明暗の差で立体を見せる)
+                    // 棺の木と布・遺影の写真は段を切らずになめらかに (箱の面ごとの明暗の差で立体を見せる)
                     lit = smoothstep(-0.05, 0.85, ndl);
                     mid = smoothstep(-0.6, 0.05, ndl);
                     shade = base * float3(0.3, 0.29, 0.36);
@@ -834,6 +893,10 @@ Shader "MRP/FlightToon"
                 float3 c = lerp(shade, base * 0.8, mid);
                 c = lerp(c, base * 1.06, lit);
                 c *= 1.0 - seamDark;
+                // 遺影の写真は祭壇の灯りを受けたように、陰の側でも写っている人が読める明るさを残す
+                if (mat > 18.5 && mat < 19.5) c = max(c, base * 0.62);
+                // 白い花びらの内の面は陰でも象牙色が残る (薄い肉を通った光が内から照らす)。血の筋と脈は base に入っているので沈まない
+                if (mat > 15.5 && mat < 16.5) c = max(c, base * 0.48);
                 // 縁の照り返し (光の反対側の縁を空の色で)
                 float ndv = saturate(dot(n0, vdir));
                 float rim = pow(1.0 - ndv, 3.0);
@@ -905,11 +968,11 @@ Shader "MRP/FlightToon"
                     float flick = 0.82 + 0.18 * sin(_Time.y * 7.0 + dot(lp, float3(1.7, 0.9, 2.3)));
                     glow *= saturate(_Shield) * flick;
                 }
-                // 肉と花びらは薄い所から光が透ける: 陰の側と縁に血の色 (肉) / 淡い桃色の光 (花びら)
+                // 肉と花びらは薄い所から光が透ける: 陰の側と縁に血の色 (肉) / 淡い桃色の光 (真珠層) / 温かい象牙色の光 (白い花びらの内)
                 if (sss > 0.0)
                 {
                     float back = saturate(-ndl * 0.6 + 0.4) * (1.0 - lit);
-                    float3 tint = mat < 13.0 ? float3(0.7, 0.12, 0.08) : (mat > 15.5 ? float3(0.85, 0.25, 0.3) : float3(0.62, 0.42, 0.5));
+                    float3 tint = mat < 13.0 ? float3(0.7, 0.12, 0.08) : (mat > 15.5 ? float3(0.82, 0.64, 0.54) : float3(0.62, 0.42, 0.5));
                     c += base * tint * (back * 0.35 + rim * 0.25) * sss;
                 }
                 glow = max(max(glow, eyeGlow * 0.3), starGlow);
@@ -925,7 +988,12 @@ Shader "MRP/FlightToon"
                     c += streak * 0.22 * (1.0 - smoothstep(0.1, 0.3, length(fwidth(lp))));
                     c *= 0.85 + 0.25 * saturate(i.ln.y * 0.5 + 0.5);
                 }
-                c *= lerp(_MrpFltAmb.rgb, float3(1, 1, 1), saturate(glow * 3.0));
+                float3 amb = _MrpFltAmb.rgb;
+                // 白い花びらの内と遺影の写真は、環境光の色を半分ほど暖かい白へ寄せて受ける (明るさは同じ)。
+                // 赤い空の色をそのまま掛けると、象牙色が赤紫に沈んで白い花に見えない
+                if ((mat > 15.5 && mat < 16.5) || (mat > 18.5 && mat < 19.5))
+                    amb = lerp(amb, dot(amb, float3(0.3, 0.59, 0.11)) * float3(1.08, 0.97, 0.86), 0.55);
+                c *= lerp(amb, float3(1, 1, 1), saturate(glow * 3.0));
                 c += scarGlow * (flesh ? float3(1.0, 0.78, 0.36) : float3(1.0, 0.36, 0.08)) * 1.4;
                 // 砲口の閃光・当たり・爆発が近くの面を照らす (光へ向いた面ほど明るく・裏も少しだけ)
                 float3 fl = 0;

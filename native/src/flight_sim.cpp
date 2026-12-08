@@ -1464,30 +1464,34 @@ static int WriteAbyssMotes(World* w, FrameArgs* a, int n, const Ship& s, V3 cam,
     }
     // 線香の煙: 萼に挿した線香の束の先 (形の線香の位置・化物の局所) から、化物の向きに関わらず真上へ昇る。
     // 下の方は細くまっすぐ (静かな部屋の線香の煙)・上へ行くほど崩れて渦を巻き、広がって薄れる
-    static const float incense[3][3] = { { -29.3f, 91.0f, -35.9f }, { 1.6f, 78.8f, -59.3f }, { 2.1f, 93.2f, -36.5f } };
+    // 後ろの 2 つは上の花びらの付け根の燃え残りから昇る煙 (線香より太く濃く、速く昇って大きく崩れる・煤の茶を帯びる)
+    static const float incense[5][3] = { { -1.9f, 89.5f, -51.1f }, { -1.0f, 94.0f, -35.8f }, { 8.4f, 85.7f, -52.4f }, { -46.0f, 46.0f, 8.0f }, { 50.0f, 40.0f, 4.0f } };
     const int Puffs = 40;
-    for (int b = 0; b < 3; b++)
+    for (int b = 0; b < 5; b++)
     {
         V3 base = c + rot(q, v3(incense[b][0], incense[b][1], incense[b][2]) * K);
+        bool fire = b >= 3;
         for (int j = 0; j < Puffs && n < a->fxCap; j++)
         {
-            float ph = tm * (0.035f + 0.006f * b) + ((float)j + 0.37f * b) / Puffs;
+            float ph = tm * (fire ? 0.06f + 0.008f * b : 0.035f + 0.006f * b) + ((float)j + 0.37f * b) / Puffs;
             float f = ph - floorf(ph);
-            float curl = clampf((f - 0.18f) / 0.6f, 0, 1);
+            float curl = clampf((f - (fire ? 0.08f : 0.18f)) / 0.6f, 0, 1);
             curl = curl * curl;
-            float A = 46.0f * curl * K;
+            float A = (fire ? 90.0f : 46.0f) * curl * K;
             float ox = sinf(f * 9.0f + tm * 0.31f + b * 2.1f) * A + sinf(f * 23.0f + tm * 0.9f + b) * A * 0.25f;
             float oz = cosf(f * 7.0f - tm * 0.23f + b * 1.3f) * A * 0.8f;
-            V3 p = base + v3(ox, f * 300.0f * K, oz);
+            V3 p = base + v3(ox, f * (fire ? 520.0f : 300.0f) * K, oz);
             float dist = len(p - cam);
             float nearFade = clampf((dist - 40.0f) / 80.0f, 0, 1);
             float in = clampf(f / 0.04f, 0, 1);
             float out_ = (1.0f - f) * (1.0f - f);
             float I = in * out_ * nearFade * (0.8f + 0.2f * sinf(tm * 1.7f + j * 2.3f));
             if (I < 0.02f) continue;
-            float sz = (1.8f + 30.0f * powf(f, 1.3f)) * K;
-            float tall = 3.6f - 2.6f * curl;
-            uint8_t col[4] = { (uint8_t)clampf(84.0f * I, 0, 255), (uint8_t)clampf(82.0f * I, 0, 255), (uint8_t)clampf(90.0f * I, 0, 255), 0 };
+            float sz = (fire ? 6.0f + 70.0f * powf(f, 1.1f) : 1.8f + 30.0f * powf(f, 1.3f)) * K;
+            float tall = fire ? 1.6f - 0.5f * curl : 3.6f - 2.6f * curl;
+            // 燃える煙は煤で光を遮る (a = 覆う割合・色は a を掛けた後の値)。線香の煙は淡く光を散らすだけ (a = 0 = 足して描く)
+            float A_ = fire ? 0.5f * I : 0.0f;
+            uint8_t col[4] = { (uint8_t)clampf(fire ? 46.0f * A_ : 84.0f * I, 0, 255), (uint8_t)clampf(fire ? 36.0f * A_ : 82.0f * I, 0, 255), (uint8_t)clampf(fire ? 32.0f * A_ : 90.0f * I, 0, 255), (uint8_t)clampf(255.0f * A_, 0, 255) };
             V3 r = cr * sz, u = cu * (sz * tall);
             V3 vs[4] = { p - r - u, p + r - u, p + r + u, p - r + u };
             PutQuad(out, n++, vs, col, uvRound);
