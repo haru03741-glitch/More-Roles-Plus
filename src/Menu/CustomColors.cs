@@ -464,7 +464,7 @@ internal static class CustomColors
             if (sz.x > 0.01f && sz.y > 0.01f) { w = sz.x * BodyShare; h = sz.y * BodyShare; x0 = c.x - w / 2f; y0 = c.y - h / 2f; }
         }
         _lastRect = $"{x0:F2},{y0:F2} {w:F2}x{h:F2}";
-        // 体の枠は 1 色の時も書く (雷神の装いの模様がこの枠で体に付く)
+        // 体の枠は 1 色の時も書く (雷神の装甲の模様がこの枠で体に付く)
         mat.SetFloat("_GradX0", x0);
         mat.SetFloat("_GradY0", y0);
         mat.SetFloat("_GradSX", 1f / w);

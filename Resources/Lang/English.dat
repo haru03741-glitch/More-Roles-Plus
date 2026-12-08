@@ -2381,10 +2381,10 @@ Cos.PickHat: Put on hat {n} (seen by players with MRP)
 Cos.PickVisor: Put on the visor (seen by players with MRP)
 Cos.Order: Layers (back→front)
 Cos.Swap: Swap
-Cos.candyraiko: Candy Thunder Drums
+Cos.candyraiko: Steel Thunder Drums
 Cos.Slot.Back: Back
 Cos.PickBack: Put on your back (developers only, seen by players with MRP)
-Cos.candyraiment: Thunder God's Garb
+Cos.candyraiment: Thunder God's Armor
 Cos.Slot.Body: Body
 Cos.PickBody: Wear on your body (developers only, seen by players with MRP)
 Command.replay: Open the last game's replay (rewind and fast-forward everyone's moves on the map)

@@ -4,16 +4,25 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Menu;
 
-// 体に着る動く着せ替え (今は「雷神の装い」だけ)。2 つの部品でできている:
-//  ・体の模様 (腰布・帯・体を走る稲妻): 体の絵を塗るシェーダ (MRP/PlayerGradient) の _Rai で描く。体の絵そのものに
+// 体に着る動く着せ替え (今は「雷神の装甲」だけ)。2 つの部品でできている:
+//  ・全身の装甲の絵: 立ち・歩きのコマでは、体の描画物の絵そのものを装甲の全身の絵 (本編のコマと同じ姿勢・同じ原点) に
+//    差し替える。塗り分けは本編の型 (体 = R・影 = B・バイザー = G) なので、その人の色に塗られる。光る所は同じ絵の右半分。
+//  ・体の模様 (梯子・入室など装甲の絵が無いコマ: 鋼の草摺・帯・背の装甲・体を走る光の筋と稲妻): 体の絵を塗るシェーダ (MRP/PlayerGradient) の _Rai で描く。体の絵そのものに
 //    掛けるので、歩き・梯子・ベント・キルの絵など、どの姿勢でも体に付いたまま。2 色塗り・焦げとも重なる。
-//  ・体から流れる帯 (天衣): 背中の輪と同じシェーダ (MRP/CosmeticOrbit の種類 5) の帯のメッシュ 1 つ。
+//  ・体から流れるプラズマの尾と体を包むオーラ: 背中の輪と同じシェーダ (MRP/CosmeticOrbit の種類 5 と 6) のメッシュ 1 つ (体の奥)。
+//  ・クルーの輪郭から張り出す装甲 (角・肩当て・腕当て・腰の草摺): 同じシェーダの種類 7 の板のメッシュ 1 つ (体の手前・帽子より奥)。
+//    帽子の子なので、帽子と同じく体の揺れに付いていく。
 // 動きは全部シェーダが時刻から出す。CPU が毎フレームするのは、体の絵の材質が差し替わっていないかの確認・前後 (z)・
 // 歩いているかの判定だけで、値は変わった時だけ書く
-internal static class MrpBodySkin
+internal static partial class MrpBodySkin
 {
     // 帯の大きさ (帽子の原点からの長さ)。確かめ用に cosmetic bodytune で変えられる
     internal static float Length = 1.7f, Width = 0.26f, Scale = 1f;
+    // オーラの板の中心と半分の幅・高さ (帽子の原点から・+x が背中の側・帽子の座標は世界の約半分の大きさ)。
+    // 中心は体の真ん中・体の縁が板の 0.45 倍ほどに来る大きさ。確かめ用に cosmetic auratune で変えられる
+    internal static float AuraX = 0.04f, AuraY = -0.6f, AuraW = 1.8f, AuraH = 2.0f;
+    // 装甲の部品の大きさと上下のずれ。確かめ用に cosmetic armortune で変えられる
+    internal static float ArmorScale = 1f, ArmorY = 0f;
     private const int Segments = 28;
 
     private sealed class View
@@ -31,12 +40,33 @@ internal static class MrpBodySkin
         public Material BodyMat;
         public IntPtr Sprite, BodyPtr, MatPtr;
         public float Mode, CheckAt;
+        // 装甲の絵に差し替える前の本編の絵 (外した時に戻す)
+        public Sprite Vanilla;
+        // 入室の光 (本編の体の形の白い光) を装甲の形にする間の控え
+        public PlayerControl Owner;
+        public SpriteRenderer Glow;
+        public Material GlowOrig;
+        public Color GlowColor;
+        public bool GlowOn;
+        public float SpawnUntil, GlowSearchAt;
         public int BodyColor = -1;
         public float BodyMove = -1f;
+        // 装甲の部品 (体の手前)
+        public GameObject AGo;
+        public Transform AT;
+        public MeshRenderer AR;
+        public Material AM;
+        public ClipState AClip;
+        public bool AShown, AFlip, APlaced;
+        public float AAlpha = -1f, ASeed = -1f;
+        public int AOrder = int.MinValue;
     }
 
     private static readonly Dictionary<IntPtr, View> Views = new();
-    private static Mesh _mesh;
+    private static Mesh _mesh, _armorMesh;
+    private static Texture2D _armorAtlas;
+    private static bool _armorFailed;
+    private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
 
     private static readonly int RaiId = Shader.PropertyToID("_Rai");
     private static readonly int RaiMoveId = Shader.PropertyToID("_RaiMove");
@@ -115,6 +145,7 @@ internal static class MrpBodySkin
         {
             if (v == null) return;
             if (v.Shown && v.R) { v.R.enabled = false; v.Shown = false; }
+            if (v.AShown && v.AR) { v.AR.enabled = false; v.AShown = false; }
             Unpaint(v, layer);
             return;
         }
@@ -122,6 +153,7 @@ internal static class MrpBodySkin
 
         var body = layer.currentBodySprite != null ? layer.currentBodySprite.BodySprite : null;
         Paint(v, body, layer.ColorId);
+        if (v.GlowOn || Time.unscaledTime < v.SpawnUntil) SpawnGlow(v, body);
         float a = body ? body.color.a : 1f;
 
         // 帯
@@ -136,6 +168,7 @@ internal static class MrpBodySkin
         if (!want)
         {
             if (v.Shown) { v.R.enabled = false; v.Shown = false; }
+            if (v.AShown) { v.AR.enabled = false; v.AShown = false; }
             return;
         }
 
@@ -182,6 +215,8 @@ internal static class MrpBodySkin
             if (order != v.Order) { v.Order = order; v.R.sortingLayerID = by.sortingLayerID; v.R.sortingOrder = order > 0 ? order - 1 : order; }
         }
         if (!v.Shown) { v.R.enabled = true; v.Shown = true; }
+        // 装甲は帯で読んだ値 (向き・色の位相・切り抜き・段) をそのまま使う
+        Armor(v, hp, baseMat, f, bodyZ, a, flip, seed);
     }
 
     // 体の絵の材質を MRP/PlayerGradient にして模様を点ける。本編の色の塗り直しや 2 色塗りの付け替えで
@@ -198,13 +233,23 @@ internal static class MrpBodySkin
         if (same && Time.unscaledTime < v.CheckAt || same && mat.shader == grad)
         {
             if (Time.unscaledTime >= v.CheckAt) v.CheckAt = Time.unscaledTime + 0.2f;
-            // 腰布と帯は、体が絵の枠のいつもの所にいるコマ (立ち・歩き・梯子) の時だけ
+            // 草摺と帯は、体が絵の枠のいつもの所にいるコマ (立ち・歩き・梯子) の時だけ
             var sp = body.sprite;
             var ptr = sp != null ? sp.Pointer : IntPtr.Zero;
             if (ptr != v.Sprite)
             {
+                // 本編のアニメが立ち・歩きのコマを書いたら装甲の絵へ差し替える (差し替えた絵のままなら何もしない)
+                var suit = SuitFor(sp);
+                if (suit != null && suit.Pointer != ptr)
+                {
+                    v.Vanilla = sp;
+                    body.sprite = suit;
+                    ptr = suit.Pointer;
+                }
+                // 入室の始めは体の絵が空のコマ (装甲の絵が無い) でも光は出ているので、本編の入室のコマなら光を見始める
+                if (IsSpawn(sp)) v.SpawnUntil = Time.unscaledTime + 0.4f;
                 v.Sprite = ptr;
-                float mode = FullCloth(sp) ? 1f : 2f;
+                float mode = suit != null ? 3f : FullCloth(sp) ? 1f : 2f;
                 if (mode != v.Mode) { v.Mode = mode; mat.SetFloat(RaiId, mode); }
             }
             return;
@@ -244,6 +289,11 @@ internal static class MrpBodySkin
 
     private static void Unpaint(View v, CosmeticsLayer layer)
     {
+        GlowRestore(v);
+        v.SpawnUntil = 0f;
+        if (v.Body && v.Vanilla && SuitSelf.Contains(v.Body.sprite != null ? v.Body.sprite.Pointer : IntPtr.Zero)) v.Body.sprite = v.Vanilla;
+        v.Vanilla = null;
+        v.Sprite = IntPtr.Zero;
         if (!v.Body) { v.Body = null; v.BodyMat = null; v.BodyPtr = v.MatPtr = IntPtr.Zero; return; }
         if (v.BodyMat) v.BodyMat.SetFloat(RaiId, 0f);
         // 2 色塗りでも焦げてもいなければ本編のシェーダへ戻す (焦げている間は焦げの方が掛け直す)
@@ -255,17 +305,315 @@ internal static class MrpBodySkin
         v.BodyColor = -1;
     }
 
+    // 装甲の部品: 体の手前・本編の帽子とバイザーより奥 (着せ替えは体から StepZ ずつ手前に並ぶので、その半分)
+    private static void Armor(View v, HatParent hp, Material baseMat, SpriteRenderer f, float bodyZ, float a, bool flip, float seed)
+    {
+        // 装甲の全身の絵のコマでは、角や肩当ては絵の方に描いてある
+        if (v.Mode == 3f)
+        {
+            if (v.AShown) { v.AR.enabled = false; v.AShown = false; }
+            return;
+        }
+        if (!v.AGo)
+        {
+            var atlas = ArmorAtlas();
+            if (!atlas) return;
+            if (v.AM) UnityEngine.Object.Destroy(v.AM);
+            var go = new GameObject("MrpBodyArmor") { layer = f ? f.gameObject.layer : hp.gameObject.layer };
+            go.transform.SetParent(hp.transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = ArmorMesh();
+            var r = go.AddComponent<MeshRenderer>();
+            var m = new Material(baseMat) { name = "MrpBodyArmor" };
+            m.SetTexture(MainTexId, atlas);
+            m.SetFloat(RaiOnId, 1f);
+            r.sharedMaterial = m;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            r.enabled = false;
+            v.AGo = go; v.AT = go.transform; v.AR = r; v.AM = m;
+            v.AShown = false; v.APlaced = false; v.AClip = default; v.AOrder = int.MinValue; v.AAlpha = -1f; v.ASeed = -1f;
+        }
+        if (!v.APlaced || flip != v.AFlip)
+        {
+            v.AFlip = flip;
+            v.APlaced = true;
+            v.AT.localPosition = new Vector3(0f, ArmorY, 0f);
+            v.AT.localScale = new Vector3(flip ? ArmorScale : -ArmorScale, ArmorScale, 1f);
+        }
+        var p = v.AT.position;
+        float z = bodyZ - Math.Max(0.0000005f, Math.Abs(bodyZ) * 0.0000005f);
+        if (p.z != z) v.AT.position = new Vector3(p.x, p.y, z);
+        if (a != v.AAlpha) { v.AAlpha = a; v.AM.SetFloat(AlphaId, a); }
+        if (seed != v.ASeed) { v.ASeed = seed; v.AM.SetFloat(RaiSeedId, seed); }
+        if (v.Clip.Comp != v.AClip.Comp || v.Clip.Ref != v.AClip.Ref || !v.AClip.Set)
+        {
+            v.AClip = v.Clip;
+            v.AM.SetFloat(StencilCompId, v.Clip.Comp);
+            v.AM.SetFloat(StencilRefId, v.Clip.Ref);
+        }
+        // 段は体と同じ (帯は 1 段下)。帯が控えた体の段から戻す
+        int order = v.Order;
+        if (order != v.AOrder && order != int.MinValue) { v.AOrder = order; v.AR.sortingLayerID = v.R.sortingLayerID; v.AR.sortingOrder = order; }
+        if (!v.AShown) { v.AR.enabled = true; v.AShown = true; }
+    }
+
+    private static Texture2D ArmorAtlas()
+    {
+        if (_armorAtlas) return _armorAtlas;
+        if (_armorFailed) return null;
+        var sp = Roles.ButtonIcons.Decode("Cosmetics", "candyraiment_armor", 100f, new Vector2(0.5f, 0.5f));
+        if (!sp) { _armorFailed = true; return null; }
+        _armorAtlas = sp.texture;
+        _armorAtlas.wrapMode = TextureWrapMode.Clamp;
+        _armorAtlas.filterMode = FilterMode.Bilinear;
+        return _armorAtlas;
+    }
+
+    // 部品の板 (帽子の原点から・+x が背中の側・帽子の座標は世界の約半分の大きさ)。アトラスの並びは描く道具と同じ
+    private static Mesh ArmorMesh()
+    {
+        if (_armorMesh) return _armorMesh;
+        var pos = new List<Vector3>();
+        var uv0 = new List<Vector2>();
+        var uv1 = new List<Vector4>();
+        var uv2 = new List<Vector4>();
+        const float W = 1024f, H = 256f;
+        void Quad(float cx, float cy, float hw, float hh, Rect px, bool mirror, float ph)
+        {
+            float u0 = px.xMin / W, u1 = px.xMax / W, v0 = 1f - px.yMax / H, v1 = 1f - px.yMin / H;
+            if (mirror) (u0, u1) = (u1, u0);
+            pos.Add(new Vector3(cx - hw, cy - hh, 0f)); uv0.Add(new Vector2(u0, v0));
+            pos.Add(new Vector3(cx + hw, cy - hh, 0f)); uv0.Add(new Vector2(u1, v0));
+            pos.Add(new Vector3(cx + hw, cy + hh, 0f)); uv0.Add(new Vector2(u1, v1));
+            pos.Add(new Vector3(cx - hw, cy + hh, 0f)); uv0.Add(new Vector2(u0, v1));
+            for (int i = 0; i < 4; i++) { uv1.Add(new Vector4(7f, 0f, 0f, 0f)); uv2.Add(new Vector4(ph, 0f, 0f, 0f)); }
+        }
+        // 奥から: 腰の草摺 (背中の側・顔の側は左右を返す)・肩当て・腕当て・角
+        Quad(0.72f, -1.0f, 0.42f, 0.42f, new Rect(768, 0, 256, 256), false, 0.3f);
+        Quad(-0.7f, -1.06f, 0.42f, 0.42f, new Rect(768, 0, 256, 256), true, 1.7f);
+        Quad(0.8f, -0.2f, 0.6f, 0.6f, new Rect(256, 0, 256, 256), false, 2.9f);
+        Quad(-0.82f, -0.6f, 0.46f, 0.46f, new Rect(512, 0, 256, 256), false, 4.1f);
+        // 角: 額の環 (絵の下から 28% の所) が頭のてっぺんに乗る
+        Quad(-0.03f, 0.6f, 1.0f, 0.75f, new Rect(0, 0, 256, 192), false, 5.3f);
+        int quads = pos.Count / 4;
+        var idx = new int[quads * 6];
+        for (int i = 0; i < quads; i++)
+        {
+            int b = i * 4, k = i * 6;
+            idx[k] = b; idx[k + 1] = b + 1; idx[k + 2] = b + 2;
+            idx[k + 3] = b; idx[k + 4] = b + 2; idx[k + 5] = b + 3;
+        }
+        var mesh = new Mesh { name = "MrpBodyArmor" };
+        mesh.vertices = pos.ToArray();
+        mesh.SetUVs(0, uv0.ToArray());
+        mesh.SetUVs(1, uv1.ToArray());
+        mesh.SetUVs(2, uv2.ToArray());
+        mesh.triangles = idx;
+        mesh.bounds = new Bounds(new Vector3(0f, -0.3f, 0f), new Vector3(4f, 4f, 1f));
+        mesh.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+        _armorMesh = mesh;
+        return mesh;
+    }
+
+    // 確かめ用: cosmetic armortune <大きさ> <上下>
+    internal static string ArmorTune(string[] a)
+    {
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        var ns = System.Globalization.NumberStyles.Float;
+        if (a.Length >= 3 && float.TryParse(a[1], ns, ci, out float sc) && float.TryParse(a[2], ns, ci, out float y))
+        {
+            ArmorScale = sc; ArmorY = y;
+            foreach (var v in Views.Values) v.APlaced = false;
+        }
+        return $"armortune scale={ArmorScale} y={ArmorY}";
+    }
+
+    // ── 入室の光 ──
+    // 本編は入室の座った姿の上に、体の形の白い光 (SpawnGlow の連番) を別の描画物で重ねて薄めていく。
+    // 装甲を着ている間は、その描画物の絵を同じコマの装甲の絵にし、白い影絵で描く (濃さは本編のコマの濃さを色の不透明度へ)
+    private static readonly Dictionary<IntPtr, bool> SpawnOf = new();
+    private static readonly Dictionary<IntPtr, (Sprite Art, float Fade)> GlowOf = new();
+    private static Material _glowMat;
+
+    private static bool IsSpawn(Sprite sp)
+    {
+        if (!sp) return false;
+        if (SpawnOf.TryGetValue(sp.Pointer, out bool ok)) return ok;
+        ok = (sp.name ?? "").StartsWith("Spawn", StringComparison.OrdinalIgnoreCase);
+        if (SpawnOf.Count > 512) SpawnOf.Clear();
+        SpawnOf[sp.Pointer] = ok;
+        return ok;
+    }
+
+    private static void SpawnGlow(View v, SpriteRenderer body)
+    {
+        if (!body) return;
+        if (!v.Glow)
+        {
+            // 光の描画物を探す (入室の間だけ・0.25 秒ごと・見つかれば覚える)
+            if (Time.unscaledTime < v.GlowSearchAt) return;
+            v.GlowSearchAt = Time.unscaledTime + 0.25f;
+            if (!v.Owner) v.Owner = body.GetComponentInParent<PlayerControl>();
+            if (!v.Owner) return;
+            foreach (var r in v.Owner.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                if (r == body || !r.sprite) continue;
+                if (!(r.sprite.name ?? "").StartsWith("SpawnGlow", StringComparison.Ordinal)) continue;
+                v.Glow = r;
+                break;
+            }
+            if (!v.Glow) return;
+        }
+        var g = v.Glow;
+        var gs = g.sprite;
+        var ptr = gs ? gs.Pointer : IntPtr.Zero;
+        bool live = Time.unscaledTime < v.SpawnUntil;
+        if (live && gs && !SuitSelf.Contains(ptr))
+        {
+            if (!GlowOf.TryGetValue(ptr, out var hit))
+            {
+                hit = (null, 0f);
+                string n = gs.name ?? "";
+                if (n.StartsWith("SpawnGlow", StringComparison.Ordinal) && int.TryParse(n.Substring(9), out int no) && no >= 1)
+                {
+                    var map = SuitSprites();
+                    // 体の絵がまだ空のコマ (入室の始め) の光は、最初の座った姿の形で
+                    string want = no < 6 ? "Spawn0006" : $"Spawn{no:D4}";
+                    Sprite art = null;
+                    if (map != null && !map.TryGetValue(want, out art) && SuitAlias.TryGetValue(want, out var al)) map.TryGetValue(al, out art);
+                    hit = (art, no <= SpawnGlowFade.Length ? SpawnGlowFade[no - 1] : 0f);
+                }
+                if (GlowOf.Count > 256) GlowOf.Clear();
+                GlowOf[ptr] = hit;
+            }
+            if (!ReferenceEquals(hit.Art, null) && !hit.Art) { GlowOf.Remove(ptr); hit.Art = null; }
+            if (hit.Art)
+            {
+                if (!v.GlowOn)
+                {
+                    v.GlowOrig = g.sharedMaterial;
+                    v.GlowColor = g.color;
+                    v.GlowOn = true;
+                }
+                var mat = GlowMat();
+                if (mat && g.sharedMaterial != mat) g.sharedMaterial = mat;
+                g.sprite = hit.Art;
+                var c = v.GlowColor;
+                g.color = new Color(c.r, c.g, c.b, c.a * hit.Fade);
+                return;
+            }
+        }
+        if (!live || gs && !SuitSelf.Contains(ptr)) GlowRestore(v);
+    }
+
+    private static void GlowRestore(View v)
+    {
+        if (!v.GlowOn) return;
+        v.GlowOn = false;
+        var g = v.Glow;
+        if (!g) return;
+        if (g.sprite && SuitSelf.Contains(g.sprite.Pointer)) g.sprite = null;
+        g.sharedMaterial = v.GlowOrig;
+        g.color = v.GlowColor;
+    }
+
+    private static Material GlowMat()
+    {
+        if (_glowMat) return _glowMat;
+        var grad = Fx.MrpBundle.PlayerGradientShader;
+        if (!grad) return null;
+        _glowMat = new Material(grad) { name = "MrpSuitGlow", hideFlags = HideFlags.HideAndDontSave };
+        _glowMat.SetFloat(RaiId, 4f);
+        return _glowMat;
+    }
+
     // 部屋に入り直した: 絵のアドレスは使い回されるので、コマの判定の表を作り直す
-    internal static void OnJoined() { FullOf.Clear(); CardOf.Clear(); }
+    internal static void OnJoined() { FullOf.Clear(); CardOf.Clear(); SuitOf.Clear(); SpawnOf.Clear(); GlowOf.Clear(); }
+
+    // ── 装甲の全身の絵 ──
+    private static readonly Dictionary<IntPtr, Sprite> SuitOf = new();   // 本編の絵 → 装甲の絵 (無ければ null)
+    private static readonly HashSet<IntPtr> SuitSelf = new();             // 装甲の絵そのもの
+    private static Dictionary<string, Sprite> _suitByName;
+    private static Texture2D _suitTex;
+    private static bool _suitFailed;
+
+    // 本編の立ち・歩き・梯子・ベント・入室のコマなら対応する装甲の絵、装甲の絵ならそれ自身、それ以外は null
+    private static Sprite SuitFor(Sprite sp)
+    {
+        if (!sp) return null;
+        var ptr = sp.Pointer;
+        if (SuitSelf.Contains(ptr)) return sp;
+        if (SuitOf.TryGetValue(ptr, out var got))
+        {
+            if (ReferenceEquals(got, null) || got) return got;
+            // シーンの切り替えで装甲の絵が捨てられていた: 作り直す
+            ForgetSuit();
+        }
+        got = Lookup(SuitSprites(), sp.name ?? "");
+        if (!ReferenceEquals(got, null) && !got)
+        {
+            ForgetSuit();
+            got = Lookup(SuitSprites(), sp.name ?? "");
+        }
+        if (SuitOf.Count > 512) SuitOf.Clear();
+        SuitOf[ptr] = got;
+        return got;
+    }
+
+    private static Sprite Lookup(Dictionary<string, Sprite> map, string n)
+    {
+        if (map == null) return null;
+        if (!map.TryGetValue(n, out var got) && SuitAlias.TryGetValue(n, out var alias)) map.TryGetValue(alias, out got);
+        return got;
+    }
+
+    private static void ForgetSuit()
+    {
+        // テクスチャだけ生き残っていたら捨てる (作り直すたびに同じ大きさが残らないように)
+        if (_suitTex) UnityEngine.Object.Destroy(_suitTex);
+        _suitTex = null;
+        _suitByName = null;
+        SuitSelf.Clear();
+        SuitOf.Clear();
+        GlowOf.Clear();
+    }
+
+    private static Dictionary<string, Sprite> SuitSprites()
+    {
+        if (_suitByName != null || _suitFailed) return _suitByName;
+        var sheet = Roles.ButtonIcons.Decode("Cosmetics", "candyraiment_suit", 100f, new Vector2(0.5f, 0.5f));
+        if (!sheet) { _suitFailed = true; return null; }
+        var tex = sheet.texture;
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+        // 本編のアセットには同じコマが大文字小文字だけ違う名前でもある (Climbup / climbUp)
+        _suitByName = new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in SuitCells)
+        {
+            // 表の y は画像の上から。原点は本編のコマの原点と同じ所 (切り出しの中の割合)
+            var sp = Sprite.Create(tex, new Rect(c.X, SuitH - c.Y - c.H, c.W, c.H), new Vector2(c.Px, c.Py), 100f, 0, SpriteMeshType.FullRect);
+            sp.name = "MrpSuit_" + c.Name;
+            // 静的な表からしか指さない絵は、シーンの切り替えの後片付けで捨てられる (使っていない物とみなされる)
+            sp.hideFlags = HideFlags.HideAndDontSave;
+            _suitByName[c.Name] = sp;
+            SuitSelf.Add(sp.Pointer);
+        }
+        tex.hideFlags = HideFlags.HideAndDontSave;
+        _suitTex = tex;
+        // 読み込みに使った全体の絵は要らない (テクスチャは切り出した絵が使う)
+        UnityEngine.Object.Destroy(sheet);
+        return _suitByName;
+    }
 
     internal static void Forget(HatParent hp)
     {
         if (!Views.TryGetValue(hp.Pointer, out var v)) return;
         Views.Remove(hp.Pointer);
         if (v.M) UnityEngine.Object.Destroy(v.M);
+        if (v.AM) UnityEngine.Object.Destroy(v.AM);
     }
 
-    // 背中の輪の材質に、雷神の装いを着ているか (太鼓が稲妻と同じ時に光る) を書く
+    // 背中の輪の材質に、雷神の装甲を着ているか (太鼓が稲妻と同じ時に光る) を書く
     internal static void SyncRing(Material ring, bool on, int color)
     {
         if (!ring) return;
@@ -284,6 +632,26 @@ internal static class MrpBodySkin
         return $"bodydrawn={n} bodypainted={painted}";
     }
 
+    // 確かめ用: cosmetic auratune <中心 x> <中心 y> <半分の幅> <半分の高さ>
+    internal static string AuraTune(string[] a)
+    {
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        var ns = System.Globalization.NumberStyles.Float;
+        if (a.Length >= 5 && float.TryParse(a[1], ns, ci, out float x) && float.TryParse(a[2], ns, ci, out float y)
+            && float.TryParse(a[3], ns, ci, out float w) && float.TryParse(a[4], ns, ci, out float h))
+        {
+            AuraX = x; AuraY = y; AuraW = w; AuraH = h;
+            Rebuild();
+        }
+        return $"auratune x={AuraX} y={AuraY} w={AuraW} h={AuraH}";
+    }
+
+    private static void Rebuild()
+    {
+        if (_mesh) { UnityEngine.Object.Destroy(_mesh); _mesh = null; }
+        foreach (var v in Views.Values) { if (v.Go) UnityEngine.Object.Destroy(v.Go); v.Go = null; v.Placed = false; v.Shown = false; }
+    }
+
     // 確かめ用: cosmetic bodytune <長さ> <幅> [大きさ]
     internal static string Tune(string[] a)
     {
@@ -293,8 +661,7 @@ internal static class MrpBodySkin
         {
             Length = l; Width = w;
             if (a.Length >= 4 && float.TryParse(a[3], ns, ci, out float s)) Scale = s;
-            if (_mesh) { UnityEngine.Object.Destroy(_mesh); _mesh = null; }
-            foreach (var v in Views.Values) { if (v.Go) UnityEngine.Object.Destroy(v.Go); v.Go = null; v.Placed = false; v.Shown = false; }
+            Rebuild();
         }
         return $"bodytune len={Length} width={Width} scale={Scale}";
     }
@@ -316,7 +683,7 @@ internal static class MrpBodySkin
         v.Shown = false; v.Placed = false; v.Clip = default; v.Order = int.MinValue; v.Alpha = -1f; v.Seed = -1f;
     }
 
-    // 帯 2 本 (付け根から先へ Segments 区切りの帯)。形はシェーダが時刻から出すので、頂点には帯の中の位置だけを持たせる
+    // プラズマの尾 2 本 (付け根から先へ Segments 区切りの帯)。形はシェーダが時刻から出すので、頂点には帯の中の位置だけを持たせる
     private static Mesh Mesh()
     {
         if (_mesh) return _mesh;
@@ -325,6 +692,16 @@ internal static class MrpBodySkin
         var uv1 = new List<Vector4>();
         var uv2 = new List<Vector4>();
         var idx = new List<int>();
+        // オーラ (帯より先に描く = 帯の奥)
+        for (int c = 0; c < 4; c++)
+        {
+            pos.Add(new Vector3(c == 1 || c == 2 ? 1f : -1f, c >= 2 ? 1f : -1f, 0f));
+            uv0.Add(Vector2.zero);
+            uv1.Add(new Vector4(6f, AuraX, AuraY, 0f));
+            uv2.Add(new Vector4(AuraW, AuraH, 0f, 0.62f));
+        }
+        idx.Add(0); idx.Add(1); idx.Add(2);
+        idx.Add(0); idx.Add(2); idx.Add(3);
         for (int k = 0; k < 2; k++)
         {
             int start = pos.Count;
@@ -354,7 +731,7 @@ internal static class MrpBodySkin
         mesh.SetUVs(2, uv2.ToArray());
         mesh.triangles = idx.ToArray();
         // 頂点はシェーダが動かすので、帯の届く範囲を囲っておく
-        mesh.bounds = new Bounds(Vector3.zero, new Vector3(5f, 5f, 1f));
+        mesh.bounds = new Bounds(Vector3.zero, new Vector3(6f, 6f, 1f));
         mesh.hideFlags |= HideFlags.DontUnloadUnusedAsset;
         _mesh = mesh;
         return mesh;

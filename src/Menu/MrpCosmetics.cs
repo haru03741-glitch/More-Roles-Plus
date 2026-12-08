@@ -886,6 +886,8 @@ internal static class MrpCosmetics
             EquipSlot(slot, item);
         }
         else if (a.Length >= 2 && a[0] == "bodytune") return "OK " + MrpBodySkin.Tune(a);
+        else if (a.Length >= 1 && a[0] == "auratune") return "OK " + MrpBodySkin.AuraTune(a);
+        else if (a.Length >= 1 && a[0] == "armortune") return "OK " + MrpBodySkin.ArmorTune(a);
         else if (a.Length == 4 && a[0] == "backtune" && float.TryParse(a[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float tr)
             && float.TryParse(a[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float tx)
             && float.TryParse(a[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ty))

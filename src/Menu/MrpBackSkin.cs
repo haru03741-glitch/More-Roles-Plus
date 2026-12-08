@@ -4,8 +4,8 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Menu;
 
-// 背中に浮かぶ動く着せ替え (今は「お菓子の雷鼓」だけ)。
-// 部品 (輪・太鼓・金平糖・光・粒) を板にして 1 つのメッシュへ並べ、動きは全部シェーダ (MRP/CosmeticOrbit) が
+// 背中に浮かぶ動く着せ替え (今は「雷鼓」だけ)。
+// 部品 (輪・太鼓・破片・光・火花) を板にして 1 つのメッシュへ並べ、動きは全部シェーダ (MRP/CosmeticOrbit) が
 // 頂点の値と時刻から出す。CPU が毎フレームするのは、前後 (z) の確認と歩いているかの判定だけで、
 // 向き・見える/見えない・濃さ・歩き始め/止まりは変わった時だけ書く。
 // 置き場は本編の帽子 (HatParent) の子なので、体の揺れ・会議の札などの大きさにそのまま付いていく
@@ -33,7 +33,7 @@ internal static class MrpBackSkin
     private static Texture2D _atlas;
     private static bool _atlasFailed;
 
-    // 帽子の毎フレームの片付けの後に呼ぶ。item が null なら隠す。raiment = 雷神の装いも着ている (太鼓が稲妻と一緒に光る)
+    // 帽子の毎フレームの片付けの後に呼ぶ。item が null なら隠す。raiment = 雷神の装甲も着ている (太鼓が稲妻と一緒に光る)
     internal static void Apply(HatParent hp, CosmeticsLayer layer, MrpCosmetics.Item item, bool show, SpriteRenderer f, float bodyZ, bool raiment)
     {
         Views.TryGetValue(hp.Pointer, out var v);
@@ -133,6 +133,7 @@ internal static class MrpBackSkin
 
     private static readonly int AlphaId = Shader.PropertyToID("_Alpha");
     private static readonly int MoveId = Shader.PropertyToID("_Move");
+    private static readonly int SpinId = Shader.PropertyToID("_Spin");
     private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
 
     private static View Create(HatParent hp, Material baseMat, SpriteRenderer f)
@@ -143,6 +144,7 @@ internal static class MrpBackSkin
         var r = go.AddComponent<MeshRenderer>();
         var m = new Material(baseMat) { name = "MrpBackSkin" };
         m.SetTexture(MainTexId, _atlas);
+        m.SetFloat(SpinId, 0.3f);
         r.sharedMaterial = m;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         r.receiveShadows = false;
@@ -167,10 +169,10 @@ internal static class MrpBackSkin
     // アトラス (1024 角・PNG の左上が原点の px) の中の場所。描く道具の並びと同じ
 
     private const float AtlasPx = 1024f;
-    // 輪の絵 1 枚は輪の半径の何倍の幅か (描く時の写す幅 = 外の半径 × 2 × 1.06)
-    private const float RingCellR = (1f + 0.08f) * 1.06f;
-    private const float DrumCell = 0.42f;   // 太鼓の板の一辺 (輪の半径を 1 として)
-    private const float KonCell = 0.16f;
+    // 輪の絵 1 枚の半分の幅 (輪の半径を 1 として・外へ張り出す角まで入る。描く道具と同じ値)
+    private const float RingCellR = 1.25f;
+    private const float DrumCell = 0.46f;   // 太鼓の板の一辺 (輪の半径を 1 として)
+    private const float KonCell = 0.14f;
 
     private static Mesh Mesh()
     {
@@ -196,19 +198,19 @@ internal static class MrpBackSkin
         // 輪
         // 縁の 4 px は使わない (光の絵の左端を引くと、隣の縞の絵の色がにじんで縦の線が出る)
         Quad(RingCellR * 504f / 512f, new Rect(4, 4, 504, 504), new Vector4(0f, 0f, 0f, 0f), Vector4.zero);
-        // 金平糖 8 個 (太鼓の間・輪の上)。自分も回る
+        // 破片 8 個 (太鼓の間・輪の上・装甲の欠片と雷の結晶が交互)。ゆっくり自分も回る。重く見せるため揺れと伸び縮みは小さく
         for (int k = 0; k < 8; k++)
         {
             float ang = (k + 0.5f) * Mathf.PI / 4f + Mathf.PI / 2f;
-            Quad(KonCell * 0.5f, new Rect(64 * (k % 2), 640, 64, 64), new Vector4(2f, 1f, ang, 0.08f), new Vector4(k * 0.77f, 0.02f, 1.4f + 0.3f * (k % 3), 0f));
+            Quad(KonCell * 0.5f, new Rect(64 * (k % 2), 640, 64, 64), new Vector4(2f, 1f, ang, 0.03f), new Vector4(k * 0.77f, 0.012f, 0.7f + 0.15f * (k % 3), 0f));
         }
         // 太鼓 8 個 (一番上から等間隔)。向きは上のままで首を振る
         for (int k = 0; k < 8; k++)
         {
             float ang = k * Mathf.PI / 4f + Mathf.PI / 2f;
-            Quad(DrumCell * 0.5f, new Rect(128 * k, 512, 128, 128), new Vector4(1f, 1f, ang, 0.02f), new Vector4(k * 1.31f, 0.035f, 0.16f, 0f));
+            Quad(DrumCell * 0.5f, new Rect(128 * k, 512, 128, 128), new Vector4(1f, 1f, ang, 0.0f), new Vector4(k * 1.31f, 0.018f, 0.06f, 0f));
         }
-        // きらめきの粒 10 個 (輪から外へ離れて消える)
+        // 火花 10 個 (輪から外へ飛んで消える)
         for (int k = 0; k < 10; k++)
         {
             float ang = k * Mathf.PI * 2f / 10f;
