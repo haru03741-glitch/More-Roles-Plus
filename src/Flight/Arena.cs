@@ -1277,7 +1277,7 @@ internal static unsafe class Arena
     }
 
     // 確かめ用: 自分が船の時に、的の化物に柱を 1 本撃たせる (遠くの化物の柱と同じ道 = 顎と柱の値を渡す)。
-    // 溜め 0.4 秒 → 伸び 0.18 秒 → 1.4 秒出して → 0.3 秒で引く
+    // 化物の手元と同じ時間割: 溜め 0.9 秒 → 伸び 0.35 秒 → 1.4 秒出して → 0.6 秒で薄れ → 0.45 秒で目の光が消える
     private static float _dummyBeamT = -1f;
     internal static bool DebugDummyBeam()
     {
@@ -1289,10 +1289,21 @@ internal static unsafe class Arena
     private static void DummyBeam(float dt)
     {
         float t = _dummyBeamT += dt;
-        float v = t < 0.4f ? 0.3f * t / 0.4f : t < 0.58f ? 0.3f + 0.7f * (t - 0.4f) / 0.18f : t < 1.98f ? 1f : 1f - (t - 1.98f) / 0.3f;
-        if (t > 2.28f) { v = 0f; _dummyBeamT = -1f; }
+        const float t1 = Monster.ChargeSec, t2 = t1 + 0.35f, t3 = t2 + 1.4f, t4 = t3 + 0.6f, t5 = t4 + 0.45f;
+        float v;
+        if (t < t1) { float e = t / t1; v = 0.3f * e * e; }
+        else if (t < t2) { float e = 1f - (t - t1) / (t2 - t1); v = 0.3f + 0.7f * (1f - e * e); }
+        else if (t < t3) v = 1f;
+        else if (t < t4) { float e = (t - t3) / (t4 - t3); v = 0.3f + 0.7f * (1f - e * e); }
+        else if (t < t5) v = 0.3f * (1f - (t - t4) / (t5 - t4));
+        else { v = 0f; _dummyBeamT = -1f; }
         for (int k = 0; k < _shipN; k++)
-            if (k != _local && ShipModel[k] == 1 && ShipT[k] is not null) { FlightNative.Aux(_world, k, FlightNative.AuxAimPitch, v); RiteBeam[k] = v; RiteBeamAt[k] = Time.time; }
+            if (k != _local && ShipModel[k] == 1 && ShipT[k] is not null)
+            {
+                FlightNative.Aux(_world, k, FlightNative.AuxAimPitch, v);
+                FlightNative.Aux(_world, k, FlightNative.AuxHatch, v > 0f ? 0.6f : 0f);
+                RiteBeam[k] = v; RiteBeamAt[k] = Time.time;
+            }
     }
 
     private static float _drainT, _drainClock;

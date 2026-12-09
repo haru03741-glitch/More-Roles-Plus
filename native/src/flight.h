@@ -102,6 +102,10 @@ enum Signal { SgPitch, SgYaw, SgRoll, SgBank, SgBoost, SgBrake, SgFire, SgDodge,
 enum Aux { AxAimYaw, AxAimPitch, AxHatch, AxRear, AuxCount }; // AxRear = 根を張った化物の体を反らす角度 (度・大技の構え)
 // 動き方: 軸の周りに回す (度)・軸の点を中心に大きさを変える (0..1)・軸の向きへずらす
 enum PartMode { PmRotate = 0, PmScale = 1, PmSlide = 2 };
+// 動き方の上の桁: 4 = 強い流れの中ではためく (化物の花びら・Ship.flutter の度で細かく揺れる)・
+// 4..23 ビット = 揺れ (PartXfs)・24..31 ビット = ばねで追う時の減衰比 × 100 (0 = ばねを使わず resp の速さで寄るだけ。
+// ばねの部品は resp が固有の角振動数 (rad/秒) になり、目標が跳ぶと行き過ぎてから揺れて収まる = 重い肉の揺り返し)
+const int PmFlutter = 4;
 
 // 動く部品 (Blender の書き出しから)。値 = 信号の重み付きの和を lo..hi に切り、resp の速さで追う (0 = すぐ)。
 // spin は値に足す一定の回り (度/秒・回り続けるアンテナなど)。parent は先に並ぶ部品の番号 (-1 = 船体) で、親の動きに乗る
@@ -177,6 +181,17 @@ struct Ship
     float lagYaw, lagYawV, lagPitch, lagPitchV; // 根を張った形の描く体が狙いに遅れて付いてくる分 (ラジアン・ばね)
     float slipV[3];              // 曲がった後も残る横滑りの速さ (世界の向き・横の摩擦で減る)
     float cruiseK;               // 曲がっている間の巡航の速さの割合 (減速の見た目を出さない基準)
+    float partW[MaxParts];       // ばねで追う部品の値の速さ
+    // 根を張った化物の体の動きの合図 (その瞬間に 1・すぐ減る)。どれも状態で届く技の値・顎・耐久の変わり目から各自の画面で立てる:
+    // 柱を吐いた反動・噛んだ瞬間・柱を吐き終えた後のしおれ・撃たれた怯み・段が上がった時の咆哮
+    float recoilP, snapP, spentP, flinchP, roarP;
+    float hpPrev;
+    float flutter;               // 花びらのはためきの大きさ (度・柱と反動と咆哮で強まる)
+    float pull, pullV;           // 描く体の前後のずれ (形の大きさに対する割合・溜めで身を引き、柱の間は踏ん張る)
+    float abyssPeak;             // この柱の伸びの山 (伸びが山から下がり始めたら、縮まずに細く薄れて消える)
+    // 消えた柱の通り道に残る煙 (柱が出ている間の付け根・向き・長さを控え、消えてから漂わせる)
+    float trailP[3], trailD[3], trailL, trailAge;
+    int32_t chargeSide;          // 溜めで首を傾ける向き (±1・溜めのたびに替わる)
 };
 
 // kind 0 = 戦いの弾・1 = 砲台が小惑星を撃つ光線 (船に当たらず、届いた所で小惑星が砕ける)
@@ -286,6 +301,7 @@ struct World
     SagArc sagArc[MaxSagArcs];
     SagFlash sagFlash[MaxSagFlashes];
     float sagArcAcc, sagCrownAcc, sagFlashAcc;
+    float camSide;                  // 根を張った化物が柱を溜めて吐く間、カメラが横へ回り込んでいる量 (-1..1)
 };
 
 // 塊の細かさ (端末の粒の倍率 0.3..1)。塊の動きは端末ごとの見た目なので、余裕の小さい端末は層を厚くして塊の枠と割れる回数を減らす

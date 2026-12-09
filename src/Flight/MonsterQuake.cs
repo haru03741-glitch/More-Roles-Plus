@@ -118,7 +118,7 @@ internal static class MonsterQuake
 
         // 巣のまわりの震え: 回す (根が舗装をこする)・溜め・大技の予告・柱を出している間
         float charge = 0f;
-        if (_chargeT >= 0f) { _chargeT += dt; charge = Math.Min(_chargeT / 0.4f, 1f); if (_chargeT > 1.4f) _chargeT = -1f; }
+        if (_chargeT >= 0f) { _chargeT += dt; charge = Math.Min(_chargeT / Monster.ChargeSec, 1f); if (_chargeT > Monster.ChargeSec + 1f) _chargeT = -1f; }
         float cue = 0f;
         if (_cueT >= 0f) { _cueT += dt; cue = Math.Min(_cueT / 1.2f, 1f); if (_cueT > 2.6f) _cueT = -1f; }
         float target = Math.Min(turn / 40f, 1f) * 4f + 6f * charge + 8f * cue + (beam ? 4f : 0f);

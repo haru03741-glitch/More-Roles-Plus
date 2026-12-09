@@ -330,7 +330,7 @@ internal static class FlightSound
             var lc = Hearing.Clip(far ? layer + "_m" : layer) ?? Hearing.Clip(layer);
             if (lc) sm.PlaySound(lc, false, vol * (kind == 0 ? 0.8f : 0.6f), sm.SfxChannel);
         }
-        if (kind == 0) _duckHold = 1.0f;     // 溜めの間は街の音が引く (柱が出た瞬間に戻る)
+        if (kind == 0) _duckHold = Monster.ChargeSec + 0.6f;     // 溜めの間は街の音が引く (柱が出た瞬間に戻る)
         else if (kind == 1) _duckHold = 0f;
     }
 

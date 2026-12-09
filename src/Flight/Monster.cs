@@ -5,11 +5,11 @@ namespace MoreRolesPlus.Flight;
 
 // 宇宙の化物 (形 1) の技。化物の人の手元で決め、当たった時だけホストへ申告する (Battle の Strike)。
 //   攻撃のボタン (左) 1 つで出し分ける: 短く押す = 噛みつき・押し続ける = 光の柱・柱が出切るまで押したまま = 薙ぎ払い。大技は右 (Rites)。
-//   光の柱: 柱頭の裂片が反り返って目に光が溜まり、目から光の柱が前へ伸びて戻る。柱が席のスケルドに触れると
-//   傷 + 口へ引き寄せる (席の人の手元で船を引く)。柱の見た目は状態で届く技の値から C++ が全員の画面に出す。
+//   光の柱: 柱頭の裂片が反り返って目に光が溜まり、目から光の柱が街の端まで伸び、保った後は縮まずに細く薄れて消える。
+//   柱が席のスケルドに触れると傷 + 口へ引き寄せる (席の人の手元で船を引く)。柱の見た目は状態で届く技の値から C++ が全員の画面に出す。
 //   噛みつき (押している間に口が開き、離すと閉じる): 十分に開いてから閉じた時、口の前にスケルドがいれば大きな傷。
 //   怯み: 目に当たるとホストが配る。口が閉じ、少しの間は技が出ない。
-// 顎の開きと光の柱の値 (Tongue: 0..0.3 = 溜め・0.3..1 = 柱の伸び) は状態の電文に載り、受け手は部品を動かし、ホストは弱点の倍率に使う。
+// 顎の開きと光の柱の値 (Tongue: 0..0.3 = 溜め・0.3..1 = 柱の伸び。伸び切った後に下がる分は柱の薄れ) は状態の電文に載り、受け手は部品を動かし、ホストは弱点の倍率に使う。
 // 光の柱の付け根・噛む点・体の半径は化物の形 (monster.mrpm) の印から読む (無ければ下の値)
 internal static unsafe class Monster
 {
@@ -20,7 +20,7 @@ internal static unsafe class Monster
     // 段 (Battle.MonsterStage: 0 蕾・1 開花・2 裏返り) ごとの倍率。傷むほど柱は長く遠く・待ちは短く・一撃は重くなる。
     // 柱の届く距離の倍率は C++ の AbyssReach と同じ値
     private static readonly float[] ReachK = { 1f, 1.35f, 1.7f };
-    private static readonly float[] HoldSec = { 0.35f, 1.3f, 1.9f };
+    private static readonly float[] HoldSec = { 1.1f, 1.5f, 2.0f };
     private static readonly float[] WaitK = { 1f, 0.75f, 0.55f };
     private static readonly float[] BeamWaitK = { 1f, 0.85f, 0.8f }; // 柱の待ち (段が上がると柱が長く出るので、待ちは噛みつきほど縮めない = 出しっぱなしにならない)
     private static readonly float[] DmgK = { 1f, 1.4f, 1.8f };
@@ -35,9 +35,11 @@ internal static unsafe class Monster
     // 照準を置く距離 = 今の段の柱の届く所 (体の中心から)
     internal static float AimRange => MathF.Sqrt(_tongueBaseY * _tongueBaseY + _tongueBaseZ * _tongueBaseZ) + _tongueRest + ReachAt(Battle.MonsterStage);
     private static float ReachAt(int st) => _tongueReach * (Arena.MonsterRooted ? ReachK[Math.Clamp(st, 0, 2)] : 1f);
-    // 光の柱の時間割: 溜め (裂片が開いて目に光が集まる = 予告) → 一気に伸びる → 保つ → 引き戻す → 裂片が閉じる
-    private const float TongueCharge = 0.4f, TongueOut = 0.18f, TongueBack = 0.4f, TongueClose = 0.3f;
-    private static float TongueHold = 0.35f; // 柱を保つ秒 (撃つたびに段から決める)
+    // 光の柱の時間割: 溜め (身を引いて反り、目の光が途切れながら強まる = 予告) → 街の端まで伸びる → 保つ → 細く薄れて消える → 裂片が閉じる。
+    // 溜めと保ちを長く取る: 大きな物が力を溜めて吐き続ける重さと、席の船が棟の陰へ逃げ込む間
+    internal const float ChargeSec = 0.9f;
+    private const float TongueCharge = ChargeSec, TongueOut = 0.35f, TongueBack = 0.6f, TongueClose = 0.45f;
+    private static float TongueHold = 1.1f; // 柱を保つ秒 (撃つたびに段から決める)
     private const float ChargeTop = 0.3f; // 技の値のうち溜めの分 (これより上が柱の伸び)
     private const float JawOpenSec = 0.5f, JawShutSec = 0.12f;
     private const float SkeldRadius = 22f;     // 光の柱が触れたとみなすスケルドの中心からの距離
@@ -182,16 +184,17 @@ internal static unsafe class Monster
         if (_tongueAt >= 0)
         {
             float t = (float)(now - _tongueAt);
-            // 溜めはだんだん速く開く・柱は一気に伸びて先で緩む・戻る時はゆっくり縮み始めて最後に吸い込まれる
+            // 溜めはだんだん速く開く・柱は先頭が街を渡って伸びて先で緩む・保った後は値が下がり、柱は長さを保ったまま細く薄れる
             float t1 = TongueCharge, t2 = t1 + TongueOut, t3 = t2 + TongueHold, t4 = t3 + TongueBack, t5 = t4 + TongueClose;
             if (t < t1) { float e = t / t1; ext = 0f; val = ChargeTop * e * e; }
-            else if (t < t2) { float e = 1f - (t - t1) / TongueOut; ext = 1f - e * e * e; }
+            else if (t < t2) { float e = 1f - (t - t1) / TongueOut; ext = 1f - e * e; }
             else if (t < t3) ext = 1f;
             else if (t < t4) { float e = (t - t3) / TongueBack; ext = 1f - e * e; }
             else if (t < t5) { float e = 1f - (t - t4) / TongueClose; val = ChargeTop * e; }
             else _tongueAt = -1;
             if (ext > 0f) val = ChargeTop + (1f - ChargeTop) * ext;
-            if (ext > 0f && !_tongueHit && TongueTouches(world, local, ext)) { _tongueHit = true; Tongues++; Battle.SendStrike(0); Rites.Feed(FeedSec); }
+            // 当たるのは伸びている間と保っている間だけ (薄れていく柱は当たらない)
+            if (ext > 0f && t < t3 && !_tongueHit && TongueTouches(world, local, ext)) { _tongueHit = true; Tongues++; Battle.SendStrike(0); Rites.Feed(FeedSec); }
         }
         Tongue = val;
         // 柱を吐いている間は重く回る
