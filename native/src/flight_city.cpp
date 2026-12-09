@@ -2119,6 +2119,7 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
 // 街は切る線 (flt::SeamX0 / SeamZ0 から SeamW ごと) で帯に分かれ、帯ごとにずれたり升ごとに上下したりする。
 // 頂点シェーダは頂点の位置から帯を決めるので、作る時に面を切る線で割って、1 つの面が 1 つの升に収まるようにする。
 // 切る線の上の頂点は自分の升の側へ Eps だけ寄せる (位置から帯を決める時に隣と取り違えない)。
+// 線から Eps × 1.5 より近い頂点は全部ちょうど Eps へ寄せる (シェーダは描く時にその頂点だけを線の上へ戻す: FlightSlide.cginc の SlideSnap)。
 // 棟をまたぐ切る線では、屋根の切り口から棟の根元まで断面の板 (材質 MCut) を両側に張る (ずれた時に中が空洞に見えない)。
 // 切る線に触れない面は頂点も添字もそのまま写す。棟ごとの頂点の範囲は割った後の並びへ付け替える
 namespace cut
@@ -2194,7 +2195,10 @@ void Split(const Poly& in, int ax, float s, Poly& lo, Poly& hi)
 }
 
 // 断面の板の控え: 屋根の切り口 1 本 (切る線 ax = s の side の側・升 cell・線に沿って u0..u1・上の端の高さ y0 / y1・根元 yb)
-struct CapSeg { int ax, side, cell; float s, yb, u0, u1, y0, y1; V proto; };
+// g・vs = 棟の地面の高さと窓の縦の倍率 (断面の uv の縦を壁と同じ「地面からの高さ × 倍率」にして、床の線を窓の段に合わせる)
+struct CapSeg { int ax, side, cell; float s, yb, u0, u1, y0, y1, g, vs; V proto; };
+struct CapRoot { float yb, g, vs; };
+const float CapU = 0.5f; // 断面の uv の横 = 線に沿った長さ × これ (壁の uv の横と同じ縮尺)
 
 struct Out
 {
@@ -2205,8 +2209,9 @@ struct Out
 };
 
 // 断面の板: 屋根の切り口 a→b (切る線の上) から根元 yb まで。side = 升のある側 (-1 = 線より小さい側)。板は線の外 (隣の升) を向く
-void Cap(Out& o, const V& a, const V& b, int ax, float s, int side, float yb)
+void Cap(Out& o, const V& a, const V& b, int ax, float s, int side, const CapRoot& root)
 {
+    float yb = root.yb;
     float pos = s + side * Eps;
     int oa = ax == 0 ? 2 : 0;
     V q[4] = { a, b, b, a };
@@ -2220,8 +2225,8 @@ void Cap(Out& o, const V& a, const V& b, int ax, float s, int side, float yb)
         q[k].n[0] = q[k].n[1] = q[k].n[2] = 0;
         q[k].n[ax] = (int8_t)(-side * 127);
         q[k].n[3] = (int8_t)MCut;
-        q[k].uv[0] = q[k].p[oa];
-        q[k].uv[1] = q[k].p[1] - yb;
+        q[k].uv[0] = q[k].p[oa] * CapU;
+        q[k].uv[1] = (q[k].p[1] - root.g) * root.vs;
         q[k].k[0] = q[k].k[1] = q[k].k[2] = q[k].k[3] = 0;
     }
     if (fabsf(q[0].p[oa] - q[1].p[oa]) < 1e-3f) return;
@@ -2257,6 +2262,11 @@ void Flush(Out& o)
         size_t g1 = g0 + 1;
         while (g1 < P.size() && P[g1].ax == P[g0].ax && P[g1].s == P[g0].s && P[g1].side == P[g0].side && P[g1].cell == P[g0].cell && P[g1].yb == P[g0].yb) g1++;
         int ax = P[g0].ax, oa = ax == 0 ? 2 : 0;
+        // 板の色 (棟の種・壁の作り・明かりの割合) は一番長い切り口 = 棟の主な屋根の物にそろえる
+        // (屋上の機械室は窓の無い暗い作りなので、その下の板まで暗い帯にしない)
+        size_t wide = g0;
+        for (size_t k = g0 + 1; k < g1; k++) if (P[k].u1 - P[k].u0 > P[wide].u1 - P[wide].u0) wide = k;
+        for (size_t k = g0; k < g1; k++) if (k != wide) memcpy(P[k].proto.c, P[wide].proto.c, 4);
         cutU.clear();
         for (size_t k = g0; k < g1; k++)
         {
@@ -2265,7 +2275,7 @@ void Flush(Out& o)
             {
                 V a = g.proto, b = g.proto;
                 a.p[oa] = g.u0; a.p[1] = g.y0; b.p[oa] = g.u1; b.p[1] = g.y1;
-                Cap(o, a, b, ax, g.s, g.side, g.yb);
+                Cap(o, a, b, ax, g.s, g.side, CapRoot{ g.yb, g.g, g.vs });
                 continue;
             }
             cutU.push_back(g.u0); cutU.push_back(g.u1);
@@ -2278,7 +2288,7 @@ void Flush(Out& o)
             if (!runG) return;
             V a = runG->proto, b = runG->proto;
             a.p[oa] = runU0; a.p[1] = runY; b.p[oa] = runU1; b.p[1] = runY;
-            Cap(o, a, b, ax, runG->s, runG->side, runG->yb);
+            Cap(o, a, b, ax, runG->s, runG->side, CapRoot{ runG->yb, runG->g, runG->vs });
             runG = nullptr;
         };
         for (size_t e = 0; e + 1 < cutU.size(); e++)
@@ -2303,14 +2313,15 @@ void Flush(Out& o)
     P.clear();
 }
 
-// 1 つの升に収まった面を書く。capY > -1e29 なら、切る線に乗った辺から根元まで断面の板を控える (張るのは Flush)
-void Emit(Out& o, Poly& p, float capY)
+// 1 つの升に収まった面を書く。root があれば、切る線に乗った辺から根元まで断面の板を控える (張るのは Flush)
+void Emit(Out& o, Poly& p, const CapRoot* root)
 {
+    float capY = root ? root->yb : -1e30f;
     if (p.n < 3) return;
     float c[3] = { 0, 0, 0 };
     for (int i = 0; i < p.n; i++) for (int k = 0; k < 3; k++) c[k] += p.v[i].p[k];
     for (int k = 0; k < 3; k++) c[k] /= p.n;
-    if (capY > -1e29f)
+    if (root)
         for (int i = 0; i < p.n; i++)
         {
             const V& a = p.v[i];
@@ -2326,7 +2337,7 @@ void Emit(Out& o, Poly& p, float capY)
                 const V& lo = fw ? a : b;
                 const V& hi = fw ? b : a;
                 CapSeg g;
-                g.ax = ax; g.side = c[ax] < s ? -1 : 1; g.s = s; g.yb = capY;
+                g.ax = ax; g.side = c[ax] < s ? -1 : 1; g.s = s; g.yb = capY; g.g = root->g; g.vs = root->vs;
                 g.cell = flt::SeamBand((lo.p[oa] + hi.p[oa]) * 0.5f, Base(oa));
                 g.u0 = lo.p[oa]; g.u1 = hi.p[oa]; g.y0 = lo.p[1]; g.y1 = hi.p[1];
                 g.proto = a;
@@ -2344,7 +2355,7 @@ void Emit(Out& o, Poly& p, float capY)
     for (int i = 1; i + 1 < p.n; i++) { o.i.push_back(base); o.i.push_back(base + i); o.i.push_back(base + i + 1); }
 }
 
-void Slice(Out& o, Poly& p, int ax, float capY)
+void Slice(Out& o, Poly& p, int ax, const CapRoot* root)
 {
     float lo = 1e30f, hi = -1e30f;
     for (int i = 0; i < p.n; i++) { lo = fminf(lo, p.v[i].p[ax]); hi = fmaxf(hi, p.v[i].p[ax]); }
@@ -2354,12 +2365,12 @@ void Slice(Out& o, Poly& p, int ax, float capY)
         Poly a, b;
         Split(p, ax, s, a, b);
         o.cuts++;
-        if (a.n >= 3) Slice(o, a, ax, capY);
-        if (b.n >= 3) Slice(o, b, ax, capY);
+        if (a.n >= 3) Slice(o, a, ax, root);
+        if (b.n >= 3) Slice(o, b, ax, root);
         return;
     }
-    if (ax == 0) Slice(o, p, 2, capY);
-    else Emit(o, p, capY);
+    if (ax == 0) Slice(o, p, 2, root);
+    else Emit(o, p, root);
 }
 
 // 面が切る線をまたぐか、線のすぐそばに頂点があるか
@@ -2473,13 +2484,15 @@ void SliceMesh(City& c, int mi, int32_t* st)
         for (int u = 0; u < qn; u++) p.v[u] = *pv[u];
         // 面の持ち主の棟 (上を向いた屋根や蓋なら断面を張る)
         while (bi < blds.size() && c.bld[blds[bi]].v1 <= first) bi++;
-        float capY = -1e30f;
-        if (bi < blds.size() && c.bld[blds[bi]].v0 <= first && p.v[0].n[1] > 38 && (p.v[0].n[3] & 7) <= MRoof)
+        CapRoot root;
+        bool roofed = bi < blds.size() && c.bld[blds[bi]].v0 <= first && p.v[0].n[1] > 38 && (p.v[0].n[3] & 7) <= MRoof;
+        if (roofed)
         {
             const Bld& b = c.bld[blds[bi]];
-            capY = (b.seam != 0 && first >= b.vUp) ? b.seamY : b.mn[1];
+            root.yb = (b.seam != 0 && first >= b.vUp) ? b.seamY : b.mn[1];
+            root.g = b.mn[1]; root.vs = b.vs;
         }
-        Slice(o, p, 0, capY);
+        Slice(o, p, 0, roofed ? &root : nullptr);
         k += step;
     }
     Flush(o);
@@ -2516,8 +2529,8 @@ void Skirts(City& c)
     for (int bz = -R; bz <= R; bz++)
         for (int bx = -R; bx <= R; bx++)
         {
-            float x0 = edgeAt(bx, 0, false) + Eps * 2, x1 = edgeAt(bx, 0, true) - Eps * 2;
-            float z0 = edgeAt(bz, 2, false) + Eps * 2, z1 = edgeAt(bz, 2, true) - Eps * 2;
+            float x0 = edgeAt(bx, 0, false) + Eps, x1 = edgeAt(bx, 0, true) - Eps;
+            float z0 = edgeAt(bz, 2, false) + Eps, z1 = edgeAt(bz, 2, true) - Eps;
             float y0 = G - Depth, y1 = G;
             float p[8][3] = {
                 { x0, y0, z0 }, { x1, y0, z0 }, { x1, y0, z1 }, { x0, y0, z1 },

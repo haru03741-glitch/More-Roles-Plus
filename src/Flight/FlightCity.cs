@@ -114,6 +114,122 @@ internal static unsafe class FlightCity
         return true;
     }
 
+    // ---- 帯のずれと升の上下 ----
+    // 街は切る線で帯に分かれていて、z の帯 (行) は x へ、x の帯 (列) は z へずれ、真ん中に近い升は上下にも動く (描く位置だけ・FlightSlide.cginc)。
+    // 真ん中の行と列はずらさず、真ん中の升は上下させない (化物の巣がある)。動きは等速で、着いたらその場で止まる
+    internal const int SlideBands = 11, LiftR = 4;
+    internal const float MaxSlide = 800f, MaxLift = 460f;
+    private const int LiftSide = LiftR * 2 + 1;
+    private static readonly System.Collections.Generic.List<(Mesh mesh, Bounds rest)> SlideMeshes = new();
+    private static Il2CppStructArray<Vector4> _slideArr, _liftArr;
+    private static readonly float[] _rowNow = new float[24], _rowTo = new float[24], _colNow = new float[24], _colTo = new float[24];
+    private static readonly float[] _liftNow = new float[LiftSide * LiftSide], _liftTo = new float[LiftSide * LiftSide];
+    private const float SlideSpeed0 = 120f, LiftSpeed0 = 60f;
+    private const int LiftVecs = (LiftSide * LiftSide + 1) / 2;
+    private static float _slideSpeed = SlideSpeed0, _liftSpeed = LiftSpeed0;
+    private static bool _slideBusy, _slideWide;
+    private static int _slideId, _liftId;
+
+    // 全部を元の位置へ戻す (動かさずにその場で)
+    internal static void SlideReset()
+    {
+        Array.Clear(_rowNow); Array.Clear(_rowTo); Array.Clear(_colNow); Array.Clear(_colTo);
+        Array.Clear(_liftNow); Array.Clear(_liftTo);
+        _slideSpeed = SlideSpeed0; _liftSpeed = LiftSpeed0;
+        _slideBusy = false;
+        SlidePush();
+    }
+
+    // 行 (z の帯) を x へ・列 (x の帯) を z へ amount までずらす。speed ≤ 0 は今の速さのまま
+    internal static bool SlideBand(bool row, int band, float amount, float speed)
+    {
+        if (!Active || band == 0 || band < -SlideBands || band > SlideBands || !float.IsFinite(amount)) return false;
+        (row ? _rowTo : _colTo)[band + 12] = Math.Clamp(amount, -MaxSlide, MaxSlide);
+        if (speed > 0f && float.IsFinite(speed)) _slideSpeed = speed;
+        _slideBusy = true;
+        return true;
+    }
+
+    // 升 (x の帯, z の帯) を height まで上下させる (負 = 沈む)
+    internal static bool SlideLift(int bx, int bz, float height, float speed)
+    {
+        if (!Active || (bx == 0 && bz == 0) || Math.Abs(bx) > LiftR || Math.Abs(bz) > LiftR || !float.IsFinite(height)) return false;
+        _liftTo[(bz + LiftR) * LiftSide + bx + LiftR] = Math.Clamp(height, -MaxLift, MaxLift);
+        if (speed > 0f && float.IsFinite(speed)) _liftSpeed = speed;
+        _slideBusy = true;
+        return true;
+    }
+
+    private static bool SlideStep(float[] now, float[] to, float step)
+    {
+        bool moving = false;
+        for (int i = 0; i < now.Length; i++)
+        {
+            float d = to[i] - now[i];
+            if (d == 0f) continue;
+            now[i] = Math.Abs(d) <= step ? to[i] : now[i] + Math.Sign(d) * step;
+            moving |= now[i] != to[i];
+        }
+        return moving;
+    }
+
+    private static void TickSlide(float dt)
+    {
+        if (!_slideBusy) return;
+        bool moving = SlideStep(_rowNow, _rowTo, _slideSpeed * dt);
+        moving |= SlideStep(_colNow, _colTo, _slideSpeed * dt);
+        moving |= SlideStep(_liftNow, _liftTo, _liftSpeed * dt);
+        _slideBusy = moving;
+        SlidePush();
+    }
+
+    private static void SlidePush()
+    {
+        if (_slideArr == null)
+        {
+            _slideArr = new Il2CppStructArray<Vector4>((long)24);
+            _liftArr = new Il2CppStructArray<Vector4>((long)LiftVecs);
+            _slideId = Shader.PropertyToID("_MrpSlide");
+            _liftId = Shader.PropertyToID("_MrpLift");
+        }
+        bool any = false;
+        // 値は使い回しの構造体の欄へ書いて渡す (動いている間は毎フレーム通るので、構造体を作り直さない)
+        Vector4 v = default;
+        for (int i = 0; i < 24; i++)
+        {
+            v.x = _rowNow[i]; v.z = _colNow[i];
+            _slideArr[i] = v;
+            any |= _rowNow[i] != 0f || _colNow[i] != 0f;
+        }
+        for (int i = 0; i < LiftVecs; i++)
+        {
+            v.x = _liftNow[i * 2]; v.z = i * 2 + 1 < _liftNow.Length ? _liftNow[i * 2 + 1] : 0f;
+            _liftArr[i] = v;
+            any |= v.x != 0f || v.z != 0f;
+        }
+        Shader.SetGlobalVectorArray(_slideId, _slideArr);
+        Shader.SetGlobalVectorArray(_liftId, _liftArr);
+        // 動いている間だけ網目の範囲を広げる (普段は広げない: 画面の外の区画を描かずに済ませる)
+        if (any == _slideWide) return;
+        _slideWide = any;
+        var grow = new Vector3(MaxSlide * 2f, MaxLift * 2f, MaxSlide * 2f);
+        foreach (var (mesh, rest) in SlideMeshes)
+            if (mesh) mesh.bounds = any ? new Bounds(rest.center, rest.size + grow) : rest;
+    }
+
+    internal static string SlideInfo()
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 1; i < 24; i++)
+        {
+            if (_rowNow[i] != 0f || _rowTo[i] != 0f) sb.Append($" row{i - 12}={_rowNow[i]:0}/{_rowTo[i]:0}");
+            if (_colNow[i] != 0f || _colTo[i] != 0f) sb.Append($" col{i - 12}={_colNow[i]:0}/{_colTo[i]:0}");
+        }
+        for (int i = 0; i < _liftNow.Length; i++)
+            if (_liftNow[i] != 0f || _liftTo[i] != 0f) sb.Append($" lift{i % LiftSide - LiftR},{i / LiftSide - LiftR}={_liftNow[i]:0}/{_liftTo[i]:0}");
+        return $"busy={_slideBusy} wide={_slideWide}{sb}";
+    }
+
     private static IntPtr Need(string name)
     {
         IntPtr p = Native.MrpNative.Export(name);
@@ -171,8 +287,10 @@ internal static unsafe class FlightCity
                 // 崩れる棟は傾いて瓦礫が外へ広がり、高い棟は折れて上の塊が最大で約 330 先まで倒れるので、横に余白を足す
                 // (区画の端の棟の倒れた塊が、区画が画面の外にある時に消えないように)
                 // 小物 (種類 2 = 形・3 = 灯の板) は崩れないので余白は要らない
-                mesh.bounds = new Bounds((mn + mx) * 0.5f, mx - mn + (kind >= 2 ? new Vector3(8f, 8f, 8f) : new Vector3(700f, 2f, 700f)));
+                var rest = new Bounds((mn + mx) * 0.5f, mx - mn + (kind >= 2 ? new Vector3(8f, 8f, 8f) : new Vector3(700f, 2f, 700f)));
+                mesh.bounds = rest;
                 Meshes.Add(mesh);
+                SlideMeshes.Add((mesh, rest));
                 _chunk[k] = mesh;
                 var go = new GameObject(mesh.name) { layer = layer };
                 go.transform.SetParent(root, false);
@@ -214,6 +332,7 @@ internal static unsafe class FlightCity
             FlightCarMesh.Build(root, layer);
         }
         Active = true;
+        SlideReset();
         double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         int* pn = stackalloc int[18];
         _props(c, pn);
@@ -237,6 +356,7 @@ internal static unsafe class FlightCity
         if (!Active) return;
         TickClock(dt);
         TickDebris(dt);
+        TickSlide(dt);
         if (!Real) FlightCars.Tick(dt);
         if (_alarmS < 0f)
         {
@@ -834,6 +954,8 @@ internal static unsafe class FlightCity
         _clockUntil = -1f;
         foreach (var m in Meshes) if (m) UnityEngine.Object.Destroy(m);
         Meshes.Clear();
+        SlideMeshes.Clear();
+        if (Active) SlideReset();
         PropSlots.Clear();
         _propX = _propZ = 1e9f;
         _debrisMesh = null;

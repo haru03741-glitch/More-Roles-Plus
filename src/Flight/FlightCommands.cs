@@ -162,8 +162,16 @@ internal static class FlightCommands
                 case "city":
                     {
                         // city cut <0|1>: 確かめ用。次に入る焼いた街を切る線で割るか (0 = 割らない街と見比べる)
-                        if (args.Length > 2 && args[1] == "cut" && FlightCity.SetCut(args[2] != "0")) { reply($"OK flight city cut {args[2]}"); return; }
-                        reply("ERR flight city cut <0|1>");
+                        // city row <z の帯 -11..11> <x へのずれ> [速さ] / city col <x の帯> <z へのずれ> [速さ]: 帯をずらす (真ん中の帯 0 は動かない)
+                        // city lift <x の帯 -4..4> <z の帯 -4..4> <高さ> [速さ]: 升を上下させる (負 = 沈む・真ん中の升は動かない) / city reset: 全部を元へ / city: 今の値
+                        float G(int k, float d) => args.Length > k && float.TryParse(args[k], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : d;
+                        string op = args.Length > 1 ? args[1] : "";
+                        if (op == "cut" && args.Length > 2 && FlightCity.SetCut(args[2] != "0")) { reply($"OK flight city cut {args[2]}"); return; }
+                        if ((op == "row" || op == "col") && args.Length > 3 && FlightCity.SlideBand(op == "row", (int)G(2, 0), G(3, 0), G(4, 0))) { reply($"OK flight city {op} {FlightCity.SlideInfo()}"); return; }
+                        if (op == "lift" && args.Length > 4 && FlightCity.SlideLift((int)G(2, 0), (int)G(3, 0), G(4, 0), G(5, 0))) { reply($"OK flight city lift {FlightCity.SlideInfo()}"); return; }
+                        if (op == "reset" && FlightCity.Active) { FlightCity.SlideReset(); reply("OK flight city reset"); return; }
+                        if (op == "" && FlightCity.Active) { reply($"OK flight city {FlightCity.SlideInfo()}"); return; }
+                        reply("ERR flight city cut <0|1> | row <band> <dx> [speed] | col <band> <dz> [speed] | lift <bx> <bz> <h> [speed] | reset");
                         return;
                     }
                 case "exit":

@@ -42,6 +42,7 @@ Shader "MRP/FlightCity"
             float _MrpFltDetail;       // 見た目の細かさ (1 = PC・0 = 描画の余裕が小さい端末: ひびの枝と同心のひびを描かない)
             #include "FlightLight.cginc"
             #include "FlightQuake.cginc"
+            #include "FlightSlide.cginc"
 
             // k = 崩れ (崩れ始めた時刻 (0 = 立っている)・棟の中心 x・z・棟の高さ)
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; fixed4 color : COLOR; float2 uv : TEXCOORD0; float4 k : TEXCOORD1; };
@@ -189,7 +190,11 @@ Shader "MRP/FlightCity"
                 v2f o;
                 float2 ruin;
                 float3 nrm = v.normal.xyz;
-                float4 pos = Collapse(v.vertex, v.k, v.color.r * 255.0, nrm, ruin);
+                // 升は寄せたままの位置から決め (下の SlideOffset)、形は線の上へ戻した位置で描く
+                float4 vin = v.vertex;
+                vin.x = SlideSnap(vin.x, 540.0);
+                vin.z = SlideSnap(vin.z, 400.0);
+                float4 pos = Collapse(vin, v.k, v.color.r * 255.0, nrm, ruin);
                 o.ruin = ruin;
                 o.wp = mul(unity_ObjectToWorld, pos).xyz;
                 // 焼いた街の地面の面 (色 g = 区分 + 1) は区分の順に少しだけカメラ側へ寄せる。
@@ -212,9 +217,11 @@ Shader "MRP/FlightCity"
                     wp += mul((float3x3)unity_ObjectToWorld, ko) * (rr / r - 1.0);
                     o.ruin.y = r / rr;
                 }
-                wp += QuakeOffset(o.wp, pos.y - _MrpCity.y);
+                // 帯のずれと升の上下: 描く位置だけを動かす (模様は元の位置 o.wp で描くので、動いても壁や路面の柄が滑らない)
+                float3 slide = SlideOffset(v.vertex.xz);
+                wp += QuakeOffset(o.wp, pos.y - _MrpCity.y) + slide;
                 o.pos = UnityWorldToClipPos(wp);
-                o.rel = o.wp - _WorldSpaceCameraPos;
+                o.rel = o.wp + slide - _WorldSpaceCameraPos;
                 o.n = float4(normalize(mul((float3x3)unity_ObjectToWorld, nrm)), mat);
                 o.wcls = wcls;
                 o.col = v.color;
@@ -983,6 +990,108 @@ Shader "MRP/FlightCity"
                 return c;
             }
 
+            // 切る線の断面 (材質 7)。街が帯ごとにずれたり升ごとに上下したりした時に見える、建物と地面の切り口。
+            // 建物 (色 g = 壁の作り): uv = (線に沿った長さ・地面からの高さ) を壁と同じ縮尺で持つので、床の板が窓の段にそろう。
+            //   階ごとの床の板と間仕切りの間に、切り開かれた部屋が奥行きごと見える (明かりの点く割合と色は窓と同じ決まり)。
+            // 地面の下 (色 g = 0): uv = (線に沿った世界の長さ・地面からの深さ (負))。舗装・路盤・土の層・岩盤と、杭・埋設管・共同溝。
+            float3 CutFace(v2f i, float fac, float seed, float litRatio, out float alb)
+            {
+                float md = MonsterShade(i.wp.xz);
+                float3 amb = float3(0.24, 0.11, 0.12) * min(1.0 - 0.6 * _MrpCity.x, 1.0 - 0.9 * md) * _MrpCity.z;
+                float2 q = i.uv;
+                alb = 0.3;
+                if (i.col.g * 255.0 < 4.0)
+                {
+                    float x = q.x, dpt = max(-q.y, 0.0);
+                    float e = max(fwidth(q.y), 0.02);
+                    float far = saturate(e * 0.5 - 0.1);
+                    // 層の境はゆるくうねる (深いほど大きく)
+                    float wav = (sin(x * 0.021 + 1.3) * 1.6 + sin(x * 0.057 + 4.0) * 0.7) * saturate(dpt / 6.0);
+                    float d = dpt + wav;
+                    float g1 = Hash12(floor(float2(x, dpt) * 1.7));
+                    float g2 = Hash12(floor(float2(x * 0.3, d * 2.4)));
+                    float g3 = Hash12(floor(float2(x * 0.11 + floor(d * 0.17) * 3.7, d * 0.17)));
+                    g1 = lerp(g1, 0.5, far); g2 = lerp(g2, 0.5, far);
+                    float3 c = float3(0.05, 0.047, 0.05);                                                                  // 舗装
+                    c = lerp(c, float3(0.34, 0.32, 0.3) * (0.7 + 0.6 * g1), smoothstep(0.45 - e, 0.45 + e, dpt));          // 路盤の砕石
+                    c = lerp(c, float3(0.27, 0.17, 0.12) * (0.75 + 0.5 * g2), smoothstep(2.2 - e, 2.2 + e, dpt));          // 埋め土
+                    c = lerp(c, float3(0.17, 0.115, 0.095) * (0.8 + 0.4 * g2), smoothstep(9.0 - e, 9.0 + e, d));           // 粘土
+                    c = lerp(c, float3(0.24, 0.21, 0.19) * (0.6 + 0.8 * g1), smoothstep(21.0 - e, 21.0 + e, d));           // 砂礫
+                    c = lerp(c, float3(0.115, 0.105, 0.115) * (0.7 + 0.6 * g3), smoothstep(34.0 - e, 34.0 + e, d));        // 岩盤
+                    // 岩盤の割れ目 (斜めの暗い筋)
+                    float jt = abs(frac((x * 0.045 + d * 0.11) + g3 * 0.2) - 0.5);
+                    c *= 1.0 - 0.45 * smoothstep(34.0, 40.0, d) * (1.0 - smoothstep(0.0, 0.03 + e * 0.02, jt)) * (1.0 - far);
+                    // 杭: 棟の下へ伸びるコンクリートの柱と、その上の基礎の塊
+                    float pc = floor(x / 22.0);
+                    float px = (pc + 0.2 + 0.6 * Hash12(float2(pc, 3.1))) * 22.0;
+                    float plen = 18.0 + 44.0 * Hash12(float2(pc, 7.7));
+                    float pile = step(Hash12(float2(pc, 5.3)), 0.72) * (1.0 - smoothstep(0.9 - e, 0.9 + e, abs(x - px))) * Span(dpt, 2.0, plen, e);
+                    float foot = step(Hash12(float2(pc, 5.3)), 0.72) * (1.0 - smoothstep(3.2 - e, 3.2 + e, abs(x - px))) * Span(dpt, 1.6, 4.6, e);
+                    c = lerp(c, float3(0.36, 0.345, 0.335) * (0.85 + 0.3 * g1), max(pile, foot));
+                    // 埋設管: 浅い所に並ぶ輪 (中は暗い)。共同溝: ところどころの四角い空洞
+                    float tc = floor(x / 31.0);
+                    float2 tp = float2((tc + 0.3 + 0.4 * Hash12(float2(tc, 1.9))) * 31.0, 3.6 + 5.0 * Hash12(float2(tc, 8.2)));
+                    float tr = 0.55 + 0.9 * Hash12(float2(tc, 4.4));
+                    float rr = length(float2(x, dpt) - tp);
+                    float ring = (1.0 - smoothstep(tr - e, tr + e, rr)) * (1.0 - far);
+                    float bore = (1.0 - smoothstep(tr - 0.2 - e, tr - 0.2 + e, rr)) * (1.0 - far);
+                    c = lerp(c, float3(0.2, 0.17, 0.16), ring);
+                    c = lerp(c, float3(0.012, 0.01, 0.011), bore);
+                    float dc = floor(x / 97.0);
+                    float2 dp = abs(float2(x, dpt) - float2((dc + 0.5) * 97.0, 8.5 + 3.0 * Hash12(float2(dc, 6.1))));
+                    float duct = step(Hash12(float2(dc, 2.2)), 0.5) * (1.0 - far);
+                    c = lerp(c, float3(0.33, 0.315, 0.305), duct * (1.0 - smoothstep(3.3 - e, 3.3 + e, dp.x)) * (1.0 - smoothstep(2.4 - e, 2.4 + e, dp.y)));
+                    c = lerp(c, float3(0.012, 0.01, 0.011), duct * (1.0 - smoothstep(2.8 - e, 2.8 + e, dp.x)) * (1.0 - smoothstep(1.9 - e, 1.9 + e, dp.y)));
+                    // 街の明かりは上から届く: 深いほど暗い
+                    return c * amb * (2.4 * exp(-dpt / 150.0) + 0.25);
+                }
+                float bw; float4 r; float pr, nw, kind, ln;
+                FacLayout(fac, bw, r, pr, nw, kind, ln);
+                float3 nn = normalize(i.n.xyz);
+                float2 cell = float2(3.4, 3.8);
+                float2 g = q / cell;
+                float2 fw = max(fwidth(g), 1e-4);
+                float2 id = floor(g);
+                float2 f = frac(g);
+                float far = saturate(max(fw.x, fw.y) * 1.6 - 0.35);
+                // 床の板 (升の上 12%)・その下の天井裏・間仕切り
+                float slab = 1.0 - Span(f.y, -1.0, 0.88, fw.y);
+                float void_ = Span(f.y, 0.8, 0.88, fw.y);
+                float part = 1.0 - Span(f.x, 0.035, 0.965, fw.x);
+                float h = Hash12(id + seed * 113.7);
+                float h2 = Hash12(id * 1.37 + seed * 17.3);
+                float lit = max(step(h, litRatio), step(Hash12(float2(id.y, seed * 71.3)), 0.05));
+                float3 red = float3(1.0, 0.1, 0.07), warm = float3(1.0, 0.6, 0.34), pale = float3(1.0, 0.78, 0.82);
+                float3 pane = h2 < 0.68 ? red : (h2 < 0.9 ? warm : pale);
+                float bright = 0.6 + 0.6 * Hash12(float2(seed * 37.1, 4.2));
+                float rv = 0.5;
+                // 断面に沿った向き t と、uv の 1 が世界のいくつか (壁の窓の奥の部屋と同じ出し方)。隣の画素との差は分岐の外で取る
+                float3 t = float3(-nn.z, 0.0, nn.x);
+                float3 rx = ddx(i.rel), ry = ddy(i.rel);
+                float2 at = float2(dot(rx, t), dot(ry, t)), ay = float2(rx.y, ry.y);
+                float ku = dot(float2(ddx(q.x), ddy(q.x)), at) / max(dot(at, at), 1e-10);
+                float kv = dot(float2(ddx(q.y), ddy(q.y)), ay) / max(dot(ay, ay), 1e-10);
+                [branch] if (far < 0.999)
+                {
+                    float3 V = normalize(i.rel);
+                    float Vn = max(-dot(V, nn), 0.02);
+                    float depth = 1.1 + 0.9 * Hash12(id * 0.53 + seed * 2.9);
+                    float3 d = float3(dot(V, t) * ku / (cell.x * 0.93), V.y * kv / (cell.y * 0.8), Vn * abs(ku) / (cell.x * depth));
+                    float2 rp = float2(saturate((f.x - 0.035) / 0.93), saturate(f.y / 0.8));
+                    rv = lerp(Room(rp, d, 1.0, kind, h2 * 17.0 + h, max(fw.x, fw.y) * 1.5 + 0.01), 0.5, far);
+                }
+                // 部屋: 点いていれば灯の色で奥まで見え、消えていれば街の明かりが浅く差すだけ
+                float3 room = pane * rv * 0.8 * bright * lit * i.power * _MrpCity.z + amb * 0.22 * rv * (1.0 - lit * i.power);
+                // 天井裏: 暗い隙間に配管の点
+                float pipe = step(0.78, Hash12(float2(floor(q.x * 2.2), id.y + seed)));
+                float3 gap = amb * (0.06 + 0.5 * pipe * (1.0 - far));
+                // 切られたコンクリート: 部屋の明かりが縁に回る
+                float grain = lerp(Hash12(floor(q * 3.1) + seed), 0.5, far);
+                float3 conc = float3(0.33, 0.31, 0.3) * (0.85 + 0.3 * grain) * (amb * 1.5 + pane * lit * i.power * 0.035 * _MrpCity.z);
+                float3 c = lerp(room, gap, void_);
+                return lerp(c, conc, max(slab, part));
+            }
+
             float CrackN1(float x, float s)
             {
                 float i = floor(x), f = frac(x);
@@ -1060,7 +1169,7 @@ Shader "MRP/FlightCity"
                 float seed = floor(i.col.r * 255.0 + 0.5);
                 float fac = floor(floor(i.col.g * 255.0 + 0.5) / 16.0); // 壁の作り (色 g = 作り × 16 + 8)
                 float litRatio = i.col.b;
-                float dist = distance(_WorldSpaceCameraPos, i.wp);
+                float dist = length(i.rel); // 帯ごとにずれた分を含む (模様は元の位置 i.wp のまま)
                 float3 c;
                 float albedo = 0.35;
                 // 船がぶつかった壁のひび (崩れ始めた棟には描かない)
@@ -1113,6 +1222,7 @@ Shader "MRP/FlightCity"
                     else c = Ground(i.wp, dist, albedo);
                     albedo *= 2.0; // 閃光は近くの強い光なので、暗い路面でも照らされた形が分かる程度に
                 }
+                else if (mat > 6.5) c = CutFace(i, fac, seed, litRatio, albedo);
                 else if (mat > 5.5) c = PropColor(i.wp, n, i.col, i.uv, i.power);
                 else
                 {
@@ -1150,7 +1260,7 @@ Shader "MRP/FlightCity"
                 // 化物の光: 近くの棟と地面を照らす。ガラスの壁は鋭く、濡れた地面は縦に滲んで照り、屋根は鈍く照る
                 {
                     c += BossDiffuse(i.wp, n) * albedo * 0.6;
-                    float3 vd = normalize(_WorldSpaceCameraPos - i.wp);
+                    float3 vd = -normalize(i.rel);
                     float glassy = mat < 0.5 || (mat > 3.5 && mat < 4.5) ? (fac < 1.5 ? 1.0 : 0.45) : (mat > 2.5 && mat < 3.5 ? 0.7 : 0.18);
                     float pw = mat > 2.5 && mat < 3.5 ? 40.0 : (glassy > 0.9 ? 260.0 : 90.0);
                     c += BossSpec(i.wp, n, vd, pw) * glassy * (1.0 - i.ruin.y);
