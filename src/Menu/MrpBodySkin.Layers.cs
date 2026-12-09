@@ -8,7 +8,8 @@ namespace MoreRolesPlus.Menu;
 // 体の絵は本編のまま (色も姿勢も本編が描く)。本編の帽子 (手前と奥の 2 枚) と同じ形で、体の今のコマと同じ姿勢・同じ原点の絵を
 // 体の描画物の子に 2 枚置く。絵は 1 枚のアトラス (左半分 = 絵・右半分 = 同じ並びの印) をコマごとに切って使い、
 // 体を塗るシェーダ (MRP/PlayerGradient の _Rai = 5) で描く: 絵はそのままの色・印の所だけその人の色。
-// CPU が毎フレームするのは、体のコマが替わっていないかの確認・前後 (z)・向き・濃さだけで、値は変わった時だけ書く
+// CPU が毎フレームするのは、体のコマが替わっていないかの確認・前後 (z)・向き・濃さだけで、値は変わった時だけ書く。
+// 止まっている時は風で揺れるループのコマ (表の <コマ>~NN) を時刻で回す (コマが替わった時だけ絵を差し替える)
 internal static partial class MrpBodySkin
 {
     internal sealed class LayerArt
@@ -17,8 +18,12 @@ internal static partial class MrpBodySkin
         private readonly int _h;
         private readonly float _ppu;
         private readonly (string Name, int Layer, int X, int Y, int W, int H, float Px, float Py)[] _cells;
-        private readonly Dictionary<IntPtr, (Sprite Front, Sprite Back)> _of = new();     // 本編の体の絵 → 手前と奥の絵
+        private readonly Dictionary<IntPtr, ((Sprite Front, Sprite Back) Art, (Sprite Front, Sprite Back)[] Loop)> _of = new();     // 本編の体の絵 → 手前と奥の絵
         private Dictionary<string, (Sprite Front, Sprite Back)> _byName;
+        // 風で揺れるループ (表の名前 <コマ>~01, ~02 …)。本編の体が 1 枚の絵のまま止まっている時 (idle) に、時刻でコマを回す
+        private Dictionary<string, (Sprite Front, Sprite Back)[]> _loops;
+        private readonly List<Sprite> _made = new();     // 切り出した絵の全部 (捨てる時はこれを捨てる。表から外れた絵も漏らさない)
+        public const float LoopFps = 6f;
         private Texture2D _tex;
         private bool _failed;
 
@@ -30,28 +35,31 @@ internal static partial class MrpBodySkin
             _cells = cells;
         }
 
-        // 本編の体のコマに合う手前と奥の絵 (無いコマはどちらも null)
-        public void For(Sprite body, out Sprite front, out Sprite back)
+        // 本編の体のコマに合う手前と奥の絵 (無いコマはどちらも null)。loop = 風で揺れるループ (無ければ null・[0] は front/back と同じ)
+        public void For(Sprite body, out Sprite front, out Sprite back, out (Sprite Front, Sprite Back)[] loop)
         {
             front = back = null;
+            loop = null;
             if (!body) return;
             var ptr = body.Pointer;
-            if (_of.TryGetValue(ptr, out var got))
+            if (_of.TryGetValue(ptr, out var hit))
             {
                 // シーンの切り替えで絵が捨てられていたら作り直す
-                if (Alive(got.Front) && Alive(got.Back)) { front = got.Front; back = got.Back; return; }
+                if (Alive(hit.Art.Front) && Alive(hit.Art.Back) && LoopAlive(hit.Loop)) { front = hit.Art.Front; back = hit.Art.Back; loop = hit.Loop; return; }
                 Forget();
             }
-            got = Lookup(body.name ?? "");
+            var name = body.name ?? "";
+            var got = Lookup(name);
             if (!Alive(got.Front) || !Alive(got.Back))
             {
                 Forget();
-                got = Lookup(body.name ?? "");
+                got = Lookup(name);
                 // 作り直しても絵が生きていないなら諦める (毎フレーム大きな絵を読み直さない)
-                if (!Alive(got.Front) || !Alive(got.Back)) { _failed = true; _byName = null; got = default; }
+                if (!Alive(got.Front) || !Alive(got.Back)) { _failed = true; _byName = null; _loops = null; got = default; }
             }
+            if (_loops != null && got.Front is not null) _loops.TryGetValue(name, out loop);
             if (_of.Count > 512) _of.Clear();
-            _of[ptr] = got;
+            _of[ptr] = (got, loop);
             front = got.Front;
             back = got.Back;
         }
@@ -59,7 +67,14 @@ internal static partial class MrpBodySkin
         // 絵が無い (null) のは正しい。捨てられた絵 (中身の無い参照) だけを外れとみなす
         private static bool Alive(Sprite s) => ReferenceEquals(s, null) || s;
 
-        private (Sprite, Sprite) Lookup(string n)
+        private static bool LoopAlive((Sprite Front, Sprite Back)[] loop)
+        {
+            if (loop == null) return true;
+            foreach (var c in loop) if (!Alive(c.Front) || !Alive(c.Back)) return false;
+            return true;
+        }
+
+        private (Sprite Front, Sprite Back) Lookup(string n)
         {
             var map = Sprites();
             if (map == null) return default;
@@ -73,15 +88,12 @@ internal static partial class MrpBodySkin
         private void Forget()
         {
             Plugin.Logger.LogInfo($"cosmetic layer art {Atlas} lost, rebuilding (tex alive={(bool)_tex})");
-            if (_byName != null)
-                foreach (var pair in _byName.Values)
-                {
-                    if (pair.Front) UnityEngine.Object.Destroy(pair.Front);
-                    if (pair.Back) UnityEngine.Object.Destroy(pair.Back);
-                }
+            foreach (var sp in _made) if (sp) UnityEngine.Object.Destroy(sp);
+            _made.Clear();
             if (_tex) UnityEngine.Object.Destroy(_tex);
             _tex = null;
             _byName = null;
+            _loops = null;
             _of.Clear();
         }
 
@@ -102,10 +114,35 @@ internal static partial class MrpBodySkin
                 sp.name = (c.Layer == 0 ? "MrpLayerF_" : "MrpLayerB_") + c.Name;
                 // 静的な表からしか指さない絵は、シーンの切り替えの後片付けで捨てられる (使っていない物とみなされる)
                 sp.hideFlags = HideFlags.HideAndDontSave;
+                _made.Add(sp);
                 _byName.TryGetValue(c.Name, out var pair);
                 if (c.Layer == 0) pair.Front = sp; else pair.Back = sp;
                 _byName[c.Name] = pair;
             }
+            // 風のループ: <コマ>~NN を <コマ> の後ろに番号順に並べる (番号の抜けたループは使わない)
+            _loops = null;
+            var phases = new List<string>();
+            foreach (var key in _byName.Keys) if (key.IndexOf('~') > 0) phases.Add(key);
+            foreach (var key in phases)
+            {
+                var pair = _byName[key];
+                _byName.Remove(key);
+                int cut = key.IndexOf('~');
+                var bare = key.Substring(0, cut);
+                if (!int.TryParse(key.Substring(cut + 1), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int ix) || ix < 1 || ix > 63 || !_byName.TryGetValue(bare, out var first)) continue;
+                _loops ??= new Dictionary<string, (Sprite Front, Sprite Back)[]>(StringComparer.OrdinalIgnoreCase);
+                if (!_loops.TryGetValue(bare, out var loop)) loop = new[] { first };
+                if (loop.Length <= ix) Array.Resize(ref loop, ix + 1);
+                loop[ix] = pair;
+                _loops[bare] = loop;
+            }
+            if (_loops != null)
+                foreach (var key in new List<string>(_loops.Keys))
+                {
+                    var loop = _loops[key];
+                    for (int i = 1; i < loop.Length; i++)
+                        if (loop[i].Front is null && loop[i].Back is null) { _loops.Remove(key); break; }
+                }
             tex.hideFlags = HideFlags.HideAndDontSave;
             _tex = tex;
             // 読み込みに使った全体の絵は要らない (テクスチャは切り出した絵が使う)
@@ -121,6 +158,9 @@ internal static partial class MrpBodySkin
         public SpriteRenderer F, B;
         public Material M;
         public Sprite FS, BS;
+        public (Sprite Front, Sprite Back)[] Loop;
+        public int LoopIx = -1;
+        public float LoopSeed;
         public Transform BodyT;
         public IntPtr BodyPtr, BodyMat, Sprite;
         public int Color = -1, Order = int.MinValue, SortLayer;
@@ -181,14 +221,19 @@ internal static partial class MrpBodySkin
 
     private static void Layers(HatParent hp, CosmeticsLayer layer, LayerArt art, bool show, SpriteRenderer body, float bodyZ)
     {
-        if (!LayerViews.TryGetValue(hp.Pointer, out var lv)) LayerViews[hp.Pointer] = lv = new LayerView();
+        if (!LayerViews.TryGetValue(hp.Pointer, out var lv))
+        {
+            // 風のループの位相を人ごとにずらす (並んで立っても同じ揺れ方にしない)
+            LayerViews[hp.Pointer] = lv = new LayerView { LoopSeed = (int)((hp.Pointer.ToInt64() >> 4) % 997) * 0.618f };
+        }
         if (!show || !body || !body.enabled) { LayersHide(lv); return; }
 
         // 0.1 秒ごとの確認: 絵と描画物が捨てられていないか (シーンの切り替え)・重ね順の段・名前の高さ
-        bool tick = Time.unscaledTime >= lv.CheckAt;
+        float now = Time.unscaledTime;
+        bool tick = now >= lv.CheckAt;
         if (tick)
         {
-            lv.CheckAt = Time.unscaledTime + 0.1f;
+            lv.CheckAt = now + 0.1f;
             if (lv.FS is not null && !lv.FS || lv.BS is not null && !lv.BS) lv.Sprite = IntPtr.Zero;
             if (lv.Ready && (!lv.F || !lv.B || !lv.M)) lv.Ready = false;
         }
@@ -200,7 +245,20 @@ internal static partial class MrpBodySkin
         if (swap)
         {
             lv.Sprite = ptr;
-            art.For(sp, out lv.FS, out lv.BS);
+            art.For(sp, out lv.FS, out lv.BS, out lv.Loop);
+            lv.LoopIx = -1;
+        }
+        // 風のループ: 位相のコマが替わった時だけ絵を差し替える (毎秒 LoopFps 回)
+        bool phase = false;
+        if (lv.Loop != null)
+        {
+            int ix = (int)((now * LayerArt.LoopFps + lv.LoopSeed) % lv.Loop.Length);
+            if (ix != lv.LoopIx)
+            {
+                lv.LoopIx = ix;
+                (lv.FS, lv.BS) = lv.Loop[ix];
+                phase = true;
+            }
         }
         if (lv.FS is null && lv.BS is null) { LayersHide(lv); return; }
 
@@ -223,7 +281,7 @@ internal static partial class MrpBodySkin
             swap = true;
             tick = true;
         }
-        if (swap)
+        if (swap || phase)
         {
             lv.F.sprite = lv.FS;
             lv.B.sprite = lv.BS;
