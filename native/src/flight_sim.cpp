@@ -4,6 +4,7 @@
 #include <string.h>
 #include <new>
 #include <chrono>
+#include <algorithm>
 
 // 3D の艦隊戦のシム。固定刻み (60Hz) で自分の船・弾・当たりを進め、フレームの終わりに描く物を詰める。
 // 遠くの船は時刻付きの状態の列を少し過去で補間する (切れたら外挿)。弾は撃った時の位置と速さだけで決まるので、通信は発射の出来事だけ
@@ -205,7 +206,7 @@ void FxHit(World* w, V3 p, V3 boltV)
         Emit(w, 1, p, d * rr(w, 28, 75), rr(w, 0.18f, 0.42f), 0.5f, 0.2f, 3.5f, spark0, spark1);
     }
     for (int i = 0; i < 2; i++)
-        Emit(w, 0, p + rdir(w) * 0.6f, back * rr(w, 2, 5) + rdir(w), rr(w, 0.5f, 0.8f), 1.4f, 4.5f, 1.5f, smoke0, smoke1, 0.05f);
+        Emit(w, 7, p + rdir(w) * 0.6f, back * rr(w, 2, 5) + rdir(w), rr(w, 0.5f, 0.8f), 1.4f, 4.5f, 1.5f, smoke0, smoke1, 0.05f);
 }
 
 // 弾が路面に当たった所: 閃き → 路面に沿って低く跳ねる火花 → 舞い上がる細かいアスファルトの粉
@@ -222,7 +223,7 @@ void FxGround(World* w, V3 p, V3 boltV)
     for (int i = 0; i < 8; i++)
         Emit(w, 1, p + v3(0, 0.2f, 0), (out + rdir(w) * 0.45f) * rr(w, 25, 70), rr(w, 0.18f, 0.4f), 0.45f, 0.15f, 1.6f, spark0, spark1);
     for (int i = 0; i < 3; i++)
-        Emit(w, 0, p + rdir(w) * 0.8f + v3(0, 0.6f, 0), v3(rr(w, -3, 3), rr(w, 3, 7), rr(w, -3, 3)), rr(w, 0.9f, 1.6f), rr(w, 1.2f, 2.0f), rr(w, 4, 7), 1.2f, dust0, dust1, rr(w, 0, 0.05f));
+        Emit(w, 7, p + rdir(w) * 0.8f + v3(0, 0.6f, 0), v3(rr(w, -3, 3), rr(w, 3, 7), rr(w, -3, 3)), rr(w, 0.9f, 1.6f), rr(w, 1.2f, 2.0f), rr(w, 4, 7), 1.2f, dust0, dust1, rr(w, 0, 0.05f));
 }
 
 // 弾が川面に当たった所: 水中で光る閃き → 打ち込まれた所から立つ水柱 (太い弾ほど高い) → 輪に広がる飛沫 → 落ちる細かいしぶきの霧
@@ -239,27 +240,27 @@ void FxWater(World* w, V3 p, V3 boltV, bool big)
     V3 bv = norm(boltV);
     // 水柱: 粒を少しずつ遅らせて出し、先に出た粒ほど高く上がって縦に伸びた柱になる
     for (int i = 0; i < 6; i++)
-        Emit(w, 0, p + v3(rr(w, -0.3f, 0.3f), 0.3f, rr(w, -0.3f, 0.3f)), v3(bv.x * 2 + rr(w, -1, 1), rr(w, 12, 26) * k, bv.z * 2 + rr(w, -1, 1)),
+        Emit(w, 7, p + v3(rr(w, -0.3f, 0.3f), 0.3f, rr(w, -0.3f, 0.3f)), v3(bv.x * 2 + rr(w, -1, 1), rr(w, 12, 26) * k, bv.z * 2 + rr(w, -1, 1)),
              rr(w, 0.7f, 1.1f), rr(w, 0.35f, 0.6f) * k, rr(w, 1.0f, 1.8f) * k, 3.2f, spray0, spray1, i * 0.025f);
     for (int i = 0; i < 6; i++)
     {
         float a = rr(w, 0, 6.2831853f);
-        Emit(w, 0, p + v3(0, 0.2f, 0), v3(cosf(a) * rr(w, 6, 12), rr(w, 3, 7), sinf(a) * rr(w, 6, 12)) * k,
+        Emit(w, 7, p + v3(0, 0.2f, 0), v3(cosf(a) * rr(w, 6, 12), rr(w, 3, 7), sinf(a) * rr(w, 6, 12)) * k,
              rr(w, 0.5f, 0.9f), 0.5f, 1.4f * k, 2.4f, spray0, spray1, 0.0f);
     }
     // 粒に重力は無いので、水柱の頂から落ちる粒は遅らせて上から下向きに出す
     for (int i = 0; i < 4; i++)
-        Emit(w, 0, p + v3(rr(w, -1.5f, 1.5f), rr(w, 4, 6.5f) * k, rr(w, -1.5f, 1.5f)), v3(rr(w, -2, 2), -rr(w, 9, 14) * k * 0.7f, rr(w, -2, 2)),
+        Emit(w, 7, p + v3(rr(w, -1.5f, 1.5f), rr(w, 4, 6.5f) * k, rr(w, -1.5f, 1.5f)), v3(rr(w, -2, 2), -rr(w, 9, 14) * k * 0.7f, rr(w, -2, 2)),
              0.55f, 0.8f * k, 0.5f * k, 0.0f, spray0, spray1, rr(w, 0.3f, 0.45f));
     for (int i = 0; i < 1; i++)
-        Emit(w, 0, p + rdir(w) * 1.2f + v3(0, 1.5f, 0), v3(rr(w, -2, 2), rr(w, 1, 3), rr(w, -2, 2)), rr(w, 1.6f, 2.6f), rr(w, 2.0f, 3.0f) * k, rr(w, 5, 8) * k, 0.4f, mist0, mist1, rr(w, 0, 0.05f));
+        Emit(w, 7, p + rdir(w) * 1.2f + v3(0, 1.5f, 0), v3(rr(w, -2, 2), rr(w, 1, 3), rr(w, -2, 2)), rr(w, 1.6f, 2.6f), rr(w, 2.0f, 3.0f) * k, rr(w, 5, 8) * k, 0.4f, mist0, mist1, rr(w, 0, 0.05f));
 }
 
 // 船が落ちる爆発: 閃光 → 膨らむ火の玉 → 黒煙 → 散る破片の火花 (どれも中心から外へ動いて冷める)
 void FxExplode(World* w, V3 p, float sc)
 {
     static const uint8_t flash0[4] = { 255, 255, 240, 0 }, flash1[4] = { 255, 190, 90, 0 };
-    static const uint8_t fire0[4] = { 255, 235, 170, 40 }, fire1[4] = { 200, 60, 20, 150 };
+    static const uint8_t fire0[4] = { 255, 235, 170, 150 }, fire1[4] = { 200, 60, 20, 210 }; // 火の塊は後ろの塊を隠す (重ねて白く飛ばさず、塊の形を残す)
     static const uint8_t smoke0[4] = { 46, 42, 44, 210 }, smoke1[4] = { 7, 6, 7, 30 }; // 光を受ける黒煙 (爆発の火に照らされる)
     static const uint8_t deb0[4] = { 255, 220, 150, 0 }, deb1[4] = { 255, 80, 20, 0 };
     Emit(w, 0, p, v3(0, 0, 0), 0.2f, 34 * sc, 18 * sc, 0, flash0, flash1);
@@ -267,12 +268,13 @@ void FxExplode(World* w, V3 p, float sc)
     for (int i = 0; i < 16; i++)
     {
         V3 d = rdir(w);
-        Emit(w, 0, p + d * rr(w, 0, 5 * sc), d * rr(w, 6, 20) * sc, rr(w, 0.55f, 1.0f), rr(w, 5, 8) * sc, rr(w, 11, 17) * sc, 1.8f, fire0, fire1, rr(w, 0, 0.12f));
+        Emit(w, 8, p + d * rr(w, 0, 5 * sc), d * rr(w, 6, 20) * sc, rr(w, 0.55f, 1.0f), rr(w, 5, 8) * sc, rr(w, 11, 17) * sc, 1.8f, fire0, fire1, rr(w, 0, 0.12f));
     }
     for (int i = 0; i < 14; i++)
     {
         V3 d = rdir(w);
-        Emit(w, 7, p + d * rr(w, 1, 6 * sc), d * rr(w, 3, 9) * sc, rr(w, 1.6f, 2.8f), rr(w, 4.5f, 7) * sc, rr(w, 12, 19) * sc, 0.9f, smoke0, smoke1, rr(w, 0.12f, 0.35f));
+        // 黒煙は火の玉が冷めた外側から出る (火の真ん中に黒い塊を置かない)
+        Emit(w, 7, p + d * rr(w, 4, 11) * sc, d * rr(w, 5, 14) * sc, rr(w, 1.6f, 2.8f), rr(w, 4.5f, 7) * sc, rr(w, 12, 19) * sc, 0.9f, smoke0, smoke1, rr(w, 0.3f, 0.65f));
     }
     for (int i = 0; i < 44; i++)
     {
@@ -304,7 +306,7 @@ void FxRock(World* w, V3 p, V3 dir)
     for (int i = 0; i < 6; i++)
     {
         V3 d = rdir(w);
-        Emit(w, 0, p + d * rr(w, 0, 2), d * rr(w, 2, 6) + dir * 3.0f, rr(w, 1.8f, 3.0f), rr(w, 3, 5), rr(w, 8, 12), 0.6f, dust0, dust1, rr(w, 0.03f, 0.15f));
+        Emit(w, 7, p + d * rr(w, 0, 2), d * rr(w, 2, 6) + dir * 3.0f, rr(w, 1.8f, 3.0f), rr(w, 3, 5), rr(w, 8, 12), 0.6f, dust0, dust1, rr(w, 0.03f, 0.15f));
     }
 }
 
@@ -329,7 +331,7 @@ void FxGarbage(World* w, V3 p, V3 dir, V3 shipV)
     for (int i = 0; i < 4; i++)
     {
         V3 d = norm(dir + rdir(w) * 0.3f);
-        Emit(w, 0, p, shipV + d * rr(w, 4, 8), rr(w, 0.5f, 0.9f), 0.8f, 2.6f, 1.5f, puff0, puff1);
+        Emit(w, 7, p, shipV + d * rr(w, 4, 8), rr(w, 0.5f, 0.9f), 0.8f, 2.6f, 1.5f, puff0, puff1);
     }
 }
 
@@ -499,13 +501,27 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
     n = WriteMist(w, a, n, cam, cr);
     static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
     static const float uvStreak[4][2] = { { 2, 0 }, { 2, 1 }, { 3, 1 }, { 3, 0 } };
-    static const float uvLit[4][2] = { { -14, 0 }, { -13, 0 }, { -13, 1 }, { -14, 1 } };   // 光を受ける煙と灰
     static const float uvFace[4][2] = { { -17, 16 }, { -16, 16 }, { -16, 17 }, { -17, 17 } }; // 立体の欠片の面 (形 8 = 面いっぱい)
-    int boxes = 0;
-    for (int i = 0; i < MaxParticles && n < a->fxCap; i++)
+    // 粒は遠い物から書く (深さを書かないので、書いた順に重なる。火の塊と煙は後ろを隠すので、手前の物を後に書く)
+    static int order[MaxParticles];
+    static float key[MaxParticles];
+    int on = 0, solid = 0;
+    for (int i = 0; i < MaxParticles; i++)
     {
         const Particle& q = w->part[i];
         if (!q.alive || q.age < 0) continue;
+        V3 rel = ld(q.p) - cam;
+        key[i] = dot(rel, rel);
+        order[on++] = i;
+        if (q.kind == 2) solid++;
+    }
+    // 塊を箱で書くのは近い 256 個まで (1 個で面が 3 枚。枠を使い切ると粒の後に書く塵が欠ける)。それより遠い塊は薄い板 1 枚で書く
+    int plates = solid > 256 ? solid - 256 : 0;
+    std::sort(order, order + on, [](int x, int y) { return key[x] > key[y]; });
+    for (int oi = 0; oi < on && n < a->fxCap; oi++)
+    {
+        int i = order[oi];
+        const Particle& q = w->part[i];
         float t = q.age / q.life;
         float g = 1.0f - (1.0f - t) * (1.0f - t);
         float size = q.s0 + (q.s1 - q.s0) * g;
@@ -514,24 +530,35 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
         // カメラのすぐ前を抜ける噴射のガスは薄くする (近い板は画面を埋めて白い幕になる・爆発の閃光は撃墜した船を隠すので薄くしない)
         if (q.kind == 4) fade *= clampf((len(p - cam) - size - 4.0f) / 14.0f, 0, 1);
         if (fade <= 0) continue;
+        // 噴射のガスは球として描くと 1 つずつが明るく重なるので、色を半分にする
+        if (q.kind == 4) fade *= 0.5f;
         uint8_t col[4];
         for (int k = 0; k < 4; k++) col[k] = (uint8_t)((q.c0[k] + (q.c1[k] - q.c0[k]) * t) * fade);
         V3 vs[4];
-        if (q.kind == 0 || q.kind == 4)
+        if (q.kind == 0)
         {
             V3 r = cr * size, u = cu * size;
             vs[0] = p - r - u; vs[1] = p + r - u; vs[2] = p + r + u; vs[3] = p - r + u;
             PutQuad(out, n++, vs, col, uvRound);
         }
-        else if (q.kind == 7)
+        else if (q.kind == 7 || q.kind == 8 || q.kind == 4)
         {
-            // 光を受ける煙と灰: 板はカメラへ向けるが、陰はシェーダがその場の光の向きから付ける。
-            // 路面より下へは潜らせない (板が地面に刺さった直線の切れ目を出さない): 中心を路面の上へ持ち上げ、裾を路面で切る
+            // 光を受ける煙と灰 (7)・火の塊 (8)・噴射のガス (4): 板はカメラへ向けるが、シェーダが板を球として扱い、
+            // 球の面の世界での向きから模様と陰を出す (見る向きを変えると、球を回り込んだように模様も陰も動く)。
+            // uv.y の 2 ごとが粒の番号 (粒ごとに模様を変える)。
+            // 路面より下へは潜らせない (板が地面に刺さった直線の切れ目を出さない): 中心を路面の上へ持ち上げる。
+            // 川の上では水面 (路面より低い) を地面として扱う
             float gy = P[PGroundY];
-            if (gy > -1e5f && p.y < gy + size * 0.55f) p.y = gy + size * 0.55f;
+            if (gy > -1e5f)
+            {
+                if (CityWet(w->city, p.x, p.z)) gy -= w->city->wetDip;
+                if (p.y < gy + size * 0.55f) p.y = gy + size * 0.55f;
+            }
             V3 r = cr * size, u = cu * size;
             vs[0] = p - r - u; vs[1] = p + r - u; vs[2] = p + r + u; vs[3] = p - r + u;
-            PutQuad(out, n++, vs, col, uvLit);
+            float sd = (float)(i & 31) * 2.0f, ux = q.kind == 7 ? -14.0f : -20.0f;
+            float uvp[4][2] = { { ux, sd }, { ux + 1.0f, sd }, { ux + 1.0f, sd + 1.0f }, { ux, sd + 1.0f } };
+            PutQuad(out, n++, vs, col, uvp);
         }
         else if (q.kind == 2 || q.kind == 3 || q.kind == 5 || q.kind == 6)
         {
@@ -554,10 +581,8 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
             float mx = cg0 > cb0 ? cg0 : cb0;
             float glow = clampf((cr0 - mx * 1.7f) / 255.0f * 2.0f, 0, 1);
             uint8_t cs[4] = { (uint8_t)cr0, (uint8_t)cg0, (uint8_t)cb0, (uint8_t)(glow * 255.0f) };
-            // 塊を箱で書くのは 1 フレームに 256 個まで (1 個で面が 3 枚。枠を使い切ると粒の後に書く塵が欠ける)。超えた分は薄い板 1 枚で書く
-            if (q.kind == 2 && boxes < 256)
+            if (q.kind == 2 && plates-- <= 0)
             {
-                boxes++;
                 // 壁や岩の塊: 角を大きくずらした箱 (割れた塊は直方体にならない)。3 つに 1 つは片側をすぼめた楔、
                 // 3 つに 1 つは薄い板 (剥がれた外壁)。カメラへ向いた面 (多くて 3 つ) だけを書く
                 int form = (int)((h >> 22) % 3);
@@ -988,61 +1013,131 @@ static inline float ss01(float a, float b, float x)
     return t * t * (3 - 2 * t);
 }
 
-// 噴射口に付いた炎 (毎フレーム・描く位置から)。軸に沿った板 (シェーダが芯・広がる炎・加速の節を描く) と、
-// 噴射口の中の光る面 (カメラへ向けた丸い板 2 枚)。軸の板は軸を正面から見るほど潰れるので薄くし、その分は丸い板と粒が受け持つ
+// 炎の殻: 噴き出す向きを軸にした、先で閉じる筒の面。外の炎と中の白い芯の 2 層を、軸のまわりの面で書く。
+// どの向きから見ても同じ太さの立体に見え、真後ろから覗くと筒の奥まで光が詰まって見える (板のように潰れない)。
+// 明るさは、見る線が炎を横切る長さ (面が目へ向くほど長く、軸に沿って覗くほど長い) で決め、輪郭へ向かって薄れる。
+// uv.x = 16 + 根元 0 → 先 1・uv.y = 軸のまわり (0..1) + 段 × 2 (段 0..7 = 外の炎の出力・8..15 = 芯)。
+// h = 出力 (0..1)・far = 遠い船 (面を減らす)
+static int PutFlameShell(uint8_t* out, int n, int cap, V3 cam, V3 cu, V3 base, V3 dir, float L, float R, const float* c, float I, float h, bool far)
+{
+    V3 u0 = norm(cross(dir, fabsf(dir.y) < 0.9f ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }), cu);
+    V3 v0 = cross(dir, u0);
+    int hl = (int)clampf(h * 7.0f + 0.5f, 0, 7);
+    // 芯は根元から短く尖る。出力が高いと、その先に菱形の節 (衝撃の節) が並ぶ所まで伸ばす
+    float coreL = 0.14f + 0.18f * h;
+    bool dia = h > 0.55f;
+    for (int l = 0; l < 2; l++)
+    {
+        int S = l == 0 ? (far ? 6 : 8) : (far ? 5 : 6), G = l == 0 ? (far ? 3 : 5) : (far ? 2 : (dia ? 6 : 3));
+        if (n + S * G > cap) break;
+        float lv = (float)(l == 0 ? hl : hl + 8) * 2.0f;
+        float span = l == 0 ? 1.0f : (dia ? 0.72f : coreL);
+        // 輪の頂点の向きは層ごとに 1 回だけ作る (輪ごとに三角関数を引かない)
+        V3 ringN[8];
+        for (int q = 0; q < S; q++)
+        {
+            float ang = 6.2831853f * q / S;
+            ringN[q] = u0 * cosf(ang) + v0 * sinf(ang);
+        }
+        V3 ringP[2][8];
+        float ringW[2][8];
+        float fa = 0;
+        for (int j = 0; j <= G; j++)
+        {
+            float f = span * (float)j / G;
+            float wr, br;
+            if (l == 0)
+            {
+                // 外の炎: 噴射口の幅から外へ広がり、先の 2 割ですぼまって閉じる。明るさは先へ向かって落ちる (出力が低いほど早く)
+                wr = R * 1.7f * (0.5f + 0.5f * powf(f, 0.7f)) * clampf((1.0f - f) / 0.2f, 0.12f, 1.0f);
+                br = powf(1.0f - f, 0.7f + 1.2f * (1.0f - h)) * clampf(f / 0.04f, 0, 1) * 0.42f;
+            }
+            else if (f <= coreL)
+            {
+                wr = R * 0.72f * (1.0f - f / coreL) + R * 0.06f;
+                br = 0.7f * clampf(f / 0.03f, 0, 1);
+            }
+            else
+            {
+                // 節: 太さが周期で膨らんでは絞られる (絞られた所は暗い)
+                float ph = (f - coreL) * (3.5f + 2.0f * h);
+                float sw = fabsf(sinf(3.1415927f * ph));
+                wr = R * (0.06f + 0.3f * sw) * clampf(1.0f - f * 1.3f, 0, 1) + R * 0.03f;
+                br = (0.2f + 0.8f * sw) * clampf(1.0f - f * 1.3f, 0, 1) * clampf((h - 0.5f) / 0.4f, 0, 1);
+            }
+            V3 pc = base + dir * (L * f);
+            V3* rp = ringP[j & 1];
+            float* rw = ringW[j & 1];
+            float pw = l == 0 ? 1.5f : 0.6f;
+            for (int q = 0; q < S; q++)
+            {
+                V3 nq = ringN[q];
+                rp[q] = pc + nq * wr;
+                V3 vd = norm(cam - rp[q], cu);
+                V3 vp = vd - dir * dot(vd, dir);
+                float sn = len(vp);
+                float nv = sn > 1e-3f ? fabsf(dot(nq, vp)) / sn : 1.0f;
+                float thick = 1.0f / (sn > 0.5f ? sn : 0.5f);
+                // 手前と奥の壁の 2 枚が重なって足されるので半分ずつ
+                rw[q] = powf(nv, pw) * I * br * 0.5f * thick * 255.0f;
+            }
+            if (j > 0)
+            {
+                const V3* pp = ringP[(j - 1) & 1];
+                const float* pv = ringW[(j - 1) & 1];
+                for (int q = 0; q < S; q++)
+                {
+                    int q1 = (q + 1) % S;
+                    V3 vs[4] = { pp[q], pp[q1], rp[q1], rp[q] };
+                    const float ws[4] = { pv[q], pv[q1], rw[q1], rw[q] };
+                    uint8_t col[4][4];
+                    for (int c4 = 0; c4 < 4; c4++)
+                    {
+                        // 芯は白へ寄せる
+                        float k0 = l == 0 ? 0.0f : 0.6f;
+                        col[c4][0] = (uint8_t)clampf((k0 + (1.0f - k0) * c[0]) * ws[c4], 0, 255);
+                        col[c4][1] = (uint8_t)clampf((k0 + (1.0f - k0) * c[1]) * ws[c4], 0, 255);
+                        col[c4][2] = (uint8_t)clampf((k0 + (1.0f - k0) * c[2]) * ws[c4], 0, 255);
+                        col[c4][3] = 0;
+                    }
+                    float ua = (float)q / S, ub = (float)(q + 1) / S;
+                    float uv[4][2] = { { 16.0f + fa, lv + ua }, { 16.0f + fa, lv + ub }, { 16.0f + f, lv + ub }, { 16.0f + f, lv + ua } };
+                    PutQuadC(out, n++, vs, col, uv);
+                }
+            }
+            fa = f;
+        }
+    }
+    return n;
+}
+
+const int FlameQuads = 1536; // 噴射口の炎の殻が使ってよい板の数 (船が多い時に粒と塵の枠を残す)
+
+// 噴射口に付いた炎 (毎フレーム・描く位置から)。軸のまわりの殻 (外の炎と芯) を立体で書く
 int WriteFlames(World* w, FrameArgs* a, V3 cam, V3 cr, V3 cu)
 {
     const float* P = w->prm;
     uint8_t* out = a->fxVerts;
     int n = 0;
-    static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+    int cap = a->fxCap < FlameQuads ? a->fxCap : FlameQuads;
+    V3 cf = cross(cr, cu);
     for (int k = 0; k < w->shipN; k++)
     {
         const Ship& s = w->ship[k];
         if (!s.alive) continue;
+        // カメラの後ろにいる船の炎は書かない (枠を画面に映る船へ残す)
+        if (dot(ld(s.drawP) - cam, cf) < -(w->model[s.model].bound + P[PFlameLen] * 2.0f)) continue;
         V3 np[8], nd[8]; int nid[8];
         int nn = Nozzles(w, s, ld(s.drawP), ldq(s.drawQ), np, nd, nid, 8);
-        for (int j = 0; j < nn && n + 3 <= a->fxCap; j++)
+        for (int j = 0; j < nn; j++)
         {
             float R = (nid[j] == 1 ? 0.55f : 1.0f) * P[PFlameWidth];
             float c[3]; FlameColor(s, nid[j], c);
             float I = (0.5f + 0.5f * s.thr + 0.6f * s.ignite) * P[PFlameGlow];
-            V3 toCam = norm(cam - np[j], cu);
-            float facing = dot(nd[j], toCam);
-            V3 sx = cross(nd[j], toCam);
-            float sinv = len(sx);
-            // 軸の板: 根元 uv.x = 5 → 先 6・uv.y = 横 (0..1) + 出力の段 × 2
-            float fade = ss01(0.06f, 0.45f, sinv);
-            if (fade > 0.01f)
-            {
-                float L = P[PFlameLen] * (0.3f + 0.9f * s.thr + 0.35f * s.ignite) * (nid[j] == 1 ? 0.6f : 1.0f);
-                V3 side = sx * (1.0f / sinv) * (R * 1.7f);
-                V3 tip = np[j] + nd[j] * L;
-                V3 vs[4] = { np[j] - side, np[j] + side, tip + side, tip - side };
-                float lv = (float)(int)clampf(s.thr * 7.0f + s.ignite * 2.0f + 0.5f, 0, 7) * 2.0f;
-                float uv[4][2] = { { 5, lv }, { 5, lv + 1 }, { 6, lv + 1 }, { 6, lv } };
-                float g = I * fade * 255.0f;
-                uint8_t col[4] = { (uint8_t)clampf(c[0] * g, 0, 255), (uint8_t)clampf(c[1] * g, 0, 255), (uint8_t)clampf(c[2] * g, 0, 255), 0 };
-                PutQuad(out, n++, vs, col, uv);
-            }
-            // 噴射口の中の光: 後ろから見るほど明るい (横からは鐘の縁に隠れる分だけ弱く)
-            float f2 = ss01(-0.15f, 0.7f, facing);
-            if (f2 > 0.01f)
-            {
-                V3 at = np[j] + nd[j] * (R * 0.25f);
-                float hs = R * (1.5f + 0.5f * s.thr + 0.6f * s.ignite);
-                float g = I * f2 * 120.0f;
-                uint8_t halo[4] = { (uint8_t)clampf(c[0] * g, 0, 255), (uint8_t)clampf(c[1] * g, 0, 255), (uint8_t)clampf(c[2] * g, 0, 255), 0 };
-                V3 r = cr * hs, u = cu * hs;
-                V3 vs[4] = { at - r - u, at + r - u, at + r + u, at - r + u };
-                PutQuad(out, n++, vs, halo, uvRound);
-                float cs = R * 0.8f;
-                float gc = I * f2 * 200.0f;
-                uint8_t core[4] = { (uint8_t)clampf((0.6f + 0.4f * c[0]) * gc, 0, 255), (uint8_t)clampf((0.6f + 0.4f * c[1]) * gc, 0, 255), (uint8_t)clampf((0.6f + 0.4f * c[2]) * gc, 0, 255), 0 };
-                r = cr * cs; u = cu * cs;
-                V3 vc[4] = { at - r - u, at + r - u, at + r + u, at - r + u };
-                PutQuad(out, n++, vc, core, uvRound);
-            }
+            float L = P[PFlameLen] * (0.3f + 0.9f * s.thr + 0.35f * s.ignite) * (nid[j] == 1 ? 0.6f : 1.0f);
+            float h = clampf(s.thr + s.ignite * 0.3f, 0, 1);
+            V3 rel = np[j] - cam;
+            n = PutFlameShell(out, n, cap, cam, cu, np[j], nd[j], L, R, c, I, h, dot(rel, rel) > 700.0f * 700.0f);
         }
     }
     return n;
@@ -1064,21 +1159,11 @@ static int PutMuzzleFlash(uint8_t* out, int n, int cap, V3 cam, V3 cr, V3 cu, V3
     if (age >= dur || n + 3 > cap) return n;
     float u = age / dur;
     float e = (1.0f - u) * (1.0f - u);
-    V3 toCam = norm(cam - mp, cu);
-    V3 sx = cross(d, toCam);
-    float sinv = len(sx);
-    float fade = ss01(0.06f, 0.45f, sinv);
-    if (fade > 0.01f)
     {
-        // 出た直後に伸び切り (最初の 1/4 で)、あとは明るさだけが落ちる
+        // 砲口から前へ噴く光は炎と同じ殻で書く (どの向きから見ても立体)。出た直後に伸び切り (最初の 1/4 で)、あとは明るさだけが落ちる
         float L = S * (7.0f + 5.0f * h1) * (0.55f + 0.45f * clampf(u * 4.0f, 0, 1));
-        V3 side = sx * (1.0f / sinv) * (S * 1.6f);
-        V3 tip = mp + d * L;
-        V3 vs[4] = { mp - side, mp + side, tip + side, tip - side };
-        float uv[4][2] = { { 5, 0 }, { 5, 1 }, { 6, 1 }, { 6, 0 } };
-        float g = e * fade * 330.0f;
-        uint8_t col[4] = { (uint8_t)clampf(c[0] * g, 0, 255), (uint8_t)clampf(c[1] * g, 0, 255), (uint8_t)clampf(c[2] * g, 0, 255), 0 };
-        PutQuad(out, n++, vs, col, uv);
+        V3 rel = mp - cam;
+        n = PutFlameShell(out, n, cap - 2, cam, cu, mp, d, L, S * 0.94f, c, e * 1.3f, 0.0f, dot(rel, rel) > 500.0f * 500.0f);
     }
     V3 at = mp + d * (0.5f * S);
     float hs = S * 6.0f * (1.0f + 0.3f * u);
@@ -1100,6 +1185,8 @@ static int PutMuzzleFlash(uint8_t* out, int n, int cap, V3 cam, V3 cr, V3 cu, V3
 int WriteMuzzle(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
 {
     uint8_t* out = a->fxVerts;
+    // 砲口の閃光が使ってよい板は 512 枚まで (船が多く同時に撃っても、後から書く粒と塵の枠を残す)
+    int cap = a->fxCap < n + 512 ? a->fxCap : n + 512;
     for (int k = 0; k < w->shipN; k++)
     {
         const Ship& s = w->ship[k];
@@ -1131,7 +1218,7 @@ int WriteMuzzle(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
             V3 d = norm(rot(q, ldv), rot(q, v3(0, 0, 1)));
             uint32_t h = Hash32((main ? s.mzSeed : 0x9e3779b9u * (uint32_t)(mk.id + 1)) + (uint32_t)i * 7919u + (uint32_t)k * 104729u);
             float h1 = (float)(h & 1023) / 1023.0f, h2 = (float)((h >> 10) & 1023) / 1023.0f;
-            n = PutMuzzleFlash(out, n, a->fxCap, cam, cr, cu, mp, d, main ? c : red, main ? (big ? 2.2f : 1.0f) : 0.8f, age, du, h1, h2);
+            n = PutMuzzleFlash(out, n, cap, cam, cr, cu, mp, d, main ? c : red, main ? (big ? 2.2f : 1.0f) : 0.8f, age, du, h1, h2);
         }
     }
     return n;
@@ -1269,7 +1356,7 @@ static void FxGouge(World* w, V3 p, V3 n, V3 beamDir, float K)
     V3 out = norm(n - beamDir * 0.35f, n);
     // 遠く (1200 より先) では細かいガラスを出さない (粒の枠を船の爆発や煙に残す)
     bool nearCam = dot(p - ld(w->camP), p - ld(w->camP)) < 1200.0f * 1200.0f;
-    Emit(w, 0, p + out * (2.0f * K), out * 4.0f, rr(w, 0.25f, 0.4f), 6.0f * K, 11.0f * K, 1.5f, fire0, fire1);
+    Emit(w, 8, p + out * (2.0f * K), out * 4.0f, rr(w, 0.25f, 0.4f), 6.0f * K, 11.0f * K, 1.5f, fire0, fire1);
     for (int i = 0; i < 4; i++)
     {
         V3 d = norm(out + rdir(w) * 0.75f, out);
@@ -1690,12 +1777,18 @@ static int WriteAbyssMotes(World* w, FrameArgs* a, int n, const Ship& s, V3 cam,
             if (I < 0.02f) continue;
             float sz = (fire ? 6.0f + 70.0f * powf(f, 1.1f) : 1.8f + 30.0f * powf(f, 1.3f)) * K;
             float tall = fire ? 1.6f - 0.5f * curl : 3.6f - 2.6f * curl;
-            // 燃える煙は煤で光を遮る (a = 覆う割合・色は a を掛けた後の値)。線香の煙は淡く光を散らすだけ (a = 0 = 足して描く)
-            float A_ = fire ? 0.5f * I : 0.0f;
-            uint8_t col[4] = { (uint8_t)clampf(fire ? 46.0f * A_ : 84.0f * I, 0, 255), (uint8_t)clampf(fire ? 36.0f * A_ : 82.0f * I, 0, 255), (uint8_t)clampf(fire ? 32.0f * A_ : 90.0f * I, 0, 255), (uint8_t)clampf(255.0f * A_, 0, 255) };
-            V3 r = cr * sz, u = cu * (sz * tall);
+            // どちらもその場の光を受ける塊 (色 = 煙の色 × 覆う割合・a = 覆う割合)。燃える煙は煤で濃く、線香の煙は薄い。
+            // 縦は世界の上へ伸ばす (カメラの上へ伸ばすと、機体を傾けた時に煙の柱ごと傾く)
+            float A_ = (fire ? 0.5f : 0.2f) * I;
+            uint8_t col[4] = { (uint8_t)clampf((fire ? 46.0f : 150.0f) * A_, 0, 255), (uint8_t)clampf((fire ? 36.0f : 146.0f) * A_, 0, 255), (uint8_t)clampf((fire ? 32.0f : 158.0f) * A_, 0, 255), (uint8_t)clampf(255.0f * A_, 0, 255) };
+            V3 tc = (cam - p) * (1.0f / (dist + 1e-3f));
+            V3 rx = norm(cross(v3(0, 1, 0), tc), cr);
+            V3 uy = norm(cross(tc, rx), v3(0, 1, 0));
+            V3 r = rx * sz, u = uy * (sz * tall);
             V3 vs[4] = { p - r - u, p + r - u, p + r + u, p - r + u };
-            PutQuad(out, n++, vs, col, uvRound);
+            float sd = (float)((j + b * 7) & 31) * 2.0f;
+            float uvp[4][2] = { { -14, sd }, { -13, sd }, { -13, sd + 1 }, { -14, sd + 1 } };
+            PutQuad(out, n++, vs, col, uvp);
         }
     }
     return n;
@@ -2417,7 +2510,7 @@ static void FxCrackDebris(World* w, V3 p, V3 n, float k)
         q->g = Gravity;
     }
     for (int i = 0; i < (int)(3.0f * fx + 1.0f); i++)
-        Emit(w, 0, p + n * rr(w, 1, 4) + rdir(w) * 3.0f, n * rr(w, 3, 9) + v3(rr(w, -3, 3), rr(w, -1, 3), rr(w, -3, 3)), rr(w, 3.0f, 5.0f),
+        Emit(w, 7, p + n * rr(w, 1, 4) + rdir(w) * 3.0f, n * rr(w, 3, 9) + v3(rr(w, -3, 3), rr(w, -1, 3), rr(w, -3, 3)), rr(w, 3.0f, 5.0f),
              rr(w, 6, 10), rr(w, 22, 34) * (0.6f + 0.6f * k), 0.5f, dust0, dust1);
 }
 
@@ -2657,7 +2750,7 @@ void FxBreach(World* w, int idx, V3 dir, float power, int push)
     {
         // 裂けた所から中の空気が噴き出す (白く膨らんで冷める)
         for (int i = 0; i < (int)(6 * k) + 3; i++)
-            Emit(w, 0, hp, sv * 0.7f + norm(out + rdir(w) * 0.35f) * rr(w, 10, 26), rr(w, 0.6f, 1.1f), rr(w, 1.5f, 2.5f), rr(w, 6, 11) * k, 1.6f, vent0, vent1, rr(w, 0, 0.15f));
+            Emit(w, 7, hp, sv * 0.7f + norm(out + rdir(w) * 0.35f) * rr(w, 10, 26), rr(w, 0.6f, 1.1f), rr(w, 1.5f, 2.5f), rr(w, 6, 11) * k, 1.6f, vent0, vent1, rr(w, 0, 0.15f));
     }
     int frags = power >= 0.8f ? 3 : 1;
     for (int i = 0; i < frags; i++)
@@ -2745,10 +2838,10 @@ void StepDamage(World* w, float dt)
             continue;
         }
         // 煙は船の速さを少し残して出し、後ろへ流れて広がる
-        Emit(w, 0, p, sv * 0.6f + n * rr(w, 2, 6) + rdir(w) * 1.5f, rr(w, 1.4f, 2.2f) * (1.0f + hurt), rr(w, 1.6f, 2.4f), rr(w, 7, 11) * (1.0f + hurt * 0.6f), 1.0f, smoke0, smoke1);
+        Emit(w, 7, p, sv * 0.6f + n * rr(w, 2, 6) + rdir(w) * 1.5f, rr(w, 1.4f, 2.2f) * (1.0f + hurt), rr(w, 1.6f, 2.4f), rr(w, 7, 11) * (1.0f + hurt * 0.6f), 1.0f, smoke0, smoke1);
         if (frac < 0.45f)
         {
-            Emit(w, 0, p + n * 0.6f, sv * 0.8f + n * rr(w, 3, 8), rr(w, 0.25f, 0.45f), rr(w, 2.4f, 3.4f) * (1.0f + hurt), rr(w, 1.0f, 1.6f), 2.0f, fire0, fire1);
+            Emit(w, 8, p + n * 0.6f, sv * 0.8f + n * rr(w, 3, 8), rr(w, 0.25f, 0.45f), rr(w, 2.4f, 3.4f) * (1.0f + hurt), rr(w, 1.0f, 1.6f), 2.0f, fire0, fire1);
             AddLight(w, p + n * 2.0f, 26.0f, 1.0f, 0.5f, 0.2f, 0.12f, k, lp + norm(lp, v3(0, 1, 0)) * 2.0f, 700 + k);
         }
         if (frac < 0.3f && rnd(w) < 0.25f)
@@ -2781,8 +2874,8 @@ void StepFrags(World* w, float dt)
             Emit(w, 0, p, v * 0.2f + rdir(w), rr(w, 0.5f, 0.9f), rr(w, 0.9f, 1.5f) * (1.0f - t), 0.2f, 1.2f, gold0, gold1);
             continue;
         }
-        Emit(w, 0, p, v * 0.15f + rdir(w) * 1.2f, rr(w, 1.0f, 1.7f), rr(w, 0.8f, 1.3f), rr(w, 3.5f, 5.5f) * (1.0f - t * 0.5f), 1.2f, smoke0, smoke1);
-        if (t < 0.6f) Emit(w, 0, p, v * 0.3f, rr(w, 0.18f, 0.3f), rr(w, 1.2f, 1.8f), 0.5f, 1.5f, fire0, fire1);
+        Emit(w, 7, p, v * 0.15f + rdir(w) * 1.2f, rr(w, 1.0f, 1.7f), rr(w, 0.8f, 1.3f), rr(w, 3.5f, 5.5f) * (1.0f - t * 0.5f), 1.2f, smoke0, smoke1);
+        if (t < 0.6f) Emit(w, 8, p, v * 0.3f, rr(w, 0.18f, 0.3f), rr(w, 1.2f, 1.8f), 0.5f, 1.5f, fire0, fire1);
     }
 }
 
@@ -2799,7 +2892,7 @@ void FxScrape(World* w, V3 p, V3 n, V3 v, float k)
         Emit(w, 1, p, t * 0.55f + d * rr(w, 20, 60), rr(w, 0.15f, 0.35f), 0.45f, 0.15f, 3.0f, spark0, spark1);
     }
     if (rnd(w) < 0.5f + k)
-        Emit(w, 0, p + rdir(w) * 1.5f, n * rr(w, 2, 6) + t * 0.2f, rr(w, 0.8f, 1.4f), 3.0f, 9.0f, 1.2f, dust0, dust1);
+        Emit(w, 7, p + rdir(w) * 1.5f, n * rr(w, 2, 6) + t * 0.2f, rr(w, 0.8f, 1.4f), 3.0f, 9.0f, 1.2f, dust0, dust1);
     AddLight(w, p, 30.0f, 1.0f, 0.6f, 0.3f, 0.08f, -1, v3(0, 0, 0), 900);
 }
 
@@ -2972,7 +3065,7 @@ void StepTopple(World* w, Ruin& r, float dt)
         if (rnd(w) < 22.0f * k * dt)
         {
             V3 p = onAxis(hbY);
-            Emit(w, 0, p, v3(ux, 0, uz) * rr(w, 6, 18) + v3(0, rr(w, 0, 8), 0), rr(w, 1.6f, 2.8f), rr(w, 8, 14), rr(w, 26, 42), 0.9f, puff0, puff1);
+            Emit(w, 7, p, v3(ux, 0, uz) * rr(w, 6, 18) + v3(0, rr(w, 0, 8), 0), rr(w, 1.6f, 2.8f), rr(w, 8, 14), rr(w, 26, 42), 0.9f, puff0, puff1);
         }
         return;
     }
@@ -2985,7 +3078,7 @@ void StepTopple(World* w, Ruin& r, float dt)
         V3 p = v3(ax + ux * a + vx * s, r.c[1] + rr(w, 2, 14), az + uz * a + vz * s);
         float side = s >= 0 ? 1.0f : -1.0f;
         V3 out = v3(vx * side + ux * 0.3f, 0, vz * side + uz * 0.3f);
-        Emit(w, 0, p, out * rr(w, 14, 40) + v3(0, rr(w, 3, 14), 0), rr(w, 3.0f, 5.5f), rr(w, 14, 26), rr(w, 50, 90), 0.7f, dust0, dust1);
+        Emit(w, 7, p, out * rr(w, 14, 40) + v3(0, rr(w, 3, 14), 0), rr(w, 3.0f, 5.5f), rr(w, 14, 26), rr(w, 50, 90), 0.7f, dust0, dust1);
     }
     // 着いた瞬間の 0.6 秒: 塊が筋から跳ねる
     if (since < 0.6f && rnd(w) < 90.0f * dt)
@@ -3029,7 +3122,7 @@ void StepRuins(World* w, float dt)
         {
             V3 p = edge(r.c[1] + rr(w, 2, 12));
             V3 out = norm(v3(p.x - r.c[0], 0, p.z - r.c[2]), v3(1, 0, 0));
-            Emit(w, 0, p, out * rr(w, 18, 45) + v3(0, rr(w, 2, 10), 0), rr(w, 3.0f, 5.0f), rr(w, 14, 24), rr(w, 50, 80), 0.7f, dust0, dust1);
+            Emit(w, 7, p, out * rr(w, 18, 45) + v3(0, rr(w, 2, 10), 0), rr(w, 3.0f, 5.0f), rr(w, 14, 24), rr(w, 50, 80), 0.7f, dust0, dust1);
         }
         if (falling)
         {
@@ -3044,7 +3137,7 @@ void StepRuins(World* w, float dt)
             {
                 V3 p = edge(top);
                 V3 out = norm(v3(p.x - r.c[0], 0, p.z - r.c[2]), v3(1, 0, 0));
-                Emit(w, 0, p, out * rr(w, 8, 20) + v3(0, rr(w, 0, 8), 0), rr(w, 1.5f, 2.6f), rr(w, 8, 14), rr(w, 26, 40), 0.9f, puff0, puff1);
+                Emit(w, 7, p, out * rr(w, 8, 20) + v3(0, rr(w, 0, 8), 0), rr(w, 1.5f, 2.6f), rr(w, 8, 14), rr(w, 26, 40), 0.9f, puff0, puff1);
             }
         }
     }
@@ -3207,7 +3300,7 @@ void DebrisSplit(World* w, int ai, V3 at)
     // 割れ目から粉と小さな欠片
     static const uint8_t d0[4] = { 78, 62, 60, 200 }, d1[4] = { 26, 20, 21, 0 };
     static const uint8_t r0[4] = { 70, 60, 60, 235 }, r1[4] = { 40, 34, 36, 200 };
-    Emit(w, 0, at, v3(rr(w, -5, 5), rr(w, 1, 6), rr(w, -5, 5)), rr(w, 3.0f, 5.0f), rr(w, 6, 12), rr(w, 24, 40), 0.8f, d0, d1);
+    Emit(w, 7, at, v3(rr(w, -5, 5), rr(w, 1, 6), rr(w, -5, 5)), rr(w, 3.0f, 5.0f), rr(w, 6, 12), rr(w, 24, 40), 0.8f, d0, d1);
     for (int i = 0; i < 3; i++)
         Emit(w, 2, at, v3(rr(w, -9, 9), rr(w, 2, 12), rr(w, -9, 9)), rr(w, 1.0f, 2.2f), rr(w, 1.2f, 3.0f), rr(w, 1.2f, 3.0f), 0.2f, r0, r1);
 }
@@ -3242,7 +3335,7 @@ void DebrisPair(World* w, int ai, int bi)
     if (hit > 6.0f && rnd(w) < 0.25f)
     {
         static const uint8_t d0[4] = { 70, 55, 55, 190 }, d1[4] = { 24, 18, 19, 0 };
-        Emit(w, 0, hp, v3(rr(w, -6, 6), rr(w, 1, 6), rr(w, -6, 6)), rr(w, 3.0f, 5.0f), rr(w, 8, 14), rr(w, 26, 46), 0.8f, d0, d1);
+        Emit(w, 7, hp, v3(rr(w, -6, 6), rr(w, 1, 6), rr(w, -6, 6)), rr(w, 3.0f, 5.0f), rr(w, 8, 14), rr(w, 26, 46), 0.8f, d0, d1);
     }
 }
 
@@ -3298,7 +3391,7 @@ void DebrisWorld(World* w, int ai)
         float k = clampf(hit / 20.0f, 0, 1) * clampf(vol / 3000.0f, 0.3f, 1.5f);
         int n = (int)(1 + 3 * k * w->fxScale);
         for (int i = 0; i < n; i++)
-            Emit(w, 0, hp + v3(rr(w, -4, 4), 1, rr(w, -4, 4)), v3(rr(w, -14, 14), rr(w, 2, 10), rr(w, -14, 14)), rr(w, 3.5f, 6.0f), rr(w, 10, 18), rr(w, 40, 80), 0.75f, d0, d1);
+            Emit(w, 7, hp + v3(rr(w, -4, 4), 1, rr(w, -4, 4)), v3(rr(w, -14, 14), rr(w, 2, 10), rr(w, -14, 14)), rr(w, 3.5f, 6.0f), rr(w, 10, 18), rr(w, 40, 80), 0.75f, d0, d1);
         if (rnd(w) < 0.5f * k)
             Emit(w, 2, hp + v3(0, 2, 0), v3(rr(w, -10, 10), rr(w, 6, 16), rr(w, -10, 10)), rr(w, 1.2f, 2.4f), rr(w, 1.5f, 4.0f), rr(w, 1.5f, 4.0f), 0.2f, r0, r1);
         if (hit > 9.0f && w->rubbleT <= 0) { Emit(w, EvRubble, -1, a.bld, 0, hp, k); w->rubbleT = 0.12f; }
@@ -3463,9 +3556,9 @@ void StepBurns(World* w, float dt)
         V3 p = ld(b.p), n = ld(b.n);
         bool nearCam = dot(p - ld(w->camP), p - ld(w->camP)) < 900.0f * 900.0f;
         if (rnd(w) < 5.0f * dt)
-            Emit(w, 0, p + n * 3.0f + rdir(w) * 2.0f, n * rr(w, 3, 8) + v3(rr(w, -2, 2), rr(w, 10, 18), rr(w, -2, 2)), rr(w, 3.0f, 4.5f), rr(w, 7, 11), rr(w, 30, 46), 0.3f, smoke0, smoke1);
+            Emit(w, 7, p + n * 3.0f + rdir(w) * 2.0f, n * rr(w, 3, 8) + v3(rr(w, -2, 2), rr(w, 10, 18), rr(w, -2, 2)), rr(w, 3.0f, 4.5f), rr(w, 7, 11), rr(w, 30, 46), 0.3f, smoke0, smoke1);
         if (nearCam && rnd(w) < 6.0f * dt)
-            Emit(w, 0, p + n * 1.5f + rdir(w) * 2.5f, n * rr(w, 2, 5) + v3(0, rr(w, 4, 9), 0), rr(w, 0.3f, 0.6f), rr(w, 4, 7), rr(w, 2, 3), 1.0f, fire0, fire1);
+            Emit(w, 8, p + n * 1.5f + rdir(w) * 2.5f, n * rr(w, 2, 5) + v3(0, rr(w, 4, 9), 0), rr(w, 0.3f, 0.6f), rr(w, 4, 7), rr(w, 2, 3), 1.0f, fire0, fire1);
         if (nearCam && rnd(w) < 2.0f * dt)
             Emit(w, 1, p + n * 2.0f, (n + rdir(w) * 0.6f + v3(0, 1, 0)) * rr(w, 12, 26), rr(w, 0.5f, 1.1f), 0.35f, 0.12f, 1.2f, ember0, ember1);
     }
@@ -3486,9 +3579,9 @@ void StepCarFires(World* w, float dt)
         float k = c.age < 25.0f ? 1.0f : 1.0f - (c.age - 25.0f) / 50.0f;
         bool nearCam = dot(p - ld(w->camP), p - ld(w->camP)) < 700.0f * 700.0f;
         if (rnd(w) < 4.0f * k * dt)
-            Emit(w, 0, p + v3(rr(w, -1.5f, 1.5f), 1.5f, rr(w, -1.5f, 1.5f)), v3(rr(w, -1.5f, 1.5f), rr(w, 7, 13), rr(w, -1.5f, 1.5f)), rr(w, 3.0f, 4.5f), rr(w, 2.5f, 3.5f), rr(w, 16, 26) * (0.6f + 0.4f * k), 0.3f, smoke0, smoke1);
+            Emit(w, 7, p + v3(rr(w, -1.5f, 1.5f), 1.5f, rr(w, -1.5f, 1.5f)), v3(rr(w, -1.5f, 1.5f), rr(w, 7, 13), rr(w, -1.5f, 1.5f)), rr(w, 3.0f, 4.5f), rr(w, 2.5f, 3.5f), rr(w, 16, 26) * (0.6f + 0.4f * k), 0.3f, smoke0, smoke1);
         if (nearCam && c.age < 25.0f && rnd(w) < 9.0f * dt)
-            Emit(w, 0, p + v3(rr(w, -1.8f, 1.8f), rr(w, 0.5f, 1.5f), rr(w, -1.8f, 1.8f)), v3(0, rr(w, 3, 6), 0), rr(w, 0.3f, 0.55f), rr(w, 1.6f, 2.6f), rr(w, 0.8f, 1.4f), 1.0f, fire0, fire1);
+            Emit(w, 8, p + v3(rr(w, -1.8f, 1.8f), rr(w, 0.5f, 1.5f), rr(w, -1.8f, 1.8f)), v3(0, rr(w, 3, 6), 0), rr(w, 0.3f, 0.55f), rr(w, 1.6f, 2.6f), rr(w, 0.8f, 1.4f), 1.0f, fire0, fire1);
     }
 }
 

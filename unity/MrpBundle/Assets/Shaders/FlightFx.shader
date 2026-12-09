@@ -4,7 +4,11 @@
 // uv.x < -7.5 = 街の低い所に漂う霧の塊 (uv.x + 10 と uv.y が板の中)・uv.x < -1.5 = 画面の中で回る固い欠片の板 (今は書く側が使っていない・立体の欠片は下の uv.x < -15.5。岩・ゴミ・外板の破片 (形 4〜6)・ちぎれた花びら (形 7)。uv.x + 4 と uv.y の小数が板の中・uv.y の 2 ごとが形の番号。縁はくっきり・左上から光が当たった濃淡)。
 // uv.x < -15.5 = 立体の欠片の面 (uv.x + 17 と uv.y の小数が面の中・uv.y の 2 ごとが形の番号・8 = 面いっぱい。C++ が世界の中で回る箱と薄い板の面を書き、
 // 陰は面の本当の向きと、その場の光 (場所の光・化物の光・一瞬の光) から出す。頂点の a = 自分で光る割合 (焼けた塊)。見る向きを変えると形も陰も変わる)・
-// uv.x < -11.5 = 光を受ける煙と灰 (uv.x + 14 と uv.y が板の中。板を球のふくらみとして扱い、その場の光の向きで明るい側と陰の側を分ける。頂点の色 = 煙の色 × 隠す量)。
+// uv.x < -11.5 = 光を受ける煙と灰 (uv.x + 14 と uv.y の小数が板の中・uv.y の 2 ごとが粒の番号。板を球として扱い、その場の光の向きで明るい側と陰の側を分ける。
+// こぶの模様は球の面の世界での向きから読むので、見る向きを変えると球を回り込んだように模様も陰も動く。頂点の色 = 煙の色 × 隠す量)・
+// uv.x < -18.5 = 火の塊 (uv.x + 20 と uv.y の小数が板の中・uv.y の 2 ごとが粒の番号。煙と同じ球の扱いで、沸き立つ熱い筋と煤の殻を球の面に描く。
+// 頂点の色 = 炎の色・a = 煤が後ろを隠す量)・
+// uv.x 15.5..18 = 噴射口の炎の殻 (uv.x - 16 = 根元 0 → 先 1・uv.y の小数 = 軸のまわり・2 ごとが段: 0..7 = 外の炎の出力・8..15 = 白い芯)。
 // 色は乗算済み: rgb = 足す光・a = 後ろを隠す量。炎は光りながら少し隠し、黒煙は光らずに隠す (One / OneMinusSrcAlpha)。
 // 丸い板はノイズで縁を崩して、きれいな円に見せない
 Shader "MRP/FlightFx"
@@ -42,8 +46,9 @@ Shader "MRP/FlightFx"
             struct v2f { float4 pos : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; float2 wn : TEXCOORD1; float3 wp : TEXCOORD2; };
 
             // その場の光を面の向き n で受けた明るさ。場所の光 (上からの空の分を少し多く)・化物の光・一瞬の光 4 つ (柱・当たり所・熾火・爆発)。
-            // wrap = 光に背いた側へどれだけ回り込むか (煙は 0.45・固い面は 0.15)
-            float3 FxLight(float3 wp, float3 n, float wrap)
+            // wrap = 光に背いた側へどれだけ回り込むか (煙は 0.45・固い面は 0.15)。
+            // through = 一瞬の光が塊を透かして届く割合 (煙だけ。爆発の火を包んだ煙が、火の側を向いていない面でも内から照らされる)
+            float3 FxLight(float3 wp, float3 n, float wrap, float through)
             {
                 float3 l = _MrpFltAmb.rgb * (0.34 + 0.2 * n.y) * (1.0 - 0.6 * saturate(_MrpCity.x));
                 float3 Lb = _MrpFltBoss.xyz - wp;
@@ -56,7 +61,7 @@ Shader "MRP/FlightFx"
                     float r = _MrpFltLights[k * 2].w;
                     float d2 = dot(L, L);
                     float att = saturate(1.0 - d2 / (r * r + 1e-3));
-                    l += _MrpFltLights[k * 2 + 1].rgb * (att * att * saturate(dot(n, L * rsqrt(d2 + 1e-4)) * (1.0 - wrap) + wrap));
+                    l += _MrpFltLights[k * 2 + 1].rgb * (att * att * max(saturate(dot(n, L * rsqrt(d2 + 1e-4)) * (1.0 - wrap) + wrap), through));
                 }
                 return l;
             }
@@ -76,6 +81,18 @@ Shader "MRP/FlightFx"
             half4 frag(v2f i) : SV_Target
             {
                 float m;
+                if (i.uv.x >= 15.5)
+                {
+                    // 噴射口の炎の殻 (軸のまわりの筒の面)。輪郭への薄れと先への薄れは頂点の色に入っている。
+                    // ここでは噴き出す向きへ速く流れる濃淡を乗せる (軸のまわりでは継ぎ目なく回る)。芯はほぼ一定の白
+                    float a = i.uv.x - 16.0;
+                    float lv = floor(i.uv.y * 0.5);
+                    float ang = i.uv.y - lv * 2.0;
+                    float n1 = tex2D(_Noise, float2(a * 1.6 - _Time.y * 6.0, ang * 2.0 + lv * 0.13)).r;
+                    float n2 = tex2D(_Noise, float2(a * 3.7 - _Time.y * 9.5, ang * 3.0 + 0.4)).r;
+                    m = lv > 7.5 ? 0.8 + 0.4 * n1 : 0.3 + 0.9 * n1 + 0.7 * n1 * n2;
+                    return half4(i.color.rgb * m * (1.0 + _MrpFltHdr), 0);
+                }
                 if (i.uv.x >= 12.5)
                 {
                     // 化物の光の柱の殻 (軸のまわりの筒の面): d = 目からの距離・ang = 軸のまわり 0..1・lv = 層。
@@ -121,6 +138,28 @@ Shader "MRP/FlightFx"
                     // 白い芯は画面の仕上げで強くにじむほど明るく (光の量の重さ)
                     return half4(i.color.rgb * m * (1.0 + _MrpFltHdr * (lv > 1.5 && lv < 2.5 ? 2.4 : 1.0)), 0);
                 }
+                if (i.uv.x < -18.5)
+                {
+                    // 火の塊: 板を球として扱い、球の面の世界での向き n0 から模様を読む (見る向きを変えると、球を回り込んだように模様が動く)。
+                    // 模様は上へ昇りながら沸く。濃淡の高い所が熱い筋 (白へ寄る)・低い所は冷めた煤の殻で、頂点の a の分だけ後ろを隠す。
+                    // 縁は同じ模様で崩す (向きを変えると輪郭の形も変わる)
+                    float k = floor(i.uv.y * 0.5);
+                    float2 d = float2(i.uv.x + 20.0, i.uv.y - k * 2.0) * 2.0 - 1.0;
+                    float r2 = dot(d, d);
+                    float z = sqrt(saturate(1.0 - r2));
+                    float3 cr = UNITY_MATRIX_V[0].xyz, cu = UNITY_MATRIX_V[1].xyz;
+                    float3 vdir = normalize(_WorldSpaceCameraPos - i.wp);
+                    float3 n0 = cr * d.x + cu * d.y + vdir * z;
+                    float sd = k * 0.173;
+                    float n1 = tex2D(_Noise, n0.xz * 0.42 + float2(n0.y * 0.3 + sd, sd * 1.7 - n0.y * 0.25 - _Time.y * 0.32)).r;
+                    float n2 = tex2D(_Noise, n0.zx * 0.95 + float2(sd * 2.3 - _Time.y * 0.55, n0.y * 0.8 + sd)).r;
+                    float r = sqrt(r2) * (0.74 + 0.55 * n1);
+                    float mk = 1.0 - smoothstep(0.62, 0.98, r);
+                    float heat = saturate(n1 * n2 * 3.2 + z * 0.3 - 0.3);
+                    float3 hot = i.color.rgb + 0.35 * max(i.color.r, max(i.color.g, i.color.b)) * float3(1.0, 0.9, 0.7);
+                    float3 c = lerp(i.color.rgb * 0.16, hot, heat * heat) * (0.4 + 0.9 * heat);
+                    return half4(c * mk * (1.0 + _MrpFltHdr * 0.6 * heat), i.color.a * mk * (1.0 - 0.5 * heat));
+                }
                 if (i.uv.x < -15.5)
                 {
                     // 立体の欠片の面: 形の番号で輪郭を切り (8 = 面いっぱい・7 = 花びらの欠片・4〜6 = 裂けた板・1〜3 = いびつな塊・0 = 四角寄り)、
@@ -161,7 +200,7 @@ Shader "MRP/FlightFx"
                     // 縁から見て面積がほぼ無い面は向きが出ないので、カメラへ向いた面として扱う
                     if (dot(fn, fn) < 1e-12) n = vdir;
                     if (dot(n, vdir) < 0.0) n = -n;
-                    float3 lit = FxLight(i.wp, n, 0.15);
+                    float3 lit = FxLight(i.wp, n, 0.15, 0.0);
                     // 頂点の a = 自分で光る割合 (焼けて赤い塊は光を受けなくても見える)
                     float glow = i.color.a;
                     float3 c = i.color.rgb * (lit * (1.0 - glow) * 2.4 + glow * 1.6);
@@ -172,18 +211,23 @@ Shader "MRP/FlightFx"
                     // 光を受ける煙と灰: 板を球のふくらみとして扱う。ノイズで縁を崩し、同じノイズでふくらみの向きもずらして
                     // こぶのある塊にする。板はカメラを向いているので、ふくらみの向きはカメラの右・上・手前から作る。
                     // その場の光へ向いた側が明るく、背いた側は陰になる (柱や熾火のそばを通ると、塊の片側だけが照らされる)
-                    float2 d = float2(i.uv.x + 14.0, i.uv.y) * 2.0 - 1.0;
-                    float n1 = tex2D(_Noise, float2(i.uv.x + 14.0, i.uv.y) * 0.6 + i.wn).r;
-                    float n2 = tex2D(_Noise, float2(i.uv.y, i.uv.x + 14.0) * 1.3 - i.wn * 1.7 + 0.37).r;
+                    float k = floor(i.uv.y * 0.5);
+                    float2 d = float2(i.uv.x + 14.0, i.uv.y - k * 2.0) * 2.0 - 1.0;
+                    float3 cr = UNITY_MATRIX_V[0].xyz, cu = UNITY_MATRIX_V[1].xyz;
+                    float3 vdir = normalize(_WorldSpaceCameraPos - i.wp);
+                    // 球の面の世界での向き。こぶの模様はここから読む (カメラが回ると、球の別の側の模様が見えてくる)
+                    float z0 = sqrt(saturate(1.0 - dot(d, d)));
+                    float3 n0 = cr * d.x + cu * d.y + vdir * z0;
+                    float sd = k * 0.173;
+                    float n1 = tex2D(_Noise, n0.xz * 0.38 + float2(n0.y * 0.27 + sd, sd * 1.7 - n0.y * 0.21) + i.wn * 0.15).r;
+                    float n2 = tex2D(_Noise, n0.zx * 0.8 + float2(sd * 2.3, n0.y * 0.7 + sd) - i.wn * 0.2).r;
                     float r = length(d) * (0.8 + n1 * 0.42);
                     float m = saturate(1.0 - r);
                     m = m * m * (3.0 - 2.0 * m);
                     float2 db = d + (float2(n1, n2) - 0.5) * 1.1;
-                    float z = sqrt(saturate(1.0 - dot(d, d))) + 0.3;
-                    float3 cr = UNITY_MATRIX_V[0].xyz, cu = UNITY_MATRIX_V[1].xyz;
-                    float3 vdir = normalize(_WorldSpaceCameraPos - i.wp);
+                    float z = z0 + 0.3;
                     float3 n = normalize(cr * db.x + cu * db.y + vdir * z);
-                    float3 lit = FxLight(i.wp, n, 0.45);
+                    float3 lit = FxLight(i.wp, n, 0.45, 0.3);
                     // こぶの谷は少し暗い (塊の中で光が届きにくい所)
                     float occ = 0.7 + 0.3 * n2;
                     return half4(i.color.rgb * lit * occ * 2.4 * m, i.color.a * m);
