@@ -237,9 +237,40 @@ internal static partial class MrpBodySkin
         if (lv.M) UnityEngine.Object.Destroy(lv.M);
     }
 
-    // head = 頭の組 (胴の組より手前に置き、名前を帽子の高さへ上げる)
-    private static void Layers(Dictionary<IntPtr, LayerView> views, HatParent hp, CosmeticsLayer layer, LayerArt art, bool show, SpriteRenderer body, float bodyZ, bool head)
+    // 胴と頭の組が同じフレームに読む体の値 (1 度だけ読んで両方へ渡す。On = 描いてよい)
+    private struct BodyFrame
     {
+        public bool On, Flip;
+        public SpriteRenderer Body;
+        public Sprite Sprite;
+        public IntPtr SpritePtr, BodyPtr, MatPtr;
+        public Material Mat;
+        public int Color;
+        public float Z;
+        public Color Tint;
+
+        public static BodyFrame Read(CosmeticsLayer layer, SpriteRenderer body, bool show)
+        {
+            var bf = new BodyFrame { Body = body };
+            if (!show || !body || !body.enabled) return bf;
+            bf.On = true;
+            bf.Sprite = body.sprite;
+            bf.SpritePtr = bf.Sprite is not null ? bf.Sprite.Pointer : IntPtr.Zero;
+            bf.BodyPtr = body.Pointer;
+            bf.Mat = body.sharedMaterial;
+            bf.MatPtr = bf.Mat is not null ? bf.Mat.Pointer : IntPtr.Zero;
+            bf.Color = layer.ColorId;
+            bf.Flip = layer.FlipX;
+            bf.Z = body.transform.position.z;
+            bf.Tint = body.color;
+            return bf;
+        }
+    }
+
+    // head = 頭の組 (胴の組より手前に置き、名前を帽子の高さへ上げる)
+    private static void Layers(Dictionary<IntPtr, LayerView> views, HatParent hp, CosmeticsLayer layer, LayerArt art, in BodyFrame bf, float bodyZ, bool head)
+    {
+        var body = bf.Body;
         if (!views.TryGetValue(hp.Pointer, out var lv))
         {
             // 風のループの位相を人ごとにずらす (並んで立っても同じ揺れ方にしない)。胴と頭は同じ位相 (一緒に描いた時と同じ揺れ)
@@ -247,7 +278,7 @@ internal static partial class MrpBodySkin
         }
         // 絵が替わった (胴を着た・脱いだので頭の絵を替えた) ら、今のコマから選び直す
         if (lv.Art != art) { lv.Art = art; lv.Sprite = IntPtr.Zero; }
-        if (!show || !body || !body.enabled) { LayersHide(lv); return; }
+        if (!bf.On) { LayersHide(lv); return; }
 
         // 0.1 秒ごとの確認: 絵と描画物が捨てられていないか (シーンの切り替え)・重ね順の段・名前の高さ
         float now = Time.unscaledTime;
@@ -260,8 +291,8 @@ internal static partial class MrpBodySkin
         }
 
         // 体のコマが替わったら、そのコマの絵へ (絵の無いコマ = キルの絵・幽霊など では出さない)
-        var sp = body.sprite;
-        var ptr = sp is not null ? sp.Pointer : IntPtr.Zero;
+        var sp = bf.Sprite;
+        var ptr = bf.SpritePtr;
         bool swap = ptr != lv.Sprite;
         if (swap)
         {
@@ -284,7 +315,7 @@ internal static partial class MrpBodySkin
         if (lv.FS is null && lv.BS is null) { LayersHide(lv); return; }
 
         // 描画物は体の描画物の子 (体と同じ原点・同じ大きさ)。体の描画物が替わったら付け替える
-        var bodyPtr = body.Pointer;
+        var bodyPtr = bf.BodyPtr;
         if (!lv.Ready || bodyPtr != lv.BodyPtr)
         {
             lv.BodyT = body.transform;
@@ -309,9 +340,9 @@ internal static partial class MrpBodySkin
         }
 
         // 材質は体の材質の写し (その人の色・会議の札の切り抜きの番号を引き継ぐ)。体の材質か色が替わったら写し直す
-        var bm = body.sharedMaterial;
-        var bmPtr = bm is not null ? bm.Pointer : IntPtr.Zero;
-        int color = layer.ColorId;
+        var bm = bf.Mat;
+        var bmPtr = bf.MatPtr;
+        int color = bf.Color;
         bool rebuild = bmPtr != lv.BodyMat || color != lv.Color;
         if (!rebuild && tick && bm is not null)
         {
@@ -328,7 +359,7 @@ internal static partial class MrpBodySkin
             lv.Color = color;
         }
 
-        bool flip = layer.FlipX;
+        bool flip = bf.Flip;
         if (!lv.Placed || flip != lv.Flip)
         {
             lv.Flip = flip;
@@ -340,7 +371,7 @@ internal static partial class MrpBodySkin
         // 頭の組は胴の組の手前 (手前の絵は 1.5 倍離す・奥の絵は半分の所)。
         // 奥は体そのものの奥行きから測る (bodyZ は体とスキンの手前の方。会議の札ではスキンが体より 0.001 手前にあり、
         // そこから測ると奥の絵が体の手前へ出て顔を隠す)。体からの差が変わった時だけ書く
-        float bz = lv.BodyT.position.z;
+        float bz = bf.Z;
         float df = bodyZ - Math.Max(0.0000005f, Math.Abs(bodyZ) * 0.0000005f) * (head ? 1.5f : 1f) - bz;
         float db = Math.Max(0.000002f, Math.Abs(bz) * 0.000002f) * (head ? 0.5f : 1f);
         if (df != lv.ZF || db != lv.ZB)
@@ -353,7 +384,7 @@ internal static partial class MrpBodySkin
             lv.BT.position = new Vector3(p.x, p.y, bz + db);
         }
 
-        var tint = body.color;
+        var tint = bf.Tint;
         var lt = lv.Tint;
         if (tint.r != lt.r || tint.g != lt.g || tint.b != lt.b || tint.a != lt.a) { lv.Tint = tint; lv.F.color = tint; lv.B.color = tint; }
         if (tick)

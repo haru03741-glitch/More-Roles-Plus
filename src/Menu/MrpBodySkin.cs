@@ -150,9 +150,10 @@ internal static partial class MrpBodySkin
         if (bodyArt != null || headArt != null)
         {
             var sr = layer.currentBodySprite != null ? layer.currentBodySprite.BodySprite : null;
-            if (bodyArt != null) Layers(BodyLayerViews, hp, layer, bodyArt, show, sr, bodyZ, false);
+            var bf = BodyFrame.Read(layer, sr, show);
+            if (bodyArt != null) Layers(BodyLayerViews, hp, layer, bodyArt, bf, bodyZ, false);
             else LayersOff(BodyLayerViews, hp, layer);
-            if (headArt != null) Layers(HeadLayerViews, hp, layer, headArt, show, sr, bodyZ, true);
+            if (headArt != null) Layers(HeadLayerViews, hp, layer, headArt, bf, bodyZ, true);
             else LayersOff(HeadLayerViews, hp, layer);
         }
         else

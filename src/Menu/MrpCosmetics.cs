@@ -157,7 +157,24 @@ internal static class MrpCosmetics
         _back = cfg.Bind("Client", "MrpBack", "", "MRP-only back item id (empty = none)");
         _body = cfg.Bind("Client", "MrpBody", "", "MRP-only body item id (empty = none)");
         _full = cfg.Bind("Client", "MrpFull", "", "MRP-only full-body item id, worn instead of a body item (empty = none)");
+        MoveSaved();
         _order = cfg.Bind("Client", "MrpLayerOrder", "201", "Stacking order of the MRP items from back to front (0 = hat 1, 1 = hat 2, 2 = visor)");
+    }
+
+    // 物の種類を替えた物 (体 → 全身・帽子) を前のバージョンで着ていたら、今の種類の枠へ移す。
+    // 残すと着ていない事になるのに、毎フレームの「誰も着ていない」の判定 (NoneOfMine) も外れたままになる
+    private static void MoveSaved()
+    {
+        foreach (var e in new[] { _hat, _hat2, _visor, _back, _body, _full })
+        {
+            var item = Find(e.Value);
+            if (item == null) continue;
+            var want = item.Kind switch { Kind.Hat => e == _hat2 ? _hat2 : _hat, Kind.Visor => _visor, Kind.Back => _back, Kind.Body => _body, _ => _full };
+            if (want == e) continue;
+            if (string.IsNullOrEmpty(want.Value)) want.Value = item.Id;
+            e.Value = "";
+        }
+        if (!string.IsNullOrEmpty(_full.Value) && Find(_full.Value) != null) _body.Value = "";
     }
 
     // 保存した名前が別の種類の物になっていたら (物の種類を替えた時) 着ていない事にする
@@ -394,6 +411,7 @@ internal static class MrpCosmetics
     // フレンドコードの届いていない送り主の背中・胴・全身の物と、帽子とバイザーの組 (1 秒ごとに確かめ直す)
     private static readonly Dictionary<(int Client, Kind Kind), (PlayerControl Sender, Item Item)> Pending = new();
     private static readonly Dictionary<int, (PlayerControl Sender, (string Hat, string Hat2, string Visor, byte Front) V)> PendingShare = new();
+    private static readonly List<int> ShareKeys = new();
     private static long _pendingAt;
 
     private static void TickPending()
@@ -401,12 +419,16 @@ internal static class MrpCosmetics
         if (Pending.Count == 0 && PendingShare.Count == 0 || Environment.TickCount64 < _pendingAt) return;
         _pendingAt = Environment.TickCount64 + 1000;
         if (PendingShare.Count > 0)
-            foreach (var kv in new List<KeyValuePair<int, (PlayerControl Sender, (string, string, string, byte) V)>>(PendingShare))
+        {
+            ShareKeys.Clear();
+            ShareKeys.AddRange(PendingShare.Keys);
+            foreach (int key in ShareKeys)
             {
-                var pc = kv.Value.Sender;
-                if (!pc) { PendingShare.Remove(kv.Key); continue; }
-                if (pc.Data != null && !string.IsNullOrEmpty(pc.Data.FriendCode)) Receive(pc, kv.Value.V);
+                var (pc, v) = PendingShare[key];
+                if (!pc) { PendingShare.Remove(key); continue; }
+                if (pc.Data != null && !string.IsNullOrEmpty(pc.Data.FriendCode)) Receive(pc, v);
             }
+        }
         List<(int, Kind)> done = null;
         foreach (var kv in Pending)
         {
@@ -511,7 +533,8 @@ internal static class MrpCosmetics
         int id = pc.OwnerId;
         BackByClient.TryGetValue(id, out var back);
         BodyByClient.TryGetValue(id, out var body);
-        FullByClient.TryGetValue(id, out var full);
+        // 胴と全身は一緒に着ない (両方届いていたら全身を描く)
+        if (FullByClient.TryGetValue(id, out var full)) body = null;
         return ByClient.TryGetValue(id, out var v) ? (v.Hat, v.Hat2, v.Visor, v.Front, back, body, full) : (null, null, null, 0, back, body, full);
     }
 
