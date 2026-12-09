@@ -92,6 +92,22 @@ inline bool CityWet(const CityCol* c, float x, float z)
     return i >= 0 && j >= 0 && i < c->wetNx && j < c->wetNz && c->wet[j * c->wetNx + i];
 }
 
+// 街を帯に切る線。x = ±(SeamX0 + SeamW k)・z = ±(SeamZ0 + SeamW k) (k = 0..SeamBands-1)。
+// 帯の番号は真ん中が 0・外へ ±1..±SeamBands。真ん中の升は化物の巣 (半径 380) を割らず、電波塔 (x 243..517・z 423..697) は
+// 升 (x の帯 0, z の帯 +1) に丸ごと入る (塔の網目は割らない)。
+// 升 (x の帯, z の帯) のうち番号が ±LiftR までの物は上下にも動く
+const float SeamX0 = 540.0f, SeamZ0 = 400.0f, SeamW = 400.0f;
+const int SeamBands = 11;
+const int LiftR = 4;
+inline int SeamBand(float v, float c0)
+{
+    float a = fabsf(v) - c0;
+    if (a < 0) return 0;
+    int k = (int)floorf(a / SeamW) + 1;
+    if (k > SeamBands) k = SeamBands;
+    return v < 0 ? -k : k;
+}
+
 struct Sphere { float c[3]; float r; int32_t sector; };
 struct Marker { int32_t kind, id; float p[3]; float d[3]; };
 

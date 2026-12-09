@@ -32,6 +32,8 @@ internal static unsafe class FlightCity
     private static delegate* unmanaged[Cdecl]<IntPtr, int, float, int> _flatten;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, float, float, int, float*, int> _topple;
     private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, float, int, int> _shatter;
+    private static delegate* unmanaged[Cdecl]<IntPtr, int*, void> _cut;
+    private static delegate* unmanaged[Cdecl]<int, void> _cutOn;
     private static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int> _debrisVerts;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, float> _debrisTop;
     private static delegate* unmanaged[Cdecl]<IntPtr, float*, void> _debrisStat;
@@ -87,6 +89,8 @@ internal static unsafe class FlightCity
             _flatten = (delegate* unmanaged[Cdecl]<IntPtr, int, float, int>)Need("mrp_flt_city_flatten");
             _topple = (delegate* unmanaged[Cdecl]<IntPtr, int, float, float, int, float*, int>)Need("mrp_flt_city_topple");
             _shatter = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, float, int, int>)Need("mrp_flt_city_shatter");
+            _cut = (delegate* unmanaged[Cdecl]<IntPtr, int*, void>)Need("mrp_flt_city_cut");
+            _cutOn = (delegate* unmanaged[Cdecl]<int, void>)Need("mrp_flt_city_cut_on");
             _debrisVerts = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int>)Need("mrp_flt_debris_verts");
             _debrisTop = (delegate* unmanaged[Cdecl]<IntPtr, int, float>)Need("mrp_flt_debris_top");
             _debrisStat = (delegate* unmanaged[Cdecl]<IntPtr, float*, void>)Need("mrp_flt_debris_stat");
@@ -100,6 +104,14 @@ internal static unsafe class FlightCity
             _state = 2;
         }
         return _state == 1;
+    }
+
+    // 確かめ用: 次に作る焼いた街を切る線で割るか (割らない街と見比べる)
+    internal static bool SetCut(bool on)
+    {
+        if (!Ready()) return false;
+        _cutOn(on ? 1 : 0);
+        return true;
     }
 
     private static IntPtr Need(string name)
@@ -207,6 +219,14 @@ internal static unsafe class FlightCity
         _props(c, pn);
         for (int k = 0; k < 6; k++) PropFirst[k] = new Vector2(pn[6 + k * 2], pn[7 + k * 2]);
         Plugin.Logger.LogInfo($"flight city: chunks={chunks} verts={verts} props={PropSlots.Count} lamp/tree/vend/bench/park/car={pn[0]}/{pn[1]}/{pn[2]}/{pn[3]}/{pn[4]}/{pn[5]} native={nativeMs:0.0}ms total={ms:0.0}ms");
+        // 焼いた街は切る線で割ってある: 割った回数・断面の板・頂点の数 (前 → 後)・一番大きい網目・棟の範囲を付け替えられなかった面 (0 のはず)
+        if (real)
+        {
+            int* cs = stackalloc int[8];
+            _cut(c, cs);
+            if (cs[5] != 0 || cs[4] > 65535) Plugin.Logger.LogError($"flight city cut: order={cs[5]} biggest={cs[4]}");
+            else Plugin.Logger.LogInfo($"flight city cut: cuts={cs[0]} caps={cs[1]} verts={cs[2]}->{cs[3]} biggest={cs[4]} faces={cs[6]}");
+        }
         return true;
     }
 

@@ -159,6 +159,13 @@ internal static class FlightCommands
                         reply("OK flight battle " + Battle.Stat() + " city:" + CitySync.Stat());
                         return;
                     }
+                case "city":
+                    {
+                        // city cut <0|1>: 確かめ用。次に入る焼いた街を切る線で割るか (0 = 割らない街と見比べる)
+                        if (args.Length > 2 && args[1] == "cut" && FlightCity.SetCut(args[2] != "0")) { reply($"OK flight city cut {args[2]}"); return; }
+                        reply("ERR flight city cut <0|1>");
+                        return;
+                    }
                 case "exit":
                     Arena.Exit();
                     reply("OK flight exit");

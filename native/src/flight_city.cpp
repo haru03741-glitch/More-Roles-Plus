@@ -2,7 +2,9 @@
 #include "flight.h"
 #include <math.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 #include <vector>
 
 // 3D の艦隊戦の夜の街 (飛ぶ範囲の下に広がる景色)。種から区画・ビル・格子の電波塔・高架の道路・航空障害灯を組み、
@@ -21,7 +23,7 @@ namespace
 struct V { float p[3]; int8_t n[4]; uint8_t c[4]; float uv[2]; float k[4]; };
 static_assert(sizeof(V) == 44, "city vertex");
 
-enum Mat { MWall = 0, MRoof = 1, MBeam = 2, MGround = 3, MDeck = 4, MRoad = 5 };
+enum Mat { MWall = 0, MRoof = 1, MBeam = 2, MGround = 3, MDeck = 4, MRoad = 5, MProp = 6, MCut = 7 }; // MProp = 街の小物・MCut = 切る線の断面
 // 壁の作り (シェーダの Facade が窓の大きさ・並び・1 階の作りを変える)。色 g = 種類 × 16 + 8
 enum Fac { FOffice = 0, FCurtain, FMansion, FHouse, FShopHouse, FPunched, FBigBox, FFactory, FSchool, FHotel };
 inline uint8_t FacG(int f) { return (uint8_t)(f * 16 + 8); }
@@ -97,6 +99,8 @@ struct City
     float wetOrg[2] = { 0, 0 }, wetCell = 8.0f, wetDip = 0;
     int32_t propN[6] = {}; // 小物の数 (街灯・街路樹・自販機・ベンチ・公園の灯と木・車)
     float propAt[6][2] = {}; // 種類ごとの最初の 1 つの位置 (確かめ用)
+    int32_t towerMesh = -1;  // 電波塔の網目 (焼いた街だけ)
+    int32_t cutStat[8] = {}; // 切る線で割った結果 (割った回数・断面の板・前の頂点・後の頂点・一番大きい網目・順の崩れ・割った面)
 };
 
 void AddBox(City& c, float x0, float z0, float x1, float z1, float y0, float y1, int bld)
@@ -1421,7 +1425,7 @@ void PQuad(Mesh& m, const float* a, const float* b, const float* cc, const float
     {
         V vx;
         memcpy(vx.p, ps[k], 12);
-        vx.n[0] = Sn(n[0]); vx.n[1] = Sn(n[1]); vx.n[2] = Sn(n[2]); vx.n[3] = 6;
+        vx.n[0] = Sn(n[0]); vx.n[1] = Sn(n[1]); vx.n[2] = Sn(n[2]); vx.n[3] = (int8_t)MProp;
         memcpy(vx.c, col, 4);
         vx.uv[0] = ps[k][0] - TowerX; vx.uv[1] = ps[k][2] - TowerZ;
         vx.k[0] = vx.k[1] = vx.k[2] = vx.k[3] = 0;
@@ -2104,10 +2108,444 @@ bool BuildReal(City& c, const uint8_t* data, int32_t len)
     }
     {
         c.mesh.emplace_back();
+        c.towerMesh = (int32_t)c.mesh.size() - 1;
         RadioTower(c, c.mesh.back(), TowerX, TowerZ, TowerK);
     }
     BuildProps(c, gg);
     return true;
+}
+
+// ---- 街を切る線で割る ----
+// 街は切る線 (flt::SeamX0 / SeamZ0 から SeamW ごと) で帯に分かれ、帯ごとにずれたり升ごとに上下したりする。
+// 頂点シェーダは頂点の位置から帯を決めるので、作る時に面を切る線で割って、1 つの面が 1 つの升に収まるようにする。
+// 切る線の上の頂点は自分の升の側へ Eps だけ寄せる (位置から帯を決める時に隣と取り違えない)。
+// 棟をまたぐ切る線では、屋根の切り口から棟の根元まで断面の板 (材質 MCut) を両側に張る (ずれた時に中が空洞に見えない)。
+// 切る線に触れない面は頂点も添字もそのまま写す。棟ごとの頂点の範囲は割った後の並びへ付け替える
+namespace cut
+{
+const float Eps = 0.01f;
+struct Poly { V v[12]; int n; };
+
+inline float Base(int ax) { return ax == 0 ? flt::SeamX0 : flt::SeamZ0; }
+
+// v より小さい切る線の数 (v が大きいほど増える)
+inline int Below(float v, int ax)
+{
+    float c0 = Base(ax);
+    int pos = 0, neg = flt::SeamBands;
+    if (v > c0) { pos = (int)floorf((v - c0) / flt::SeamW) + 1; if (pos > flt::SeamBands) pos = flt::SeamBands; }
+    if (-v >= c0) { int k = (int)floorf((-v - c0) / flt::SeamW) + 1; neg = flt::SeamBands - (k > flt::SeamBands ? flt::SeamBands : k); }
+    return pos + neg;
+}
+
+// lo..hi の間 (端から Eps より内) にある切る線を 1 本返す (無ければ false)
+bool Seam(float lo, float hi, int ax, float& out)
+{
+    float c0 = Base(ax);
+    for (int sg = -1; sg <= 1; sg += 2)
+        for (int k = 0; k < flt::SeamBands; k++)
+        {
+            float s = sg * (c0 + k * flt::SeamW);
+            if (s > lo + Eps && s < hi - Eps) { out = s; return true; }
+        }
+    return false;
+}
+
+// v のすぐそば (tol 以内) にある切る線
+bool Near(float v, int ax, float tol, float& out)
+{
+    float a = fabsf(v) - Base(ax);
+    float k = floorf(a / flt::SeamW + 0.5f);
+    if (k < 0 || k >= flt::SeamBands) return false;
+    if (fabsf(a - k * flt::SeamW) > tol) return false;
+    out = (v < 0 ? -1.0f : 1.0f) * (Base(ax) + k * flt::SeamW);
+    return true;
+}
+
+inline V Mix(const V& a, const V& b, float t)
+{
+    V o = a;
+    for (int k = 0; k < 3; k++) o.p[k] = a.p[k] + (b.p[k] - a.p[k]) * t;
+    for (int k = 0; k < 3; k++) { float f = a.n[k] + (b.n[k] - a.n[k]) * t; o.n[k] = (int8_t)(f < 0 ? f - 0.5f : f + 0.5f); }
+    for (int k = 0; k < 2; k++) o.uv[k] = a.uv[k] + (b.uv[k] - a.uv[k]) * t;
+    for (int k = 0; k < 4; k++) o.k[k] = a.k[k] + (b.k[k] - a.k[k]) * t;
+    return o;
+}
+
+void Split(const Poly& in, int ax, float s, Poly& lo, Poly& hi)
+{
+    lo.n = hi.n = 0;
+    for (int i = 0; i < in.n; i++)
+    {
+        const V& a = in.v[i];
+        const V& b = in.v[(i + 1) % in.n];
+        float da = a.p[ax] - s, db = b.p[ax] - s;
+        if (da <= 0 && lo.n < 12) lo.v[lo.n++] = a;
+        if (da >= 0 && hi.n < 12) hi.v[hi.n++] = a;
+        if ((da < 0 && db > 0) || (da > 0 && db < 0))
+        {
+            // 同じ辺を逆向きにたどる隣の面と同じ点になるよう、小さい側の端から測る
+            V m = da < 0 ? Mix(a, b, da / (da - db)) : Mix(b, a, db / (db - da));
+            m.p[ax] = s;
+            if (lo.n < 12) lo.v[lo.n++] = m;
+            if (hi.n < 12) hi.v[hi.n++] = m;
+        }
+    }
+}
+
+// 断面の板の控え: 屋根の切り口 1 本 (切る線 ax = s の side の側・升 cell・線に沿って u0..u1・上の端の高さ y0 / y1・根元 yb)
+struct CapSeg { int ax, side, cell; float s, yb, u0, u1, y0, y1; V proto; };
+
+struct Out
+{
+    std::vector<V> v;
+    std::vector<int32_t> i;
+    std::vector<CapSeg> pend;
+    int cuts = 0, caps = 0;
+};
+
+// 断面の板: 屋根の切り口 a→b (切る線の上) から根元 yb まで。side = 升のある側 (-1 = 線より小さい側)。板は線の外 (隣の升) を向く
+void Cap(Out& o, const V& a, const V& b, int ax, float s, int side, float yb)
+{
+    float pos = s + side * Eps;
+    int oa = ax == 0 ? 2 : 0;
+    V q[4] = { a, b, b, a };
+    q[2].p[1] = yb; q[3].p[1] = yb;
+    float mid = (a.p[oa] + b.p[oa]) * 0.5f;
+    for (int k = 0; k < 4; k++)
+    {
+        float s2;
+        if (Near(q[k].p[oa], oa, Eps * 1.5f, s2)) q[k].p[oa] = s2 + (mid < s2 ? -Eps : Eps);
+        q[k].p[ax] = pos;
+        q[k].n[0] = q[k].n[1] = q[k].n[2] = 0;
+        q[k].n[ax] = (int8_t)(-side * 127);
+        q[k].n[3] = (int8_t)MCut;
+        q[k].uv[0] = q[k].p[oa];
+        q[k].uv[1] = q[k].p[1] - yb;
+        q[k].k[0] = q[k].k[1] = q[k].k[2] = q[k].k[3] = 0;
+    }
+    if (fabsf(q[0].p[oa] - q[1].p[oa]) < 1e-3f) return;
+    // 面の巡りを法線の向きに合わせる (Quad と同じ決め方)
+    float e1[3] = { q[1].p[0] - q[0].p[0], q[1].p[1] - q[0].p[1], q[1].p[2] - q[0].p[2] }, e2[3] = { q[2].p[0] - q[0].p[0], q[2].p[1] - q[0].p[1], q[2].p[2] - q[0].p[2] };
+    float cr[3] = { e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0] };
+    bool fwd = cr[ax] * (float)(-side) > 0;
+    int base = (int)o.v.size();
+    for (int k = 0; k < 4; k++) o.v.push_back(q[k]);
+    int32_t t[6] = { base, base + 1, base + 2, base, base + 2, base + 3 };
+    if (!fwd) { t[1] = base + 2; t[2] = base + 1; t[4] = base + 3; t[5] = base + 2; }
+    o.i.insert(o.i.end(), t, t + 6);
+    o.caps++;
+}
+
+// 控えた断面の板を張る。同じ線・同じ側・同じ升の水平な切り口は、線に沿った区間ごとに一番高い物だけを残してつなぐ
+// (屋根の三角 2 枚・縁の低い壁・屋上の物の切り口が同じ面で重なるので、重なりを 1 枚にする)。傾いた切り口 (勾配屋根) はそのまま張る
+void Flush(Out& o)
+{
+    std::vector<CapSeg>& P = o.pend;
+    if (P.empty()) return;
+    std::sort(P.begin(), P.end(), [](const CapSeg& x, const CapSeg& y) {
+        if (x.ax != y.ax) return x.ax < y.ax;
+        if (x.s != y.s) return x.s < y.s;
+        if (x.side != y.side) return x.side < y.side;
+        if (x.cell != y.cell) return x.cell < y.cell;
+        return x.yb < y.yb;
+    });
+    const float Tol = 2e-3f;
+    std::vector<float> cutU;
+    for (size_t g0 = 0; g0 < P.size();)
+    {
+        size_t g1 = g0 + 1;
+        while (g1 < P.size() && P[g1].ax == P[g0].ax && P[g1].s == P[g0].s && P[g1].side == P[g0].side && P[g1].cell == P[g0].cell && P[g1].yb == P[g0].yb) g1++;
+        int ax = P[g0].ax, oa = ax == 0 ? 2 : 0;
+        cutU.clear();
+        for (size_t k = g0; k < g1; k++)
+        {
+            const CapSeg& g = P[k];
+            if (fabsf(g.y0 - g.y1) > 1e-3f)
+            {
+                V a = g.proto, b = g.proto;
+                a.p[oa] = g.u0; a.p[1] = g.y0; b.p[oa] = g.u1; b.p[1] = g.y1;
+                Cap(o, a, b, ax, g.s, g.side, g.yb);
+                continue;
+            }
+            cutU.push_back(g.u0); cutU.push_back(g.u1);
+        }
+        std::sort(cutU.begin(), cutU.end());
+        // 区間ごとに一番高い切り口を選び、同じ高さの続きはつなぐ
+        float runU0 = 0, runU1 = 0, runY = 0;
+        const CapSeg* runG = nullptr;
+        auto put = [&]() {
+            if (!runG) return;
+            V a = runG->proto, b = runG->proto;
+            a.p[oa] = runU0; a.p[1] = runY; b.p[oa] = runU1; b.p[1] = runY;
+            Cap(o, a, b, ax, runG->s, runG->side, runG->yb);
+            runG = nullptr;
+        };
+        for (size_t e = 0; e + 1 < cutU.size(); e++)
+        {
+            float e0 = cutU[e], e1 = cutU[e + 1];
+            if (e1 - e0 < Tol) continue;
+            const CapSeg* best = nullptr;
+            for (size_t k = g0; k < g1; k++)
+            {
+                const CapSeg& g = P[k];
+                if (fabsf(g.y0 - g.y1) > 1e-3f || g.u0 > e0 + Tol || g.u1 < e1 - Tol) continue;
+                if (!best || g.y0 > best->y0) best = &g;
+            }
+            if (!best) { put(); continue; }
+            if (runG && fabsf(runY - best->y0) < 1e-3f && e0 - runU1 < Tol) { runU1 = e1; continue; }
+            put();
+            runG = best; runU0 = e0; runU1 = e1; runY = best->y0;
+        }
+        put();
+        g0 = g1;
+    }
+    P.clear();
+}
+
+// 1 つの升に収まった面を書く。capY > -1e29 なら、切る線に乗った辺から根元まで断面の板を控える (張るのは Flush)
+void Emit(Out& o, Poly& p, float capY)
+{
+    if (p.n < 3) return;
+    float c[3] = { 0, 0, 0 };
+    for (int i = 0; i < p.n; i++) for (int k = 0; k < 3; k++) c[k] += p.v[i].p[k];
+    for (int k = 0; k < 3; k++) c[k] /= p.n;
+    if (capY > -1e29f)
+        for (int i = 0; i < p.n; i++)
+        {
+            const V& a = p.v[i];
+            const V& b = p.v[(i + 1) % p.n];
+            for (int ax = 0; ax <= 2; ax += 2)
+            {
+                float s;
+                if (fabsf(a.p[ax] - b.p[ax]) > 1e-4f || !Near(a.p[ax], ax, 1e-3f, s)) continue;
+                if (a.p[1] - capY < 0.05f && b.p[1] - capY < 0.05f) continue;
+                int oa = ax == 0 ? 2 : 0;
+                if (fabsf(a.p[oa] - b.p[oa]) < 1e-3f) continue;
+                bool fw = a.p[oa] < b.p[oa];
+                const V& lo = fw ? a : b;
+                const V& hi = fw ? b : a;
+                CapSeg g;
+                g.ax = ax; g.side = c[ax] < s ? -1 : 1; g.s = s; g.yb = capY;
+                g.cell = flt::SeamBand((lo.p[oa] + hi.p[oa]) * 0.5f, Base(oa));
+                g.u0 = lo.p[oa]; g.u1 = hi.p[oa]; g.y0 = lo.p[1]; g.y1 = hi.p[1];
+                g.proto = a;
+                o.pend.push_back(g);
+            }
+        }
+    for (int i = 0; i < p.n; i++)
+        for (int ax = 0; ax <= 2; ax += 2)
+        {
+            float s;
+            if (Near(p.v[i].p[ax], ax, Eps * 1.5f, s)) p.v[i].p[ax] = s + (c[ax] < s ? -Eps : Eps);
+        }
+    int base = (int)o.v.size();
+    for (int i = 0; i < p.n; i++) o.v.push_back(p.v[i]);
+    for (int i = 1; i + 1 < p.n; i++) { o.i.push_back(base); o.i.push_back(base + i); o.i.push_back(base + i + 1); }
+}
+
+void Slice(Out& o, Poly& p, int ax, float capY)
+{
+    float lo = 1e30f, hi = -1e30f;
+    for (int i = 0; i < p.n; i++) { lo = fminf(lo, p.v[i].p[ax]); hi = fmaxf(hi, p.v[i].p[ax]); }
+    float s;
+    if (Seam(lo, hi, ax, s))
+    {
+        Poly a, b;
+        Split(p, ax, s, a, b);
+        o.cuts++;
+        if (a.n >= 3) Slice(o, a, ax, capY);
+        if (b.n >= 3) Slice(o, b, ax, capY);
+        return;
+    }
+    if (ax == 0) Slice(o, p, 2, capY);
+    else Emit(o, p, capY);
+}
+
+// 面が切る線をまたぐか、線のすぐそばに頂点があるか
+inline bool Touches(const V* const* v, int n)
+{
+    for (int ax = 0; ax <= 2; ax += 2)
+    {
+        float lo = 1e30f, hi = -1e30f;
+        for (int i = 0; i < n; i++) { lo = fminf(lo, v[i]->p[ax]); hi = fmaxf(hi, v[i]->p[ax]); }
+        if (Below(hi + Eps * 2, ax) != Below(lo - Eps * 2, ax)) return true;
+    }
+    return false;
+}
+
+// a, b, c, d が同じ向きを向いた平らな凸の四角か (Quad が書いた面)。屋根の三角の並びがたまたま四角の形に見える時は false
+bool FlatQuad(const V& a, const V& b, const V& c, const V& d)
+{
+    if (memcmp(a.n, b.n, 4) != 0 || memcmp(a.n, c.n, 4) != 0 || memcmp(a.n, d.n, 4) != 0) return false;
+    const V* q[4] = { &a, &b, &c, &d };
+    float nn[3] = { 0, 0, 0 }, e[4][3];
+    for (int i = 0; i < 4; i++) for (int k = 0; k < 3; k++) e[i][k] = q[(i + 1) & 3]->p[k] - q[i]->p[k];
+    float cr[4][3];
+    for (int i = 0; i < 4; i++)
+    {
+        const float* u = e[i]; const float* w = e[(i + 1) & 3];
+        cr[i][0] = u[1] * w[2] - u[2] * w[1]; cr[i][1] = u[2] * w[0] - u[0] * w[2]; cr[i][2] = u[0] * w[1] - u[1] * w[0];
+        for (int k = 0; k < 3; k++) nn[k] += cr[i][k];
+    }
+    float len2 = nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2];
+    if (len2 < 1e-12f) return false;
+    for (int i = 0; i < 4; i++)
+    {
+        float d0 = cr[i][0] * nn[0] + cr[i][1] * nn[1] + cr[i][2] * nn[2];
+        if (d0 < -1e-4f * len2) return false;
+        // 平らか: 角ごとの向きが全体の向きから外れていない
+        float c2 = cr[i][0] * cr[i][0] + cr[i][1] * cr[i][1] + cr[i][2] * cr[i][2];
+        if (c2 > 1e-12f && d0 * d0 < 0.999f * c2 * len2) return false;
+    }
+    return true;
+}
+
+// 網目 mi を割る。棟の頂点の範囲 (v0・vUp・v1) は、割った後の並びへ付け替える (面は元の順のまま書くので、棟ごとのまとまりと上下の塊の順は変わらない)
+void SliceMesh(City& c, int mi, int32_t* st)
+{
+    Mesh& m = c.mesh[mi];
+    if (m.kind != 0 && m.kind != 2) return;
+    size_t n = m.i.size();
+    // 割る面が 1 つも無ければ触らない
+    bool any = false;
+    for (size_t k = 0; k + 2 < n && !any; k += 3)
+    {
+        const V* t[3] = { &m.v[m.i[k]], &m.v[m.i[k + 1]], &m.v[m.i[k + 2]] };
+        any = Touches(t, 3);
+    }
+    if (!any) return;
+    // この網目の棟と、頂点の番号の境 (付け替える所)
+    std::vector<int32_t> blds;
+    for (int32_t b = 0; b < (int32_t)c.bld.size(); b++) if (c.bld[b].mesh == mi) blds.push_back(b);
+    std::sort(blds.begin(), blds.end(), [&](int32_t x, int32_t y) { return c.bld[x].v0 < c.bld[y].v0; });
+    std::vector<int32_t> edge;
+    for (int32_t b : blds)
+    {
+        edge.push_back(c.bld[b].v0); edge.push_back(c.bld[b].v1);
+        if (c.bld[b].seam != 0) edge.push_back(c.bld[b].vUp);
+    }
+    std::sort(edge.begin(), edge.end());
+    edge.erase(std::unique(edge.begin(), edge.end()), edge.end());
+    std::vector<int32_t> moved(edge.size(), -1);
+    std::vector<int32_t> remap(m.v.size(), -1);
+    size_t ei = 0, bi = 0;
+    Out o;
+    o.v.reserve(m.v.size() + m.v.size() / 8);
+    o.i.reserve(n + n / 8);
+    for (size_t k = 0; k + 2 < n;)
+    {
+        // 四角 (Quad が書いた 2 枚の三角) は四角のまま割る (対角線の途中に頂点を作らない: 棟の継ぎ目の高さの頂点を保つ)
+        int32_t a = m.i[k];
+        int32_t q[4]; int qn = 3; size_t step = 3;
+        q[0] = m.i[k]; q[1] = m.i[k + 1]; q[2] = m.i[k + 2];
+        if (k + 5 < n && m.i[k + 3] == a && a + 3 < (int32_t)m.v.size())
+        {
+            bool fwd = m.i[k + 1] == a + 1 && m.i[k + 2] == a + 2 && m.i[k + 4] == a + 2 && m.i[k + 5] == a + 3;
+            bool rev = m.i[k + 1] == a + 2 && m.i[k + 2] == a + 1 && m.i[k + 4] == a + 3 && m.i[k + 5] == a + 2;
+            if (fwd && FlatQuad(m.v[a], m.v[a + 1], m.v[a + 2], m.v[a + 3])) { q[1] = a + 1; q[2] = a + 2; q[3] = a + 3; qn = 4; step = 6; }
+            else if (rev && FlatQuad(m.v[a], m.v[a + 3], m.v[a + 2], m.v[a + 1])) { q[1] = a + 3; q[2] = a + 2; q[3] = a + 1; qn = 4; step = 6; }
+        }
+        int32_t first = q[0];
+        for (int u = 1; u < qn; u++) if (q[u] < first) first = q[u];
+        // 面は頂点の順に並んでいる前提 (棟の範囲を割った後の並びへ付け替える)。崩れていたら数える
+        if (ei > 0 && first < edge[ei - 1]) st[5]++;
+        // 棟 (と上下の塊) の境を越える前に、控えた断面の板を張る (板はその塊の頂点の範囲に入る)
+        if (ei < edge.size() && edge[ei] <= first) Flush(o);
+        while (ei < edge.size() && edge[ei] <= first) moved[ei++] = (int32_t)o.v.size();
+        const V* pv[4];
+        for (int u = 0; u < qn; u++) pv[u] = &m.v[q[u]];
+        if (!Touches(pv, qn))
+        {
+            // そのまま写す (頂点は元の順)
+            int32_t s4[4];
+            for (int u = 0; u < qn; u++) s4[u] = q[u];
+            std::sort(s4, s4 + qn);
+            for (int u = 0; u < qn; u++)
+                if (remap[s4[u]] < 0) { remap[s4[u]] = (int32_t)o.v.size(); o.v.push_back(m.v[s4[u]]); }
+            for (size_t u = 0; u < step; u++) o.i.push_back(remap[m.i[k + u]]);
+            k += step;
+            continue;
+        }
+        st[6]++;
+        Poly p;
+        p.n = qn;
+        for (int u = 0; u < qn; u++) p.v[u] = *pv[u];
+        // 面の持ち主の棟 (上を向いた屋根や蓋なら断面を張る)
+        while (bi < blds.size() && c.bld[blds[bi]].v1 <= first) bi++;
+        float capY = -1e30f;
+        if (bi < blds.size() && c.bld[blds[bi]].v0 <= first && p.v[0].n[1] > 38 && (p.v[0].n[3] & 7) <= MRoof)
+        {
+            const Bld& b = c.bld[blds[bi]];
+            capY = (b.seam != 0 && first >= b.vUp) ? b.seamY : b.mn[1];
+        }
+        Slice(o, p, 0, capY);
+        k += step;
+    }
+    Flush(o);
+    while (ei < edge.size()) moved[ei++] = (int32_t)o.v.size();
+    auto at = [&](int32_t old) { return moved[std::lower_bound(edge.begin(), edge.end(), old) - edge.begin()]; };
+    for (int32_t b : blds)
+    {
+        Bld& B = c.bld[b];
+        if (B.seam != 0) B.vUp = at(B.vUp);
+        B.v0 = at(B.v0); B.v1 = at(B.v1);
+    }
+    st[0] += o.cuts; st[1] += o.caps;
+    m.v.swap(o.v);
+    m.i.swap(o.i);
+}
+
+// 升の側面: 升が上下した時に見える地面の断面。升ごとの箱の横の面 4 枚 (上は地面の面が覆う・底は見えない深さ)
+void Skirts(City& c)
+{
+    const int R = flt::LiftR + 1;
+    const float Depth = 460.0f;
+    c.mesh.emplace_back();
+    Mesh& m = c.mesh.back();
+    static const uint8_t col[4] = { 0, 0, 0, 0 };
+    auto edgeAt = [](int b, int ax, bool hi)
+    {
+        // 帯 b の小さい側 / 大きい側の端
+        float c0 = Base(ax);
+        if (b == 0) return hi ? c0 : -c0;
+        float in = c0 + (abs(b) - 1) * flt::SeamW, out = in + flt::SeamW;
+        return b > 0 ? (hi ? out : in) : (hi ? -in : -out);
+    };
+    float G = c.ground;
+    for (int bz = -R; bz <= R; bz++)
+        for (int bx = -R; bx <= R; bx++)
+        {
+            float x0 = edgeAt(bx, 0, false) + Eps * 2, x1 = edgeAt(bx, 0, true) - Eps * 2;
+            float z0 = edgeAt(bz, 2, false) + Eps * 2, z1 = edgeAt(bz, 2, true) - Eps * 2;
+            float y0 = G - Depth, y1 = G;
+            float p[8][3] = {
+                { x0, y0, z0 }, { x1, y0, z0 }, { x1, y0, z1 }, { x0, y0, z1 },
+                { x0, y1, z0 }, { x1, y1, z0 }, { x1, y1, z1 }, { x0, y1, z1 } };
+            float nS[3] = { 0, 0, -1 }, nE[3] = { 1, 0, 0 }, nN[3] = { 0, 0, 1 }, nW[3] = { -1, 0, 0 };
+            Quad(m, p[1], p[0], p[4], p[5], nS, MCut, col, x1, -Depth, x0, 0);
+            Quad(m, p[2], p[1], p[5], p[6], nE, MCut, col, z1, -Depth, z0, 0);
+            Quad(m, p[3], p[2], p[6], p[7], nN, MCut, col, x0, -Depth, x1, 0);
+            Quad(m, p[0], p[3], p[7], p[4], nW, MCut, col, z0, -Depth, z1, 0);
+        }
+}
+
+int g_on = 1; // 0 = 割らない (確かめ用: 割る前の街と見比べる)
+
+// 街の全部の網目を割る (skip = 割らない網目: 電波塔は丸ごと 1 つの升に入っている)。灯の板は割らない (4 つの角が同じ位置にあり、位置で帯が決まる)
+void Run(City& c, int skip)
+{
+    int32_t* st = c.cutStat;
+    int n = (int)c.mesh.size();
+    for (int k = 0; k < n; k++)
+    {
+        st[2] += (int32_t)c.mesh[k].v.size();
+        if (k != skip) SliceMesh(c, k, st);
+        st[3] += (int32_t)c.mesh[k].v.size();
+        if ((int32_t)c.mesh[k].v.size() > st[4]) st[4] = (int32_t)c.mesh[k].v.size();
+    }
+    Skirts(c);
+}
 }
 }
 
@@ -2126,6 +2564,7 @@ MRP_API void* mrp_flt_city_create_real(const uint8_t* data, int32_t len, float g
     lamps.kind = 1;
     c->lampMesh = &lamps;
     if (!BuildReal(*c, data, len)) { delete c; return nullptr; }
+    if (cut::g_on) cut::Run(*c, c->towerMesh);
     c->mesh.push_back(std::move(lamps));
     c->lampMesh = &c->mesh.back();
     MakeGrid(*c);
@@ -2440,5 +2879,15 @@ MRP_API void mrp_flt_city_fill(void* p, int32_t k, uint8_t* verts, int32_t* idx)
     memcpy(verts, m.v.data(), m.v.size() * sizeof(V));
     memcpy(idx, m.i.data(), m.i.size() * sizeof(int32_t));
 }
+
+// 切る線で割った結果 (8 個: 割った回数・断面の板・前の頂点の数・後の頂点の数・一番大きい網目の頂点の数・順の崩れた面・割った面・予備)。確かめ用
+MRP_API void mrp_flt_city_cut(void* p, int32_t* out)
+{
+    City* c = (City*)p;
+    for (int k = 0; k < 8; k++) out[k] = c ? c->cutStat[k] : 0;
+}
+
+// 確かめ用: 次に作る焼いた街を切る線で割るか (0 = 割らない)
+MRP_API void mrp_flt_city_cut_on(int32_t on) { cut::g_on = on != 0; }
 
 MRP_API void mrp_flt_city_destroy(void* p) { delete (City*)p; }
