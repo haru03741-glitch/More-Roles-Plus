@@ -19,6 +19,8 @@
 // 同じ通り道が戻りの光で 2 回光り直す (通り道は一撃ごとに変わる)。合間は帯に溜まった電気が短い弧で跳ねる。
 // 光るのは体とバイザーの画素と、体のすぐ外の 3 画素だけ。体のすぐ外はいつも帯電した青紫の光が下から上へ揺らめき、一撃で強まる。
 // _Rai = 3: 体の絵そのものが装甲の全身の絵に差し替わったコマ (立ち・歩き)。塗り分けは本編の式のまま、光の絵を重ねる。
+// _Rai = 5: 弔いのヴェールの全身の絵。絵はそのままの色で出し、隣の絵の印 (G) の所だけ本編の式でその人の色に塗る。
+//           隣の絵の R = ランタンの灯 (炎のように揺らぐ紫の光)・B = バイザーの星 (ゆっくりまたたく)。
 // 時刻だけで動かすので CPU は着た時と歩き始め/止まりにしか書かない。
 Shader "MRP/PlayerGradient"
 {
@@ -47,7 +49,7 @@ Shader "MRP/PlayerGradient"
         _Char ("Charred amount", Range(0, 1)) = 0
         _Ember ("Ember glow", Range(0, 1)) = 0
         _CharSeed ("Char pattern offset", Float) = 0
-        _Rai ("Thunder garb (1 = all, 2 = lightning only, 3 = armor suit art, 4 = white silhouette of the suit art)", Float) = 0
+        _Rai ("Thunder garb (1 = all, 2 = lightning only, 3 = armor suit art, 4 = white silhouette of the suit art, 5 = mourning veil suit art)", Float) = 0
         _SuitGlowOfs ("Armor suit: u offset of the glow art", Float) = 0.5
         _RaiMove ("Thunder garb walking (0..1)", Float) = 0
         _RaiSeed ("Thunder garb phase", Float) = 0
@@ -353,7 +355,7 @@ Shader "MRP/PlayerGradient"
             {
                 fixed4 c = tex2D(_MainTex, i.uv);
                 // 装甲の絵の白い影絵 (入室の時の光る輪郭を装甲の形で出す・濃さは描画物の色)
-                if (_Rai > 3.5) return fixed4(1, 1, 1, c.a) * i.color;
+                if (_Rai > 3.5 && _Rai < 4.5) return fixed4(1, 1, 1, c.a) * i.color;
 
                 float3 n = normalize(c.rgb);
                 float gray = floor(saturate(dot(n, float3(0.57735, 0.57735, 0.57735)) + 0.01));
@@ -374,7 +376,18 @@ Shader "MRP/PlayerGradient"
                 if (_Char > 0.001) painted = Charred(painted, float2(x, i.body.y), mixed * (1 - gray), saturate(c.g - c.r - c.b));
                 float raiEnv = 0;
                 float suitGlow = 0;
-                if (_Rai > 2.5)
+                if (_Rai > 4.5)
+                {
+                    // 弔いのヴェール: 印の所だけ本編の式の色・他は絵の色。灯は 2 つの周期を掛けて揺らし、星は場所ごとにずらしてまたたかせる
+                    float3 gx = tex2D(_MainTex, i.uv + float2(_SuitGlowOfs, 0)).rgb;
+                    painted = lerp(c.rgb, painted, step(0.5, gx.g));
+                    float fl = 0.78 + 0.22 * sin(TW * 7.3 + _RaiSeed * 9.0) * sin(TW * 2.9 + 1.3);
+                    painted += float3(0.62, 0.38, 0.95) * gx.r * fl * 0.55;
+                    float tw = sin(TW * 1.7 + i.uv.x * 2900.0 + i.uv.y * 1700.0) * 0.5 + 0.5;
+                    painted += gx.b * (tw * tw - 0.35) * 0.5;
+                    painted = saturate(painted);
+                }
+                else if (_Rai > 2.5)
                 {
                     // 全身の装甲の絵: 塗り分けは本編と同じ式のまま。光る所・照り・くぼみの暗がりは隣の絵 (uv を半分ずらした所)。
                     // 炉はゆっくり脈打ち、噴射の炎は細かく揺らぎ、稲妻の一撃で白く灼ける
@@ -404,7 +417,7 @@ Shader "MRP/PlayerGradient"
                 // 雷神の装甲: 体のすぐ外 (3 画素) をいつも帯電した青い光で縁取る。光は下から上へ揺らめき、放電の間は白く強まる
                 float aura = 0;
                 fixed3 auraCol = RAI_ION;
-                if (_Rai > 0.5)
+                if (_Rai > 0.5 && _Rai < 4.5)
                 {
                     float fl = VNoise(float2(u * 14.0, v * 9.0 - TW * 3.2));
                     aura = saturate(around * 0.12) * (0.28 + 0.4 * fl + raiEnv * 0.6);
@@ -412,7 +425,9 @@ Shader "MRP/PlayerGradient"
                 }
                 outline = lerp(outline, fixed4(auraCol, 1), aura / max(outline.a + aura, 0.001));
                 outline.a = saturate(outline.a + aura);
-                fixed4 res = lerp(outline, fixed4(painted, c.a), round(c.a + 0.05));
+                // 弔いのヴェールの紗は半透明のまま出す (他は本編と同じく不透明度で縁と中を分ける)
+                float inside = _Rai > 4.5 ? step(0.004, c.a) : round(c.a + 0.05);
+                fixed4 res = lerp(outline, fixed4(painted, c.a), inside);
                 // 装甲の絵の外へ出る光 (噴射の炎) は、透明な所にも光として出す
                 float spill = saturate(suitGlow) * (1 - c.a);
                 res.rgb = lerp(res.rgb, lerp(RAI_ION, RAI_CORE, saturate(suitGlow - 0.6)), spill / max(res.a + spill, 0.001));

@@ -4,7 +4,8 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Menu;
 
-// 体に着る動く着せ替え (今は「雷神の装甲」だけ)。2 つの部品でできている:
+// 体に着る動く着せ替え (「雷神の装甲」と「弔いのヴェール」)。弔いのヴェールは体の手前と奥に絵を重ねる別の作り (MrpBodySkin.Layers.cs)。
+// 雷神の装甲は 2 つの部品でできている:
 //  ・全身の装甲の絵: 立ち・歩きのコマでは、体の描画物の絵そのものを装甲の全身の絵 (本編のコマと同じ姿勢・同じ原点) に
 //    差し替える。塗り分けは本編の型 (体 = R・影 = B・バイザー = G) なので、その人の色に塗られる。光る所は同じ絵の右半分。
 //  ・体の模様 (梯子・入室など装甲の絵が無いコマ: 鋼の草摺・帯・背の装甲・体を走る光の筋と稲妻): 体の絵を塗るシェーダ (MRP/PlayerGradient) の _Rai で描く。体の絵そのものに
@@ -42,6 +43,8 @@ internal static partial class MrpBodySkin
         public float Mode, CheckAt;
         // 装甲の絵に差し替える前の本編の絵 (外した時に戻す)
         public Sprite Vanilla;
+        // 着ている物の全身の絵
+        public SuitArt Art;
         // 入室の光 (本編の体の形の白い光) を装甲の形にする間の控え
         public PlayerControl Owner;
         public SpriteRenderer Glow;
@@ -141,19 +144,39 @@ internal static partial class MrpBodySkin
     internal static void Apply(HatParent hp, CosmeticsLayer layer, MrpCosmetics.Item item, bool show, SpriteRenderer f, float bodyZ, bool climb)
     {
         Views.TryGetValue(hp.Pointer, out var v);
-        if (item == null)
+        // 弔いのヴェールは体の絵を本編のまま残し、手前と奥に絵を重ねる (体の絵の差し替えも模様も使わない)
+        bool layered = item != null && item.Id == MrpCosmetics.MournId;
+        if (!layered) LayersOff(hp, layer);
+        if (item == null || layered)
         {
-            if (v == null) return;
-            if (v.Shown && v.R) { v.R.enabled = false; v.Shown = false; }
-            if (v.AShown && v.AR) { v.AR.enabled = false; v.AShown = false; }
-            Unpaint(v, layer);
+            if (v != null)
+            {
+                if (v.Shown && v.R) { v.R.enabled = false; v.Shown = false; }
+                if (v.AShown && v.AR) { v.AR.enabled = false; v.AShown = false; }
+                Unpaint(v, layer);
+            }
+            if (layered) Layers(hp, layer, Mourn, show, layer.currentBodySprite != null ? layer.currentBodySprite.BodySprite : null, bodyZ);
             return;
         }
         if (v == null) Views[hp.Pointer] = v = new View();
 
         var body = layer.currentBodySprite != null ? layer.currentBodySprite.BodySprite : null;
+        var art = ArtOf(item);
+        if (v.Art != art)
+        {
+            // 着替えた: 前の物の絵を本編の絵へ戻してから、次の物の絵で差し替え直す
+            if (v.Art != null) SwitchArt(v);
+            v.Art = art;
+        }
         Paint(v, body, layer.ColorId);
         if (v.GlowOn || Time.unscaledTime < v.SpawnUntil) SpawnGlow(v, body);
+        // 帯・オーラ・装甲の部品は雷神の装甲だけ
+        if (art != Raiment)
+        {
+            if (v.Shown && v.R) { v.R.enabled = false; v.Shown = false; }
+            if (v.AShown && v.AR) { v.AR.enabled = false; v.AShown = false; }
+            return;
+        }
         float a = body ? body.color.a : 1f;
 
         // 帯
@@ -239,7 +262,7 @@ internal static partial class MrpBodySkin
             if (ptr != v.Sprite)
             {
                 // 本編のアニメが立ち・歩きのコマを書いたら装甲の絵へ差し替える (差し替えた絵のままなら何もしない)
-                var suit = SuitFor(sp);
+                var suit = v.Art?.For(sp);
                 if (suit != null && suit.Pointer != ptr)
                 {
                     v.Vanilla = sp;
@@ -249,7 +272,7 @@ internal static partial class MrpBodySkin
                 // 入室の始めは体の絵が空のコマ (装甲の絵が無い) でも光は出ているので、本編の入室のコマなら光を見始める
                 if (IsSpawn(sp)) v.SpawnUntil = Time.unscaledTime + 0.4f;
                 v.Sprite = ptr;
-                float mode = suit != null ? 3f : FullCloth(sp) ? 1f : 2f;
+                float mode = suit != null ? v.Art.Mode : v.Art != Raiment ? 0f : FullCloth(sp) ? 1f : 2f;
                 if (mode != v.Mode) { v.Mode = mode; mat.SetFloat(RaiId, mode); }
             }
             return;
@@ -259,8 +282,8 @@ internal static partial class MrpBodySkin
         mat = body.sharedMaterial;
         if (!mat || mat.shader != grad) return;
         v.Sprite = IntPtr.Zero;
-        v.Mode = 1f;
-        mat.SetFloat(RaiId, 1f);
+        v.Mode = v.Art == Raiment ? 1f : 0f;
+        mat.SetFloat(RaiId, v.Mode);
         mat.SetFloat(RaiSeedId, SeedOf(color));
         mat.SetFloat(RaiMoveId, v.Move);
         v.Body = body;
@@ -291,7 +314,7 @@ internal static partial class MrpBodySkin
     {
         GlowRestore(v);
         v.SpawnUntil = 0f;
-        if (v.Body && v.Vanilla && SuitSelf.Contains(v.Body.sprite != null ? v.Body.sprite.Pointer : IntPtr.Zero)) v.Body.sprite = v.Vanilla;
+        if (v.Body && v.Vanilla && IsSuit(v.Body.sprite)) v.Body.sprite = v.Vanilla;
         v.Vanilla = null;
         v.Sprite = IntPtr.Zero;
         if (!v.Body) { v.Body = null; v.BodyMat = null; v.BodyPtr = v.MatPtr = IntPtr.Zero; return; }
@@ -432,7 +455,6 @@ internal static partial class MrpBodySkin
     // 本編は入室の座った姿の上に、体の形の白い光 (SpawnGlow の連番) を別の描画物で重ねて薄めていく。
     // 装甲を着ている間は、その描画物の絵を同じコマの装甲の絵にし、白い影絵で描く (濃さは本編のコマの濃さを色の不透明度へ)
     private static readonly Dictionary<IntPtr, bool> SpawnOf = new();
-    private static readonly Dictionary<IntPtr, (Sprite Art, float Fade)> GlowOf = new();
     private static Material _glowMat;
 
     private static bool IsSpawn(Sprite sp)
@@ -468,25 +490,23 @@ internal static partial class MrpBodySkin
         var gs = g.sprite;
         var ptr = gs ? gs.Pointer : IntPtr.Zero;
         bool live = Time.unscaledTime < v.SpawnUntil;
-        if (live && gs && !SuitSelf.Contains(ptr))
+        var art = v.Art;
+        if (live && gs && art != null && !art.Self.Contains(ptr))
         {
-            if (!GlowOf.TryGetValue(ptr, out var hit))
+            if (!art.GlowOf.TryGetValue(ptr, out var hit))
             {
                 hit = (null, 0f);
                 string n = gs.name ?? "";
                 if (n.StartsWith("SpawnGlow", StringComparison.Ordinal) && int.TryParse(n.Substring(9), out int no) && no >= 1)
                 {
-                    var map = SuitSprites();
                     // 体の絵がまだ空のコマ (入室の始め) の光は、最初の座った姿の形で
                     string want = no < 6 ? "Spawn0006" : $"Spawn{no:D4}";
-                    Sprite art = null;
-                    if (map != null && !map.TryGetValue(want, out art) && SuitAlias.TryGetValue(want, out var al)) map.TryGetValue(al, out art);
-                    hit = (art, no <= SpawnGlowFade.Length ? SpawnGlowFade[no - 1] : 0f);
+                    hit = (art.Lookup(want), no <= SpawnGlowFade.Length ? SpawnGlowFade[no - 1] : 0f);
                 }
-                if (GlowOf.Count > 256) GlowOf.Clear();
-                GlowOf[ptr] = hit;
+                if (art.GlowOf.Count > 256) art.GlowOf.Clear();
+                art.GlowOf[ptr] = hit;
             }
-            if (!ReferenceEquals(hit.Art, null) && !hit.Art) { GlowOf.Remove(ptr); hit.Art = null; }
+            if (!ReferenceEquals(hit.Art, null) && !hit.Art) { art.GlowOf.Remove(ptr); hit.Art = null; }
             if (hit.Art)
             {
                 if (!v.GlowOn)
@@ -503,7 +523,7 @@ internal static partial class MrpBodySkin
                 return;
             }
         }
-        if (!live || gs && !SuitSelf.Contains(ptr)) GlowRestore(v);
+        if (!live || gs && (art == null || !art.Self.Contains(ptr))) GlowRestore(v);
     }
 
     private static void GlowRestore(View v)
@@ -512,7 +532,7 @@ internal static partial class MrpBodySkin
         v.GlowOn = false;
         var g = v.Glow;
         if (!g) return;
-        if (g.sprite && SuitSelf.Contains(g.sprite.Pointer)) g.sprite = null;
+        if (IsSuit(g.sprite)) g.sprite = null;
         g.sharedMaterial = v.GlowOrig;
         g.color = v.GlowColor;
     }
@@ -528,86 +548,136 @@ internal static partial class MrpBodySkin
     }
 
     // 部屋に入り直した: 絵のアドレスは使い回されるので、コマの判定の表を作り直す
-    internal static void OnJoined() { FullOf.Clear(); CardOf.Clear(); SuitOf.Clear(); SpawnOf.Clear(); GlowOf.Clear(); }
-
-    // ── 装甲の全身の絵 ──
-    private static readonly Dictionary<IntPtr, Sprite> SuitOf = new();   // 本編の絵 → 装甲の絵 (無ければ null)
-    private static readonly HashSet<IntPtr> SuitSelf = new();             // 装甲の絵そのもの
-    private static Dictionary<string, Sprite> _suitByName;
-    private static Texture2D _suitTex;
-    private static bool _suitFailed;
-
-    // 本編の立ち・歩き・梯子・ベント・入室のコマなら対応する装甲の絵、装甲の絵ならそれ自身、それ以外は null
-    private static Sprite SuitFor(Sprite sp)
+    internal static void OnJoined()
     {
-        if (!sp) return null;
+        FullOf.Clear(); CardOf.Clear(); SpawnOf.Clear();
+        foreach (var art in Arts) { art.Of.Clear(); art.GlowOf.Clear(); }
+        Mourn.Reset();
+    }
+
+    // ── 全身の絵 ──
+    // 立ち・歩き・梯子・ベント・入室の本編のコマを、同じ姿勢・同じ原点の着せ替えの全身の絵へ差し替える。
+    // 絵は 1 枚のアトラス (左半分 = 絵・右半分 = 同じ並びの光などの印) をコマごとに切って使う
+    internal sealed class SuitArt
+    {
+        public readonly string Atlas;
+        public readonly float Mode;          // 体の絵を塗るシェーダの _Rai (絵の読み方)
+        private readonly int _h;
+        private readonly (string Name, int X, int Y, int W, int H, float Px, float Py)[] _cells;
+        public readonly Dictionary<IntPtr, Sprite> Of = new();     // 本編の絵 → 全身の絵 (無ければ null)
+        public readonly HashSet<IntPtr> Self = new();              // 全身の絵そのもの
+        public readonly Dictionary<IntPtr, (Sprite Art, float Fade)> GlowOf = new();
+        private Dictionary<string, Sprite> _byName;
+        private Texture2D _tex;
+        private bool _failed;
+
+        public SuitArt(string atlas, float mode, int h, (string, int, int, int, int, float, float)[] cells)
+        {
+            Atlas = atlas;
+            Mode = mode;
+            _h = h;
+            _cells = cells;
+        }
+
+        // 本編の立ち・歩き・梯子・ベント・入室のコマなら対応する全身の絵、全身の絵ならそれ自身、それ以外は null
+        public Sprite For(Sprite sp)
+        {
+            if (!sp) return null;
+            var ptr = sp.Pointer;
+            if (Self.Contains(ptr)) return sp;
+            if (Of.TryGetValue(ptr, out var got))
+            {
+                if (ReferenceEquals(got, null) || got) return got;
+                // シーンの切り替えで全身の絵が捨てられていた: 作り直す
+                Forget();
+            }
+            got = Lookup(sp.name ?? "");
+            if (!ReferenceEquals(got, null) && !got)
+            {
+                Forget();
+                got = Lookup(sp.name ?? "");
+            }
+            if (Of.Count > 512) Of.Clear();
+            Of[ptr] = got;
+            return got;
+        }
+
+        public Sprite Lookup(string n)
+        {
+            var map = Sprites();
+            if (map == null) return null;
+            if (!map.TryGetValue(n, out var got) && SuitAlias.TryGetValue(n, out var alias)) map.TryGetValue(alias, out got);
+            return got;
+        }
+
+        private void Forget()
+        {
+            Plugin.Logger.LogInfo($"cosmetic suit art {Atlas} lost, rebuilding (tex alive={(bool)_tex})");
+            // テクスチャだけ生き残っていたら捨てる (作り直すたびに同じ大きさが残らないように)
+            if (_tex) UnityEngine.Object.Destroy(_tex);
+            _tex = null;
+            _byName = null;
+            Self.Clear();
+            Of.Clear();
+            GlowOf.Clear();
+        }
+
+        private Dictionary<string, Sprite> Sprites()
+        {
+            if (_byName != null || _failed) return _byName;
+            var sheet = Roles.ButtonIcons.Decode("Cosmetics", Atlas, 100f, new Vector2(0.5f, 0.5f));
+            if (!sheet) { _failed = true; return null; }
+            var tex = sheet.texture;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            // 本編のアセットには同じコマが大文字小文字だけ違う名前でもある (Climbup / climbUp)
+            _byName = new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in _cells)
+            {
+                // 表の y は画像の上から。原点は本編のコマの原点と同じ所 (切り出しの中の割合)
+                var sp = Sprite.Create(tex, new Rect(c.X, _h - c.Y - c.H, c.W, c.H), new Vector2(c.Px, c.Py), 100f, 0, SpriteMeshType.FullRect);
+                sp.name = "MrpSuit_" + c.Name;
+                // 静的な表からしか指さない絵は、シーンの切り替えの後片付けで捨てられる (使っていない物とみなされる)
+                sp.hideFlags = HideFlags.HideAndDontSave;
+                _byName[c.Name] = sp;
+                Self.Add(sp.Pointer);
+            }
+            tex.hideFlags = HideFlags.HideAndDontSave;
+            _tex = tex;
+            // 読み込みに使った全体の絵は要らない (テクスチャは切り出した絵が使う)
+            UnityEngine.Object.Destroy(sheet);
+            return _byName;
+        }
+    }
+
+    // 雷神の装甲の表は別の道具が書くので、静的な初期化の順に頼らず初めて使う時に作る
+    private static SuitArt _raiment;
+    private static SuitArt Raiment => _raiment ??= new SuitArt("candyraiment_suit", 3f, SuitH, SuitCells);
+    private static SuitArt[] _arts;
+    private static SuitArt[] Arts => _arts ??= new[] { Raiment };
+
+    private static SuitArt ArtOf(MrpCosmetics.Item item) => Raiment;
+
+    private static bool IsSuit(Sprite sp)
+    {
+        if (!sp) return false;
         var ptr = sp.Pointer;
-        if (SuitSelf.Contains(ptr)) return sp;
-        if (SuitOf.TryGetValue(ptr, out var got))
-        {
-            if (ReferenceEquals(got, null) || got) return got;
-            // シーンの切り替えで装甲の絵が捨てられていた: 作り直す
-            ForgetSuit();
-        }
-        got = Lookup(SuitSprites(), sp.name ?? "");
-        if (!ReferenceEquals(got, null) && !got)
-        {
-            ForgetSuit();
-            got = Lookup(SuitSprites(), sp.name ?? "");
-        }
-        if (SuitOf.Count > 512) SuitOf.Clear();
-        SuitOf[ptr] = got;
-        return got;
+        foreach (var art in Arts) if (art.Self.Contains(ptr)) return true;
+        return false;
     }
 
-    private static Sprite Lookup(Dictionary<string, Sprite> map, string n)
+    // 着替えた: 体の絵が前の物の全身の絵なら本編の絵へ戻し、入室の光も戻す (次のフレームで次の物の絵に差し替わる)
+    private static void SwitchArt(View v)
     {
-        if (map == null) return null;
-        if (!map.TryGetValue(n, out var got) && SuitAlias.TryGetValue(n, out var alias)) map.TryGetValue(alias, out got);
-        return got;
-    }
-
-    private static void ForgetSuit()
-    {
-        Plugin.Logger.LogInfo($"cosmetic suit art lost, rebuilding (tex alive={(bool)_suitTex})");
-        // テクスチャだけ生き残っていたら捨てる (作り直すたびに同じ大きさが残らないように)
-        if (_suitTex) UnityEngine.Object.Destroy(_suitTex);
-        _suitTex = null;
-        _suitByName = null;
-        SuitSelf.Clear();
-        SuitOf.Clear();
-        GlowOf.Clear();
-    }
-
-    private static Dictionary<string, Sprite> SuitSprites()
-    {
-        if (_suitByName != null || _suitFailed) return _suitByName;
-        var sheet = Roles.ButtonIcons.Decode("Cosmetics", "candyraiment_suit", 100f, new Vector2(0.5f, 0.5f));
-        if (!sheet) { _suitFailed = true; return null; }
-        var tex = sheet.texture;
-        tex.wrapMode = TextureWrapMode.Clamp;
-        tex.filterMode = FilterMode.Bilinear;
-        // 本編のアセットには同じコマが大文字小文字だけ違う名前でもある (Climbup / climbUp)
-        _suitByName = new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
-        foreach (var c in SuitCells)
-        {
-            // 表の y は画像の上から。原点は本編のコマの原点と同じ所 (切り出しの中の割合)
-            var sp = Sprite.Create(tex, new Rect(c.X, SuitH - c.Y - c.H, c.W, c.H), new Vector2(c.Px, c.Py), 100f, 0, SpriteMeshType.FullRect);
-            sp.name = "MrpSuit_" + c.Name;
-            // 静的な表からしか指さない絵は、シーンの切り替えの後片付けで捨てられる (使っていない物とみなされる)
-            sp.hideFlags = HideFlags.HideAndDontSave;
-            _suitByName[c.Name] = sp;
-            SuitSelf.Add(sp.Pointer);
-        }
-        tex.hideFlags = HideFlags.HideAndDontSave;
-        _suitTex = tex;
-        // 読み込みに使った全体の絵は要らない (テクスチャは切り出した絵が使う)
-        UnityEngine.Object.Destroy(sheet);
-        return _suitByName;
+        GlowRestore(v);
+        if (v.Body && v.Vanilla && IsSuit(v.Body.sprite)) v.Body.sprite = v.Vanilla;
+        v.Vanilla = null;
+        v.Sprite = IntPtr.Zero;
     }
 
     internal static void Forget(HatParent hp)
     {
+        LayersForget(hp);
         if (!Views.TryGetValue(hp.Pointer, out var v)) return;
         Views.Remove(hp.Pointer);
         if (v.M) UnityEngine.Object.Destroy(v.M);
@@ -630,7 +700,7 @@ internal static partial class MrpBodySkin
             if (v.Shown) n++;
             if (v.BodyMat) painted++;
         }
-        return $"bodydrawn={n} bodypainted={painted}";
+        return $"bodydrawn={n} bodypainted={painted} {DescribeLayers()}";
     }
 
     // 確かめ用: cosmetic auratune <中心 x> <中心 y> <半分の幅> <半分の高さ>

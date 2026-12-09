@@ -38,6 +38,9 @@ internal static class MrpCosmetics
         public string NameKey => "Cos." + Id;
     }
 
+    // 開発者の体の着せ替え「弔いのヴェール」
+    internal const string MournId = "mournveil";
+
     internal static readonly Item[] All =
     {
         new() { Id = "daten", Author = "あいぬあ", Kind = Kind.Hat, Front = "daten_front" },
@@ -53,6 +56,7 @@ internal static class MrpCosmetics
         new() { Id = "candyraiko", Author = "MRP", Kind = Kind.Back, Front = "candyraiko_thumb", Owned = true },
         // 体に重ねる模様と、体から流れる帯 (体の絵を塗るシェーダと帯のメッシュで動かす。Front は一覧の札の絵だけ)
         new() { Id = "candyraiment", Author = "MRP", Kind = Kind.Body, Front = "candyraiment_thumb", Owned = true },
+        new() { Id = MournId, Author = "MRP", Kind = Kind.Body, Front = "mournveil_thumb", Owned = true },
     };
 
     internal static Item Find(string id)
@@ -645,7 +649,7 @@ internal static class MrpCosmetics
         // 背中の物 (体の後ろ)
         if (back != null || st.BackOn)
         {
-            MrpBackSkin.Apply(hp, layer, back, show, f, bodyZ, bodyItem != null, st.Climb);
+            MrpBackSkin.Apply(hp, layer, back, show, f, bodyZ, bodyItem != null && bodyItem.Id == "candyraiment", st.Climb);
             st.BackOn = back != null;
         }
         // 体の物 (体の絵の模様と、体の後ろの帯)。全身の物を着ている間は中の体を描かないので帯も出さない
@@ -884,6 +888,15 @@ internal static class MrpCosmetics
             if (a[1] != "none" && (item == null || item.Kind != KindOfSlot(slot))) return "ERR cosmetic unknown " + a[1];
             if (item != null && !CanWear(item)) return "ERR cosmetic not an owner of " + a[1];
             EquipSlot(slot, item);
+        }
+        else if (a.Length == 2 && a[0] == "outline")
+        {
+            // 確認用: 自分にキルの的の縁取りを点ける / 消す (着せ替えを着ていても縁取りが見えるかを見る)
+            var me = PlayerControl.LocalPlayer;
+            if (!me || !me.cosmetics) return "ERR cosmetic no player";
+            bool on = a[1] == "1";
+            me.cosmetics.SetOutline(on, new Il2CppSystem.Nullable<Color>(on ? Palette.ImpostorRed : new Color(0f, 0f, 0f, 0f)));
+            return "OK cosmetic outline " + (on ? "on" : "off");
         }
         else if (a.Length >= 2 && a[0] == "bodytune") return "OK " + MrpBodySkin.Tune(a);
         else if (a.Length >= 1 && a[0] == "auratune") return "OK " + MrpBodySkin.AuraTune(a);
