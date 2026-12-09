@@ -4,7 +4,8 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Menu;
 
-// 体に着る動く着せ替え (「雷神の装甲」と「弔いのヴェール」)。弔いのヴェールは体の手前と奥に絵を重ねる別の作り (MrpBodySkin.Layers.cs)。
+// 体に着る動く着せ替え (全身の「雷神の装甲」と、胴の「弔いのドレス」・頭の「弔いのヴェール」)。
+// ドレスとヴェールは体の手前と奥に絵を重ねる別の作り (MrpBodySkin.Layers.cs)。
 // 雷神の装甲は 2 つの部品でできている:
 //  ・全身の装甲の絵: 立ち・歩きのコマでは、体の描画物の絵そのものを装甲の全身の絵 (本編のコマと同じ姿勢・同じ原点) に
 //    差し替える。塗り分けは本編の型 (体 = R・影 = B・バイザー = G) なので、その人の色に塗られる。光る所は同じ絵の右半分。
@@ -140,14 +141,33 @@ internal static partial class MrpBodySkin
     // 人ごとの稲妻の時刻のずれ (色は部屋の中で 1 人 1 つ)。背中の輪の太鼓も同じ値で光らせる
     internal static float SeedOf(int colorId) => (colorId * 0.618034f) % 1f;
 
-    // 帽子の毎フレームの片付けの後に呼ぶ。item が null なら外す
-    internal static void Apply(HatParent hp, CosmeticsLayer layer, MrpCosmetics.Item item, bool show, SpriteRenderer f, float bodyZ, bool climb)
+    // 帽子の毎フレームの片付けの後に呼ぶ。full = 全身の物・body = 胴に重ねる物・head = 頭に重ねる物 (どれも null なら外す)
+    internal static void Apply(HatParent hp, CosmeticsLayer layer, MrpCosmetics.Item full, MrpCosmetics.Item body, MrpCosmetics.Item head, bool show, SpriteRenderer f, float bodyZ, bool climb)
+    {
+        // 重ねる絵 (体の絵は本編のまま・手前と奥に絵を重ねる)。頭は胴より手前・奥も胴より体の側
+        var bodyArt = LayerArtOf(body, null);
+        var headArt = LayerArtOf(head, body);
+        if (bodyArt != null || headArt != null)
+        {
+            var sr = layer.currentBodySprite != null ? layer.currentBodySprite.BodySprite : null;
+            if (bodyArt != null) Layers(BodyLayerViews, hp, layer, bodyArt, show, sr, bodyZ, false);
+            else LayersOff(BodyLayerViews, hp, layer);
+            if (headArt != null) Layers(HeadLayerViews, hp, layer, headArt, show, sr, bodyZ, true);
+            else LayersOff(HeadLayerViews, hp, layer);
+        }
+        else
+        {
+            LayersOff(BodyLayerViews, hp, layer);
+            LayersOff(HeadLayerViews, hp, layer);
+        }
+        Suit(hp, layer, full is { Layered: false } ? full : null, show, f, bodyZ, climb);
+    }
+
+    // 体の絵ごと描き替える全身の物 (雷神の装甲)。item が null なら外す
+    private static void Suit(HatParent hp, CosmeticsLayer layer, MrpCosmetics.Item item, bool show, SpriteRenderer f, float bodyZ, bool climb)
     {
         Views.TryGetValue(hp.Pointer, out var v);
-        // 弔いのヴェールは体の絵を本編のまま残し、手前と奥に絵を重ねる (体の絵の差し替えも模様も使わない)
-        bool layered = item != null && item.Id == MrpCosmetics.MournId;
-        if (!layered) LayersOff(hp, layer);
-        if (item == null || layered)
+        if (item == null)
         {
             if (v != null)
             {
@@ -155,7 +175,6 @@ internal static partial class MrpBodySkin
                 if (v.AShown && v.AR) { v.AR.enabled = false; v.AShown = false; }
                 Unpaint(v, layer);
             }
-            if (layered) Layers(hp, layer, Mourn, show, layer.currentBodySprite != null ? layer.currentBodySprite.BodySprite : null, bodyZ);
             return;
         }
         if (v == null) Views[hp.Pointer] = v = new View();
@@ -552,7 +571,9 @@ internal static partial class MrpBodySkin
     {
         FullOf.Clear(); CardOf.Clear(); SpawnOf.Clear();
         foreach (var art in Arts) { art.Of.Clear(); art.GlowOf.Clear(); }
-        Mourn.Reset();
+        MournDress.Reset();
+        MournVeil.Reset();
+        MournVeilOn.Reset();
     }
 
     // ── 全身の絵 ──

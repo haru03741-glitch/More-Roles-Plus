@@ -2386,8 +2386,11 @@ Cos.Slot.Back: Back
 Cos.PickBack: Put on your back (developers only, seen by players with MRP)
 Cos.candyraiment: Thunder God's Armor
 Cos.mournveil: Mourning Veil
-Cos.Slot.Body: Body
-Cos.PickBody: Wear on your body (developers only, seen by players with MRP)
+Cos.Slot.Body: Torso
+Cos.PickBody: Wear on your torso (developers only, seen by players with MRP)
+Cos.mourndress: Mourning Dress
+Cos.Slot.Full: Full body
+Cos.PickFull: Wear over your whole body (not with a torso item; developers only, seen by players with MRP)
 Command.replay: Open the last game's replay (rewind and fast-forward everyone's moves on the map)
 Replay.Title: Replay
 Replay.Button: Replay

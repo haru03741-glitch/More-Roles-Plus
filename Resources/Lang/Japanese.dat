@@ -2386,8 +2386,11 @@ Cos.Slot.Back: 背中
 Cos.PickBack: 背中に付ける物 (開発者だけ・MRP を入れている人に見えます)
 Cos.candyraiment: 雷神の装甲
 Cos.mournveil: 弔いのヴェール
-Cos.Slot.Body: 体
-Cos.PickBody: 体に着る物 (開発者だけ・MRP を入れている人に見えます)
+Cos.Slot.Body: 胴
+Cos.PickBody: 胴に着る物 (開発者だけ・MRP を入れている人に見えます)
+Cos.mourndress: 弔いのドレス
+Cos.Slot.Full: 全身
+Cos.PickFull: 全身に着る物 (胴の物とは一緒に着られません・開発者だけ・MRP を入れている人に見えます)
 Command.replay: 前の試合のリプレイを開く (地図の上で全員の動きを戻したり進めたりして見る)
 Replay.Title: リプレイ
 Replay.Button: リプレイ

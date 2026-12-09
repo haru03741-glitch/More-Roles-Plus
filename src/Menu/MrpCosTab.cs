@@ -164,10 +164,11 @@ internal static class MrpCosTab
         1 => MrpCosmetics.MyHat2,
         3 => MrpCosmetics.MyBack,
         4 => MrpCosmetics.MyBody,
+        5 => MrpCosmetics.MyFull,
         _ => MrpCosmetics.MyVisor,
     };
 
-    private static readonly string[] SlotKeys = { "Cos.Slot.Hat1", "Cos.Slot.Hat2", "Cos.Slot.Visor", "Cos.Slot.Back", "Cos.Slot.Body" };
+    private static readonly string[] SlotKeys = { "Cos.Slot.Hat1", "Cos.Slot.Hat2", "Cos.Slot.Visor", "Cos.Slot.Back", "Cos.Slot.Body", "Cos.Slot.Full" };
 
     // 中身は本編の帽子のタブと同じ札とスクロール欄で: 枠の札 → 重ねる順 → 入れる物の札
     private static void Rebuild()
@@ -182,10 +183,13 @@ internal static class MrpCosTab
         int color = EmoteTab.ColorId();
         const float left = InventoryGrid.X0 - 0.46f; // 札の左端
 
-        // 枠 (帽子 1・帽子 2・バイザー・背中・体)。背中と体は着てよい物がある人だけ
+        // 枠 (帽子 1・帽子 2・バイザー・背中・胴・全身)。背中・胴・全身は着てよい物がある人だけ
         var slots = new List<int> { 0, 1, 2 };
         if (MrpCosmetics.AnyOf(MrpCosmetics.Kind.Back)) slots.Add(3);
         if (MrpCosmetics.AnyOf(MrpCosmetics.Kind.Body)) slots.Add(4);
+        if (MrpCosmetics.AnyOf(MrpCosmetics.Kind.Full)) slots.Add(5);
+        // 枠が 1 段に収まらない時は、その下の段を下げる
+        float down = (slots.Count - 1) / InventoryGrid.PerRow * InventoryGrid.PitchY;
         if (!slots.Contains(_slot)) _slot = 0;
         Caption(g, new Text("Cos.Slots").ToString(), left, -0.7f);
         const float slotY = -1.42f;
@@ -202,10 +206,11 @@ internal static class MrpCosTab
         }
 
         // 重ねる順 (左が奥・右が手前)。間の「入替」で隣どうしを入れ替える。名前を押すとその枠を選ぶ
-        Caption(g, new Text("Cos.Order").ToString(), left, -2.15f);
+        Caption(g, new Text("Cos.Order").ToString(), left, -2.15f - down);
         var order = MrpCosmetics.MyOrder;
         // 名前 3 つと「入替」2 つを札の段の幅 (5 枚分) に収める
-        const float by = -2.52f, bh = 0.3f, gap = 0.06f, sw = 0.62f;
+        const float bh = 0.3f, gap = 0.06f, sw = 0.62f;
+        float by = -2.52f - down;
         float nw = (InventoryGrid.PitchX * InventoryGrid.PerRow - 0.1f - sw * 2f - gap * 4f) / 3f;
         float x = left;
         for (int p = 0; p < 3; p++)
@@ -226,14 +231,15 @@ internal static class MrpCosTab
             MrpCosmetics.Kind.Visor => new Text("Cos.PickVisor").ToString(),
             MrpCosmetics.Kind.Back => new Text("Cos.PickBack").ToString(),
             MrpCosmetics.Kind.Body => new Text("Cos.PickBody").ToString(),
+            MrpCosmetics.Kind.Full => new Text("Cos.PickFull").ToString(),
             _ => new Text("Cos.PickHat").With("n", _slot + 1).ToString(),
-        }, left, -2.95f);
+        }, left, -2.95f - down);
         var items = new List<MrpCosmetics.Item> { null };
         foreach (var it in MrpCosmetics.All)
             if (it.Kind == kind && MrpCosmetics.CanWear(it)) items.Add(it);
         var mine = InSlot(_slot);
         var other = _slot == 0 ? MrpCosmetics.MyHat2 : _slot == 1 ? MrpCosmetics.MyHat : null;
-        const float listY = -3.62f;
+        float listY = -3.62f - down;
         for (int k = 0; k < items.Count; k++)
         {
             var item = items[k];

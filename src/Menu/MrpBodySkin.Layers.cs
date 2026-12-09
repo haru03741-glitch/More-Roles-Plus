@@ -4,7 +4,9 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Menu;
 
-// 体の手前と奥に 1 枚ずつ絵を重ねる着せ替え (「弔いのヴェール」)。
+// 体の手前と奥に 1 枚ずつ絵を重ねる着せ替え (胴の「弔いのドレス」と頭の「弔いのヴェール」)。
+// 胴と頭は別々の描画物の組 (頭は胴より手前・奥の絵も胴の奥の絵より体の側)。両方を着た時は、頭を
+// 「胴に隠れる所を抜いた絵」に替える (胴の上に重ねても、一緒に描いた時と同じ前後になる)。
 // 体の絵は本編のまま (色も姿勢も本編が描く)。本編の帽子 (手前と奥の 2 枚) と同じ形で、体の今のコマと同じ姿勢・同じ原点の絵を
 // 体の描画物の子に 2 枚置く。絵は 1 枚のアトラス (左半分 = 絵・右半分 = 同じ並びの印) をコマごとに切って使い、
 // 体を塗るシェーダ (MRP/PlayerGradient の _Rai = 5) で描く: 絵はそのままの色・印の所だけその人の色。
@@ -12,6 +14,14 @@ namespace MoreRolesPlus.Menu;
 // 止まっている時は風で揺れるループのコマ (表の <コマ>~NN) を時刻で回す (コマが替わった時だけ絵を差し替える)
 internal static partial class MrpBodySkin
 {
+    // 重ねる絵の物 → 絵。頭は胴に何を着ているかで替える
+    private static LayerArt LayerArtOf(MrpCosmetics.Item item, MrpCosmetics.Item body) => item?.Id switch
+    {
+        MrpCosmetics.MournDressId => MournDress,
+        MrpCosmetics.MournVeilId => body?.Id == MrpCosmetics.MournDressId ? MournVeilOn : MournVeil,
+        _ => null,
+    };
+
     internal sealed class LayerArt
     {
         public readonly string Atlas;
@@ -158,6 +168,7 @@ internal static partial class MrpBodySkin
         public SpriteRenderer F, B;
         public Material M;
         public Sprite FS, BS;
+        public LayerArt Art;
         public (Sprite Front, Sprite Back)[] Loop;
         public int LoopIx = -1;
         public float LoopSeed;
@@ -170,7 +181,8 @@ internal static partial class MrpBodySkin
         public bool NameRaised;
     }
 
-    private static readonly Dictionary<IntPtr, LayerView> LayerViews = new();
+    // 帽子 (HatParent) ごとの胴の組と頭の組
+    private static readonly Dictionary<IntPtr, LayerView> BodyLayerViews = new(), HeadLayerViews = new();
     private static readonly int OutlineId = Shader.PropertyToID("_Outline");
     private static readonly int OutlineColorId = Shader.PropertyToID("_OutlineColor");
     private static readonly int BodyColorId = Shader.PropertyToID("_BodyColor");
@@ -185,10 +197,10 @@ internal static partial class MrpBodySkin
         if (lv.B) lv.B.enabled = false;
     }
 
-    private static void LayersOff(HatParent hp, CosmeticsLayer layer)
+    private static void LayersOff(Dictionary<IntPtr, LayerView> views, HatParent hp, CosmeticsLayer layer)
     {
-        if (LayerViews.Count == 0) return;
-        if (!LayerViews.TryGetValue(hp.Pointer, out var lv)) return;
+        if (views.Count == 0) return;
+        if (!views.TryGetValue(hp.Pointer, out var lv)) return;
         LayersHide(lv);
         if (!lv.NameRaised) return;
         // 脱いだ: 名前の高さを本編の決め方 (帽子があれば 1.0・無ければ 0.8) へ戻す
@@ -212,20 +224,29 @@ internal static partial class MrpBodySkin
 
     private static void LayersForget(HatParent hp)
     {
-        if (!LayerViews.TryGetValue(hp.Pointer, out var lv)) return;
-        LayerViews.Remove(hp.Pointer);
+        LayersForget(BodyLayerViews, hp);
+        LayersForget(HeadLayerViews, hp);
+    }
+
+    private static void LayersForget(Dictionary<IntPtr, LayerView> views, HatParent hp)
+    {
+        if (!views.TryGetValue(hp.Pointer, out var lv)) return;
+        views.Remove(hp.Pointer);
         if (lv.FGo) UnityEngine.Object.Destroy(lv.FGo);
         if (lv.BGo) UnityEngine.Object.Destroy(lv.BGo);
         if (lv.M) UnityEngine.Object.Destroy(lv.M);
     }
 
-    private static void Layers(HatParent hp, CosmeticsLayer layer, LayerArt art, bool show, SpriteRenderer body, float bodyZ)
+    // head = 頭の組 (胴の組より手前に置き、名前を帽子の高さへ上げる)
+    private static void Layers(Dictionary<IntPtr, LayerView> views, HatParent hp, CosmeticsLayer layer, LayerArt art, bool show, SpriteRenderer body, float bodyZ, bool head)
     {
-        if (!LayerViews.TryGetValue(hp.Pointer, out var lv))
+        if (!views.TryGetValue(hp.Pointer, out var lv))
         {
-            // 風のループの位相を人ごとにずらす (並んで立っても同じ揺れ方にしない)
-            LayerViews[hp.Pointer] = lv = new LayerView { LoopSeed = (int)((hp.Pointer.ToInt64() >> 4) % 997) * 0.618f };
+            // 風のループの位相を人ごとにずらす (並んで立っても同じ揺れ方にしない)。胴と頭は同じ位相 (一緒に描いた時と同じ揺れ)
+            views[hp.Pointer] = lv = new LayerView { LoopSeed = (int)((hp.Pointer.ToInt64() >> 4) % 997) * 0.618f };
         }
+        // 絵が替わった (胴を着た・脱いだので頭の絵を替えた) ら、今のコマから選び直す
+        if (lv.Art != art) { lv.Art = art; lv.Sprite = IntPtr.Zero; }
         if (!show || !body || !body.enabled) { LayersHide(lv); return; }
 
         // 0.1 秒ごとの確認: 絵と描画物が捨てられていないか (シーンの切り替え)・重ね順の段・名前の高さ
@@ -316,11 +337,12 @@ internal static partial class MrpBodySkin
             lv.B.flipX = flip;
         }
         // 手前の絵は体と本編のスキンのすぐ手前 (本編の帽子とバイザーより奥)・奥の絵は体のすぐ奥。
+        // 頭の組は胴の組の手前 (手前の絵は 1.5 倍離す・奥の絵は半分の所)。
         // 奥は体そのものの奥行きから測る (bodyZ は体とスキンの手前の方。会議の札ではスキンが体より 0.001 手前にあり、
         // そこから測ると奥の絵が体の手前へ出て顔を隠す)。体からの差が変わった時だけ書く
         float bz = lv.BodyT.position.z;
-        float df = bodyZ - Math.Max(0.0000005f, Math.Abs(bodyZ) * 0.0000005f) - bz;
-        float db = Math.Max(0.000002f, Math.Abs(bz) * 0.000002f);
+        float df = bodyZ - Math.Max(0.0000005f, Math.Abs(bodyZ) * 0.0000005f) * (head ? 1.5f : 1f) - bz;
+        float db = Math.Max(0.000002f, Math.Abs(bz) * 0.000002f) * (head ? 0.5f : 1f);
         if (df != lv.ZF || db != lv.ZB)
         {
             lv.ZF = df;
@@ -336,7 +358,7 @@ internal static partial class MrpBodySkin
         if (tint.r != lt.r || tint.g != lt.g || tint.b != lt.b || tint.a != lt.a) { lv.Tint = tint; lv.F.color = tint; lv.B.color = tint; }
         if (tick)
         {
-            RaiseName(lv, layer);
+            if (head) RaiseName(lv, layer);
             int order = body.sortingOrder, sl = body.sortingLayerID;
             if (order != lv.Order || sl != lv.SortLayer)
             {
@@ -422,7 +444,7 @@ internal static partial class MrpBodySkin
     {
         int n = 0;
         var sb = new System.Text.StringBuilder();
-        foreach (var lv in LayerViews.Values)
+        foreach (var lv in HeadAndBodyViews())
         {
             if (!lv.Shown || !lv.F || !lv.B) continue;
             n++;
@@ -431,5 +453,11 @@ internal static partial class MrpBodySkin
             sb.Append($" [{(lv.FS ? lv.FS.name : "-")} order={lv.Order}/{lv.B.sortingOrder} card={(body ? CardLayer(body) : -9f)} z={(body ? body.transform.position.z : 0f):F6}/{lv.FT.position.z:F6}/{lv.BT.position.z:F6} sh={(lv.M && lv.M.shader ? lv.M.shader.name : "-")}]");
         }
         return $"bodylayers={n}{sb}";
+    }
+
+    private static IEnumerable<LayerView> HeadAndBodyViews()
+    {
+        foreach (var lv in BodyLayerViews.Values) yield return lv;
+        foreach (var lv in HeadLayerViews.Values) yield return lv;
     }
 }
