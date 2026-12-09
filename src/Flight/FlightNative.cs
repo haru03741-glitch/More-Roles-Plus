@@ -13,8 +13,8 @@ internal static unsafe class FlightNative
     internal const int MaxDents = 6;
     internal const int MaxCracks = 12;
     internal const int MaxBolts = 1024;
-    // 粒 + 宇宙の塵 + 噴射口の炎 (船 8 隻 × 噴射口 8 × 板 3) + 化物の気配の粒 56 と煙 5 筋 × 40 + 化物 2 体の柱 (筒の殻 532 + 煤の筋 22 + 跡の煙 36 + 輪切りと光 約 12) + 停電の前線の放電と閃光 320 (粒より先に書くので枠を足しておく)
-    internal const int MaxFx = 2048 + 320 + 8 * 8 * 3 + 56 + 5 * 40 + 2 * 620 + 320;
+    // 粒 (固い塊は立体の箱で、見えている面が 3 つまであるのでその分 512) + 宇宙の塵 + 噴射口の炎 (船 8 隻 × 噴射口 8 × 板 3) + 化物の気配の粒 56 と煙 5 筋 × 40 + 化物 2 体の柱 (筒の殻 532 + 煤の筋 22 + 跡の煙 36 + 輪切りと光 約 12) + 停電の前線の放電と閃光 320 (粒より先に書くので枠を足しておく)
+    internal const int MaxFx = 2048 + 512 + 320 + 8 * 8 * 3 + 56 + 5 * 40 + 2 * 620 + 320;
     internal const int MaxParts = 48;
     internal const int PartShips = 2;
     internal const int SignalCount = 14;

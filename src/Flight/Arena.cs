@@ -170,6 +170,8 @@ internal static unsafe class Arena
         MrpBundle.WantBossSkin(1, false);
         _bossHidden = false;
         Shader.SetGlobalVector(_bossId, Vector4.zero);
+        Shader.SetGlobalVector(_chargeId, Vector4.zero);
+        _chargeC = _chargeE = 0f; _chargeSentC = _chargeSentE = -1f;
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null;
         if (_boltMesh) UnityEngine.Object.Destroy(_boltMesh);
@@ -1353,6 +1355,32 @@ internal static unsafe class Arena
             Shield[k] = sh > Shield[k] ? Math.Min(sh, Shield[k] + dt * 1.7f) : Math.Max(sh, Shield[k] - dt * 3f);
             SetBlock(k);
         }
+        // 溜めの光は 1 フレームに 1 回だけ進める (化物が何体いても・居なくなった時は 0 へ戻る)
+        ChargeGlow(_chargeIn, dt);
+        _chargeIn = 0f;
+    }
+
+    // 花びらを流れ込む溜めの光と、柱の間の付け根の熱をシェーダへ渡す (x = 溜まり・y = 柱の伸び)。
+    // 溜めているのは値が 0 から上がって柱が出るまでの間だけ (吐き終えて閉じる間は光を流さない)。
+    // ほかの人の化物の値は 8 Hz で届くので、ならしてから 1/64 刻みで渡す (変わらない間は送り直さない)。
+    // シェーダへ渡す値は 1 つなので、化物が複数いる時は一番進んでいる柱の値を使う (_chargeIn = このフレームの最大)
+    private static float _chargeIn;
+    private static readonly int _chargeId = Shader.PropertyToID("_MrpFltCharge");
+    private static float _chargeC, _chargeE, _chargeSentC = -1f, _chargeSentE = -1f;
+    private static bool _chargeRising;
+    private static void ChargeGlow(float beam, float dt)
+    {
+        float e = Math.Clamp((beam - 0.3f) / 0.7f, 0f, 1f);
+        if (beam < 0.02f) _chargeRising = true;
+        else if (e > 0f) _chargeRising = false;
+        float c = _chargeRising ? Math.Clamp(beam / 0.3f, 0f, 1f) : 0f;
+        float k = Math.Min(1f, dt * 18f);
+        _chargeC += (c - _chargeC) * k;
+        _chargeE += (e - _chargeE) * k;
+        float qc = MathF.Round(_chargeC * 64f) / 64f, qe = MathF.Round(_chargeE * 64f) / 64f;
+        if (qc == _chargeSentC && qe == _chargeSentE) return;
+        _chargeSentC = qc; _chargeSentE = qe;
+        Shader.SetGlobalVector(_chargeId, new Vector4(qc, qe, 0f, 0f));
     }
 
     // 棺の高まりの次の値。柱の値 (溜め 0..0.3・伸び 0.3..1) が立つと 0.35 秒で 1 へ、無くなると 2.8 秒かけて 0 へ。
@@ -1361,6 +1389,7 @@ internal static unsafe class Arena
     {
         // ほかの人の化物の値が 1 秒届かなければ柱は消えた物とする (途切れたまま棺が開きっぱなしにならない)
         float beam = k == _local ? Monster.Tongue : (now - RiteBeamAt[k] < 1f ? RiteBeam[k] : 0f);
+        if (beam > _chargeIn) _chargeIn = beam;
         float target = beam > 0.02f ? 1f : 0f;
         if (target == 0f && now >= RiteNext[k])
         {

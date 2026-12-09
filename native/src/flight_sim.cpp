@@ -260,7 +260,7 @@ void FxExplode(World* w, V3 p, float sc)
 {
     static const uint8_t flash0[4] = { 255, 255, 240, 0 }, flash1[4] = { 255, 190, 90, 0 };
     static const uint8_t fire0[4] = { 255, 235, 170, 40 }, fire1[4] = { 200, 60, 20, 150 };
-    static const uint8_t smoke0[4] = { 40, 36, 40, 210 }, smoke1[4] = { 12, 12, 14, 0 };
+    static const uint8_t smoke0[4] = { 46, 42, 44, 210 }, smoke1[4] = { 7, 6, 7, 30 }; // 光を受ける黒煙 (爆発の火に照らされる)
     static const uint8_t deb0[4] = { 255, 220, 150, 0 }, deb1[4] = { 255, 80, 20, 0 };
     Emit(w, 0, p, v3(0, 0, 0), 0.2f, 34 * sc, 18 * sc, 0, flash0, flash1);
     AddLight(w, p, 140.0f * sc, 1.0f, 0.62f, 0.3f, 1.1f);
@@ -272,7 +272,7 @@ void FxExplode(World* w, V3 p, float sc)
     for (int i = 0; i < 14; i++)
     {
         V3 d = rdir(w);
-        Emit(w, 0, p + d * rr(w, 1, 6 * sc), d * rr(w, 3, 9) * sc, rr(w, 1.6f, 2.8f), rr(w, 4.5f, 7) * sc, rr(w, 12, 19) * sc, 0.9f, smoke0, smoke1, rr(w, 0.12f, 0.35f));
+        Emit(w, 7, p + d * rr(w, 1, 6 * sc), d * rr(w, 3, 9) * sc, rr(w, 1.6f, 2.8f), rr(w, 4.5f, 7) * sc, rr(w, 12, 19) * sc, 0.9f, smoke0, smoke1, rr(w, 0.12f, 0.35f));
     }
     for (int i = 0; i < 44; i++)
     {
@@ -499,6 +499,9 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
     n = WriteMist(w, a, n, cam, cr);
     static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
     static const float uvStreak[4][2] = { { 2, 0 }, { 2, 1 }, { 3, 1 }, { 3, 0 } };
+    static const float uvLit[4][2] = { { -14, 0 }, { -13, 0 }, { -13, 1 }, { -14, 1 } };   // 光を受ける煙と灰
+    static const float uvFace[4][2] = { { -17, 16 }, { -16, 16 }, { -16, 17 }, { -17, 17 } }; // 立体の欠片の面 (形 8 = 面いっぱい)
+    int boxes = 0;
     for (int i = 0; i < MaxParticles && n < a->fxCap; i++)
     {
         const Particle& q = w->part[i];
@@ -520,20 +523,76 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
             vs[0] = p - r - u; vs[1] = p + r - u; vs[2] = p + r + u; vs[3] = p - r + u;
             PutQuad(out, n++, vs, col, uvRound);
         }
+        else if (q.kind == 7)
+        {
+            // 光を受ける煙と灰: 板はカメラへ向けるが、陰はシェーダがその場の光の向きから付ける。
+            // 路面より下へは潜らせない (板が地面に刺さった直線の切れ目を出さない): 中心を路面の上へ持ち上げ、裾を路面で切る
+            float gy = P[PGroundY];
+            if (gy > -1e5f && p.y < gy + size * 0.55f) p.y = gy + size * 0.55f;
+            V3 r = cr * size, u = cu * size;
+            vs[0] = p - r - u; vs[1] = p + r - u; vs[2] = p + r + u; vs[3] = p - r + u;
+            PutQuad(out, n++, vs, col, uvLit);
+        }
         else if (q.kind == 2 || q.kind == 3 || q.kind == 5 || q.kind == 6)
         {
-            // 番号から決まる向きと回る速さ (-3..3 回転/秒)・形 (4 種)
+            // 固い欠片は世界の中で回る立体: 番号から決まる軸のまわりに粒ごとの速さで回す (重い塊ほど遅い)。
+            // 見る向きや回る向きで形と陰が変わる。陰はシェーダが面の本当の向きとその場の光から付ける
             uint32_t h = (uint32_t)i * 2654435761u;
+            uint32_t h2 = Hash32(h ^ 0x68bc21ebu);
+            float u1 = (float)(h2 & 1023) / 1023.0f, u2 = (float)((h2 >> 10) & 1023) / 1023.0f, u3 = (float)((h2 >> 20) & 1023) / 1023.0f;
+            float az = u1 * 6.2831853f, ay = u2 * 2.0f - 1.0f, ar = sqrtf(1.0f - ay * ay);
+            V3 axis = v3(ar * cosf(az), ay, ar * sinf(az));
             float ph = (float)(h & 1023) * (6.2831853f / 1024.0f);
-            float spin = ((float)((h >> 10) & 1023) / 511.5f - 1.0f) * 3.0f * 6.2831853f;
-            float ang = ph + spin * q.age, ca = cosf(ang), sa = sinf(ang);
-            V3 r = (cr * ca + cu * sa) * size, u = (cu * ca - cr * sa) * size;
-            vs[0] = p - r - u; vs[1] = p + r - u; vs[2] = p + r + u; vs[3] = p - r + u;
-            // 形: 岩 1〜3 / ゴミ 0〜3 / 外板の破片 4〜6 / 花びら 7
-            int shp = q.kind == 2 ? 1 + (h >> 20) % 3 : q.kind == 5 ? 4 + (h >> 20) % 3 : q.kind == 6 ? 7 : (h >> 20) & 3;
-            float sh = (float)shp * 2.0f;
-            float uvc[4][2] = { { -4, sh }, { -3, sh }, { -3, sh + 1 }, { -4, sh + 1 } };
-            PutQuad(out, n++, vs, col, uvc);
+            float spin = ((float)((h >> 10) & 1023) / 511.5f - 1.0f) * (q.kind == 2 ? 1.4f : (q.kind == 6 ? 0.9f : 2.2f)) * 6.2831853f / (1.0f + size * 0.05f);
+            // 路面で止まった欠片は回り続けない
+            float moving = clampf(dot(ld(q.v), ld(q.v)) / 4.0f, 0, 1);
+            Q4 rq = qaxis(axis, ph + spin * q.age * (0.15f + 0.85f * moving));
+            // 固い物は薄れない: 色は寿命の薄れを掛けずに使い、終わりの 15% で縮んで消える
+            float cr0 = q.c0[0] + (q.c1[0] - q.c0[0]) * t, cg0 = q.c0[1] + (q.c1[1] - q.c0[1]) * t, cb0 = q.c0[2] + (q.c1[2] - q.c0[2]) * t;
+            size *= clampf((1.0f - t) / 0.15f, 0, 1);
+            // 自分で光る割合 (焼けて赤い塊): 赤が緑と青より強く出ている分
+            float mx = cg0 > cb0 ? cg0 : cb0;
+            float glow = clampf((cr0 - mx * 1.7f) / 255.0f * 2.0f, 0, 1);
+            uint8_t cs[4] = { (uint8_t)cr0, (uint8_t)cg0, (uint8_t)cb0, (uint8_t)(glow * 255.0f) };
+            // 塊を箱で書くのは 1 フレームに 256 個まで (1 個で面が 3 枚。枠を使い切ると粒の後に書く塵が欠ける)。超えた分は薄い板 1 枚で書く
+            if (q.kind == 2 && boxes < 256)
+            {
+                boxes++;
+                // 壁や岩の塊: 角を大きくずらした箱 (割れた塊は直方体にならない)。3 つに 1 つは片側をすぼめた楔、
+                // 3 つに 1 つは薄い板 (剥がれた外壁)。カメラへ向いた面 (多くて 3 つ) だけを書く
+                int form = (int)((h >> 22) % 3);
+                float ky = form == 2 ? 0.18f + 0.12f * u2 : 0.4f + 0.5f * u2, kz = 0.3f + 0.6f * u3;
+                V3 ex = rot(rq, v3(1, 0, 0)) * size, ey = rot(rq, v3(0, 1, 0)) * (size * ky), ez = rot(rq, v3(0, 0, 1)) * (size * kz);
+                V3 c8[8];
+                // 角ごとのずらしは 3 つの乱数の桁を 4 ビットずつ切って使う (角ごとに乱数を引かない)
+                uint32_t hx = Hash32(h2 ^ 0x2545f491u), hy = Hash32(hx), hz = Hash32(hy);
+                for (int k = 0; k < 8; k++)
+                {
+                    float jx = 0.55f + 0.6f * (float)((hx >> (k * 4)) & 15) / 15.0f, jy = 0.6f + 0.55f * (float)((hy >> (k * 4)) & 15) / 15.0f, jz = 0.55f + 0.6f * (float)((hz >> (k * 4)) & 15) / 15.0f;
+                    if (form == 1 && (k & 2)) { jx *= 0.3f; jz *= 0.55f; } // 楔: 上の面をすぼめる
+                    c8[k] = p + ex * ((k & 1) ? jx : -jx) + ey * ((k & 2) ? jy : -jy) + ez * ((k & 4) ? jz : -jz);
+                }
+                static const int F[6][4] = { { 1, 3, 7, 5 }, { 0, 4, 6, 2 }, { 2, 6, 7, 3 }, { 0, 1, 5, 4 }, { 4, 5, 7, 6 }, { 0, 2, 3, 1 } };
+                const V3 fn[6] = { ex, ex * -1.0f, ey, ey * -1.0f, ez, ez * -1.0f };
+                V3 toCam = cam - p;
+                for (int f = 0; f < 6 && n < a->fxCap; f++)
+                {
+                    if (dot(fn[f], toCam) <= 0) continue;
+                    V3 fv[4] = { c8[F[f][0]], c8[F[f][1]], c8[F[f][2]], c8[F[f][3]] };
+                    PutQuad(out, n++, fv, cs, uvFace);
+                }
+            }
+            else
+            {
+                // 薄い板 (外板の破片・ゴミ・花びらの欠片): 世界の中で回る 1 枚の面。縁から見ると細くなる
+                // 形: ゴミ 0〜3 / 外板の破片 4〜6 / 花びら 7
+                int shp = q.kind == 2 ? 1 + (h >> 20) % 3 : q.kind == 5 ? 4 + (h >> 20) % 3 : q.kind == 6 ? 7 : (h >> 20) & 3;
+                float sh = (float)shp * 2.0f;
+                V3 r = rot(rq, v3(1, 0, 0)) * size, u = rot(rq, v3(0, 0, 1)) * (size * (q.kind == 6 ? 1.0f : 0.7f + 0.3f * u3));
+                vs[0] = p - r - u; vs[1] = p + r - u; vs[2] = p + r + u; vs[3] = p - r + u;
+                float uvc[4][2] = { { -17, sh }, { -16, sh }, { -16, sh + 1 }, { -17, sh + 1 } };
+                PutQuad(out, n++, vs, cs, uvc);
+            }
         }
         else
         {
@@ -1203,9 +1262,9 @@ const float AbyssBurnDps = 600.0f; // 光の柱が当たっている棟を削る
 static void FxGouge(World* w, V3 p, V3 n, V3 beamDir, float K)
 {
     static const uint8_t hot0[4] = { 210, 70, 25, 245 }, hot1[4] = { 44, 36, 36, 225 };
-    static const uint8_t cold0[4] = { 58, 52, 52, 240 }, cold1[4] = { 34, 30, 30, 215 };
+    static const uint8_t cold0[4] = { 100, 94, 92, 240 }, cold1[4] = { 68, 64, 64, 215 };
     static const uint8_t glass0[4] = { 215, 225, 255, 0 }, glass1[4] = { 120, 70, 90, 0 };
-    static const uint8_t dust0[4] = { 60, 46, 46, 190 }, dust1[4] = { 18, 14, 15, 0 };
+    static const uint8_t dust0[4] = { 86, 74, 72, 190 }, dust1[4] = { 14, 12, 12, 30 };
     static const uint8_t fire0[4] = { 255, 200, 120, 40 }, fire1[4] = { 200, 50, 15, 0 };
     V3 out = norm(n - beamDir * 0.35f, n);
     // 遠く (1200 より先) では細かいガラスを出さない (粒の枠を船の爆発や煙に残す)
@@ -1224,8 +1283,8 @@ static void FxGouge(World* w, V3 p, V3 n, V3 beamDir, float K)
         V3 d = norm(out + rdir(w) * 0.9f, out);
         Emit(w, 1, p + rdir(w) * (10.0f * K), d * rr(w, 15, 40) + v3(0, -rr(w, 0, 10), 0), rr(w, 1.2f, 2.2f), 0.9f * K, 0.5f * K, 0.3f, glass0, glass1)->g = Gravity;
     }
-    Emit(w, 0, p + out * 6.0f + rdir(w) * 4.0f, out * rr(w, 8, 20) + v3(rr(w, -5, 5), rr(w, -4, 8), rr(w, -5, 5)), rr(w, 3.0f, 5.0f),
-         rr(w, 10, 16) * K, rr(w, 40, 60) * K, 0.6f, dust0, dust1);
+    Emit(w, 7, p + out * 6.0f + rdir(w) * 4.0f, out * rr(w, 8, 20) + v3(rr(w, -5, 5), rr(w, -4, 8), rr(w, -5, 5)), rr(w, 3.0f, 5.0f),
+         rr(w, 9, 14) * K, rr(w, 28, 44) * K, 0.6f, dust0, dust1);
 }
 
 // 当たり所が深く抉れて爆ぜる (0.3 秒前後ごと): 抉れた奥の閃きと、壁の大きな塊・噴き出す黒煙。
@@ -1233,12 +1292,14 @@ static void FxGouge(World* w, V3 p, V3 n, V3 beamDir, float K)
 static void FxGougeBurst(World* w, V3 p, V3 n, float K, bool fire = true)
 {
     static const uint8_t slab0[4] = { 150, 62, 30, 245 }, slab1[4] = { 40, 34, 34, 225 };
+    static const uint8_t wall0[4] = { 104, 98, 96, 245 }, wall1[4] = { 70, 66, 66, 225 }; // 焼けていない外壁の灰色
     if (fire) FxExplode(w, p + n * (3.0f * K), 0.5f * K);
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 6; i++)
     {
         V3 d = norm(n + rdir(w) * 0.8f, n);
-        float sz = rr(w, 5.0f, 12.0f) * K * 0.7f;
-        Emit(w, 2, p + d * rr(w, 0, 6.0f), d * rr(w, 30, 75) + v3(0, -rr(w, 0, 10), 0), rr(w, 3.0f, 4.5f), sz, sz * 0.9f, 0.08f, slab0, slab1)->g = Gravity;
+        float sz = rr(w, 4.0f, 12.0f) * K * 0.7f;
+        bool hot = i < 2;
+        Emit(w, 2, p + d * rr(w, 0, 6.0f), d * rr(w, 30, 75) + v3(0, -rr(w, 0, 10), 0), rr(w, 3.0f, 4.5f), sz, sz * 0.9f, 0.08f, hot ? slab0 : wall0, hot ? slab1 : wall1)->g = Gravity;
     }
 }
 
@@ -1314,8 +1375,8 @@ static void FxBeamImpact(World* w, V3 p, V3 n, V3 td, float K, bool ground)
 {
     static const uint8_t white0[4] = { 255, 252, 246, 0 }, white1[4] = { 255, 150, 130, 0 };
     static const uint8_t melt0[4] = { 255, 235, 210, 0 }, melt1[4] = { 220, 45, 20, 0 };
-    static const uint8_t smoke0[4] = { 112, 100, 98, 185 }, smoke1[4] = { 26, 24, 26, 0 };
-    static const uint8_t surge0[4] = { 96, 88, 86, 165 }, surge1[4] = { 20, 18, 19, 0 };
+    static const uint8_t smoke0[4] = { 92, 86, 84, 185 }, smoke1[4] = { 15, 14, 14, 30 };
+    static const uint8_t surge0[4] = { 88, 82, 80, 165 }, surge1[4] = { 15, 14, 14, 28 };
     static const uint8_t glow0[4] = { 255, 96, 60, 0 }, glow1[4] = { 60, 6, 4, 0 };
     static const uint8_t tar0[4] = { 200, 80, 30, 245 }, tar1[4] = { 30, 26, 26, 225 };
     V3 out = norm(n - td * 0.3f, n);
@@ -1332,14 +1393,14 @@ static void FxBeamImpact(World* w, V3 p, V3 n, V3 td, float K, bool ground)
     // 灰と白い欠片が舞い続け、焼けた所から白っぽい煙が太く昇る
     FxAsh(w, p + out * (4.0f * K), out, K, 0.05f);
     if (rnd(w) < 0.45f)
-        Emit(w, 0, p + out * (8.0f * K) + rdir(w) * (4.0f * K), out * rr(w, 4, 10) + v3(rr(w, -3, 3), rr(w, 16, 28), rr(w, -3, 3)),
-             rr(w, 5.0f, 7.5f), rr(w, 14, 22) * K, rr(w, 70, 110) * K, 0.25f, smoke0, smoke1, rr(w, 0.05f, 0.2f));
+        Emit(w, 7, p + out * (8.0f * K) + rdir(w) * (4.0f * K), out * rr(w, 4, 10) + v3(rr(w, -3, 3), rr(w, 16, 28), rr(w, -3, 3)),
+             rr(w, 5.0f, 7.5f), rr(w, 12, 18) * K, rr(w, 40, 64) * K, 0.25f, smoke0, smoke1, rr(w, 0.05f, 0.2f));
     if (!ground) return;
     for (int i = 0; i < 2; i++)
     {
         float a = rr(w, 0, 6.2831853f);
         V3 d = v3(cosf(a), 0.08f, sinf(a));
-        Emit(w, 0, p + d * (6.0f * K) + v3(0, 3.0f * K, 0), d * rr(w, 30, 70), rr(w, 2.0f, 3.2f), rr(w, 10, 16) * K, rr(w, 40, 64) * K, 1.1f, surge0, surge1);
+        Emit(w, 7, p + d * (6.0f * K) + v3(0, 3.0f * K, 0), d * rr(w, 30, 70), rr(w, 2.0f, 3.2f), rr(w, 10, 16) * K, rr(w, 30, 48) * K, 1.1f, surge0, surge1);
     }
     for (int i = 0; nearCam && i < 2; i++)
     {
@@ -1369,10 +1430,11 @@ static float AbyssCitySeg(const CityCol* c, V3 a, V3 d, float L, float r, int* h
 // 遠く (1800 より先) では細かい欠片を出さない (粒の枠を近くの物に残す)
 static void FxAsh(World* w, V3 p, V3 n, float K, float amt)
 {
-    // 灰は自分では光らない: 出た時は柱と熾火に照らされた明るさで、柱が消えると暗い街の中の濃い灰色へ沈む。
-    // 色は乗算済みなので、薄れる時は隠す量と一緒に明るさも落とす (隠す量だけ先に 0 へ寄せると、重なった灰が足す光になって白く飛ぶ)
-    static const uint8_t ash0[4] = { 58, 53, 53, 150 }, ash1[4] = { 6, 5, 5, 40 };
-    static const uint8_t pale0[4] = { 64, 59, 58, 130 }, pale1[4] = { 7, 6, 6, 40 };
+    // 灰は自分では光らない (光を受ける粒): 色は灰そのものの色 × 隠す量で、明るさはその場の光から付く。
+    // 柱と熾火に照らされた側だけが明るく、柱が消えると暗い街の中の濃い灰色へ沈む。
+    // 薄れる時は隠す量と色を同じ割合で落とす (隠す量だけ先に 0 へ寄せると、重なった灰が足す光になって白く飛ぶ)
+    static const uint8_t ash0[4] = { 46, 44, 43, 74 }, ash1[4] = { 11, 10, 10, 18 };
+    static const uint8_t pale0[4] = { 50, 48, 47, 64 }, pale1[4] = { 13, 12, 12, 16 };
     static const uint8_t petal0[4] = { 232, 224, 210, 240 }, petal1[4] = { 96, 90, 86, 220 };
     static const uint8_t ember0[4] = { 255, 150, 90, 0 }, ember1[4] = { 150, 20, 10, 0 };
     bool nearCam = dot(p - ld(w->camP), p - ld(w->camP)) < 1800.0f * 1800.0f;
@@ -1385,7 +1447,7 @@ static void FxAsh(World* w, V3 p, V3 n, float K, float amt)
     {
         V3 at = p + (t1 * rr(w, -1, 1) + t2 * rr(w, -1, 1)) * ((14.0f + 22.0f * amt) * K);
         V3 vel = n * (rr(w, 12, 55) * (0.5f + amt)) + (t1 * rr(w, -1, 1) + t2 * rr(w, -1, 1)) * (rr(w, 6, 26) * (0.5f + amt)) + v3(0, rr(w, -3, 9), 0);
-        Particle* q = Emit(w, 0, at, vel, rr(w, 5.0f, 8.5f), rr(w, 7, 13) * K, rr(w, 22, 44) * K * (0.7f + 0.3f * amt), 0.8f,
+        Particle* q = Emit(w, 7, at, vel, rr(w, 5.0f, 8.5f), rr(w, 7, 13) * K, rr(w, 22, 44) * K * (0.7f + 0.3f * amt), 0.8f,
                            (i & 1) ? ash0 : pale0, (i & 1) ? ash1 : pale1, rr(w, 0, 0.35f));
         if (i & 1) q->g = 2.2f;
     }
@@ -1545,6 +1607,15 @@ void StepAbyss(World* w, Ship& s, int idx, float dt)
             V3 from = tp + rdir(w) * (rr(w, 60.0f, 170.0f) * K) + td * (rr(w, 20.0f, 90.0f) * K);
             float life = rr(w, 0.35f, 0.6f);
             Emit(w, 1, from, sv + (tp - from) * (1.0f / life), life, rr(w, 1.0f, 1.8f) * K, 0.4f, 0, suck0, suck1);
+            // 巣のまわりの地面から灰の塊が巻き上がり、縮みながら目へ集まる (光を受ける粒: 目の光に近づくほど片側が照らされ、
+            // 遠くからは花の足元から暗い幕が立ちのぼって真ん中へ吸い込まれて見える)
+            static const uint8_t gat0[4] = { 60, 57, 56, 100 }, gat1[4] = { 104, 98, 96, 170 };
+            float gy = w->prm[PGroundY];
+            float ga = rr(w, 0, 6.2831853f), gr = rr(w, 140.0f, 360.0f) * K;
+            V3 gf = tp + v3(cosf(ga) * gr, 0, sinf(ga) * gr);
+            gf.y = gy > -1e5f ? gy + rr(w, 4.0f, 70.0f) : tp.y + rr(w, -120.0f, 120.0f) * K;
+            float gl = rr(w, 0.7f, 1.05f);
+            Emit(w, 7, gf, sv + (tp - gf) * (1.0f / gl), gl, rr(w, 9.0f, 16.0f) * K, rr(w, 3.0f, 5.0f) * K, 0, gat0, gat1);
         }
     }
 }
@@ -1641,6 +1712,7 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
     uint8_t* out = a->fxVerts;
     static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
     static const float uvStreak[4][2] = { { 2, 0 }, { 2, 1 }, { 3, 1 }, { 3, 0 } };
+    static const float uvLit[4][2] = { { -14, 0 }, { -13, 0 }, { -13, 1 }, { -14, 1 } };
     for (int k = 0; k < w->shipN; k++)
     {
         const Ship& s = w->ship[k];
@@ -1670,16 +1742,17 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
                 float nearFade = clampf((len(p - cam) - sz * 0.6f) / sz, 0, 1);
                 float I = in * left * left * nearFade * (0.7f + 0.3f * h2);
                 if (I < 0.02f) continue;
+                // 光を受ける煙 (色 = 煙の色 × 隠す量)。焼けた空気が冷めるまでは濃くしない
                 float A = 0.6f * I * (1.0f - 0.6f * hot);
-                uint8_t col[4] = { (uint8_t)clampf(70.0f * A + 150.0f * hot * I, 0, 255), (uint8_t)clampf(64.0f * A + 40.0f * hot * I, 0, 255),
-                                   (uint8_t)clampf(66.0f * A + 36.0f * hot * I, 0, 255), (uint8_t)clampf(255.0f * A, 0, 255) };
+                uint8_t col[4] = { (uint8_t)clampf(150.0f * A, 0, 255), (uint8_t)clampf(140.0f * A, 0, 255),
+                                   (uint8_t)clampf(140.0f * A, 0, 255), (uint8_t)clampf(255.0f * A, 0, 255) };
                 // 煙の塊は通り道に沿って長く伸びた形 (隣の塊とつながって 1 本の筋に見える)。軸を正面から見る時は丸へ戻す
                 V3 along = bd - norm(cam - p, cu) * dot(bd, norm(cam - p, cu));
                 float al = len(along);
                 V3 r = al > 0.2f ? along * (sz * 1.9f / al) : cr * sz;
                 V3 u = al > 0.2f ? norm(cross(bd, cam - p), cu) * sz : cu * sz;
                 V3 vs[4] = { p - r - u, p + r - u, p + r + u, p - r + u };
-                PutQuad(out, n++, vs, col, uvRound);
+                PutQuad(out, n++, vs, col, uvLit);
             }
         }
         if (s.abyssV < 0.01f) continue;
@@ -1689,13 +1762,26 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
         if (!AbyssTip(w, s, tp, td)) continue;
         float flick = 1.0f + 0.05f * sinf(tm * 37.0f) + 0.03f * sinf(tm * 23.0f + 1.3f);
         float full = s.abyssPeak, live = full > 0.001f ? clampf(e / full, 0, 1) : 0;
-        if (e > 0.001f && full > 0.001f && n + 4 <= a->fxCap)
+        // 点き際の蛍光灯のような途切れ (溜まるほど点いている間が長い)。溜めの芽と目の光で同じ値を使う
+        float stut = 1.0f;
+        if (e <= 0 && c < 0.999f)
+        {
+            uint32_t hh = Hash32((uint32_t)(int)(tm * 24.0f) * 2246822519u + (uint32_t)k);
+            stut = (float)(hh & 1023) / 1023.0f < 0.25f + 0.75f * c * c ? 1.0f : 0.18f;
+        }
+        // 溜めの芽: 柱を吐く前から、遺影の前に柱と同じ筒の殻が短く立ち、途切れながら太く長く育つ
+        // (溜まった光が抑えきれずに漏れ出す。板でなく殻なので、どの向きから見ても前へ突き出た立体に見える)。
+        // 吐き終えた後の閉じる間 (伸びの山が残っている) は出さない
+        bool bud = e <= 0.001f && c > 0.04f && full <= 0.001f;
+        if (((e > 0.001f && full > 0.001f) || bud) && n + 4 <= a->fxCap)
         {
             float reach = AbyssReach(w, s);
-            bool hitting = s.abyssLen < full * reach - 1.0f;
-            float L = hitting ? s.abyssLen : full * reach;
+            if (bud) full = 0.6f; // 芽の明るさと先のにじみの基準 (芽の間は伸びの山が無い。この先 full は描く強さにだけ使う)
+            bool hitting = !bud && s.abyssLen < full * reach - 1.0f;
+            float L = bud ? (26.0f + 150.0f * c * c) * K : (hitting ? s.abyssLen : full * reach);
             // 消える時は長さを保ったまま細く薄れる (光が途切れるのではなく、出どころが絞られて痩せていく)
-            float thin = powf(live, 0.6f), dim = live;
+            float thin = bud ? 0.3f + 0.45f * c : powf(live, 0.6f);
+            float dim = bud ? (0.25f + 0.6f * c * c) * (0.5f + 0.5f * stut) : live;
             // 殻の明るさは、見る線が光の量を横切る長さ (面が目へ向くほど長い) で決める。輪郭へ向かって薄れるので筒の角は見えず、
             // どこから見ても同じ太さの立体で、建物と交わる所は筒の切り口になる。
             // 太さは区切りごとに揺らす: 目から先へ押し出される光の塊が太く膨らんで流れ、縁は沸き立つ
@@ -1778,6 +1864,7 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
                 }
             }
             // 柱の縁を先へ引かれていく煤の筋: 焼けた空気の煤が流れに巻き込まれて、白い柱のまわりを黒い筋になって走る (光を遮る)
+            if (!bud)
             {
                 float span = full * reach + 300.0f;
                 for (int j = 0; j < AbyssSoot && n < a->fxCap; j++)
@@ -1842,14 +1929,8 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
         }
         if (n + 2 <= a->fxCap)
         {
-            // 目の光: 溜めの間は点き際の蛍光灯のように途切れながら強まり (溜まるほど点いている間が長い)、柱が出ている間は白く大きい。
+            // 目の光: 溜めの間は点き際の蛍光灯のように途切れながら強まり、柱が出ている間は白く大きい。
             // 吐き終えた後も、消え際に同じように途切れる
-            float stut = 1.0f;
-            if (e <= 0 && c < 0.999f)
-            {
-                uint32_t hh = Hash32((uint32_t)(int)(tm * 24.0f) * 2246822519u + (uint32_t)k);
-                stut = (float)(hh & 1023) / 1023.0f < 0.25f + 0.75f * c * c ? 1.0f : 0.18f;
-            }
             float I = (0.55f * c + 0.45f * e) * flick * stut;
             V3 at = tp - td * (3.0f * K);
             float hs = (24.0f + 40.0f * c + 55.0f * e) * K;
@@ -3971,6 +4052,12 @@ void Camera(World* w, int local, float dt)
     if (s.boost > 0 && s.speed > P[PCruise] + 1) fovT += P[PFovBoost] * clampf((s.speed - P[PCruise]) / (P[PBoost] - P[PCruise] + 1e-3f), 0, 1);
     float crNow = P[PCruise] * (s.cruiseK > 0 ? s.cruiseK : 1.0f); // 曲がって落ちた分は減速の画角にしない
     if (s.speed < crNow - 1) fovT -= P[PFovBoost] * 0.4f * clampf((crNow - s.speed) / (P[PCruise] - P[PBrake] + 1e-3f), 0, 1);
+    // 根を張った化物: 溜めの間は画角を絞って力が一点に集まる感じを出し、吐いた瞬間に広げて反動を見せる (揺れを切る設定では動かさない)
+    if (s.anchored && s.model == 1)
+    {
+        float v = s.abyssV, c = clampf(v / 0.3f, 0, 1), e = clampf((v - 0.3f) / 0.7f, 0, 1);
+        fovT += (-6.0f * c * (e > 0 ? 0.0f : 1.0f) + 5.0f * s.recoilP) * clampf(P[PShakeK], 0, 1);
+    }
     w->camFov = approach(w->camFov, fovT, P[PFovResp], dt);
     w->shake *= expf(-P[PShakeDecay] * dt);
     if (w->shake > 3) w->shake = 3;

@@ -1,7 +1,10 @@
 // 3D の艦隊戦の火花・炎・煙・宇宙の塵。C++ が 1 枚 4 頂点の板を書く。
 // uv.x < 1.5 = 丸いにじみ (uv 0〜1 の中心からの距離で形)・uv.x >= 2 = 速さの向きに伸びる筋 (uv.x - 2 = 後ろ 0 → 前 1・uv.y = 幅)・
 // uv.x >= 4.5 = 噴射口の炎 (uv.x - 5 = 根元 0 → 先 1・uv.y の小数 = 横・uv.y の 2 ごとが出力の段 0..7)・uv.x 6.5..9.5 = 放電の線 (uv.x - 7 = 通り道に沿った位置)・uv.x >= 9.5 = 化物の光の柱 (板)・uv.x >= 12.5 = 化物の光の柱の筒の殻 (uv.x - 13 = 目からの距離 / 4096・uv.y の小数 = 軸のまわり・2 ごとが層)・
-// uv.x < -7.5 = 街の低い所に漂う霧の塊 (uv.x + 10 と uv.y が板の中)・uv.x < -1.5 = 固い欠片 (岩・ゴミ・外板の破片 (形 4〜6)・ちぎれた花びら (形 7)。uv.x + 4 と uv.y の小数が板の中・uv.y の 2 ごとが形の番号。縁はくっきり・左上から光が当たった濃淡)。
+// uv.x < -7.5 = 街の低い所に漂う霧の塊 (uv.x + 10 と uv.y が板の中)・uv.x < -1.5 = 画面の中で回る固い欠片の板 (今は書く側が使っていない・立体の欠片は下の uv.x < -15.5。岩・ゴミ・外板の破片 (形 4〜6)・ちぎれた花びら (形 7)。uv.x + 4 と uv.y の小数が板の中・uv.y の 2 ごとが形の番号。縁はくっきり・左上から光が当たった濃淡)。
+// uv.x < -15.5 = 立体の欠片の面 (uv.x + 17 と uv.y の小数が面の中・uv.y の 2 ごとが形の番号・8 = 面いっぱい。C++ が世界の中で回る箱と薄い板の面を書き、
+// 陰は面の本当の向きと、その場の光 (場所の光・化物の光・一瞬の光) から出す。頂点の a = 自分で光る割合 (焼けた塊)。見る向きを変えると形も陰も変わる)・
+// uv.x < -11.5 = 光を受ける煙と灰 (uv.x + 14 と uv.y が板の中。板を球のふくらみとして扱い、その場の光の向きで明るい側と陰の側を分ける。頂点の色 = 煙の色 × 隠す量)。
 // 色は乗算済み: rgb = 足す光・a = 後ろを隠す量。炎は光りながら少し隠し、黒煙は光らずに隠す (One / OneMinusSrcAlpha)。
 // 丸い板はノイズで縁を崩して、きれいな円に見せない
 Shader "MRP/FlightFx"
@@ -30,9 +33,33 @@ Shader "MRP/FlightFx"
             sampler2D _Noise;
             float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             float4 _MrpCity; // 夜の街 (x = 停電の暗さ 0..1・FlightCity が書く)
+            float4 _MrpFltAmb;       // 場所の光の色
+            float4 _MrpFltLights[8]; // 一瞬だけ照らす光 4 つ = (位置・届く距離) (色 × 明るさ・0)
+            float4 _MrpFltBoss;      // 化物の光の位置・強さ
+            float4 _MrpFltBossCol;   // 化物の光の色・届く距離
 
             struct appdata { float4 vertex : POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
-            struct v2f { float4 pos : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; float2 wn : TEXCOORD1; };
+            struct v2f { float4 pos : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; float2 wn : TEXCOORD1; float3 wp : TEXCOORD2; };
+
+            // その場の光を面の向き n で受けた明るさ。場所の光 (上からの空の分を少し多く)・化物の光・一瞬の光 4 つ (柱・当たり所・熾火・爆発)。
+            // wrap = 光に背いた側へどれだけ回り込むか (煙は 0.45・固い面は 0.15)
+            float3 FxLight(float3 wp, float3 n, float wrap)
+            {
+                float3 l = _MrpFltAmb.rgb * (0.34 + 0.2 * n.y) * (1.0 - 0.6 * saturate(_MrpCity.x));
+                float3 Lb = _MrpFltBoss.xyz - wp;
+                float db = dot(Lb, Lb);
+                float rb = max(_MrpFltBossCol.w, 1.0) * 2.2;
+                l += _MrpFltBossCol.rgb * (_MrpFltBoss.w * 0.5 / (1.0 + db / (rb * rb)) * saturate(dot(n, Lb * rsqrt(db + 1e-4)) * (1.0 - wrap) + wrap));
+                [unroll] for (int k = 0; k < 4; k++)
+                {
+                    float3 L = _MrpFltLights[k * 2].xyz - wp;
+                    float r = _MrpFltLights[k * 2].w;
+                    float d2 = dot(L, L);
+                    float att = saturate(1.0 - d2 / (r * r + 1e-3));
+                    l += _MrpFltLights[k * 2 + 1].rgb * (att * att * saturate(dot(n, L * rsqrt(d2 + 1e-4)) * (1.0 - wrap) + wrap));
+                }
+                return l;
+            }
 
             v2f vert(appdata v)
             {
@@ -42,6 +69,7 @@ Shader "MRP/FlightFx"
                 o.uv = v.uv;
                 float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.wn = wp.xz * 0.03 + wp.y * 0.02;
+                o.wp = wp;
                 return o;
             }
 
@@ -92,6 +120,73 @@ Shader "MRP/FlightFx"
                     m = prof * along * (lv > 1.5 && lv < 2.5 ? 0.85 + 0.3 * n1 : flow);
                     // 白い芯は画面の仕上げで強くにじむほど明るく (光の量の重さ)
                     return half4(i.color.rgb * m * (1.0 + _MrpFltHdr * (lv > 1.5 && lv < 2.5 ? 2.4 : 1.0)), 0);
+                }
+                if (i.uv.x < -15.5)
+                {
+                    // 立体の欠片の面: 形の番号で輪郭を切り (8 = 面いっぱい・7 = 花びらの欠片・4〜6 = 裂けた板・1〜3 = いびつな塊・0 = 四角寄り)、
+                    // 面の本当の向き (世界の位置の微分) でその場の光を受ける。薄い板は裏から見ても同じに受ける
+                    float k = floor(i.uv.y * 0.5);
+                    float2 d = float2(i.uv.x + 17.0, i.uv.y - k * 2.0) * 2.0 - 1.0;
+                    float r = 0.0;
+                    if (k < 7.5)
+                    {
+                        float a = atan2(d.y, d.x);
+                        r = k < 0.5 ? max(abs(d.x) * 1.15, abs(d.y) * 1.6)
+                                    : length(d) / (0.8 + 0.06 * sin(a * 2.0 + k * 1.7) + 0.045 * sin(a * 3.0 + k * 4.1) + 0.03 * sin(a * 5.0 + k * 2.3));
+                        if (k > 3.5 && k < 6.5)
+                        {
+                            float nn = 3.0 + fmod(k, 3.0);
+                            r = 0.0;
+                            for (int e = 0; e < 5; e++)
+                            {
+                                if (e < nn)
+                                {
+                                    float th = k * 1.3 + e * 6.2831853 / nn + 0.35 * sin(k * 3.1 + e * 1.7);
+                                    float hh = 0.55 + 0.3 * frac(sin(k * 7.3 + e * 3.1) * 43758.5);
+                                    r = max(r, dot(d, float2(cos(th), sin(th))) / hh * 0.92);
+                                }
+                            }
+                        }
+                        else if (k > 6.5)
+                        {
+                            float2 q = float2(d.x - 0.1 * d.y * d.y, d.y);
+                            r = length(q / float2(0.5 * (0.55 + 0.45 * saturate(d.y * 0.5 + 0.5)), 1.0));
+                        }
+                    }
+                    float aa = fwidth(r) * 1.5 + 1e-4;
+                    float mk = k > 7.5 ? 1.0 : 1.0 - smoothstep(0.92 - aa, 0.92 + aa, r);
+                    float3 fn = cross(ddy(i.wp), ddx(i.wp));
+                    float3 n = fn * rsqrt(max(dot(fn, fn), 1e-12));
+                    float3 vdir = normalize(_WorldSpaceCameraPos - i.wp);
+                    // 縁から見て面積がほぼ無い面は向きが出ないので、カメラへ向いた面として扱う
+                    if (dot(fn, fn) < 1e-12) n = vdir;
+                    if (dot(n, vdir) < 0.0) n = -n;
+                    float3 lit = FxLight(i.wp, n, 0.15);
+                    // 頂点の a = 自分で光る割合 (焼けて赤い塊は光を受けなくても見える)
+                    float glow = i.color.a;
+                    float3 c = i.color.rgb * (lit * (1.0 - glow) * 2.4 + glow * 1.6);
+                    return half4(c * mk, mk);
+                }
+                if (i.uv.x < -11.5)
+                {
+                    // 光を受ける煙と灰: 板を球のふくらみとして扱う。ノイズで縁を崩し、同じノイズでふくらみの向きもずらして
+                    // こぶのある塊にする。板はカメラを向いているので、ふくらみの向きはカメラの右・上・手前から作る。
+                    // その場の光へ向いた側が明るく、背いた側は陰になる (柱や熾火のそばを通ると、塊の片側だけが照らされる)
+                    float2 d = float2(i.uv.x + 14.0, i.uv.y) * 2.0 - 1.0;
+                    float n1 = tex2D(_Noise, float2(i.uv.x + 14.0, i.uv.y) * 0.6 + i.wn).r;
+                    float n2 = tex2D(_Noise, float2(i.uv.y, i.uv.x + 14.0) * 1.3 - i.wn * 1.7 + 0.37).r;
+                    float r = length(d) * (0.8 + n1 * 0.42);
+                    float m = saturate(1.0 - r);
+                    m = m * m * (3.0 - 2.0 * m);
+                    float2 db = d + (float2(n1, n2) - 0.5) * 1.1;
+                    float z = sqrt(saturate(1.0 - dot(d, d))) + 0.3;
+                    float3 cr = UNITY_MATRIX_V[0].xyz, cu = UNITY_MATRIX_V[1].xyz;
+                    float3 vdir = normalize(_WorldSpaceCameraPos - i.wp);
+                    float3 n = normalize(cr * db.x + cu * db.y + vdir * z);
+                    float3 lit = FxLight(i.wp, n, 0.45);
+                    // こぶの谷は少し暗い (塊の中で光が届きにくい所)
+                    float occ = 0.7 + 0.3 * n2;
+                    return half4(i.color.rgb * lit * occ * 2.4 * m, i.color.a * m);
                 }
                 if (i.uv.x < -7.5)
                 {

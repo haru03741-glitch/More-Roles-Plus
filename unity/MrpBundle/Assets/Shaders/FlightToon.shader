@@ -63,6 +63,7 @@ Shader "MRP/FlightToon"
             float4 _MrpFltRim;     // rgb = 縁の照り返しの色・a = 強さ
             float4 _MrpFltAmb;     // rgb = 場所の光の色 (宇宙 = 白・夜の街 = 赤みの暗さ) を掛ける
             float4 _MrpFltLights[8]; // 一瞬だけ照らす光 4 つ = (位置・届く距離) (色 × 明るさ・0)
+            float4 _MrpFltCharge;  // 化物の光の柱の溜め (x = 溜まり 0..1・y = 柱の伸び 0..1)
             float _Flash;
             float _Shield;   // シールドの光 (0 = 消えている・1 = 点いている)。材質 11 の光る強さに掛ける
             float4 _MrpFltScars[32]; // 撃たれた跡 (船ごとに 4 つ = 形の座標の位置 xyz・w = 半径の整数部 + 熱 0..0.99)
@@ -1036,6 +1037,21 @@ Shader "MRP/FlightToon"
                                : lerp(amb, dot(amb, float3(0.3, 0.59, 0.11)) * float3(1.08, 0.97, 0.86), 0.55);
                 c *= lerp(amb, float3(1, 1, 1), saturate(glow * 3.0));
                 c += scarGlow * (flesh ? float3(1.0, 0.78, 0.36) : float3(1.0, 0.36, 0.08)) * 1.4;
+                // 花びらに溜まる光: 溜めの間、花びらの先から付け根へ光の帯が流れ込み (花そのものが力を真ん中へ集める)、
+                // 帯の通り過ぎた先の側は吸い尽くされて少し暗くなる。柱を吐いている間は付け根の側が熱を持って光る。
+                // 肌の地図の花びらの升 (上の段と、下の段の右端 = 内の小さな花びら) だけ。縦の座標が付け根 0 → 先 1
+                if (skin && (_MrpFltCharge.x > 0.001 || _MrpFltCharge.y > 0.001) && (suv.y > 0.5 || suv.x > 0.75))
+                {
+                    float sp = frac(suv.y * 2.0);
+                    float cg = _MrpFltCharge.x, eg = _MrpFltCharge.y;
+                    float front = 1.05 - 1.15 * cg;
+                    float band = exp(-(sp - front) * (sp - front) / 0.012) * cg * (1.0 - eg);
+                    float drained = smoothstep(front, front + 0.25, sp) * cg * (1.0 - eg);
+                    float held = cg * cg * (1.0 - eg) * (1.0 - smoothstep(0.0, 0.4, sp)) * 0.5;
+                    float hot = eg * (1.0 - smoothstep(0.0, 0.55, sp));
+                    c *= 1.0 - 0.3 * drained;
+                    c += (float3(1.0, 0.86, 0.8) * (band * 1.5 + held) + float3(1.0, 0.42, 0.34) * hot * 0.9) * (0.55 + 0.45 * skinAo);
+                }
                 // 砲口の閃光・当たり・爆発が近くの面を照らす (光へ向いた面ほど明るく・裏も少しだけ)
                 float3 fl = 0;
                 [unroll] for (int k = 0; k < 4; k++)
