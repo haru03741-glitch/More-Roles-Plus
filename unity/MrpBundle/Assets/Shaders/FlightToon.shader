@@ -28,6 +28,8 @@ Shader "MRP/FlightToon"
     {
         _Outline ("Outline width", Float) = 0.0035
         _OutlineColor ("Outline color", Color) = (0.05, 0.05, 0.08, 1)
+        _BossTex ("Boss skin color", 2D) = "white" {}
+        _BossNrm ("Boss skin normal", 2D) = "bump" {}
         _Flash ("Hit flash", Float) = 0
         _PartBase ("Part base", Float) = -1
         _ScarBase ("Scar base", Float) = -1
@@ -67,6 +69,9 @@ Shader "MRP/FlightToon"
             float _ScarBase;         // この船の跡の始まり (-1 = 跡を描かない)
             #include "FlightLight.cginc"
             float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
+            sampler2D _BossTex;    // 化物の肌の地図: rgb = 色・a = 厚み (0 薄い..1 厚い)
+            sampler2D _BossNrm;    // rg = 面に沿った法線・b = 濡れ・a = くぼみの陰
+            #define SKIN_UV 0.01   // 肌の地図の座標は 100 倍で書き出してある
 
             #define UV_FLAG 32.0
             #define U_PERIOD 105.4
@@ -322,8 +327,32 @@ Shader "MRP/FlightToon"
                 float slick = 0.0;   // 粘液の膜の照り (化物の肉・花びら・目。なめらかな広い照り + 鋭い照り + 浅い角度の映り込み)
                 float pearlGlint = 0.0; // 真珠層の花びらの細かい照り返しの粒
                 float veinLight = 0.0;  // 花びらの筋を上る淡い光
+                // 焼いた肌 (材質 20): 細かく作った形から焼いた地図で、しわ・血の溜まり・薄さを面に乗せる。
+                // 面に沿った 2 本の向きは画面の上の微分から出す (部品が回っても面に乗ったまま・裏の面でも向きが合う)
+                bool skin = mat > 19.5 && mat < 20.5;
+                float skinThin = 0.0, skinAo = 1.0;
+                float2 suv = i.uv * SKIN_UV;
+                float2 sdx = ddx(suv), sdy = ddy(suv);
+                float3 wdx = ddx(i.wp), wdy = ddy(i.wp);
 
                 if (mat < 0.5) { }
+                else if (skin)
+                {
+                    half4 ta = tex2Dgrad(_BossTex, suv, sdx, sdy);
+                    half4 tn = tex2Dgrad(_BossNrm, suv, sdx, sdy);
+                    base = ta.rgb * i.color.rgb * 1.12;
+                    float3 p2 = cross(wdy, n), p1 = cross(n, wdx);
+                    float3 tw = p2 * sdx.x + p1 * sdy.x;
+                    float3 bw = p2 * sdx.y + p1 * sdy.y;
+                    float inv = rsqrt(max(max(dot(tw, tw), dot(bw, bw)), 1e-20));
+                    float2 nxy = tn.rg * 2.0 - 1.0;
+                    n = normalize(n + (tw * nxy.x + bw * nxy.y) * inv * 2.1);
+                    ns = n;
+                    skinAo = tn.a;
+                    skinThin = 1.0 - ta.a;
+                    slick = tn.b * 1.15;
+                    sss = 1.0;
+                }
                 else if (mat < 1.5)
                 {
                     // 外板: 板の明るさ・継ぎ目・ごく低い周波数のくすみ
@@ -883,6 +912,13 @@ Shader "MRP/FlightToon"
                     // 白い花びらの陰は赤茶へ沈む (紫に沈めると血の気の引いた白が灰紫の斑に見える)
                     shade = base * (mat > 13.5 ? float3(0.26, 0.12, 0.11) : float3(0.16, 0.1, 0.17));
                 }
+                else if (skin)
+                {
+                    // 段を切らずに丸みを出す。陰は少しだけ赤へ寄せる (赤へ沈め過ぎると象牙色の花びらが橙の花に見える)
+                    lit = smoothstep(0.0, 0.72, ndl);
+                    mid = smoothstep(-0.55, 0.18, ndl);
+                    shade = base * float3(0.42, 0.34, 0.33);
+                }
                 else if (mat > 16.5 && mat < 19.5)
                 {
                     // 棺の木と布・遺影の写真は段を切らずになめらかに (箱の面ごとの明暗の差で立体を見せる)
@@ -897,6 +933,8 @@ Shader "MRP/FlightToon"
                 if (mat > 18.5 && mat < 19.5) c = max(c, base * 0.62);
                 // 白い花びらの内の面は陰でも象牙色が残る (薄い肉を通った光が内から照らす)。血の筋と脈は base に入っているので沈まない
                 if (mat > 15.5 && mat < 16.5) c = max(c, base * 0.48);
+                // 焼いた肌: くぼみは陰るが、薄い所は内から明るむので沈み切らない
+                if (skin) c = max(c, base * (0.30 + 0.22 * skinThin)) * (0.35 + 0.65 * skinAo);
                 // 縁の照り返し (光の反対側の縁を空の色で)
                 float ndv = saturate(dot(n0, vdir));
                 float rim = pow(1.0 - ndv, 3.0);
@@ -972,8 +1010,10 @@ Shader "MRP/FlightToon"
                 if (sss > 0.0)
                 {
                     float back = saturate(-ndl * 0.6 + 0.4) * (1.0 - lit);
-                    float3 tint = mat < 13.0 ? float3(0.7, 0.12, 0.08) : (mat > 15.5 ? float3(0.82, 0.64, 0.54) : float3(0.62, 0.42, 0.5));
+                    float3 tint = mat < 13.0 ? float3(0.7, 0.12, 0.08) : (skin ? float3(0.80, 0.70, 0.65) : (mat > 15.5 ? float3(0.82, 0.64, 0.54) : float3(0.62, 0.42, 0.5)));
                     c += base * tint * (back * 0.35 + rim * 0.25) * sss;
+                    // 焼いた肌の薄い所 (縁・ひだの山) は、向こうからの光が血の色で抜けてくる
+                    if (skin) c += base * float3(1.0, 0.5, 0.4) * (back * 0.4 + rim * 0.2) * skinThin;
                 }
                 glow = max(max(glow, eyeGlow * 0.3), starGlow);
                 c = lerp(c, base * (1.0 + glow * 0.9) * (1.0 + glow * _MrpFltHdr * 1.5), saturate(glow * 3.0));
@@ -991,8 +1031,9 @@ Shader "MRP/FlightToon"
                 float3 amb = _MrpFltAmb.rgb;
                 // 白い花びらの内と遺影の写真は、環境光の色を半分ほど暖かい白へ寄せて受ける (明るさは同じ)。
                 // 赤い空の色をそのまま掛けると、象牙色が赤紫に沈んで白い花に見えない
-                if ((mat > 15.5 && mat < 16.5) || (mat > 18.5 && mat < 19.5))
-                    amb = lerp(amb, dot(amb, float3(0.3, 0.59, 0.11)) * float3(1.08, 0.97, 0.86), 0.55);
+                if ((mat > 15.5 && mat < 16.5) || (mat > 18.5 && mat < 19.5) || skin)
+                    amb = skin ? lerp(amb, dot(amb, float3(0.3, 0.59, 0.11)) * float3(1.02, 0.995, 0.96), 0.9)
+                               : lerp(amb, dot(amb, float3(0.3, 0.59, 0.11)) * float3(1.08, 0.97, 0.86), 0.55);
                 c *= lerp(amb, float3(1, 1, 1), saturate(glow * 3.0));
                 c += scarGlow * (flesh ? float3(1.0, 0.78, 0.36) : float3(1.0, 0.36, 0.08)) * 1.4;
                 // 砲口の閃光・当たり・爆発が近くの面を照らす (光へ向いた面ほど明るく・裏も少しだけ)

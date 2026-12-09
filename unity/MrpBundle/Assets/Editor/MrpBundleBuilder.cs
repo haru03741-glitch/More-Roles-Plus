@@ -208,6 +208,10 @@ public static class MrpBundleBuilder
             Tag(path);
         }
 
+        // 化物の肌の地図は材質に付けず、束の中の単独の素材にする (材質に付けると、化物の出ない試合でも材質と一緒に読まれる)
+        SkinMap("Assets/Textures/boss_albedo.png");
+        SkinMap("Assets/Textures/boss_normal.png");
+
         BreakSounds.ImportAll(Folder, BundleName);
 
         AssetDatabase.SaveAssets();
@@ -333,6 +337,34 @@ public static class MrpBundleBuilder
         importer.npotScale = TextureImporterNPOTScale.None;
         importer.textureCompression = TextureImporterCompression.Uncompressed;
         importer.isReadable = false;
+        importer.assetBundleName = BundleName;
+        importer.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+
+    // 化物の肌の地図: 色空間を変えずに読み、遠くでちらつかないよう縮小版を持たせ、端末ごとの圧縮で入れる。
+    // 4 つの値を別々の用途に使うので、値どうしが混ざりにくい形式 (PC = BC7・スマホ = ASTC) にする
+    private static Texture2D SkinMap(string path)
+    {
+        var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+        if (importer == null)
+        {
+            Debug.LogError("MrpBundleBuilder: missing " + path);
+            EditorApplication.Exit(2);
+            return null;
+        }
+        importer.textureType = TextureImporterType.Default;
+        importer.sRGBTexture = false;
+        importer.alphaSource = TextureImporterAlphaSource.FromInput;
+        importer.alphaIsTransparency = false;
+        importer.mipmapEnabled = true;
+        importer.wrapMode = TextureWrapMode.Clamp;
+        importer.filterMode = FilterMode.Trilinear;
+        importer.anisoLevel = 4;
+        importer.npotScale = TextureImporterNPOTScale.None;
+        importer.maxTextureSize = 2048;
+        importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Standalone", overridden = true, maxTextureSize = 2048, format = TextureImporterFormat.BC7 });
+        importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 2048, format = TextureImporterFormat.ASTC_6x6 });
         importer.assetBundleName = BundleName;
         importer.SaveAndReimport();
         return AssetDatabase.LoadAssetAtPath<Texture2D>(path);

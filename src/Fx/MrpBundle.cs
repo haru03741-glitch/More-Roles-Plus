@@ -143,6 +143,62 @@ internal static class MrpBundle
         catch (Exception e) { Plugin.Logger.LogError($"bundle flight: {e}"); _flightFailed = true; }
     }
 
+    // 化物の肌の地図 2 枚 (色+厚み / 法線+濡れ+くぼみ)。大きいので 3D の戦いの間だけ読み、出る時に手放す
+    private static readonly string[] BossSkinPaths = { "assets/textures/boss_albedo.png", "assets/textures/boss_normal.png" };
+    private static readonly string[] BossSkinProps = { "_BossTex", "_BossNrm" };
+    private static readonly AssetBundleRequest[] BossSkinReqs = new AssetBundleRequest[2];
+    private static readonly Texture2D[] BossSkinTex = new Texture2D[2];
+    // 2 枚とも付け終えた印 (毎 tick の条件を Unity の物の有無でなく、この値で見る)
+    private static bool _bossSkinWanted, _bossSkinFailed, _bossSkinLoaded;
+    private static int _bossSkinWho;
+    // 付け終えたか、読めないと分かったか (読めない時は化物を白い肌のまま描く)
+    public static bool BossSkinSettled => _bossSkinLoaded || _bossSkinFailed;
+
+    // who = 欲しがる側の印 (1 = 3D の場面・2 = 始まった戦い)。どちらかが欲しい間は持ち、両方が要らなくなったら手放す。
+    // 戦いが始まった時点で読み始めておくと、3D へ入る時には付け終えている
+    public static void WantBossSkin(int who, bool on)
+    {
+        _bossSkinWho = on ? _bossSkinWho | who : _bossSkinWho & ~who;
+        bool want = _bossSkinWho != 0;
+        if (_bossSkinWanted == want) return;
+        _bossSkinWanted = want;
+        if (want) return;
+        _bossSkinLoaded = false;
+        var toon = FlightMaterials[0];
+        for (int i = 0; i < 2; i++)
+        {
+            // 読んでいる途中で出た時: 読み終えていた分は、受け取らないまま残さずに手放す
+            var req = BossSkinReqs[i];
+            BossSkinReqs[i] = null;
+            if (req != null && req.isDone && req.asset) Resources.UnloadAsset(req.asset);
+            if (!BossSkinTex[i]) continue;
+            if (toon) toon.SetTexture(BossSkinProps[i], null);
+            Resources.UnloadAsset(BossSkinTex[i]);
+            BossSkinTex[i] = null;
+        }
+    }
+
+    private static void TickBossSkin()
+    {
+        try
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                if (BossSkinTex[i]) continue;
+                BossSkinReqs[i] ??= _bundle.LoadAssetAsync(BossSkinPaths[i], Il2CppInterop.Runtime.Il2CppType.Of<Texture2D>());
+                if (!BossSkinReqs[i].isDone) continue;
+                var tex = BossSkinReqs[i].asset ? BossSkinReqs[i].asset.TryCast<Texture2D>() : null;
+                BossSkinReqs[i] = null;
+                if (!tex) { Plugin.Logger.LogError($"bundle asset not found: {BossSkinPaths[i]}"); _bossSkinFailed = true; return; }
+                tex.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+                BossSkinTex[i] = tex;
+                FlightMaterials[0].SetTexture(BossSkinProps[i], tex);
+            }
+            _bossSkinLoaded = BossSkinTex[0] && BossSkinTex[1];
+        }
+        catch (Exception e) { Plugin.Logger.LogError($"bundle boss skin: {e}"); _bossSkinFailed = true; }
+    }
+
     public static bool Ready => TerrainMaterial;
 
     // 毎 tick 呼ぶ。読み込みは最初の 1 回だけ始め、終わるまで完了を見張る
@@ -162,6 +218,7 @@ internal static class MrpBundle
             else if (!OrbitMaterial && !_orbitFailed) TickOrbit();
             else if (_flightNext < FlightMatPaths.Length && !_flightFailed) TickFlight();
             if (_clipsLeft > 0) TickClips();
+            if (_bossSkinWanted && !_bossSkinLoaded && !_bossSkinFailed && FlightMaterials[0]) TickBossSkin();
             return;
         }
 

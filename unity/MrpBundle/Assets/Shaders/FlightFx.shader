@@ -48,6 +48,24 @@ Shader "MRP/FlightFx"
             half4 frag(v2f i) : SV_Target
             {
                 float m;
+                if (i.uv.x >= 12.5)
+                {
+                    // 化物の光の柱の殻 (軸のまわりの筒の面): a = 根元 (目) 0 → 先 1・ang = 軸のまわり 0..1・lv = 層。
+                    // 輪郭への薄れは頂点の色に入っている (見る線が光を横切る長さ)。ここでは殻ごとに速さの違う流れを乗せる:
+                    // 内の殻ほど速く流れるので、見る向きを変えると殻どうしの模様がずれて奥行きが見える。模様は軸のまわりで継ぎ目なく回る
+                    float a = saturate(i.uv.x - 13.0);
+                    float lv = floor(i.uv.y * 0.5);
+                    float ang = i.uv.y - lv * 2.0;
+                    float sp = lv > 2.5 ? 0.5 : 1.0 + lv * 0.45;
+                    float n1 = tex2D(_Noise, float2(a * 2.2 + _Time.y * 2.6 * sp, ang * 2.0 + lv * 0.21)).r;
+                    float n2 = tex2D(_Noise, float2(a * 5.3 + _Time.y * 4.1 * sp, ang * 3.0 + 0.5 + lv * 0.37)).r;
+                    float along = smoothstep(0.0, 0.03, a) * (1.0 - smoothstep(0.9 + 0.05 * n1, 1.0, a));
+                    // 焼けた空気はまだらに沸く・光の殻は濃淡が流れる・白い芯はほぼ一定
+                    if (lv > 2.5) m = 0.25 + 2.2 * n1 * n2;
+                    else if (lv > 1.5) m = 0.85 + 0.3 * n1;
+                    else m = 0.55 + 0.6 * n1 + 0.3 * n2;
+                    return half4(i.color.rgb * m * along * (1.0 + _MrpFltHdr * (lv > 1.5 && lv < 2.5 ? 0.9 : 0.0)), 0);
+                }
                 if (i.uv.x >= 9.5)
                 {
                     // 化物の光の柱: a = 根元 (目) 0 → 先 1・y = 軸からの横 (-1..1)・lv = 層 (0 外の淡い光・1 中の光・2 白い芯・3 焼けた空気)。

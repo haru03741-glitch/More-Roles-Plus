@@ -152,6 +152,7 @@ internal static unsafe class Arena
         Active = true;
         _hits = _kills = _grazes = _bigShots = 0;
         Plugin.Logger.LogInfo($"flight: enter targets={targets}");
+        MrpBundle.WantBossSkin(1, true);
         return "ok";
     }
 
@@ -166,6 +167,8 @@ internal static unsafe class Arena
         for (int i = 0; i < SlotPid.Length; i++) SlotPid[i] = -1;
         _respawnAt = -1;
         FlightPost.End();
+        MrpBundle.WantBossSkin(1, false);
+        _bossHidden = false;
         Shader.SetGlobalVector(_bossId, Vector4.zero);
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null;
@@ -341,6 +344,8 @@ internal static unsafe class Arena
         if (ds != 1f) go.transform.localScale = new Vector3(ds, ds, ds);
         ShipT[idx] = go.transform;
         ShipR[idx] = mr;
+        // 化物の肌の地図を付け終えるまでは描かない (付く前は真っ白な花が 0.2 秒ほど見える)
+        if (model == 1 && !MrpBundle.BossSkinSettled) { mr.enabled = false; _bossHidden = true; }
         Flash[idx] = 0;
         Shield[idx] = model == 0 && ShipTasks.ShieldOn ? 1f : 0f;
         Rite[idx] = RiteRaw[idx] = RiteBeam[idx] = 0;
@@ -1312,9 +1317,17 @@ internal static unsafe class Arena
         _ret2.gameObject.SetActive(!dark);
     }
 
+    private static bool _bossHidden;
+
     private static void TickFlash()
     {
         float dt = Time.deltaTime, now = Time.time;
+        if (_bossHidden && MrpBundle.BossSkinSettled)
+        {
+            _bossHidden = false;
+            for (int k = 0; k < _shipN; k++)
+                if (ShipModel[k] == 1 && ShipR[k]) ShipR[k].enabled = true;
+        }
         for (int k = 0; k < _shipN; k++)
         {
             // 変わる物が無い船は managed の比較だけで抜ける (Unity の物の生存確認は interop)

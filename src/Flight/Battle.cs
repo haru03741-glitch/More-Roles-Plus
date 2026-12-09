@@ -472,6 +472,7 @@ internal static class Battle
         if (Active || !ShipStatus.Instance) return;
         EndLinger(false);
         Active = true;
+        Fx.MrpBundle.WantBossSkin(2, true);
         AbyssId = abyss;
         SeatPid = -1;
         _endsAt = FlightWire.Mono() + Mathf.Clamp(sec, 5f, 600f);
@@ -525,6 +526,7 @@ internal static class Battle
     {
         if (!Active) return;
         Active = false;
+        Fx.MrpBundle.WantBossSkin(2, false);
         LastEnd = why.ToString();
         Plugin.Logger.LogInfo($"battle: end {why} who={who}");
         var lp = PlayerControl.LocalPlayer;
@@ -768,6 +770,7 @@ internal static class Battle
         if (!Active && !_inArena) return;
         bool wasMine = LocalIsAbyss || LocalSeated;
         Active = false;
+        Fx.MrpBundle.WantBossSkin(2, false);
         SeatPid = -1;
         AbyssId = 255;
         _readoutLife?.Release();
