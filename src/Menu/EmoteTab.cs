@@ -189,6 +189,7 @@ internal static class EmoteTab
         if (menu.cosmicubeMenu) menu.cosmicubeMenu.gameObject.SetActive(false);
         if (menu.nameplateMaskArea) menu.nameplateMaskArea.gameObject.SetActive(false);
         if (menu.PreviewArea) menu.PreviewArea.gameObject.SetActive(true);
+        ResetPreview(menu);
         MrpCosTab.Close();
         _panel.SetActive(true);
         _open = true;
@@ -504,6 +505,16 @@ internal static class EmoteTab
         if (!menu || !menu.PreviewArea) return;
         EmoteArt.Preview(menu.PreviewArea, ColorId(), kind, Mat(menu));
         if (menu.itemName) menu.itemName.text = new Text(Emotes.Names[kind]).ToString();
+    }
+
+    // 右の見本を着ている物に戻す (前に開いていた本編のタブが、選んでいた品を着せたままにしているので)
+    internal static void ResetPreview(PlayerCustomizationMenu menu)
+    {
+        var pp = menu ? menu.PreviewArea : null;
+        if (!pp) return;
+        var lp = PlayerControl.LocalPlayer;
+        if (lp && lp.Data != null) pp.UpdateFromLocalPlayer(PlayerMaterial.MaskType.None);
+        else pp.UpdateFromDataManager(PlayerMaterial.MaskType.None);
     }
 
     // 人の色を塗る材質。メインメニューには試合の部品 (死体のひな形) が無いので、見本の人の体の材質を借りる

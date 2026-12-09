@@ -137,6 +137,7 @@ internal static class MrpCosTab
         if (menu.cosmicubeMenu) menu.cosmicubeMenu.gameObject.SetActive(false);
         if (menu.nameplateMaskArea) menu.nameplateMaskArea.gameObject.SetActive(false);
         if (menu.PreviewArea) menu.PreviewArea.gameObject.SetActive(true);
+        EmoteTab.ResetPreview(menu);
         MrpCosmetics.PreviewVanillaHat = MrpCosmetics.PreviewVanillaVisor = false;
         _panel.SetActive(true);
         _open = true;
