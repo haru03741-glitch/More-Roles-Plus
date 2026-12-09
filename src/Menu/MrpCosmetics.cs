@@ -434,6 +434,9 @@ internal static class MrpCosmetics
     // 着せ替え画面で本編の帽子・バイザーを選んでいる間の見本は、本編の物を見せる
     internal static bool PreviewVanillaHat, PreviewVanillaVisor;
 
+    // MRP の着せ替えを付けない見本 (ショップの購入確認の右の人: 本編と同じく素の体に品だけを見せる)
+    internal static IntPtr PlainPreview;
+
     private static readonly Dictionary<IntPtr, CosmeticsLayer> LayerOf = new();
     private static readonly Dictionary<IntPtr, PlayerControl> PlayerOf = new();
 
@@ -463,6 +466,7 @@ internal static class MrpCosmetics
 
     private static (Item Hat, Item Hat2, Item Visor, int Front, Item Back, Item Body) Resolve(CosmeticsLayer layer, HatParent hp)
     {
+        if (layer.Pointer == PlainPreview) return default;
         // 着せ替え画面の右の見本
         var menu = PlayerCustomizationMenu.Instance;
         if (menu && menu.PreviewArea && menu.PreviewArea.cosmetics == layer)

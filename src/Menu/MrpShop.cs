@@ -523,12 +523,13 @@ internal static class MrpShop
             man.gameObject.SetActive(false);
         }
 
-        // 右: 見本の人の帽子を代わりの帽子から自分の帽子に戻し (持ち物のエモートのタブの見本と同じ姿)、エモートならそのエモートをする
+        // 右: 本編の品の確認と同じく、自分の色の素の体に品だけを見せる (代わりの帽子と MRP の着せ替えは外す)。エモートならそのエモートをする
         var pp = store.dressMeUp;
         if (pp)
         {
-            var cust = AmongUs.Data.DataManager.Player?.Customization;
-            pp.SetHat(cust != null ? cust.Hat : "hat_NoHat", EmoteTab.ColorId());
+            _plainLayer = pp.cosmetics;
+            if (_plainLayer) MrpCosmetics.PlainPreview = _plainLayer.Pointer;
+            pp.SetHat("hat_NoHat", EmoteTab.ColorId());
             if (c.Emote) EmoteArt.Preview(pp, EmoteTab.ColorId(), c.Kind, EmoteTab.Mat(pp));
         }
 
@@ -580,6 +581,7 @@ internal static class MrpShop
     {
         var store = _store;
         _confirm = null;
+        ClearPlain();
         EmoteArt.Stop(EmoteArt.PreviewId);
         if (_chipArt) Object.Destroy(_chipArt);
         _chipArt = null;
@@ -606,6 +608,13 @@ internal static class MrpShop
     }
 
     private static bool _busy;
+    private static CosmeticsLayer _plainLayer;
+
+    private static void ClearPlain()
+    {
+        MrpCosmetics.PlainPreview = IntPtr.Zero;
+        _plainLayer = null;
+    }
 
     // 本編の「買う」: MRP の品を出している時はサーバーへ送り、本編の「購入中」の窓で結果を出す
     private static void Buy()
@@ -644,6 +653,8 @@ internal static class MrpShop
     // 毎フレーム: 数が変わったらコインの欄と札を書き直す・帯の並べ直しを 1 回
     internal static void Watch()
     {
+        // ショップごと消えた (確認を閉じる道を通らなかった) 時は、見本の印を外す (同じ番地が別の人に使われないように)
+        if (MrpCosmetics.PlainPreview != IntPtr.Zero && !_plainLayer) ClearPlain();
         if (_layoutPending) Layout();
         if (_seen == MrpAccount.Version) return;
         _seen = MrpAccount.Version;
