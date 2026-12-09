@@ -687,7 +687,7 @@ internal static class MrpShop
 
     internal static void RegisterBridge()
     {
-        Bridge.TestBridge.Register("shop", "[store | inventory | tab | card <n> | buy | fakebuy ok|fail | close | scroll <0〜1> | dump] 本編のショップ・持ち物の画面を本編のボタンの道で開く / MRP のタブを開く / n 番目の札を押す / 確認の画面の買うを押す / サーバーへ送らず買った結果だけ通す / 確認を閉じる / 一覧を動かす / 帯と札の数値", (args, reply) =>
+        Bridge.TestBridge.Register("shop", "[store | inventory | tab | card <n> | vtab <n> | vcard <n> | press <名前> | iscroll <名前> <0〜1> | buy | fakebuy ok|fail | close | scroll <0〜1> | dump] 本編のショップ・持ち物の画面を本編のボタンの道で開く / MRP のタブを開く / n 番目の札を押す / 本編の n 番目のタブ・札を押す / 確認の画面の買うを押す / サーバーへ送らず買った結果だけ通す / 確認を閉じる / 一覧を動かす / 帯と札の数値", (args, reply) =>
         {
             var mm = Object.FindObjectOfType<MainMenuManager>();
             var a = args.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -713,6 +713,53 @@ internal static class MrpShop
                         if (n >= 0 && n < Cards.Count && Cards[n].Btn) Cards[n].Btn.PassiveButton.OnClick.Invoke();
                         break;
                     }
+                case "vtab":
+                    // 本編の n 番目のタブを押す (見比べ用)
+                    if (store)
+                    {
+                        int n = a.Length > 1 && int.TryParse(a[1], out int k) ? k : 0;
+                        var tabs = store.Tabs;
+                        var pb = n >= 0 && n < tabs.Length && tabs[n] != null && tabs[n].Button ? tabs[n].Button.GetComponent<PassiveButton>() : null;
+                        if (pb) pb.OnClick.Invoke();
+                        reply($"vtab {n}/{tabs.Length} {(tabs.Length > n && n >= 0 && tabs[n] != null ? tabs[n].storeTab.ToString() : "-")} pressed={(bool)pb}");
+                    }
+                    break;
+                case "press":
+                    // 名前で探した部品 (かその子) の PassiveButton を押す (見比べ用: 持ち物の画面のタブなど)
+                    {
+                        string want = a.Length > 1 ? a[1] : "";
+                        PassiveButton hit = null;
+                        foreach (var pb in Object.FindObjectsOfType<PassiveButton>())
+                        {
+                            if (!pb || !pb.isActiveAndEnabled) continue;
+                            for (var t = pb.transform; t && !hit; t = t.parent)
+                                if (t.name == want) hit = pb;
+                            if (hit) break;
+                        }
+                        if (hit) hit.OnClick.Invoke();
+                        reply($"press {want} {(hit ? hit.name : "not found")}");
+                        break;
+                    }
+                case "iscroll":
+                    // 名前で探した部品の中のスクロール欄を 0〜1 の位置へ (持ち物の画面のタブなど)
+                    {
+                        var go = a.Length > 1 ? GameObject.Find(a[1]) : null;
+                        var sc = go ? go.GetComponentInChildren<Scroller>() : null;
+                        float q = a.Length > 2 && float.TryParse(a[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : 1f;
+                        if (sc) sc.ScrollPercentY(q);
+                        reply(sc ? $"iscroll y={sc.Inner.localPosition.y:0.00} max={sc.ContentYBounds.max:0.00}" : "iscroll not found");
+                        break;
+                    }
+                case "vcard":
+                    // 本編の一覧の n 番目の札を押す (見比べ用)
+                    if (store && store.Scroller)
+                    {
+                        int n = a.Length > 1 && int.TryParse(a[1], out int k) ? k : 0;
+                        var found = store.Scroller.Inner.GetComponentsInChildren<PurchaseButton>();
+                        if (n >= 0 && n < found.Length && found[n].PassiveButton) found[n].PassiveButton.OnClick.Invoke();
+                        reply($"vcard {n}/{found.Length}");
+                    }
+                    break;
                 case "buy":
                     if (store && store.priceButton && store.priceButton.button) store.priceButton.button.OnClick.Invoke();
                     break;
@@ -742,6 +789,8 @@ internal static class MrpShop
                             reply($"  INNER {ch.name} pos={ch.localPosition} scale={ch.localScale}");
                         }
                         reply("LAYOUT " + _layoutInfo);
+                        var bar = store.Scroller.ScrollbarY;
+                        reply($"SCROLLBAR showY={store.Scroller.showY} allowY={store.Scroller.allowY} bar={(bar ? bar.gameObject.activeInHierarchy + " graphic=" + (bar.graphic ? bar.graphic.enabled : false) + " track=" + (bar.trackGraphic ? bar.trackGraphic.gameObject.activeInHierarchy + "/" + bar.trackGraphic.enabled : "-") : "-")} path={store.Scroller.transform.parent?.name}");
                         var ev = store.priceButton && store.priceButton.button ? store.priceButton.button.OnClick : null;
                         for (int i = 0; ev != null && i < ev.GetPersistentEventCount(); i++)
                             {
