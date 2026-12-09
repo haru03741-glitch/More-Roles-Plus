@@ -260,10 +260,23 @@ internal static class MrpShop
             }
         }
         _open = true;
+        EnableScroll(store.Scroller);
         BuildCards();
         Header();
         if (store.swapTabSound) SoundManager.Instance.PlaySound(store.swapTabSound, false);
         MrpAccount.Refresh();
+    }
+
+    // 縦のスクロールとスクロールバーを、本編の品のタブ (帽子など) と同じく使える状態に (ホームのタブは切ってある)
+    private static void EnableScroll(Scroller sc)
+    {
+        if (!sc) return;
+        sc.allowY = true;
+        sc.showY = true;
+        var bar = sc.ScrollbarY;
+        if (!bar) return;
+        if (bar.graphic) bar.graphic.enabled = true;
+        if (bar.trackGraphic) bar.trackGraphic.enabled = true;
     }
 
     // 本編のタブへ移った・閉じた
