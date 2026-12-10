@@ -68,7 +68,7 @@ internal static unsafe class Arena
     }
 
     // 映像の置き物 (幕・光の柱など)。枠ごとに 1 つ、初めて見せる時に作り、場面を出る時にまとめて消える
-    internal const int CineProps = 12;
+    internal const int CineProps = 64;
     private static readonly Transform[] CinePropT = new Transform[CineProps];
     private static readonly bool[] CinePropOn = new bool[CineProps];
 

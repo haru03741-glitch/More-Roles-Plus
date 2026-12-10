@@ -6,6 +6,7 @@ namespace MoreRolesPlus.Flight;
 // 台本どおりの映像の進行役。カメラと船の姿勢は軌道の表を C++ が当てる。ここは表の後ろに付いた台本の出来事
 // (敵機を船の枠へ出す・消す・爆発させる・弾を出す) を、表の時刻に合わせて実行する。
 // 軌道の種類 2 = 置き物 (相手 = 形の番号・行 = 姿勢 7 + 大きさ 3 + 見えるか)。C++ は読み飛ばし、ここが毎フレーム当てる。
+// 曲がって伸びる物の芯 = 'MRPC'・本数 → 本ごとに (始まりのコマ・コマ数・点の数・太さ) とコマごとの点。点の間に根の節を並べる。
 // 台本の出来事 = 'MRPX'・個数 → 個数 × (時刻・種類・船の枠・数値 7 つ)。
 //   種類 1 = 出す (位置 3・向き 4) / 2 = 消す / 3 = 爆発させて消す / 4 = 弾 (出た所 3・速度 3・寿命)。枠 -1 = 見ている人の船
 internal static class FlightCine
@@ -21,6 +22,10 @@ internal static class FlightCine
     private struct Prop { public int Model, At; public float Px, Py, Pz, Sx; public bool Vis, Sent; }
     private static Prop[] _props = Array.Empty<Prop>();
     private static byte[] _data;
+    // 根の芯 (出ているコマだけを持つ)。節の置き物は TrackProps 番から、1 本に CurveSegs 個まで
+    private struct Curve { public int Start, Frames, Points, At; public float Radius; public bool Shown; }
+    private static Curve[] _curves = Array.Empty<Curve>();
+    private const int TrackProps = 12, CurveSegs = 13, MaxCurves = 4;
     private static int _frames;
     private static float _rate;
     internal static bool On { get; private set; }
@@ -31,6 +36,7 @@ internal static class FlightCine
         Ctl(0, 0f);
         _acts = Array.Empty<Act>();
         _props = Array.Empty<Prop>();
+        _curves = Array.Empty<Curve>();
         _data = null;
         if (!Arena.CineLoad(data)) return false;
         _data = data;
@@ -49,7 +55,7 @@ internal static class FlightCine
         for (int i = 0; i < tracks; i++)
         {
             int kind = BitConverter.ToInt32(d, (int)at), extra = BitConverter.ToInt32(d, (int)at + 8);
-            if (kind == 2 && extra == 4 && props.Count < Arena.CineProps) props.Add(new Prop { Model = BitConverter.ToInt32(d, (int)at + 4), At = (int)at + 12 });
+            if (kind == 2 && extra == 4 && props.Count < TrackProps) props.Add(new Prop { Model = BitConverter.ToInt32(d, (int)at + 4), At = (int)at + 12 });
             at += 12 + (long)frames * (7 + extra) * 4;
         }
         _props = props.ToArray();
@@ -68,6 +74,22 @@ internal static class FlightCine
             // 時刻の順に並んでいない台本は使わない (途中から再生する時に、どこまで済んだかを番号 1 つで持つため)
             if (!(acts[i].T >= last)) return Array.Empty<Act>();
             last = acts[i].T;
+        }
+        at += (long)n * Stride;
+        if (at + 8 <= d.Length && BitConverter.ToUInt32(d, (int)at) == 0x4350524Du)
+        {
+            int cn = BitConverter.ToInt32(d, (int)at + 4);
+            at += 8;
+            var cs = new System.Collections.Generic.List<Curve>();
+            for (int i = 0; i < cn && i < MaxCurves && at + 16 <= d.Length; i++)
+            {
+                var c = new Curve { Start = BitConverter.ToInt32(d, (int)at), Frames = BitConverter.ToInt32(d, (int)at + 4), Points = BitConverter.ToInt32(d, (int)at + 8), Radius = BitConverter.ToSingle(d, (int)at + 12), At = (int)at + 16 };
+                long size = (long)c.Frames * c.Points * 12;
+                if (c.Start < 0 || c.Frames < 1 || c.Points < 2 || c.Points > CurveSegs + 1 || at + 16 + size > d.Length) break;
+                cs.Add(c);
+                at += 16 + size;
+            }
+            _curves = cs.ToArray();
         }
         return acts;
     }
@@ -150,14 +172,60 @@ internal static class FlightCine
         Arena.CineHideAim = false;
         for (int s = 1; s < FlightNative.MaxShips; s++) Remove(s, false);
         for (int i = 0; i < _props.Length; i++) { Arena.CinePropHide(i); _props[i].Sent = false; }
+        for (int c = 0; c < _curves.Length; c++) HideCurve(c);
+    }
+
+    private static void HideCurve(int c)
+    {
+        if (!_curves[c].Shown) return;
+        _curves[c].Shown = false;
+        for (int i = 0; i < CurveSegs; i++) Arena.CinePropHide(TrackProps + c * CurveSegs + i);
+    }
+
+    // 根: 芯の点の間に節を 1 つずつ置く (付け根は太く、先へ細る)。節の形は縦 (y) に長さ 1
+    private static void PoseCurves(float f)
+    {
+        byte[] d = _data;
+        for (int c = 0; c < _curves.Length; c++)
+        {
+            ref Curve cv = ref _curves[c];
+            float lf = f - cv.Start;
+            if (lf < 0f || lf > cv.Frames - 1) { HideCurve(c); continue; }
+            cv.Shown = true;
+            int i0 = Math.Min((int)lf, Math.Max(cv.Frames - 2, 0));
+            float u = cv.Frames > 1 ? lf - i0 : 0f;
+            int a = cv.At + i0 * cv.Points * 12, b = cv.Frames > 1 ? a + cv.Points * 12 : a;
+            float P(int k, int ax) { float x = BitConverter.ToSingle(d, a + (k * 3 + ax) * 4); return x + (BitConverter.ToSingle(d, b + (k * 3 + ax) * 4) - x) * u; }
+            float x0 = P(0, 0), y0 = P(0, 1), z0 = P(0, 2);
+            for (int k = 0; k < cv.Points - 1; k++)
+            {
+                float x1 = P(k + 1, 0), y1 = P(k + 1, 1), z1 = P(k + 1, 2);
+                float dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+                float len = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+                int h = TrackProps + c * CurveSegs + k;
+                if (len < 0.01f) Arena.CinePropHide(h);
+                else
+                {
+                    // 縦 (0,1,0) を節の向きへ回す向き
+                    float nx = dx / len, ny = dy / len, nz = dz / len;
+                    float qx = nz, qz = -nx, qw = 1f + ny;
+                    float qn = MathF.Sqrt(qx * qx + qz * qz + qw * qw);
+                    var q = qn < 1e-4f ? new Quaternion(1f, 0f, 0f, 0f) : new Quaternion(qx / qn, 0f, qz / qn, qw / qn);
+                    float r = cv.Radius * (1.3f - 0.8f * k / (cv.Points - 1));
+                    Arena.CinePropSet(h, ModelBank.RootSeg, true, new Vector3(x0, y0, z0), q, new Vector3(r, len, r));
+                }
+                x0 = x1; y0 = y1; z0 = z1;
+            }
+        }
     }
 
     // 置き物を時刻 t の姿勢へ (前後のコマの間を補う)
     private const int PropStride = 11 * 4;
     private static void Pose(float t)
     {
-        if (_props.Length == 0 || _data == null || _frames < 2) return;
+        if (_data == null || _frames < 2) return;
         float f = Math.Clamp(t * _rate, 0f, _frames - 1);
+        PoseCurves(f);
         int i0 = Math.Min((int)f, _frames - 2);
         float u = f - i0;
         byte[] d = _data;
@@ -189,5 +257,6 @@ internal static class FlightCine
         Arena.CineHideAim = false;
         Arena.CinePropForget();
         for (int i = 0; i < _props.Length; i++) _props[i].Sent = false;
+        for (int c = 0; c < _curves.Length; c++) _curves[c].Shown = false;
     }
 }
