@@ -50,7 +50,7 @@ internal static class FlightSound
         if (!Ensure()) return;
         if (turn >= 0f) { TickBody(turn); return; }
         if (_bodyVol > 0f) StopBody();
-        float vol = (0.22f + 0.38f * thr) * Duck;
+        float vol = (0.22f + 0.38f * thr) * Duck * EngineGain;
         float pitch = 0.8f + 0.4f * thr;
         if (_vol < 0f) _engine.Play();
         if (System.Math.Abs(vol - _vol) > 0.01f) { _vol = vol; _engine.volume = vol; }
@@ -154,6 +154,56 @@ internal static class FlightSound
         if (!Ensure()) return;
         var c = MrpBundle.Clip("noise_flt_blackout");
         if (c) _shot.PlayOneShot(c, 0.75f);
+    }
+
+    // 噴射の音の大きさの倍率 (映像の間は船がカメラから離れるほど小さく)
+    internal static float EngineGain = 1f;
+
+    private static int _boomNext, _boomFrame, _boomCount, _hullNext, _hullFrame, _hullCount, _flybyNext;
+
+    // 船が爆ぜた音 (sc = 爆発の大きさ・dist = 聞く所からの距離)。離れるほど小さく、遠い爆発は高い所の落ちたこもった音。
+    // 同じフレームに重ねるのは 2 つまで
+    internal static void Boom(float sc, float dist)
+    {
+        if (!Ensure()) return;
+        int f = Time.frameCount;
+        if (f != _boomFrame) { _boomFrame = f; _boomCount = 0; }
+        if (_boomCount >= 2) return;
+        float size = sc < 1.5f ? sc : 1.5f;
+        float reach = 700f + 900f * size;
+        float k = 1f - dist / reach;
+        if (k <= 0.04f) return;
+        string name = _boomNext switch { 0 => "noise_flt_boom_1", 1 => "noise_flt_boom_2", _ => "noise_flt_boom_3" };
+        _boomNext = (_boomNext + 1) % 3;
+        var c = (k < 0.5f ? MrpBundle.Clip(name + "_m") : null) ?? MrpBundle.Clip(name);
+        if (!c) return;
+        _boomCount++;
+        _shot.PlayOneShot(c, (0.5f + 0.5f * size / 1.5f) * (0.25f + 0.75f * k * k));
+        // 近い爆発の間は噴射と警報を沈める (爆発の後の静けさで次の音が立つ)
+        if (k > 0.6f) { Duck = System.Math.Min(Duck, 0.45f); _duckHold = System.Math.Max(_duckHold, 0.35f); }
+    }
+
+    // 光弾が船体に当たった音 (1 フレームに 2 つまで)
+    internal static void HullHit(float vol)
+    {
+        if (!Ensure()) return;
+        int f = Time.frameCount;
+        if (f != _hullFrame) { _hullFrame = f; _hullCount = 0; }
+        if (_hullCount >= 2) return;
+        var c = MrpBundle.Clip(_hullNext switch { 0 => "noise_flt_hullhit_1", 1 => "noise_flt_hullhit_2", _ => "noise_flt_hullhit_3" });
+        _hullNext = (_hullNext + 1) % 3;
+        if (!c) return;
+        _hullCount++;
+        _shot.PlayOneShot(c, 0.6f * vol);
+    }
+
+    // 他の機体がすぐ横を抜けた音
+    internal static void Flyby(float vol)
+    {
+        if (!Ensure()) return;
+        var c = MrpBundle.Clip(_flybyNext == 0 ? "noise_flt_flyby_1" : "noise_flt_flyby_2");
+        _flybyNext ^= 1;
+        if (c) _shot.PlayOneShot(c, 0.7f * vol);
     }
 
     // 主砲を撃った音 (連射で同じに聞こえないよう 3 つを順に)・溜め撃ちは別の音
@@ -303,6 +353,7 @@ internal static class FlightSound
         StopBody();
         Duck = 1f;
         _duckHold = 0f;
+        EngineGain = 1f;
         _sirenVol = -1f;
         _shot.Stop();
         _vol = _pitch = _rcsVol = -1f;

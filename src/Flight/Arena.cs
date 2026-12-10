@@ -1308,8 +1308,9 @@ internal static unsafe class Arena
             FlightNative.Get(_world, _local, so);
             FlightWire.SendState(new Vector3(so[0], so[1], so[2]), new Vector3(so[3], so[4], so[5]), new Quaternion(so[6], so[7], so[8], so[9]), LocalModel, LocalTeam, FlightNative.GetDodge(_world, _local));
         }
-        FlightSound.Tick(_hud[8], _hud[9], LocalModel == 1 && MonsterRooted ? _hud[10] : -1f);
         float frameDt = Time.deltaTime;
+        TickPass(frameDt);
+        FlightSound.Tick(_hud[8], _hud[9], LocalModel == 1 && MonsterRooted ? _hud[10] : -1f);
         FlightSound.TickScrape(frameDt);
         FlightCity.Tick(frameDt);
         FlightCity.Props(_camOut[0], _camOut[2]);
@@ -1588,6 +1589,52 @@ internal static unsafe class Arena
         return $"({o[0]:0},{o[1]:0},{o[2]:0})";
     }
 
+    // 見ている所 (カメラ) からの距離
+    private static float CamDist(float x, float y, float z)
+    {
+        float dx = x - _camOut[0], dy = y - _camOut[1], dz = z - _camOut[2];
+        return MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    // 他の機体がカメラのすぐ横を抜ける音と、映像の間の噴射の音の大きさ。
+    // 抜けた = 近づいていた機体が 110 より内側で離れ始めた (速さ 160 以上)。カメラが切り替わったフレームは数えない
+    private static readonly float[] PassDist = new float[FlightNative.MaxShips];
+    private static readonly float[] PassWait = new float[FlightNative.MaxShips];
+    private static readonly bool[] PassClosing = new bool[FlightNative.MaxShips];
+    private static float _passCx, _passCy, _passCz;
+    private static void TickPass(float dt)
+    {
+        if (dt <= 1e-5f) return;
+        float cx = _camOut[0], cy = _camOut[1], cz = _camOut[2];
+        float jx = cx - _passCx, jy = cy - _passCy, jz = cz - _passCz;
+        bool cut = jx * jx + jy * jy + jz * jz > 150f * 150f;
+        _passCx = cx; _passCy = cy; _passCz = cz;
+        for (int s = 0; s < FlightNative.MaxShips; s++)
+        {
+            if (PassWait[s] > 0f) PassWait[s] -= dt;
+            if (s == _local || ShipT[s] is null) { PassDist[s] = -1f; continue; }
+            float* o = _shipOut + s * 8;
+            float d = CamDist(o[0], o[1], o[2]);
+            float prev = PassDist[s];
+            PassDist[s] = d;
+            if (cut || prev < 0f) { PassClosing[s] = false; continue; }
+            float rate = (d - prev) / dt;
+            if (rate < -160f) PassClosing[s] = true;
+            else if (rate > 160f && PassClosing[s])
+            {
+                PassClosing[s] = false;
+                if (d < 110f && PassWait[s] <= 0f) { PassWait[s] = 1.2f; FlightSound.Flyby(1f - 0.6f * d / 110f); }
+            }
+        }
+        float g = 1f;
+        if (FlightCine.On)
+        {
+            float* lo = _shipOut + _local * 8;
+            g = Math.Clamp(1.2f - CamDist(lo[0], lo[1], lo[2]) / 380f, 0.1f, 1f);
+        }
+        FlightSound.EngineGain = g;
+    }
+
     private static void HandleEvents(int n)
     {
         // 主砲は砲口ごとに出来事が来るので、音は船ごとに 1 フレーム 1 回
@@ -1614,6 +1661,12 @@ internal static unsafe class Arena
             if (e.Kind == (int)FlightNative.Ev.Abyss) { MonsterFx.OnAbyss(e.C); FlightSound.Abyss(e.C, new Vector3(e.X, e.Y, e.Z), LocalShipPos, e.A == _local); continue; }
             if (e.Kind == (int)FlightNative.Ev.Graze) { if (e.A == _local) _grazes++; continue; }
             if (e.Kind == (int)FlightNative.Ev.Cine) { CineLastEvent = e.A; continue; }
+            // 船が爆ぜた (F = 大きさ・C の 1 = 遅れて続く小さな爆発でない)。小さな爆発 (被弾・車・ビル) はそれぞれの音が鳴る
+            if (e.Kind == (int)FlightNative.Ev.Boom)
+            {
+                if (e.C == 1 && e.F >= 0.9f) FlightSound.Boom(e.F, CamDist(e.X, e.Y, e.Z));
+                continue;
+            }
             // 自分の船のへこみと、ぶつけた壁のひび: 戦いの間は 3D にいる他の人の画面にも出す
             if (e.Kind == (int)FlightNative.Ev.Dent) { if (e.A == _local && Battle.Active) Battle.NoteDent(new Vector3(e.X, e.Y, e.Z), UnpackDir(e.B), e.F); continue; }
             if (e.Kind == (int)FlightNative.Ev.Crack) { if (Battle.Active) Battle.NoteCrack(new Vector3(e.X, e.Y, e.Z), UnpackDir(e.B), e.F, e.A, e.C); continue; }
@@ -1682,6 +1735,12 @@ internal static unsafe class Arena
             if (e.Kind == (int)FlightNative.Ev.Fire) { if (e.C == 1 && e.A == _local) _bigShots++; continue; }
             if (e.Kind != (int)FlightNative.Ev.Hit) continue;
             int target = e.B;
+            if (target >= 0 && target < FlightNative.MaxShips && ShipModel[target] != 1)
+            {
+                // 船体に当たった音: 自分の船ならそのまま、他の船は見ている所から離れるほど小さく
+                float hv = target == _local && !FlightCine.On ? 1f : 0.9f * (1f - CamDist(e.X, e.Y, e.Z) / 420f);
+                if (hv > 0.04f) FlightSound.HullHit(hv);
+            }
             bool mine = (e.C & 0x10000) != 0;
             if (target < 0 || target >= FlightNative.MaxShips) continue;
             // 自分の船がビルにぶつかった傷 (撃った船が無い)。戦いの間の船体の耐久はホストが持つので、席の人が送る
