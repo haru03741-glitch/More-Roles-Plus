@@ -261,9 +261,10 @@ void AddFrag(World* w, V3 p, V3 v, float life, float size, int model, const uint
 
 // 爆発 (船が落ちる・弾薬や燃料に火が回る)。閃光 → 火が一気に噴き出して勢いを失う → 中から火が湧き直しながら膨らみ、外側から冷めて黒煙に変わる →
 // 焼けた破片が煙の尾を引いて飛び、火の粉が遠くまで散る。火は丸く均等には広がらない: 裂け目の向き (3 つ) へ多く噴き、形がいびつになる。
-// 船が落ちた爆発 (chain) は、大きければ (sc >= 1) 少し遅れて小さな爆発が 2〜3 つ続く。vel = 爆ぜた物の速さ (火と煙が少し流れる)。
+// ship: 1 = 船が落ちた爆発 (大きければ少し遅れて小さな爆発が 2〜3 つ続く・音の出来事を出す) / 2 = その遅れて続く爆発 / 0 = それ以外 (車・ビル・被弾)。
+// 距離での揺れ・遠くへ散る火の粉・燃え続ける光は船の爆発だけ (街を薙ぐ時の小さな爆発で枠と揺れを埋めない)。vel = 爆ぜた物の速さ (火と煙が少し流れる)。
 // 粒の数は大きさに関わらずほぼ同じ (小さい爆発は連なって出る)。尾を引く破片と遠くへ散る火の粉は大きい爆発だけ
-void FxExplode(World* w, V3 p, float sc, bool chain, V3 vel)
+void FxExplode(World* w, V3 p, float sc, int ship, V3 vel)
 {
     static const uint8_t flash0[4] = { 255, 255, 240, 0 }, flash1[4] = { 255, 190, 90, 0 };
     static const uint8_t fire0[4] = { 255, 235, 170, 150 }, fire1[4] = { 200, 60, 20, 210 }; // 火の塊は後ろの塊を隠す (重ねて白く飛ばさず、塊の形を残す)
@@ -285,12 +286,12 @@ void FxExplode(World* w, V3 p, float sc, bool chain, V3 vel)
     }
     // 近い爆発ほど画面が揺れる (大きい爆発ほど遠くまで届く)
     float near_ = clampf(1.0f - camD / (650.0f * (sc < 0.4f ? 0.4f : sc)), 0, 1);
-    w->shake += 1.7f * (sc < 1.5f ? sc : 1.5f) * near_ * near_;
-    Emit(w, EvBoom, -1, 0, chain ? 1 : 0, p, sc);
+    if (ship) w->shake += 1.7f * (sc < 1.5f ? sc : 1.5f) * near_ * near_;
+    if (ship == 1) Emit(w, EvBoom, -1, 0, 1, p, sc);
     Emit(w, 0, p, v3(0, 0, 0), 0.12f, 34 * sc, 15 * sc, 0, flash0, flash1);
     AddLight(w, p, 190.0f * sc, 1.0f, 0.72f, 0.42f, 0.45f);
     // 燃え続ける火が周りを照らし続ける
-    if (big) AddLight(w, p, 120.0f * sc, 1.0f, 0.5f, 0.2f, 1.6f + 0.6f * (sc < 1.5f ? sc : 1.5f));
+    if (big && ship) AddLight(w, p, 120.0f * sc, 1.0f, 0.5f, 0.2f, 1.6f + 0.6f * (sc < 1.5f ? sc : 1.5f));
     V3 lobe[3] = { rdir(w), rdir(w), rdir(w) };
     V3 drift = vel * 0.6f;
     // 白く熱い火: 裂け目から速く噴き出し、0.1 秒ほどで止まる (速さ ÷ 抵抗 = 届く距離)
@@ -305,7 +306,7 @@ void FxExplode(World* w, V3 p, float sc, bool chain, V3 vel)
         Emit(w, 8, p + d * rr(w, 0, 4 * sc), drift + d * rr(w, 40, 110) * sc, rr(w, 0.7f, 1.3f), rr(w, 4, 7) * sc, rr(w, 12, 20) * sc, 6.5f, fire0, fire1, rr(w, 0, 0.08f));
     }
     // 中から湧き直す火: 最初の火が勢いを失った後、少し遅れて内側から膨らむ (火の玉が沸き返って長く燃える)
-    for (int i = 0; i < (big ? 9 : 4); i++)
+    for (int i = 0; i < (big && ship ? 9 : 4); i++)
     {
         V3 d = norm(rdir(w) + lobe[i % 3] * rr(w, 0.0f, 0.8f), lobe[i % 3]);
         Emit(w, 8, p + d * rr(w, 2, 9) * sc, drift + d * rr(w, 14, 46) * sc, rr(w, 0.8f, 1.5f), rr(w, 5, 8) * sc, rr(w, 13, 21) * sc, 3.2f, late0, late1, rr(w, 0.12f, 0.55f));
@@ -322,7 +323,7 @@ void FxExplode(World* w, V3 p, float sc, bool chain, V3 vel)
         Emit(w, 1, p + d * rr(w, 0, 3 * sc), drift + d * rr(w, 50, 170) * sc, rr(w, 0.35f, 1.0f), 0.9f * sc, 0.3f * sc, 1.6f, deb0, deb1);
     }
     // 遠くまで散る火の粉: 抵抗が小さく、冷めながら長く飛ぶ
-    if (big)
+    if (big && ship)
         for (int i = 0; i < 22; i++)
         {
             V3 d = norm(rdir(w) + lobe[i % 3] * rr(w, 0.0f, 0.7f), lobe[i % 3]);
@@ -340,7 +341,7 @@ void FxExplode(World* w, V3 p, float sc, bool chain, V3 vel)
         }
     }
     // 弾薬や燃料に火が回る: 少し遅れて、ずれた所で小さな爆発が続く
-    if (chain && sc >= 1.0f)
+    if (ship == 1 && sc >= 1.0f)
     {
         int n = 2 + (rnd(w) < 0.5f ? 1 : 0);
         double at = w->time;
@@ -368,7 +369,7 @@ void StepLateBooms(World* w)
         auto& b = w->lateBoom[k];
         if (!b.alive || w->time < b.at) continue;
         b.alive = 0;
-        FxExplode(w, ld(b.p), b.sc, false, ld(b.v));
+        FxExplode(w, ld(b.p), b.sc, 2, ld(b.v));
     }
 }
 
@@ -1431,7 +1432,7 @@ static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir)
 }
 float CitySeg(const CityCol* c, V3 a, V3 b, float r, int* hitBox, V3* nOut);
 void FxHit(World* w, V3 p, V3 boltV);
-void FxExplode(World* w, V3 p, float sc, bool chain = false, V3 vel = { 0, 0, 0 });
+void FxExplode(World* w, V3 p, float sc, int ship = 0, V3 vel = { 0, 0, 0 });
 const float AbyssBurnDps = 600.0f; // 光の柱が当たっている棟を削る速さ (毎秒・蕾の 1 本で中くらいの棟が燃え、開花の 1 本で大きな棟も崩れる)
 
 // 光の柱がビルの壁を抉る所 (0.08 秒ごと): 熱で赤く焼けた外壁の塊が壁から剥がれて重力で落ちながら冷め、
@@ -4626,7 +4627,7 @@ MRP_API void mrp_flt_explode(World* w, const float* p, float scale)
 {
     // 直前に落とした船の速さを少し引き継ぐ (火の玉と煙が船の進んでいた向きへ流れる)
     V3 v = w->wreckAt == w->time ? ld(w->wreckV) : v3(0, 0, 0);
-    FxExplode(w, ld(p), scale, true, v);
+    FxExplode(w, ld(p), scale, 1, v);
 }
 
 // 撃たれた車 (p = 路面の上の車の真ん中)。kind 1 = 燃料に火が回って爆ぜ、燃え続ける・0 = 確かめ用の印 (短い光だけ)
