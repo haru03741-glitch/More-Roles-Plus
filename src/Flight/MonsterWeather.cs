@@ -154,7 +154,7 @@ internal static unsafe class MonsterWeather
     internal static void Tick(IntPtr world, float dt, bool found, float bx, float bz, float worldDx, float cruise)
     {
         _world = world;
-        bool fight = Battle.Active || _clear >= 0f;
+        bool fight = Battle.Fighting || _clear >= 0f;
         if (!fight && _forceStage < 0)
         {
             if (_wrote || _vortex > 0f) Reset(world);

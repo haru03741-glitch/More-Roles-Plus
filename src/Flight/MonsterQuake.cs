@@ -67,6 +67,9 @@ internal static class MonsterQuake
         }
     }
 
+    // 自分の技が当たった手応え (カメラの短い突き上げ)
+    internal static void Kick(float v) { if (v > _joltV) _joltV = v; }
+
     internal static void OnRite(int cue)
     {
         if (cue == 0) { _cueT = 0f; return; }

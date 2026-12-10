@@ -37,6 +37,20 @@ internal static class FlightCommands
                         reply(r.StartsWith("ok") ? "OK flight nest " + r : "ERR flight " + r);
                         return;
                     }
+                case "spar":
+                    {
+                        // spar [腕前 0..1] [秒]: 化物の練習戦 (自動で飛ぶスケルドと戦う・何も送らない) / spar off / spar stat / spar auto <0|1> (化物も自動 = 釣り合いを測る)
+                        string op = args.Length > 1 ? args[1] : "";
+                        if (op == "off") { Spar.Stop(); reply("OK flight spar off"); return; }
+                        if (op == "stat") { reply("OK flight spar " + Spar.Stat() + " | " + Monster.Stat() + " " + Rites.Stat()); return; }
+                        if (op == "trace") { Spar.Trace = !Spar.Trace; reply($"OK flight spar trace={Spar.Trace}"); return; }
+                        if (op == "auto") { Spar.Auto = args.Length > 2 && args[2] == "1"; reply($"OK flight spar auto={(Spar.Auto ? 1 : 0)}"); return; }
+                        if (float.TryParse(op, NumberStyles.Float, CultureInfo.InvariantCulture, out float sk)) Spar.Skill = Math.Clamp(sk, 0f, 1f);
+                        Spar.Duration = args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float sd) ? sd : 0f;
+                        string r = Spar.Start();
+                        reply(r == null ? $"OK flight spar skill={Spar.Skill:0.00}" : "ERR flight " + r);
+                        return;
+                    }
                 case "place":
                     {
                         // place <x> <y> <z> [yaw] [pitch]: 自分の船を置き直す (街を近くから見る確かめ用)

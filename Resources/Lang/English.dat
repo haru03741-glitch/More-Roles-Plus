@@ -2456,6 +2456,9 @@ Battle.Touch: Touch
 Battle.TouchedYou: The husk was {name}. The link to the monster is cut
 Battle.Severed: The link to the monster is cut
 Battle.Repelled: The monster was driven off
+Spar.WonHull: The Skeld went down
+Spar.WonTime: Time is up. The ship could not stop the monster
+Spar.Lost: The monster was brought down
 ClientOptions.CatFlight: 3D battle
 FlightView.Sickness: Motion sickness
 FlightView.PresetNone: None

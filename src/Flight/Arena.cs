@@ -38,8 +38,10 @@ internal static unsafe class Arena
     private static IntPtr _world;
     private static GameObject _root;
     private static Camera _cam;
-    private static Transform _camT, _skyT, _ret1, _ret2, _gaugeBack, _gaugeFill;
-    private static SpriteRenderer _gaugeFillR;
+    private static Transform _camT, _skyT, _ret1, _ret2, _gaugeBack, _gaugeFill, _coolBack, _coolFill, _foeMark;
+    private static SpriteRenderer _gaugeFillR, _coolFillR, _ret1R, _ret2R;
+    private static bool _foeShown; // 化物の人の画面で、相手の船に付ける印を出しているか
+    private static int _retTint, _coolState = -1; // 照準の色 (RetColors の添字)・柱の待ちの棒 (-1 隠す / 0 待ち / 1 出せる)
     private static int _gaugeState = -1; // 大技のゲージの見た目: -1 隠す / 0 溜めている / 1 満ちた
     private static MeshRenderer _skyR;
     private static readonly Transform[] ShipT = new Transform[FlightNative.MaxShips];
@@ -97,7 +99,7 @@ internal static unsafe class Arena
     // 自分の船の形とチーム (確かめ用の flight as で替える)
     internal static int LocalModel, LocalTeam;
     private static double _respawnAt = -1;
-    internal static float MaxHp(int model) => Battle.Active ? Battle.MaxHp(model) : model == 0 ? 100f : 160f;
+    internal static float MaxHp(int model) => Battle.Fighting ? Battle.MaxHp(model) : model == 0 ? 100f : 160f;
     internal static float LocalHp => Active ? Hp[_local] : 0f;
 
     internal static string Enter(int targets)
@@ -164,6 +166,7 @@ internal static unsafe class Arena
         if (was) _exitFrame = Time.frameCount;
         if (was) FlightWire.OnExit();
         Rites.Reset();
+        Spar.OnArenaExit();
         for (int i = 0; i < SlotPid.Length; i++) SlotPid[i] = -1;
         _respawnAt = -1;
         FlightPost.End();
@@ -451,8 +454,20 @@ internal static unsafe class Arena
         float conv = FlightParams.Values[FlightParams.Find("converge")];
         _retNear = conv * 0.5f;
         _retFar = conv;
-        _ret1 = Reticle("MrpFlightReticle1", 2.2f);
-        _ret2 = Reticle("MrpFlightReticle2", 3.2f);
+        _ret1 = Reticle("MrpFlightReticle1", 2.2f, out _ret1R);
+        _ret2 = Reticle("MrpFlightReticle2", 3.2f, out _ret2R);
+        _retTint = 0;
+        // 化物の人の画面: 遠くて小さい相手の船に付ける印 (照準と同じ枠を赤で小さく)
+        _foeMark = Reticle("MrpFlightFoeMark", 1f, out var foeR);
+        foeR.color = new Color32(255, 110, 90, 235);
+        foeR.sortingOrder = 98;
+        _foeMark.gameObject.SetActive(false);
+        _foeShown = false;
+        _coolBack = Bar("MrpFlightBeamCoolBack", new Color32(0, 0, 0, 200), 99, out _);
+        _coolFill = Bar("MrpFlightBeamCool", new Color32(245, 248, 255, 255), 100, out _coolFillR);
+        _coolState = -1;
+        _coolBack.gameObject.SetActive(false);
+        _coolFill.gameObject.SetActive(false);
         _retDark = false; _drainT = 0f; _dummyBeamT = -1f;
         _gaugeBack = Bar("MrpFlightRiteGaugeBack", new Color32(0, 0, 0, 200), 99, out _);
         _gaugeFill = Bar("MrpFlightRiteGauge", new Color32(120, 255, 170, 230), 100, out _gaugeFillR);
@@ -567,6 +582,42 @@ internal static unsafe class Arena
         _gaugeFill.localPosition = c - right * (W * k * (1f - g) * 0.5f) + back * (0.02f * k);
         _gaugeFill.localRotation = cq;
         _gaugeFill.localScale = new Vector3(W * k * Math.Max(g, 0.001f), H * k, 1f);
+        // 柱をまた出せるまでの棒: 近い照準の枠のすぐ下 (待ちの間だけ出す)
+        float b = Monster.BeamCool;
+        SetCool(b >= 1f ? -1 : 0);
+        if (b < 1f)
+        {
+            const float W2 = 8f, H2 = 0.8f, Below = 8.0f;
+            var c2 = ret - up * (Below * k);
+            _coolBack.localPosition = c2;
+            _coolBack.localRotation = cq;
+            _coolBack.localScale = new Vector3(W2 * k, H2 * k, 1f);
+            _coolFill.localPosition = c2 - right * (W2 * k * (1f - b) * 0.5f) + back * (0.02f * k);
+            _coolFill.localRotation = cq;
+            _coolFill.localScale = new Vector3(W2 * k * Math.Max(b, 0.001f), H2 * k, 1f);
+        }
+    }
+
+    private static void SetCool(int state)
+    {
+        if (state == _coolState || !_coolFill) return;
+        bool show = state >= 0;
+        _coolBack.gameObject.SetActive(show);
+        _coolFill.gameObject.SetActive(show);
+        _coolState = state;
+    }
+
+    // 照準の色: 0 普段 (緑)・1 今押せば噛める (琥珀)・2 柱の線上に船がいる (赤)・3 技が当たった (白)・4 遠くて弾が効きにくい (薄い緑)
+    private static readonly Color32[] RetColors =
+    {
+        new(120, 255, 170, 230), new(255, 196, 70, 240), new(255, 96, 80, 240), new(255, 255, 255, 255), new(120, 255, 170, 90),
+    };
+    private static void SetRetTint(int tint)
+    {
+        if (tint == _retTint || _ret1R is null) return;
+        _retTint = tint;
+        _ret1R.color = RetColors[tint];
+        _ret2R.color = RetColors[tint];
     }
 
     private static void SetGauge(int state)
@@ -621,7 +672,7 @@ internal static unsafe class Arena
         t.localScale = Vector3.one * scale;
     }
 
-    private static Transform Reticle(string name, float scale)
+    private static Transform Reticle(string name, float scale, out SpriteRenderer sr)
     {
         if (!_reticle)
         {
@@ -634,7 +685,7 @@ internal static unsafe class Arena
                     int dx = Math.Min(x, S - 1 - x), dy = Math.Min(y, S - 1 - y);
                     bool frame = (dx < 4 || dy < 4) && (dx < 18 && dy < 18);
                     bool dot = Math.Abs(x - S / 2) < 3 && Math.Abs(y - S / 2) < 3;
-                    px[y * S + x] = frame || dot ? new Color32(120, 255, 170, 230) : new Color32(0, 0, 0, 0);
+                    px[y * S + x] = frame || dot ? new Color32(255, 255, 255, 255) : new Color32(0, 0, 0, 0);
                 }
             tex.SetPixels32(px);
             tex.Apply(false, true);
@@ -645,8 +696,9 @@ internal static unsafe class Arena
         var go = new GameObject(name) { layer = Layer };
         go.transform.SetParent(_root.transform, false);
         go.transform.localScale = Vector3.one * scale;
-        var sr = go.AddComponent<SpriteRenderer>();
+        sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = _reticle;
+        sr.color = RetColors[0];
         sr.sortingOrder = 100;
         return go.transform;
     }
@@ -706,6 +758,11 @@ internal static unsafe class Arena
         if (leave && !Battle.LocksLeave) { Exit(); return; }
         if (MonsterRooted && LocalModel == 1) AimToRate(ref input);
         Monster.TickLocal(_world, _local, LocalModel, ref input, Time.deltaTime);
+        if (Spar.On)
+        {
+            Spar.Tick(_world, Time.deltaTime);
+            if (!Active) return; // 練習戦が終わって出た
+        }
 
         ShipTasks.Tick(_world, _shipN, ShipModel, Time.time);
         if (_holdOn) DebugPlace(_holdP, _holdYaw, _holdPitch);
@@ -856,15 +913,43 @@ internal static unsafe class Arena
                 PlaceReticle(_ret2, near, 3.2f * RetNear / 120f);
                 _retWide = true;
                 PlaceGauge(near, RetNear / 120f, cq);
+                SetRetTint(Monster.AimTint);
+                // 相手の船の印: カメラから船への線の上・照準より少し奥。カメラの後ろにいる間は出さない
+                bool foe = Monster.FoePos(out float ex, out float ey, out float ez);
+                if (foe)
+                {
+                    float vx = ex - cp.x, vy = ey - cp.y, vz = ez - cp.z;
+                    float cfx = 2f * (cq.x * cq.z + cq.w * cq.y), cfy = 2f * (cq.y * cq.z - cq.w * cq.x), cfz = 1f - 2f * (cq.x * cq.x + cq.y * cq.y);
+                    float vl = MathF.Sqrt(vx * vx + vy * vy + vz * vz);
+                    foe = vl > 1f && (vx * cfx + vy * cfy + vz * cfz) / vl > 0.2f;
+                    if (foe)
+                    {
+                        float fk = (RetNear + 3f) / vl;
+                        _foeMark.localPosition = new Vector3(cp.x + vx * fk, cp.y + vy * fk, cp.z + vz * fk);
+                        _foeMark.localRotation = cq;
+                        _foeMark.localScale = Vector3.one * (1.5f * (RetNear + 3f) / 120f);
+                    }
+                }
+                if (foe != _foeShown) { _foeShown = foe; _foeMark.gameObject.SetActive(foe); }
             }
             else
             {
                 _ret1.localPosition = sp + fwd * _retNear;
                 _ret2.localPosition = sp + fwd * _retFar;
+                // 化物と戦う船: 遠くて弾が効きにくい間は照準が薄い (近づくほど削れる)
+                if (Battle.Fighting && _bossK >= 0 && _bossK != _local)
+                {
+                    float* bo = _shipOut + _bossK * 8;
+                    float rx = bo[0] - o[0], ry = bo[1] - o[1], rz = bo[2] - o[2];
+                    SetRetTint(rx * rx + ry * ry + rz * rz > Battle.RangeDim * Battle.RangeDim ? 4 : 0);
+                }
+                else SetRetTint(0);
                 if (_retWide)
                 {
                     _retWide = false;
                     SetGauge(-1);
+                    SetCool(-1);
+                    if (_foeShown) { _foeShown = false; _foeMark.gameObject.SetActive(false); }
                     _ret1.localScale = Vector3.one * 2.2f;
                     _ret2.localScale = Vector3.one * 3.2f;
                 }
@@ -885,7 +970,8 @@ internal static unsafe class Arena
         _fxPrev = a.FxN;
 
         HandleEvents(a.EvN);
-        if (_respawnAt < 0 && FlightWire.SendDue)
+        // 練習戦は手元だけ (自分の船の状態を配らない)
+        if (_respawnAt < 0 && !Spar.On && FlightWire.SendDue)
         {
             float* so = stackalloc float[10];
             FlightNative.Get(_world, _local, so);
@@ -1116,7 +1202,7 @@ internal static unsafe class Arena
         if (hp > 0) return;
         Sink(_local);
         // 化物との戦いでは落ちたら戦いが終わる (出し直さない)
-        if (!Battle.Active && !Battle.Lingering) _respawnAt = FlightWire.Mono() + FlightWire.RespawnSec;
+        if (!Battle.Fighting && !Battle.Lingering) _respawnAt = FlightWire.Mono() + FlightWire.RespawnSec;
     }
 
     // 落ちた船の真ん中で爆発させてから消す (閃光の陰で消えるので途切れが見えない)
@@ -1138,6 +1224,27 @@ internal static unsafe class Arena
         NativeSpawn(_local, LocalModel, LocalTeam, 0, pp, qq, MaxHp(LocalModel));
         Hp[_local] = MaxHp(LocalModel);
         FlightWire.NoteSpawn();
+    }
+
+    // 練習戦: 自分の船の番号・自分 (化物) の耐久を手元で決める・相手の船が技を受けて裂ける
+    internal static int LocalSlot => _local;
+    internal static void SparLocalHp(float hp)
+    {
+        if (!Active || _world == IntPtr.Zero) return;
+        Hp[_local] = hp;
+        FlightNative.Hp(_world, _local, hp);
+        if (hp <= 0) Sink(_local);
+    }
+    internal static void SparImpact(int slot, float power)
+    {
+        if (!Active || _world == IntPtr.Zero || slot < 0 || slot == _local || ShipT[slot] is null) return;
+        float* a = _shipOut + slot * 8, b = _shipOut + _local * 8;
+        float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+        float l = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+        if (l < 1e-3f) return;
+        float* d = stackalloc float[3] { dx / l, dy / l, dz / l };
+        FlightNative.Breach(_world, slot, d, power, 0);
+        FlightSound.Crash(0.5f);
     }
 
     internal static float SlotHp(int slot) => slot >= 0 && slot < Hp.Length ? Hp[slot] : 0f;

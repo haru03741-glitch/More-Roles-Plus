@@ -417,7 +417,7 @@ internal static class FlightWire
         if (DmgWindow[sid] + dmg > MaxDmgPerSecond) { HitsRefused++; return; }
         DmgWindow[sid] += dmg;
         // 化物の弱点 (口の中・目) の倍率は申告を確かめた後に掛ける
-        dmg = Battle.HostScale(h.target, target.Model, h.sector == 255 ? -1 : h.sector, dmg, sender.PlayerId);
+        dmg = Battle.HostScale(h.target, target.Model, h.sector == 255 ? -1 : h.sector, dmg, sender.PlayerId, (sp - target.P).magnitude);
         HitsTaken += h.count;
         ApplyHost(h.target, target, dmg, h.sector == 255 ? -1 : h.sector);
     }
@@ -544,7 +544,7 @@ internal static class FlightWire
     internal static void OnExit()
     {
         var c = AmongUsClient.Instance;
-        if (c && PlayerControl.LocalPlayer && c.NetworkMode != NetworkModes.FreePlay && c.AmConnected) LeaveCall.Send(0);
+        if (c && PlayerControl.LocalPlayer && c.NetworkMode != NetworkModes.FreePlay && c.AmConnected && !Spar.On) LeaveCall.Send(0);
         for (int i = 0; i < 256; i++)
         {
             var pl = Pilots[i];

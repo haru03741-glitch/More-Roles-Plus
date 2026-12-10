@@ -77,6 +77,8 @@ internal static unsafe class Rites
     private static bool _hitSent;
     private static double _ready, _readyFrom = -1; // 次に出せる時刻・その待ちが始まった時刻 (= 前に出した時刻・ゲージの 0)
     internal static int Casts, HitsSent; // 確認用
+    internal static Vector3 Target => _target;
+    internal static bool Press; // 確かめ用・練習戦の自動の化物: 出せる時だけ出す (待ちは守る)
     internal static float Elapsed => Kind == 0 ? 0f : (float)(FlightWire.Mono() - _at);
 
     // 化物の手元の体の動き (構えで反り、放つ時に前へ打ち下ろす)。体の向きは状態で全員に届く
@@ -109,6 +111,7 @@ internal static unsafe class Rites
         _readyFrom = -1;
         _castAt = -1;
         _turn = 0;
+        Press = false;
         Arena.SetRite(0, default, default, 0f);
     }
 
@@ -135,7 +138,9 @@ internal static unsafe class Rites
         int force = Force;
         Force = 0;
         // キーは出せる時だけ読む (Input は interop)
-        bool key = force > 0 || (Kind == 0 && now >= _ready && !flinched && (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.R)));
+        bool press = Press;
+        Press = false;
+        bool key = force > 0 || (Kind == 0 && now >= _ready && !flinched && (press || Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.R)));
         if (key && Kind == 0 && !flinched && Arena.MonsterRooted)
         {
             float* m = stackalloc float[10];
@@ -154,7 +159,7 @@ internal static unsafe class Rites
             }
             if (tgt.y < FlightCity.Ground + 60f) tgt.y = FlightCity.Ground + 60f;
             float dx = tgt.x - me.x, dz = tgt.z - me.z;
-            int kind = force > 0 ? force : StageKind(Battle.Active ? Battle.MonsterStage : 0, MathF.Sqrt(dx * dx + dz * dz));
+            int kind = force > 0 ? force : StageKind(Battle.MonsterStage, MathF.Sqrt(dx * dx + dz * dz));
             _ready = now + Wait * (Battle.MonsterStage >= 2 ? 0.85f : 1f);
             _readyFrom = now;
             _castAt = now;
@@ -259,10 +264,11 @@ internal static unsafe class Rites
     }
 
     // 席の人の船が儀に触れたか (シェーダの形と同じ式)
-    private static bool Touches(float t)
+    private static bool Touches(float t) => Arena.LocalShipXyz(out float sx, out float sy, out float sz) && TouchesAt(V3(sx, sy, sz), t);
+
+    // 場面の位置 p の船が儀に触れるか
+    internal static bool TouchesAt(Vector3 p, float t)
     {
-        if (!Arena.LocalShipXyz(out float sx, out float sy, out float sz)) return false;
-        var p = V3(sx, sy, sz);
         float g = FlightCity.Ground;
         switch (Kind)
         {
@@ -382,8 +388,8 @@ internal static unsafe class Rites
     private static bool SeatPos(out Vector3 p)
     {
         p = default;
-        if (!Battle.Active) return false;
-        int slot = Arena.SlotOf(Battle.SeatPid);
+        if (!Battle.Fighting) return false;
+        int slot = Spar.On ? Spar.Slot : Arena.SlotOf(Battle.SeatPid);
         float* s = stackalloc float[10];
         if (slot < 0 || !Arena.SlotState(slot, s)) return false;
         p = V3(s[0], s[1], s[2]);

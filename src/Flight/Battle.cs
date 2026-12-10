@@ -23,6 +23,10 @@ internal static class Battle
     internal static float BlastEvery = 30f;    // 同じ区画にこれだけ当たるたびに、2D のその部屋が壊れる
     internal static float MouthMul = 2.5f;     // 開いた口の中に当たった時の倍率
     internal static float EyeMul = 1.5f;       // 閉じた顔の目に当たった時の倍率 (怯ませる)
+    // スケルドの弾は化物から離れるほど効かない (近づくほど危ないが削れる)。中心からの距離が RangeFull までは満額・RangeFar から先は RangeFarMul 倍
+    internal static float RangeFull = 600f, RangeFar = 1000f, RangeFarMul = 0.4f;
+    internal static float RangeDim => (RangeFull + RangeFar) * 0.5f; // 船の照準が薄くなる距離 (効きが 6 割ほどまで落ちる所)
+    internal static float RangeMul(float dist) => dist <= RangeFull ? 1f : dist >= RangeFar ? RangeFarMul : 1f + (RangeFarMul - 1f) * (dist - RangeFull) / (RangeFar - RangeFull);
     internal static float SpitMul = 0.5f;      // 化物の吐く弾の倍率 (主な攻め手は舌と噛みつき。そのままだと間近の連射で船体が約 10 秒で落ちる)
     private const float BlastRadius = 1.6f;
     private const float StrikeSlack = 90f;     // 技の届く距離の確かめに足す分 (状態の遅れ・スケルドの大きさ)
@@ -63,12 +67,15 @@ internal static class Battle
     internal static float Left => Active ? Mathf.Max(0f, (float)(_endsAt - FlightWire.Mono())) : 0f;
 
     internal static float MaxHp(int model) => model == 0 ? HullMax : MonsterMax;
+    // 戦いの値で動いているか (本番の戦い・手元だけの練習戦)
+    internal static bool Fighting => Active || Spar.On;
 
     // 化物の段 (0 蕾・1 開花・2 裏返り)。全員が持つ耐久の写しから出す (C++ の AbyssStage と同じ境目)
     internal static int MonsterStage
     {
         get
         {
+            if (Spar.On) return Spar.Stage;
             if (!Active || MonsterMax <= 0f) return 0;
             float f = MonsterHp / MonsterMax;
             return f > 0.66f ? 0 : (f > 0.33f ? 1 : 2);
@@ -173,11 +180,12 @@ internal static class Battle
     private static double _flinchSentAt;
     internal static readonly float[] MonsterSectorDmg = new float[3]; // 確認用: 化物の区画ごとに受けた量 (倍率の前)
     internal static int Flinches;
-    internal static float HostScale(int pid, int model, int sector, float dmg, int shooter)
+    internal static float HostScale(int pid, int model, int sector, float dmg, int shooter, float dist)
     {
         if (!Active) return dmg;
         if (model == 0 && shooter == AbyssId) return dmg * SpitMul;
         if (model != 1 || pid != AbyssId) return dmg;
+        dmg *= RangeMul(dist);
         if (sector is >= 0 and < 3) MonsterSectorDmg[sector] += dmg;
         // 口か目かは撃った人の画面の顎で決めて送られる (届いた時のホストの顎で決めると、短い噛みつきの間の当たりが閉じた後に届く)。
         // ホストは直前にその形だったかだけを確かめる
@@ -200,6 +208,7 @@ internal static class Battle
     // 自分 (化物の人) の技が当たった
     internal static void SendStrike(byte kind)
     {
+        if (Spar.On) { Spar.Strike(kind); return; }
         if (!Active) return;
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostStrike(PlayerControl.LocalPlayer, kind); else StrikeCall.Send(kind);
     }
@@ -383,6 +392,7 @@ internal static class Battle
         var lp = PlayerControl.LocalPlayer;
         bool mine = Active && lp && lp.PlayerId == pid && Arena.Active && Arena.LocalModel == 0;
         if (!Active || !Arena.Active) return;
+        if (LocalIsAbyss) Monster.HitConfirm(bite ? 1f : 0.6f);
         // 噛まれた船は引き寄せを切って弾き飛ばす (引き寄せは毎フレーム押す速さを入れ直すので、残すと押し出しが消える)
         if (mine) { if (bite) Monster.Released(); else Monster.Grabbed(); }
         Arena.StrikeImpact(pid, AbyssId, bite ? 1.2f : 0.4f, mine && bite);
@@ -470,6 +480,8 @@ internal static class Battle
     private static void OnStart(byte abyss, float sec)
     {
         if (Active || !ShipStatus.Instance) return;
+        // 練習戦の最中に本番の戦いが始まったら、練習戦を先に片付ける
+        if (Spar.On) Spar.Stop();
         EndLinger(false);
         Active = true;
         Fx.MrpBundle.WantBossSkin(2, true);

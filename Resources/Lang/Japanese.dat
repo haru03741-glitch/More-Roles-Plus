@@ -2456,6 +2456,9 @@ Battle.Touch: 触る
 Battle.TouchedYou: 抜け殻は {name} だった。化物とのつながりが切れた
 Battle.Severed: 化物とのつながりが切れた
 Battle.Repelled: 化物を退けた
+Spar.WonHull: スケルドを落とした
+Spar.WonTime: 時間切れ。船は化物を止められなかった
+Spar.Lost: 化物が倒された
 ClientOptions.CatFlight: 3D の戦い
 FlightView.Sickness: 酔い対策
 FlightView.PresetNone: なし

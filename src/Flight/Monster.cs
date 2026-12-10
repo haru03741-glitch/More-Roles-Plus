@@ -14,7 +14,7 @@ namespace MoreRolesPlus.Flight;
 internal static unsafe class Monster
 {
     // 値 (確かめ用に flight battle set で替える)
-    internal static float TongueWait = 6f, TongueDmg = 10f, PullSec = 1.2f, PullSpeed = 70f;
+    internal static float TongueWait = 6f, TongueDmg = 22f, PullSec = 1.2f, PullSpeed = 70f;
     internal static float BiteReach = 70f, BiteWait = 4f, BiteDmg = 45f, BiteMinOpen = 0.35f;
     internal static float FlinchSec = 0.7f;
     // 段 (Battle.MonsterStage: 0 蕾・1 開花・2 裏返り) ごとの倍率。傷むほど柱は長く遠く・待ちは短く・一撃は重くなる。
@@ -117,6 +117,17 @@ internal static unsafe class Monster
     // 確かめ用 (bridge): 攻撃のボタンを sec 秒押す
     internal static void PressAttack(float sec) => _forceAtkUntil = FlightWire.Mono() + sec;
     internal static int Bites, Tongues, Grabs; // 確認用: 申告した数・引かれた数
+    // 化物の人の照準の色 (0 普段・1 今押せば噛める・2 今の向きの柱の線上に船がいる・3 技が当たった) と、柱をまた出せるまでの割合 (0..1)
+    internal static int AimTint { get; private set; }
+    internal static float BeamCool { get; private set; } = 1f;
+    private static double _hitFlashUntil;
+    // 自分の技が当たった (ホストが配った当たり・練習戦): 照準が白く弾け、カメラが突き上がる
+    internal static void HitConfirm(float power)
+    {
+        _hitFlashUntil = FlightWire.Mono() + 0.3;
+        MonsterQuake.Kick(0.9f * power);
+    }
+
     internal static float BeamErrMax; // 確認用: 最後の柱の、向きの値の線と描いている柱の向きの差の最大 (度)
 
     // 確かめ用 (bridge): 口を開いたままにする / 光の柱を 1 回出す
@@ -232,6 +243,34 @@ internal static unsafe class Monster
         if (Jaw < rj) Jaw = rj;
         if (Jaw >= FlightWire.JawOpenMin) OpenAt = now;
         if (Jaw < FlightWire.JawShutMax) ShutAt = now;
+        // 照準の色と柱の待ち (化物の人の画面だけ)
+        {
+            float wait = TongueWaitAt(Battle.MonsterStage);
+            BeamCool = wait > 1e-3f ? (float)Math.Clamp(1.0 - (_tongueReady - now) / wait, 0.0, 1.0) : 1f;
+            int tint = 0;
+            if (now < _hitFlashUntil) tint = 3;
+            else if (!flinched && !busy && SeatPose(out float sx, out float sy, out float sz))
+            {
+                float* m = stackalloc float[10];
+                FlightNative.Get(world, local, m);
+                BitePoint(world, local, m, out float bx, out float by, out float bz);
+                float ex = bx - sx, ey = by - sy, ez = bz - sz, br = BiteRadius;
+                if (now >= _biteReady && ex * ex + ey * ey + ez * ez <= br * br) tint = 1;
+                else if (now >= _tongueReady && _tongueAt < 0)
+                {
+                    float len = _tongueRest + ReachAt(Battle.MonsterStage);
+                    Rot(m, 0f, _tongueBaseY, _tongueBaseZ, out float ax, out float ay, out float az);
+                    Rot(m, 0f, _tongueBaseY + _tongueDirY * len, _tongueBaseZ + _tongueDirZ * len, out float tx, out float ty, out float tz);
+                    float dx = tx - ax, dy = ty - ay, dz = tz - az;
+                    ax += m[0]; ay += m[1]; az += m[2];
+                    float l2 = dx * dx + dy * dy + dz * dz;
+                    float u = l2 > 1e-6f ? Math.Clamp(((sx - ax) * dx + (sy - ay) * dy + (sz - az) * dz) / l2, 0f, 1f) : 0f;
+                    float cx = ax + dx * u - sx, cy = ay + dy * u - sy, cz = az + dz * u - sz, r = SkeldRadius * _shapeK;
+                    if (cx * cx + cy * cy + cz * cz <= r * r) tint = 2;
+                }
+            }
+            AimTint = tint;
+        }
         // 毎フレーム入れ直す (船を出し直すと C++ の側の値が 0 に戻るので、変わった時だけ送ると口が閉じたまま戻らない)
         FlightNative.Aux(world, local, FlightNative.AuxHatch, Jaw);
         FlightNative.Aux(world, local, FlightNative.AuxAimPitch, Tongue);
@@ -270,6 +309,7 @@ internal static unsafe class Monster
         ForceHold = ForceTongue = false;
         _atkMode = _sweep = 0; _atkPrev = _tapBite = false; _forceAtkUntil = 0;
         BeamErrMax = 0f;
+        AimTint = 0; BeamCool = 1f; _hitFlashUntil = 0;
     }
 
     // 光の柱 (付け根 → 先) とスケルドの中心の距離
@@ -344,10 +384,11 @@ internal static unsafe class Monster
     }
 
     // 化物の手元から見た席のスケルドの位置
+    internal static bool FoePos(out float x, out float y, out float z) => SeatPose(out x, out y, out z);
     private static bool SeatPose(out float x, out float y, out float z)
     {
         x = y = z = 0f;
-        int slot = Arena.SlotOf(Battle.SeatPid);
+        int slot = Spar.On ? Spar.Slot : Arena.SlotOf(Battle.SeatPid);
         if (slot < 0) return false;
         float* s = stackalloc float[10];
         if (!Arena.SlotState(slot, s)) return false;
