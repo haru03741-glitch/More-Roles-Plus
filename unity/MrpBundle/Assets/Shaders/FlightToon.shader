@@ -869,11 +869,13 @@ Shader "MRP/FlightToon"
                     {
                         float4 sc = _MrpFltScars[(int)(_ScarBase + 0.5) + sk];
                         float sr = floor(sc.w);
-                        // 跡の中心は当たり判定の球の上にあり、船体の面から浮いたり沈んだりしている。面に沿った距離で測り、
-                        // 中心が面から外れていても穴と焼けた縁まで出るようにする (面の向こう側へは 1.6 半径で打ち切る)
+                        // 跡の中心は当たり判定の球の上にあり、船体の面から浮いたり沈んだりしている。面からのずれが小さい間だけ
+                        // 面に沿った距離で測り、中心が面から外れていても穴と焼けた縁まで出るようにする。ずれが 2.5 を超える面
+                        // (船体の反対側・別の部品) は元の球の距離のままなので、跡が広がっても他の面へは写らない。化物の傷は球の距離だけ
                         float3 sv = lp - sc.xyz;
                         float along = dot(sv, nl);
-                        float d0 = (abs(along) < sr * 1.6 ? length(sv - nl * (along * 0.9)) : 99.0) / max(sr, 0.5);
+                        float flat = flesh ? 0.0 : 0.9 * (1.0 - smoothstep(1.5, 2.5, abs(along)));
+                        float d0 = length(sv - nl * (along * flat)) / max(sr, 0.5);
                         // ぎざぎざの揺れ (最大 ±0.48) が届く所だけノイズを計算する
                         if (sr > 0.5 && d0 < 1.5)
                         {
