@@ -62,7 +62,7 @@ enum MarkerKind { MkMuzzle = 1, MkEngine = 2, MkSector = 3, MkTurret = 4, MkHatc
 // EvBuilding = 弾や船がビルに当たった (a = 当てた船 (-1 = 船の外の弾)・b = 棟の番号・c = 0x10000 自分の弾・0x20000 船がぶつかった・f = 削った量)
 // EvScrape = 自分の船がビルを擦った/ぶつかった (a = 船・c = 1 正面からぶつかった・f = 強さ 0..1)
 // EvAbyss = 根を張った化物の技の瞬間 (a = 船・c = 0 溜め始め・1 柱が出た・2 噛んだ・3 傷んで段が上がった)。音を鳴らす合図 (どの画面でも同じ値から出る)
-enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10, EvAbyss = 11, EvDent = 12, EvCrack = 13, EvRubble = 14, EvCine = 15 };
+enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10, EvAbyss = 11, EvDent = 12, EvCrack = 13, EvRubble = 14, EvCine = 15, EvBoom = 16 };
 
 // 街の当たり (flight_city.cpp が作って持ち、場面の間だけ World が借りる)。軸に沿った箱を区画の升に入れた表
 // 向きの付いた箱: mn/mx は (pv を軸に rc/rs だけ回した) 箱の向きの座標。軸に沿った箱は rc = 1・rs = 0・pv = 0
@@ -225,6 +225,7 @@ const float Gravity = 9.8f; // 場面の 1 = 1 m
 
 // 一瞬だけ周りを照らす光 (砲口の閃光・当たり・爆発)。ship >= 0 なら船の中の位置 lp に付いて動く。key が同じ光は置き換える (-1 = 置き換えない)
 const int MaxLights = 8;
+const int MaxLateBooms = 8;
 const int OutLights = 4; // シェーダへ渡す数 (明るい順)
 struct FlashLight { float p[3], lp[3], c[3]; float r, age, life; int32_t ship, alive, key; };
 
@@ -331,6 +332,9 @@ struct World
     float cineCamP[3], cineCamQ[4], cineFov;
     FreeBeam freeBeam[MaxFreeBeams];
     double fragBurstAt;             // 爆発が尾を引く破片を最後に出した時刻 (続けて起きる爆発で破片と煙の枠を埋めない)
+    // 爆発の後に遅れて続く小さな爆発 (弾薬や燃料に火が回る)。at = 起きる時刻
+    struct { float p[3], v[3]; double at; float sc; int32_t alive; } lateBoom[MaxLateBooms];
+    float wreckV[3]; double wreckAt; // 直前に落ちた船の速さ (その船の爆発の火と煙が少し流れる)
 };
 
 // 塊の細かさ (端末の粒の倍率 0.3..1)。塊の動きは端末ごとの見た目なので、余裕の小さい端末は層を厚くして塊の枠と割れる回数を減らす
