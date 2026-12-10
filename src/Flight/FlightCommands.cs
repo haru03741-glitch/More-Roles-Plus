@@ -246,10 +246,10 @@ internal static class FlightCommands
                         {
                             string path = args.Length > 2 ? string.Join(" ", args, 2, args.Length - 2) : "";
                             if (!System.IO.File.Exists(path)) { reply("ERR flight cine no file"); return; }
-                            reply(Arena.CineLoad(System.IO.File.ReadAllBytes(path)) ? "OK flight cine load" : "ERR flight cine bad table");
+                            reply(FlightCine.Load(System.IO.File.ReadAllBytes(path)) ? $"OK flight cine load acts={FlightCine.Count}" : "ERR flight cine bad table");
                             return;
                         }
-                        float now = op == "play" ? Arena.CineCtl(1, T(2)) : op == "seek" ? Arena.CineCtl(2, T(2)) : op == "pause" ? Arena.CineCtl(3, 0f) : op == "stop" ? Arena.CineCtl(0, 0f) : Arena.CineCtl(-1, 0f);
+                        float now = op == "play" ? FlightCine.Ctl(1, T(2)) : op == "seek" ? FlightCine.Ctl(2, T(2)) : op == "pause" ? FlightCine.Ctl(3, 0f) : op == "stop" ? FlightCine.Ctl(0, 0f) : FlightCine.Ctl(-1, 0f);
                         reply($"OK flight cine {op} t={now.ToString("0.000", CultureInfo.InvariantCulture)} ev={Arena.CineLastEvent}");
                         return;
                     }

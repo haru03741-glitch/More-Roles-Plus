@@ -4912,14 +4912,14 @@ static bool CineOk(const uint8_t* d, int32_t len)
 
 static void CineStop(World* w)
 {
-    w->cineOn = 0; w->cineCam = 0; w->cineShip = -1;
+    w->cineOn = 0; w->cineCam = 0; w->cineShip = 0;
 }
 
-// 表の今の時刻の姿勢を当てる (フレームの頭・刻みの前)。動かしている船の番号を返す (-1 = 無し)
+// 表の今の時刻の姿勢を当てる (フレームの頭・刻みの前)。動かしている船の番号のビットを返す (0 = 無し)
 static int CineApply(World* w, int local, float dt)
 {
-    w->cineCam = 0; w->cineShip = -1;
-    if (!w->cineOn || !w->cine) return -1;
+    w->cineCam = 0; w->cineShip = 0;
+    if (!w->cineOn || !w->cine) return 0;
     CineHead h; memcpy(&h, w->cine, sizeof(h));
     float end = (float)(h.frames - 1) / h.rate;
     if (w->cineOn == 1) w->cineT += dt;
@@ -4959,7 +4959,7 @@ static int CineApply(World* w, int local, float dt)
             s.speed = len(v);
             // 向きは表が全部決める: 操縦の回る速さ・回避・宙返りの残りを消して、描く姿が勝手に傾かないようにする
             s.yawV = s.pitchV = s.rollV = 0; s.dodgeT = 0; s.uturnT = 0;
-            w->cineShip = idx;
+            w->cineShip |= 1 << idx;
         }
     }
     // 出来事: 前に出し終えた時刻から今までの分を出す (止めている間と巻き戻しでは出さない)
@@ -5036,7 +5036,7 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
         for (int k = 0; k < w->shipN; k++)
         {
             Ship& s = w->ship[k];
-            if (!s.alive || s.remote || k == cineShip) continue; // 映像が動かす船は表の姿勢のまま
+            if (!s.alive || s.remote || ((cineShip >> k) & 1)) continue; // 映像が動かす船は表の姿勢のまま
             Input none = {};
             StepLocal(w, s, k, k == a->local ? a->in : none, Step);
         }

@@ -44,6 +44,37 @@ internal static unsafe class Arena
     // op: 0 = やめる / 1 = t から再生 / 2 = t で止めて見せ続ける / 3 = 止める・続ける。返り = 今の時刻 (負 = 流していない)
     internal static float CineCtl(int op, float t) => _world == IntPtr.Zero ? -1f : FlightNative.CineCtl(_world, op, t);
     internal static int CineLastEvent = -2;
+    // 映像の間は照準を出さない
+    internal static bool CineHideAim;
+
+    // 映像の役者 (敵機) を船の枠へ出す。動かすのは軌道の表で、耐久は台本が壊すまで減らない大きさにする
+    internal static bool CineSpawn(int slot, int model, Vector3 p, Quaternion q)
+    {
+        if (!Active || slot < 0 || slot >= FlightNative.MaxShips || slot == _local || SlotPid[slot] >= 0) return false;
+        // 空いている枠にだけ出す (的や他の人の船が入っている枠は触らない)
+        if (ShipT[slot] is not null || ModelBank.Get(model) == null) return false;
+        Spawn(slot, model, p, q, 1e9f, 1);
+        return true;
+    }
+
+    internal static void CineRemove(int slot, bool explode)
+    {
+        if (!Active || slot < 0 || slot >= FlightNative.MaxShips || slot == _local || ShipT[slot] is null) return;
+        if (explode) Sink(slot);
+        else FlightNative.Despawn(_world, slot);
+        UnityEngine.Object.Destroy(ShipT[slot].gameObject);
+        ShipT[slot] = null;
+        ShipR[slot] = null;
+    }
+
+    // 映像の弾 (見た目だけ・傷は付けない)。owner < 0 = 自分の船
+    internal static void CineBolt(int owner, Vector3 p, Vector3 v, float life)
+    {
+        if (!Active) return;
+        float* pp = stackalloc float[3] { p.x, p.y, p.z };
+        float* vv = stackalloc float[3] { v.x, v.y, v.z };
+        FlightNative.Bolt(_world, owner < 0 ? _local : owner, pp, vv, life, 0f);
+    }
 
     private static IntPtr _world;
     private static GameObject _root;
@@ -141,6 +172,8 @@ internal static unsafe class Arena
         ShipTasks.Begin();
         Register(0, skeld);
         Register(1, dummy);
+        var drone = ModelBank.Get(ModelBank.Drone);
+        if (drone != null) Register(ModelBank.Drone, drone);
         Alloc();
         Build();
         if (city && !FlightCity.Build(_root.transform, Layer, 20261118u, _world, Stage == 2)) city = false;
@@ -150,7 +183,7 @@ internal static unsafe class Arena
         _shipN = 0;
         _local = 0;
         for (int i = 0; i < SlotPid.Length; i++) SlotPid[i] = -1;
-        if (LocalModel < 0 || LocalModel >= ModelBank.Count) LocalModel = 0;
+        if (LocalModel < 0 || LocalModel >= ModelBank.Piloted) LocalModel = 0;
         Spawn(0, LocalModel, LocalSpawnPos, LocalSpawnRot, MaxHp(LocalModel), LocalTeam);
         _respawnAt = -1;
         FlightWire.OnEnter();
@@ -178,6 +211,7 @@ internal static unsafe class Arena
         if (was) _exitFrame = Time.frameCount;
         if (was) FlightWire.OnExit();
         Rites.Reset();
+        FlightCine.Reset();
         Spar.OnArenaExit();
         for (int i = 0; i < SlotPid.Length; i++) SlotPid[i] = -1;
         _respawnAt = -1;
@@ -1160,6 +1194,7 @@ internal static unsafe class Arena
         FlightCity.Props(_camOut[0], _camOut[2]);
         Rites.Tick();
         TickFlash();
+        FlightCine.Tick();
 
         _statT += Time.deltaTime;
         if (_statT > 0.5f)
@@ -1608,6 +1643,7 @@ internal static unsafe class Arena
             if (h < 0f) h += 1f;
             dark = _drainT > 0f && h < 0.25f + 0.45f * Math.Min(_drainT / 1.3f, 1f);
         }
+        if (CineHideAim) dark = true;
         if (dark == _retDark || _ret1 is null) return;
         _retDark = dark;
         _ret1.gameObject.SetActive(!dark);

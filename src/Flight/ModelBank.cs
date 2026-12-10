@@ -36,8 +36,11 @@ internal static unsafe class ModelBank
         public Bounds Rest, Wide;
     }
 
-    internal static readonly string[] Names = { "skeld", "monster" };
+    internal static readonly string[] Names = { "skeld", "monster", "drone" };
     internal static int Count => Names.Length;
+    // 人が操縦する船の形の数 (先頭から)。後ろの形 (映像の敵機) は、自分の船や遠くの船の形の番号として受け付けない
+    internal const int Piloted = 2;
+    internal const int Drone = 2;
     private static readonly Model[] Loaded = new Model[Names.Length];
     // 中身が壊れていて読めなかった形は、呼ばれるたびに読み直さない
     private static readonly bool[] Failed = new bool[Names.Length];

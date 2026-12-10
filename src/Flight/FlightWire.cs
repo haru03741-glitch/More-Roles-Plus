@@ -232,7 +232,7 @@ internal static class FlightWire
         var v = new Vector3(GetF(b, 22), GetF(b, 26), GetF(b, 30));
         if (!Finite(t) || !InRange(p, MaxPos) || !InRange(v, MaxVel)) { Rejected++; return; }
         var q = UnpackQuat(b, 34);
-        int model = b[5] < ModelBank.Count ? b[5] : 0, team = b[6] & 1;
+        int model = b[5] < ModelBank.Piloted ? b[5] : 0, team = b[6] & 1;
         byte life = b[7], seq = b[8], bigBits = b[9];
         float dodge = (b[41] & 0x7F) / 50f * ((b[41] & 0x80) != 0 ? -1f : 1f);
         Received++;

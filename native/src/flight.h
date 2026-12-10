@@ -323,7 +323,7 @@ struct World
     uint8_t* cine; int32_t cineLen;
     int32_t cineOn;                 // 0 = 無し / 1 = 再生 / 2 = 止めて同じ時刻を見せ続ける
     float cineT, cinePrevT;         // 今の時刻と、出来事を出し終えた時刻 (秒)
-    int32_t cineCam, cineShip;      // このフレームに表のカメラを使ったか・表が動かしている船 (-1 = 無し)
+    int32_t cineCam, cineShip;      // このフレームに表のカメラを使ったか・表が動かしている船の番号のビット (0 = 無し)
     float cineCamP[3], cineCamQ[4], cineFov;
 };
 
