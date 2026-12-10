@@ -257,30 +257,52 @@ void FxWater(World* w, V3 p, V3 boltV, bool big)
         Emit(w, 7, p + rdir(w) * 1.2f + v3(0, 1.5f, 0), v3(rr(w, -2, 2), rr(w, 1, 3), rr(w, -2, 2)), rr(w, 1.6f, 2.6f), rr(w, 2.0f, 3.0f) * k, rr(w, 5, 8) * k, 0.4f, mist0, mist1, rr(w, 0, 0.05f));
 }
 
-// 船が落ちる爆発: 閃光 → 膨らむ火の玉 → 黒煙 → 散る破片の火花 (どれも中心から外へ動いて冷める)
+void AddFrag(World* w, V3 p, V3 v, float life, float size, int model, const uint8_t* c0, const uint8_t* c1, int kind);
+
+// 爆発 (船が落ちる・弾薬や燃料に火が回る)。閃光 → 火が一気に噴き出してすぐ勢いを失う → 外側から冷めて黒煙に変わり、その場に残る →
+// 焼けた破片が煙の尾を引いて飛ぶ。火は丸く均等には広がらない: 裂け目の向き (3 つ) へ多く噴き、形がいびつになる。
+// 粒の数は大きさに関わらずほぼ同じ (小さい爆発は連なって出る)。尾を引く破片は大きい爆発だけ
 void FxExplode(World* w, V3 p, float sc)
 {
     static const uint8_t flash0[4] = { 255, 255, 240, 0 }, flash1[4] = { 255, 190, 90, 0 };
     static const uint8_t fire0[4] = { 255, 235, 170, 150 }, fire1[4] = { 200, 60, 20, 210 }; // 火の塊は後ろの塊を隠す (重ねて白く飛ばさず、塊の形を残す)
+    static const uint8_t core0[4] = { 255, 250, 225, 90 }, core1[4] = { 255, 150, 60, 170 };  // 噴き出した直後の白く熱い火
     static const uint8_t smoke0[4] = { 46, 42, 44, 210 }, smoke1[4] = { 7, 6, 7, 30 }; // 光を受ける黒煙 (爆発の火に照らされる)
     static const uint8_t deb0[4] = { 255, 220, 150, 0 }, deb1[4] = { 255, 80, 20, 0 };
-    Emit(w, 0, p, v3(0, 0, 0), 0.2f, 34 * sc, 18 * sc, 0, flash0, flash1);
+    static const uint8_t char0[4] = { 58, 52, 48, 240 }, char1[4] = { 26, 24, 22, 220 };
+    Emit(w, 0, p, v3(0, 0, 0), 0.12f, 30 * sc, 14 * sc, 0, flash0, flash1);
     AddLight(w, p, 140.0f * sc, 1.0f, 0.62f, 0.3f, 1.1f);
-    for (int i = 0; i < 16; i++)
+    V3 lobe[3] = { rdir(w), rdir(w), rdir(w) };
+    // 白く熱い火: 裂け目から速く噴き出し、0.1 秒ほどで止まる (速さ ÷ 抵抗 = 届く距離)
+    for (int i = 0; i < 6; i++)
     {
-        V3 d = rdir(w);
-        Emit(w, 8, p + d * rr(w, 0, 5 * sc), d * rr(w, 6, 20) * sc, rr(w, 0.55f, 1.0f), rr(w, 5, 8) * sc, rr(w, 11, 17) * sc, 1.8f, fire0, fire1, rr(w, 0, 0.12f));
+        V3 d = norm(rdir(w) * 0.5f + lobe[i % 3] * rr(w, 0.6f, 1.3f), lobe[i % 3]);
+        Emit(w, 8, p + d * rr(w, 0, 2 * sc), d * rr(w, 70, 150) * sc, rr(w, 0.22f, 0.4f), rr(w, 3, 5) * sc, rr(w, 8, 12) * sc, 9.0f, core0, core1);
     }
     for (int i = 0; i < 14; i++)
     {
-        V3 d = rdir(w);
-        // 黒煙は火の玉が冷めた外側から出る (火の真ん中に黒い塊を置かない)
-        Emit(w, 7, p + d * rr(w, 4, 11) * sc, d * rr(w, 5, 14) * sc, rr(w, 1.6f, 2.8f), rr(w, 4.5f, 7) * sc, rr(w, 12, 19) * sc, 0.9f, smoke0, smoke1, rr(w, 0.3f, 0.65f));
+        V3 d = norm(rdir(w) + lobe[i % 3] * rr(w, 0.0f, 1.2f), lobe[i % 3]);
+        Emit(w, 8, p + d * rr(w, 0, 4 * sc), d * rr(w, 40, 110) * sc, rr(w, 0.6f, 1.15f), rr(w, 4, 7) * sc, rr(w, 11, 18) * sc, 6.5f, fire0, fire1, rr(w, 0, 0.08f));
+    }
+    for (int i = 0; i < 14; i++)
+    {
+        V3 d = norm(rdir(w) + lobe[i % 3] * rr(w, 0.0f, 1.0f), lobe[i % 3]);
+        // 黒煙は火の玉が冷めた外側から出て (火の真ん中に黒い塊を置かない)、火が消えた後も数秒その場に残ってゆっくり広がる
+        Emit(w, 7, p + d * rr(w, 5, 12) * sc, d * rr(w, 22, 60) * sc, rr(w, 2.4f, 4.2f), rr(w, 5, 8) * sc, rr(w, 15, 24) * sc, 4.5f, smoke0, smoke1, rr(w, 0.25f, 0.6f));
     }
     for (int i = 0; i < 44; i++)
     {
         V3 d = rdir(w);
-        Emit(w, 1, p + d * rr(w, 0, 3 * sc), d * rr(w, 40, 130) * sc, rr(w, 0.4f, 1.1f), 0.9f * sc, 0.3f * sc, 1.3f, deb0, deb1);
+        Emit(w, 1, p + d * rr(w, 0, 3 * sc), d * rr(w, 50, 170) * sc, rr(w, 0.35f, 1.0f), 0.9f * sc, 0.3f * sc, 1.6f, deb0, deb1);
+    }
+    if (sc >= 0.45f)
+    {
+        int frags = 3 + (int)(3.0f * (sc < 1.5f ? sc : 1.5f));
+        for (int i = 0; i < frags; i++)
+        {
+            V3 d = norm(rdir(w) + lobe[i % 3] * rr(w, 0.3f, 1.0f), lobe[i % 3]);
+            AddFrag(w, p + d * (3.0f * sc), d * rr(w, 28, 70) * sc, rr(w, 1.5f, 2.6f), rr(w, 0.7f, 1.3f) * sc, 0, char0, char1, 2);
+        }
     }
 }
 
@@ -2689,7 +2711,7 @@ void CrashMarks(World* w, Ship& s, int idx, V3 hp, V3 n, float impact, int bld, 
 }
 
 // ちぎれた破片: 同じ動き (速さ・抵抗・寿命) の欠片の粒を 1 つ出し、破片の枠は後ろに煙と火を引く
-void AddFrag(World* w, V3 p, V3 v, float life, float size, int model, const uint8_t* c0, const uint8_t* c1, int kind = 2)
+void AddFrag(World* w, V3 p, V3 v, float life, float size, int model, const uint8_t* c0, const uint8_t* c1, int kind)
 {
     int k = w->fragNext;
     for (int i = 0; i < MaxFrags; i++)
