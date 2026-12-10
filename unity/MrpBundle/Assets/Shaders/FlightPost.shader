@@ -48,6 +48,8 @@ Shader "MRP/FlightPost"
         }
 
         half Luma(half3 c) { return dot(c, half3(0.2126, 0.7152, 0.0722)); }
+        // 数でない値は 0 に、大きすぎる値は上限に (max を先に掛けると、数でない値が 0 の側へ落ちる)
+        half3 Sane(half3 c) { return min(max(c, 0.0), 64.0); }
 
         // 画素ごとに決まった揺らぎ (0..1)。歩みの始まりと階調の段を散らす
         float Ign(float2 px) { return frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715)))); }
@@ -63,10 +65,11 @@ Shader "MRP/FlightPost"
             half4 frag(v2f i) : SV_Target
             {
                 float2 t = _MainTex_TexelSize.xy;
-                half3 a = tex2D(_MainTex, i.uv + t * float2(-1, -1)).rgb;
-                half3 b = tex2D(_MainTex, i.uv + t * float2(1, -1)).rgb;
-                half3 c = tex2D(_MainTex, i.uv + t * float2(-1, 1)).rgb;
-                half3 d = tex2D(_MainTex, i.uv + t * float2(1, 1)).rgb;
+                // 壊れた値 (無限大・数でない値) の画素が 1 つでもあると、にじみが段ごとに広げて大きな多角形になる。入口で絞る
+                half3 a = Sane(tex2D(_MainTex, i.uv + t * float2(-1, -1)).rgb);
+                half3 b = Sane(tex2D(_MainTex, i.uv + t * float2(1, -1)).rgb);
+                half3 c = Sane(tex2D(_MainTex, i.uv + t * float2(-1, 1)).rgb);
+                half3 d = Sane(tex2D(_MainTex, i.uv + t * float2(1, 1)).rgb);
                 half wa = 1.0 / (1.0 + Luma(a)), wb = 1.0 / (1.0 + Luma(b)), wc = 1.0 / (1.0 + Luma(c)), wd = 1.0 / (1.0 + Luma(d));
                 half3 s = (a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd);
                 half br = max(s.r, max(s.g, s.b));
@@ -142,7 +145,7 @@ Shader "MRP/FlightPost"
                     float2 q = (p - sun) * float2(_Post3.z, 1.0);
                     half m = saturate(1.0 - length(q) / _Post3.y);
                     half4 sc = tex2D(_MainTex, p);
-                    acc += sc.rgb * (sc.a * m * m * w);
+                    acc += Sane(sc.rgb) * (saturate(sc.a) * m * m * w);
                     w *= _Post3.w;
                 }
                 return half4(acc / N, 1.0);
@@ -189,20 +192,20 @@ Shader "MRP/FlightPost"
             {
                 float2 uv = i.uv;
                 if (_Post5.x > 0.0 || _Post5.w > 0.0) uv += Warp(uv);
-                half3 c = tex2D(_MainTex, uv).rgb;
+                half3 c = Sane(tex2D(_MainTex, uv).rgb);
                 if (_Post2.w > 0.0)
                 {
                     // 低い解像度で描いた時の縁を立てる: 十字の 4 画素との差を足し、4 画素の上限と下限の間に収める
                     float2 t = _MainTex_TexelSize.xy;
-                    half3 n = tex2D(_MainTex, uv + float2(0, t.y)).rgb;
-                    half3 s = tex2D(_MainTex, uv - float2(0, t.y)).rgb;
-                    half3 e = tex2D(_MainTex, uv + float2(t.x, 0)).rgb;
-                    half3 w = tex2D(_MainTex, uv - float2(t.x, 0)).rgb;
+                    half3 n = Sane(tex2D(_MainTex, uv + float2(0, t.y)).rgb);
+                    half3 s = Sane(tex2D(_MainTex, uv - float2(0, t.y)).rgb);
+                    half3 e = Sane(tex2D(_MainTex, uv + float2(t.x, 0)).rgb);
+                    half3 w = Sane(tex2D(_MainTex, uv - float2(t.x, 0)).rgb);
                     half3 lo = min(min(n, s), min(e, w)), hi = max(max(n, s), max(e, w));
                     c = clamp(c + (c * 4.0 - (n + s + e + w)) * (_Post2.w * 0.25), min(lo, c), max(hi, c));
                 }
                 c += tex2D(_Bloom, uv).rgb * _Post.z;
-                c += tex2D(_Shafts, uv).rgb * _SunCol.rgb * _Post2.z;
+                c += Sane(tex2D(_Shafts, uv).rgb) * _SunCol.rgb * _Post2.z;
                 if (_Post7.x > 0.0)
                 {
                     // 化物の方の画面の縁から光が回り込み (覗き窓の縁に強い光が差す)、画面全体も薄く白む
