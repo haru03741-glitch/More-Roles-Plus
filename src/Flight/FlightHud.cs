@@ -8,7 +8,7 @@ using Object = UnityEngine.Object;
 namespace MoreRolesPlus.Flight;
 
 // 化物との戦い (本番と練習戦) の 3D の間の画面。シューティングの定石の並びに、計器の細い線を少し混ぜる:
-//   上の真ん中 = 残り時間 (大きく) と相手の耐久の棒・下の真ん中 = 自分の耐久の棒・
+//   上の真ん中 = 残り時間 (大きく) と相手の耐久の棒 (席の人には出さず、本編のタスクの棒の場所に出す = FlightHijack)・下の真ん中 = 自分の耐久の棒・
 //   下 = 入ってから少しの間だけ操作の案内・化物の人には画面の外にいる席の船への矢印と、見え方を替えた時の名前。
 // 2D の札 (HudReadout の「残り・船体・化物」) は 3D の間は出さない (Battle / Spar の TickReadout)。
 // 部品は HudManager の子なので、場面が替わると壊れ、次に要る時に作り直す (_top が null に見える)。
@@ -18,7 +18,7 @@ internal static class FlightHud
     private const float TopW = 5.2f, TopH = 0.15f, LowW = 3.6f, LowH = 0.11f;
     private static readonly Color AbyssCol = new(0.86f, 0.22f, 0.32f), HullCol = new(0.45f, 0.95f, 0.75f), Rim = new(1f, 1f, 1f, 0.35f);
 
-    private static GameObject _top, _low, _mid;
+    private static GameObject _top, _low, _mid, _topBar;
     private static TextMeshPro _timer, _goal, _topLabel, _topPct, _lowLabel, _lowPct, _hint, _view, _arrow;
     private static SpriteRenderer _topFill, _lowFill;
     private static Sprite _white;
@@ -34,10 +34,12 @@ internal static class FlightHud
         {
             if (_shown) Show(false);
             _enteredAt = -1f;
+            FlightHijack.Tick(false, 0f);
             return;
         }
-        if (!_top && !Build()) return;
         bool abyss = Spar.On || Battle.LocalIsAbyss;
+        FlightHijack.Tick(!abyss, Time.time);
+        if (!_top && !Build()) return;
         if (!_shown || abyss != _asAbyss)
         {
             _asAbyss = abyss;
@@ -50,6 +52,8 @@ internal static class FlightHud
             _topFill.color = abyss ? HullCol : AbyssCol;
             _lowFill.color = abyss ? AbyssCol : HullCol;
             Show(true);
+            // 席の人には化物の耐久を本編のタスクの棒の場所に出すので、上の棒は化物の人の画面だけ
+            if (_topBar.activeSelf != abyss) _topBar.SetActive(abyss);
         }
 
         float left = Spar.On ? Spar.Left : Battle.Left;
@@ -62,7 +66,7 @@ internal static class FlightHud
             _timer.text = $"{sec / 60}:{sec % 60:00}";
             _timer.color = sec <= 10 ? new Color(1f, 0.35f, 0.3f) : Color.white;
         }
-        SetBar(_topFill, _topPct, TopW, TopH, abyss ? hull : mon, ref _topK);
+        if (abyss) SetBar(_topFill, _topPct, TopW, TopH, hull, ref _topK);
         SetBar(_lowFill, _lowPct, LowW, LowH, abyss ? mon : hull, ref _lowK);
 
         float t = Time.time - _enteredAt;
@@ -136,9 +140,11 @@ internal static class FlightHud
         _top = Root("MrpFlightHudTop", AspectPosition.EdgeAlignments.Top, new Vector3(0f, 0.42f, -20f));
         _timer = Label(src, _top.transform, new Vector3(0f, 0f, 0f), 5f, 0.6f, 2.6f, TextAlignmentOptions.Center);
         _goal = Label(src, _top.transform, new Vector3(0f, -0.82f, 0f), 6f, 0.3f, 1.3f, TextAlignmentOptions.Center);
-        _topFill = BarSet(_top.transform, -0.45f, TopW, TopH);
-        _topLabel = Label(src, _top.transform, new Vector3(-TopW / 2f - 0.55f, -0.45f, 0f), 1f, 0.3f, 1.2f, TextAlignmentOptions.Right);
-        _topPct = Label(src, _top.transform, new Vector3(TopW / 2f + 0.45f, -0.45f, 0f), 0.8f, 0.3f, 1.2f, TextAlignmentOptions.Left);
+        _topBar = new GameObject("Bar") { layer = 5 };
+        _topBar.transform.SetParent(_top.transform, false);
+        _topFill = BarSet(_topBar.transform, -0.45f, TopW, TopH);
+        _topLabel = Label(src, _topBar.transform, new Vector3(-TopW / 2f - 0.55f, -0.45f, 0f), 1f, 0.3f, 1.2f, TextAlignmentOptions.Right);
+        _topPct = Label(src, _topBar.transform, new Vector3(TopW / 2f + 0.45f, -0.45f, 0f), 0.8f, 0.3f, 1.2f, TextAlignmentOptions.Left);
 
         _low = Root("MrpFlightHudLow", AspectPosition.EdgeAlignments.Bottom, new Vector3(0f, 0.45f, -20f));
         _lowFill = BarSet(_low.transform, 0f, LowW, LowH);

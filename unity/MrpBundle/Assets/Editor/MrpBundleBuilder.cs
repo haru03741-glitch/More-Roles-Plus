@@ -191,7 +191,7 @@ public static class MrpBundleBuilder
         Tag(orbitPath);
 
         // 3D の艦隊戦: 船 (トゥーン + 縁取り)・光弾・宇宙の背景
-        foreach (var (shaderName, matName) in new[] { ("FlightToon", "flighttoon"), ("FlightBolt", "flightbolt"), ("FlightSky", "flightsky"), ("FlightFx", "flightfx"), ("FlightCity", "flightcity"), ("FlightLamp", "flightlamp"), ("FlightNight", "flightnight"), ("FlightCar", "flightcar"), ("FlightCarGlow", "flightcarglow"), ("FlightMirage", "flightmirage"), ("FlightPost", "flightpost") })
+        foreach (var (shaderName, matName) in new[] { ("FlightToon", "flighttoon"), ("FlightBolt", "flightbolt"), ("FlightSky", "flightsky"), ("FlightFx", "flightfx"), ("FlightCity", "flightcity"), ("FlightLamp", "flightlamp"), ("FlightNight", "flightnight"), ("FlightCar", "flightcar"), ("FlightCarGlow", "flightcarglow"), ("FlightMirage", "flightmirage"), ("FlightPost", "flightpost"), ("FlightSludge", "flightsludge") })
         {
             Shader sh = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/" + shaderName + ".shader");
             if (sh == null)
@@ -204,6 +204,11 @@ public static class MrpBundleBuilder
             AssetDatabase.DeleteAsset(path);
             var m = new Material(sh) { name = matName };
             if (matName == "flightsky" || matName == "flightfx" || matName == "flightcity" || matName == "flightnight") m.SetTexture("_Noise", noise);
+            if (matName == "flightsludge")
+            {
+                m.SetTexture("_Surf", UiMap("Assets/Textures/sludge_surface.png", TextureWrapMode.Repeat));
+                m.SetTexture("_Drip", UiMap("Assets/Textures/sludge_drip.png", TextureWrapMode.Clamp));
+            }
             AssetDatabase.CreateAsset(m, path);
             Tag(path);
         }
@@ -366,6 +371,32 @@ public static class MrpBundleBuilder
         importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Standalone", overridden = true, maxTextureSize = 2048, format = TextureImporterFormat.BC7 });
         importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 2048, format = TextureImporterFormat.ASTC_6x6 });
         importer.assetBundleName = BundleName;
+        importer.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+
+    // 画面の部品の地図 (法線と高さ): 色の変換なし・縮めた版なし・材質と一緒に読む
+    private static Texture2D UiMap(string path, TextureWrapMode wrapU)
+    {
+        var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+        if (importer == null)
+        {
+            Debug.LogError("MrpBundleBuilder: missing " + path);
+            EditorApplication.Exit(2);
+            return null;
+        }
+        importer.textureType = TextureImporterType.Default;
+        importer.sRGBTexture = false;
+        importer.alphaSource = TextureImporterAlphaSource.FromInput;
+        importer.alphaIsTransparency = false;
+        importer.mipmapEnabled = false;
+        importer.wrapModeU = wrapU;
+        importer.wrapModeV = TextureWrapMode.Clamp;
+        importer.filterMode = FilterMode.Bilinear;
+        importer.npotScale = TextureImporterNPOTScale.None;
+        importer.maxTextureSize = 1024;
+        importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Standalone", overridden = true, maxTextureSize = 1024, format = TextureImporterFormat.BC7 });
+        importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 1024, format = TextureImporterFormat.ASTC_4x4 });
         importer.SaveAndReimport();
         return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
     }

@@ -456,11 +456,17 @@ internal static unsafe class Arena
         float conv = FlightParams.Values[FlightParams.Find("converge")];
         _retNear = conv * 0.5f;
         _retFar = conv;
-        _ret1 = Reticle("MrpFlightReticle1", 2.2f, out _ret1R);
-        _ret2 = Reticle("MrpFlightReticle2", 3.2f, out _ret2R);
+        // 席の船 = 手前に輪・奥に点。化物の人 = 途中に白菊・狙いの先に遺影の額 (狙われた船が額に収まる)
+        bool abyssArt = LocalModel == 1;
+        _ret1 = Reticle("MrpFlightReticle1", 2.2f, abyssArt ? "flt_ret_abyss_far" : "flt_ret_ship_near", out _ret1R);
+        _ret2 = Reticle("MrpFlightReticle2", 3.2f, abyssArt ? "flt_ret_abyss_near" : "flt_ret_ship_far", out _ret2R);
         _retTint = 0;
-        // 化物の人の画面: 遠くて小さい相手の船に付ける印 (照準と同じ枠を赤で小さく)
-        _foeMark = Reticle("MrpFlightFoeMark", 1f, out var foeR);
+        // 席の船の溜め撃ち: 溜まるにつれて外から手前の輪へ締まってくる輪
+        _retCharge = Reticle("MrpFlightReticleCharge", 2.2f, "flt_ret_ship_charge", out _retChargeR);
+        _retCharge.gameObject.SetActive(false);
+        _chargeK = -1;
+        // 化物の人の画面: 遠くて小さい相手の船に付ける印 (内向きの山形を赤で小さく)
+        _foeMark = Reticle("MrpFlightFoeMark", 1f, "flt_ret_foe", out var foeR);
         foeR.color = new Color32(255, 110, 90, 235);
         foeR.sortingOrder = 98;
         _foeMark.gameObject.SetActive(false);
@@ -511,7 +517,9 @@ internal static unsafe class Arena
     }
 
     private static Mesh _skyMesh;
-    private static Sprite _reticle;
+    private static Transform _retCharge;
+    private static SpriteRenderer _retChargeR;
+    private static int _chargeK = -1; // 溜めの輪の濃さ (16 段・-1 = 隠している)
     private static bool _retWide; // 照準を化物の遠い照準の大きさにしている
     private static int _bossK = -1; // 化物の船の番号 (前のフレーム)
 
@@ -717,32 +725,15 @@ internal static unsafe class Arena
         t.localScale = Vector3.one * scale;
     }
 
-    private static Transform Reticle(string name, float scale, out SpriteRenderer sr)
+    // 照準の絵 (256px)。輪の直径が前の枠 (一辺 4) より少し大きくなる大きさで読む
+    private const float RetPpu = 44f;
+    private static Transform Reticle(string name, float scale, string art, out SpriteRenderer sr)
     {
-        if (!_reticle)
-        {
-            const int S = 64;
-            var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-            var px = new Color32[S * S];
-            for (int y = 0; y < S; y++)
-                for (int x = 0; x < S; x++)
-                {
-                    int dx = Math.Min(x, S - 1 - x), dy = Math.Min(y, S - 1 - y);
-                    bool frame = (dx < 4 || dy < 4) && (dx < 18 && dy < 18);
-                    bool dot = Math.Abs(x - S / 2) < 3 && Math.Abs(y - S / 2) < 3;
-                    px[y * S + x] = frame || dot ? new Color32(255, 255, 255, 255) : new Color32(0, 0, 0, 0);
-                }
-            tex.SetPixels32(px);
-            tex.Apply(false, true);
-            tex.hideFlags |= HideFlags.DontUnloadUnusedAsset;
-            _reticle = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 16f, 0, SpriteMeshType.FullRect);
-            _reticle.hideFlags |= HideFlags.DontUnloadUnusedAsset;
-        }
         var go = new GameObject(name) { layer = Layer };
         go.transform.SetParent(_root.transform, false);
         go.transform.localScale = Vector3.one * scale;
         sr = go.AddComponent<SpriteRenderer>();
-        sr.sprite = _reticle;
+        sr.sprite = Roles.ButtonIcons.Load(art, RetPpu, new Vector2(0.5f, 0.5f));
         sr.color = RetColors[0];
         sr.sortingOrder = 100;
         return go.transform;
@@ -845,11 +836,13 @@ internal static unsafe class Arena
             }
             hud.SetHudActive(false);
             // SetHudActive は役職のボタンだけを隠す。タスクの欄と右上の段 (設定・チャット・友達) も 3D の間は隠す (キーは効く)
-            HideExtra(hud.TaskStuff ? hud.TaskStuff.transform : null, hud);
+            // 化物と戦う席の人はタスクの棒と一覧を残す (化物の耐久と目当てをそこへ出す = FlightHijack)
+            if (!Battle.LocalSeated) HideExtra(hud.TaskStuff ? hud.TaskStuff.transform : null, hud);
             HideExtra(hud.SettingsButton ? hud.SettingsButton.transform.parent : null, hud);
             HideExtra(hud.Chat ? hud.Chat.chatButton ? hud.Chat.chatButton.transform : null : null, hud);
             HideExtra(hud.transform.Find("Friends List Button"), hud);
             _hudHidden = true;
+            FlightHijack.HudHidden();
         }
         else if (!hide)
         {
@@ -1097,6 +1090,21 @@ internal static unsafe class Arena
                     SetRetTint(rx * rx + ry * ry + rz * rz > Battle.RangeDim * Battle.RangeDim ? 4 : 0);
                 }
                 else SetRetTint(0);
+                // 溜めの輪: 溜まるほど濃く、手前の輪の大きさへ締まる。満ちたら白
+                float ch = _hud[6];
+                int ck = ch < 0.04f ? -1 : ch >= 1f ? 16 : (int)(ch * 15f);
+                if (ck != _chargeK)
+                {
+                    if (ck < 0 != _chargeK < 0) _retCharge.gameObject.SetActive(ck >= 0);
+                    if (ck >= 0) _retChargeR.color = ck >= 16 ? new Color32(255, 255, 255, 255) : new Color32(120, 255, 170, (byte)(40 + ck * 12));
+                    _chargeK = ck;
+                }
+                if (ck >= 0)
+                {
+                    _retCharge.localPosition = _ret1.localPosition;
+                    _retCharge.localRotation = cq;
+                    _retCharge.localScale = Vector3.one * (2.2f * (1f + 0.8f * (1f - Math.Min(ch, 1f))));
+                }
                 if (_retWide)
                 {
                     _retWide = false;

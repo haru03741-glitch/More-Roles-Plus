@@ -2467,6 +2467,8 @@ Battle.Hud.HintAbyss: 左クリック  短く=噛む  長く=光の柱  離さ�
 Battle.Hud.HintSeat: マウス=向き　左クリック=撃つ (撃たずにいると溜め撃ち)　右クリック=かわす　Shift=加速　／　近いほど効く
 Battle.Hud.ViewTurret: 見え方: 砲台
 Battle.Hud.ViewEye: 見え方: 目
+Battle.Hijack.Title: 化物の残り:
+Battle.Hijack.Task: 化物を倒せ
 ClientOptions.CatFlight: 3D の戦い
 FlightView.Sickness: 酔い対策
 FlightView.PresetNone: なし

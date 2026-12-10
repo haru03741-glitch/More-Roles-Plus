@@ -141,6 +141,8 @@ internal static class FlightCommands
                         // 自分が船の時: 的の化物に柱を撃たせる (席の画面の確かめ用)
                         // 化物の画面の見え方を替える (V と同じ)
                         else if (op == "view") Arena.ToggleMonsterView();
+                        // 席の画面のタスクの棒に出す化物の耐久を決め打ちにする: bar <0..1> (負で本物の値へ戻す)
+                        else if (op == "bar" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float barHp)) FlightHijack.DebugHp = barHp;
                         else if (op == "dummybeam") { if (!Arena.DebugDummyBeam()) { reply("ERR flight battle dummybeam (enter as a ship first)"); return; } }
                         // 攻撃のボタンを押す (本物の押下と同じ道): attack <秒> (0.1 = 噛みつき・1 = 柱・3 = 薙ぎ払い)
                         else if (op == "attack" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float asec)) Monster.PressAttack(asec);

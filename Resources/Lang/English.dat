@@ -2467,6 +2467,8 @@ Battle.Hud.HintAbyss: Left click  tap = Bite  hold = Beam  keep holding = Sweep 
 Battle.Hud.HintSeat: Mouse = Aim   Left click = Fire (hold off to charge)   Right click = Dodge   Shift = Boost   /   Closer hits harder
 Battle.Hud.ViewTurret: View: Turret
 Battle.Hud.ViewEye: View: Eye
+Battle.Hijack.Title: The monster remains:
+Battle.Hijack.Task: Kill the monster
 ClientOptions.CatFlight: 3D battle
 FlightView.Sickness: Motion sickness
 FlightView.PresetNone: None
