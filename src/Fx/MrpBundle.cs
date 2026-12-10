@@ -67,6 +67,7 @@ internal static class MrpBundle
             "noise_flt_scrape_loop", "noise_flt_crash", "noise_flt_bldhit_1", "noise_flt_bldhit_2", "noise_flt_bldhit_3", "noise_flt_collapse", "noise_flt_bldburn", "noise_flt_splash_1", "noise_flt_splash_2",
             "noise_flt_car_boom", "noise_flt_car_alarm_loop", "noise_flt_horn_1", "noise_flt_horn_2", "noise_flt_skid",
             "noise_flt_boom_1", "noise_flt_boom_2", "noise_flt_boom_3", "noise_flt_hullhit_1", "noise_flt_hullhit_2", "noise_flt_hullhit_3", "noise_flt_flyby_1", "noise_flt_flyby_2",
+            "noise_flt_gate_open", "noise_flt_gate_close", "noise_flt_beam_warn", "noise_flt_root_lash_1", "noise_flt_root_lash_2", "noise_flt_root_grab",
         };
         foreach (string mat in new[] { "metal", "stone", "wood" })
         {

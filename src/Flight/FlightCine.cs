@@ -12,6 +12,7 @@ namespace MoreRolesPlus.Flight;
 //   種類 5 = 霧の値 (濃さ・掛かり始める距離・掛かり切るまでの距離・街の霞む距離・1 なら前の値から補わずに切り替える)。値の間は時刻で補う
 //   種類 6 = 街の停電の前線を化物の巣から広げる (始まりの半径・速さ・端に届いてから暗いままの秒・戻る秒)
 //   種類 7 = 広がっている停電を終える (灯が戻り切るまでの秒)
+//   種類 8 = 音 (番号・大きさ)。途中から流す時は鳴らさない
 internal static class FlightCine
 {
     private struct Act { public float T; public int Kind, Slot; public float A, B, C, D, E, F, G; }
@@ -196,6 +197,7 @@ internal static class FlightCine
             }
             else if (a.Kind == 6) Front(ref a, t);
             else if (a.Kind == 7) FrontEnd(_next - 1, t);
+            else if (a.Kind == 8) FlightSound.Cue((int)a.A, a.B);
         }
     }
 

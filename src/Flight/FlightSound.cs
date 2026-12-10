@@ -222,6 +222,36 @@ internal static class FlightSound
         if (c) _shot.PlayOneShot(c, 0.7f * vol);
     }
 
+    // 映像の台本が時刻で鳴らす音 (1 幕が開く / 2 幕が閉じる / 3 光の柱の前触れ / 4 光の柱 / 5 根が機体を叩く / 6 根が船を掴む)
+    private static int _lashNext;
+    internal static void Cue(int id, float vol)
+    {
+        if (!Ensure()) return;
+        if (id == 4)
+        {
+            // 柱は戦闘の化物の柱と同じ音 (近くで聞く音のまま)
+            var b = Hearing.Clip("abyss_beam");
+            var arc = Hearing.Clip("abyss_beam_arc");
+            if (b) _shot.PlayOneShot(b, 0.9f * vol);
+            if (arc) _shot.PlayOneShot(arc, 0.55f * vol);
+            return;
+        }
+        string name = id switch
+        {
+            1 => "noise_flt_gate_open",
+            2 => "noise_flt_gate_close",
+            3 => "noise_flt_beam_warn",
+            5 => (_lashNext ^= 1) == 1 ? "noise_flt_root_lash_1" : "noise_flt_root_lash_2",
+            6 => "noise_flt_root_grab",
+            _ => null,
+        };
+        if (name == null) return;
+        var c = MrpBundle.Clip(name);
+        if (c) _shot.PlayOneShot(c, vol);
+        // 掴まれた後は噴射を沈めて、船体のうめきを前に出す
+        if (id == 6) { Duck = System.Math.Min(Duck, 0.6f); _duckHold = System.Math.Max(_duckHold, 2.5f); }
+    }
+
     // 主砲を撃った音 (連射で同じに聞こえないよう 3 つを順に)・溜め撃ちは別の音
     internal static void Fire(bool big, float vol)
     {
