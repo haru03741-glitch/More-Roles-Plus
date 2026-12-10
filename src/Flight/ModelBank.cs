@@ -57,6 +57,19 @@ internal static unsafe class ModelBank
         return _rite;
     }
 
+    // 映像の置き物 (鯨幕の片側・光の柱・幕の奥の光)。船ではないので Names に入れない
+    internal static readonly string[] PropNames = { "gate", "pillar", "gatelight" };
+    private static readonly Model[] Props = new Model[PropNames.Length];
+    private static readonly bool[] PropFailed = new bool[PropNames.Length];
+    internal static Model GetProp(int id)
+    {
+        if (id < 0 || id >= PropNames.Length || PropFailed[id]) return null;
+        if (Props[id] != null && Props[id].Mesh) return Props[id];
+        Props[id] = Load(PropNames[id]);
+        if (Props[id] == null) PropFailed[id] = true;
+        return Props[id];
+    }
+
     internal static Model Get(int id)
     {
         if (id < 0 || id >= Names.Length || Failed[id]) return null;

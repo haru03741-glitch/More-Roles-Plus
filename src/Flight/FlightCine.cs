@@ -5,6 +5,7 @@ namespace MoreRolesPlus.Flight;
 
 // 台本どおりの映像の進行役。カメラと船の姿勢は軌道の表を C++ が当てる。ここは表の後ろに付いた台本の出来事
 // (敵機を船の枠へ出す・消す・爆発させる・弾を出す) を、表の時刻に合わせて実行する。
+// 軌道の種類 2 = 置き物 (相手 = 形の番号・行 = 姿勢 7 + 大きさ 3 + 見えるか)。C++ は読み飛ばし、ここが毎フレーム当てる。
 // 台本の出来事 = 'MRPX'・個数 → 個数 × (時刻・種類・船の枠・数値 7 つ)。
 //   種類 1 = 出す (位置 3・向き 4) / 2 = 消す / 3 = 爆発させて消す / 4 = 弾 (出た所 3・速度 3・寿命)。枠 -1 = 見ている人の船
 internal static class FlightCine
@@ -16,6 +17,12 @@ internal static class FlightCine
     // 自分が出した枠 (片付ける時にだけ触る)
     private static uint _mine;
     private static int _shotFrame;
+    // 置き物の軌道 (表の中の行の始まり)。前に当てた値を覚えて、変わらない間は Unity の物に触らない
+    private struct Prop { public int Model, At; public float Px, Py, Pz, Sx; public bool Vis, Sent; }
+    private static Prop[] _props = Array.Empty<Prop>();
+    private static byte[] _data;
+    private static int _frames;
+    private static float _rate;
     internal static bool On { get; private set; }
     internal static int Count => _acts.Length;
 
@@ -23,7 +30,10 @@ internal static class FlightCine
     {
         Ctl(0, 0f);
         _acts = Array.Empty<Act>();
+        _props = Array.Empty<Prop>();
+        _data = null;
         if (!Arena.CineLoad(data)) return false;
+        _data = data;
         _acts = Parse(data);
         return true;
     }
@@ -33,7 +43,16 @@ internal static class FlightCine
     {
         int frames = BitConverter.ToInt32(d, 12), tracks = BitConverter.ToInt32(d, 16), events = BitConverter.ToInt32(d, 20);
         long at = 24;
-        for (int i = 0; i < tracks; i++) at += 12 + (long)frames * (7 + BitConverter.ToInt32(d, (int)at + 8)) * 4;
+        _frames = frames;
+        _rate = BitConverter.ToSingle(d, 8);
+        var props = new System.Collections.Generic.List<Prop>();
+        for (int i = 0; i < tracks; i++)
+        {
+            int kind = BitConverter.ToInt32(d, (int)at), extra = BitConverter.ToInt32(d, (int)at + 8);
+            if (kind == 2 && extra == 4 && props.Count < Arena.CineProps) props.Add(new Prop { Model = BitConverter.ToInt32(d, (int)at + 4), At = (int)at + 12 });
+            at += 12 + (long)frames * (7 + extra) * 4;
+        }
+        _props = props.ToArray();
         at += (long)events * 8;
         if (at + 8 > d.Length || BitConverter.ToUInt32(d, (int)at) != 0x5850524Du) return Array.Empty<Act>();
         int n = BitConverter.ToInt32(d, (int)at + 4);
@@ -79,6 +98,7 @@ internal static class FlightCine
             if (a.Kind >= 1 && a.Kind <= 3 && a.Slot > 0 && a.Slot < last.Length) last[a.Slot] = a.Kind == 1 ? i : -1;
         }
         _next = i;
+        Pose(t);
         for (int s = 1; s < last.Length; s++)
         {
             if (last[s] >= 0) Spawn(ref _acts[last[s]]);
@@ -106,6 +126,7 @@ internal static class FlightCine
         float t = Arena.CineCtl(-1, 0f);
         // 最後まで流れた (C++ が再生を終えた)
         if (t < 0f) { Clear(); return; }
+        Pose(t);
         while (_next < _acts.Length && _acts[_next].T <= t)
         {
             ref Act a = ref _acts[_next++];
@@ -128,6 +149,35 @@ internal static class FlightCine
         On = false;
         Arena.CineHideAim = false;
         for (int s = 1; s < FlightNative.MaxShips; s++) Remove(s, false);
+        for (int i = 0; i < _props.Length; i++) { Arena.CinePropHide(i); _props[i].Sent = false; }
+    }
+
+    // 置き物を時刻 t の姿勢へ (前後のコマの間を補う)
+    private const int PropStride = 11 * 4;
+    private static void Pose(float t)
+    {
+        if (_props.Length == 0 || _data == null || _frames < 2) return;
+        float f = Math.Clamp(t * _rate, 0f, _frames - 1);
+        int i0 = Math.Min((int)f, _frames - 2);
+        float u = f - i0;
+        byte[] d = _data;
+        for (int k = 0; k < _props.Length; k++)
+        {
+            ref Prop pr = ref _props[k];
+            int a = pr.At + i0 * PropStride, b = a + PropStride;
+            float A(int j) => BitConverter.ToSingle(d, a + j * 4);
+            float L(int j) { float x = BitConverter.ToSingle(d, a + j * 4); return x + (BitConverter.ToSingle(d, b + j * 4) - x) * u; }
+            bool vis = A(10) > 0.5f;
+            float px = L(0), py = L(1), pz = L(2), sx = L(7);
+            if (pr.Sent && vis == pr.Vis && (!vis || (px == pr.Px && py == pr.Py && pz == pr.Pz && sx == pr.Sx))) continue;
+            pr.Sent = true; pr.Vis = vis; pr.Px = px; pr.Py = py; pr.Pz = pz; pr.Sx = sx;
+            if (!vis) { Arena.CinePropHide(k); continue; }
+            // 向きは近い側どうしを足して長さを揃える (書き出しが前のコマと同じ側に揃えてある)
+            float qx = L(3), qy = L(4), qz = L(5), qw = L(6);
+            float n = MathF.Sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
+            if (n < 1e-6f) { qx = qy = qz = 0f; qw = 1f; n = 1f; }
+            Arena.CinePropSet(k, pr.Model, true, new Vector3(px, py, pz), new Quaternion(qx / n, qy / n, qz / n, qw / n), new Vector3(sx, L(8), L(9)));
+        }
     }
 
     // 3D の場面を出た (船の物は場面ごと消えている)
@@ -137,5 +187,7 @@ internal static class FlightCine
         _mine = 0;
         _next = 0;
         Arena.CineHideAim = false;
+        Arena.CinePropForget();
+        for (int i = 0; i < _props.Length; i++) _props[i].Sent = false;
     }
 }

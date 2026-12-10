@@ -67,6 +67,58 @@ internal static unsafe class Arena
         ShipR[slot] = null;
     }
 
+    // 映像の置き物 (幕・光の柱など)。枠ごとに 1 つ、初めて見せる時に作り、場面を出る時にまとめて消える
+    internal const int CineProps = 12;
+    private static readonly Transform[] CinePropT = new Transform[CineProps];
+    private static readonly bool[] CinePropOn = new bool[CineProps];
+
+    internal static void CinePropSet(int h, int model, bool vis, Vector3 p, Quaternion q, Vector3 s)
+    {
+        if (!Active || !_root || h < 0 || h >= CineProps) return;
+        var t = CinePropT[h];
+        if (t is null)
+        {
+            if (!vis) return;
+            var m = ModelBank.GetProp(model);
+            if (m == null) return;
+            var go = new GameObject("MrpFlightCineProp" + h) { layer = Layer };
+            go.transform.SetParent(_root.transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = m.Mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = MrpBundle.FlightMaterials[0];
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            _mpb.SetFloat(_flashId, 0f);
+            _mpb.SetFloat(_shieldId, 0f);
+            _mpb.SetFloat(_partBaseId, -1f);
+            _mpb.SetFloat(_scarBaseId, -1f);
+            _mpb.SetFloat(_dentBaseId, -1f);
+            _mpb.SetFloat(_mirageId, 0f);
+            _mpb.SetFloat(_riteId, 0f);
+            mr.SetPropertyBlock(_mpb);
+            CinePropT[h] = t = go.transform;
+            CinePropOn[h] = true;
+        }
+        if (CinePropOn[h] != vis) { CinePropOn[h] = vis; t.gameObject.SetActive(vis); }
+        if (!vis) return;
+        t.localPosition = p;
+        t.localRotation = q;
+        t.localScale = s;
+    }
+
+    internal static void CinePropHide(int h)
+    {
+        if (h < 0 || h >= CineProps || CinePropT[h] is null || !CinePropOn[h]) return;
+        CinePropOn[h] = false;
+        CinePropT[h].gameObject.SetActive(false);
+    }
+
+    // 場面を出た (置き物は場面の親ごと消える)
+    internal static void CinePropForget()
+    {
+        for (int i = 0; i < CineProps; i++) { CinePropT[i] = null; CinePropOn[i] = false; }
+    }
+
     // 映像の弾 (見た目だけ・傷は付けない)。owner < 0 = 自分の船
     internal static void CineBolt(int owner, Vector3 p, Vector3 v, float life)
     {
