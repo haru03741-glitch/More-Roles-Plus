@@ -251,7 +251,7 @@ internal static unsafe class Arena
     // 確かめ用: 自分の船を毎フレーム同じ所へ置き直す (止めたカメラで街を撮る)
     private static bool _holdOn;
     private static Vector3 _holdP;
-    private static float _holdYaw, _holdPitch;
+    private static float _holdYaw, _holdPitch, _holdFireCd;
 
     internal static void DebugHold(bool on, Vector3 p, float yaw, float pitch)
     {
@@ -765,7 +765,17 @@ internal static unsafe class Arena
         }
 
         ShipTasks.Tick(_world, _shipN, ShipModel, Time.time);
-        if (_holdOn) DebugPlace(_holdP, _holdYaw, _holdPitch);
+        if (_holdOn)
+        {
+            DebugPlace(_holdP, _holdYaw, _holdPitch);
+            // 置き直すとシムの船が出し直しになり、撃つ間隔の待ちも 0 に戻る (毎フレーム撃ってしまう)。普段の間隔に間引く
+            _holdFireCd -= Time.deltaTime;
+            if (input.Fire != 0)
+            {
+                if (_holdFireCd > 0f) input.Fire = 0;
+                else _holdFireCd = FlightParams.Get("boltInterval");
+            }
+        }
         if (_respawnAt > 0 && FlightWire.Mono() >= _respawnAt) RespawnLocal();
         var a = new FlightNative.FrameArgs
         {
