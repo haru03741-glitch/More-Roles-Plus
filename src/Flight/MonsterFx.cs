@@ -104,6 +104,15 @@ internal static class MonsterFx
         _w[0].T = Math.Max(age, 0f);
     }
 
+    // 映像: 広がっていた停電を、前線が r まで届いた所で止めて、restore 秒で街じゅうの灯を一気に戻す
+    internal static void CineFrontEnd(float age, float r, float restore)
+    {
+        _wn = 0;
+        if (age >= restore) return;
+        Add(KSpread, r, 0f, 1f, 0f, Math.Max(restore, 0.01f));
+        _w[0].T = Math.Max(age, 0f);
+    }
+
     // 映像を前線の始まる前へ戻した: 前線を消す
     internal static void CineFrontOff() => _wn = 0;
 

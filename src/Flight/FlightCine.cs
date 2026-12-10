@@ -11,6 +11,7 @@ namespace MoreRolesPlus.Flight;
 //   種類 1 = 出す (位置 3・向き 4) / 2 = 消す / 3 = 爆発させて消す / 4 = 弾 (出た所 3・速度 3・寿命)。枠 -1 = 見ている人の船
 //   種類 5 = 霧の値 (濃さ・掛かり始める距離・掛かり切るまでの距離・街の霞む距離・1 なら前の値から補わずに切り替える)。値の間は時刻で補う
 //   種類 6 = 街の停電の前線を化物の巣から広げる (始まりの半径・速さ・端に届いてから暗いままの秒・戻る秒)
+//   種類 7 = 広がっている停電を終える (灯が戻り切るまでの秒)
 internal static class FlightCine
 {
     private struct Act { public float T; public int Kind, Slot; public float A, B, C, D, E, F, G; }
@@ -135,6 +136,7 @@ internal static class FlightCine
         bool front = false;
         for (int k = i - 1; k >= 0 && !front; k--)
             if (_acts[k].Kind == 6) { Front(ref _acts[k], t); front = true; }
+            else if (_acts[k].Kind == 7) { FrontEnd(k, t); front = true; }
         if (!front && _frontOn) { _frontOn = false; MonsterFx.CineFrontOff(); }
         for (int s = 1; s < last.Length; s++)
         {
@@ -152,6 +154,16 @@ internal static class FlightCine
 
     private static bool _frontOn;
     private static void Front(ref Act a, float t) { _frontOn = true; MonsterFx.CineFront(t - a.T, a.A, a.B, a.C, a.D); }
+
+    // 前線は、終える時刻に届いていた所で止める (その前に始まった前線の半径と速さから)
+    private static void FrontEnd(int at, float t)
+    {
+        float r = 0f;
+        for (int k = at - 1; k >= 0; k--)
+            if (_acts[k].Kind == 6) { r = _acts[k].A + _acts[k].B * (_acts[at].T - _acts[k].T); break; }
+        _frontOn = true;
+        MonsterFx.CineFrontEnd(t - _acts[at].T, r, _acts[at].A);
+    }
 
     private static void Remove(int slot, bool explode)
     {
@@ -181,6 +193,7 @@ internal static class FlightCine
                 if (f != _shotFrame) { _shotFrame = f; FlightSound.Fire(false, a.Slot < 0 ? 1f : 0.45f); }
             }
             else if (a.Kind == 6) Front(ref a, t);
+            else if (a.Kind == 7) FrontEnd(_next - 1, t);
         }
     }
 
