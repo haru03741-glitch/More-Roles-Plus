@@ -260,10 +260,10 @@ internal static class FlightCommands
                         }
                         if (op == "chain")
                         {
-                            // chain <1 本目の表>|<2 本目の表>: 今の場面で 1 本目を流し、暗いコマの間に夜の街の巣へ入れ替えて 2 本目を流す
+                            // chain <1 本目の表>|<2 本目の表>[|exit]: 今の場面で 1 本目を流し、暗いコマの間に夜の街の巣へ入れ替えて 2 本目を流す。exit を付けると終わりに暗くして 3D を出る
                             string[] two = (args.Length > 2 ? string.Join(" ", args, 2, args.Length - 2) : "").Split('|');
-                            if (two.Length != 2 || !System.IO.File.Exists(two[0]) || !System.IO.File.Exists(two[1])) { reply("ERR flight cine no file"); return; }
-                            bool ok = FlightCineChain.Start(System.IO.File.ReadAllBytes(two[0]), System.IO.File.ReadAllBytes(two[1]), () => Battle.DebugNest(0).StartsWith("ok"));
+                            if (two.Length < 2 || !System.IO.File.Exists(two[0]) || !System.IO.File.Exists(two[1])) { reply("ERR flight cine no file"); return; }
+                            bool ok = FlightCineChain.Start(System.IO.File.ReadAllBytes(two[0]), System.IO.File.ReadAllBytes(two[1]), () => Battle.DebugNest(0).StartsWith("ok"), two.Length > 2 && two[2] == "exit" ? Arena.Exit : null);
                             reply(ok ? "OK flight cine chain" : "ERR flight cine chain");
                             return;
                         }
