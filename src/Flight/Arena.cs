@@ -68,6 +68,18 @@ internal static unsafe class Arena
     }
 
     // 映像の置き物 (幕・光の柱など)。枠ごとに 1 つ、初めて見せる時に作り、場面を出る時にまとめて消える
+    // 鯨幕の布の揺れ: 大きさ・波の細かさ・合わせ目から揺れ切るまでの距離・速さ
+    private static readonly Vector4 GateCloth = new(60f, 1f, 1100f, 2.5f);
+    private static Material _clothMat;
+
+    // 布として揺らす形のための材質 (揺れの値は材質に持たせる。描き手ごとの値の入れ物はベクトルを受けられない端末がある)
+    private static Material ClothMat()
+    {
+        if (_clothMat) return _clothMat;
+        _clothMat = new Material(MrpBundle.FlightMaterials[0]) { hideFlags = HideFlags.HideAndDontSave };
+        _clothMat.SetVector(_clothId, GateCloth);
+        return _clothMat;
+    }
     internal const int CineProps = 64;
     private static readonly Transform[] CinePropT = new Transform[CineProps];
     private static readonly bool[] CinePropOn = new bool[CineProps];
@@ -85,7 +97,7 @@ internal static unsafe class Arena
             go.transform.SetParent(_root.transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = m.Mesh;
             var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = MrpBundle.FlightMaterials[0];
+            mr.sharedMaterial = model == ModelBank.Gate ? ClothMat() : MrpBundle.FlightMaterials[0];
             mr.shadowCastingMode = ShadowCastingMode.Off;
             mr.receiveShadows = false;
             _mpb.SetFloat(_flashId, 0f);
@@ -95,10 +107,7 @@ internal static unsafe class Arena
             _mpb.SetFloat(_dentBaseId, -1f);
             _mpb.SetFloat(_mirageId, 0f);
             _mpb.SetFloat(_riteId, 0f);
-            // 鯨幕だけ布として揺らす (同じ入れ物を船にも使うので、渡したら 0 へ戻す)
-            _mpb.SetFloat(_clothId, model == ModelBank.Gate ? 60f : 0f);
             mr.SetPropertyBlock(_mpb);
-            _mpb.SetFloat(_clothId, 0f);
             CinePropT[h] = t = go.transform;
             CinePropOn[h] = true;
         }
@@ -279,6 +288,8 @@ internal static unsafe class Arena
         _chargeC = _chargeE = 0f; _chargeSentC = _chargeSentE = -1f;
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null;
+        if (_clothMat) UnityEngine.Object.Destroy(_clothMat);
+        _clothMat = null;
         if (_boltMesh) UnityEngine.Object.Destroy(_boltMesh);
         _boltMesh = null;
         if (_fxMesh) UnityEngine.Object.Destroy(_fxMesh);

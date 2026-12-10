@@ -20,20 +20,22 @@ float3 Flutter(float3 pos, float4 nrm, float2 uv)
     return pos;
 }
 
-// 張った布 (_Cloth > 0 = 揺れの大きさ・形の単位): 形の z を表裏の向きとして、大きくゆっくりした波と細かい波が布の面を渡っていく。
-// 表・裏・縁の点が同じだけ動くので厚みは変わらない。形の x = 0 の辺 (留めた辺) は動かず、離れるほど大きく揺れる。
+// 張った布 (_Cloth.x > 0): 形の z を表裏の向きとして、大きくゆっくりした波と細かい波が布の面を渡っていく。
+// _Cloth = 揺れの大きさ (形の単位)・波の細かさ (1 で波長がおよそ 3700・小さい布ほど大きく)・留めた辺 (形の x = 0) から揺れ切るまでの距離・速さ。
+// 表・裏・縁の点が同じだけ動くので厚みは変わらない。留めた辺は動かず、離れるほど大きく揺れる。
 // 法線も波の傾きへ倒す (光の当たり方でうねりが見える)
-float _Cloth;
+float4 _Cloth;
 void ClothSway(inout float3 pos, inout float3 n1, inout float3 n2)
 {
-    float t = _Time.y;
-    float a1 = pos.x * 0.0017 + pos.y * 0.0008 - t * 0.50;
-    float a2 = pos.x * 0.0041 - pos.y * 0.0026 + t * 0.85 + 1.7;
-    float a3 = pos.y * 0.0090 + pos.x * 0.0015 - t * 1.40 + 0.6;
-    float w = smoothstep(150.0, 1100.0, abs(pos.x)) * _Cloth;
+    float t = _Time.y * _Cloth.w, k = _Cloth.y;
+    float2 q = pos.xy * k;
+    float a1 = q.x * 0.0017 + q.y * 0.0008 - t * 0.50;
+    float a2 = q.x * 0.0041 - q.y * 0.0026 + t * 0.85 + 1.7;
+    float a3 = q.y * 0.0090 + q.x * 0.0015 - t * 1.40 + 0.6;
+    float w = smoothstep(_Cloth.z * 0.136, _Cloth.z, abs(pos.x)) * _Cloth.x;
     pos.z += w * (0.57 * sin(a1) + 0.30 * sin(a2) + 0.13 * sin(a3));
-    float2 g = w * float2(0.57 * 0.0017 * cos(a1) + 0.30 * 0.0041 * cos(a2) + 0.13 * 0.0015 * cos(a3),
-                          0.57 * 0.0008 * cos(a1) - 0.30 * 0.0026 * cos(a2) + 0.13 * 0.0090 * cos(a3));
+    float2 g = w * k * float2(0.57 * 0.0017 * cos(a1) + 0.30 * 0.0041 * cos(a2) + 0.13 * 0.0015 * cos(a3),
+                              0.57 * 0.0008 * cos(a1) - 0.30 * 0.0026 * cos(a2) + 0.13 * 0.0090 * cos(a3));
     float l1 = length(n1), l2 = length(n2);
     n1 = normalize(n1 - float3(g, 0) * n1.z + 1e-6) * l1;
     n2 = normalize(n2 - float3(g, 0) * n2.z + 1e-6) * l2;
