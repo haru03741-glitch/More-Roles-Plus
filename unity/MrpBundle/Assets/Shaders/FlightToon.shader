@@ -30,7 +30,6 @@ Shader "MRP/FlightToon"
         _OutlineColor ("Outline color", Color) = (0.05, 0.05, 0.08, 1)
         _BossTex ("Boss skin color", 2D) = "white" {}
         _BossNrm ("Boss skin normal", 2D) = "bump" {}
-        _Flash ("Hit flash", Float) = 0
         _PartBase ("Part base", Float) = -1
         _ScarBase ("Scar base", Float) = -1
         _DentBase ("Dent base", Float) = -1
@@ -66,7 +65,6 @@ Shader "MRP/FlightToon"
             float4 _MrpFltAmb;     // rgb = 場所の光の色 (宇宙 = 白・夜の街 = 赤みの暗さ) を掛ける
             float4 _MrpFltLights[8]; // 一瞬だけ照らす光 4 つ = (位置・届く距離) (色 × 明るさ・0)
             float4 _MrpFltCharge;  // 化物の光の柱の溜め (x = 溜まり 0..1・y = 柱の伸び 0..1)
-            float _Flash;
             float _Shield;   // シールドの光 (0 = 消えている・1 = 点いている)。材質 11 の光る強さに掛ける
             float4 _MrpFltScars[32]; // 撃たれた跡 (船ごとに 4 つ = 形の座標の位置 xyz・w = 半径の整数部 + 熱 0..0.99)
             float _ScarBase;         // この船の跡の始まり (-1 = 跡を描かない)
@@ -859,9 +857,10 @@ Shader "MRP/FlightToon"
                     starGlow = 0.4;
                 }
 
-                // 撃たれた跡: 縁のぎざぎざな焦げ → 真ん中の裂けた穴。新しい跡は縁が熱で赤く光り、冷めていく。
+                // 撃たれた跡: 外から 塗装の剥げた地金の縁 → ぎざぎざな焦げ → 真ん中の裂けた穴。新しい跡は穴の縁の地金だけが
+                // 焼けて光り、白っぽい黄 → 橙 → 暗い赤と冷めていく (船体の全部は光らせない)。
                 // 化物 (肉・花びら・目) は焦げでなく赤黒い傷で、光るのは傷から漏れる金の光
-                float scarGlow = 0.0;
+                float scarGlow = 0.0, scarHeat = 0.0, bare = 0.0, scarBurn = 0.0;
                 bool flesh = mat > 11.5;
                 if (_ScarBase >= 0.0)
                 {
@@ -870,7 +869,11 @@ Shader "MRP/FlightToon"
                     {
                         float4 sc = _MrpFltScars[(int)(_ScarBase + 0.5) + sk];
                         float sr = floor(sc.w);
-                        float d0 = distance(lp, sc.xyz) / max(sr, 0.5);
+                        // 跡の中心は当たり判定の球の上にあり、船体の面から浮いたり沈んだりしている。面に沿った距離で測り、
+                        // 中心が面から外れていても穴と焼けた縁まで出るようにする (面の向こう側へは 1.6 半径で打ち切る)
+                        float3 sv = lp - sc.xyz;
+                        float along = dot(sv, nl);
+                        float d0 = (abs(along) < sr * 1.6 ? length(sv - nl * (along * 0.9)) : 99.0) / max(sr, 0.5);
                         // ぎざぎざの揺れ (最大 ±0.48) が届く所だけノイズを計算する
                         if (sr > 0.5 && d0 < 1.5)
                         {
@@ -879,9 +882,18 @@ Shader "MRP/FlightToon"
                             float dd = d0 + jag;
                             burn = max(burn, 1.0 - smoothstep(0.45, 1.0, dd));
                             hole = max(hole, 1.0 - smoothstep(0.2, 0.28, dd));
-                            scarGlow = max(scarGlow, heat * (1.0 - smoothstep(0.22, 0.5, dd)) * smoothstep(0.12, 0.24, dd));
+                            float rim = (1.0 - smoothstep(flesh ? 0.22 : 0.26, flesh ? 0.5 : 0.36, dd)) * smoothstep(flesh ? 0.12 : 0.18, 0.24, dd);
+                            if (heat * rim > scarGlow) { scarGlow = heat * rim; scarHeat = heat; }
+                            // 焦げの外の縁: 塗装が細かく欠けて飛び、下地の鋼が覗く (欠け方は細かいノイズで不揃いに)
+                            bare = max(bare, smoothstep(0.78, 0.95, dd) * (1.0 - smoothstep(1.02, 1.3, dd)) * smoothstep(0.35, 0.6, Noise3(lp * (9.0 / sr) + 5.0).z + jag));
                         }
                     }
+                    if (bare > 0.0 && !flesh)
+                    {
+                        base = lerp(base, float3(0.46, 0.47, 0.5), bare * 0.85);
+                        metal = max(metal, bare); specAmt = max(specAmt, bare); seamDark *= 1.0 - bare;
+                    }
+                    scarBurn = burn;
                     if (burn > 0.0)
                     {
                         float3 soot = flesh ? float3(0.24, 0.04, 0.05) : base * 0.1 + 0.015;
@@ -1003,7 +1015,8 @@ Shader "MRP/FlightToon"
                     }
                 }
                 // 光る所 (a < 1) は陰を付けず明るく
-                float glow = 1.0 - i.color.a;
+                // 焦げた所は窓や灯りも煤けて光らない
+                float glow = (1.0 - i.color.a) * (1.0 - scarBurn * 0.95);
                 if (mat > 10.5 && mat < 11.5)
                 {
                     // シールドの光: 点いている間は管の中の光がゆっくり揺らぐ (管ごとに位相をずらす)。消えている時は普通の面
@@ -1039,7 +1052,9 @@ Shader "MRP/FlightToon"
                     amb = skin ? lerp(amb, dot(amb, float3(0.3, 0.59, 0.11)) * float3(1.02, 0.995, 0.96), 0.9)
                                : lerp(amb, dot(amb, float3(0.3, 0.59, 0.11)) * float3(1.08, 0.97, 0.86), 0.55);
                 c *= lerp(amb, float3(1, 1, 1), saturate(glow * 3.0));
-                c += scarGlow * (flesh ? float3(1.0, 0.78, 0.36) : float3(1.0, 0.36, 0.08)) * 1.4;
+                // 焼けた地金の色は温度で変わる: 熱いうちは白っぽい黄、冷めるにつれ橙 → 暗い赤になり、明るさも急に落ちる
+                float3 hotCol = lerp(float3(0.55, 0.05, 0.01), lerp(float3(1.0, 0.36, 0.08), float3(1.0, 0.82, 0.5), smoothstep(0.7, 1.0, scarHeat)), smoothstep(0.15, 0.7, scarHeat));
+                c += flesh ? scarGlow * float3(1.0, 0.78, 0.36) * 1.4 : scarGlow * scarHeat * hotCol * 1.6;
                 // 花びらに溜まる光: 溜めの間、花びらの先から付け根へ光の帯が流れ込み (花そのものが力を真ん中へ集める)、
                 // 帯の通り過ぎた先の側は吸い尽くされて少し暗くなる。柱を吐いている間は付け根の側が熱を持って光る。
                 // 肌の地図の花びらの升 (上の段と、下の段の右端 = 内の小さな花びら) だけ。縦の座標が付け根 0 → 先 1
@@ -1073,7 +1088,6 @@ Shader "MRP/FlightToon"
                     float smooth = saturate(gloss + metal + slick);
                     c += BossSpec(i.wp, ns, vdir, lerp(12.0, 90.0, smooth) * (1.0 - rough * 0.5)) * (0.12 + smooth);
                 }
-                c = lerp(c, float3(1, 1, 1), _Flash);
                 // 奥行きの霞
                 float d = distance(_WorldSpaceCameraPos, i.wp);
                 float fog = saturate(d / max(_MrpFltSky.a, 1.0));

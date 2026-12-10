@@ -128,7 +128,6 @@ internal static unsafe class Arena
             mr.sharedMaterial = model == ModelBank.Gate ? ClothMat() : MrpBundle.FlightMaterials[0];
             mr.shadowCastingMode = ShadowCastingMode.Off;
             mr.receiveShadows = false;
-            _mpb.SetFloat(_flashId, 0f);
             _mpb.SetFloat(_shieldId, 0f);
             _mpb.SetFloat(_partBaseId, -1f);
             _mpb.SetFloat(_scarBaseId, -1f);
@@ -199,7 +198,6 @@ internal static unsafe class Arena
     private static MeshRenderer _skyR;
     private static readonly Transform[] ShipT = new Transform[FlightNative.MaxShips];
     private static readonly MeshRenderer[] ShipR = new MeshRenderer[FlightNative.MaxShips];
-    private static readonly float[] Flash = new float[FlightNative.MaxShips];
     // シールドの光 (スケルドだけ・0 = 消えている・1 = 点いている)。ShipTasks.ShieldOn へ寄せる
     private static readonly float[] Shield = new float[FlightNative.MaxShips];
     private static int _shieldId;
@@ -227,7 +225,7 @@ internal static unsafe class Arena
     private static float FxClamp01(float v) => v < 0 ? 0 : (v > 1 ? 1 : v);
     private static bool _hudHidden;
     private static bool _hudWaitLogged;
-    private static int _flashId, _partBaseId, _partsId;
+    private static int _partBaseId, _partsId;
     // 動く部品の姿 (C++ がこの il2cpp の配列の中身へ直接書き、フレームに 1 回シェーダの global の配列へ渡す)
     private static Il2CppStructArray<Vector4> _partArr;
     private static float* _partPtr;
@@ -510,7 +508,6 @@ internal static unsafe class Arena
         ShipR[idx] = mr;
         // 化物の肌の地図を付け終えるまでは描かない (付く前は真っ白な花が 0.2 秒ほど見える)
         if (model == 1 && !MrpBundle.BossSkinSettled) { mr.enabled = false; _bossHidden = true; }
-        Flash[idx] = 0;
         Shield[idx] = model == 0 && ShipTasks.ShieldOn ? 1f : 0f;
         Rite[idx] = RiteRaw[idx] = RiteBeam[idx] = 0;
         RiteNext[idx] = Time.time + 8f + idx * 1.7f;
@@ -543,7 +540,6 @@ internal static unsafe class Arena
     {
         _root = new GameObject("MrpFlightArena") { layer = Layer };
         _root.transform.position = Origin;
-        _flashId = Shader.PropertyToID("_Flash");
         _shieldId = Shader.PropertyToID("_Shield");
         _partBaseId = Shader.PropertyToID("_PartBase");
         _partsId = Shader.PropertyToID("_MrpFltParts");
@@ -1318,7 +1314,7 @@ internal static unsafe class Arena
         FlightCity.Tick(frameDt);
         FlightCity.Props(_camOut[0], _camOut[2]);
         Rites.Tick();
-        TickFlash();
+        TickShipValues();
         FlightCine.Tick();
 
         _statT += Time.deltaTime;
@@ -1688,14 +1684,13 @@ internal static unsafe class Arena
             int target = e.B;
             bool mine = (e.C & 0x10000) != 0;
             if (target < 0 || target >= FlightNative.MaxShips) continue;
-            Flash[target] = 1f;
             // 自分の船がビルにぶつかった傷 (撃った船が無い)。戦いの間の船体の耐久はホストが持つので、席の人が送る
             if (e.A < 0 && target == _local && Battle.LocalSeated)
             {
                 Battle.NoteCrash(e.F, e.C & 0xFF);
                 continue;
             }
-            // 遠くの操縦者が絡む当たり: 自分の弾ならホストへ知らせる。耐久はホストが配る (手元では光らせるだけ)
+            // 遠くの操縦者が絡む当たり: 自分の弾ならホストへ知らせる。耐久はホストが配る (手元では減らさない)
             int shooterPid = e.A >= 0 && e.A < FlightNative.MaxShips ? SlotPid[e.A] : -1;
             if (SlotPid[target] >= 0)
             {
@@ -1777,7 +1772,7 @@ internal static unsafe class Arena
 
     private static bool _bossHidden;
 
-    private static void TickFlash()
+    private static void TickShipValues()
     {
         float dt = Time.deltaTime, now = Time.time;
         if (_bossHidden && MrpBundle.BossSkinSettled)
@@ -1792,10 +1787,9 @@ internal static unsafe class Arena
             float sh = ShipModel[k] == 0 && ShipTasks.ShieldOn ? 1f : 0f;
             // 棺の高まりは 1/48 刻みで渡す (動いている間も毎フレームは値を送り直さない)
             float rite = ShipModel[k] == 1 ? MathF.Round(NextRite(k, dt, now) * 48f) / 48f : 0f;
-            if (Flash[k] <= 0 && Shield[k] == sh && Rite[k] == rite) continue;
+            if (Shield[k] == sh && Rite[k] == rite) continue;
             Rite[k] = rite;
             if (!ShipR[k]) continue;
-            Flash[k] = Mathf.Max(0, Flash[k] - dt * 8f);
             // 点く時は本編の光と同じくらいで (約 0.6 秒)・消える時は少し速く
             Shield[k] = sh > Shield[k] ? Math.Min(sh, Shield[k] + dt * 1.7f) : Math.Max(sh, Shield[k] - dt * 3f);
             SetBlock(k);
@@ -1849,11 +1843,10 @@ internal static unsafe class Arena
         return r;
     }
 
-    // 船ごとの値 (当たりの光・動く部品の配列の始まり) は同じ塊で渡す (片方だけ入れると他方が消える)
+    // 船ごとの値 (シールドの光・動く部品の配列の始まり) は同じ塊で渡す (片方だけ入れると他方が消える)
     private static void SetBlock(int k)
     {
         if (!ShipR[k]) return;
-        _mpb.SetFloat(_flashId, Flash[k] * 0.8f);
         _mpb.SetFloat(_shieldId, Shield[k]);
         _mpb.SetFloat(_partBaseId, _partPtr != null && k < FlightNative.PartShips ? k * FlightNative.MaxParts * 2 : -1f);
         _mpb.SetFloat(_scarBaseId, _scarPtr != null ? k * FlightNative.MaxScars : -1f);
@@ -1920,7 +1913,6 @@ internal static unsafe class Arena
         if (shown == 0) return;
         _riteGo.transform.localPosition = new Vector3(origin.x, FlightCity.Ground, origin.z);
         // 値は変わらないので出す時に 1 回だけ (描き手は渡した中身を写して持つ)
-        _mpb.SetFloat(_flashId, 0f);
         _mpb.SetFloat(_shieldId, 0f);
         _mpb.SetFloat(_partBaseId, -1f);
         _mpb.SetFloat(_scarBaseId, -1f);

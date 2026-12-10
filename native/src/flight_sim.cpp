@@ -2867,7 +2867,9 @@ void FxWreck(World* w, int idx)
 // 傷んだ船: 耐久が減るほど撃たれた跡から煙 → 火と黒煙 → 火花。化物は傷から光が漏れ、血がしたたる。跡の熱は冷める
 void StepDamage(World* w, float dt)
 {
-    static const uint8_t smoke0[4] = { 104, 100, 106, 200 }, smoke1[4] = { 30, 30, 34, 0 };
+    // 燃えた油と樹脂の煙なので暗い (明るい灰だと船体に貼り付いた白いまだらに見える)。傷が深いほど黒く濃い
+    static const uint8_t smokeA0[4] = { 58, 54, 54, 150 }, smokeA1[4] = { 16, 15, 16, 0 };
+    static const uint8_t smokeB0[4] = { 30, 27, 27, 215 }, smokeB1[4] = { 8, 7, 8, 0 };
     static const uint8_t fire0[4] = { 255, 220, 150, 30 }, fire1[4] = { 200, 70, 20, 90 };
     static const uint8_t spark0[4] = { 255, 220, 150, 0 }, spark1[4] = { 255, 90, 30, 0 };
     static const uint8_t gold0[4] = { 255, 226, 160, 0 }, gold1[4] = { 255, 140, 40, 0 };
@@ -2897,8 +2899,10 @@ void StepDamage(World* w, float dt)
                 Emit(w, 0, p, sv * 0.9f + (n * rr(w, 2, 6) + v3(0, -rr(w, 4, 10), 0)) * sk, rr(w, 0.8f, 1.4f), rr(w, 0.6f, 1.2f) * sk, rr(w, 1.6f, 2.6f) * sk, 0.6f, blood0, blood1);
             continue;
         }
-        // 煙は船の速さを少し残して出し、後ろへ流れて広がる
-        Emit(w, 7, p, sv * 0.6f + n * rr(w, 2, 6) + rdir(w) * 1.5f, rr(w, 1.4f, 2.2f) * (1.0f + hurt), rr(w, 1.6f, 2.4f), rr(w, 7, 11) * (1.0f + hurt * 0.6f), 1.0f, smoke0, smoke1);
+        // 煙は穴から細く噴き、船の速さをほとんど残さずその場に置いていかれて、後ろへ筋になって広がる
+        bool heavy = frac < 0.45f;
+        Emit(w, 7, p, sv * 0.25f + n * rr(w, 4, 9) + rdir(w) * 1.5f, rr(w, 1.8f, 2.8f) * (1.0f + hurt), rr(w, 0.9f, 1.4f), rr(w, 7, 11) * (1.0f + hurt * 0.6f), 1.0f,
+             heavy ? smokeB0 : smokeA0, heavy ? smokeB1 : smokeA1);
         if (frac < 0.45f)
         {
             Emit(w, 8, p + n * 0.6f, sv * 0.8f + n * rr(w, 3, 8), rr(w, 0.25f, 0.45f), rr(w, 2.4f, 3.4f) * (1.0f + hurt), rr(w, 1.0f, 1.6f), 2.0f, fire0, fire1);
@@ -4076,6 +4080,19 @@ void StepBolts(World* w, int local, float dt)
             FxHit(w, hp, ld(b.v));
             if (b.size > 1.5f) FxExplode(w, hp, 0.35f);
             AddScar(w, w->ship[hitShip], hp, 1.6f + b.size * 0.9f);
+            if (w->ship[hitShip].model != 1)
+            {
+                // 弾に削られた塗装と外板の小さな欠片が、弾の来た側へ跳ねて回りながら散る
+                Ship& cs = w->ship[hitShip];
+                V3 back = norm(ld(b.v) * -1.0f), sv = ld(cs.v);
+                int chips = b.size > 1.5f ? 4 : 2;
+                for (int i = 0; i < chips; i++)
+                {
+                    const uint8_t *c0, *c1; int dk = DebColor(w, cs.model, c0, c1);
+                    float sz = rr(w, 0.25f, 0.6f);
+                    Emit(w, dk, hp, sv * 0.7f + norm(back + rdir(w) * 0.8f) * rr(w, 14, 38), rr(w, 0.9f, 1.6f), sz, sz * 0.85f, 0.4f, c0, c1);
+                }
+            }
             {
                 // 当たった所と弾の向きから回りの揺れ (撃たれた船が当たった側から押される)
                 Ship& hs = w->ship[hitShip];
