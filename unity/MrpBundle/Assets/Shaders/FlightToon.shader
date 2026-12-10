@@ -37,6 +37,7 @@ Shader "MRP/FlightToon"
         _Shield ("Shield lamps", Float) = 0
         _Mirage ("Mirage", Float) = 0
         _Rite ("Coffin surge", Float) = 0
+        _Cloth ("Cloth sway", Float) = 0
     }
 
     CGINCLUDE
@@ -108,6 +109,7 @@ Shader "MRP/FlightToon"
                 // 船体 (部品の番号 0) だけをへこませる。模様は lp (へこむ前) に貼るので、塗装は板と一緒に曲がる
                 if (abs(v.smooth.w) < 0.004) v.vertex.xyz += DentDisp(v.vertex.xyz);
                 v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
+                if (_Cloth > 0) ClothSway(v.vertex.xyz, nrm, dummy);
                 ApplyCoffin(v.smooth.w, v.uv, v.normal, v.c0, v.c1, v.c2, v.vertex.xyz, nrm, dummy);
                 if (_Mirage > 0) v.vertex.xyz = MirageWarp(v.vertex.xyz, _Time.y, 2.6 * _Mirage, 0.0);
                 ApplyPart(v.smooth.w, v.vertex, nrm, dummy);
@@ -1116,6 +1118,7 @@ Shader "MRP/FlightToon"
                 float wgt = length(sn);
                 if (abs(v.smooth.w) < 0.004) v.vertex.xyz += DentDisp(v.vertex.xyz);
                 v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
+                if (_Cloth > 0) ClothSway(v.vertex.xyz, sn, dummy);
                 ApplyCoffin(v.smooth.w, v.uv, v.normal, v.c0, v.c1, v.c2, v.vertex.xyz, sn, dummy);
                 // 表裏 2 枚の薄い幕には縁取りを描かない (押し出すと裏の 1 枚の縁取りが表を覆い、押し出さなくても遠くで表と奥行きが競って黒く斑になる)
                 bool maku = abs(floor(v.smooth.w * 127.0 + 0.5) - 66.0) < 0.5;

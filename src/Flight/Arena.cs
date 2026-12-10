@@ -95,7 +95,10 @@ internal static unsafe class Arena
             _mpb.SetFloat(_dentBaseId, -1f);
             _mpb.SetFloat(_mirageId, 0f);
             _mpb.SetFloat(_riteId, 0f);
+            // 鯨幕だけ布として揺らす (同じ入れ物を船にも使うので、渡したら 0 へ戻す)
+            _mpb.SetFloat(_clothId, model == ModelBank.Gate ? 60f : 0f);
             mr.SetPropertyBlock(_mpb);
+            _mpb.SetFloat(_clothId, 0f);
             CinePropT[h] = t = go.transform;
             CinePropOn[h] = true;
         }
@@ -154,6 +157,7 @@ internal static unsafe class Arena
     private static readonly float[] RiteRaw = new float[FlightNative.MaxShips];
     private static readonly float[] RiteBeamAt = new float[FlightNative.MaxShips];
     private static int _riteId;
+    private static int _clothId;
     private static readonly float[] Hp = new float[FlightNative.MaxShips];
     private static readonly int[] ShipModel = new int[FlightNative.MaxShips];
     private static MaterialPropertyBlock _mpb;
@@ -491,6 +495,7 @@ internal static unsafe class Arena
         _scarBaseId = Shader.PropertyToID("_ScarBase");
         _mirageId = Shader.PropertyToID("_Mirage");
         _riteId = Shader.PropertyToID("_Rite");
+        _clothId = Shader.PropertyToID("_Cloth");
         _riteActId = Shader.PropertyToID("_RiteAct");
         _riteGo = null; _riteR = null; _riteShown = 0; _riteAct = default;
         if (_monsterWide) { var mm = ModelBank.Get(1); if (mm != null && mm.Mesh) mm.Mesh.bounds = mm.Rest; }
