@@ -165,6 +165,9 @@ internal static class FlightCommands
                                 case "bitereach": Monster.BiteReach = bv; break;
                                 case "bitewait": Monster.BiteWait = bv; break;
                                 case "tongue": Monster.TongueDmg = bv; break;
+                                case "rangefull": Battle.RangeFull = bv; break;
+                                case "rangefar": Battle.RangeFar = System.Math.Max(bv, Battle.RangeFull + 1f); break;
+                                case "rangemul": Battle.RangeFarMul = bv; break;
                                 case "tonguewait": Monster.TongueWait = bv; break;
                                 case "pull": Monster.PullSpeed = bv; break;
                                 default: reply("ERR flight battle set " + args[2]); return;
