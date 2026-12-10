@@ -4457,6 +4457,9 @@ void WriteBolts(World* w, FrameArgs* a, V3 cam)
         float sp = len(v);
         V3 dir = norm(v);
         float L = P[PBoltLen] * (b.size > 1 ? 0.5f + 0.5f * b.size : 1.0f);
+        // 速い弾は 1 コマの間に進む分だけ尾を引いて写る (短いままだと、コマごとに離れた点が並んで見える)。
+        // 主砲の弾は速さが遅いので長さは変わらない
+        if (b.kind == 0 && sp * 0.02f > L) L = sp * 0.02f;
         if (b.age * sp < L) L = b.age * sp + 0.2f;
         // 板は芯の太さの 2.4 倍の幅で書く (芯のまわりの光のにじみの分)。
         // 真後ろや真正面から見ると板は軸に沿って潰れて見えなくなるので、見る線に直交する分が幅より短い時は、
