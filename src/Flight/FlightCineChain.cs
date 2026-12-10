@@ -1,4 +1,6 @@
 using System;
+using MoreRolesPlus.Fx;
+using MoreRolesPlus.Roles;
 using UnityEngine;
 
 namespace MoreRolesPlus.Flight;
@@ -6,15 +8,22 @@ namespace MoreRolesPlus.Flight;
 // 映像を 2 本続けて流す進行役。1 本目の終わりで画面を暗くし、暗いコマが出ている間に場面を入れ替えて、2 本目を明けながら流す。
 // 場面の入れ替え (宇宙 → 街など) は 1 フレーム引っ掛かるので、暗いコマの裏に隠す。
 // 2 本目の終わりも同じように暗くし、暗いコマの次のフレームで done を呼ぶ (3D を出て船内へ戻る、など)。
+// done の後は、戻った先の画面を黒い板で覆ってから明ける (暗いコマからいきなり船内が出ないように)。
 internal static class FlightCineChain
 {
-    private const float FadeOut = 0.15f, FadeIn = 0.4f, EndFade = 0.5f;
+    private const float FadeOut = 0.15f, FadeIn = 0.4f, EndFade = 0.5f, BackHold = 0.12f, BackFade = 0.6f;
     private static byte[] _second;
     private static Func<bool> _swap;
     private static Action _done;
     // 0 = 流していない / 1 = 1 本目 / 2 = 暗いコマを出した (次のフレームで入れ替える) / 3 = 2 本目 (頭は明け・終わりは暗く) / 4 = 暗いコマを出した (次のフレームで done)
     private static int _phase;
     private static float _len, _fade, _exposure, _sent;
+    // 戻った先を覆う黒い板 (3D の外なので、3D の露出では暗くできない)
+    private static GameObject _veil;
+    private static SpriteRenderer _veilR;
+    private static Sprite _black;
+    private static float _veilT;
+    private static bool _veilOn;
     internal static bool On => _phase != 0;
 
     // first を今の場面で流し、終わったら swap で場面を入れ替えて second を流す。done は second が終わって暗くなった後に 1 回 (無ければ暗くせずに操作へ返す)
@@ -51,9 +60,44 @@ internal static class FlightCineChain
         FlightPost.ApplyLook();
     }
 
+    private static void VeilBegin()
+    {
+        VeilEnd();
+        _veil = FxRoot.NewHud("MrpCineVeil", 5);
+        if (!_veil) return;
+        _veil.transform.localPosition = FxMath.V3(0f, 0f, -80f);
+        _veilR = _veil.AddComponent<SpriteRenderer>();
+        if (!_black) _black = FxSprites.Rect(4, 4, (_, _) => 1f, "MrpCineBlack");
+        _veilR.sprite = _black;
+        _veilR.sortingOrder = 600;
+        _veilR.color = FxMath.Rgba(0f, 0f, 0f, 1f);
+        // HUD のカメラの縦の半分は 3。少し大きめに覆う
+        float aspect = Screen.height > 0 ? Screen.width / (float)Screen.height : 16f / 9f;
+        var b = _black.bounds.size;
+        _veil.transform.localScale = FxMath.V3(6.4f * aspect / b.x, 6.4f / b.y, 1f);
+        _veilT = 0f;
+        _veilOn = true;
+    }
+
+    private static void VeilEnd()
+    {
+        if (_veil) UnityEngine.Object.Destroy(_veil);
+        _veil = null;
+        _veilR = null;
+        _veilOn = false;
+    }
+
     // 毎フレーム (Arena.Tick の後)
     internal static void Tick()
     {
+        if (_veilOn)
+        {
+            _veilT += Time.unscaledDeltaTime;
+            float k = Math.Clamp((_veilT - BackHold) / BackFade, 0f, 1f);
+            // 板は HUD の子なので、ロビーへ戻るなどで先に消えていることがある
+            if (k >= 1f || !_veilR) VeilEnd();
+            else _veilR.color = FxMath.Rgba(0f, 0f, 0f, 1f - k * k * (3f - 2f * k));
+        }
         if (_phase == 0) return;
         if (!Arena.Active) { Stop(); return; }
         if (_phase == 1)
@@ -102,6 +146,8 @@ internal static class FlightCineChain
         Action done = _done;
         FlightCine.Ctl(0, 0f);
         Stop();
-        done?.Invoke();
+        VeilBegin();
+        try { done?.Invoke(); }
+        catch (Exception e) { Plugin.Logger.LogError($"flight cine chain done: {e}"); }
     }
 }
