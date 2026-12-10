@@ -167,7 +167,8 @@ Shader "MRP/FlightPost"
             {
                 float2 o = float2(0, 0);
                 float asp = _Post7.z;
-                float tm = _Time.y;
+                // 時刻は 20π 秒で折る (どの波の速さでも位相がつながる長さ)。長く遊んだ後に sin の中の値が大きくなって筋が粗くならない
+                float tm = fmod(_Time.y, 62.83185307);
                 if (_Post5.x > 0.0)
                 {
                     float2 a = _Post4.xy * float2(asp, 1.0), ab = (_Post4.zw - _Post4.xy) * float2(asp, 1.0);
@@ -181,7 +182,7 @@ Shader "MRP/FlightPost"
                     float lump = sin(q.y * 53.0 - tm * 2.6 + 1.9 * sin(q.x * 41.0 + tm * 1.3));
                     float n1 = sin(q.x * 470.0 + q.y * 140.0 - tm * 19.0 + 2.6 * lump);
                     float n2 = sin(q.y * 560.0 - q.x * 90.0 - tm * 27.0 + 2.2 * sin(q.x * 170.0 - tm * 6.0));
-                    o += float2(n1 * (0.65 + 0.35 * lump), n2 * 0.6) * (0.0011 * m);
+                    o += float2(n1 * (0.65 + 0.35 * lump), n2 * 0.6) * (0.0018 * m);
                 }
                 if (_Post5.w > 0.0)
                 {

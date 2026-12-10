@@ -265,7 +265,7 @@ struct Crack { float p[3], n[3], r, k, born; int32_t bld, seed, alive; };
 struct Frag { float p[3], v[3]; float age, life, drag, emitT; int32_t alive, model; };
 
 // 船に付かない光の柱 (映像など。化物の技の柱と同じ殻で描く)。置いた側が消すまで出続ける。r = 外の光の半径
-const int MaxFreeBeams = 4;
+const int MaxFreeBeams = 2; // C# の MaxFx は 1 本 532 枚で枠を取る
 struct FreeBeam { float p[3], d[3], len, r; int32_t on; };
 
 struct World
@@ -330,6 +330,7 @@ struct World
     int32_t cineCam, cineShip;      // このフレームに表のカメラを使ったか・表が動かしている船の番号のビット (0 = 無し)
     float cineCamP[3], cineCamQ[4], cineFov;
     FreeBeam freeBeam[MaxFreeBeams];
+    double fragBurstAt;             // 爆発が尾を引く破片を最後に出した時刻 (続けて起きる爆発で破片と煙の枠を埋めない)
 };
 
 // 塊の細かさ (端末の粒の倍率 0.3..1)。塊の動きは端末ごとの見た目なので、余裕の小さい端末は層を厚くして塊の枠と割れる回数を減らす

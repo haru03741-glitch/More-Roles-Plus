@@ -85,6 +85,20 @@ internal static unsafe class Arena
     private static readonly bool[] CinePropOn = new bool[CineProps];
     // 光の柱を出している枠 (形の物を持たず、戦いの柱と同じ描き方へ毎フレーム渡す)
     private static readonly bool[] CinePropBeam = new bool[CineProps];
+    // 柱の枠を使っている置き物の番号 (-1 = 空き)。枠が埋まっている間に出た柱は描かない
+    private static readonly int[] BeamOwner = MakeBeamOwner();
+    private static int[] MakeBeamOwner() { var a = new int[FlightNative.MaxFreeBeams]; for (int i = 0; i < a.Length; i++) a[i] = -1; return a; }
+    private static int BeamSlot(int h, bool take)
+    {
+        int free = -1;
+        for (int i = 0; i < BeamOwner.Length; i++)
+        {
+            if (BeamOwner[i] == h) return i;
+            if (BeamOwner[i] < 0 && free < 0) free = i;
+        }
+        if (take && free >= 0) BeamOwner[free] = h;
+        return take ? free : -1;
+    }
 
     internal static void CinePropSet(int h, int model, bool vis, Vector3 p, Quaternion q, Vector3 s)
     {
@@ -95,7 +109,9 @@ internal static unsafe class Arena
             if (!vis) { CinePropHide(h); return; }
             float* bp = stackalloc float[3] { p.x, p.y, p.z };
             float* bd = stackalloc float[3] { 2f * (q.x * q.y - q.w * q.z), 1f - 2f * (q.x * q.x + q.z * q.z), 2f * (q.y * q.z + q.w * q.x) };
-            FlightNative.FreeBeam(_world, h % FlightNative.MaxFreeBeams, bp, bd, s.y, s.x);
+            int slot = BeamSlot(h, true);
+            if (slot < 0) return;
+            FlightNative.FreeBeam(_world, slot, bp, bd, s.y, s.x);
             CinePropBeam[h] = true;
             return;
         }
@@ -136,7 +152,10 @@ internal static unsafe class Arena
         if (CinePropBeam[h])
         {
             CinePropBeam[h] = false;
-            if (_world != IntPtr.Zero) FlightNative.FreeBeam(_world, h % FlightNative.MaxFreeBeams, null, null, 0f, 0f);
+            int slot = BeamSlot(h, false);
+            if (slot < 0) return;
+            BeamOwner[slot] = -1;
+            if (_world != IntPtr.Zero) FlightNative.FreeBeam(_world, slot, null, null, 0f, 0f);
             return;
         }
         if (CinePropT[h] is null || !CinePropOn[h]) return;
@@ -149,8 +168,12 @@ internal static unsafe class Arena
     {
         for (int i = 0; i < CineProps; i++)
         {
-            if (CinePropBeam[i] && _world != IntPtr.Zero) FlightNative.FreeBeam(_world, i % FlightNative.MaxFreeBeams, null, null, 0f, 0f);
             CinePropT[i] = null; CinePropOn[i] = false; CinePropBeam[i] = false;
+        }
+        for (int i = 0; i < BeamOwner.Length; i++)
+        {
+            if (BeamOwner[i] >= 0 && _world != IntPtr.Zero) FlightNative.FreeBeam(_world, i, null, null, 0f, 0f);
+            BeamOwner[i] = -1;
         }
     }
 

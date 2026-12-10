@@ -295,8 +295,10 @@ void FxExplode(World* w, V3 p, float sc)
         V3 d = rdir(w);
         Emit(w, 1, p + d * rr(w, 0, 3 * sc), d * rr(w, 50, 170) * sc, rr(w, 0.35f, 1.0f), 0.9f * sc, 0.3f * sc, 1.6f, deb0, deb1);
     }
-    if (sc >= 0.45f)
+    // 柱が街を薙ぐ時などは爆発が続けて起きる。破片は 0.3 秒に 1 回の爆発だけが出す (船が落ちる大きい爆発は必ず出す)
+    if (sc >= 0.45f && (sc >= 1.0f || w->time - w->fragBurstAt >= 0.3))
     {
+        w->fragBurstAt = w->time;
         int frags = 3 + (int)(3.0f * (sc < 1.5f ? sc : 1.5f));
         for (int i = 0; i < frags; i++)
         {
@@ -1858,7 +1860,7 @@ static int WriteBeamShells(uint8_t* out, int n, int cap, V3 tp, V3 td, float L, 
             float boil = 0.06f * sinf(dist * 0.031f - tm * 29.0f + l * 1.7f) + 0.04f * sinf(dist * 0.057f - tm * 43.0f + l);
             float wid = BeamR0[l] + (BeamR1[l] - BeamR0[l]) * clampf(dist / 1500.0f, 0, 1.3f);
             // 塊で膨らみ縁が沸くのは外の 2 層 (光に焼かれた空気) だけ。光そのもの (中の光と白い芯) は太さを保って真っすぐ通る
-            float wob = l < 2 ? (l == 0 ? 0.08f : 0.12f) * lump + boil : 0.2f * boil;
+            float wob = l < 2 ? (l == 0 ? 0.08f : 0.12f) * lump + boil : 0.0f;
             float wr = j == 0 ? BeamR0[l] * kk * 0.5f : wid * kk * (1.0f + wob);
             // 先: 物に当たっていれば切り口のまま・当たっていなければ先の 1 割で溶けて消える
             float gr = j == 0 ? 0.0f : (hitting ? 1.0f : clampf((1.0f - f) / 0.12f, 0, 1));
