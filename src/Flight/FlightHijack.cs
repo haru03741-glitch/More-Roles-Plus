@@ -39,9 +39,10 @@ internal static class FlightHijack
     }
 
     // 毎フレーム (FlightHud.Tick から)。seat = 化物と戦う席の人として 3D に入っている
-    internal static void Tick(bool seat, float now)
+    //   linger = 化物を倒した後に 3D に残っている (始めはしない・続けるだけ・耐久は 0)
+    internal static void Tick(bool seat, bool linger, float now)
     {
-        if (!seat)
+        if (!seat || (linger && !_on))
         {
             if (_on) End();
             return;
@@ -51,7 +52,7 @@ internal static class FlightHijack
         _hud.taskDirtyTimer = 0f;
 
         float t = now - _t0, dt = Time.deltaTime;
-        float hp = DebugHp >= 0f ? DebugHp : Battle.MonsterMax > 0f ? FxMath.Clamp01(Battle.MonsterHp / Battle.MonsterMax) : 0f;
+        float hp = linger ? 0f : DebugHp >= 0f ? DebugHp : Battle.MonsterMax > 0f ? FxMath.Clamp01(Battle.MonsterHp / Battle.MonsterMax) : 0f;
         if (t < CreepSec)
         {
             // 這って埋める間: ゆっくり出て、終わりへ向けて遅くなる

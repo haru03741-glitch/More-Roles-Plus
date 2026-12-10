@@ -463,6 +463,8 @@ internal static unsafe class Arena
         _retTint = 0;
         // 席の船の溜め撃ち: 溜まるにつれて外から手前の輪へ締まってくる輪
         _retCharge = Reticle("MrpFlightReticleCharge", 2.2f, "flt_ret_ship_charge", out _retChargeR);
+        // 手前の輪の子にして、位置・向き・またたきを一緒にする (毎フレーム置き直さない)
+        _retCharge.SetParent(_ret1, false);
         _retCharge.gameObject.SetActive(false);
         _chargeK = -1;
         // 化物の人の画面: 遠くて小さい相手の船に付ける印 (内向きの山形を赤で小さく)
@@ -1092,18 +1094,20 @@ internal static unsafe class Arena
                 else SetRetTint(0);
                 // 溜めの輪: 溜まるほど濃く、手前の輪の大きさへ締まる。満ちたら白
                 float ch = _hud[6];
-                int ck = ch < 0.04f ? -1 : ch >= 1f ? 16 : (int)(ch * 15f);
+                // 遠くて弾が効きにくい間は、輪も照準と同じく薄くする (薄い照準の合図を白い輪で消さない)
+                int ck = ch < 0.04f ? -1 : (ch >= 1f ? 16 : (int)(ch * 15f)) + (_retTint == 4 ? 32 : 0);
                 if (ck != _chargeK)
                 {
                     if (ck < 0 != _chargeK < 0) _retCharge.gameObject.SetActive(ck >= 0);
-                    if (ck >= 0) _retChargeR.color = ck >= 16 ? new Color32(255, 255, 255, 255) : new Color32(120, 255, 170, (byte)(40 + ck * 12));
+                    if (ck >= 0)
+                    {
+                        int lv = ck & 31;
+                        int al = lv >= 16 ? 255 : 40 + lv * 12;
+                        if (ck >= 32) al = al * 90 / 255;
+                        _retChargeR.color = lv >= 16 ? new Color32(255, 255, 255, (byte)al) : new Color32(120, 255, 170, (byte)al);
+                        _retCharge.localScale = Vector3.one * (1f + 0.8f * (1f - lv / 16f));
+                    }
                     _chargeK = ck;
-                }
-                if (ck >= 0)
-                {
-                    _retCharge.localPosition = _ret1.localPosition;
-                    _retCharge.localRotation = cq;
-                    _retCharge.localScale = Vector3.one * (2.2f * (1f + 0.8f * (1f - Math.Min(ch, 1f))));
                 }
                 if (_retWide)
                 {
