@@ -258,6 +258,16 @@ internal static class FlightCommands
                             reply(FlightCine.Load(System.IO.File.ReadAllBytes(path)) ? $"OK flight cine load acts={FlightCine.Count}" : "ERR flight cine bad table");
                             return;
                         }
+                        if (op == "chain")
+                        {
+                            // chain <1 本目の表>|<2 本目の表>: 今の場面で 1 本目を流し、暗いコマの間に夜の街の巣へ入れ替えて 2 本目を流す
+                            string[] two = (args.Length > 2 ? string.Join(" ", args, 2, args.Length - 2) : "").Split('|');
+                            if (two.Length != 2 || !System.IO.File.Exists(two[0]) || !System.IO.File.Exists(two[1])) { reply("ERR flight cine no file"); return; }
+                            bool ok = FlightCineChain.Start(System.IO.File.ReadAllBytes(two[0]), System.IO.File.ReadAllBytes(two[1]), () => Battle.DebugNest(0).StartsWith("ok"));
+                            reply(ok ? "OK flight cine chain" : "ERR flight cine chain");
+                            return;
+                        }
+                        if (op == "stop") FlightCineChain.Stop();
                         float now = op == "play" ? FlightCine.Ctl(1, T(2)) : op == "seek" ? FlightCine.Ctl(2, T(2)) : op == "pause" ? FlightCine.Ctl(3, 0f) : op == "stop" ? FlightCine.Ctl(0, 0f) : FlightCine.Ctl(-1, 0f);
                         reply($"OK flight cine {op} t={now.ToString("0.000", CultureInfo.InvariantCulture)} ev={Arena.CineLastEvent}");
                         return;

@@ -37,6 +37,8 @@ internal static class FlightCine
     private static int _fogAt;
     internal static bool On { get; private set; }
     internal static int Count => _acts.Length;
+    // 表の長さ (秒)
+    internal static float Length => _rate > 0f ? (_frames - 1) / _rate : 0f;
 
     internal static bool Load(byte[] data)
     {
