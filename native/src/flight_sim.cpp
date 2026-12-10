@@ -2,6 +2,7 @@
 #include "flight.h"
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 #include <new>
 #include <chrono>
 #include <algorithm>
@@ -4356,7 +4357,7 @@ MRP_API World* mrp_flt_create(uint32_t seed)
     return w;
 }
 
-MRP_API void mrp_flt_destroy(World* w) { delete w; }
+MRP_API void mrp_flt_destroy(World* w) { if (w) free(w->cine); delete w; }
 
 // ビルが崩れ始めた (c = 足元の中心・half = 足元の半分の幅 x/z・H = 高さ)。その棟の火元は消す
 // tp = 折れて倒れる棟の動き (mrp_flt_city_topple の out・null = 足元から沈む)。折れる棟の hx hz は上の塊の足元の半分の幅
@@ -4881,6 +4882,131 @@ MRP_API void mrp_flt_get(World* w, int32_t idx, float* out)
     memcpy(out, s.p, 12); memcpy(out + 3, s.v, 12); memcpy(out + 6, s.q, 16);
 }
 
+// ---- 台本どおりの映像 ----
+// 軌道の表 (.mrpa・小さい方から):
+//   'MRPA'・版 (1)・刻み (Hz)・コマ数・軌道の数・出来事の数
+//   軌道ごと: 種類 (0 = カメラ / 1 = 船)・相手 (船の番号・-1 = 自分の船)・足す数値の数 → コマ数 × (位置 3 + 向き 4 + 足す数値)
+//     カメラの足す数値: 0 = 縦の画角 (度)・1 = このコマがカットの頭なら 1 (前のコマとの間を補わない)
+//   出来事ごと: 時刻 (秒)・番号
+// 船は 1 本の続いた飛行として動かし、切り替わるのはカメラだけ (炎・軌跡・部品のばねがカットをまたいで飛ばない)
+struct CineHead { uint32_t magic, ver; float rate; int32_t frames, tracks, events; };
+struct CineTrack { int32_t kind, target, extra; };
+
+static bool CineOk(const uint8_t* d, int32_t len)
+{
+    if (!d || len < (int32_t)sizeof(CineHead)) return false;
+    CineHead h; memcpy(&h, d, sizeof(h));
+    if (h.magic != 0x4150524Du || h.ver != 1 || !(h.rate >= 1.0f && h.rate <= 240.0f)) return false;
+    if (h.frames < 2 || h.frames > 100000 || h.tracks < 0 || h.tracks > 16 || h.events < 0 || h.events > 1024) return false;
+    int64_t at = sizeof(CineHead);
+    for (int i = 0; i < h.tracks; i++)
+    {
+        if (at + (int64_t)sizeof(CineTrack) > len) return false;
+        CineTrack t; memcpy(&t, d + at, sizeof(t));
+        if (t.extra < 0 || t.extra > 16) return false;
+        at += sizeof(CineTrack) + (int64_t)h.frames * (7 + t.extra) * 4;
+    }
+    at += (int64_t)h.events * 8;
+    return at <= len;
+}
+
+static void CineStop(World* w)
+{
+    w->cineOn = 0; w->cineCam = 0; w->cineShip = -1;
+}
+
+// 表の今の時刻の姿勢を当てる (フレームの頭・刻みの前)。動かしている船の番号を返す (-1 = 無し)
+static int CineApply(World* w, int local, float dt)
+{
+    w->cineCam = 0; w->cineShip = -1;
+    if (!w->cineOn || !w->cine) return -1;
+    CineHead h; memcpy(&h, w->cine, sizeof(h));
+    float end = (float)(h.frames - 1) / h.rate;
+    if (w->cineOn == 1) w->cineT += dt;
+    bool done = w->cineT >= end;
+    float t = clampf(w->cineT, 0, end);
+    float f = t * h.rate;
+    int i0 = (int)f; if (i0 > h.frames - 2) i0 = h.frames - 2;
+    float u = clampf(f - (float)i0, 0, 1);
+    const uint8_t* at = w->cine + sizeof(CineHead);
+    for (int k = 0; k < h.tracks; k++)
+    {
+        CineTrack tr; memcpy(&tr, at, sizeof(tr));
+        int stride = 7 + tr.extra;
+        const uint8_t* rows = at + sizeof(CineTrack);
+        at = rows + (size_t)h.frames * stride * 4;
+        float a[23], b[23];
+        memcpy(a, rows + (size_t)i0 * stride * 4, (size_t)stride * 4);
+        memcpy(b, rows + (size_t)(i0 + 1) * stride * 4, (size_t)stride * 4);
+        if (tr.kind == 0)
+        {
+            float uu = (tr.extra >= 2 && b[8] > 0.5f) ? 0.0f : u; // 次のコマがカットの頭なら、今のコマのまま持つ
+            st(w->cineCamP, lerp(ld(a), ld(b), uu));
+            stq(w->cineCamQ, qslerp(ldq(a + 3), ldq(b + 3), uu));
+            w->cineFov = tr.extra >= 1 ? a[7] + (b[7] - a[7]) * uu : w->prm[PFov];
+            w->cineCam = 1;
+        }
+        else if (tr.kind == 1)
+        {
+            int idx = tr.target < 0 ? local : tr.target;
+            if (idx < 0 || idx >= w->shipN || !w->ship[idx].alive) continue;
+            Ship& s = w->ship[idx];
+            V3 p = lerp(ld(a), ld(b), u);
+            V3 v = (ld(b) - ld(a)) * h.rate;
+            st(s.p, p);
+            st(s.v, w->cineOn == 1 ? v : v3(0, 0, 0));
+            stq(s.q, qslerp(ldq(a + 3), ldq(b + 3), u));
+            s.speed = len(v);
+            // 向きは表が全部決める: 操縦の回る速さ・回避・宙返りの残りを消して、描く姿が勝手に傾かないようにする
+            s.yawV = s.pitchV = s.rollV = 0; s.dodgeT = 0; s.uturnT = 0;
+            w->cineShip = idx;
+        }
+    }
+    // 出来事: 前に出し終えた時刻から今までの分を出す (止めている間と巻き戻しでは出さない)
+    if (w->cineOn == 1)
+    {
+        for (int i = 0; i < h.events; i++)
+        {
+            float et; int32_t id;
+            memcpy(&et, at + (size_t)i * 8, 4); memcpy(&id, at + (size_t)i * 8 + 4, 4);
+            if (et > w->cinePrevT && et <= w->cineT) Emit(w, EvCine, id, 0, 0, ld(w->cineCamP), et);
+        }
+        w->cinePrevT = w->cineT;
+    }
+    int ship = w->cineShip;
+    if (done && w->cineOn == 1)
+    {
+        // 終わり: カメラを普段の追う形へ返す。-1 の出来事で C# に知らせる
+        Emit(w, EvCine, -1, 0, 0, ld(w->cineCamP), end);
+        w->cineOn = 0;
+    }
+    return ship;
+}
+
+MRP_API int32_t mrp_flt_cine_load(World* w, const uint8_t* d, int32_t len)
+{
+    if (!w) return 0;
+    CineStop(w);
+    free(w->cine); w->cine = nullptr; w->cineLen = 0;
+    if (!CineOk(d, len)) return 0;
+    w->cine = (uint8_t*)malloc((size_t)len);
+    if (!w->cine) return 0;
+    memcpy(w->cine, d, (size_t)len);
+    w->cineLen = len;
+    return 1;
+}
+
+// op: 0 = やめる / 1 = t から再生 / 2 = t で止めて見せ続ける / 3 = 今の時刻で止める・続ける
+MRP_API float mrp_flt_cine_ctl(World* w, int32_t op, float t)
+{
+    if (!w || !w->cine) return -1.0f;
+    if (op == 0) CineStop(w);
+    else if (op == 1) { w->cineOn = 1; w->cineT = t; w->cinePrevT = t - 1e-4f; }
+    else if (op == 2) { w->cineOn = 2; w->cineT = t; w->cinePrevT = t; }
+    else if (op == 3 && w->cineOn) { w->cineOn = w->cineOn == 1 ? 2 : 1; w->cinePrevT = w->cineT; }
+    return w->cineOn ? w->cineT : -1.0f;
+}
+
 MRP_API void mrp_flt_frame(FrameArgs* a)
 {
     World* w = a->w;
@@ -4899,6 +5025,7 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
             PoseRemote(w, w->ship[k], a->now);
             Signals(w, w->ship[k], dt);
         }
+    int cineShip = CineApply(w, a->local, dt);
     if (a->in.dodge) w->latchDodge = a->in.dodge;
     if (a->in.uturn) w->latchUTurn = a->in.uturn;
     while (w->acc >= Step && steps < MaxSteps)
@@ -4909,7 +5036,7 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
         for (int k = 0; k < w->shipN; k++)
         {
             Ship& s = w->ship[k];
-            if (!s.alive || s.remote) continue;
+            if (!s.alive || s.remote || k == cineShip) continue; // 映像が動かす船は表の姿勢のまま
             Input none = {};
             StepLocal(w, s, k, k == a->local ? a->in : none, Step);
         }
@@ -5029,6 +5156,13 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
         Q4 rq = qmul(sq, qmul(qaxis(v3(0, 1, 0), w->view[0] * Deg), qaxis(v3(1, 0, 0), w->view[1] * Deg)));
         cpo = center + rot(rq, v3(0, 0, -fabsf(w->view[2])));
         cq = qlook(center - cpo, rot(sq, v3(0, 1, 0)));
+    }
+    if (w->cineCam)
+    {
+        // 映像: 表のカメラをそのまま使い、追うカメラの台も同じ所へ置く (終わった時にそこから追い始める)
+        cpo = ld(w->cineCamP); cq = ldq(w->cineCamQ);
+        w->camFov = w->cineFov;
+        st(w->camP, cpo); stq(w->camQ, cq);
     }
     // 地面の揺れ (化物の技の波・巣のまわりの震え・空気の殻): 2〜3 Hz の低い揺れで縦と横転に揺さぶる。
     // 時刻の式で作る (乱数の並びを変えない)。確かめ用の固定の視点にも掛ける。重い揺れは位置のずれでは遠くが動かないので、向きを回して画面全体を揺らす

@@ -35,6 +35,16 @@ internal static unsafe class Arena
         FlightNative.View(_world, v);
     }
 
+    // 台本どおりの映像 (カメラと船の軌道の表を C++ が読んで動かす)。表は場面ごとに読み直す
+    internal static bool CineLoad(byte[] data)
+    {
+        if (_world == IntPtr.Zero || data == null || data.Length == 0) return false;
+        fixed (byte* p = data) return FlightNative.CineLoad(_world, p, data.Length) != 0;
+    }
+    // op: 0 = やめる / 1 = t から再生 / 2 = t で止めて見せ続ける / 3 = 止める・続ける。返り = 今の時刻 (負 = 流していない)
+    internal static float CineCtl(int op, float t) => _world == IntPtr.Zero ? -1f : FlightNative.CineCtl(_world, op, t);
+    internal static int CineLastEvent = -2;
+
     private static IntPtr _world;
     private static GameObject _root;
     private static Camera _cam;
@@ -1447,6 +1457,7 @@ internal static unsafe class Arena
             }
             if (e.Kind == (int)FlightNative.Ev.Abyss) { MonsterFx.OnAbyss(e.C); FlightSound.Abyss(e.C, new Vector3(e.X, e.Y, e.Z), LocalShipPos, e.A == _local); continue; }
             if (e.Kind == (int)FlightNative.Ev.Graze) { if (e.A == _local) _grazes++; continue; }
+            if (e.Kind == (int)FlightNative.Ev.Cine) { CineLastEvent = e.A; continue; }
             // 自分の船のへこみと、ぶつけた壁のひび: 戦いの間は 3D にいる他の人の画面にも出す
             if (e.Kind == (int)FlightNative.Ev.Dent) { if (e.A == _local && Battle.Active) Battle.NoteDent(new Vector3(e.X, e.Y, e.Z), UnpackDir(e.B), e.F); continue; }
             if (e.Kind == (int)FlightNative.Ev.Crack) { if (Battle.Active) Battle.NoteCrack(new Vector3(e.X, e.Y, e.Z), UnpackDir(e.B), e.F, e.A, e.C); continue; }

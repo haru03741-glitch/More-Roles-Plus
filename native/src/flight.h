@@ -62,7 +62,7 @@ enum MarkerKind { MkMuzzle = 1, MkEngine = 2, MkSector = 3, MkTurret = 4, MkHatc
 // EvBuilding = 弾や船がビルに当たった (a = 当てた船 (-1 = 船の外の弾)・b = 棟の番号・c = 0x10000 自分の弾・0x20000 船がぶつかった・f = 削った量)
 // EvScrape = 自分の船がビルを擦った/ぶつかった (a = 船・c = 1 正面からぶつかった・f = 強さ 0..1)
 // EvAbyss = 根を張った化物の技の瞬間 (a = 船・c = 0 溜め始め・1 柱が出た・2 噛んだ・3 傷んで段が上がった)。音を鳴らす合図 (どの画面でも同じ値から出る)
-enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10, EvAbyss = 11, EvDent = 12, EvCrack = 13, EvRubble = 14 };
+enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10, EvAbyss = 11, EvDent = 12, EvCrack = 13, EvRubble = 14, EvCine = 15 };
 
 // 街の当たり (flight_city.cpp が作って持ち、場面の間だけ World が借りる)。軸に沿った箱を区画の升に入れた表
 // 向きの付いた箱: mn/mx は (pv を軸に rc/rs だけ回した) 箱の向きの座標。軸に沿った箱は rc = 1・rs = 0・pv = 0
@@ -319,6 +319,12 @@ struct World
     SagFlash sagFlash[MaxSagFlashes];
     float sagArcAcc, sagCrownAcc, sagFlashAcc;
     float camSide;                  // 根を張った化物が柱を溜めて吐く間、カメラが横へ回り込んでいる量 (-1..1)
+    // 台本どおりの映像: 軌道の表 (カメラと船の姿勢を決まった刻みで並べた物) を読んで動かす。表は World が写しを持つ
+    uint8_t* cine; int32_t cineLen;
+    int32_t cineOn;                 // 0 = 無し / 1 = 再生 / 2 = 止めて同じ時刻を見せ続ける
+    float cineT, cinePrevT;         // 今の時刻と、出来事を出し終えた時刻 (秒)
+    int32_t cineCam, cineShip;      // このフレームに表のカメラを使ったか・表が動かしている船 (-1 = 無し)
+    float cineCamP[3], cineCamQ[4], cineFov;
 };
 
 // 塊の細かさ (端末の粒の倍率 0.3..1)。塊の動きは端末ごとの見た目なので、余裕の小さい端末は層を厚くして塊の枠と割れる回数を減らす

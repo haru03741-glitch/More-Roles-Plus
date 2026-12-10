@@ -237,6 +237,22 @@ internal static class FlightCommands
                         reply($"OK flight skyline nest={Battle.NestPos.y:0}{FlightCity.Skyline(Battle.NestPos.x, Battle.NestPos.z, G(1, 200), (int)G(2, 16))}");
                         return;
                     }
+                case "cine":
+                    {
+                        // 確かめ用: cine load <軌道の表のファイル> | play [秒] | seek <秒> (止めてその時刻を見せる) | pause (止める・続ける) | stop | stat
+                        string op = args.Length > 1 ? args[1] : "stat";
+                        float T(int k) => args.Length > k && float.TryParse(args[k], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : 0f;
+                        if (op == "load")
+                        {
+                            string path = args.Length > 2 ? string.Join(" ", args, 2, args.Length - 2) : "";
+                            if (!System.IO.File.Exists(path)) { reply("ERR flight cine no file"); return; }
+                            reply(Arena.CineLoad(System.IO.File.ReadAllBytes(path)) ? "OK flight cine load" : "ERR flight cine bad table");
+                            return;
+                        }
+                        float now = op == "play" ? Arena.CineCtl(1, T(2)) : op == "seek" ? Arena.CineCtl(2, T(2)) : op == "pause" ? Arena.CineCtl(3, 0f) : op == "stop" ? Arena.CineCtl(0, 0f) : Arena.CineCtl(-1, 0f);
+                        reply($"OK flight cine {op} t={now.ToString("0.000", CultureInfo.InvariantCulture)} ev={Arena.CineLastEvent}");
+                        return;
+                    }
                 case "view":
                     {
                         // view <yaw> <pitch> <距離> [見る点 x y z (船の中の座標)] (距離 0 = 普段のカメラへ戻す・負 = 船の向きに付けず場面の軸で見る)

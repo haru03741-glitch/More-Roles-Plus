@@ -22,7 +22,7 @@ internal static unsafe class FlightNative
     // Ship.aux の並び (flight.h の Aux と同じ)
     internal const int AuxAimYaw = 0, AuxAimPitch = 1, AuxHatch = 2, AuxRear = 3;
 
-    internal enum Ev { Fire = 1, Hit = 2, BoltEnd = 3, Dodge = 4, UTurn = 5, Graze = 6, Ignite = 7, Building = 8, Scrape = 9, Ground = 10, Abyss = 11, Dent = 12, Crack = 13, Rubble = 14 }
+    internal enum Ev { Fire = 1, Hit = 2, BoltEnd = 3, Dodge = 4, UTurn = 5, Graze = 6, Ignite = 7, Building = 8, Scrape = 9, Ground = 10, Abyss = 11, Dent = 12, Crack = 13, Rubble = 14, Cine = 15 }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Sphere { public float X, Y, Z, R; public int Sector; }
@@ -111,6 +111,8 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int*, float> Seg;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, int> AbyssSeg;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, int> AbyssBite;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int> CineLoad;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, float, float> CineCtl;
 
     private static int _state; // 0 = 未 / 1 = 使える / 2 = 使えない
 
@@ -157,6 +159,8 @@ internal static unsafe class FlightNative
             Seg = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int*, float>)Need("mrp_flt_seg");
             AbyssSeg = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, int>)Need("mrp_flt_abyss_seg");
             AbyssBite = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, int>)Need("mrp_flt_abyss_bite");
+            CineLoad = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int>)Need("mrp_flt_cine_load");
+            CineCtl = (delegate* unmanaged[Cdecl]<IntPtr, int, float, float>)Need("mrp_flt_cine_ctl");
             // 構造体の大きさが C++ と違えば口を開けない (片方だけ欄を足した時に壊れた値で動かさない)
             int cs = Size(), ms = sizeof(FrameArgs);
             if (cs != ms) throw new InvalidOperationException($"FrameArgs size C++ {cs} != C# {ms}");
