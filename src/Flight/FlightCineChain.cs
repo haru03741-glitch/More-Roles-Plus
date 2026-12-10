@@ -92,7 +92,8 @@ internal static class FlightCineChain
     {
         if (_veilOn)
         {
-            _veilT += Time.unscaledDeltaTime;
+            // 戻る時の片付けで 1 フレームが長くなっても、明けを飛ばさない
+            _veilT += Math.Min(Time.unscaledDeltaTime, 0.05f);
             float k = Math.Clamp((_veilT - BackHold) / BackFade, 0f, 1f);
             // 板は HUD の子なので、ロビーへ戻るなどで先に消えていることがある
             if (k >= 1f || !_veilR) VeilEnd();
