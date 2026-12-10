@@ -121,8 +121,8 @@ internal static class MrpBundle
         catch (Exception e) { Plugin.Logger.LogError($"bundle orbit: {e}"); _orbitFailed = true; }
     }
     // 3D の艦隊戦: 0 = 船 (トゥーン + 縁取り)・1 = 光弾・2 = 宇宙の背景・3 = 火花・炎・煙・塵・4〜6 = 夜の街 (ビル・灯・夜空)・7〜8 = 街の車 (立体・灯)・9 = 化物の姿の揺らぎ (船の材質に重ねる)・10 = 画面の仕上げ (光のにじみ・光の筋)
-    public static readonly Material[] FlightMaterials = new Material[12];
-    private static readonly string[] FlightMatPaths = { "assets/generated/flighttoon.mat", "assets/generated/flightbolt.mat", "assets/generated/flightsky.mat", "assets/generated/flightfx.mat", "assets/generated/flightcity.mat", "assets/generated/flightlamp.mat", "assets/generated/flightnight.mat", "assets/generated/flightcar.mat", "assets/generated/flightcarglow.mat", "assets/generated/flightmirage.mat", "assets/generated/flightpost.mat", "assets/generated/flightsludge.mat" };
+    public static readonly Material[] FlightMaterials = new Material[13];
+    private static readonly string[] FlightMatPaths = { "assets/generated/flighttoon.mat", "assets/generated/flightbolt.mat", "assets/generated/flightsky.mat", "assets/generated/flightfx.mat", "assets/generated/flightcity.mat", "assets/generated/flightlamp.mat", "assets/generated/flightnight.mat", "assets/generated/flightcar.mat", "assets/generated/flightcarglow.mat", "assets/generated/flightmirage.mat", "assets/generated/flightpost.mat", "assets/generated/flightsludge.mat", "assets/generated/flightgate.mat" };
     private static AssetBundleRequest _flightReq;
     private static int _flightNext;
     private static bool _flightFailed;

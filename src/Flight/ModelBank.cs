@@ -60,7 +60,7 @@ internal static unsafe class ModelBank
     // 映像の置き物 (鯨幕の片側・幕の奥の光・縒った根の節)。船ではないので Names に入れない。
     // 1 番は光の柱で、形のファイルは持たない (戦いの柱と同じ描き方で出す)
     internal static readonly string[] PropNames = { "gate", null, "gatelight", "rootseg" };
-    internal const int Gate = 0, Pillar = 1, RootSeg = 3;
+    internal const int Gate = 0, Pillar = 1, GateView = 2, RootSeg = 3;
     private static readonly Model[] Props = new Model[PropNames.Length];
     private static readonly bool[] PropFailed = new bool[PropNames.Length];
     internal static Model GetProp(int id)

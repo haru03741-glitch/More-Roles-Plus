@@ -191,7 +191,7 @@ public static class MrpBundleBuilder
         Tag(orbitPath);
 
         // 3D の艦隊戦: 船 (トゥーン + 縁取り)・光弾・宇宙の背景
-        foreach (var (shaderName, matName) in new[] { ("FlightToon", "flighttoon"), ("FlightBolt", "flightbolt"), ("FlightSky", "flightsky"), ("FlightFx", "flightfx"), ("FlightCity", "flightcity"), ("FlightLamp", "flightlamp"), ("FlightNight", "flightnight"), ("FlightCar", "flightcar"), ("FlightCarGlow", "flightcarglow"), ("FlightMirage", "flightmirage"), ("FlightPost", "flightpost"), ("FlightSludge", "flightsludge") })
+        foreach (var (shaderName, matName) in new[] { ("FlightToon", "flighttoon"), ("FlightBolt", "flightbolt"), ("FlightSky", "flightsky"), ("FlightFx", "flightfx"), ("FlightCity", "flightcity"), ("FlightLamp", "flightlamp"), ("FlightNight", "flightnight"), ("FlightCar", "flightcar"), ("FlightCarGlow", "flightcarglow"), ("FlightMirage", "flightmirage"), ("FlightPost", "flightpost"), ("FlightSludge", "flightsludge"), ("FlightGate", "flightgate") })
         {
             Shader sh = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/" + shaderName + ".shader");
             if (sh == null)
@@ -203,7 +203,7 @@ public static class MrpBundleBuilder
             string path = Folder + "/" + matName + ".mat";
             AssetDatabase.DeleteAsset(path);
             var m = new Material(sh) { name = matName };
-            if (matName == "flightsky" || matName == "flightfx" || matName == "flightcity" || matName == "flightnight") m.SetTexture("_Noise", noise);
+            if (matName == "flightsky" || matName == "flightfx" || matName == "flightcity" || matName == "flightnight" || matName == "flightgate") m.SetTexture("_Noise", noise);
             if (matName == "flightsludge")
             {
                 m.SetTexture("_Surf", UiMap("Assets/Textures/sludge_surface.png", TextureWrapMode.Repeat));

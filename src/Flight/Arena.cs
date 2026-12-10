@@ -125,7 +125,7 @@ internal static unsafe class Arena
             go.transform.SetParent(_root.transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = m.Mesh;
             var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = model == ModelBank.Gate ? ClothMat() : MrpBundle.FlightMaterials[0];
+            mr.sharedMaterial = model == ModelBank.Gate ? ClothMat() : model == ModelBank.GateView ? MrpBundle.FlightMaterials[12] : MrpBundle.FlightMaterials[0];
             mr.shadowCastingMode = ShadowCastingMode.Off;
             mr.receiveShadows = false;
             _mpb.SetFloat(_shieldId, 0f);
@@ -1327,10 +1327,11 @@ internal static unsafe class Arena
             _statT = 0;
             FlightView.CheckAspect(_cam, Layer, _fov);
             float* lo = _shipOut + _local * 8;
-            Stats = $"ship=({lo[0]:0.0},{lo[1]:0.0},{lo[2]:0.0}) q=({lo[3]:0.000},{lo[4]:0.000},{lo[5]:0.000},{lo[6]:0.000}) speed={_hud[0]:0} boost={_hud[1]:0.00} hp={_hud[2]:0.00} bolts={a.BoltN} steps={a.Steps} idle={_idleFrames} hits={_hits} kills={_kills} charge={_hud[6]:0.00} tailed={_hud[7]:0} grazes={_grazes} big={_bigShots} otherShots={_otherShots} cam={cp} fov={_fov:0} light0={(_lightPtr != null ? $"{_lightPtr[3]:0.0}/{_lightPtr[4]:0.00},{_lightPtr[5]:0.00}" : "none")}";
+            Stats = $"ship=({lo[0]:0.0},{lo[1]:0.0},{lo[2]:0.0}) q=({lo[3]:0.000},{lo[4]:0.000},{lo[5]:0.000},{lo[6]:0.000}) speed={_hud[0]:0} boost={_hud[1]:0.00} hp={_hud[2]:0.00} bolts={a.BoltN} steps={a.Steps} idle={_idleFrames} hits={_hits} kills={_kills} charge={_hud[6]:0.00} tailed={_hud[7]:0} grazes={_grazes} big={_bigShots} otherShots={_otherShots} hullSounds={_hullSounds} passSounds={_passSounds} cam={cp} fov={_fov:0} light0={(_lightPtr != null ? $"{_lightPtr[3]:0.0}/{_lightPtr[4]:0.00},{_lightPtr[5]:0.00}" : "none")}";
         }
     }
 
+    private static int _hullSounds, _passSounds; // 船体に当たった音・すれ違いの音を鳴らした数 (確かめ用)
     private static int _bldSounds, _otherShots; // _otherShots = 他の船の砲声を鳴らした数 (確かめ用)
 
     // 自分の船の前の向き (確かめ用)
@@ -1626,7 +1627,7 @@ internal static unsafe class Arena
             else if (rate > 160f && PassClosing[s])
             {
                 PassClosing[s] = false;
-                if (d < 110f && PassWait[s] <= 0f) { PassWait[s] = 1.2f; FlightSound.Flyby(1f - 0.6f * d / 110f); }
+                if (d < 110f && PassWait[s] <= 0f) { PassWait[s] = 1.2f; FlightSound.Flyby(1f - 0.6f * d / 110f); _passSounds++; }
             }
         }
         float g = 1f;
@@ -1738,11 +1739,12 @@ internal static unsafe class Arena
             if (e.Kind == (int)FlightNative.Ev.Fire) { if (e.C == 1 && e.A == _local) _bigShots++; continue; }
             if (e.Kind != (int)FlightNative.Ev.Hit) continue;
             int target = e.B;
-            if (target >= 0 && target < FlightNative.MaxShips && ShipModel[target] != 1)
+            if (e.A >= 0 && target >= 0 && target < FlightNative.MaxShips && ShipModel[target] != 1)
             {
-                // 船体に当たった音: 自分の船ならそのまま、他の船は見ている所から離れるほど小さく
-                float hv = target == _local && !FlightCine.On ? 1f : 0.9f * (1f - CamDist(e.X, e.Y, e.Z) / 420f);
-                if (hv > 0.04f) FlightSound.HullHit(hv);
+                // 船体に当たった音: 見ている人の乗る船ならそのまま (映像の間はカメラからの距離で絞る)、他の船は離れるほど小さく
+                bool own = target == _local;
+                float hv = own && !FlightCine.On ? 1f : (own ? 1.15f : 0.9f) * (1f - CamDist(e.X, e.Y, e.Z) / (own ? 700f : 420f));
+                if (hv > 0.04f && FlightSound.HullHit(hv > 1f ? 1f : hv, own)) _hullSounds++;
             }
             bool mine = (e.C & 0x10000) != 0;
             if (target < 0 || target >= FlightNative.MaxShips) continue;

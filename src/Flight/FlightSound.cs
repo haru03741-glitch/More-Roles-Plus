@@ -183,18 +183,34 @@ internal static class FlightSound
         if (k > 0.6f) { Duck = System.Math.Min(Duck, 0.45f); _duckHold = System.Math.Max(_duckHold, 0.35f); }
     }
 
-    // 光弾が船体に当たった音 (1 フレームに 2 つまで)
-    internal static void HullHit(float vol)
+    // 光弾が船体に当たった音。inside = 見ている人の乗る船に当たった (船の中で聞く音をそのまま)。
+    // ほかの船への当たりは外から聞くこもった音を小さく
+    private static float _hullFarAt, _hullOwnAt;
+    internal static bool HullHit(float vol, bool inside)
     {
-        if (!Ensure()) return;
+        if (!Ensure()) return false;
         int f = Time.frameCount;
         if (f != _hullFrame) { _hullFrame = f; _hullCount = 0; }
-        if (_hullCount >= 2) return;
-        var c = MrpBundle.Clip(_hullNext switch { 0 => "noise_flt_hullhit_1", 1 => "noise_flt_hullhit_2", _ => "noise_flt_hullhit_3" });
+        if (_hullCount >= 2) return false;
+        // 鳴りが 1 秒ほど残る音なので、当たり続けても重ねすぎない (乗っている船は 0.3 秒・他の船は 0.12 秒に 1 つ)
+        float now = Time.unscaledTime;
+        if (inside)
+        {
+            if (now - _hullOwnAt < 0.3f) return false;
+            _hullOwnAt = now;
+        }
+        else
+        {
+            if (now - _hullFarAt < 0.12f) return false;
+            _hullFarAt = now;
+        }
+        string name = _hullNext switch { 0 => "noise_flt_hullhit_1", 1 => "noise_flt_hullhit_2", _ => "noise_flt_hullhit_3" };
+        var c = (inside ? null : MrpBundle.Clip(name + "_m")) ?? MrpBundle.Clip(name);
         _hullNext = (_hullNext + 1) % 3;
-        if (!c) return;
+        if (!c) return false;
         _hullCount++;
-        _shot.PlayOneShot(c, 0.6f * vol);
+        _shot.PlayOneShot(c, (inside ? 0.7f : 0.3f) * vol);
+        return true;
     }
 
     // 他の機体がすぐ横を抜けた音
