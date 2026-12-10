@@ -38,7 +38,9 @@ internal static unsafe class Arena
     private static IntPtr _world;
     private static GameObject _root;
     private static Camera _cam;
-    private static Transform _camT, _skyT, _ret1, _ret2, _gaugeBack, _gaugeFill, _coolBack, _coolFill, _foeMark;
+    private static Transform _camT, _skyT, _ret1, _ret2, _gaugeBack, _gaugeFill, _coolBack, _coolFill, _foeMark, _pressBack, _pressFill, _pressTick1, _pressTick2;
+    private static SpriteRenderer _pressFillR;
+    private static int _pressStage = -2; // 押した長さの棒: -1 隠す / 0 噛む / 1 柱 / 2 薙ぎ払い
     private static SpriteRenderer _gaugeFillR, _coolFillR, _ret1R, _ret2R;
     private static bool _foeShown; // 化物の人の画面で、相手の船に付ける印を出しているか
     private static int _retTint, _coolState = -1; // 照準の色 (RetColors の添字)・柱の待ちの棒 (-1 隠す / 0 待ち / 1 出せる)
@@ -468,6 +470,13 @@ internal static unsafe class Arena
         _coolState = -1;
         _coolBack.gameObject.SetActive(false);
         _coolFill.gameObject.SetActive(false);
+        // 攻撃のボタンを押している長さ: 照準の上に 3 段の目盛り (噛む・柱・薙ぎ払い)
+        _pressBack = Bar("MrpFlightPressBack", new Color32(0, 0, 0, 190), 99, out _);
+        _pressFill = Bar("MrpFlightPress", new Color32(255, 196, 70, 255), 100, out _pressFillR);
+        _pressTick1 = Bar("MrpFlightPressTick1", new Color32(20, 20, 24, 255), 101, out _);
+        _pressTick2 = Bar("MrpFlightPressTick2", new Color32(20, 20, 24, 255), 101, out _);
+        _pressStage = -2;
+        SetPress(-1);
         _retDark = false; _drainT = 0f; _dummyBeamT = -1f;
         _gaugeBack = Bar("MrpFlightRiteGaugeBack", new Color32(0, 0, 0, 200), 99, out _);
         _gaugeFill = Bar("MrpFlightRiteGauge", new Color32(120, 255, 170, 230), 100, out _gaugeFillR);
@@ -596,6 +605,42 @@ internal static unsafe class Arena
             _coolFill.localRotation = cq;
             _coolFill.localScale = new Vector3(W2 * k * Math.Max(b, 0.001f), H2 * k, 1f);
         }
+        float pm = Monster.PressMeter;
+        SetPress(pm < 0f ? -1 : pm >= 0.999f ? 2 : pm >= 1f / 3f ? 1 : 0);
+        if (pm >= 0f)
+        {
+            const float W3 = 14f, H3 = 1.5f, Above3 = 10.8f; // 大技のゲージ (8.2) の上
+            var c3 = ret + up * (Above3 * k);
+            _pressBack.localPosition = c3;
+            _pressBack.localRotation = cq;
+            _pressBack.localScale = new Vector3(W3 * k, H3 * k, 1f);
+            _pressFill.localPosition = c3 - right * (W3 * k * (1f - pm) * 0.5f) + back * (0.02f * k);
+            _pressFill.localRotation = cq;
+            _pressFill.localScale = new Vector3(W3 * k * Math.Max(pm, 0.001f), H3 * k, 1f);
+            for (int i = 0; i < 2; i++)
+            {
+                var t = i == 0 ? _pressTick1 : _pressTick2;
+                t.localPosition = c3 + right * (W3 * k * ((i + 1) / 3f - 0.5f)) + back * (0.04f * k);
+                t.localRotation = cq;
+                t.localScale = new Vector3(0.35f * k, H3 * k * 1.4f, 1f);
+            }
+        }
+    }
+
+    // 押した長さの棒の段 (色は照準の色と同じ並び: 噛む = 琥珀・柱 = 赤・薙ぎ払い = 白)
+    private static void SetPress(int stage)
+    {
+        if (stage == _pressStage || !_pressFill) return;
+        bool show = stage >= 0;
+        if (show != _pressStage >= 0)
+        {
+            _pressBack.gameObject.SetActive(show);
+            _pressFill.gameObject.SetActive(show);
+            _pressTick1.gameObject.SetActive(show);
+            _pressTick2.gameObject.SetActive(show);
+        }
+        if (show) _pressFillR.color = RetColors[stage == 0 ? 1 : stage == 1 ? 2 : 3];
+        _pressStage = stage;
     }
 
     private static void SetCool(int state)
@@ -705,6 +750,85 @@ internal static unsafe class Arena
 
     internal static void HudReshown() => _hudHidden = false;
 
+    // 化物の人の画面の見え方 (V で切り替え): 0 = 砲台 (冠の上の後ろから、狙う先の街と船を見る)・1 = 目 (柱頭の目から見る)。
+    // C++ のカメラを元に、ここで置き直す。切り替えは少しの間で滑らかに移る
+    internal static int MonsterView;
+    internal static float MonsterViewShownAt = -99f; // 切り替えた時刻 (画面に見え方の名前を少し出す)
+    internal static float TurretLift = 900f;  // 砲台: 化物の根元からの高さ (照準の線が自分の花びらの上を通る)
+    internal static float TurretBack = 300f;  // 砲台: 化物の根元から後ろへの距離
+    internal static float TurretSide = 1300f; // 砲台: 右へずらす距離 (肩越し・高さ 1500 の花が狙う先をふさがない)
+    internal static float TurretLook = 1.0f;  // 砲台: 狙いの線の上の、柱の届く所のこの割合の点を見る
+    private static bool _mvInit;
+    private static Vector3 _mvP, _ncpSlow;
+    private static Quaternion _mvQ;
+    private static void MonsterViewCam(float dt)
+    {
+        if (Input.GetKeyDown(KeyCode.V)) ToggleMonsterView();
+        float* g = stackalloc float[10];
+        FlightNative.Get(_world, _local, g);
+        var p = new Vector3(g[0], g[1], g[2]);
+        var af = new Quaternion(g[6], g[7], g[8], g[9]) * Vector3.forward;
+        var hf = new Vector3(af.x, 0f, af.z);
+        hf = hf.sqrMagnitude > 1e-6f ? hf.normalized : Vector3.forward;
+        var ncp = new Vector3(_camOut[0], _camOut[1], _camOut[2]);
+        Vector3 want, look;
+        if (MonsterView == 1)
+        {
+            // 目: 噛む口の少し上の後ろ (顎と花びらが視界をふさがない所)
+            float* b = stackalloc float[3];
+            Vector3 eye = FlightNative.AbyssBite(_world, _local, b) != 0 ? new Vector3(b[0], b[1], b[2]) : p + Vector3.up * (124f * MonsterScale);
+            float k = MonsterScale;
+            want = eye + Vector3.up * (34f * k) - hf * (8f * k);
+            look = want + af * 400f;
+        }
+        else
+        {
+            // C++ のカメラは真上に近い高さから見下ろす (狙う先が自分の花びらに隠れる)。根元の後ろの上から、狙う先へ向けて置く
+            var hr = new Vector3(hf.z, 0f, -hf.x);
+            want = p + Vector3.up * TurretLift - hf * TurretBack + hr * TurretSide;
+            look = p + af * (Monster.AimRange * TurretLook);
+        }
+        // C++ のカメラの速い揺れ (当たりの突き上げ・地面の揺れ) だけを取り出して乗せる (ゆっくりした動きは捨てる)
+        if (!_mvInit) _ncpSlow = ncp;
+        _ncpSlow = Vector3.Lerp(_ncpSlow, ncp, 1f - MathF.Exp(-4f * dt));
+        var shake = ncp - _ncpSlow;
+        // 化物が向きを変えると C++ のカメラは大きく回るので、その分は揺れとして拾わない (揺れは数十までの小さな物)
+        if (shake.sqrMagnitude > 30f * 30f) shake = shake.normalized * 30f;
+        var wq = Quaternion.LookRotation(look - want, Vector3.up);
+        if (!_mvInit) { _mvP = want; _mvQ = wq; _mvInit = true; }
+        float kp = 1f - MathF.Exp(-18f * dt);
+        _mvP = Vector3.Lerp(_mvP, want, kp);
+        _mvQ = NLerp(_mvQ, wq, 1f - MathF.Exp(-14f * dt));
+        var outP = _mvP + shake;
+        _camOut[0] = outP.x; _camOut[1] = outP.y; _camOut[2] = outP.z;
+        _camOut[3] = _mvQ.x; _camOut[4] = _mvQ.y; _camOut[5] = _mvQ.z; _camOut[6] = _mvQ.w;
+    }
+
+    // 四元数の補間 (Quaternion.Slerp は Android の本編の libunity に無い呼び出しなので自前で・小さな角度の追従用)
+    private static Quaternion NLerp(Quaternion a, Quaternion b, float t)
+    {
+        float d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+        float sb = d < 0f ? -t : t, sa = 1f - t;
+        float x = a.x * sa + b.x * sb, y = a.y * sa + b.y * sb, z = a.z * sa + b.z * sb, w = a.w * sa + b.w * sb;
+        float l = MathF.Sqrt(x * x + y * y + z * z + w * w);
+        return l > 1e-6f ? new Quaternion(x / l, y / l, z / l, w / l) : b;
+    }
+
+    internal static void ToggleMonsterView()
+    {
+        MonsterView ^= 1;
+        MonsterViewShownAt = Time.time;
+    }
+
+    // 化物の人の画面: 席の船が画面のどこにあるか (0..1・z < 0 はカメラの後ろ)。無ければ false
+    internal static bool FoeViewport(out Vector3 vp)
+    {
+        vp = default;
+        if (!Active || !_cam || !_root || !Monster.FoePos(out float x, out float y, out float z)) return false;
+        vp = _cam.WorldToViewportPoint(_root.transform.TransformPoint(new Vector3(x, y, z)));
+        return true;
+    }
+
     private static void HideHud(bool hide)
     {
         var hud = Vanilla.Hud;
@@ -720,13 +844,28 @@ internal static unsafe class Arena
                 return;
             }
             hud.SetHudActive(false);
+            // SetHudActive は役職のボタンだけを隠す。タスクの欄と右上の段 (設定・チャット・友達) も 3D の間は隠す (キーは効く)
+            HideExtra(hud.TaskStuff ? hud.TaskStuff.transform : null, hud);
+            HideExtra(hud.SettingsButton ? hud.SettingsButton.transform.parent : null, hud);
+            HideExtra(hud.Chat ? hud.Chat.chatButton ? hud.Chat.chatButton.transform : null : null, hud);
+            HideExtra(hud.transform.Find("Friends List Button"), hud);
             _hudHidden = true;
         }
         else if (!hide && _hudHidden)
         {
             _hudHidden = false;
+            foreach (var go in HiddenExtra) if (go) go.SetActive(true);
+            HiddenExtra.Clear();
             if (!MeetingHud.Instance && PlayerControl.LocalPlayer) hud.SetHudActive(true);
         }
+    }
+
+    private static readonly System.Collections.Generic.List<GameObject> HiddenExtra = new();
+    private static void HideExtra(Transform t, HudManager hud)
+    {
+        if (!t || t == hud.transform || !t.gameObject.activeSelf) return;
+        t.gameObject.SetActive(false);
+        if (!HiddenExtra.Contains(t.gameObject)) HiddenExtra.Add(t.gameObject);
     }
 
     // 毎フレーム (Update)。入っていなければ何もしない
@@ -835,6 +974,8 @@ internal static unsafe class Arena
             t.localPosition = new Vector3(o[0], o[1], o[2]);
             t.localRotation = new Quaternion(o[3], o[4], o[5], o[6]);
         }
+        if (MonsterRooted && LocalModel == 1) MonsterViewCam(Time.deltaTime);
+        else _mvInit = false;
         var cp = new Vector3(_camOut[0], _camOut[1], _camOut[2]);
         var cq = new Quaternion(_camOut[3], _camOut[4], _camOut[5], _camOut[6]);
         _camT.localPosition = cp;
@@ -959,6 +1100,7 @@ internal static unsafe class Arena
                     _retWide = false;
                     SetGauge(-1);
                     SetCool(-1);
+                    SetPress(-1);
                     if (_foeShown) { _foeShown = false; _foeMark.gameObject.SetActive(false); }
                     _ret1.localScale = Vector3.one * 2.2f;
                     _ret2.localScale = Vector3.one * 3.2f;

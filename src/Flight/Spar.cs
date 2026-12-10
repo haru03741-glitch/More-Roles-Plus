@@ -421,7 +421,8 @@ internal static unsafe class Spar
         if (sec == _shownSec && hull == _shownHull && monster == _shownMonster) return;
         _shownSec = sec; _shownHull = hull; _shownMonster = monster;
         float span = Duration > 0f ? Duration : Battle.DurationSec;
-        _readout.Set(true, new Text("Battle.Readout").With("sec", sec).With("hull", hull).With("monster", monster), Left / Mathf.Max(span, 1f));
+        // 練習戦は 3D の中だけなので、2D の札は出さない (3D の画面 FlightHud が出す)
+        _readout.Set(!Arena.Active, new Text("Battle.Readout").With("sec", sec).With("hull", hull).With("monster", monster), Left / Mathf.Max(span, 1f));
     }
 
     // ---- 確かめ用: 化物も自動で動かす (同じ相手に同じ打ち方を当てて、値を変えた前後を比べる) ----

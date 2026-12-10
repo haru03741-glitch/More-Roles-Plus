@@ -2459,6 +2459,14 @@ Battle.Repelled: 化物を退けた
 Spar.WonHull: スケルドを落とした
 Spar.WonTime: 時間切れ。船は化物を止められなかった
 Spar.Lost: 化物が倒された
+Battle.Hud.Monster: 化物
+Battle.Hud.Hull: 船体
+Battle.Hud.GoalAbyss: 時間切れまで耐えれば勝ち
+Battle.Hud.GoalSeat: 時間内に化物を倒せ
+Battle.Hud.HintAbyss: 左クリック  短く=噛む  長く=光の柱  離さず=薙ぎ払い　／　右クリック=大技　／　V=見え方
+Battle.Hud.HintSeat: マウス=向き　左クリック=撃つ (撃たずにいると溜め撃ち)　右クリック=かわす　Shift=加速　／　近いほど効く
+Battle.Hud.ViewTurret: 見え方: 砲台
+Battle.Hud.ViewEye: 見え方: 目
 ClientOptions.CatFlight: 3D の戦い
 FlightView.Sickness: 酔い対策
 FlightView.PresetNone: なし

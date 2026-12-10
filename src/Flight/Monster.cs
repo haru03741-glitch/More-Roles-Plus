@@ -116,6 +116,18 @@ internal static unsafe class Monster
     private const float FeedSec = 1.5f;  // 当てると大技のゲージが早まる秒
     // 確かめ用 (bridge): 攻撃のボタンを sec 秒押す
     internal static void PressAttack(float sec) => _forceAtkUntil = FlightWire.Mono() + sec;
+    // 攻撃のボタンを押している長さを 3 段の目盛りで (画面の棒): 負 = 押していない・0〜1/3 = 離せば噛む・1/3〜2/3 = 柱を溜めて吐く・1 = 薙ぎ払い
+    internal static float PressMeter
+    {
+        get
+        {
+            double now = FlightWire.Mono();
+            if (_sweep != 0 && _tongueAt >= 0) return 1f;
+            if (_atkMode == 1 && _atkPrev) return (float)Math.Clamp((now - _atkAt) / TapMax, 0.0, 1.0) / 3f;
+            if (_atkMode == 2 && _atkPrev && _tongueAt >= 0) return 1f / 3f + (float)Math.Clamp((now - _tongueAt) / (TongueCharge + TongueOut), 0.0, 1.0) / 3f;
+            return -1f;
+        }
+    }
     internal static int Bites, Tongues, Grabs; // 確認用: 申告した数・引かれた数
     // 化物の人の照準の色 (0 普段・1 今押せば噛める・2 今の向きの柱の線上に船がいる・3 技が当たった) と、柱をまた出せるまでの割合 (0..1)
     internal static int AimTint { get; private set; }

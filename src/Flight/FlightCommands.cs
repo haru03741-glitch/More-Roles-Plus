@@ -139,6 +139,8 @@ internal static class FlightCommands
                         else if (op == "bite") Monster.ForceHold = false;
                         else if (op == "tongue") Monster.ForceTongue = true;
                         // 自分が船の時: 的の化物に柱を撃たせる (席の画面の確かめ用)
+                        // 化物の画面の見え方を替える (V と同じ)
+                        else if (op == "view") Arena.ToggleMonsterView();
                         else if (op == "dummybeam") { if (!Arena.DebugDummyBeam()) { reply("ERR flight battle dummybeam (enter as a ship first)"); return; } }
                         // 攻撃のボタンを押す (本物の押下と同じ道): attack <秒> (0.1 = 噛みつき・1 = 柱・3 = 薙ぎ払い)
                         else if (op == "attack" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float asec)) Monster.PressAttack(asec);
@@ -170,6 +172,10 @@ internal static class FlightCommands
                                 case "rangemul": Battle.RangeFarMul = bv; break;
                                 case "tonguewait": Monster.TongueWait = bv; break;
                                 case "pull": Monster.PullSpeed = bv; break;
+                                case "camlift": Arena.TurretLift = bv; break;
+                                case "camlook": Arena.TurretLook = bv; break;
+                                case "camback": Arena.TurretBack = bv; break;
+                                case "camside": Arena.TurretSide = bv; break;
                                 default: reply("ERR flight battle set " + args[2]); return;
                             }
                         }

@@ -620,7 +620,8 @@ internal static class Battle
     {
         if (now < _alarmAt || MeetingHud.Instance) return;
         _alarmAt = now + 1.0;
-        if (Menu.ClientOptions.SabotageFlash.Value) PortKit.Flash(AlarmRed, 0.9f);
+        // 3D の間は全画面を赤く光らせない (照準と的が読めなくなる・残り時間は 3D の画面の上に出る)
+        if (Menu.ClientOptions.SabotageFlash.Value && !Arena.Active) PortKit.Flash(AlarmRed, 0.9f);
         var ship = ShipStatus.Instance;
         if (Menu.ClientOptions.SabotageAlarm.Value && ship && ship.SabotageSound && SoundManager.Instance)
             SoundManager.Instance.PlaySound(ship.SabotageSound, false, 1f, null);
@@ -716,6 +717,7 @@ internal static class Battle
     private static Lifespan _readoutLife;
     private static HudReadout _readout;
     private static int _shownSec = -1, _shownHull = -1, _shownMonster = -1;
+    private static bool _shownOn;
 
     // 毎フレーム (Plugin の Update から)
     internal static void Tick()
@@ -770,9 +772,11 @@ internal static class Battle
         }
         int sec = Mathf.CeilToInt(Left);
         int hull = Mathf.CeilToInt(HullHp / HullMax * 100f), monster = Mathf.CeilToInt(MonsterHp / MonsterMax * 100f);
-        if (sec == _shownSec && hull == _shownHull && monster == _shownMonster) return;
-        _shownSec = sec; _shownHull = hull; _shownMonster = monster;
-        _readout.Set(true, new Text("Battle.Readout").With("sec", sec).With("hull", hull).With("monster", monster), Left / Mathf.Max(DurationSec, 1f));
+        // 3D の間は 3D の画面 (FlightHud) が同じ物を出すので、2D の札は隠す
+        bool show = !Arena.Active;
+        if (sec == _shownSec && hull == _shownHull && monster == _shownMonster && show == _shownOn) return;
+        _shownSec = sec; _shownHull = hull; _shownMonster = monster; _shownOn = show;
+        _readout.Set(show, new Text("Battle.Readout").With("sec", sec).With("hull", hull).With("monster", monster), Left / Mathf.Max(DurationSec, 1f));
     }
 
     // 船が替わった・試合を抜けた: 配る物なしで手元を片付ける

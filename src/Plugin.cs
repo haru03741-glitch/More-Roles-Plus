@@ -204,6 +204,7 @@ public class Ticker : MonoBehaviour
         Roles.RewindCinematic.Tick();
         Roles.KatanaCinematic.Tick();
         Flight.Arena.Tick();
+        Flight.FlightHud.Tick();
         Flight.FlightWire.Tick();
         Flight.Battle.Tick();
         Flight.MapEngines.Tick();
