@@ -60,6 +60,7 @@ Shader "MRP/FlightToon"
 
             float4 _MrpFltLight;   // xyz = 光の来る向き (世界)・w = 強さ
             float4 _MrpFltSky;     // rgb = 遠くの色・a = 霞む距離
+            float4 _MrpFltVeil;    // 映像の霧: x = 濃さ (0 = 無し)・y = 掛かり始める距離・z = そこから掛かり切るまでの距離
             float4 _MrpFltRim;     // rgb = 縁の照り返しの色・a = 強さ
             float4 _MrpFltAmb;     // rgb = 場所の光の色 (宇宙 = 白・夜の街 = 赤みの暗さ) を掛ける
             float4 _MrpFltLights[8]; // 一瞬だけ照らす光 4 つ = (位置・届く距離) (色 × 明るさ・0)
@@ -1076,6 +1077,8 @@ Shader "MRP/FlightToon"
                 float fog = saturate(d / max(_MrpFltSky.a, 1.0));
                 c = lerp(c, _MrpFltSky.rgb, fog * fog * 0.7 * (1.0 - glow));
                 c += BossScatter(i.wp);
+                // 映像の霧は光る所も散る光も一緒に霞へ沈める (遠くの物を霧の向こうへ隠す)
+                c = lerp(c, _MrpFltSky.rgb, _MrpFltVeil.x * saturate((d - _MrpFltVeil.y) / max(_MrpFltVeil.z, 1.0)));
                 return half4(c, BossOcc(i.wp));
             }
             ENDCG
@@ -1095,9 +1098,10 @@ Shader "MRP/FlightToon"
             float _Outline;
             fixed4 _OutlineColor;
             float4 _MrpFltSky;
+            float4 _MrpFltVeil;
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 smooth : TEXCOORD1; float2 uv : TEXCOORD2; float4 c0 : TEXCOORD3; float4 c1 : TEXCOORD4; float4 c2 : TEXCOORD5; };
-            struct v2f { float4 pos : SV_POSITION; float fog : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float2 fog : TEXCOORD0; };
 
             v2f vert(appdata v)
             {
@@ -1120,13 +1124,15 @@ Shader "MRP/FlightToon"
                 clip.xy += nc * _Outline * clip.w * 2.0 * saturate(ps) * wgt;
                 o.pos = maku ? float4(0, 0, 0, 1) : clip;
                 float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
-                o.fog = saturate(distance(_WorldSpaceCameraPos, wp) / max(_MrpFltSky.a, 1.0));
+                float wd = distance(_WorldSpaceCameraPos, wp);
+                o.fog.x = saturate(wd / max(_MrpFltSky.a, 1.0));
+                o.fog.y = _MrpFltVeil.x * saturate((wd - _MrpFltVeil.y) / max(_MrpFltVeil.z, 1.0));
                 return o;
             }
 
             fixed4 frag(v2f i) : SV_Target
             {
-                return fixed4(lerp(_OutlineColor.rgb, _MrpFltSky.rgb, i.fog * i.fog * 0.7), 0);
+                return fixed4(lerp(lerp(_OutlineColor.rgb, _MrpFltSky.rgb, i.fog.x * i.fog.x * 0.7), _MrpFltSky.rgb, i.fog.y), 0);
             }
             ENDCG
         }

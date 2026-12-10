@@ -26,6 +26,15 @@ internal static class FlightCommands
                         reply(r == "ok" ? "OK flight enter" : "ERR flight " + r);
                         return;
                     }
+                case "fog":
+                    {
+                        // fog <0..1> [霞む距離]: 確かめ用。映像の霧の濃さを手で決める
+                        float G(int k, float d) => args.Length > k && float.TryParse(args[k], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : d;
+                        FlightCity.FogDist = G(2, FlightCity.FogDist);
+                        FlightCity.Fog(G(1, 0f));
+                        reply($"OK flight fog {G(1, 0f)} dist={FlightCity.FogDist}");
+                        return;
+                    }
                 case "nest":
                     {
                         // nest [0|1] [大きさ] [巣の高さ] [巣の半径]: 戦いと同じ夜の街の巣に一人で入る (1 = 自分が化物・0 = 自分はスケルドで化物は的)

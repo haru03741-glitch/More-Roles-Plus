@@ -453,6 +453,7 @@ internal static unsafe class FlightCity
     // 化物の力の天気 (MonsterWeather が書く): 夕暮れの色・霧雨・倒した後の晴れ間 (0..1)。街の霞の色と霞む距離を動かす
     // (霞の色は空・壁の照り返し・映り込み・霧の全部が読むので、ここで変えれば街全体が同じ空の下になる)
     private static float _wDusk, _wRain, _wClear;
+    internal static float FogDist = 520f;
     private static bool _wDirty;
 
     internal static void Weather(float dusk, float rain, float clear)
@@ -460,6 +461,20 @@ internal static unsafe class FlightCity
         if (Math.Abs(dusk - _wDusk) <= 0.004f && Math.Abs(rain - _wRain) <= 0.004f && Math.Abs(clear - _wClear) <= 0.004f
             && (dusk == 0f) == (_wDusk == 0f) && (rain == 0f) == (_wRain == 0f) && (clear == 0f) == (_wClear == 0f)) return;
         _wDusk = dusk; _wRain = rain; _wClear = clear;
+        _wDirty = true;
+        if (Active) ApplyDark(_dark);
+    }
+
+    // 映像の霧 (0..1): 街ごと近くから霞ませ、霞の色を夕方の灰へ寄せる。濃い間は遠くの物が霞に沈んで見えない
+    private static float _wFog;
+    private static Vector4 _veilV;
+    private static readonly int _veilId = Shader.PropertyToID("_MrpFltVeil");
+    internal static void Fog(float k)
+    {
+        if (Math.Abs(k - _wFog) <= 0.004f && (k == 0f) == (_wFog == 0f)) return;
+        _wFog = k;
+        _veilV.x = k; _veilV.y = 260f; _veilV.z = FogDist;
+        Shader.SetGlobalVector(_veilId, _veilV);
         _wDirty = true;
         if (Active) ApplyDark(_dark);
     }
@@ -484,6 +499,8 @@ internal static unsafe class FlightCity
         sd += (3600f - sd) * _wRain;
         sr += (0.055f - sr) * _wClear; sg += (0.012f - sg) * _wClear; sb += (0.022f - sb) * _wClear;
         sd += (6500f - sd) * _wClear;
+        sr += (0.17f - sr) * _wFog; sg += (0.12f - sg) * _wFog; sb += (0.11f - sb) * _wFog;
+        sd += (FogDist - sd) * _wFog;
         _skyV.x = sr * k; _skyV.y = sg * k; _skyV.z = sb * k; _skyV.w = sd;
         Shader.SetGlobalVector(_skyId, _skyV);
         // 縁の光と塵は 0.02 刻みで変わった時だけ (シムへ値を渡し直すのは重い)
