@@ -1112,6 +1112,13 @@ internal static unsafe class Arena
             sag[4] = MonsterFx.Charge; sag[5] = MonsterFx.FlashR; sag[6] = MonsterFx.Flash; sag[7] = MonsterQuake.Camera;
             FlightNative.Sag(_world, sag);
             boss.w *= MonsterFx.Light;
+            // 映像の霧に沈んでいる間は、化物の光も霧の向こう (光で居場所が見えない)
+            if (bossK >= 0)
+            {
+                float cx = _camOut[0] - boss.x, cy = _camOut[1] - boss.y, cz = _camOut[2] - boss.z;
+                float veil = FlightCity.VeilAt(MathF.Sqrt(cx * cx + cy * cy + cz * cz));
+                if (veil > 0f) boss.w *= 1f - veil;
+            }
             float bdist = -1f;
             if (bossK >= 0 && _local >= 0)
             {

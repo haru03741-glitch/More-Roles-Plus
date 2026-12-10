@@ -9,6 +9,8 @@ namespace MoreRolesPlus.Flight;
 // 曲がって伸びる物の芯 = 'MRPC'・本数 → 本ごとに (始まりのコマ・コマ数・点の数・太さ) とコマごとの点。点の間に根の節を並べる。
 // 台本の出来事 = 'MRPX'・個数 → 個数 × (時刻・種類・船の枠・数値 7 つ)。
 //   種類 1 = 出す (位置 3・向き 4) / 2 = 消す / 3 = 爆発させて消す / 4 = 弾 (出た所 3・速度 3・寿命)。枠 -1 = 見ている人の船
+//   種類 5 = 霧の値 (濃さ・掛かり始める距離・掛かり切るまでの距離・街の霞む距離・1 なら前の値から補わずに切り替える)。値の間は時刻で補う
+//   種類 6 = 街の停電の前線を化物の巣から広げる (始まりの半径・速さ・端に届いてから暗いままの秒・戻る秒)
 internal static class FlightCine
 {
     private struct Act { public float T; public int Kind, Slot; public float A, B, C, D, E, F, G; }
@@ -28,6 +30,10 @@ internal static class FlightCine
     private const int TrackProps = 12, CurveSegs = 13, MaxCurves = 4;
     private static int _frames;
     private static float _rate;
+    // 霧の値 (時刻の順)。_fogAt = 今の時刻より前の最後の値の番号
+    private struct FogKey { public float T, K, Start, Range, Dist; public bool Cut; }
+    private static FogKey[] _fog = Array.Empty<FogKey>();
+    private static int _fogAt;
     internal static bool On { get; private set; }
     internal static int Count => _acts.Length;
 
@@ -37,6 +43,7 @@ internal static class FlightCine
         _acts = Array.Empty<Act>();
         _props = Array.Empty<Prop>();
         _curves = Array.Empty<Curve>();
+        _fog = Array.Empty<FogKey>();
         _data = null;
         if (!Arena.CineLoad(data)) return false;
         _data = data;
@@ -65,6 +72,7 @@ internal static class FlightCine
         at += 8;
         if (n < 0 || n > 4096 || at + (long)n * Stride > d.Length) return Array.Empty<Act>();
         var acts = new Act[n];
+        var fog = new System.Collections.Generic.List<FogKey>();
         float last = float.NegativeInfinity;
         for (int i = 0; i < n; i++)
         {
@@ -74,7 +82,9 @@ internal static class FlightCine
             // 時刻の順に並んでいない台本は使わない (途中から再生する時に、どこまで済んだかを番号 1 つで持つため)
             if (!(acts[i].T >= last)) return Array.Empty<Act>();
             last = acts[i].T;
+            if (acts[i].Kind == 5) fog.Add(new FogKey { T = acts[i].T, K = acts[i].A, Start = acts[i].B, Range = acts[i].C, Dist = acts[i].D, Cut = acts[i].E > 0.5f });
         }
+        _fog = fog.ToArray();
         at += (long)n * Stride;
         if (at + 8 <= d.Length && BitConverter.ToUInt32(d, (int)at) == 0x4350524Du)
         {
@@ -121,6 +131,11 @@ internal static class FlightCine
         }
         _next = i;
         Pose(t);
+        // 停電の前線は、最後に始まった物を今の時刻まで進めた所から
+        bool front = false;
+        for (int k = i - 1; k >= 0 && !front; k--)
+            if (_acts[k].Kind == 6) { Front(ref _acts[k], t); front = true; }
+        if (!front && _frontOn) { _frontOn = false; MonsterFx.CineFrontOff(); }
         for (int s = 1; s < last.Length; s++)
         {
             if (last[s] >= 0) Spawn(ref _acts[last[s]]);
@@ -134,6 +149,9 @@ internal static class FlightCine
         Remove(a.Slot, false);
         if (Arena.CineSpawn(a.Slot, ModelBank.Drone, new Vector3(a.A, a.B, a.C), new Quaternion(a.D, a.E, a.F, a.G))) _mine |= 1u << a.Slot;
     }
+
+    private static bool _frontOn;
+    private static void Front(ref Act a, float t) { _frontOn = true; MonsterFx.CineFront(t - a.T, a.A, a.B, a.C, a.D); }
 
     private static void Remove(int slot, bool explode)
     {
@@ -162,6 +180,7 @@ internal static class FlightCine
                 int f = Time.frameCount;
                 if (f != _shotFrame) { _shotFrame = f; FlightSound.Fire(false, a.Slot < 0 ? 1f : 0.45f); }
             }
+            else if (a.Kind == 6) Front(ref a, t);
         }
     }
 
@@ -170,6 +189,7 @@ internal static class FlightCine
         if (!On) return;
         On = false;
         Arena.CineHideAim = false;
+        if (_fog.Length > 0) FlightCity.Fog(0f);
         for (int s = 1; s < FlightNative.MaxShips; s++) Remove(s, false);
         for (int i = 0; i < _props.Length; i++) { Arena.CinePropHide(i); _props[i].Sent = false; }
         for (int c = 0; c < _curves.Length; c++) HideCurve(c);
@@ -219,11 +239,27 @@ internal static class FlightCine
         }
     }
 
+    // 霧を時刻 t の値へ (次の値が切り替えの印つきなら、そこまで今の値のまま)
+    private static void PoseFog(float t)
+    {
+        int n = _fog.Length;
+        if (n == 0) return;
+        if (_fogAt >= n || _fog[_fogAt].T > t) _fogAt = 0;
+        while (_fogAt + 1 < n && _fog[_fogAt + 1].T <= t) _fogAt++;
+        ref FogKey a = ref _fog[_fogAt];
+        if (a.T > t) { FlightCity.Fog(0f); return; }
+        if (_fogAt + 1 >= n || _fog[_fogAt + 1].Cut) { FlightCity.Fog(a.K, a.Start, a.Range, a.Dist); return; }
+        ref FogKey b = ref _fog[_fogAt + 1];
+        float u = b.T > a.T ? (t - a.T) / (b.T - a.T) : 1f;
+        FlightCity.Fog(a.K + (b.K - a.K) * u, a.Start + (b.Start - a.Start) * u, a.Range + (b.Range - a.Range) * u, a.Dist + (b.Dist - a.Dist) * u);
+    }
+
     // 置き物を時刻 t の姿勢へ (前後のコマの間を補う)
     private const int PropStride = 11 * 4;
     private static void Pose(float t)
     {
         if (_data == null || _frames < 2) return;
+        PoseFog(t);
         float f = Math.Clamp(t * _rate, 0f, _frames - 1);
         PoseCurves(f);
         int i0 = Math.Min((int)f, _frames - 2);
@@ -254,6 +290,9 @@ internal static class FlightCine
         On = false;
         _mine = 0;
         _next = 0;
+        _fogAt = 0;
+        _frontOn = false;
+        if (_fog.Length > 0) FlightCity.Fog(0f);
         Arena.CineHideAim = false;
         Arena.CinePropForget();
         for (int i = 0; i < _props.Length; i++) _props[i].Sent = false;

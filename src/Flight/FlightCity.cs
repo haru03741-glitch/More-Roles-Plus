@@ -465,15 +465,21 @@ internal static unsafe class FlightCity
         if (Active) ApplyDark(_dark);
     }
 
-    // 映像の霧 (0..1): 街ごと近くから霞ませ、霞の色を夕方の灰へ寄せる。濃い間は遠くの物が霞に沈んで見えない
-    private static float _wFog;
+    // 映像の霧 (0..1): 街ごと近くから霞ませ、霞の色を夕方の灰へ寄せる。濃い間は遠くの物が霞に沈んで見えない。
+    // start = 船や化物に掛かり始める距離・range = そこから掛かり切るまでの距離・dist = 街の霞む距離
+    private static float _wFog, _wFogDist = 520f;
     private static Vector4 _veilV;
     private static readonly int _veilId = Shader.PropertyToID("_MrpFltVeil");
-    internal static void Fog(float k)
+    internal static void Fog(float k) => Fog(k, 260f, FogDist, FogDist);
+    // カメラから d 離れた物に掛かる映像の霧 (0..1)
+    internal static float VeilAt(float d) => _wFog <= 0f ? 0f : _wFog * Math.Clamp((d - _veilV.y) / Math.Max(_veilV.z, 1f), 0f, 1f);
+    internal static void Fog(float k, float start, float range, float dist)
     {
-        if (Math.Abs(k - _wFog) <= 0.004f && (k == 0f) == (_wFog == 0f)) return;
+        if (Math.Abs(k - _wFog) <= 0.004f && (k == 0f) == (_wFog == 0f)
+            && (k == 0f || (Math.Abs(start - _veilV.y) <= 1f && Math.Abs(range - _veilV.z) <= 1f && Math.Abs(dist - _wFogDist) <= 1f))) return;
         _wFog = k;
-        _veilV.x = k; _veilV.y = 260f; _veilV.z = FogDist;
+        _wFogDist = dist;
+        _veilV.x = k; _veilV.y = start; _veilV.z = range;
         Shader.SetGlobalVector(_veilId, _veilV);
         _wDirty = true;
         if (Active) ApplyDark(_dark);
@@ -500,7 +506,7 @@ internal static unsafe class FlightCity
         sr += (0.055f - sr) * _wClear; sg += (0.012f - sg) * _wClear; sb += (0.022f - sb) * _wClear;
         sd += (6500f - sd) * _wClear;
         sr += (0.17f - sr) * _wFog; sg += (0.12f - sg) * _wFog; sb += (0.11f - sb) * _wFog;
-        sd += (FogDist - sd) * _wFog;
+        sd += (_wFogDist - sd) * _wFog;
         _skyV.x = sr * k; _skyV.y = sg * k; _skyV.z = sb * k; _skyV.w = sd;
         Shader.SetGlobalVector(_skyId, _skyV);
         // 縁の光と塵は 0.02 刻みで変わった時だけ (シムへ値を渡し直すのは重い)

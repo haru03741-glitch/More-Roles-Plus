@@ -96,6 +96,17 @@ internal static class MonsterFx
         }
     }
 
+    // 映像: 巣から広がる停電の前線を 1 本だけにする (始まってから age 秒たった所から)。地響きと天気は動かさない
+    internal static void CineFront(float age, float r0, float speed, float hold, float restore)
+    {
+        _wn = 0;
+        Add(KSpread, r0, speed, 1f, hold, restore);
+        _w[0].T = Math.Max(age, 0f);
+    }
+
+    // 映像を前線の始まる前へ戻した: 前線を消す
+    internal static void CineFrontOff() => _wn = 0;
+
     // 大技: cue 0 = 予告の始まり・それ以外 = 技が出た瞬間
     internal static void OnRite(int cue)
     {

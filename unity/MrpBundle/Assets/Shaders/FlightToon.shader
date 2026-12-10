@@ -1078,7 +1078,13 @@ Shader "MRP/FlightToon"
                 c = lerp(c, _MrpFltSky.rgb, fog * fog * 0.7 * (1.0 - glow));
                 c += BossScatter(i.wp);
                 // 映像の霧は光る所も散る光も一緒に霞へ沈める (遠くの物を霧の向こうへ隠す)
-                c = lerp(c, _MrpFltSky.rgb, _MrpFltVeil.x * saturate((d - _MrpFltVeil.y) / max(_MrpFltVeil.z, 1.0)));
+                // 沈む先の色は、その向きの空の色 (地平は霞の色・上へ行くほど夜空)。掛かり切った物は空と見分けが付かない
+                float veil = _MrpFltVeil.x * saturate((d - _MrpFltVeil.y) / max(_MrpFltVeil.z, 1.0));
+                if (veil > 0.0)
+                {
+                    float ve = (i.wp.y - _WorldSpaceCameraPos.y) / max(d, 1.0);
+                    c = lerp(c, float3(0.004, 0.0015, 0.003) + _MrpFltSky.rgb * (exp(-max(ve + 0.02, 0.0) * 9.0) * 1.05), veil);
+                }
                 return half4(c, BossOcc(i.wp));
             }
             ENDCG
@@ -1101,7 +1107,7 @@ Shader "MRP/FlightToon"
             float4 _MrpFltVeil;
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 smooth : TEXCOORD1; float2 uv : TEXCOORD2; float4 c0 : TEXCOORD3; float4 c1 : TEXCOORD4; float4 c2 : TEXCOORD5; };
-            struct v2f { float4 pos : SV_POSITION; float2 fog : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float3 fog : TEXCOORD0; };
 
             v2f vert(appdata v)
             {
@@ -1127,12 +1133,13 @@ Shader "MRP/FlightToon"
                 float wd = distance(_WorldSpaceCameraPos, wp);
                 o.fog.x = saturate(wd / max(_MrpFltSky.a, 1.0));
                 o.fog.y = _MrpFltVeil.x * saturate((wd - _MrpFltVeil.y) / max(_MrpFltVeil.z, 1.0));
+                o.fog.z = exp(-max((wp.y - _WorldSpaceCameraPos.y) / max(wd, 1.0) + 0.02, 0.0) * 9.0) * 1.05;
                 return o;
             }
 
             fixed4 frag(v2f i) : SV_Target
             {
-                return fixed4(lerp(lerp(_OutlineColor.rgb, _MrpFltSky.rgb, i.fog.x * i.fog.x * 0.7), _MrpFltSky.rgb, i.fog.y), 0);
+                return fixed4(lerp(lerp(_OutlineColor.rgb, _MrpFltSky.rgb, i.fog.x * i.fog.x * 0.7), float3(0.004, 0.0015, 0.003) + _MrpFltSky.rgb * i.fog.z, i.fog.y), 0);
             }
             ENDCG
         }
