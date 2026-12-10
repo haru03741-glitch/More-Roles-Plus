@@ -9,6 +9,7 @@ internal static unsafe class FlightNative
 {
     internal const int BoltStride = 24;
     internal const int MaxShips = 8;
+    internal const int MaxFreeBeams = 4;
     internal const int MaxScars = 4;
     internal const int MaxDents = 6;
     internal const int MaxCracks = 12;
@@ -111,6 +112,8 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int*, float> Seg;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, int> AbyssSeg;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, int> AbyssBite;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, float*, float, float, void> FreeBeam;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int> FreeBeamSeg;
     internal static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int> CineLoad;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float, float> CineCtl;
 
@@ -159,6 +162,8 @@ internal static unsafe class FlightNative
             Seg = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int*, float>)Need("mrp_flt_seg");
             AbyssSeg = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, int>)Need("mrp_flt_abyss_seg");
             AbyssBite = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, int>)Need("mrp_flt_abyss_bite");
+            FreeBeam = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float*, float, float, void>)Need("mrp_flt_free_beam");
+            FreeBeamSeg = (delegate* unmanaged[Cdecl]<IntPtr, float*, int>)Need("mrp_flt_free_beam_seg");
             CineLoad = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int>)Need("mrp_flt_cine_load");
             CineCtl = (delegate* unmanaged[Cdecl]<IntPtr, int, float, float>)Need("mrp_flt_cine_ctl");
             // 構造体の大きさが C++ と違えば口を開けない (片方だけ欄を足した時に壊れた値で動かさない)

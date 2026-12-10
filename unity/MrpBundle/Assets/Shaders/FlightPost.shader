@@ -160,7 +160,9 @@ Shader "MRP/FlightPost"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
-            // 空気の揺らぎで画面の向こうがずれる量。柱の熱い空気は昇りながら細かく揺れ、衝撃の殻は縁で外へ曲げる
+            // 空気の揺らぎで画面の向こうがずれる量。柱の熱い空気は昇りながら細かく揺れ、衝撃の殻は縁で外へ曲げる。
+            // 柱の揺らぎは軸の上では 0 にする (光っている柱そのものは曲がらず、まわりの熱い空気の向こうだけがちらつく)。
+            // ずれは 1 画素ほどの細かいちらつきにとどめる: 波を粗く大きくすると、真っすぐな縁がのこぎりの歯の形に見える
             float2 Warp(float2 uv)
             {
                 float2 o = float2(0, 0);
@@ -172,10 +174,14 @@ Shader "MRP/FlightPost"
                     float2 p = uv * float2(asp, 1.0) - a;
                     float h = saturate(dot(p, ab) / max(dot(ab, ab), 1e-6));
                     float dd = length(p - ab * h);
-                    float m = _Post5.x * exp(-dd / _Post5.y);
-                    float n1 = sin(uv.x * 173.0 + uv.y * 91.0 - tm * 9.1) * sin(uv.y * 211.0 + uv.x * 37.0 - tm * 13.7);
-                    float n2 = sin(uv.y * 157.0 + tm * 11.3) * sin(uv.x * 199.0 - uv.y * 71.0 + tm * 7.9);
-                    o += float2(n1, n2) * (0.003 * m);
+                    float x = dd / _Post5.y;
+                    float m = _Post5.x * exp(-x) * smoothstep(0.06, 0.4, x);
+                    float2 q = uv * float2(asp, 1.0);
+                    // 大きな塊がゆっくり昇り、その中で細かい筋が速く揺れる (塊で筋の位相をずらして、格子の模様に見せない)
+                    float lump = sin(q.y * 53.0 - tm * 2.6 + 1.9 * sin(q.x * 41.0 + tm * 1.3));
+                    float n1 = sin(q.x * 470.0 + q.y * 140.0 - tm * 19.0 + 2.6 * lump);
+                    float n2 = sin(q.y * 560.0 - q.x * 90.0 - tm * 27.0 + 2.2 * sin(q.x * 170.0 - tm * 6.0));
+                    o += float2(n1 * (0.65 + 0.35 * lump), n2 * 0.6) * (0.0011 * m);
                 }
                 if (_Post5.w > 0.0)
                 {

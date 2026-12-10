@@ -83,10 +83,22 @@ internal static unsafe class Arena
     internal const int CineProps = 64;
     private static readonly Transform[] CinePropT = new Transform[CineProps];
     private static readonly bool[] CinePropOn = new bool[CineProps];
+    // 光の柱を出している枠 (形の物を持たず、戦いの柱と同じ描き方へ毎フレーム渡す)
+    private static readonly bool[] CinePropBeam = new bool[CineProps];
 
     internal static void CinePropSet(int h, int model, bool vis, Vector3 p, Quaternion q, Vector3 s)
     {
         if (!Active || !_root || h < 0 || h >= CineProps) return;
+        if (model == ModelBank.Pillar)
+        {
+            // 置き物の縦の軸が柱の向き・縦の大きさが長さ・横の大きさが太さ
+            if (!vis) { CinePropHide(h); return; }
+            float* bp = stackalloc float[3] { p.x, p.y, p.z };
+            float* bd = stackalloc float[3] { 2f * (q.x * q.y - q.w * q.z), 1f - 2f * (q.x * q.x + q.z * q.z), 2f * (q.y * q.z + q.w * q.x) };
+            FlightNative.FreeBeam(_world, h % FlightNative.MaxFreeBeams, bp, bd, s.y, s.x);
+            CinePropBeam[h] = true;
+            return;
+        }
         var t = CinePropT[h];
         if (t is null)
         {
@@ -120,7 +132,14 @@ internal static unsafe class Arena
 
     internal static void CinePropHide(int h)
     {
-        if (h < 0 || h >= CineProps || CinePropT[h] is null || !CinePropOn[h]) return;
+        if (h < 0 || h >= CineProps) return;
+        if (CinePropBeam[h])
+        {
+            CinePropBeam[h] = false;
+            if (_world != IntPtr.Zero) FlightNative.FreeBeam(_world, h % FlightNative.MaxFreeBeams, null, null, 0f, 0f);
+            return;
+        }
+        if (CinePropT[h] is null || !CinePropOn[h]) return;
         CinePropOn[h] = false;
         CinePropT[h].gameObject.SetActive(false);
     }
@@ -128,7 +147,11 @@ internal static unsafe class Arena
     // 場面を出た (置き物は場面の親ごと消える)
     internal static void CinePropForget()
     {
-        for (int i = 0; i < CineProps; i++) { CinePropT[i] = null; CinePropOn[i] = false; }
+        for (int i = 0; i < CineProps; i++)
+        {
+            if (CinePropBeam[i] && _world != IntPtr.Zero) FlightNative.FreeBeam(_world, i % FlightNative.MaxFreeBeams, null, null, 0f, 0f);
+            CinePropT[i] = null; CinePropOn[i] = false; CinePropBeam[i] = false;
+        }
     }
 
     // 映像の弾 (見た目だけ・傷は付けない)。owner < 0 = 自分の船
@@ -1109,7 +1132,7 @@ internal static unsafe class Arena
             _bossK = bossK;
             MonsterFx.Tick(fdt, bossK >= 0, boss.x + OriginX, boss.z);
             // 地面と空気の揺れ (柱を出しているかと柱の線は、どの画面でも描いている柱から)
-            float* seg = stackalloc float[7];
+            float* seg = stackalloc float[8];
             bool beamOn = bossK >= 0 && FlightNative.AbyssSeg(_world, bossK, seg) != 0;
             if (bossK >= 0)
             {
@@ -1121,7 +1144,11 @@ internal static unsafe class Arena
             else MonsterQuake.Tick(fdt, false, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, false, 0f);
             // 空と風 (街の場面だけ・巣の位置は化物が見えない間も前の値のまま)
             if (_cityStage) MonsterWeather.Tick(_world, fdt, bossK >= 0, boss.x, boss.z, OriginX, FlightParams.Values[_cruiseIdx]);
-            FlightPost.SetBeam(beamOn, seg);
+            // 柱のまわりの熱い空気の半径 (化物の柱は外の光の半径 40 に対して 260)。化物の柱が無ければ、船に付かない柱の分
+            float hot = 260f * FlightPost.BossScale;
+            bool hazeOn = beamOn;
+            if (!hazeOn && FlightNative.FreeBeamSeg(_world, seg) != 0) { hazeOn = true; hot = seg[7] * 6.5f; }
+            FlightPost.SetBeam(hazeOn, seg, hot);
             // 前線の放電と閃光は C++ が描く (場面の座標で渡す)・8 つ目はカメラの地面の揺れ
             float* sag = stackalloc float[8];
             sag[0] = boss.x; sag[1] = boss.z; sag[2] = MonsterFx.ArcR; sag[3] = MonsterFx.Arc;

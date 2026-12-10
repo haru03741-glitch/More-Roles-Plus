@@ -264,6 +264,10 @@ struct Crack { float p[3], n[3], r, k, born; int32_t bld, seed, alive; };
 // 船からちぎれて飛ぶ破片 (同じ動きの欠片の粒を 1 つ出し、ここは後ろに煙と火を引くだけ)。model 1 = 化物 (光と血を引く)
 struct Frag { float p[3], v[3]; float age, life, drag, emitT; int32_t alive, model; };
 
+// 船に付かない光の柱 (映像など。化物の技の柱と同じ殻で描く)。置いた側が消すまで出続ける。r = 外の光の半径
+const int MaxFreeBeams = 4;
+struct FreeBeam { float p[3], d[3], len, r; int32_t on; };
+
 struct World
 {
     float prm[MaxParams];
@@ -325,6 +329,7 @@ struct World
     float cineT, cinePrevT;         // 今の時刻と、出来事を出し終えた時刻 (秒)
     int32_t cineCam, cineShip;      // このフレームに表のカメラを使ったか・表が動かしている船の番号のビット (0 = 無し)
     float cineCamP[3], cineCamQ[4], cineFov;
+    FreeBeam freeBeam[MaxFreeBeams];
 };
 
 // 塊の細かさ (端末の粒の倍率 0.3..1)。塊の動きは端末ごとの見た目なので、余裕の小さい端末は層を厚くして塊の枠と割れる回数を減らす

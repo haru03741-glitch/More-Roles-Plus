@@ -435,6 +435,7 @@ inline void PutQuadC(uint8_t* out, int n, const V3* vs, const uint8_t (*col)[4],
 int WriteFlames(World* w, FrameArgs* a, V3 cam, V3 cr, V3 cu);
 int WriteMuzzle(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
 int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
+int WriteFreeBeams(World* w, FrameArgs* a, int n, V3 cam, V3 cu);
 int WriteSag(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
 
 static inline uint32_t Hash32(uint32_t x);
@@ -498,6 +499,7 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
     int n = WriteFlames(w, a, cam, cr, cu);
     n = WriteMuzzle(w, a, n, cam, cr, cu);
     n = WriteAbyss(w, a, n, cam, cr, cu);
+    n = WriteFreeBeams(w, a, n, cam, cu);
     n = WriteSag(w, a, n, cam, cr, cu);
     n = WriteMist(w, a, n, cam, cr);
     static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
@@ -1798,6 +1800,113 @@ static int WriteAbyssMotes(World* w, FrameArgs* a, int n, const Ship& s, V3 cam,
 const int AbyssSegs = 14;  // 柱の殻を軸に沿って区切る数 (太さを区切りごとに揺らす・目の近くほど細かい)
 const int AbyssSoot = 22;  // 柱の縁を先へ引かれていく煤の筋
 const int AbyssTrail = 36; // 消えた柱の通り道に残る煙の塊 (C# の MaxFx の枠もこの数で取る)
+// 光の柱の殻の輪の半径 (目の所 → 1500 先)。外から 焼けた空気・血の色の外の光・象牙色の中の光・白い芯
+static const float BeamR0[4] = { 62.0f, 40.0f, 20.0f, 8.0f }, BeamR1[4] = { 135.0f, 78.0f, 34.0f, 12.0f };
+
+// 光の柱の殻 4 層を書く (化物の技の柱と、船に付かない柱が同じ物を使う)。tp = 出どころ・td = 向き・L = 長さ・kk = 太さの倍率・
+// g0 = 明るさ・hitting = 先が物に当たっている (切り口のまま終える)。戻り = 書いた後の板の数
+static int WriteBeamShells(uint8_t* out, int n, int cap, V3 tp, V3 td, float L, float kk, float g0, bool hitting, float tm, V3 cam, V3 cu)
+{
+    static const float Cr[4][3] = { { 0.42f, 0.05f, 0.06f }, { 0.95f, 0.14f, 0.12f }, { 1.0f, 0.60f, 0.50f }, { 1.0f, 0.98f, 0.96f } };
+    // 白く飛ぶのは芯だけにする: 中の殻は芯より暗い薄紅・外の殻は濃い血の色 (重ねて白へ届かない明るさ)
+    static const float Gain[4] = { 14.0f, 30.0f, 26.0f, 96.0f };
+    static const float Pw[4] = { 2.4f, 1.7f, 1.1f, 0.45f };  // 輪郭への薄れ方 (外の殻ほどやわらかい)
+    static const int Lv[4] = { 3, 0, 1, 2 };   // シェーダの層 (0 外の光・1 中の光・2 白い芯・3 焼けた空気)
+    static const int Sides[4] = { 12, 10, 10, 6 };
+    V3 u0 = norm(cross(td, fabsf(td.y) < 0.9f ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }), cu);
+    V3 v0 = cross(td, u0);
+    for (int l = 0; l < 4; l++)
+    {
+        int S = Sides[l];
+        if (n + S * AbyssSegs > cap) break;
+        float lv = (float)Lv[l] * 2.0f;
+        float g = Gain[l] * g0;
+        // 付け根は細く暗い所から立ち上がる (写真の面から光が絞り出される)。
+        // 輪の頂点 (位置と明るさ) は輪ごとに 1 回だけ作り、前の輪と今の輪をつないで面にする
+        V3 ringP[2][12];
+        float ringW[2][12];
+        float da = 0;
+        for (int j = 0; j <= AbyssSegs; j++)
+        {
+            float f = powf((float)j / AbyssSegs, 1.5f), dist = L * f;
+            // 目から先へ流れる塊 (620 ごと・1 秒に 1400 進む) と、縁の細かい沸き
+            float ph = dist / 620.0f - tm * 2.3f;
+            float lump = sinf(6.2831853f * (ph - floorf(ph)));
+            lump = lump > 0 ? lump * lump : 0;
+            float boil = 0.06f * sinf(dist * 0.031f - tm * 29.0f + l * 1.7f) + 0.04f * sinf(dist * 0.057f - tm * 43.0f + l);
+            float wid = BeamR0[l] + (BeamR1[l] - BeamR0[l]) * clampf(dist / 1500.0f, 0, 1.3f);
+            // 塊で膨らみ縁が沸くのは外の 2 層 (光に焼かれた空気) だけ。光そのもの (中の光と白い芯) は太さを保って真っすぐ通る
+            float wob = l < 2 ? (l == 0 ? 0.08f : 0.12f) * lump + boil : 0.2f * boil;
+            float wr = j == 0 ? BeamR0[l] * kk * 0.5f : wid * kk * (1.0f + wob);
+            // 先: 物に当たっていれば切り口のまま・当たっていなければ先の 1 割で溶けて消える
+            float gr = j == 0 ? 0.0f : (hitting ? 1.0f : clampf((1.0f - f) / 0.12f, 0, 1));
+            V3 pc = tp + td * dist;
+            V3* rp = ringP[j & 1];
+            float* rw = ringW[j & 1];
+            for (int q = 0; q < S; q++)
+            {
+                float ang = 6.2831853f * q / S;
+                V3 nq = u0 * cosf(ang) + v0 * sinf(ang);
+                rp[q] = pc + nq * wr;
+                // 見る線を軸に沿う分と横切る分に分ける。輪郭への薄れは横切る分と面の向きから、
+                // 明るさは軸とのなす角から: 軸に沿って覗くほど見る線が光の中を長く通るので明るい (上限 3.5 倍)。
+                // 化物を操る人は柱をほぼ真後ろから見るので、これが無いと自分の柱が細く暗い筋にしか見えない
+                V3 vd = norm(cam - rp[q], cu);
+                V3 vp = vd - td * dot(vd, td);
+                float sn = len(vp);
+                float nv = sn > 1e-3f ? fabsf(dot(nq, vp)) / sn : 1.0f;
+                float thick = 1.0f / (sn > 0.28f ? sn : 0.28f);
+                // 手前と奥の壁の 2 枚が重なって足されるので半分ずつ
+                rw[q] = powf(nv, Pw[l]) * g * 0.5f * thick * gr;
+            }
+            if (j > 0)
+            {
+                const V3* pp = ringP[(j - 1) & 1];
+                const float* pw = ringW[(j - 1) & 1];
+                float xa = 13.0f + da / 4096.0f, xb = 13.0f + dist / 4096.0f;
+                for (int q = 0; q < S; q++)
+                {
+                    int q1 = (q + 1) % S;
+                    V3 vs[4] = { pp[q], pp[q1], rp[q1], rp[q] };
+                    const float ws[4] = { pw[q], pw[q1], rw[q1], rw[q] };
+                    uint8_t col[4][4];
+                    for (int c4 = 0; c4 < 4; c4++)
+                    {
+                        col[c4][0] = (uint8_t)clampf(Cr[l][0] * ws[c4], 0, 255);
+                        col[c4][1] = (uint8_t)clampf(Cr[l][1] * ws[c4], 0, 255);
+                        col[c4][2] = (uint8_t)clampf(Cr[l][2] * ws[c4], 0, 255);
+                        col[c4][3] = 0;
+                    }
+                    float ua = (float)q / S, ub = (float)(q + 1) / S;
+                    float uv[4][2] = { { xa, lv + ua }, { xa, lv + ub }, { xb, lv + ub }, { xb, lv + ua } };
+                    PutQuadC(out, n++, vs, col, uv);
+                }
+            }
+            da = dist;
+        }
+    }
+    return n;
+}
+
+// 船に付かない光の柱 (毎フレーム)。太さと明るさは置いた側の半径から: 外の光の半径が化物の柱 (40) の何倍か。
+// 細い間 (撃つ前の狙いの線・消え際) は暗い。柱の上でカメラに一番近い所に光を置き、そばを通る船や街を柱の色で照らす
+int WriteFreeBeams(World* w, FrameArgs* a, int n, V3 cam, V3 cu)
+{
+    float tm = (float)fmod(w->time, 3600.0);
+    for (int i = 0; i < MaxFreeBeams; i++)
+    {
+        FreeBeam& b = w->freeBeam[i];
+        if (!b.on || b.len < 1.0f || b.r < 0.05f) continue;
+        V3 tp = ld(b.p), td = ld(b.d);
+        float flick = 1.0f + 0.05f * sinf(tm * 37.0f + i * 2.1f) + 0.03f * sinf(tm * 23.0f + 1.3f);
+        float kk = b.r / BeamR0[1], e = clampf(b.r / 12.0f, 0, 1);
+        n = WriteBeamShells(a->fxVerts, n, a->fxCap, tp, td, b.len, kk * flick, 0.15f + 0.85f * e * e, false, tm, cam, cu);
+        float u = clampf(dot(cam - tp, td), 0, b.len);
+        AddLight(w, tp + td * u, 170.0f * kk + 60.0f, 1.6f * e, 1.0f * e, 0.9f * e, 0.1f, -1, v3(0, 0, 0), 790 + i);
+    }
+    return n;
+}
+
 // 光の柱と目の光 (毎フレーム・描く位置から)。柱は本物の筒: 同じ軸の殻 4 層 (焼けた空気・血の色の外の光・象牙色の中の光・白い芯) を、
 // 軸のまわりの面で書く。uv.x = 13 + 目からの距離 / 4096 (模様の細かさを柱の長さに関わらず揃える)・uv.y = 軸のまわり (0..1) + 層 × 2。
 // 両端の薄れと、消える時の細り・薄れは頂点の色と太さに入れる
@@ -1879,84 +1988,10 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
             // 殻の明るさは、見る線が光の量を横切る長さ (面が目へ向くほど長い) で決める。輪郭へ向かって薄れるので筒の角は見えず、
             // どこから見ても同じ太さの立体で、建物と交わる所は筒の切り口になる。
             // 太さは区切りごとに揺らす: 目から先へ押し出される光の塊が太く膨らんで流れ、縁は沸き立つ
-            static const float R0[4] = { 62.0f, 40.0f, 20.0f, 8.0f }, R1[4] = { 135.0f, 78.0f, 34.0f, 12.0f };
-            static const float Cr[4][3] = { { 0.42f, 0.05f, 0.06f }, { 0.95f, 0.14f, 0.12f }, { 1.0f, 0.60f, 0.50f }, { 1.0f, 0.98f, 0.96f } };
-            // 白く飛ぶのは芯だけにする: 中の殻は芯より暗い薄紅・外の殻は濃い血の色 (重ねて白へ届かない明るさ)
-            static const float Gain[4] = { 14.0f, 30.0f, 26.0f, 96.0f };
-            static const float Pw[4] = { 2.4f, 1.7f, 1.1f, 0.45f };  // 輪郭への薄れ方 (外の殻ほどやわらかい)
-            static const int Lv[4] = { 3, 0, 1, 2 };   // シェーダの層 (0 外の光・1 中の光・2 白い芯・3 焼けた空気)
-            static const int Sides[4] = { 12, 10, 10, 6 };
             V3 u0 = norm(cross(td, fabsf(td.y) < 0.9f ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }), cu);
             V3 v0 = cross(td, u0);
             float kk = flick * K * thin;
-            for (int l = 0; l < 4; l++)
-            {
-                int S = Sides[l];
-                if (n + S * AbyssSegs > a->fxCap) break;
-                float lv = (float)Lv[l] * 2.0f;
-                float g = Gain[l] * (0.6f + 0.4f * full) * dim;
-                // 付け根は細く暗い所から立ち上がる (写真の面から光が絞り出される)。
-                // 輪の頂点 (位置と明るさ) は輪ごとに 1 回だけ作り、前の輪と今の輪をつないで面にする
-                V3 ringP[2][12];
-                float ringW[2][12];
-                float da = 0;
-                for (int j = 0; j <= AbyssSegs; j++)
-                {
-                    float f = powf((float)j / AbyssSegs, 1.5f), dist = L * f;
-                    // 目から先へ流れる塊 (620 ごと・1 秒に 1400 進む) と、縁の細かい沸き
-                    float ph = dist / 620.0f - tm * 2.3f;
-                    float lump = sinf(6.2831853f * (ph - floorf(ph)));
-                    lump = lump > 0 ? lump * lump : 0;
-                    float boil = 0.06f * sinf(dist * 0.031f - tm * 29.0f + l * 1.7f) + 0.04f * sinf(dist * 0.057f - tm * 43.0f + l);
-                    float wid = R0[l] + (R1[l] - R0[l]) * clampf(dist / 1500.0f, 0, 1.3f);
-                    float wr = j == 0 ? R0[l] * kk * 0.5f : wid * kk * (1.0f + (l == 0 ? 0.08f : 0.12f) * lump + boil);
-                    // 先: 物に当たっていれば切り口のまま・当たっていなければ先の 1 割で溶けて消える
-                    float gr = j == 0 ? 0.0f : (hitting ? 1.0f : clampf((1.0f - f) / 0.12f, 0, 1));
-                    V3 pc = tp + td * dist;
-                    V3* rp = ringP[j & 1];
-                    float* rw = ringW[j & 1];
-                    for (int q = 0; q < S; q++)
-                    {
-                        float ang = 6.2831853f * q / S;
-                        V3 nq = u0 * cosf(ang) + v0 * sinf(ang);
-                        rp[q] = pc + nq * wr;
-                        // 見る線を軸に沿う分と横切る分に分ける。輪郭への薄れは横切る分と面の向きから、
-                        // 明るさは軸とのなす角から: 軸に沿って覗くほど見る線が光の中を長く通るので明るい (上限 3.5 倍)。
-                        // 化物を操る人は柱をほぼ真後ろから見るので、これが無いと自分の柱が細く暗い筋にしか見えない
-                        V3 vd = norm(cam - rp[q], cu);
-                        V3 vp = vd - td * dot(vd, td);
-                        float sn = len(vp);
-                        float nv = sn > 1e-3f ? fabsf(dot(nq, vp)) / sn : 1.0f;
-                        float thick = 1.0f / (sn > 0.28f ? sn : 0.28f);
-                        // 手前と奥の壁の 2 枚が重なって足されるので半分ずつ
-                        rw[q] = powf(nv, Pw[l]) * g * 0.5f * thick * gr;
-                    }
-                    if (j > 0)
-                    {
-                        const V3* pp = ringP[(j - 1) & 1];
-                        const float* pw = ringW[(j - 1) & 1];
-                        float xa = 13.0f + da / 4096.0f, xb = 13.0f + dist / 4096.0f;
-                        for (int q = 0; q < S; q++)
-                        {
-                            int q1 = (q + 1) % S;
-                            V3 vs[4] = { pp[q], pp[q1], rp[q1], rp[q] };
-                            const float ws[4] = { pw[q], pw[q1], rw[q1], rw[q] };
-                            uint8_t col[4][4];
-                            for (int c4 = 0; c4 < 4; c4++)
-                            {
-                                col[c4][0] = (uint8_t)clampf(Cr[l][0] * ws[c4], 0, 255);
-                                col[c4][1] = (uint8_t)clampf(Cr[l][1] * ws[c4], 0, 255);
-                                col[c4][2] = (uint8_t)clampf(Cr[l][2] * ws[c4], 0, 255);
-                                col[c4][3] = 0;
-                            }
-                            float ua = (float)q / S, ub = (float)(q + 1) / S;
-                            float uv[4][2] = { { xa, lv + ua }, { xa, lv + ub }, { xb, lv + ub }, { xb, lv + ua } };
-                            PutQuadC(out, n++, vs, col, uv);
-                        }
-                    }
-                    da = dist;
-                }
-            }
+            n = WriteBeamShells(out, n, a->fxCap, tp, td, L, kk, (0.6f + 0.4f * full) * dim, hitting, tm, cam, cu);
             // 柱の縁を先へ引かれていく煤の筋: 焼けた空気の煤が流れに巻き込まれて、白い柱のまわりを黒い筋になって走る (光を遮る)
             if (!bud)
             {
@@ -1971,7 +2006,7 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
                     float d0 = clampf(head - (140.0f + 200.0f * h3) * K * 0.5f, 0, L), d1 = clampf(head, 0, L);
                     if (d1 - d0 < 4.0f) continue;
                     float ang = h3 * 6.2831853f + 0.35f * sinf(tm * 0.9f + (float)j);
-                    float rad = (R0[1] + (R1[1] - R0[1]) * clampf(head / 1500.0f, 0, 1.3f)) * kk * (0.5f + 0.5f * h2);
+                    float rad = (BeamR0[1] + (BeamR1[1] - BeamR0[1]) * clampf(head / 1500.0f, 0, 1.3f)) * kk * (0.5f + 0.5f * h2);
                     V3 off = (u0 * cosf(ang) + v0 * sinf(ang)) * rad;
                     V3 pH = tp + td * d1 + off, pT = tp + td * d0 + off;
                     V3 side = norm(cross(td, cam - pH), cr) * ((7.0f + 10.0f * h1) * K * thin);
@@ -4568,6 +4603,30 @@ MRP_API int32_t mrp_flt_abyss_seg(World* w, int32_t idx, float* out)
     if (!AbyssTip(w, s, tp, td)) return 0;
     st(out, tp); st(out + 3, td);
     out[6] = s.abyssLen;
+    return 1;
+}
+
+// 船に付かない光の柱を置く・動かす (消すまで出続ける)。p = 出どころ・d = 向き・r = 外の光の半径 (0 以下で消す)
+MRP_API void mrp_flt_free_beam(World* w, int32_t slot, const float* p, const float* d, float len, float r)
+{
+    if (!w || slot < 0 || slot >= MaxFreeBeams) return;
+    FreeBeam& b = w->freeBeam[slot];
+    if (r <= 0 || len <= 0 || !p || !d) { b.on = 0; return; }
+    st(b.p, ld(p)); st(b.d, norm(ld(d), v3(0, 0, 1)));
+    b.len = len; b.r = r; b.on = 1;
+}
+
+// 出ている船に付かない柱のうち一番太い物の線 (out = 出どころ 3・向き 3・長さ・外の光の半径)。無ければ 0
+MRP_API int32_t mrp_flt_free_beam_seg(World* w, float* out)
+{
+    if (!w) return 0;
+    int best = -1;
+    for (int i = 0; i < MaxFreeBeams; i++)
+        if (w->freeBeam[i].on && w->freeBeam[i].r > 2.0f && (best < 0 || w->freeBeam[i].r > w->freeBeam[best].r)) best = i;
+    if (best < 0) return 0;
+    const FreeBeam& b = w->freeBeam[best];
+    out[0] = b.p[0]; out[1] = b.p[1]; out[2] = b.p[2]; out[3] = b.d[0]; out[4] = b.d[1]; out[5] = b.d[2];
+    out[6] = b.len; out[7] = b.r;
     return 1;
 }
 

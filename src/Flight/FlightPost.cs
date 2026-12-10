@@ -193,15 +193,16 @@ internal static class FlightPost
     private static readonly int _post2Id = Shader.PropertyToID("_Post2"), _post3Id = Shader.PropertyToID("_Post3"), _sunColId = Shader.PropertyToID("_SunCol");
     private static readonly int _post4Id = Shader.PropertyToID("_Post4"), _post5Id = Shader.PropertyToID("_Post5"), _post6Id = Shader.PropertyToID("_Post6"), _post7Id = Shader.PropertyToID("_Post7");
 
-    // 化物の柱の線 (場面の座標・始まり xyz・向き xyz・長さ)。柱の通り道の空気が揺らぐ
+    // 光の柱の線 (場面の座標・始まり xyz・向き xyz・長さ) と、まわりの熱い空気の半径。柱の通り道の空気が揺らぐ
     private static bool _beamOn;
-    private static float _bx, _by, _bz, _bdx, _bdy, _bdz, _blen;
+    private static float _bx, _by, _bz, _bdx, _bdy, _bdz, _blen, _bhot;
     private static bool _warpWritten;
 
-    internal static unsafe void SetBeam(bool on, float* seg)
+    internal static unsafe void SetBeam(bool on, float* seg, float hot)
     {
         _beamOn = on;
         if (!on) return;
+        _bhot = hot;
         _bx = seg[0]; _by = seg[1]; _bz = seg[2];
         _bdx = seg[3]; _bdy = seg[4]; _bdz = seg[5]; _blen = seg[6];
     }
@@ -273,8 +274,8 @@ internal static class FlightPost
                 float sx1 = _bx + (ex - _bx) * u1, sy1 = _by + (ey - _by) * u1, sz1 = _bz + (ez - _bz) * u1;
                 Project(sx0, sy0, sz0, cx, cy, cz, qx, qy, qz, qw, t, out ax, out ay, out float d0);
                 Project(sx1, sy1, sz1, cx, cy, cz, qx, qy, qz, qw, t, out bx, out by, out float d1);
-                // 揺らぐ幅 = 柱のまわりの熱い空気 (半径 260 ほど) の見える太さ。近い端の深さで測る
-                width = Math.Clamp(260f * BossScale / (Math.Min(d0, d1) * t) * 0.5f, 0.012f, 0.25f);
+                // 揺らぐ幅 = 柱のまわりの熱い空気の見える太さ。近い端の深さで測る
+                width = Math.Clamp(_bhot / (Math.Min(d0, d1) * t) * 0.5f, 0.012f, 0.25f);
                 beamK = 1f;
             }
         }
