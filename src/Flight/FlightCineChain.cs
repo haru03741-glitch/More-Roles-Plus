@@ -21,7 +21,8 @@ internal static class FlightCineChain
     internal static bool Start(byte[] first, byte[] second, Func<bool> swap, Action done = null)
     {
         Stop();
-        if (!Arena.Active || !FlightCine.Load(first) || FlightCine.Ctl(1, 0f) < 0f) return false;
+        if (!Arena.Active || !FlightCine.Load(first)) return false;
+        if (FlightCine.Ctl(1, 0f) < 0f) { FlightCine.Ctl(0, 0f); return false; }
         _second = second;
         _swap = swap;
         _done = done;
@@ -70,7 +71,11 @@ internal static class FlightCineChain
             byte[] second = _second;
             Func<bool> swap = _swap;
             FlightCine.Ctl(0, 0f);
-            if (swap == null || !swap() || !Arena.Active || !FlightCine.Load(second) || FlightCine.Ctl(1, 0f) < 0f) { Stop(); return; }
+            // 入れ替えが途中で落ちても、暗いまま毎フレーム入れ替えをやり直さない
+            bool ok = false;
+            try { ok = swap != null && swap(); }
+            catch (Exception e) { Plugin.Logger.LogError($"flight cine chain: {e}"); }
+            if (!ok || !Arena.Active || !FlightCine.Load(second) || FlightCine.Ctl(1, 0f) < 0f) { Stop(); return; }
             _fade = 0f;
             _len = FlightCine.Length;
             _phase = 3;
