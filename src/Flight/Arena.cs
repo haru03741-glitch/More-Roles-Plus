@@ -851,11 +851,13 @@ internal static unsafe class Arena
             HideExtra(hud.transform.Find("Friends List Button"), hud);
             _hudHidden = true;
         }
-        else if (!hide && _hudHidden)
+        else if (!hide)
         {
-            _hudHidden = false;
+            // 本編が HUD を出し直した直後 (_hudHidden が下りている) に出ても、隠した段は必ず戻す
             foreach (var go in HiddenExtra) if (go) go.SetActive(true);
             HiddenExtra.Clear();
+            if (!_hudHidden) return;
+            _hudHidden = false;
             if (!MeetingHud.Instance && PlayerControl.LocalPlayer) hud.SetHudActive(true);
         }
     }
