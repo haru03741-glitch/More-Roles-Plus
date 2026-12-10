@@ -1,5 +1,6 @@
 // 3D の艦隊戦の光弾。C++ が 1 発 4 頂点の板 (カメラへ向けた細長い四角) を書く。uv.x = 後ろ 0 → 前 1・uv.y = 幅。
-// 色は頂点の色。中心に白い芯・外へ色のにじみ。足し算で重ねる (暗い背景の宇宙なので足し算でもつぶれない)
+// 色は頂点の色。頭は白く熱い芯で、後ろへ細く薄れる尾を引く (速く動く光る物が 1 コマの間に流れた跡)。
+// 芯のまわりに色のにじみ。板は芯の 2.4 倍の幅がある。足し算で重ねる (暗い背景の宇宙なので足し算でもつぶれない)
 Shader "MRP/FlightBolt"
 {
     Properties { }
@@ -35,13 +36,17 @@ Shader "MRP/FlightBolt"
 
             half4 frag(v2f i) : SV_Target
             {
-                float y = abs(i.uv.y * 2.0 - 1.0);
                 float x = i.uv.x;
-                float along = smoothstep(0.0, 0.35, x) * (1.0 - smoothstep(0.92, 1.0, x) * 0.5);
-                float core = saturate(1.0 - y * 2.6);
-                float halo = pow(saturate(1.0 - y), 2.0);
-                float3 c = i.color.rgb * halo * 0.9 + core * core * 1.1;
-                return half4(c * along * (1.0 + _MrpFltHdr), 1);
+                // 尾へ向かって細くなる (頭の太さの 3 割まで)
+                float y = abs(i.uv.y * 2.0 - 1.0) * 2.4 / (0.3 + 0.7 * smoothstep(0.0, 0.8, x));
+                // 頭は丸く閉じ、尾は後ろへなだらかに薄れる
+                float along = pow(x, 1.4) * (1.0 - smoothstep(0.88, 1.0, x));
+                float core = saturate(1.0 - y * 1.7);
+                float halo = exp(-y * y * 1.3) * 0.55 + exp(-y * 1.1) * 0.2;
+                halo *= saturate(2.4 - y) ;
+                // 芯は画面の仕上げで強くにじむ明るさ (白く飛ぶ)・にじみは弾の色
+                float3 c = i.color.rgb * halo * (1.0 + _MrpFltHdr) + (0.5 + 0.5 * i.color.rgb) * (core * core * (1.2 + 2.6 * _MrpFltHdr));
+                return half4(c * along, 1);
             }
             ENDCG
         }

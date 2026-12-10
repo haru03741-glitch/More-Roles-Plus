@@ -4375,8 +4375,15 @@ void WriteBolts(World* w, FrameArgs* a, V3 cam)
         V3 dir = norm(v);
         float L = P[PBoltLen] * (b.size > 1 ? 0.5f + 0.5f * b.size : 1.0f);
         if (b.age * sp < L) L = b.age * sp + 0.2f;
-        V3 tail = p - dir * L;
-        V3 side = norm(cross(dir, cam - p), v3(1, 0, 0)) * (P[PBoltWidth] * b.size);
+        // 板は芯の太さの 2.4 倍の幅で書く (芯のまわりの光のにじみの分)。
+        // 真後ろや真正面から見ると板は軸に沿って潰れて見えなくなるので、見る線に直交する分が幅より短い時は、
+        // 画面の上で幅と同じ長さの尾になるように伸ばす (遠ざかる弾・向かってくる弾が丸い光の点に見える)
+        float W = P[PBoltWidth] * b.size * 2.4f;
+        V3 vd = norm(cam - p, v3(0, 0, 1));
+        V3 ap = dir * L - vd * (dot(dir, vd) * L);
+        float apl = len(ap);
+        V3 tail = apl >= W * 2.0f ? p - dir * L : p - dir * L - (apl > 1e-3f ? ap * ((W * 2.0f - apl) / apl) : norm(cross(vd, v3(0, 1, 0)), v3(1, 0, 0)) * (W * 2.0f));
+        V3 side = norm(cross(p - tail, cam - p), v3(1, 0, 0)) * W;
         const Ship& o = w->ship[b.owner < 0 ? 0 : b.owner];
         uint8_t col[4];
         if (b.kind == 1) { col[0] = 255; col[1] = 50; col[2] = 40; col[3] = 255; } // 本編の武器庫の砲台と同じ赤い光線
