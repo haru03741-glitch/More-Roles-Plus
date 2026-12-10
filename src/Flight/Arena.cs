@@ -350,6 +350,9 @@ internal static unsafe class Arena
         for (int k = 0; k < ShipT.Length; k++) { ShipT[k] = null; ShipR[k] = null; }
         _shipN = 0;
         FlightSound.Stop();
+        Array.Fill(PassDist, -1f);
+        Array.Clear(PassClosing);
+        Array.Clear(PassWait);
         MonsterFx.Reset();
         // 確かめ用の巣 (flight nest) で決めた値を残さない (戦いは入るたびに決め直し、出る時に Battle が戻す)
         if (!Battle.Active) { MonsterScale = 1f; MonsterAnchored = false; SpawnAt = null; SpawnRot = null; }
@@ -1627,7 +1630,7 @@ internal static unsafe class Arena
             }
         }
         float g = 1f;
-        if (FlightCine.On)
+        if (FlightCine.On && _local >= 0)
         {
             float* lo = _shipOut + _local * 8;
             g = Math.Clamp(1.2f - CamDist(lo[0], lo[1], lo[2]) / 380f, 0.1f, 1f);

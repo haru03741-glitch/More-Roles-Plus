@@ -261,7 +261,7 @@ void AddFrag(World* w, V3 p, V3 v, float life, float size, int model, const uint
 
 // 爆発 (船が落ちる・弾薬や燃料に火が回る)。閃光 → 火が一気に噴き出して勢いを失う → 中から火が湧き直しながら膨らみ、外側から冷めて黒煙に変わる →
 // 焼けた破片が煙の尾を引いて飛び、火の粉が遠くまで散る。火は丸く均等には広がらない: 裂け目の向き (3 つ) へ多く噴き、形がいびつになる。
-// 大きい爆発 (sc >= 1) は少し遅れて小さな爆発が 2〜3 つ続く (chain)。vel = 爆ぜた物の速さ (火と煙が少し流れる)。
+// 船が落ちた爆発 (chain) は、大きければ (sc >= 1) 少し遅れて小さな爆発が 2〜3 つ続く。vel = 爆ぜた物の速さ (火と煙が少し流れる)。
 // 粒の数は大きさに関わらずほぼ同じ (小さい爆発は連なって出る)。尾を引く破片と遠くへ散る火の粉は大きい爆発だけ
 void FxExplode(World* w, V3 p, float sc, bool chain, V3 vel)
 {
@@ -1431,7 +1431,7 @@ static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir)
 }
 float CitySeg(const CityCol* c, V3 a, V3 b, float r, int* hitBox, V3* nOut);
 void FxHit(World* w, V3 p, V3 boltV);
-void FxExplode(World* w, V3 p, float sc, bool chain = true, V3 vel = { 0, 0, 0 });
+void FxExplode(World* w, V3 p, float sc, bool chain = false, V3 vel = { 0, 0, 0 });
 const float AbyssBurnDps = 600.0f; // 光の柱が当たっている棟を削る速さ (毎秒・蕾の 1 本で中くらいの棟が燃え、開花の 1 本で大きな棟も崩れる)
 
 // 光の柱がビルの壁を抉る所 (0.08 秒ごと): 熱で赤く焼けた外壁の塊が壁から剥がれて重力で落ちながら冷め、
