@@ -5029,6 +5029,34 @@ MRP_API void mrp_flt_add_crack(World* w, const float* p, const float* n, float i
     AddCrack(w, v3(p[0], p[1], p[2]), norm(v3(n[0], n[1], n[2]), v3(0, 1, 0)), impact, bld, seed);
 }
 
+// 根が路面を押し割って進む所 (映像・見た目だけ): 剥がれた舗装の板と下の土が両脇へめくれ上がって転がり、砕けた粉が根の後ろへ巻き上がる。
+// dir = 根の進む向き・k = 強さ (1 = 太い根が走っている・2 以上 = 持ち上げた先を叩き付けた一撃)
+MRP_API void mrp_flt_ground_rip(World* w, const float* p, const float* dir, float k)
+{
+    if (!w || !(k > 0.0f) || k > 4.0f) return;
+    static const uint8_t slab0[4] = { 60, 56, 58, 245 }, slab1[4] = { 34, 31, 33, 225 };
+    static const uint8_t soil0[4] = { 62, 44, 36, 240 }, soil1[4] = { 30, 22, 20, 220 };
+    static const uint8_t dust0[4] = { 92, 80, 76, 150 }, dust1[4] = { 26, 22, 22, 0 };
+    V3 c = ld(p), d = norm(ld(dir), v3(0, 0, -1));
+    V3 side = norm(cross(v3(0, 1, 0), d), v3(1, 0, 0));
+    float fx = w->fxScale;
+    int slabs = (int)((1.5f + 3.0f * k) * fx + 0.5f);
+    for (int i = 0; i < slabs; i++)
+    {
+        float sgn = (i & 1) ? 1.0f : -1.0f;
+        V3 out = norm(side * (sgn * rr(w, 0.5f, 1.2f)) + v3(0, rr(w, 0.7f, 1.6f), 0) + d * rr(w, -0.2f, 0.7f), v3(0, 1, 0));
+        float sz = rr(w, 1.0f, 2.8f) * (0.7f + 0.45f * k);
+        bool soil = i % 3 == 0;
+        Emit(w, 2, c + side * (sgn * rr(w, 2.0f, 9.0f)) + v3(0, rr(w, 0.5f, 2.0f), 0), out * rr(w, 12.0f, 26.0f + 22.0f * k), rr(w, 3.0f, 5.0f),
+             sz, sz * 0.9f, 0.05f, soil ? soil0 : slab0, soil ? soil1 : slab1)->g = Gravity;
+    }
+    int puffs = (int)(1.0f * fx + 0.8f * k + 0.5f);
+    for (int i = 0; i < puffs; i++)
+        Emit(w, 7, c + side * rr(w, -8.0f, 8.0f) + v3(0, rr(w, 1.0f, 5.0f), 0) - d * rr(w, 0.0f, 10.0f),
+             d * rr(w, -12.0f, -3.0f) + v3(rr(w, -4.0f, 4.0f), rr(w, 3.0f, 8.0f + 5.0f * k), rr(w, -4.0f, 4.0f)), rr(w, 2.5f, 4.5f),
+             rr(w, 5.0f, 9.0f) * (0.7f + 0.4f * k), rr(w, 20.0f, 32.0f) * (0.6f + 0.45f * k), 0.5f, dust0, dust1);
+}
+
 // 見た目だけの粒の数の倍率 (端末ごと)。当たり・潰れ・ひびの大きさは変えない
 MRP_API void mrp_flt_fx_scale(World* w, float s) { w->fxScale = clampf(s, 0.1f, 1.0f); }
 

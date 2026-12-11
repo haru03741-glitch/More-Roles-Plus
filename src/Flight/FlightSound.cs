@@ -223,8 +223,9 @@ internal static class FlightSound
     }
 
     // 映像の台本が時刻で鳴らす音 (1 幕が開く / 2 幕が閉じる / 3 光の柱の前触れ / 4 光の柱 / 5 根が機体を叩く / 6 根が船を掴む /
-    // 7 敵機がカメラの脇を抜ける / 8 船がカメラの脇を抜ける / 9 吹き抜ける風 / 10 すぐ脇を抜ける物の風切り)
-    private static int _lashNext, _passNext, _gustNext, _whipNext;
+    // 7 敵機がカメラの脇を抜ける / 8 船がカメラの脇を抜ける / 9 吹き抜ける風 / 10 すぐ脇を抜ける物の風切り /
+    // 11 根が路面を割って這う / 12 根が路面を叩く / 13 遠くの地鳴り)
+    private static int _lashNext, _passNext, _gustNext, _whipNext, _slamNext;
     internal static void Cue(int id, float vol)
     {
         if (!Ensure()) return;
@@ -248,6 +249,9 @@ internal static class FlightSound
             8 => "noise_flt_shippass",
             9 => (_gustNext ^= 1) == 1 ? "noise_flt_gust_1" : "noise_flt_gust_2",
             10 => (_whipNext ^= 1) == 1 ? "noise_flt_whip_1" : "noise_flt_whip_2",
+            11 => "noise_flt_root_crawl",
+            12 => (_slamNext ^= 1) == 1 ? "noise_flt_root_slam_1" : "noise_flt_root_slam_2",
+            13 => "noise_flt_quake_far",
             _ => null,
         };
         if (name == null) return;
@@ -256,6 +260,8 @@ internal static class FlightSound
         // 掴まれた後は噴射を沈めて、船体のうめきを前に出す
         if (id == 6) { Duck = System.Math.Min(Duck, 0.6f); _duckHold = System.Math.Max(_duckHold, 2.5f); }
         // 脇を抜ける音と風の間は噴射を少し沈める (鳴り続ける噴射に埋もれる)
+        // 根が這う間は船が映らないので、噴射を深く沈めて地鳴りだけを聞かせる
+        else if (id == 11) { Duck = System.Math.Min(Duck, 0.25f); _duckHold = System.Math.Max(_duckHold, 4.2f); }
         else if (id >= 7) { Duck = System.Math.Min(Duck, 0.65f); _duckHold = System.Math.Max(_duckHold, id == 9 ? 1.4f : 0.6f); }
     }
 

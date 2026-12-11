@@ -473,8 +473,19 @@ internal static unsafe class FlightCity
     internal static void Fog(float k) => Fog(k, 260f, FogDist, FogDist);
     // カメラから d 離れた物に掛かる映像の霧 (0..1)
     internal static float VeilAt(float d) => _wFog <= 0f ? 0f : _wFog * Math.Clamp((d - _veilV.y) / Math.Max(_veilV.z, 1f), 0f, 1f);
-    internal static void Fog(float k, float start, float range, float dist)
+    // 地面に溜まる霧 (映像の間だけ): x = 濃さ (0 = 無し)・y = 厚み (濃さが 1/e になる高さ)
+    private static Vector4 _lowV;
+    private static readonly int _lowId = Shader.PropertyToID("_MrpFltLowFog");
+    private static void LowFog(float k, float h)
     {
+        if (Math.Abs(k - _lowV.x) <= 0.004f && (k == 0f) == (_lowV.x == 0f) && (k == 0f || Math.Abs(h - _lowV.y) <= 0.5f)) return;
+        _lowV.x = k; _lowV.y = Math.Max(h, 1f);
+        Shader.SetGlobalVector(_lowId, _lowV);
+    }
+
+    internal static void Fog(float k, float start, float range, float dist, float low = 0f, float lowH = 60f)
+    {
+        LowFog(low, lowH);
         if (Math.Abs(k - _wFog) <= 0.004f && (k == 0f) == (_wFog == 0f)
             && (k == 0f || (Math.Abs(start - _veilV.y) <= 1f && Math.Abs(range - _veilV.z) <= 1f && Math.Abs(dist - _wFogDist) <= 1f))) return;
         _wFog = k;

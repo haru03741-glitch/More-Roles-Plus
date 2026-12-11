@@ -22,6 +22,7 @@ Shader "MRP/FlightCar"
             #include "FlightCarCommon.cginc"
             #include "FlightLight.cginc"
             #include "FlightQuake.cginc"
+            #include "FlightFog.cginc"
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 d : TEXCOORD0; float4 n2 : TEXCOORD1; };
             struct v2f
@@ -366,6 +367,7 @@ Shader "MRP/FlightCar"
                 float fog = 1.0 - exp(-dist / max(_MrpFltSky.a, 1.0));
                 c = lerp(c, _MrpFltSky.rgb * 1.35, CarMist(wp, dist));
                 c = lerp(c, _MrpFltSky.rgb, fog);
+                if (_MrpFltLowFog.x > 0.0) c = lerp(c, LowFogColor(_MrpFltSky.rgb, max(_MrpCity.x, MonsterShade(wp.xz))), LowFog(_WorldSpaceCameraPos, wp, _MrpCity.y));
                 c += BossScatter(wp);
                 return half4(c, BossOcc(wp));
             }

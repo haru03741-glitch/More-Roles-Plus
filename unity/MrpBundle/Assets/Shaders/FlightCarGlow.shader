@@ -21,6 +21,7 @@ Shader "MRP/FlightCarGlow"
             float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             #include "FlightCarCommon.cginc"
             #include "FlightQuake.cginc"
+            #include "FlightFog.cginc"
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 d : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; float2 q : TEXCOORD0; float3 col : TEXCOORD1; };
@@ -66,7 +67,7 @@ Shader "MRP/FlightCarGlow"
                 float fog = 1.0 - exp(-dist / max(_MrpFltSky.a * 1.8, 1.0));
                 float mist = CarMist(wp, dist);
                 float flatK = saturate((CAR_FAR_R - dist) / CAR_FLAT);
-                o.col = col * aim * (r * r) / (core * core) * (1.0 - fog * 0.8) * (1.0 - mist * 0.85) * _MrpCity.z * flatK * 0.55;
+                o.col = col * aim * (r * r) / (core * core) * (1.0 - fog * 0.8) * (1.0 - mist * 0.85) * _MrpCity.z * flatK * 0.55 * (1.0 - 0.8 * LowFog(_WorldSpaceCameraPos, wp, _MrpCity.y));
                 return o;
             }
 

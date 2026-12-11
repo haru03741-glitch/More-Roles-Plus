@@ -42,6 +42,7 @@ Shader "MRP/FlightCity"
             float _MrpFltDetail;       // 見た目の細かさ (1 = PC・0 = 描画の余裕が小さい端末: ひびの枝と同心のひびを描かない)
             #include "FlightLight.cginc"
             #include "FlightQuake.cginc"
+            #include "FlightFog.cginc"
             #include "FlightSlide.cginc"
 
             // k = 崩れ (崩れ始めた時刻 (0 = 立っている)・棟の中心 x・z・棟の高さ)
@@ -1279,6 +1280,7 @@ Shader "MRP/FlightCity"
                 // 霧は地面から 320 より上ではほぼ 0 なので計算しない (ビルの上の方の画素の分を省く)
                 if (i.wp.y - _MrpCity.y < 320.0) c =lerp(c, _MrpFltSky.rgb * 1.35, GroundMist(i.wp, dist));
                 c = lerp(c, _MrpFltSky.rgb, fog);
+                if (_MrpFltLowFog.x > 0.0) c = lerp(c, LowFogColor(_MrpFltSky.rgb, max(_MrpCity.x, MonsterShade(i.wp.xz))), LowFog(_WorldSpaceCameraPos, i.wp, _MrpCity.y));
                 c += BossScatter(i.wp);
                 return half4(c, BossOcc(i.wp));
             }

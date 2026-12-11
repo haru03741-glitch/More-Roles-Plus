@@ -69,6 +69,8 @@ Shader "MRP/FlightToon"
             float4 _MrpFltScars[32]; // 撃たれた跡 (船ごとに 4 つ = 形の座標の位置 xyz・w = 半径の整数部 + 熱 0..0.99)
             float _ScarBase;         // この船の跡の始まり (-1 = 跡を描かない)
             #include "FlightLight.cginc"
+            #include "FlightFog.cginc"
+            float4 _MrpCity;       // y = 街の地面の高さ
             float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             sampler2D _BossTex;    // 化物の肌の地図: rgb = 色・a = 厚み (0 薄い..1 厚い)
             sampler2D _BossNrm;    // rg = 面に沿った法線・b = 濡れ・a = くぼみの陰
@@ -1096,6 +1098,7 @@ Shader "MRP/FlightToon"
                 float d = distance(_WorldSpaceCameraPos, i.wp);
                 float fog = saturate(d / max(_MrpFltSky.a, 1.0));
                 c = lerp(c, _MrpFltSky.rgb, fog * fog * 0.7 * (1.0 - glow));
+                if (_MrpFltLowFog.x > 0.0) c = lerp(c, LowFogColor(_MrpFltSky.rgb, MonsterShade(i.wp.xz)), LowFog(_WorldSpaceCameraPos, i.wp, _MrpCity.y));
                 c += BossScatter(i.wp);
                 // 映像の霧は光る所も散る光も一緒に霞へ沈める (遠くの物を霧の向こうへ隠す)
                 // 沈む先の色は、その向きの空の色 (地平は霞の色・上へ行くほど夜空)。掛かり切った物は空と見分けが付かない
@@ -1125,9 +1128,11 @@ Shader "MRP/FlightToon"
             fixed4 _OutlineColor;
             float4 _MrpFltSky;
             float4 _MrpFltVeil;
+            float4 _MrpCity;
+            #include "FlightFog.cginc"
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 smooth : TEXCOORD1; float2 uv : TEXCOORD2; float4 c0 : TEXCOORD3; float4 c1 : TEXCOORD4; float4 c2 : TEXCOORD5; };
-            struct v2f { float4 pos : SV_POSITION; float3 fog : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float4 fog : TEXCOORD0; };
 
             v2f vert(appdata v)
             {
@@ -1155,12 +1160,14 @@ Shader "MRP/FlightToon"
                 o.fog.x = saturate(wd / max(_MrpFltSky.a, 1.0));
                 o.fog.y = _MrpFltVeil.x * saturate((wd - _MrpFltVeil.y) / max(_MrpFltVeil.z, 1.0));
                 o.fog.z = exp(-max((wp.y - _WorldSpaceCameraPos.y) / max(wd, 1.0) + 0.02, 0.0) * 9.0) * 1.05;
+                o.fog.w = LowFog(_WorldSpaceCameraPos, wp, _MrpCity.y);
                 return o;
             }
 
             fixed4 frag(v2f i) : SV_Target
             {
-                return fixed4(lerp(lerp(_OutlineColor.rgb, _MrpFltSky.rgb, i.fog.x * i.fog.x * 0.7), float3(0.004, 0.0015, 0.003) + _MrpFltSky.rgb * i.fog.z, i.fog.y), 0);
+                float3 c = lerp(lerp(_OutlineColor.rgb, _MrpFltSky.rgb, i.fog.x * i.fog.x * 0.7), LowFogColor(_MrpFltSky.rgb, 1.0), i.fog.w);
+                return fixed4(lerp(c, float3(0.004, 0.0015, 0.003) + _MrpFltSky.rgb * i.fog.z, i.fog.y), 0);
             }
             ENDCG
         }

@@ -107,6 +107,7 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, void> Wind;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, void> WindAt;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int, int, void> AddCrack;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, void> GroundRip;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float, void> ModelScale;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, int, void> Anchor;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int*, float> Seg;
@@ -164,6 +165,7 @@ internal static unsafe class FlightNative
             AbyssBite = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, int>)Need("mrp_flt_abyss_bite");
             FreeBeam = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float*, float, float, void>)Need("mrp_flt_free_beam");
             FreeBeamSeg = (delegate* unmanaged[Cdecl]<IntPtr, float*, int>)Need("mrp_flt_free_beam_seg");
+            GroundRip = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, void>)Need("mrp_flt_ground_rip");
             CineLoad = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int>)Need("mrp_flt_cine_load");
             CineCtl = (delegate* unmanaged[Cdecl]<IntPtr, int, float, float>)Need("mrp_flt_cine_ctl");
             // 構造体の大きさが C++ と違えば口を開けない (片方だけ欄を足した時に壊れた値で動かさない)

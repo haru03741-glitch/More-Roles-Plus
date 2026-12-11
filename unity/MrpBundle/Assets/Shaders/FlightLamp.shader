@@ -26,6 +26,7 @@ Shader "MRP/FlightLamp"
             float4 _MrpCityAlarm;
             #include "FlightLight.cginc"
             #include "FlightQuake.cginc"
+            #include "FlightFog.cginc"
             #include "FlightSlide.cginc"
 
             float Hash12(float2 p)
@@ -80,6 +81,8 @@ Shader "MRP/FlightLamp"
                 float drift = 0.7 + 0.3 * sin(mm.x * 6.3 + sin(mm.y * 4.1)) * sin(mm.y * 5.3 + 1.7);
                 float mist = (1.0 - exp(-dist / 900.0)) * exp(-max(wp.y - _MrpCity.y, 0.0) / 70.0) * 0.75 * drift;
                 o.k = on * (1.0 - fog * 0.8) * (1.0 - mist * 0.85) * _MrpCity.z * saturate(v.uv.x / core * 1.6 + 0.25);
+                // 地面に溜まる霧の向こうの灯は、霧に散って弱まる
+                o.k *= 1.0 - 0.75 * LowFog(_WorldSpaceCameraPos, wp, _MrpCity.y);
                 return o;
             }
 

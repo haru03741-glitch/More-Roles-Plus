@@ -9,12 +9,16 @@ namespace MoreRolesPlus.Flight;
 // 曲がって伸びる物の芯 = 'MRPC'・本数 → 本ごとに (始まりのコマ・コマ数・点の数・太さ) とコマごとの点。点の間に根の節を並べる。
 // 台本の出来事 = 'MRPX'・個数 → 個数 × (時刻・種類・船の枠・数値 7 つ)。
 //   種類 1 = 出す (位置 3・向き 4) / 2 = 消す / 3 = 爆発させて消す / 4 = 弾 (出た所 3・速度 3・寿命)。枠 -1 = 見ている人の船
-//   種類 5 = 霧の値 (濃さ・掛かり始める距離・掛かり切るまでの距離・街の霞む距離・1 なら前の値から補わずに切り替える)。値の間は時刻で補う
+//   種類 5 = 霧の値 (濃さ・掛かり始める距離・掛かり切るまでの距離・街の霞む距離・1 なら前の値から補わずに切り替える・
+//            地面に溜まる霧の濃さ・その厚み)。値の間は時刻で補う
 //   種類 6 = 街の停電の前線を化物の巣から広げる (始まりの半径・速さ・端に届いてから暗いままの秒・戻る秒)
 //   種類 7 = 広がっている停電を終える (灯が戻り切るまでの秒)
 //   種類 8 = 音 (番号・大きさ)。途中から流す時は鳴らさない
 //   種類 9 = 画面の演出 (種類・強さ・立ち上がりの秒・保つ秒・消える秒)。種類 0 = 真ん中から外へ流れるぼけ / 1 = レンズの色ずれ /
 //            2 = 白飛び / 3 = 上下の黒い帯 / 4 = 周りの暗がり / 5 = 色を抜く。同じ種類が重なる間は強い方
+//   種類 10 = 根が路面を割る (場所 3・進む向き 3・強さ)。途中から流す時は出さない
+//   種類 11 = 地面の揺れの値 (巣のまわりの震え・波の前線の半径・波の強さ・カメラの揺れ・1 なら切り替える)。値の間は時刻で補う
+//   種類 12 = 地面を叩いた一撃 (カメラの突き上げの強さ)。途中から流す時は出さない
 internal static class FlightCine
 {
     private struct Act { public float T; public int Kind, Slot; public float A, B, C, D, E, F, G; }
@@ -31,12 +35,16 @@ internal static class FlightCine
     // 根の芯 (出ているコマだけを持つ)。節の置き物は TrackProps 番から、1 本に CurveSegs 個まで
     private struct Curve { public int Start, Frames, Points, At; public float Radius; public bool Shown; }
     private static Curve[] _curves = Array.Empty<Curve>();
-    private const int TrackProps = 12, CurveSegs = 21, MaxCurves = 4;
+    private const int TrackProps = 12, CurveSegs = 21, MaxCurves = 8;
     private static int _frames;
     private static float _rate;
     // 霧の値 (時刻の順)。_fogAt = 今の時刻より前の最後の値の番号
-    private struct FogKey { public float T, K, Start, Range, Dist; public bool Cut; }
+    private struct FogKey { public float T, K, Start, Range, Dist, Low, LowH; public bool Cut; }
     private static FogKey[] _fog = Array.Empty<FogKey>();
+    // 地面の揺れの値 (時刻の順)
+    private struct QuakeKey { public float T, Tremor, RingR, RingA, Cam; public bool Cut; }
+    private static QuakeKey[] _quake = Array.Empty<QuakeKey>();
+    private static int _quakeAt;
     // 画面の演出 (時刻の順)。時刻だけで値が決まるので、途中から流しても止めても同じ絵になる
     private struct FxKey { public float T, Peak, Up, Hold, Down; public int Ch; }
     private static FxKey[] _fx = Array.Empty<FxKey>();
@@ -55,6 +63,7 @@ internal static class FlightCine
         _curves = Array.Empty<Curve>();
         _fog = Array.Empty<FogKey>();
         _fx = Array.Empty<FxKey>();
+        _quake = Array.Empty<QuakeKey>();
         _data = null;
         if (!Arena.CineLoad(data)) return false;
         _data = data;
@@ -85,6 +94,7 @@ internal static class FlightCine
         var acts = new Act[n];
         var fog = new System.Collections.Generic.List<FogKey>();
         var fx = new System.Collections.Generic.List<FxKey>();
+        var quake = new System.Collections.Generic.List<QuakeKey>();
         float last = float.NegativeInfinity;
         for (int i = 0; i < n; i++)
         {
@@ -95,8 +105,10 @@ internal static class FlightCine
             if (!(acts[i].T >= last)) return Array.Empty<Act>();
             last = acts[i].T;
             if (acts[i].Kind == 9 && acts[i].A >= 0f && acts[i].A < FlightPost.FxChannels) fx.Add(new FxKey { T = acts[i].T, Ch = (int)acts[i].A, Peak = Math.Clamp(acts[i].B, 0f, 2f), Up = Math.Max(acts[i].C, 0f), Hold = Math.Max(acts[i].D, 0f), Down = Math.Max(acts[i].E, 0f) });
-            if (acts[i].Kind == 5) fog.Add(new FogKey { T = acts[i].T, K = acts[i].A, Start = acts[i].B, Range = acts[i].C, Dist = acts[i].D, Cut = acts[i].E > 0.5f });
+            if (acts[i].Kind == 5) fog.Add(new FogKey { T = acts[i].T, K = acts[i].A, Start = acts[i].B, Range = acts[i].C, Dist = acts[i].D, Cut = acts[i].E > 0.5f, Low = Math.Clamp(acts[i].F, 0f, 2f), LowH = Math.Max(acts[i].G, 1f) });
+            if (acts[i].Kind == 11) quake.Add(new QuakeKey { T = acts[i].T, Tremor = Math.Clamp(acts[i].A, 0f, 12f), RingR = Math.Max(acts[i].B, 0f), RingA = Math.Clamp(acts[i].C, 0f, 30f), Cam = Math.Clamp(acts[i].D, 0f, 3f), Cut = acts[i].E > 0.5f });
         }
+        _quake = quake.ToArray();
         _fog = fog.ToArray();
         _fx = fx.ToArray();
         at += (long)n * Stride;
@@ -107,7 +119,7 @@ internal static class FlightCine
             var cs = new System.Collections.Generic.List<Curve>();
             for (int i = 0; i < cn && i < MaxCurves && at + 16 <= d.Length; i++)
             {
-                var c = new Curve { Start = BitConverter.ToInt32(d, (int)at), Frames = BitConverter.ToInt32(d, (int)at + 4), Points = BitConverter.ToInt32(d, (int)at + 8), Radius = BitConverter.ToSingle(d, (int)at + 12), At = (int)at + 16 };
+                var c = new Curve { Start = BitConverter.ToInt32(d, (int)at), Frames = BitConverter.ToInt32(d, (int)at + 4), Points = BitConverter.ToInt32(d, (int)at + 8), Radius = Math.Max(BitConverter.ToSingle(d, (int)at + 12), 1e-3f), At = (int)at + 16 };
                 long size = (long)c.Frames * c.Points * 12;
                 if (c.Start < 0 || c.Frames < 1 || c.Points < 2 || c.Points > CurveSegs + 1 || at + 16 + size > d.Length) break;
                 cs.Add(c);
@@ -209,6 +221,8 @@ internal static class FlightCine
             else if (a.Kind == 6) Front(ref a, t);
             else if (a.Kind == 7) FrontEnd(_next - 1, t);
             else if (a.Kind == 8) FlightSound.Cue((int)a.A, a.B);
+            else if (a.Kind == 10) Arena.CineRip(a.A, a.B, a.C, a.D, a.E, a.F, a.G);
+            else if (a.Kind == 12) MonsterQuake.Kick(Math.Clamp(a.A, 0f, 3f));
         }
     }
 
@@ -219,6 +233,7 @@ internal static class FlightCine
         Arena.CineHideAim = false;
         Arena.CineFar(false);
         if (_fog.Length > 0) FlightCity.Fog(0f);
+        MonsterQuake.CineOff();
         FlightPost.FxClear();
         for (int s = 1; s < FlightNative.MaxShips; s++) Remove(s, false);
         for (int i = 0; i < _props.Length; i++) { Arena.CinePropHide(i); _props[i].Sent = false; }
@@ -247,6 +262,7 @@ internal static class FlightCine
             int a = cv.At + i0 * cv.Points * 12, b = cv.Frames > 1 ? a + cv.Points * 12 : a;
             float P(int k, int ax) { float x = BitConverter.ToSingle(d, a + (k * 3 + ax) * 4); return x + (BitConverter.ToSingle(d, b + (k * 3 + ax) * 4) - x) * u; }
             float x0 = P(0, 0), y0 = P(0, 1), z0 = P(0, 2);
+            float tx = P(cv.Points - 1, 0), ty = P(cv.Points - 1, 1), tz = P(cv.Points - 1, 2);
             for (int k = 0; k < cv.Points - 1; k++)
             {
                 float x1 = P(k + 1, 0), y1 = P(k + 1, 1), z1 = P(k + 1, 2);
@@ -261,7 +277,10 @@ internal static class FlightCine
                     float qx = nz, qz = -nx, qw = 1f + ny;
                     float qn = MathF.Sqrt(qx * qx + qz * qz + qw * qw);
                     var q = qn < 1e-4f ? new Quaternion(1f, 0f, 0f, 0f) : new Quaternion(qx / qn, 0f, qz / qn, qw / qn);
-                    float r = cv.Radius * (1.3f - 0.8f * k / (cv.Points - 1));
+                    // 先は尖らせる (切り株のような丸い端にしない): 節の真ん中から先の点までの距離が太さの 5 倍より近い所を細らせる
+                    float mx = (x0 + x1) * 0.5f - tx, my = (y0 + y1) * 0.5f - ty, mz = (z0 + z1) * 0.5f - tz;
+                    float toTip = MathF.Sqrt(mx * mx + my * my + mz * mz) / (cv.Radius * 5f);
+                    float r = cv.Radius * (1.3f - 0.8f * k / (cv.Points - 1)) * (toTip >= 1f ? 1f : 0.1f + 0.9f * MathF.Sqrt(toTip));
                     Arena.CinePropSet(h, ModelBank.RootSeg, true, new Vector3(x0, y0, z0), q, new Vector3(r, len, r));
                 }
                 x0 = x1; y0 = y1; z0 = z1;
@@ -278,10 +297,26 @@ internal static class FlightCine
         while (_fogAt + 1 < n && _fog[_fogAt + 1].T <= t) _fogAt++;
         ref FogKey a = ref _fog[_fogAt];
         if (a.T > t) { FlightCity.Fog(0f); return; }
-        if (_fogAt + 1 >= n || _fog[_fogAt + 1].Cut) { FlightCity.Fog(a.K, a.Start, a.Range, a.Dist); return; }
+        if (_fogAt + 1 >= n || _fog[_fogAt + 1].Cut) { FlightCity.Fog(a.K, a.Start, a.Range, a.Dist, a.Low, a.LowH); return; }
         ref FogKey b = ref _fog[_fogAt + 1];
         float u = b.T > a.T ? (t - a.T) / (b.T - a.T) : 1f;
-        FlightCity.Fog(a.K + (b.K - a.K) * u, a.Start + (b.Start - a.Start) * u, a.Range + (b.Range - a.Range) * u, a.Dist + (b.Dist - a.Dist) * u);
+        FlightCity.Fog(a.K + (b.K - a.K) * u, a.Start + (b.Start - a.Start) * u, a.Range + (b.Range - a.Range) * u, a.Dist + (b.Dist - a.Dist) * u,
+            a.Low + (b.Low - a.Low) * u, a.LowH + (b.LowH - a.LowH) * u);
+    }
+
+    // 地面の揺れを時刻 t の値へ (霧と同じ補い方)
+    private static void PoseQuake(float t)
+    {
+        int n = _quake.Length;
+        if (n == 0) return;
+        if (_quakeAt >= n || _quake[_quakeAt].T > t) _quakeAt = 0;
+        while (_quakeAt + 1 < n && _quake[_quakeAt + 1].T <= t) _quakeAt++;
+        ref QuakeKey a = ref _quake[_quakeAt];
+        if (a.T > t) { MonsterQuake.CineOff(); return; }
+        if (_quakeAt + 1 >= n || _quake[_quakeAt + 1].Cut) { MonsterQuake.Cine(a.Tremor, a.RingR, a.RingA, a.Cam); return; }
+        ref QuakeKey b = ref _quake[_quakeAt + 1];
+        float u = b.T > a.T ? (t - a.T) / (b.T - a.T) : 1f;
+        MonsterQuake.Cine(a.Tremor + (b.Tremor - a.Tremor) * u, a.RingR + (b.RingR - a.RingR) * u, a.RingA + (b.RingA - a.RingA) * u, a.Cam + (b.Cam - a.Cam) * u);
     }
 
     // 画面の演出を時刻 t の値へ (立ち上がり → 保つ → 消える)
@@ -311,6 +346,7 @@ internal static class FlightCine
         if (_data == null || _frames < 2) return;
         PoseFog(t);
         PoseFx(t);
+        PoseQuake(t);
         float f = Math.Clamp(t * _rate, 0f, _frames - 1);
         PoseCurves(f);
         int i0 = Math.Min((int)f, _frames - 2);
@@ -342,8 +378,10 @@ internal static class FlightCine
         _mine = 0;
         _next = 0;
         _fogAt = 0;
+        _quakeAt = 0;
         _frontOn = false;
         if (_fog.Length > 0) FlightCity.Fog(0f);
+        MonsterQuake.CineOff();
         FlightPost.FxClear();
         Arena.CineHideAim = false;
         Arena.CinePropForget();

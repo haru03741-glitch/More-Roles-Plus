@@ -26,6 +26,7 @@ Shader "MRP/FlightNight"
             float4 _MrpFltSky;
             float4 _MrpCity;
             #include "FlightLight.cginc"
+            #include "FlightFog.cginc"
 
             struct appdata { float4 vertex : POSITION; };
             struct v2f { float4 pos : SV_POSITION; float3 dir : TEXCOORD0; };
@@ -188,6 +189,8 @@ Shader "MRP/FlightNight"
                     }
                 }
                 else c = lerp(c, fogC, saturate(-e * 20.0));
+                // 地面に溜まる霧は地平の近くの空も霞ませる (街の物に掛かる霧と同じ式を、視線の先まで)
+                if (_MrpFltLowFog.x > 0.0) c = lerp(c, LowFogColor(fogC, max(_MrpCity.x, MonsterShade(_WorldSpaceCameraPos.xz + d.xz * 300.0))), LowFog(_WorldSpaceCameraPos, _WorldSpaceCameraPos + d * 3000.0, _MrpCity.y));
                 // 化物の光が霞と低い雲に散る (視線は空の果てまで)
                 // 揺らいだ空気を通る光は明るさがまたたく (熱の揺らぎ) / 殻の縁で集まって明るむ (屈折の縁)
                 c += BossScatter(_WorldSpaceCameraPos + d * 20000.0) * max(1.0 + shimmer * 0.9, 0.2);

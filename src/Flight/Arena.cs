@@ -80,7 +80,7 @@ internal static unsafe class Arena
         _clothMat.SetVector(_clothId, GateCloth);
         return _clothMat;
     }
-    internal const int CineProps = 96;
+    internal const int CineProps = 180;
     private static readonly Transform[] CinePropT = new Transform[CineProps];
     private static readonly bool[] CinePropOn = new bool[CineProps];
     // 光の柱を出している枠 (形の物を持たず、戦いの柱と同じ描き方へ毎フレーム渡す)
@@ -184,6 +184,15 @@ internal static unsafe class Arena
     }
 
     // 映像の弾 (見た目だけ・傷は付けない)。owner < 0 = 自分の船
+    // 映像: 根が路面を割る所 (剥がれた舗装の塊と土煙・見た目だけ)
+    internal static void CineRip(float px, float py, float pz, float dx, float dy, float dz, float k)
+    {
+        if (!Active || _world == IntPtr.Zero) return;
+        float* pp = stackalloc float[3] { px, py, pz };
+        float* dd = stackalloc float[3] { dx, dy, dz };
+        FlightNative.GroundRip(_world, pp, dd, k);
+    }
+
     internal static void CineBolt(int owner, Vector3 p, Vector3 v, float life)
     {
         if (!Active) return;

@@ -70,6 +70,21 @@ internal static class MonsterQuake
     // 自分の技が当たった手応え (カメラの短い突き上げ)
     internal static void Kick(float v) { if (v > _joltV) _joltV = v; }
 
+    // 映像の台本が決める揺れ (巣のまわりの震え・地面の波の前線の半径と強さ・カメラの揺れ)。出ている間は技の波と地鳴りを使わない
+    private static bool _cine;
+    private static float _cineTremor, _cineRingR, _cineRingA, _cineCam;
+    internal static void Cine(float tremor, float ringR, float ringA, float cam)
+    {
+        _cine = true;
+        _cineTremor = tremor; _cineRingR = ringR; _cineRingA = ringA; _cineCam = cam;
+    }
+    internal static void CineOff()
+    {
+        if (!_cine) return;
+        _cine = false;
+        _tremor = 0f;
+    }
+
     internal static void OnRite(int cue)
     {
         if (cue == 0) { _cueT = 0f; return; }
@@ -82,6 +97,7 @@ internal static class MonsterQuake
     {
         _ringT = _shellT = _chargeT = _cueT = -1f;
         _tremor = _turn = 0f;
+        _cine = false;
         _lastYaw = float.NaN;
         Camera = ShellR = ShellK = BeamHaze = _joltV = 0f;
         _q.x = _q.y = _q.z = _q.w = 0f;
@@ -127,6 +143,7 @@ internal static class MonsterQuake
         float target = Math.Min(turn / 40f, 1f) * 4f + 6f * charge + 8f * cue + (beam ? 4f : 0f);
         _tremor += (target - _tremor) * Math.Min(dt * (target > _tremor ? 6f : 2f), 1f);
         if (_tremor < 0.02f) _tremor = 0f;
+        if (_cine) _tremor = _cineTremor;
 
         // 地面の波
         float ringR = 0f, ringA = 0f;
@@ -136,6 +153,7 @@ internal static class MonsterQuake
             if (_ringT > RingLife) _ringT = -1f;
             else { ringR = RingSpeed * _ringT; ringA = RingAmp(_ringT, _ringA); }
         }
+        if (_cine) { ringR = _cineRingR; ringA = _cineRingA; _ringHeard = true; }
         // 空気の衝撃の殻
         float shellK = 0f, shellR = 0f;
         float ddx = cx - bx, ddy = cy - by, ddz = cz - bz;
@@ -179,6 +197,7 @@ internal static class MonsterQuake
         }
         cam += _tremor * Math.Clamp(1f - dxz / (TremorR * 1.6f), 0f, 1f) * 0.1f;
         cam *= low;
+        if (_cine) cam = _cineCam;
         // 殻の一撃は 0.2 秒ほどで引く
         _joltV = _joltV * MathF.Exp(-dt * 5f) + jolt;
         if (_joltV < 0.01f) _joltV = 0f;
