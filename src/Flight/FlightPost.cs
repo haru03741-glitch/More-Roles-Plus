@@ -261,14 +261,15 @@ internal static class FlightPost
     private static readonly int _rainId = Shader.PropertyToID("_Rain"), _rain2Id = Shader.PropertyToID("_Rain2");
     private static bool _rainWritten, _rainHas;
     private static long _rainStamp;
-    private static float _rainX, _rainY, _rainZ, _rainVx, _rainVy, _rainVz, _rainClock;
+    private static float _rainX, _rainY, _rainZ, _rainVx, _rainVy, _rainVz, _rainFov = -1f;
+    private static Vector4 _rainV, _rain2V;
 
     private static void TickRain(float cx, float cy, float cz, float qx, float qy, float qz, float qw, float fov)
     {
         if (RainK <= 0f)
         {
             _rainHas = false;
-            if (_rainWritten) { _rainWritten = false; _composite.SetVector(_rainId, default); }
+            if (_rainWritten) { _rainWritten = false; _rainV.x = _rainV.y = _rainV.z = _rainV.w = 0f; _composite.SetVector(_rainId, _rainV); }
             return;
         }
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -283,12 +284,21 @@ internal static class FlightPost
         else if (!_rainHas) _rainVx = _rainVy = _rainVz = 0f;
         _rainX = cx; _rainY = cy; _rainZ = cz;
         _rainHas = true;
-        _rainClock += Math.Min(dt, 0.1f);
-        if (_rainClock > 600f) _rainClock -= 600f;
         float vx = -_rainVx / RainFall, vy = (-RainFall - _rainVy) / RainFall, vz = -_rainVz / RainFall;
         Rot(-qx, -qy, -qz, qw, ref vx, ref vy, ref vz);
-        _composite.SetVector(_rainId, new Vector4(vx, vy, vz, Math.Min(RainK, 1f)));
-        _composite.SetVector(_rain2Id, new Vector4(_rainClock, (float)Math.Tan(fov * 0.5 * Math.PI / 180.0), _aspect, 0f));
+        float k = Math.Min(RainK, 1f);
+        // 据えたカメラでは向きが変わらないので、値が変わった時だけ材質へ書く (構造体のフィールドだけを変えて渡す)
+        if (!_rainWritten || Math.Abs(vx - _rainV.x) > 0.002f || Math.Abs(vy - _rainV.y) > 0.002f || Math.Abs(vz - _rainV.z) > 0.002f || Math.Abs(k - _rainV.w) > 0.002f)
+        {
+            _rainV.x = vx; _rainV.y = vy; _rainV.z = vz; _rainV.w = k;
+            _composite.SetVector(_rainId, _rainV);
+        }
+        if (fov != _rainFov || _rain2V.z != _aspect)
+        {
+            _rainFov = fov;
+            _rain2V.y = (float)Math.Tan(fov * 0.5 * Math.PI / 180.0); _rain2V.z = _aspect;
+            _composite.SetVector(_rain2Id, _rain2V);
+        }
         _rainWritten = true;
     }
 

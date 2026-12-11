@@ -41,7 +41,7 @@ Shader "MRP/FlightPost"
         float4 _Fx;     // 映像の演出: x = 真ん中から外へ流れるぼけ / y = レンズの色ずれ / z = 白飛び / w = 上下の黒い帯 (画面の高さに対する片側の割合)
         float4 _Fx2;    // x = 周りの暗がり / y = 色を抜く / z = 縦横比
         float4 _Rain;   // 雨の幕: xyz = カメラから見た雨粒の速さ (落ちる速さ = 1・x 右 y 上 z 奥) / w = 降り方 (0 = 無し)
-        float4 _Rain2;  // x = 時計 (秒) / y = tan(画角 / 2) / z = 縦横比
+        float4 _Rain2;  // y = tan(画角 / 2) / z = 縦横比
 
         struct appdata { float4 vertex : POSITION; };
         struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -62,7 +62,7 @@ Shader "MRP/FlightPost"
         // 遠くの雨の幕 1 枚: 筋の向きに長い升を流し、升ごとに 1 本の細い筋を置く (升の半分は空ける)
         half RainSheet(float2 p, float2 dir, float dens, float lenK, float speed, float seed)
         {
-            float2 g = float2(dot(p, float2(-dir.y, dir.x)) * dens, dot(p, dir) * dens * lenK - _Rain2.x * speed);
+            float2 g = float2(dot(p, float2(-dir.y, dir.x)) * dens, dot(p, dir) * dens * lenK - _Time.y * speed);
             float2 id = floor(g);
             float2 f = g - id;
             float h = frac(sin(dot(id + seed, float2(127.1, 311.7))) * 43758.5453);
@@ -312,7 +312,7 @@ Shader "MRP/FlightPost"
                     half r = RainSheet(q, dir, 34.0, 0.1, 2.4 * sp, 3.1) * 0.5 + RainSheet(q, dir, 62.0, 0.085, 1.9 * sp, 17.7) * 0.36
                         + RainSheet(q, dir, 110.0, 0.075, 1.5 * sp, 41.3) * 0.24;
                     // 風で雨の濃い所と薄い所が流れる
-                    half gust = 0.65 + 0.35 * sin(dot(q, float2(1.7, 0.6)) * 1.3 + _Rain2.x * 0.7) * sin(q.x * 0.9 - _Rain2.x * 0.43 + 1.0);
+                    half gust = 0.65 + 0.35 * sin(dot(q, float2(1.7, 0.6)) * 1.3 + _Time.y * 0.7) * sin(q.x * 0.9 - _Time.y * 0.43 + 1.0);
                     // 筋は後ろの明かりを通して光る (暗い所の前ではほとんど見えない)
                     c += half3(0.55, 0.62, 0.75) * (r * gust * _Rain.w * smoothstep(0.15, 0.6, sp) * (0.07 + 0.6 * Luma(c)));
                     // 雨の夜の色: 少し色が抜け、冷たい方へ寄る

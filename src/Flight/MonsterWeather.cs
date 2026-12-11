@@ -230,15 +230,17 @@ internal static unsafe class MonsterWeather
         _wind[8] = down2;
         _wind[9] = _turb * hush * calm;
         _wind[10] = _rain;
-        FlightPost.RainK = _rain;
+        // 濡れた路面・遠くの雨の幕・雨の夜の色は映像の雨の間だけ (戦いの間の雨は雨粒だけ)
+        float wet = _cineRain >= 0f ? _rain : 0f;
+        FlightPost.RainK = wet;
         _wind[11] = CapK * cruise;
         fixed (float* w = _wind) FlightNative.Wind(world, w);
 
         // 段の値は移りが済むと止まるので、変わった時だけ書く (渦の回りの _wx2 は毎フレーム動く)
         float cw = clearing ? Smooth(_clear) : 0f;
-        if (!_wrote || Math.Abs(_wx.x - _vortex) > 1e-4f || Math.Abs(_wx.y - _dusk) > 1e-4f || Math.Abs(_wx.z - _rain) > 1e-4f || _wx.w != cw)
+        if (!_wrote || Math.Abs(_wx.x - _vortex) > 1e-4f || Math.Abs(_wx.y - _dusk) > 1e-4f || Math.Abs(_wx.z - wet) > 1e-4f || _wx.w != cw)
         {
-            _wx.x = _vortex; _wx.y = _dusk; _wx.z = _rain; _wx.w = cw;
+            _wx.x = _vortex; _wx.y = _dusk; _wx.z = wet; _wx.w = cw;
             Shader.SetGlobalVector(WxId, _wx);
         }
         _wx2.x = _nestX + worldDx; _wx2.y = _nestZ; _wx2.z = _spin; _wx2.w = flash;

@@ -285,7 +285,8 @@ internal static class FlightCine
         MonsterQuake.CineOff();
         FlightPost.FxClear();
         Arena.CineClothBurn(0f, 0f, 0f);
-        if (_rain.Length > 0) { MonsterWeather.CineRain(-1f); FlightSound.CineRain = 0f; }
+        MonsterWeather.CineRain(-1f);
+        FlightSound.CineRain = 0f;
         for (int s = 1; s < FlightNative.MaxShips; s++) Remove(s, false);
         for (int i = 0; i < _props.Length; i++) { Arena.CinePropHide(i); _props[i].Sent = false; }
         for (int c = 0; c < _curves.Length; c++) HideCurve(c);
@@ -514,7 +515,8 @@ internal static class FlightCine
         MonsterQuake.CineOff();
         FlightPost.FxClear();
         Arena.CineClothBurn(0f, 0f, 0f);
-        if (_rain.Length > 0) { MonsterWeather.CineRain(-1f); FlightSound.CineRain = 0f; }
+        MonsterWeather.CineRain(-1f);
+        FlightSound.CineRain = 0f;
         Arena.CineHideAim = false;
         Arena.CinePropForget();
         for (int i = 0; i < _props.Length; i++) _props[i].Sent = false;
