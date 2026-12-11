@@ -78,13 +78,19 @@ internal static unsafe class Arena
         if (_clothMat) return _clothMat;
         _clothMat = new Material(MrpBundle.FlightMaterials[0]) { hideFlags = HideFlags.HideAndDontSave };
         _clothMat.SetVector(_clothId, GateCloth);
+        _clothBurn = default;
         return _clothMat;
     }
     // 幕が焼け落ちていく: 焼け始めの高さ (形の縦)・焼け落ちた半径・ほつれる縁の幅 (0 = 焼けていない)
+    private static Vector4 _clothBurn;
     internal static void CineClothBurn(float y, float r, float band)
     {
         if (!_clothMat) return;
-        _clothMat.SetVector(_clothBurnId, new Vector4(y, r, band, 0f));
+        // 値が変わった時だけ材質へ書く (焼け始める前と焼け切った後は毎フレーム同じ値が来る)
+        var v = new Vector4(y, r, band, 0f);
+        if (v == _clothBurn) return;
+        _clothBurn = v;
+        _clothMat.SetVector(_clothBurnId, v);
     }
     internal const int CineProps = 180;
     private static readonly Transform[] CinePropT = new Transform[CineProps];
