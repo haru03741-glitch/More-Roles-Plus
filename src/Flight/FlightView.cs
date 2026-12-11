@@ -26,7 +26,7 @@ internal static class FlightView
     internal static void Bind(ConfigFile cfg)
     {
         Fov = cfg.Bind("Client", "FlightFov", 1, "3D の戦いの視界の広さ (0 狭め / 1 普通 / 2 広め)");
-        Tilt = cfg.Bind("Client", "FlightTilt", true, "3D の戦いでカメラが船の横転に合わせて傾く");
+        Tilt = cfg.Bind("Client", "FlightTilt", true, "3D の戦いでカメラが船の横転に合わせて少し傾く");
         Shake = cfg.Bind("Client", "FlightShake", true, "3D の戦いでカメラが揺れる");
         SpeedFx = cfg.Bind("Client", "FlightSpeedFx", 2, "3D の戦いの加速の演出 (0 OFF / 1 弱 / 2 強)");
         Frame = cfg.Bind("Client", "FlightFrame", 0, "3D の戦いの画面の枠線 (0 なし / 1 外枠 / 2 外枠と中央線 / 3 全部)");
@@ -41,7 +41,9 @@ internal static class FlightView
         if (Fov == null) return;
         Set("fov", Def("fov") + FovAdd[Math.Clamp(Fov.Value, 0, 2)]);
         Set("fovBoost", Def("fovBoost") * FxK);
-        Set("camTilt", Tilt.Value ? 1f : 0f);
+        // 傾く設定でも地平線はほぼ水平のまま (船の傾きの 2 割だけ付いていく)。船は左右の回転を自分で戻せないので、
+        // 船の天地にそのまま付けると、曲がるたびに傾いた地平線が残って向きが分からなくなる。船そのものは画面の中で傾いて見える
+        Set("camTilt", Tilt.Value ? 0.2f : 0f);
         Set("shakeK", Shake.Value ? 1f : 0f);
         Set("mist", FlightParams.Get("groundY") > -1e5f ? FxK * FlightQuality.FxScale : 0f); // 霧は街の場面だけ (スマホは粒と同じく薄く)
     }

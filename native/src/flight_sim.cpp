@@ -4606,8 +4606,11 @@ void Camera(World* w, int local, float dt)
     // (間近 180 の船を見る線が蕾の先の上を通る高さ)。開くと花びらが広がるので開きに合わせてさらに上がる
     float jawK = s.model > 0 ? clampf(s.aux[AxHatch], 0, 1) : 0.0f;
     // 根を張った形は街の上にそびえるので、見下ろさずに肩越しの低い所から前を見る (高くすると狙う先の低い船が冠に隠れる)
-    float heightK = distK * (s.anchored ? 3.9f + 1.2f * jawK : (s.model > 0 ? 6.0f + 2.0f * jawK : 1.0f));
-    float backK = distK * (s.anchored ? 1.55f : 1.0f);
+    // 船 (形 0): 少し引いて高い所から見下ろし、注視点を遠くへ送る。真後ろの低い所からだと、自分の船が画面の真ん中で
+    // 照準と狙う相手 (化物の顔 = 弱点と技の予告) を隠す。船は画面の下 1/3 に収まり、照準はその上に出る
+    const float ShipUp = 1.71f, ShipBack = 1.23f, ShipLook = 1.58f;
+    float heightK = distK * (s.anchored ? 3.9f + 1.2f * jawK : (s.model > 0 ? 6.0f + 2.0f * jawK : ShipUp));
+    float backK = distK * (s.anchored ? 1.55f : (s.model > 0 ? 1.0f : ShipBack));
     // 根を張った形: カメラの台は左右の向きにだけ付き、上下は狙いの一部 (anchorCam) だけ回す。地平線は水平のまま。
     // 体の前と上に全部付くと、仰げば巣より下 (街の中) へ、俯けば真上へ回り込み、どちらも化物が下を向いた絵になる
     V3 ou = cu, of = cf;
@@ -4622,7 +4625,7 @@ void Camera(World* w, int local, float dt)
     // 根を張った化物が光の柱を溜めて吐く間、カメラを斜め後ろへ回り込ませて少し下げる: 真後ろからだと自分の柱は軸に沿って覗く
     // 細い筋にしか見えないので、柱が街を渡っていく長さと、反動で吹き倒される花びらが見える角度へ寄せる。
     // 溜めのたびに左右を替える。画面の揺れを切る設定 (shakeK = 0) では回り込まない
-    float lookK = 1.0f;
+    float lookK = s.model == 0 ? ShipLook : 1.0f;
     if (s.anchored && s.model == 1)
     {
         float v = s.abyssV, c = clampf(v / 0.3f, 0, 1), e = clampf((v - 0.3f) / 0.7f, 0, 1);
