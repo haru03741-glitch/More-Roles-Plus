@@ -1996,7 +1996,8 @@ static const float BeamR0[4] = { 62.0f, 40.0f, 20.0f, 8.0f }, BeamR1[4] = { 135.
 
 // 光の柱の殻 4 層を書く (化物の技の柱と、船に付かない柱が同じ物を使う)。tp = 出どころ・td = 向き・L = 長さ・kk = 太さの倍率・
 // g0 = 明るさ・hitting = 先が物に当たっている (切り口のまま終える)。戻り = 書いた後の板の数
-static int WriteBeamShells(uint8_t* out, int n, int cap, V3 tp, V3 td, float L, float kk, float g0, bool hitting, float tm, V3 cam, V3 cu)
+// soften = 柱の中にいるカメラのまわりを薄くする (自分の出した柱と、台本の映像の柱には掛けない)
+static int WriteBeamShells(uint8_t* out, int n, int cap, V3 tp, V3 td, float L, float kk, float g0, bool hitting, float tm, V3 cam, V3 cu, bool soften)
 {
     static const float Cr[4][3] = { { 0.42f, 0.05f, 0.06f }, { 0.95f, 0.14f, 0.12f }, { 1.0f, 0.60f, 0.50f }, { 1.0f, 0.98f, 0.96f } };
     // 白く飛ぶのは芯だけにする: 中の殻は芯より暗い薄紅・外の殻は濃い血の色 (重ねて白へ届かない明るさ)
@@ -2006,6 +2007,21 @@ static int WriteBeamShells(uint8_t* out, int n, int cap, V3 tp, V3 td, float L, 
     static const int Sides[4] = { 12, 10, 10, 6 };
     V3 u0 = norm(cross(td, fabsf(td.y) < 0.9f ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }), cu);
     V3 v0 = cross(td, u0);
+    // 柱に呑まれた側 (狙われた船) のカメラは柱の軸の上にいる: そのままだと殻の中から軸に沿って覗く形になり、画面の全部が白く飛んで
+    // 何も見えなくなる (よける手がかりも、当たった後の自分の船も)。カメラが柱の中 (出どころから離れた先) にいる分だけ、
+    // 軸に沿って覗く時の明るさの足しを止め、カメラの近くの殻を薄くする。柱を外から見る画面 (化物を操る人・横から見る人) は変わらない
+    float insideK = 0;
+    if (soften)
+    {
+        V3 cv = cam - tp;
+        float ca = dot(cv, td);
+        if (ca > 120.0f * kk && ca < L + 200.0f)
+        {
+            float wid = BeamR0[0] + (BeamR1[0] - BeamR0[0]) * clampf(ca / 1500.0f, 0, 1.3f);
+            insideK = clampf(1.6f - len(cv - td * ca) / (wid * kk), 0, 1);
+        }
+    }
+    float thickMin = 0.28f + 0.72f * insideK;
     for (int l = 0; l < 4; l++)
     {
         int S = Sides[l];
@@ -2046,9 +2062,16 @@ static int WriteBeamShells(uint8_t* out, int n, int cap, V3 tp, V3 td, float L, 
                 V3 vp = vd - td * dot(vd, td);
                 float sn = len(vp);
                 float nv = sn > 1e-3f ? fabsf(dot(nq, vp)) / sn : 1.0f;
-                float thick = 1.0f / (sn > 0.28f ? sn : 0.28f);
+                float thick = 1.0f / (sn > thickMin ? sn : thickMin);
                 // 手前と奥の壁の 2 枚が重なって足されるので半分ずつ
                 rw[q] = powf(nv, Pw[l]) * g * 0.5f * thick * gr;
+                if (insideK > 0)
+                {
+                    // カメラから 60 以内の殻は消し、380 先で元の明るさへ。柱の中にいても、先 (化物の側) の光と街は見える
+                    V3 cd = cam - rp[q];
+                    float nearK = clampf((len(cd) - 60.0f) / 320.0f, 0, 1);
+                    rw[q] *= 1.0f - insideK * (1.0f - 0.5f * nearK);
+                }
             }
             if (j > 0)
             {
@@ -2091,7 +2114,7 @@ int WriteFreeBeams(World* w, FrameArgs* a, int n, V3 cam, V3 cu)
         V3 tp = ld(b.p), td = ld(b.d);
         float flick = 1.0f + 0.05f * sinf(tm * 37.0f + i * 2.1f) + 0.03f * sinf(tm * 23.0f + 1.3f);
         float kk = b.r / BeamR0[1], e = clampf(b.r / 12.0f, 0, 1);
-        n = WriteBeamShells(a->fxVerts, n, a->fxCap, tp, td, b.len, kk * flick, 0.15f + 0.85f * e * e, false, tm, cam, cu);
+        n = WriteBeamShells(a->fxVerts, n, a->fxCap, tp, td, b.len, kk * flick, 0.15f + 0.85f * e * e, false, tm, cam, cu, false);
         float u = clampf(dot(cam - tp, td), 0, b.len);
         AddLight(w, tp + td * u, 170.0f * kk + 60.0f, 1.6f * e, 1.0f * e, 0.9f * e, 0.1f, -1, v3(0, 0, 0), 790 + i);
     }
@@ -2318,7 +2341,7 @@ int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu)
             V3 u0 = norm(cross(td, fabsf(td.y) < 0.9f ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }), cu);
             V3 v0 = cross(td, u0);
             float kk = flick * K * thin;
-            n = WriteBeamShells(out, n, a->fxCap, tp, td, L, kk, (0.6f + 0.4f * full) * dim, hitting, tm, cam, cu);
+            n = WriteBeamShells(out, n, a->fxCap, tp, td, L, kk, (0.6f + 0.4f * full) * dim, hitting, tm, cam, cu, k != a->local);
             // 柱の縁を先へ引かれていく煤の筋: 焼けた空気の煤が流れに巻き込まれて、白い柱のまわりを黒い筋になって走る (光を遮る)
             if (!bud)
             {
