@@ -186,10 +186,11 @@ internal static unsafe class Monster
         if (!atk && _atkPrev)
         {
             // 短く離した: 口が噛める所まで開くのを待ってから閉じる
-            // 船が噛める所にいなければ、短押しは花の弾幕になる
+            // 船が噛める所 (寄って来る分の余裕込み) にいなければ、短押しは花の弾幕になる。
+            // 長く押して離した時と、怯みや大技で押しが切れた時は出さない
             if (_atkMode == 1 && _openT < BiteMinOpen)
             {
-                if (Bloom.Usable && !BiteTouches(world, local) && Bloom.TapCast(world, local)) _openT = 0f;
+                if (!flinched && !busy && now - _atkAt < TapMax && Bloom.Usable && !BiteTouches(world, local, BloomBiteK) && Bloom.TapCast(world, local)) _openT = 0f;
                 else if (now >= _biteReady) _tapBite = true;
             }
             _atkMode = 0;
@@ -287,7 +288,7 @@ internal static unsafe class Monster
                     if (cx * cx + cy * cy + cz * cz <= r * r) tint = 2;
                 }
                 // 噛めも柱の線上でもない時、短押しで花の弾幕が出るなら花の色
-                if (tint == 0 && Bloom.Usable && Bloom.Cool >= 1f) tint = 5;
+                if (tint == 0 && Bloom.Usable && Bloom.Cool >= 1f && ex * ex + ey * ey + ez * ez > br * br * BloomBiteK * BloomBiteK) tint = 5;
             }
             AimTint = tint;
         }
@@ -372,7 +373,8 @@ internal static unsafe class Monster
         return cx * cx + cy * cy + cz * cz <= r * r;
     }
 
-    private static bool BiteTouches(IntPtr world, int local)
+    private const float BloomBiteK = 1.25f; // 短押しを噛みつきに残す距離の倍率 (口が開くまでの間に寄って来る船を取りこぼさない)
+    private static bool BiteTouches(IntPtr world, int local, float reachK = 1f)
     {
         if (!SeatPose(out float sx, out float sy, out float sz)) return false;
         float* m = stackalloc float[10];
@@ -381,7 +383,7 @@ internal static unsafe class Monster
         float dx = bx - sx, dy = by - sy, dz = bz - sz;
         // 噛む口と船の間に棟があれば噛めない (ビルの陰に隠れる)
         if (CityHit(world, bx, by, bz, sx, sy, sz, 0f) >= 0f) return false;
-        float r = BiteRadius;
+        float r = BiteRadius * reachK;
         return dx * dx + dy * dy + dz * dz <= r * r;
     }
 
