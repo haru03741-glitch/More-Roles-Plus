@@ -20,7 +20,7 @@ internal static class Battle
     internal static float HullMax = 480f;      // スケルドの船体の耐久 (席を替わっても続く)
     internal static float MonsterMax = 1100f;  // 化物の耐久 (スケルドの間近の連射は毎秒約 57。間近で胴を撃ち続けて約 19 秒)
     internal static float TouchReach = 1f;     // 抜け殻に触れる距離
-    internal static float BlastEvery = 30f;    // 同じ区画にこれだけ当たるたびに、2D のその部屋が壊れる
+    internal static float BlastEvery = 48f;    // 同じ区画にこれだけ当たるたびに、2D のその部屋が壊れる
     internal static float MouthMul = 2.5f;     // 開いた口の中に当たった時の倍率
     internal static float EyeMul = 1.5f;       // 閉じた顔の目に当たった時の倍率 (怯ませる)
     // スケルドの弾は化物から離れるほど効かない (近づくほど危ないが削れる)。中心からの距離が RangeFull までは満額・RangeFar から先は RangeFarMul 倍
