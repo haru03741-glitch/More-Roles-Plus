@@ -665,7 +665,8 @@ internal static class Battle
     }
 
     // 確かめ用: 戦いを始めずに、戦いと同じ街と巣に入る (model 1 = 自分が化物・0 = 自分は席のスケルドで化物は的)
-    internal static string DebugNest(int model)
+    // target = 自分が船の時に、巣へ的の化物を置く (練習戦は相手の化物を自分で置くので置かない)
+    internal static string DebugNest(int model, bool target = true)
     {
         if (Active) return "battle active";
         if (Arena.Active) Arena.Exit();
@@ -680,7 +681,7 @@ internal static class Battle
         FlightParams.Values[FlightParams.Find("arena")] = ArenaRadius;
         FlightParams.Values[FlightParams.Find("boltLife")] = BoltLife;
         string r;
-        try { r = Arena.Enter(model == 1 ? 0 : 1); }
+        try { r = Arena.Enter(model == 1 || !target ? 0 : 1); }
         catch (System.Exception e) { Plugin.Logger.LogError($"battle nest: {e}"); Arena.Exit(); r = e.GetType().Name; }
         Arena.TargetAt = null;
         if (r != "ok") return r;

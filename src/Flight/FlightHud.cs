@@ -41,7 +41,7 @@ internal static class FlightHud
             FlightHijack.Tick(linger, linger, linger ? Time.time : 0f);
             return;
         }
-        bool abyss = Spar.On || Battle.LocalIsAbyss;
+        bool abyss = (Spar.On && !Spar.Pilot) || Battle.LocalIsAbyss;
         FlightHijack.Tick(!abyss, false, Time.time);
         if (!_top && !Build()) return;
         if (!_shown || abyss != _asAbyss)

@@ -24,7 +24,8 @@ internal static unsafe class Monster
     private static readonly float[] WaitK = { 1f, 0.75f, 0.55f };
     private static readonly float[] BeamWaitK = { 1f, 0.85f, 0.8f }; // 柱の待ち (段が上がると柱が長く出るので、待ちは噛みつきほど縮めない = 出しっぱなしにならない)
     private static readonly float[] DmgK = { 1f, 1.4f, 1.8f };
-    private const float BeamTurnK = 0.55f; // 柱を吐いている間は向きを変える速さを落とす (大きな柱を薙ぐ重さ・受ける側の画面の遅れと当たりのずれを柱の太さに収める)
+    internal static float ChargeLock = 0.45f, ChargeTurnK = 1f; // 溜めの終わりの何秒から狙いが重くなるか・その間の回る速さの倍率 (1 = 重くしない)
+    internal static float BeamTurnK = 0.55f; // 柱を吐いている間は向きを変える速さを落とす (大きな柱を薙ぐ重さ・受ける側の画面の遅れと当たりのずれを柱の太さに収める)
     internal static float TongueWaitAt(int st) => TongueWait * BeamWaitK[Math.Clamp(st, 0, 2)];
     // 柱を押してから当たりうる時間の幅 (溜めの終わり〜保ちの終わり)。待ちは押した時から数えるので、続けて当てた 2 本の当たりの申告の間隔は
     // 待ちよりこの幅だけ短くなりうる (ホストはこの分を引いて確かめる)
@@ -136,6 +137,7 @@ internal static unsafe class Monster
     // 自分の技が当たった (ホストが配った当たり・練習戦): 照準が白く弾け、カメラが突き上がる
     internal static void HitConfirm(float power)
     {
+        if (Spar.Pilot) return; // 自分が船の練習戦: 当てた側の手応えは出さない (受けた側の揺れは船の当たりが出す)
         _hitFlashUntil = FlightWire.Mono() + 0.3;
         MonsterQuake.Kick(0.9f * power);
     }
@@ -156,10 +158,10 @@ internal static unsafe class Monster
         ReadShape();
         if (model != 1)
         {
-            Jaw = Tongue = 0f;
-            _tongueAt = -1; _openT = 0f;
+            // 船側の練習戦では、相手の化物の技を同じ手元で進めている (Spar が番号を変えて呼ぶ) ので値を消さない
+            if (!Spar.Pilot) { Jaw = Tongue = 0f; _tongueAt = -1; _openT = 0f; }
             if (now < _pullUntil) Pull(world, local);
-            if (Battle.Active) Repel(world, local);
+            if (Battle.Active || Spar.Pilot) Repel(world, local);
             return;
         }
         // 化物は横転でかわさない (右は大技に使う)
@@ -181,7 +183,7 @@ internal static unsafe class Monster
         bool atk = !grip && !flinched && !busy && (now < _forceAtkUntil || input.Fire != 0); // 撃つ入力 = 左クリック / Space (FlightInput が読んだ物)
         input.Fire = 0;
         if (atk && !_atkPrev) { _atkAt = now; _atkMode = 1; }
-        bool tongueKey = !busy && (ForceTongue || Input.GetKeyDown(KeyCode.F));
+        bool tongueKey = !busy && (ForceTongue || (!Spar.Pilot && Input.GetKeyDown(KeyCode.F)));
         ForceTongue = false;
         if (_atkMode == 1 && atk && now - _atkAt >= TapMax && _tongueAt < 0 && now >= _tongueReady)
         {
@@ -236,6 +238,13 @@ internal static unsafe class Monster
         Tongue = val;
         // 柱を吐いている間は重く回る
         if (ext > 0f) { input.Pitch *= BeamTurnK; input.Yaw *= BeamTurnK; }
+        // 溜めの終わりの ChargeLock 秒は狙いが重くなる (撃つ向きがここでほぼ決まる)。溜めの間じゅう自由に狙い直せると、
+        // 溜めの光は「いつ来るか」しか教えず、狙われた船は見てからでは線の外へ出られない
+        else if (_tongueAt >= 0 && ChargeTurnK < 1f)
+        {
+            float tc = (float)(now - _tongueAt);
+            if (tc < TongueCharge && tc >= TongueCharge - ChargeLock) { input.Pitch *= ChargeTurnK; input.Yaw *= ChargeTurnK; }
+        }
         // 溜め切り = 柱が出切った時にまだ押していれば薙ぎ払い: 保つ間を延ばし、回していた向き (無ければ右) へ一気に薙ぐ。
         // 向きは状態で全員に届くので、薙ぐ柱も全員の画面で同じに出る
         if (_tongueAt >= 0 && _sweep == 0 && _atkMode == 2 && atk && now - _tongueAt >= TongueCharge + TongueOut)
@@ -419,7 +428,7 @@ internal static unsafe class Monster
     private static bool SeatPose(out float x, out float y, out float z)
     {
         x = y = z = 0f;
-        int slot = Spar.On ? Spar.Slot : Arena.SlotOf(Battle.SeatPid);
+        int slot = Spar.On ? Spar.ShipSlot : Arena.SlotOf(Battle.SeatPid);
         if (slot < 0) return false;
         float* s = stackalloc float[10];
         if (!Arena.SlotState(slot, s)) return false;
@@ -431,8 +440,8 @@ internal static unsafe class Monster
     private static void Pull(IntPtr world, int local)
     {
         // 引かれている間に席を立った船は引かない
-        if (!Battle.LocalSeated) { _pullUntil = 0; return; }
-        int slot = Arena.SlotOf(Battle.AbyssId);
+        if (!Battle.LocalSeated && !Spar.Pilot) { _pullUntil = 0; return; }
+        int slot = Spar.Pilot ? Spar.Slot : Arena.SlotOf(Battle.AbyssId);
         float* m = stackalloc float[10];
         if (slot < 0 || !Arena.SlotState(slot, m)) { _pullUntil = 0; return; }
         float* me = stackalloc float[10];
@@ -449,7 +458,7 @@ internal static unsafe class Monster
     // 化物の体に入った席の船を外へ押し返す (前へ飛び続けても抜けないよう、巡航より速く)
     private static void Repel(IntPtr world, int local)
     {
-        int slot = Arena.SlotOf(Battle.AbyssId);
+        int slot = Spar.Pilot ? Spar.Slot : Arena.SlotOf(Battle.AbyssId);
         float* m = stackalloc float[10];
         if (slot < 0 || !Arena.SlotState(slot, m)) return;
         float* me = stackalloc float[10];

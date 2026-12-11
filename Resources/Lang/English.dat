@@ -2460,6 +2460,7 @@ Spar.WonHull: The Skeld went down
 Spar.WonTime: Time is up. The ship could not stop the monster
 Spar.Lost: The monster was brought down
 Spar.Final: The monster will not fall. The city awakens
+Spar.PilotHull: The Skeld was brought down
 Battle.Hud.Monster: Monster
 Battle.Hud.Hull: Hull
 Battle.Hud.GoalAbyss: Hold out until time runs out

@@ -65,6 +65,17 @@ internal static class FlightCommands
                             reply(gr == null ? "OK flight spar grip " + CityGrip.Stat() : "ERR flight spar grip " + gr);
                             return;
                         }
+                        // spar ship [化物の腕前 0..1] [秒] [auto]: 船の練習戦 (自分がスケルドを操り、自動の化物と戦う・auto = 自分の船も自動で飛ばして測る)
+                        if (op == "ship")
+                        {
+                            if (args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float msk)) Spar.MonsterSkill = Math.Clamp(msk, 0f, 1f);
+                            Spar.Duration = args.Length > 3 && float.TryParse(args[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float psd) ? psd : 0f;
+                            Spar.PilotAuto = args.Length > 4 && args[4] == "auto";
+                            string pr = Spar.Start(true);
+                            reply(pr == null ? $"OK flight spar ship monster={Spar.MonsterSkill:0.00} auto={(Spar.PilotAuto ? 1 : 0)}" : "ERR flight " + pr);
+                            return;
+                        }
+                        if (op == "slip") { Spar.SlipBeam = args.Length > 2 && args[2] == "1"; reply($"OK flight spar slip={(Spar.SlipBeam ? 1 : 0)}"); return; }
                         if (op == "chase") { Arena.ChaseBot = args.Length > 2 && args[2] == "1"; reply($"OK flight spar chase={(Arena.ChaseBot ? 1 : 0)}"); return; }
                         if (op == "snd") { reply("OK flight spar " + FlightSound.VoiceStat()); return; }
                         if (op == "autobloom") { Spar.AutoBloom = args.Length > 2 && args[2] == "1"; reply($"OK flight spar autobloom={(Spar.AutoBloom ? 1 : 0)}"); return; }
@@ -204,6 +215,9 @@ internal static class FlightCommands
                                 case "rangefar": Battle.RangeFar = System.Math.Max(bv, Battle.RangeFull + 1f); break;
                                 case "rangemul": Battle.RangeFarMul = bv; break;
                                 case "tonguewait": Monster.TongueWait = bv; break;
+                                case "beamturn": Monster.BeamTurnK = bv; break;
+                                case "chargeturn": Monster.ChargeTurnK = bv; break;
+                                case "chargelock": Monster.ChargeLock = bv; break;
                                 case "pull": Monster.PullSpeed = bv; break;
                                 case "camlift": Arena.TurretLift = bv; break;
                                 case "camlook": Arena.TurretLook = bv; break;

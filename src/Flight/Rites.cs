@@ -140,7 +140,7 @@ internal static unsafe class Rites
         // キーは出せる時だけ読む (Input は interop)
         bool press = Press;
         Press = false;
-        bool key = force > 0 || (Kind == 0 && now >= _ready && !flinched && (press || Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.R)));
+        bool key = force > 0 || (Kind == 0 && now >= _ready && !flinched && (press || (!Spar.Pilot && (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.R)))));
         if (key && Kind == 0 && !flinched && Arena.MonsterRooted)
         {
             float* m = stackalloc float[10];
@@ -389,7 +389,7 @@ internal static unsafe class Rites
     {
         p = default;
         if (!Battle.Fighting) return false;
-        int slot = Spar.On ? Spar.Slot : Arena.SlotOf(Battle.SeatPid);
+        int slot = Spar.On ? Spar.ShipSlot : Arena.SlotOf(Battle.SeatPid);
         float* s = stackalloc float[10];
         if (slot < 0 || !Arena.SlotState(slot, s)) return false;
         p = V3(s[0], s[1], s[2]);
@@ -401,7 +401,7 @@ internal static unsafe class Rites
     {
         p = default;
         if (Arena.LocalModel == 1) { p = Arena.LocalShipPos; return true; }
-        int slot = Battle.Active ? Arena.SlotOf(Battle.AbyssId) : -1;
+        int slot = Spar.Pilot ? Spar.Slot : Battle.Active ? Arena.SlotOf(Battle.AbyssId) : -1;
         float* s = stackalloc float[10];
         if (slot < 0 || !Arena.SlotState(slot, s)) return false;
         p = V3(s[0], s[1], s[2]);

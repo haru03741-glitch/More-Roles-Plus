@@ -658,6 +658,7 @@ internal static unsafe class Arena
         // 色は船の噴射と同じ水色 (街・花びら・照準の赤や緑と混ざらない)。暗い影を 1 枚敷いて、明るい柱や花びらの上でも読めるようにする
         _foeMark = Reticle("MrpFlightFoeMark", 1f, "flt_ret_foe", out _foeR);
         _foeR.color = FoeColor;
+        _foeCol = FoeColor;
         _foeR.sortingOrder = 98;
         _foeFull = _foeR.sprite;
         // 画面の外にいる時の矢印 = 同じ絵の山形 1 つ (下向き) を切り出して、船のいる向きへ回す
@@ -914,8 +915,69 @@ internal static unsafe class Arena
     }
 
     // 相手の船の印: 画面の中での大きさ・画面の外の矢印の大きさ・矢印を置く縁 (上下は耐久の棒に重ならない所)
+    // 相手の印: カメラから相手への線の上・照準より少し奥。画面の外や後ろにいる間は、その向きの縁に矢印を出す。
+    // edgeOnly = 画面の中に見えている間は出さない (船から見た化物は大きいので、見失った時の矢印だけ)
+    private static void PlaceFoeMark(bool foe, float ex, float ey, float ez, Vector3 cp, Quaternion cq, bool edgeOnly, Color32 color)
+    {
+        if (foe && (_foeCol.r != color.r || _foeCol.g != color.g || _foeCol.b != color.b)) { _foeCol = color; _foeR.color = color; }
+        if (foe)
+        {
+            float vx = ex - cp.x, vy = ey - cp.y, vz = ez - cp.z;
+            float cfx = 2f * (cq.x * cq.z + cq.w * cq.y), cfy = 2f * (cq.y * cq.z - cq.w * cq.x), cfz = 1f - 2f * (cq.x * cq.x + cq.y * cq.y);
+            float vl = MathF.Sqrt(vx * vx + vy * vy + vz * vz);
+            foe = vl > 1f;
+            if (foe)
+            {
+                // カメラの右・上の軸と、画面の中での位置 (−1..1)
+                float crx = 1f - 2f * (cq.y * cq.y + cq.z * cq.z), cry = 2f * (cq.x * cq.y + cq.w * cq.z), crz = 2f * (cq.x * cq.z - cq.w * cq.y);
+                float cux = 2f * (cq.x * cq.y - cq.w * cq.z), cuy = 1f - 2f * (cq.x * cq.x + cq.z * cq.z), cuz = 2f * (cq.y * cq.z + cq.w * cq.x);
+                float dz = vx * cfx + vy * cfy + vz * cfz, dx = vx * crx + vy * cry + vz * crz, dy = vx * cux + vy * cuy + vz * cuz;
+                float th = MathF.Tan(_fov * 0.008726646f), tw = th * _foeAspect;
+                float fd = RetNear + 3f, fs = fd / 120f;
+                float nx = dz > 1f ? dx / (dz * tw) : 9f, ny = dz > 1f ? dy / (dz * th) : 9f;
+                bool edge = nx > FoeEdgeX || nx < -FoeEdgeX || ny > FoeEdgeY || ny < -FoeEdgeY;
+                if (edge != _foeEdge)
+                {
+                    _foeEdge = edge;
+                    _foeR.sprite = edge ? _foeArrow : _foeFull;
+                    _foeShadeR.sprite = _foeR.sprite;
+                }
+                if (!edge && edgeOnly) foe = false;
+                else if (!edge)
+                {
+                    float fk = fd / vl;
+                    _foeMark.localPosition = new Vector3(cp.x + vx * fk, cp.y + vy * fk, cp.z + vz * fk);
+                    _foeMark.localRotation = cq;
+                    _foeMark.localScale = Vector3.one * (FoeScale * fs);
+                }
+                else
+                {
+                    // 画面の外・後ろ: 船のいる向き (画面の上での向き) の縁に矢印を置き、ゆっくり脈を打たせる
+                    float ax = dx / tw, ay = dy / th;
+                    float al = MathF.Sqrt(ax * ax + ay * ay);
+                    if (al < 1e-4f) { ax = 0f; ay = -1f; al = 1f; }
+                    ax /= al; ay /= al;
+                    float kx = MathF.Abs(ax) > 1e-4f ? FoeEdgeX / MathF.Abs(ax) : 1e9f, ky = MathF.Abs(ay) > 1e-4f ? FoeEdgeY / MathF.Abs(ay) : 1e9f;
+                    float ek = kx < ky ? kx : ky;
+                    float lx = ax * ek * tw * fd, ly = ay * ek * th * fd;
+                    _foeMark.localPosition = new Vector3(cp.x + crx * lx + cux * ly + cfx * fd, cp.y + cry * lx + cuy * ly + cfy * fd, cp.z + crz * lx + cuz * ly + cfz * fd);
+                    // 切り出した山形は下向き → 船の向きへ回す (カメラの向きに、前の軸まわりの回転を掛ける)
+                    float ha = (MathF.Atan2(ay * th, ax * tw) + 1.5707964f) * 0.5f;
+                    float hs = MathF.Sin(ha), hc = MathF.Cos(ha);
+                    _foeMark.localRotation = new Quaternion(cq.x * hc + cq.y * hs, cq.y * hc - cq.x * hs, cq.z * hc + cq.w * hs, cq.w * hc - cq.z * hs);
+                    _foeT += Time.deltaTime;
+                    float pulse = 1f + 0.18f * MathF.Sin(_foeT * 7f);
+                    _foeMark.localScale = Vector3.one * (FoeArrowScale * fs * pulse);
+                }
+            }
+        }
+        if (foe != _foeShown) { _foeShown = foe; _foeMark.gameObject.SetActive(foe); }
+    }
+
     internal static float FoeScale = 3.4f, FoeArrowScale = 7f, FoeEdgeX = 0.9f, FoeEdgeY = 0.7f;
     private static readonly Color32 FoeColor = new(120, 225, 255, 245);
+    private static Color32 _foeCol;
+    private static readonly Color32 ThreatColor = new(255, 120, 90, 245); // 船から見た化物のいる向き
     private static SpriteRenderer _foeR, _foeShadeR;
     private static Sprite _foeFull, _foeArrow;
     private static bool _foeEdge;
@@ -1309,63 +1371,19 @@ internal static unsafe class Arena
                 PlaceGauge(near, RetNear / 120f, cq);
                 SetRetTint(Monster.AimTint);
                 // 相手の船の印: カメラから船への線の上・照準より少し奥。カメラの後ろにいる間は出さない
-                bool foe = Monster.FoePos(out float ex, out float ey, out float ez);
-                if (foe)
-                {
-                    float vx = ex - cp.x, vy = ey - cp.y, vz = ez - cp.z;
-                    float cfx = 2f * (cq.x * cq.z + cq.w * cq.y), cfy = 2f * (cq.y * cq.z - cq.w * cq.x), cfz = 1f - 2f * (cq.x * cq.x + cq.y * cq.y);
-                    float vl = MathF.Sqrt(vx * vx + vy * vy + vz * vz);
-                    foe = vl > 1f;
-                    if (foe)
-                    {
-                        // カメラの右・上の軸と、画面の中での位置 (−1..1)
-                        float crx = 1f - 2f * (cq.y * cq.y + cq.z * cq.z), cry = 2f * (cq.x * cq.y + cq.w * cq.z), crz = 2f * (cq.x * cq.z - cq.w * cq.y);
-                        float cux = 2f * (cq.x * cq.y - cq.w * cq.z), cuy = 1f - 2f * (cq.x * cq.x + cq.z * cq.z), cuz = 2f * (cq.y * cq.z + cq.w * cq.x);
-                        float dz = vx * cfx + vy * cfy + vz * cfz, dx = vx * crx + vy * cry + vz * crz, dy = vx * cux + vy * cuy + vz * cuz;
-                        float th = MathF.Tan(_fov * 0.008726646f), tw = th * _foeAspect;
-                        float fd = RetNear + 3f, fs = fd / 120f;
-                        float nx = dz > 1f ? dx / (dz * tw) : 9f, ny = dz > 1f ? dy / (dz * th) : 9f;
-                        bool edge = nx > FoeEdgeX || nx < -FoeEdgeX || ny > FoeEdgeY || ny < -FoeEdgeY;
-                        if (edge != _foeEdge)
-                        {
-                            _foeEdge = edge;
-                            _foeR.sprite = edge ? _foeArrow : _foeFull;
-                            _foeShadeR.sprite = _foeR.sprite;
-                        }
-                        if (!edge)
-                        {
-                            float fk = fd / vl;
-                            _foeMark.localPosition = new Vector3(cp.x + vx * fk, cp.y + vy * fk, cp.z + vz * fk);
-                            _foeMark.localRotation = cq;
-                            _foeMark.localScale = Vector3.one * (FoeScale * fs);
-                        }
-                        else
-                        {
-                            // 画面の外・後ろ: 船のいる向き (画面の上での向き) の縁に矢印を置き、ゆっくり脈を打たせる
-                            float ax = dx / tw, ay = dy / th;
-                            float al = MathF.Sqrt(ax * ax + ay * ay);
-                            if (al < 1e-4f) { ax = 0f; ay = -1f; al = 1f; }
-                            ax /= al; ay /= al;
-                            float kx = MathF.Abs(ax) > 1e-4f ? FoeEdgeX / MathF.Abs(ax) : 1e9f, ky = MathF.Abs(ay) > 1e-4f ? FoeEdgeY / MathF.Abs(ay) : 1e9f;
-                            float ek = kx < ky ? kx : ky;
-                            float lx = ax * ek * tw * fd, ly = ay * ek * th * fd;
-                            _foeMark.localPosition = new Vector3(cp.x + crx * lx + cux * ly + cfx * fd, cp.y + cry * lx + cuy * ly + cfy * fd, cp.z + crz * lx + cuz * ly + cfz * fd);
-                            // 切り出した山形は下向き → 船の向きへ回す (カメラの向きに、前の軸まわりの回転を掛ける)
-                            float ha = (MathF.Atan2(ay * th, ax * tw) + 1.5707964f) * 0.5f;
-                            float hs = MathF.Sin(ha), hc = MathF.Cos(ha);
-                            _foeMark.localRotation = new Quaternion(cq.x * hc + cq.y * hs, cq.y * hc - cq.x * hs, cq.z * hc + cq.w * hs, cq.w * hc - cq.z * hs);
-                            _foeT += Time.deltaTime;
-                            float pulse = 1f + 0.18f * MathF.Sin(_foeT * 7f);
-                            _foeMark.localScale = Vector3.one * (FoeArrowScale * fs * pulse);
-                        }
-                    }
-                }
-                if (foe != _foeShown) { _foeShown = foe; _foeMark.gameObject.SetActive(foe); }
+                PlaceFoeMark(Monster.FoePos(out float ex, out float ey, out float ez), ex, ey, ez, cp, cq, false, FoeColor);
             }
             else
             {
                 _ret1.localPosition = sp + fwd * _retNear;
                 _ret2.localPosition = sp + fwd * _retFar;
+                // 船の練習戦: 化物を画面の外へ見失った時に、いる向きの縁へ矢印を出す (技の予告は化物の体に出るので、見えていないと避けられない)
+                if (Spar.Pilot)
+                {
+                    var np = Battle.NestPos;
+                    PlaceFoeMark(true, np.x, np.y + 110f * MonsterScale, np.z, cp, cq, true, ThreatColor);
+                }
+                else if (_foeShown) { _foeShown = false; _foeMark.gameObject.SetActive(false); }
                 // 化物と戦う船: 遠くて弾が効きにくい間は照準が薄い (近づくほど削れる)
                 if (Battle.Fighting && _bossK >= 0 && _bossK != _local)
                 {
@@ -1686,6 +1704,29 @@ internal static unsafe class Arena
         FlightNative.Hp(_world, _local, hp);
         if (hp <= 0) Sink(_local);
     }
+    // 自分の船が横転でかわしている最中か (横転の待ちの残りから読む: 待ちは横転の始めに満ち、横転はその頭の dodgeTime 秒)
+    internal static bool LocalDodging
+    {
+        get
+        {
+            if (!Active || _hud == null) return false;
+            float cool = FlightParams.Get("dodgeCool");
+            return cool > 0f && _hud[3] > 1f - FlightParams.Get("dodgeTime") / cool;
+        }
+    }
+
+    // 船側の練習戦: 自分の船が相手の化物 (番号 from) の技を受けた。化物から離れる向きへ裂けて揺れ、push なら本当に押し出される
+    internal static void SparStruck(int from, float power, bool push)
+    {
+        if (!Active || _world == IntPtr.Zero || from < 0 || from == _local || ShipT[from] is null) return;
+        float* a = _shipOut + _local * 8, b = _shipOut + from * 8;
+        float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+        float l = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+        if (l < 1e-3f) return;
+        float* d = stackalloc float[3] { dx / l, dy / l, dz / l };
+        FlightNative.Breach(_world, _local, d, power, push ? 1 : 0);
+        FlightSound.Crash(push ? 1f : 0.5f);
+    }
     internal static void SparImpact(int slot, float power)
     {
         if (!Active || _world == IntPtr.Zero || slot < 0 || slot == _local || ShipT[slot] is null) return;
@@ -1902,6 +1943,8 @@ internal static unsafe class Arena
             int shooterPid = e.A >= 0 && e.A < FlightNative.MaxShips ? SlotPid[e.A] : -1;
             if (SlotPid[target] >= 0)
             {
+                // 船側の練習戦の相手の化物: 手元で傷を数える (何も送らない)
+                if (Spar.Pilot && SlotPid[target] == Spar.BotPid) { if (mine) { _hits++; Spar.PilotHit(e.F, e.C & 0xFFFF); } continue; }
                 if (mine) { _hits++; FlightWire.NoteHit(SlotPid[target], e.F, e.C & 0xFFFF); }
                 continue;
             }

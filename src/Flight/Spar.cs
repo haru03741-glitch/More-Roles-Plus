@@ -10,6 +10,10 @@ namespace MoreRolesPlus.Flight;
 //   船の弾は見た目だけで、当たりは「機首が化物を向いている・届く・間に棟が無い」時に斉射ごとに数える
 //   (口が開いていれば口の中・閉じていれば目に当たることがある = 本番と同じ倍率と怯み)。
 //   腕前 Skill (0..1) で、よける割合・反応の速さ・弱点に当てる割合が変わる。
+// 船の練習戦 (Pilot): 立場を入れ替え、自分が本物のスケルドを操って自動の化物と戦う。化物は遠くの船の枠に置き、
+//   技は化物の人の手元と同じ処理 (Monster / Rites / Bloom / CityGrip) を枠の番号で進めるので、時間割・当たり・見た目が同じになる。
+//   自分の弾はシムの当たり (区画つき) をそのまま数える。MonsterSkill (0..1) で化物の技の間隔と狙いの先読みが変わる。
+//   PilotAuto = 確かめ用: 自分の船も自動で飛ばす (本物の船のシムへ入力を入れる = よけられるかを測る)
 internal static unsafe class Spar
 {
     internal const int BotPid = 200; // 相手の船の番号の印 (本物の PlayerId と重ならない値)
@@ -23,7 +27,11 @@ internal static unsafe class Spar
     internal static bool Auto;           // 確かめ用: 化物も自動で動かす (釣り合いを測る)
     internal static bool AimOnly;        // 確かめ用: 自動の化物は船を狙うだけで、技は出さない
     internal static bool AutoBloom = true; // 確かめ用: 自動の化物が花の弾幕も使う (切ると前の打ち方)
-    internal static int Slot { get; private set; } = -1;
+    internal static int Slot { get; private set; } = -1; // 相手の番号 (化物の練習戦 = 相手の船・船の練習戦 = 相手の化物)
+    internal static bool Pilot { get; private set; }     // 船の練習戦 (自分がスケルド)
+    internal static bool PilotAuto;                      // 確かめ用: 船の練習戦で自分の船も自動で飛ばす
+    internal static float MonsterSkill = 0.6f;           // 船の練習戦の化物の腕前
+    internal static int ShipSlot => Pilot ? Arena.LocalSlot : Slot;
     // 最終形態: 耐久が尽きても倒れず、街を動かす姿で立ち直る (耐久を張り直し、残り時間を延ばす)
     internal static bool Final { get; private set; }
     internal static float FinalHp = 0.35f, FinalSec = 30f, FinalArmor = 0.5f;
@@ -73,7 +81,7 @@ internal static unsafe class Spar
     internal static string Stat()
     {
         float el = On ? (float)(FlightWire.Mono() - _startAt) : 0f;
-        return $"on={(On ? 1 : 0)} t={el:0.0} left={Left:0.0} hull={HullHp:0} monster={MonsterHp:0} stage={Stage} phase={_phase} dist={Dist():0} skill={Skill:0.00} last={LastResult} auto[beams={_beams} bites={_bites} blooms={_blooms} grips={_grips}] " +
+        return $"on={(On ? 1 : 0)} pilot={(Pilot ? 1 : 0)}{(Pilot ? $" pauto={(PilotAuto ? 1 : 0)} mskill={MonsterSkill:0.00} dodges={_dodges} slips={_slips}" : "")} t={el:0.0} left={Left:0.0} hull={HullHp:0} monster={MonsterHp:0} stage={Stage} phase={_phase} dist={Dist():0} skill={Skill:0.00} last={LastResult} auto[beams={_beams} bites={_bites} blooms={_blooms} grips={_grips}] " +
                $"dealt[beam={_dBeam:0}/{_nBeam} bite={_dBite:0}/{_nBite} grip={_dGrip:0}/{_gripHits} rite={_dRite:0}/{_nRite} bloom={_dBloom:0}/{_nBloom}] taken[body={_dBody:0} mouth={_dMouth:0} eye={_dEye:0} flinch={_nFlinch}] fire={(el > 0 ? _fireT / el : 0):0.00} ph[orbit={_phT[0]:0} run={_phT[1]:0} break={_phT[2]:0} evade={_tEvade:0} held={_tHeld:0} pullup={_tUp:0}] avgDist={(_distN > 0 ? _distSum / _distN : 0):0}";
     }
 
@@ -85,7 +93,7 @@ internal static unsafe class Spar
     }
 
     // 始める (既に 3D の中なら出てから入り直す)。断る時は理由を返す
-    internal static string Start()
+    internal static string Start(bool pilot = false)
     {
         if (Battle.Active) return "battle active";
         if (On) Stop();
@@ -97,8 +105,9 @@ internal static unsafe class Spar
         _savedStage = Arena.Stage; _savedModel = Arena.LocalModel; _savedTeam = Arena.LocalTeam;
         _savedArena = FlightParams.Get("arena"); _savedBoltLife = FlightParams.Get("boltLife");
         On = true; // 入る時に耐久の上限 (Arena.MaxHp) が本番の値になる
-        string r = Battle.DebugNest(1);
-        if (!r.StartsWith("ok")) { On = false; return r; }
+        Pilot = pilot;
+        string r = Battle.DebugNest(pilot ? 0 : 1, false);
+        if (!r.StartsWith("ok")) { On = false; Pilot = false; return r; }
         Monster.Reset();
         Rites.Reset();
         Bloom.Reset();
@@ -123,11 +132,14 @@ internal static unsafe class Spar
         _nBeam = _nBite = _nRite = _nBloom = _nFlinch = _beams = _bites = _blooms = _grips = 0;
         _phT[0] = _phT[1] = _phT[2] = _tEvade = _tHeld = _tUp = 0f;
         LastResult = "-";
-        Slot = Arena.RemoteSlot(BotPid, 0, 0, _p, Quaternion.identity);
+        _mYaw = MathF.PI; _mPitch = 0f; _mYawV = 0f; // 化物は席の船の出る側 (南) を向いて始まる
+        _autoAtkAt = now + (pilot ? 4.0 : 0.0);       // 船の練習戦: 飛び方に慣れる間は撃ってこない
+        _dodgedBeam = 0; _dodges = 0; _slips = 0;
+        Slot = pilot ? Arena.RemoteSlot(BotPid, 1, 1, Battle.NestPos, LookRot(new Vector3(0f, 0f, -1f))) : Arena.RemoteSlot(BotPid, 0, 0, _p, Quaternion.identity);
         if (Slot < 0) { Stop(); return "no slot"; }
-        Arena.RemoteHp(Slot, HullHp);
-        Arena.SparLocalHp(MonsterHp);
-        Plugin.Logger.LogInfo($"spar: start skill={Skill:0.00} sec={_endsAt - now:0}");
+        if (pilot) Arena.RemoteHp(Slot, MonsterHp);
+        else { Arena.RemoteHp(Slot, HullHp); Arena.SparLocalHp(MonsterHp); }
+        Plugin.Logger.LogInfo($"spar: start pilot={(pilot ? 1 : 0)} skill={Skill:0.00} monster={MonsterSkill:0.00} sec={_endsAt - now:0}");
         return null;
     }
 
@@ -142,6 +154,8 @@ internal static unsafe class Spar
     {
         if (!On) return;
         On = false;
+        Pilot = false;
+        FlightInput.ForcedT = 0f; // 自動で入れていた入力を、次に入る 3D へ持ち越さない
         Slot = -1;
         _readoutLife?.Release();
         _readoutLife = null;
@@ -170,7 +184,8 @@ internal static unsafe class Spar
         }
         if (Slot < 0 || !Arena.SlotIs(Slot, BotPid)) { Stop(); return; }
         TickReadout();
-        if (Auto) AutoMonster(world, now);
+        if (Pilot) { TickPilot(world, now, dt); return; }
+        if (Auto) AutoMonster(world, now, out _);
         Fly(world, now, dt);
         Shoot(world, now, dt);
         TickRite(now);
@@ -180,6 +195,7 @@ internal static unsafe class Spar
     // ---- 相手の船 ----
     private static void Fly(IntPtr world, double now, float dt)
     {
+        // 船の練習戦の自動操縦: 位置と向きは本物の船 (TickPilot が _p・_f・_speed へ読んである)。決めるのは向けたい向きと加速だけ
         var m = Battle.NestPos;
         float rx = _p.x - m.x, ry = _p.y - m.y, rz = _p.z - m.z;
         float dist = MathF.Sqrt(rx * rx + ry * ry + rz * rz);
@@ -315,6 +331,7 @@ internal static unsafe class Spar
         // 化物の体 (花びらの外) へは入らない
         if (dist < 440f && _phase != Phase.Break) { _phase = Phase.Break; _phaseT = 1.2f; }
 
+        if (Pilot) { PilotSteer(world, want, boost, now); return; }
         bool stunned = now < _stunUntil;
         if (stunned || now < _pullUntil) _tHeld += dt;
         if (!stunned)
@@ -406,8 +423,7 @@ internal static unsafe class Spar
         else _dBody += dmg;
         MonsterHp = Math.Max(0f, MonsterHp - dmg);
         if (MonsterHp <= 0f && !Final) { EnterFinal(now); return; }
-        Arena.SparLocalHp(MonsterHp);
-        if (MonsterHp <= 0f) End("monster down");
+        if (MonsterHp <= 0f) End("monster down"); else ShowMonsterHp();
     }
 
     // 動く街との当たり (粗い): 船を「元の街の座標」へ戻して見る。
@@ -462,12 +478,20 @@ internal static unsafe class Spar
     {
         if (!On || _endShownAt >= 0 || Slot < 0) return;
         double now = FlightWire.Mono();
+        // 船の練習戦の試し: 柱が届いた瞬間に横転していれば、すり抜ける (その柱はもう当たらない)。
+        // 「かわす」のボタンが化物の一番の攻め手に効くようにする。早すぎる横転は待ち (dodgeCool) の間に柱を受ける
+        if (Pilot && kind == 0 && SlipBeam && Arena.LocalDodging)
+        {
+            _slips++;
+            FlightSound.Whiz(_p.x, _p.y, _p.z, 1f, true);
+            return;
+        }
         int st = Stage;
         float dmg = kind == 0 ? Monster.TongueDmgAt(st) : Monster.BiteDmgAt(st);
-        if (kind == 0) { _dBeam += dmg; _nBeam++; _pullUntil = now + Monster.PullSec; }
-        else { _dBite += dmg; _nBite++; Knock(now, 150f); }
+        if (kind == 0) { _dBeam += dmg; _nBeam++; if (Pilot) Monster.Grabbed(); else _pullUntil = now + Monster.PullSec; }
+        else { _dBite += dmg; _nBite++; if (Pilot) Monster.Released(); else Knock(now, 150f); }
         Monster.HitConfirm(kind == 1 ? 1f : 0.6f);
-        Hurt(dmg, kind == 1 ? 1.2f : 0.4f);
+        Hurt(dmg, kind == 1 ? 1.2f : 0.4f, kind == 1);
     }
 
     internal static void EnterFinal(double now)
@@ -476,7 +500,7 @@ internal static unsafe class Spar
         Final = true;
         MonsterHp = FinalHp * Battle.MonsterMax;
         _endsAt += FinalSec;
-        Arena.SparLocalHp(MonsterHp);
+        ShowMonsterHp();
         CityGrip.Begin();
         PortKit.Notice(new Text("Spar.Final"));
         Plugin.Logger.LogInfo($"spar: final t={now - _startAt:0.0} left={_endsAt - now:0}");
@@ -487,10 +511,10 @@ internal static unsafe class Spar
     {
         if (!On || _endShownAt >= 0) return;
         MonsterHp = Math.Clamp(frac, 0.02f, 1f) * Battle.MonsterMax;
-        Arena.SparLocalHp(MonsterHp);
+        ShowMonsterHp();
     }
 
-    // 相手の船の位置と速さ (花の弾幕の狙いと当たり)
+    // 相手の船の位置と速さ (花の弾幕の狙いと当たり)。船の練習戦では自分の船 (TickPilot が毎フレーム読んだ値)
     internal static bool BotState(out float x, out float y, out float z, out float vx, out float vy, out float vz)
     {
         x = _p.x; y = _p.y; z = _p.z;
@@ -515,9 +539,12 @@ internal static unsafe class Spar
         _riteHit = Rites.Casts;
         float dmg = Rites.Dmg(Rites.Kind);
         _dRite += dmg; _nRite++;
-        if (Rites.Kind == Rites.Encoffin) _pullUntil = now + Monster.PullSec; else Knock(now, 120f);
+        bool grab = Rites.Kind == Rites.Encoffin;
+        if (Pilot) { if (grab) Monster.Grabbed(); }
+        else if (grab) _pullUntil = now + Monster.PullSec;
+        else Knock(now, 120f);
         Monster.HitConfirm(0.8f);
-        Hurt(dmg, 0.9f);
+        Hurt(dmg, 0.9f, !grab);
     }
 
     private static void Knock(double now, float speed)
@@ -530,12 +557,27 @@ internal static unsafe class Spar
         if (_phase != Phase.Break) { _phase = Phase.Break; _phaseT = 1.2f; }
     }
 
-    private static void Hurt(float dmg, float power)
+    // push = 船の練習戦で、自分の船を化物から離れる向きへ本当に押し出す (噛みつき・大技)
+    private static void Hurt(float dmg, float power, bool push = false)
     {
+        if (Pilot)
+        {
+            HullHp = Math.Max(0f, Arena.LocalHp - dmg);
+            Arena.SparStruck(Slot, power, push);
+            if (HullHp > 0f) Arena.SparLocalHp(HullHp);
+            else End("hull destroyed");
+            return;
+        }
         HullHp = Math.Max(0f, HullHp - dmg);
         Arena.SparImpact(Slot, power);
         Arena.RemoteHp(Slot, HullHp);
         if (HullHp <= 0f) End("hull destroyed");
+    }
+
+    // 化物の耐久を見た目へ (化物の練習戦 = 自分・船の練習戦 = 相手の枠)。0 で沈む
+    private static void ShowMonsterHp()
+    {
+        if (Pilot) Arena.RemoteHp(Slot, MonsterHp); else Arena.SparLocalHp(MonsterHp);
     }
 
     private static void End(string why)
@@ -544,8 +586,9 @@ internal static unsafe class Spar
         _endShownAt = FlightWire.Mono();
         LastResult = $"{why} t={_endShownAt - _startAt:0.0} hull={HullHp:0} monster={MonsterHp:0}";
         Plugin.Logger.LogInfo($"spar: end {LastResult} | {Stat()}");
-        PortKit.Notice(new Text(why == "monster down" ? "Spar.Lost" : why == "timeout" ? "Spar.WonTime" : "Spar.WonHull"));
-        if (why == "monster down") Arena.SparLocalHp(0f);
+        PortKit.Notice(new Text(why == "monster down" ? "Spar.Lost" : why == "timeout" ? "Spar.WonTime" : Pilot ? "Spar.PilotHull" : "Spar.WonHull"));
+        if (why == "monster down") { MonsterHp = 0f; ShowMonsterHp(); }
+        else if (Pilot && why == "hull destroyed") Arena.SparLocalHp(0f);
     }
 
     private static void TickReadout()
@@ -569,16 +612,29 @@ internal static unsafe class Spar
     // ---- 確かめ用: 化物も自動で動かす (同じ相手に同じ打ち方を当てて、値を変えた前後を比べる) ----
     private static double _autoAtkAt;
     private static float _autoLead = 0.9f; // 狙いの先読みの秒 (技ごとに振り直す = 人の狙いのばらつき)
-    private static void AutoMonster(IntPtr world, double now)
+    // i = 決めた向きの入力 (化物の練習戦では FlightInput へも置く・船の練習戦では呼んだ側が相手の化物へ入れる)
+    private static void AutoMonster(IntPtr world, double now, out FlightNative.Input i)
     {
+        i = default;
         float* s = stackalloc float[10];
-        FlightNative.Get(world, Arena.LocalSlot, s);
-        float qx = s[6], qy = s[7], qz = s[8], qw = s[9];
-        // 化物の前 (水平)
-        float fx = 2f * (qx * qz + qw * qy), fz = 1f - 2f * (qx * qx + qy * qy);
-        float fl = MathF.Sqrt(fx * fx + fz * fz);
-        if (fl < 1e-4f) return;
-        fx /= fl; fz /= fl;
+        float fx, fz;
+        if (Pilot)
+        {
+            // 相手の化物の向きは手元で持っている (枠の向きは見た目の遅れが乗る)
+            var np = Battle.NestPos;
+            s[0] = np.x; s[1] = np.y; s[2] = np.z;
+            fx = MathF.Sin(_mYaw); fz = MathF.Cos(_mYaw);
+        }
+        else
+        {
+            FlightNative.Get(world, Arena.LocalSlot, s);
+            float qx = s[6], qy = s[7], qz = s[8], qw = s[9];
+            // 化物の前 (水平)
+            fx = 2f * (qx * qz + qw * qy); fz = 1f - 2f * (qx * qx + qy * qy);
+            float fl = MathF.Sqrt(fx * fx + fz * fz);
+            if (fl < 1e-4f) return;
+            fx /= fl; fz /= fl;
+        }
         // 相手の少し先 (柱の溜めの間に進む分) を狙う
         float lead = _autoLead;
         float tx = _p.x + _f.x * _speed * lead - s[0], ty = _p.y + _f.y * _speed * lead - s[1], tz = _p.z + _f.z * _speed * lead - s[2];
@@ -587,14 +643,25 @@ internal static unsafe class Spar
         float cross = fx * tz - fz * tx, dot = (fx * tx + fz * tz) / th; // 右が正の向きは実機で合わせる
         float yawErr = MathF.Atan2(-cross, dot * th) * (180f / MathF.PI);
         float pitch = MathF.Atan2(ty, th) * (180f / MathF.PI);
-        var i = new FlightNative.Input
+        i = new FlightNative.Input
         {
             Yaw = Math.Clamp(yawErr / 12f, -1f, 1f),
             Pitch = pitch >= 0f ? Math.Clamp(pitch / FlightParams.Get("anchorPitchMax"), 0f, 1f) : Math.Clamp(pitch / FlightParams.Get("anchorPitchDown"), -1f, 0f),
         };
-        FlightInput.Forced = i;
-        FlightInput.ForcedT = 0.2f;
+        if (!Pilot)
+        {
+            FlightInput.Forced = i;
+            FlightInput.ForcedT = 0.2f;
+        }
         if (AimOnly || now < _autoAtkAt) return;
+        double before = _autoAtkAt;
+        AutoAttack(now, td, yawErr);
+        // 船の練習戦: 腕前が低い化物ほど技の間が空く
+        if (Pilot && _autoAtkAt != before) _autoAtkAt += (1f - MonsterSkill) * 2.0;
+    }
+
+    private static void AutoAttack(double now, float td, float yawErr)
+    {
         if (Final)
         {
             // 最終形態: 船の 1.4 秒先の街を動かす (帯と突き上げを半々)
@@ -611,7 +678,108 @@ internal static unsafe class Spar
         else if (AutoBloom && Bloom.Cool >= 1f && Monster.BeamCool < 1f) { Monster.PressAttack(0.15f); _blooms++; _autoAtkAt = now + 1.0; }
         else if (td < Monster.AimRange + 60f) { Monster.PressAttack(0.6f); _beams++; _autoAtkAt = now + 2.5; }
         else return;
-        _autoLead = 0.2f + 1.3f * (float)_rnd.NextDouble();
+        // 船の練習戦: 腕前が高い化物ほど、船の速さに合った先読み (0.9 秒前後) に寄る
+        _autoLead = Pilot ? 0.9f + (1f - MonsterSkill) * (float)(_rnd.NextDouble() * 2.0 - 1.0) * 1.1f : 0.2f + 1.3f * (float)_rnd.NextDouble();
+    }
+
+    // ---- 船の練習戦 ----
+    private static float _mYaw, _mPitch, _mYawV; // 相手の化物の向き (ラジアン・左右は z から x へ回る向きが正)・左右の回る速さ (度/秒)
+    private static double _flinchPilotAt = -1e9;
+    private static int _dodgedBeam, _dodges, _slips;
+    internal static bool SlipBeam = true; // 船の練習戦: 横転で柱をすり抜けられる
+
+    private static void TickPilot(IntPtr world, double now, float dt)
+    {
+        // 自分の船の今 (花の弾幕の狙い・大技の当たり・化物の狙い・自動操縦が使う)
+        float* s = stackalloc float[10];
+        FlightNative.Get(world, Arena.LocalSlot, s);
+        _p = new Vector3(s[0], s[1], s[2]);
+        float sp = MathF.Sqrt(s[3] * s[3] + s[4] * s[4] + s[5] * s[5]);
+        _speed = sp;
+        _f = sp > 1e-3f ? new Vector3(s[3] / sp, s[4] / sp, s[5] / sp) : new Vector3(0f, 0f, 1f);
+        // ビルや動く街にぶつけた傷は船のシムが減らしている
+        HullHp = Math.Max(0f, Arena.LocalHp);
+        _distSum += Dist(); _distN += 1f;
+
+        // 相手の化物: 狙いを決め、化物の人の手元と同じ処理で技を進め、向きを回す
+        AutoMonster(world, now, out var mi);
+        float up = FlightParams.Get("anchorPitchMax"), down = FlightParams.Get("anchorPitchDown");
+        float pitchDeg = _mPitch * (180f / MathF.PI);
+        float target = mi.Pitch >= 0f ? mi.Pitch * up : mi.Pitch * down;
+        float pitchRate = MathF.Max(FlightParams.Get("anchorPitch"), 1f);
+        mi.Pitch = Math.Clamp((target - pitchDeg) * FlightParams.Get("anchorAimResp") / pitchRate, -1f, 1f);
+        Monster.TickLocal(world, Slot, 1, ref mi, dt);
+        float wantV = Math.Clamp(mi.Yaw, -1f, 1f) * FlightParams.Get("anchorTurn");
+        float acc = FlightParams.Get("anchorAccel") * dt;
+        _mYawV = acc <= 0f ? wantV : _mYawV + Math.Clamp(wantV - _mYawV, -acc, acc);
+        _mYaw += _mYawV * (MathF.PI / 180f) * dt;
+        pitchDeg = Math.Clamp(pitchDeg + Math.Clamp(mi.Pitch, -1f, 1f) * pitchRate * dt, -down, up);
+        _mPitch = pitchDeg * (MathF.PI / 180f);
+        float cp = MathF.Cos(_mPitch);
+        Arena.RemoteSnap(Slot, now, Battle.NestPos, default, LookRot(new Vector3(MathF.Sin(_mYaw) * cp, MathF.Sin(_mPitch), MathF.Cos(_mYaw) * cp)));
+        Arena.RemoteMonster(Slot, Monster.Jaw, Monster.Tongue);
+
+        if (PilotAuto) Fly(world, now, dt);
+        TickRite(now);
+        if (_endShownAt >= 0) return;
+        if (HullHp <= 0f) End("hull destroyed");
+        else if (now >= _endsAt) End("timeout");
+    }
+
+    // 自分の弾が相手の化物に当たった (Arena の当たりの出来事から)。倍率は本番のホストと同じ (距離・口・目・最終形態の固さ)
+    internal static void PilotHit(float dmg, int sector)
+    {
+        if (!On || !Pilot || _endShownAt >= 0) return;
+        double now = FlightWire.Mono();
+        dmg *= Battle.RangeMul(Dist());
+        // 口は開いている時・目は閉じている時だけ (目は口の真ん中にあるので、開いている時に当たれば口)
+        if (sector == 1 && Monster.Jaw < 0.5f) sector = 0;
+        else if (sector == 2 && Monster.Jaw >= FlightWire.JawShutMax) sector = Monster.Jaw >= 0.5f ? 1 : 0;
+        if (Final && Monster.Jaw < 0.5f) dmg *= FinalArmor;
+        if (sector == 1) { dmg *= Battle.MouthMul; _dMouth += dmg; }
+        else if (sector == 2)
+        {
+            dmg *= Battle.EyeMul; _dEye += dmg;
+            if (now - _flinchPilotAt >= 1.5) { _flinchPilotAt = now; _nFlinch++; Monster.Flinch(); }
+        }
+        else _dBody += dmg;
+        MonsterHp = Math.Max(0f, MonsterHp - dmg);
+        if (MonsterHp <= 0f && !Final) { EnterFinal(now); return; }
+        if (MonsterHp <= 0f) End("monster down"); else ShowMonsterHp();
+    }
+
+    // 自動操縦: 向けたい向き want (場面の向き) を、本物の船の操縦桿へ (右と上が正)
+    private static void PilotSteer(IntPtr world, Vector3 want, bool boost, double now)
+    {
+        float* s = stackalloc float[10];
+        FlightNative.Get(world, Arena.LocalSlot, s);
+        // 場面の向きを船の中の向きへ (逆向きの四元数で回す)
+        float qx = -s[6], qy = -s[7], qz = -s[8], qw = s[9];
+        float tx = 2f * (qy * want.z - qz * want.y), ty = 2f * (qz * want.x - qx * want.z), tz = 2f * (qx * want.y - qy * want.x);
+        float lx = want.x + qw * tx + (qy * tz - qz * ty), ly = want.y + qw * ty + (qz * tx - qx * tz), lz = want.z + qw * tz + (qx * ty - qy * tx);
+        const float Full = 25f * MathF.PI / 180f; // この角度ずれていれば操縦桿を倒し切る
+        float yaw = MathF.Atan2(lx, lz), pitch = MathF.Atan2(ly, MathF.Sqrt(lx * lx + lz * lz));
+        var i = new FlightNative.Input
+        {
+            Yaw = Math.Clamp(yaw / Full, -1f, 1f),
+            Pitch = Math.Clamp(pitch / Full, -1f, 1f),
+            Boost = boost ? 1 : 0,
+        };
+        // 機首が化物の顔を向いていて届く間は撃つ
+        var m = Battle.NestPos;
+        float rx = m.x - _p.x, ry = m.y + 30f - _p.y, rz = m.z - _p.z;
+        float dist = MathF.Sqrt(rx * rx + ry * ry + rz * rz);
+        float fwx = 2f * (s[6] * s[8] + s[9] * s[7]), fwy = 2f * (s[7] * s[8] - s[9] * s[6]), fwz = 1f - 2f * (s[6] * s[6] + s[7] * s[7]);
+        if (dist > 1f && dist < FireDist && (fwx * rx + fwy * ry + fwz * rz) / dist >= FireCone) { i.Fire = 1; _fireT += Time.deltaTime; }
+        // 柱が伸び始めたら横転でかわす (溜めを見て逃げると決めていた時だけ・柱ごとに 1 回)
+        if (_beamSeen == 2 && Monster.Tongue >= 0.3f && _dodgedBeam != _beams)
+        {
+            _dodgedBeam = _beams;
+            _dodges++;
+            i.Dodge = yaw >= 0f ? 1 : -1;
+        }
+        FlightInput.Forced = i;
+        FlightInput.ForcedT = 0.2f;
     }
 
     // 見えている口 (噛む点)

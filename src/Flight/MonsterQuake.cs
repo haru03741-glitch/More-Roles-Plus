@@ -68,7 +68,8 @@ internal static class MonsterQuake
     }
 
     // 自分の技が当たった手応え (カメラの短い突き上げ)
-    internal static void Kick(float v) { if (v > _joltV) _joltV = v; }
+    // 船側の練習戦では出さない (化物の人の手元の反動なので、離れた船のカメラは揺らさない)
+    internal static void Kick(float v) { if (v > _joltV && !Spar.Pilot) _joltV = v; }
 
     // 映像の台本が決める揺れ (巣のまわりの震え・地面の波の前線の半径と強さ・カメラの揺れ)。出ている間は技の波と地鳴りを使わない
     private static bool _cine;

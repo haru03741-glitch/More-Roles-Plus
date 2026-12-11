@@ -52,7 +52,7 @@ internal static class FlightHijack
         _hud.taskDirtyTimer = 0f;
 
         float t = now - _t0, dt = Time.deltaTime;
-        float hp = linger ? 0f : DebugHp >= 0f ? DebugHp : Battle.MonsterMax > 0f ? FxMath.Clamp01(Battle.MonsterHp / Battle.MonsterMax) : 0f;
+        float hp = linger ? 0f : DebugHp >= 0f ? DebugHp : Battle.MonsterMax > 0f ? FxMath.Clamp01((Spar.On ? Spar.MonsterHp : Battle.MonsterHp) / Battle.MonsterMax) : 0f;
         if (t < CreepSec)
         {
             // 這って埋める間: ゆっくり出て、終わりへ向けて遅くなる
