@@ -47,7 +47,93 @@ internal static class FlightSound
     // 同じ音がするので、既定は無音にして、噴射が絵の主役のカットだけ台本が上げる。姿勢制御の噴射は映像の間は鳴らさない
     internal static float CineEngine = -1f;
     private static float _cineLv;
-    internal static void CineBegin(float level) { CineEngine = _cineLv = level; }
+    internal static void CineBegin(float level, float boost = 0f) { CineEngine = _cineLv = level; CineBoost = boost; _jetCut = true; _jetDist = 80f; _jetClose = 0f; _jetSide = -1f; }
+
+    // 映像の間の噴射は戦闘機のエンジンの録音 4 本を、カメラから見た船の位置で混ぜる (映像の再生が毎フレーム値を渡す):
+    //   後ろ = アフターバーナーの轟き (船尾の側から聞くほど大きい) / 前 = 吸い込み口とタービンの唸り (船首の側から聞くほど大きい) /
+    //   遠く = 高い所が届かない低い響き / 機内 = カメラが船に乗っている時のこもった響き。
+    // 高さはカメラへ近づく速さで上がり、離れる速さで下がる (ドップラー効果)。カットの頭では前のカットの音を引きずらず、すぐ切り替える
+    private const int Jets = 4;
+    private static readonly AudioSource[] _jet = new AudioSource[Jets];
+    private static readonly float[] _jetVol = { -1f, -1f, -1f, -1f }, _jetPitch = { -1f, -1f, -1f, -1f }, _jetNow = new float[Jets], _jetAim = new float[Jets];
+    private static float _jetDist = 80f, _jetClose, _jetSide = -1f;
+    private static bool _jetCut, _jetOn, _jetMissing;
+    // 台本が渡す出力の上乗せ (0 = 巡航・1 = 全開)
+    internal static float CineBoost;
+    // 音の速さ (場面の長さの単位で毎秒)。船は毎秒 300 ほどで飛ぶので、脇を抜ける時に高さが 3 割ほど上下する
+    private const float SoundSpeed = 1000f;
+
+    // dist = カメラから船まで・closing = 近づく速さ (離れる時は負)・side = 船首の向きとカメラの方向の重なり (1 = 真正面から見ている・
+    // -1 = 真後ろから)・cut = カットの頭をまたいだ
+    internal static void CineJet(float dist, float closing, float side, bool cut)
+    {
+        _jetDist = dist; _jetClose = closing; _jetSide = side;
+        if (cut) _jetCut = true;
+    }
+
+    private static float Step01(float a, float b, float x)
+    {
+        float u = x <= a ? 0f : x >= b ? 1f : (x - a) / (b - a);
+        return u * u * (3f - 2f * u);
+    }
+
+    // 戻り値 = 録音の 4 本で鳴らせる (束に音が無ければ偽: 戦闘と同じ噴射の音で代える)
+    private static bool TickJet(float dt, float level)
+    {
+        if (_jetMissing) return false;
+        if (!_jetOn)
+        {
+            if (level <= 0f) return true;
+            if (!_jet[0])
+            {
+                var r = MrpBundle.Clip("noise_flt_jet_rear");
+                var f = MrpBundle.Clip("noise_flt_jet_front");
+                var a = MrpBundle.Clip("noise_flt_jet_far");
+                var c = MrpBundle.Clip("noise_flt_jet_cabin");
+                if (!r || !f || !a || !c) { _jetMissing = true; return false; }
+                _jet[0] = Make(_sm, true, r); _jet[1] = Make(_sm, true, f); _jet[2] = Make(_sm, true, a); _jet[3] = Make(_sm, true, c);
+            }
+            _jetOn = true;
+            _jetCut = true;
+        }
+        float d = _jetDist, boost = CineBoost;
+        float back = (1f - _jetSide) * 0.5f, front = 1f - back;
+        float near = 1f / (1f + (float)System.Math.Pow(d / 150f, 1.4));
+        float farK = Step01(250f, 1100f, d);
+        float cabin = 1f - Step01(28f, 70f, d);
+        float open = 1f - cabin;
+        _jetAim[0] = near * (1f - 0.8f * farK) * open * (0.3f + 0.7f * back) * (1f + 0.5f * boost) * 1.1f;
+        _jetAim[1] = near * (1f - farK) * open * (0.1f + 0.9f * front * (float)System.Math.Sqrt(front)) * 0.85f;
+        _jetAim[2] = farK / (1f + (float)System.Math.Pow(d / 900f, 1.2)) * (0.5f + 0.5f * back) * 0.85f;
+        _jetAim[3] = cabin * (0.75f + 0.2f * boost);
+        float dop = System.Math.Clamp(SoundSpeed / (SoundSpeed - System.Math.Clamp(_jetClose, -380f, 380f)), 0.7f, 1.5f);
+        float k = _jetCut ? 1f : 1f - (float)System.Math.Exp(-dt * 16f);
+        _jetCut = false;
+        for (int i = 0; i < Jets; i++)
+        {
+            _jetNow[i] += (_jetAim[i] * level - _jetNow[i]) * k;
+            float v = _jetNow[i] < 0.004f ? 0f : _jetNow[i];
+            float p = i == 3 ? 1f + 0.08f * boost : dop * (i == 1 ? 1f + 0.15f * boost : 0.95f + 0.1f * boost);
+            if (v > 0f && _jetVol[i] <= 0f) { _jet[i].volume = v; _jet[i].pitch = p; _jetVol[i] = v; _jetPitch[i] = p; _jet[i].Play(); continue; }
+            if (v <= 0f) { if (_jetVol[i] > 0f) { _jet[i].Stop(); _jetVol[i] = 0f; } continue; }
+            if (System.Math.Abs(v - _jetVol[i]) > 0.004f) { _jetVol[i] = v; _jet[i].volume = v; }
+            if (System.Math.Abs(p - _jetPitch[i]) > 0.004f) { _jetPitch[i] = p; _jet[i].pitch = p; }
+        }
+        if (level <= 0f && _jetNow[0] + _jetNow[1] + _jetNow[2] + _jetNow[3] < 0.004f) StopJet();
+        return true;
+    }
+
+    private static void StopJet()
+    {
+        if (!_jetOn) return;
+        _jetOn = false;
+        for (int i = 0; i < Jets; i++)
+        {
+            if (_jetVol[i] > 0f) _jet[i].Stop();
+            _jetVol[i] = _jetPitch[i] = -1f;
+            _jetNow[i] = 0f;
+        }
+    }
 
     // 毎フレーム (3D の場面の間だけ): thr = 噴射の出力 0..1・rcs = 姿勢制御の噴射の強さ 0..1。
     // turn >= 0 = 自分は根を張った化物 (turn = 体を回す強さ 0..1): 船の音の代わりに化物の体の音を鳴らす
@@ -61,11 +147,12 @@ internal static class FlightSound
         {
             _cineLv += (CineEngine - _cineLv) * (1f - (float)System.Math.Exp(-dt * 5f));
             if (CineEngine <= 0f && _cineLv < 0.02f) _cineLv = 0f;
-            vol *= _cineLv;
+            vol = TickJet(dt, _cineLv * Duck) ? 0f : vol * _cineLv;
             rcs = 0f;
         }
+        else if (_jetOn) StopJet();
         float pitch = 0.8f + 0.4f * thr;
-        if (_vol < 0f) _engine.Play();
+        if (_vol < 0f) { _engine.volume = vol; _vol = vol; _engine.Play(); }
         if (System.Math.Abs(vol - _vol) > 0.01f) { _vol = vol; _engine.volume = vol; }
         if (System.Math.Abs(pitch - _pitch) > 0.01f) { _pitch = pitch; _engine.pitch = pitch; }
         float rv = rcs > 0.12f ? 0.12f + 0.3f * rcs : 0f;
@@ -86,6 +173,7 @@ internal static class FlightSound
     {
         if (_vol >= 0f) { _engine.Stop(); _vol = _pitch = -1f; }
         if (_rcsVol > 0f) { _rcs.Stop(); _rcsVol = -1f; }
+        if (_jetOn) StopJet();
         if (!_body)
         {
             var b = Hearing.Clip("abyss_body");
@@ -237,7 +325,7 @@ internal static class FlightSound
 
     // 映像の台本が時刻で鳴らす音 (1 幕が開く / 2 幕が閉じる / 3 光の柱の前触れ / 4 光の柱 / 5 根が機体を叩く / 6 根が船を掴む /
     // 7 敵機がカメラの脇を抜ける / 8 船がカメラの脇を抜ける / 9 吹き抜ける風 / 10 すぐ脇を抜ける物の風切り /
-    // 11 根が路面を割って這う / 12 根が路面を叩く / 13 遠くの地鳴り)
+    // 11 根が路面を割って這う / 12 根が路面を叩く / 13 遠くの地鳴り / 14 噴射を鳴らす大きさ (0 = 鳴らさない) / 15 噴射の出力の上乗せ)
     private static int _lashNext, _passNext, _gustNext, _whipNext, _slamNext;
     internal static void Cue(int id, float vol)
     {
@@ -268,15 +356,18 @@ internal static class FlightSound
             _ => null,
         };
         if (id == 14) { if (CineEngine >= 0f) CineEngine = vol; return; }
+        if (id == 15) { CineBoost = System.Math.Clamp(vol, 0f, 1f); return; }
         if (name == null) return;
         var c = MrpBundle.Clip(name);
-        if (c) _shot.PlayOneShot(c, vol);
+        // 噴射が鳴っている間は、船が脇を抜ける時の轟きを鳴り続ける噴射が距離と速さで自分で出す。重ねるのは風を切る分だけ
+        bool jetPass = id == 8 && CineEngine > 0f;
+        if (c) _shot.PlayOneShot(c, jetPass ? 0.45f * vol : vol);
         // 掴まれた後は噴射を沈めて、船体のうめきを前に出す
         if (id == 6) { Duck = System.Math.Min(Duck, 0.6f); _duckHold = System.Math.Max(_duckHold, 2.5f); }
         // 脇を抜ける音と風の間は噴射を少し沈める (鳴り続ける噴射に埋もれる)
         // 根が這う間は船が映らないので、噴射を深く沈めて地鳴りだけを聞かせる
         else if (id == 11) { Duck = System.Math.Min(Duck, 0.25f); _duckHold = System.Math.Max(_duckHold, 4.2f); }
-        else if (id >= 7) { Duck = System.Math.Min(Duck, 0.65f); _duckHold = System.Math.Max(_duckHold, id == 9 ? 1.4f : 0.6f); }
+        else if (id >= 7 && !jetPass) { Duck = System.Math.Min(Duck, 0.65f); _duckHold = System.Math.Max(_duckHold, id == 9 ? 1.4f : 0.6f); }
     }
 
     // 主砲を撃った音 (連射で同じに聞こえないよう 3 つを順に)・溜め撃ちは別の音・foe = 敵機の軽い砲 (2 つを順に)
@@ -414,7 +505,7 @@ internal static class FlightSound
     }
 
     // 確かめ用: 鳴り続ける口の今の大きさ (噴射・姿勢の噴射・化物の気配・警報・擦れ・沈み・映像の間の噴射の倍率)
-    internal static string LoopStat() => System.FormattableString.Invariant($"eng={_vol:0.00} rcs={_rcsVol:0.00} pres={_presVol:0.00} siren={_sirenVol:0.00} scrape={_scrapeVol:0.00} duck={Duck:0.00} gain={EngineGain:0.00} cine={CineEngine:0.00}/{_cineLv:0.00}");
+    internal static string LoopStat() => System.FormattableString.Invariant($"eng={_vol:0.00} rcs={_rcsVol:0.00} pres={_presVol:0.00} siren={_sirenVol:0.00} scrape={_scrapeVol:0.00} duck={Duck:0.00} gain={EngineGain:0.00} cine={CineEngine:0.00}/{_cineLv:0.00} jet={_jetVol[0]:0.00}/{_jetVol[1]:0.00}/{_jetVol[2]:0.00}/{_jetVol[3]:0.00} pitch={_jetPitch[0]:0.00} d={_jetDist:0} close={_jetClose:0} side={_jetSide:0.00} boost={CineBoost:0.00}");
 
     internal static void Stop()
     {
@@ -433,6 +524,8 @@ internal static class FlightSound
         _duckHold = 0f;
         EngineGain = 1f;
         CineEngine = -1f;
+        CineBoost = 0f;
+        StopJet();
         _sirenVol = -1f;
         _shot.Stop();
         _vol = _pitch = _rcsVol = -1f;

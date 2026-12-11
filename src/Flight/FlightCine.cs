@@ -13,7 +13,7 @@ namespace MoreRolesPlus.Flight;
 //            地面に溜まる霧の濃さ・その厚み)。値の間は時刻で補う
 //   種類 6 = 街の停電の前線を化物の巣から広げる (始まりの半径・速さ・端に届いてから暗いままの秒・戻る秒)
 //   種類 7 = 広がっている停電を終える (灯が戻り切るまでの秒)
-//   種類 8 = 音 (番号・大きさ)。途中から流す時は鳴らさない
+//   種類 8 = 音 (番号・大きさ)。途中から流す時は鳴らさない (噴射の大きさと出力だけは、その時刻までの最後の値を引き継ぐ)
 //   種類 9 = 画面の演出 (種類・強さ・立ち上がりの秒・保つ秒・消える秒)。種類 0 = 真ん中から外へ流れるぼけ / 1 = レンズの色ずれ /
 //            2 = 白飛び / 3 = 上下の黒い帯 / 4 = 周りの暗がり / 5 = 色を抜く。同じ種類が重なる間は強い方
 //   種類 10 = 根が路面を割る (場所 3・進む向き 3・強さ)。途中から流す時は出さない
@@ -38,6 +38,11 @@ internal static class FlightCine
     private const int TrackProps = 12, CurveSegs = 21, MaxCurves = 8;
     private static int _frames;
     private static float _rate;
+    // 見ている人の船の軌道 (表の中の行の始まりと 1 コマの長さ)。噴射の音をカメラとの位置で変えるのに読む
+    private static int _shipAt = -1, _shipStride;
+    private const int CamAt = 36, CamStride = 9 * 4;
+    private static int _jetFrame = -1;
+    private static float _jetF = -1f;
     // 霧の値 (時刻の順)。_fogAt = 今の時刻より前の最後の値の番号
     private struct FogKey { public float T, K, Start, Range, Dist, Low, LowH; public bool Cut; }
     private static FogKey[] _fog = Array.Empty<FogKey>();
@@ -79,12 +84,16 @@ internal static class FlightCine
         _frames = frames;
         _rate = BitConverter.ToSingle(d, 8);
         var props = new System.Collections.Generic.List<Prop>();
+        _shipAt = -1;
         for (int i = 0; i < tracks; i++)
         {
             int kind = BitConverter.ToInt32(d, (int)at), extra = BitConverter.ToInt32(d, (int)at + 8);
+            if (kind == 1 && BitConverter.ToInt32(d, (int)at + 4) == -1 && _shipAt < 0) { _shipAt = (int)at + 12; _shipStride = (7 + extra) * 4; }
             if (kind == 2 && extra == 4 && props.Count < TrackProps) props.Add(new Prop { Model = BitConverter.ToInt32(d, (int)at + 4), At = (int)at + 12 });
             at += 12 + (long)frames * (7 + extra) * 4;
         }
+        // カメラの軌道は表の頭にあり、足す数値は 2 つ (画角・カットの頭)。違う形の表では噴射の値を出さない
+        if (tracks < 1 || BitConverter.ToInt32(d, 24) != 0 || BitConverter.ToInt32(d, 32) != 2) _shipAt = -1;
         _props = props.ToArray();
         at += (long)events * 8;
         if (at + 8 > d.Length || BitConverter.ToUInt32(d, (int)at) != 0x5850524Du) return Array.Empty<Act>();
@@ -164,15 +173,17 @@ internal static class FlightCine
         Span<int> last = stackalloc int[FlightNative.MaxShips];
         last.Fill(-1);
         int i = 0;
-        float engine = 0f;
+        float engine = 0f, boost = 0f;
         for (; i < _acts.Length && _acts[i].T <= t; i++)
         {
             ref Act a = ref _acts[i];
             if (a.Kind == 8 && (int)a.A == 14) engine = a.B;
+            if (a.Kind == 8 && (int)a.A == 15) boost = a.B;
             if (a.Kind >= 1 && a.Kind <= 3 && a.Slot > 0 && a.Slot < last.Length) last[a.Slot] = a.Kind == 1 ? i : -1;
         }
         _next = i;
-        FlightSound.CineBegin(engine);
+        FlightSound.CineBegin(engine, Math.Clamp(boost, 0f, 1f));
+        _jetFrame = -1;
         Pose(t);
         // 停電の前線は、最後に始まった物を今の時刻まで進めた所から
         bool front = false;
@@ -357,6 +368,43 @@ internal static class FlightCine
         FlightPost.FxSet(v);
     }
 
+    // 噴射の音へ渡す値: カメラから船までの距離・近づく速さ・船のどちら側から見ているか。表の前後のコマから出すので、
+    // カットでカメラが飛んでも速さは跳ねない (カットの頭をまたぐコマの組は使わない)
+    private static void PoseJet(float f)
+    {
+        byte[] d = _data;
+        if (_shipAt < 0 || _frames < 2 || CamAt + _frames * CamStride > d.Length) return;
+        int i = Math.Min((int)f, _frames - 1);
+        bool CutHead(int k) => BitConverter.ToSingle(d, CamAt + k * CamStride + 32) > 0.5f;
+        // 前に見たコマから今のコマまでにカットの頭があったか (途中から流した直後・巻き戻しも切り替えに数える)
+        bool cut = _jetFrame < 0 || i < _jetFrame || i - _jetFrame > 12;
+        for (int k = Math.Max(_jetFrame + 1, i - 12); !cut && k <= i; k++) cut = CutHead(k);
+        _jetFrame = i;
+        // 同じカットの中の隣のコマ (次のコマがカットの頭か表の終わりなら、前のコマと組む)
+        int a = i, b = i + 1;
+        if (b >= _frames || CutHead(b)) { b = i; a = i - 1; if (a < 0 || CutHead(i)) a = i; }
+        float Dist(int k, out float dx, out float dy, out float dz)
+        {
+            int c = CamAt + k * CamStride, s = _shipAt + k * _shipStride;
+            dx = BitConverter.ToSingle(d, c) - BitConverter.ToSingle(d, s);
+            dy = BitConverter.ToSingle(d, c + 4) - BitConverter.ToSingle(d, s + 4);
+            dz = BitConverter.ToSingle(d, c + 8) - BitConverter.ToSingle(d, s + 8);
+            return MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+        }
+        float da = Dist(a, out _, out _, out _), db = Dist(b, out float bx, out float by, out float bz);
+        float u = a == b ? 0f : Math.Clamp(f - a, 0f, 1f);
+        float dist = da + (db - da) * u;
+        // 止めて見せている間 (コマが進まない) は高さを変えない
+        float closing = f != _jetF ? (da - db) * _rate : 0f;
+        _jetF = f;
+        // 船首の向き (船の手元の +z を向きで回した物) と、船からカメラへの方向
+        int q = _shipAt + b * _shipStride + 12;
+        float qx = BitConverter.ToSingle(d, q), qy = BitConverter.ToSingle(d, q + 4), qz = BitConverter.ToSingle(d, q + 8), qw = BitConverter.ToSingle(d, q + 12);
+        float fx = 2f * (qx * qz + qw * qy), fy = 2f * (qy * qz - qw * qx), fz = 1f - 2f * (qx * qx + qy * qy);
+        float side = db > 1e-3f ? Math.Clamp((fx * bx + fy * by + fz * bz) / db, -1f, 1f) : -1f;
+        FlightSound.CineJet(dist, closing, side, cut);
+    }
+
     // 置き物を時刻 t の姿勢へ (前後のコマの間を補う)
     private const int PropStride = 11 * 4;
     private static void Pose(float t)
@@ -366,6 +414,7 @@ internal static class FlightCine
         PoseFx(t);
         PoseQuake(t);
         float f = Math.Clamp(t * _rate, 0f, _frames - 1);
+        PoseJet(f);
         PoseCurves(f);
         int i0 = Math.Min((int)f, _frames - 2);
         float u = f - i0;

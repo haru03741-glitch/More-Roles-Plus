@@ -83,6 +83,8 @@ internal static class MrpBundle
         int n = names.Count;
         for (int i = 0; i < n; i++) names.Add(names[i] + "_m");
         names.Add("noise_end_spectate");
+        // こもった版を持たない鳴り続ける音
+        names.AddRange(new[] { "noise_flt_jet_rear", "noise_flt_jet_front", "noise_flt_jet_far", "noise_flt_jet_cabin" });
         return names.ToArray();
     }
 
