@@ -142,7 +142,7 @@ void SpawnBolt(World* w, int owner, V3 p, V3 v, float life, float dmg, int mine,
     w->boltNext = (k + 1) % MaxBolts;
     Bolt& b = w->bolt[k];
     st(b.p, p); st(b.v, v);
-    b.age = 0; b.life = life; b.owner = owner; b.alive = 1; b.mine = mine; b.dmg = dmg; b.kind = kind; b.size = size;
+    b.age = 0; b.life = life; b.owner = owner; b.alive = 1; b.mine = mine; b.dmg = dmg; b.kind = kind; b.size = size; b.whiz = 0;
 }
 
 inline float rr(World* w, float a, float b) { return a + (b - a) * rnd(w); }
@@ -1680,6 +1680,76 @@ static void FxCremate(World* w, V3 p, V3 n, float K)
     FxAsh(w, p, n, K, 1.0f);
 }
 
+// 柱が出た瞬間: 目の前が白く弾け、火の粉が柱の向きへ扇に噴き、灰の輪が柱のまわりへ押し広げられ、巣の足元の土煙が外へ走る
+static void FxBeamLaunch(World* w, const Ship& s, V3 tp, V3 td, float K)
+{
+    static const uint8_t fl0[4] = { 255, 252, 246, 0 }, fl1[4] = { 255, 150, 130, 0 };
+    static const uint8_t red0[4] = { 150, 36, 30, 0 }, red1[4] = { 0, 0, 0, 0 };
+    static const uint8_t sp0[4] = { 255, 244, 232, 0 }, sp1[4] = { 220, 60, 44, 0 };
+    static const uint8_t ash0[4] = { 52, 49, 47, 84 }, ash1[4] = { 11, 10, 10, 18 };
+    V3 cam = ld(w->camP);
+    float dc = len(tp - cam);
+    bool nearCam = dc < 2600.0f * K;
+    Emit(w, 0, tp, v3(0, 0, 0), 0.2f, 50.0f * K, 150.0f * K, 0, fl0, fl1);
+    Emit(w, 0, tp, v3(0, 0, 0), 0.9f, 60.0f * K, 190.0f * K, 0, red0, red1);
+    AddLight(w, tp + td * (30.0f * K), 520.0f * K, 3.0f, 2.4f, 2.2f, 0.45f);
+    w->shake += 1.3f * clampf(1.0f - dc / (2600.0f * K), 0, 1);
+    V3 t1 = norm(cross(td, fabsf(td.y) < 0.9f ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }), v3(1, 0, 0)), t2 = cross(td, t1);
+    int sparks = nearCam ? 72 : 24, ring = nearCam ? 30 : 12;
+    for (int i = 0; i < sparks; i++)
+    {
+        V3 d = norm(td + rdir(w) * 0.42f, td);
+        Emit(w, 1, tp + d * (rr(w, 0, 20.0f) * K), d * (rr(w, 260, 760) * K), rr(w, 0.25f, 0.75f), rr(w, 1.4f, 3.2f) * K, 0.4f * K, 0.9f, sp0, sp1);
+    }
+    for (int i = 0; i < ring; i++)
+    {
+        float a = 6.2831853f * (i + rr(w, 0, 1)) / ring;
+        V3 o = t1 * cosf(a) + t2 * sinf(a);
+        Particle* q = Emit(w, 7, tp + o * (rr(w, 18, 34) * K) + td * (rr(w, 0, 30) * K), o * (rr(w, 110, 240) * K) + td * (rr(w, 20, 90) * K),
+                           rr(w, 1.6f, 2.8f), rr(w, 10, 16) * K, rr(w, 34, 60) * K, 1.6f, ash0, ash1);
+        q->g = 1.5f;
+    }
+    float gy = w->prm[PGroundY];
+    if (gy > -1e5f && nearCam)
+    {
+        V3 base = ld(s.p);
+        for (int i = 0; i < 28; i++)
+        {
+            float a = 6.2831853f * (i + rr(w, 0, 1)) / 28.0f, r0 = rr(w, 150, 230) * K;
+            V3 o = v3(cosf(a), 0, sinf(a));
+            Emit(w, 7, v3(base.x + o.x * r0, gy + rr(w, 2, 14), base.z + o.z * r0), o * rr(w, 120, 260) + v3(0, rr(w, 6, 28), 0),
+                 rr(w, 2.4f, 4.2f), rr(w, 18, 30), rr(w, 60, 110), 1.1f, ash0, ash1)->g = 0.8f;
+        }
+    }
+}
+
+// 噛んだ瞬間: 噛み合った歯の間が白く弾け、火の粉と唾の飛沫が前と横へ飛び、灰が前へ吐き出される
+static void FxBiteSnap(World* w, V3 bp, V3 fwd, float K)
+{
+    static const uint8_t fl0[4] = { 255, 250, 244, 0 }, fl1[4] = { 255, 120, 100, 0 };
+    static const uint8_t sp0[4] = { 255, 240, 226, 0 }, sp1[4] = { 200, 50, 40, 0 };
+    static const uint8_t ash0[4] = { 52, 49, 47, 84 }, ash1[4] = { 11, 10, 10, 18 };
+    V3 cam = ld(w->camP);
+    float dc = len(bp - cam);
+    Emit(w, 0, bp, v3(0, 0, 0), 0.14f, 26.0f * K, 80.0f * K, 0, fl0, fl1);
+    AddLight(w, bp, 300.0f * K, 2.2f, 1.5f, 1.3f, 0.3f);
+    w->shake += 1.0f * clampf(1.0f - dc / (1800.0f * K), 0, 1);
+    if (dc > 2600.0f * K) return;
+    V3 t1 = norm(cross(fwd, fabsf(fwd.y) < 0.9f ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }), v3(1, 0, 0)), t2 = cross(fwd, t1);
+    for (int i = 0; i < 44; i++)
+    {
+        // 歯の並びに沿って横へ広く、前へ少し (閉じる顎に押し出される)
+        float a = rr(w, 0, 6.2831853f);
+        V3 d = norm(fwd * rr(w, 0.1f, 0.9f) + (t1 * cosf(a) + t2 * sinf(a)) * rr(w, 0.5f, 1.0f), fwd);
+        Emit(w, 1, bp + d * (rr(w, 4, 22) * K), d * (rr(w, 120, 420) * K), rr(w, 0.2f, 0.6f), rr(w, 1.2f, 2.6f) * K, 0.3f * K, 1.0f, sp0, sp1);
+    }
+    for (int i = 0; i < 16; i++)
+    {
+        V3 d = norm(fwd + rdir(w) * 0.7f, fwd);
+        Emit(w, 7, bp + d * (rr(w, 6, 26) * K), d * (rr(w, 40, 130) * K), rr(w, 1.4f, 2.6f), rr(w, 8, 14) * K, rr(w, 26, 46) * K, 1.4f, ash0, ash1)->g = 1.5f;
+    }
+}
+
 void StepAbyss(World* w, Ship& s, int idx, float dt)
 {
     static const uint8_t fleck0[4] = { 240, 232, 224, 0 }, fleck1[4] = { 200, 60, 50, 0 };
@@ -1805,6 +1875,12 @@ void StepAbyss(World* w, Ship& s, int idx, float dt)
             V3 p = tp + td * u + side * (rr(w, 22.0f, 62.0f) * K);
             V3 vel = sv + td * (rr(w, 500, 900) * K * 0.5f) + side * (rr(w, 4, 22) * K);
             Emit(w, 1, p, vel, rr(w, 0.3f, 0.6f), rr(w, 1.2f, 2.6f) * K, 0.4f, 0.3f, fleck0, fleck1);
+            // 柱の肌から外へ弾ける火の粉 (2 回に 1 回): 焼けた空気が柱の縁で爆ぜ続ける
+            if (rr(w, 0, 1) < 0.5f)
+            {
+                V3 sp = tp + td * u + side * (rr(w, 6.0f, 14.0f) * K);
+                Emit(w, 1, sp, sv + side * (rr(w, 90, 260) * K) + td * (rr(w, 60, 240) * K), rr(w, 0.18f, 0.42f), rr(w, 1.0f, 2.0f) * K, 0.3f * K, 0.8f, fleck0, fleck1);
+            }
         }
         else
         {
@@ -4296,6 +4372,7 @@ float SegSphere(V3 a, V3 b, V3 c, float r)
     return (t >= 0 && t <= 1) ? t : -1.0f;
 }
 
+const float WhizDist = 48.0f; // 弾の風切りが聞こえる距離
 void StepBolts(World* w, int local, float dt)
 {
     for (int i = 0; i < MaxBolts; i++)
@@ -4304,6 +4381,20 @@ void StepBolts(World* w, int local, float dt)
         if (!b.alive) continue;
         V3 a = ld(b.p), e = a + ld(b.v) * dt;
         float best = 2.0f; int hitShip = -1, hitSector = -1;
+        // 他の船の弾が聞く所のすぐ脇を抜けた (一番近づく点をこの刻みでまたいだ時に 1 回だけ)
+        if (w->earOn && !b.whiz && b.kind == 0 && b.owner != local)
+        {
+            V3 ear = ld(w->ear), bd = e - a;
+            float bl = dot(bd, bd);
+            float bt = bl > 1e-8f ? dot(ear - a, bd) / bl : -1.0f;
+            if (bt >= 0 && bt < 1)
+            {
+                V3 cp = a + bd * bt;
+                float r2 = dot(cp - ear, cp - ear);
+                b.whiz = 1;
+                if (r2 < WhizDist * WhizDist) Emit(w, EvWhiz, b.owner, 0, 0, cp, sqrtf(r2));
+            }
+        }
         for (int k = 0; k < w->shipN && b.kind == 0; k++)
         {
             Ship& s = w->ship[k];
@@ -4641,6 +4732,10 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
             if (e > 0.05f && s.beamPrev <= 0.05f)
             {
                 Emit(w, EvAbyss, idx, 0, 1, headP, 0);
+                {
+                    V3 ltp, ltd;
+                    if (AbyssTip(w, s, ltp, ltd)) FxBeamLaunch(w, s, ltp, ltd, AbyssK(w, s));
+                }
                 V3 kv = ld(s.knockV);
                 st(s.knockV, kv - fwd * (m.bound * 3.0f));
                 s.rearV += 55.0f;
@@ -4659,6 +4754,11 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
                 s.snapped = 1;
                 s.snapP = 1;
                 Emit(w, EvAbyss, idx, 0, 2, headP, 0);
+                {
+                    V3 sbp, sbd;
+                    if (!AbyssMarker(w, s, MkAbyssBite, sbp, sbd)) sbp = headP;
+                    FxBiteSnap(w, sbp, fwd, AbyssK(w, s));
+                }
                 AbyssBiteCity(w, s, idx, q);
             }
             if (jaw < 0.1f) s.snapped = 0;
@@ -4877,6 +4977,79 @@ MRP_API void mrp_flt_burn(World* w, const float* p, const float* n, int32_t bld)
 // 街の当たりを貸す (null = 外す)。街は場面を出るまで生きている
 MRP_API void mrp_flt_city(World* w, const CityCol* c) { if (w) { w->city = c; w->slideOn = 0; } }
 
+// 動く街の土煙と瓦礫: 上がっていく街区の四方の崖から土煙が噴き、縁から塊がこぼれ落ち、止まった瞬間に大きく舞う。
+// 横へ動く帯は、切る線に沿ってカメラの近くで土煙を引く
+static void FxCityMove(World* w, float dt)
+{
+    static const uint8_t du0[4] = { 58, 54, 51, 92 }, du1[4] = { 12, 11, 10, 18 };
+    static const uint8_t rk0[4] = { 104, 98, 96, 245 }, rk1[4] = { 70, 66, 66, 225 };
+    float gy = w->prm[PGroundY];
+    if (gy < -1e5f || dt <= 0) return;
+    V3 cam = ld(w->camP);
+    w->slideFxAcc += dt;
+    int ticks = (int)(w->slideFxAcc * 60.0f);
+    w->slideFxAcc -= ticks / 60.0f;
+    if (ticks > 3) ticks = 3;
+    for (int bz = -4; bz <= 4; bz++)
+        for (int bx = -4; bx <= 4; bx++)
+        {
+            int li = (bz + 4) * 9 + bx + 4;
+            float v = w->slideLiftV[li], h = w->slideLift[li];
+            bool rising = v > 20.0f, stopped = w->slideRise[li] && v <= 1.0f && h > 30.0f;
+            w->slideRise[li] = rising ? 1 : 0;
+            if (!rising && !stopped) continue;
+            float x0, x1, z0, z1;
+            SlideBandRange(bx, 540.0f, x0, x1); SlideBandRange(bz, 400.0f, z0, z1);
+            float ox = w->slideRow[bz + 12], oz = w->slideCol[bx + 12];
+            x0 += ox; x1 += ox; z0 += oz; z1 += oz;
+            V3 mid = v3((x0 + x1) * 0.5f, gy + h, (z0 + z1) * 0.5f);
+            float dc = len(mid - cam);
+            if (dc > 4200.0f) continue;
+            int puffs = stopped ? 44 : 3 * ticks, rocks = stopped ? 16 : (rr(w, 0, 1) < 0.5f ? ticks : 0);
+            for (int i = 0; i < puffs + rocks; i++)
+            {
+                // 四方の崖のどこか (上がった分の高さの中)。塊は崖の上の縁からこぼれる
+                int side = (int)rr(w, 0, 3.999f);
+                float u = rr(w, 0, 1);
+                V3 o = side == 0 ? v3(-1, 0, 0) : side == 1 ? v3(1, 0, 0) : side == 2 ? v3(0, 0, -1) : v3(0, 0, 1);
+                V3 at = side < 2 ? v3(side == 0 ? x0 : x1, 0, z0 + (z1 - z0) * u) : v3(x0 + (x1 - x0) * u, 0, side == 2 ? z0 : z1);
+                if (i < puffs)
+                {
+                    at.y = gy + h * rr(w, 0, 1) * (stopped ? 1.0f : 0.5f);
+                    V3 vel = o * rr(w, 14, 60) + v3(0, rr(w, 6, 34) + (stopped ? rr(w, 10, 50) : 0.0f), 0);
+                    Particle* q = Emit(w, 7, at + o * rr(w, 2, 12), vel, rr(w, 3.0f, 5.5f), rr(w, 14, 26), rr(w, 44, 90), 0.7f, du0, du1, rr(w, 0, 0.2f));
+                    q->g = 1.2f;
+                }
+                else
+                {
+                    at.y = gy + h;
+                    float sz = rr(w, 3.0f, 9.0f);
+                    Emit(w, 2, at, o * rr(w, 8, 45) + v3(0, rr(w, 4, 30), 0), rr(w, 3.0f, 4.5f), sz, sz * 0.9f, 0.08f, rk0, rk1)->g = Gravity;
+                }
+            }
+            if (stopped) w->shake += 0.9f * clampf(1.0f - dc / 2200.0f, 0, 1);
+        }
+    if (ticks <= 0) return;
+    for (int b = -11; b <= 11; b++)
+        for (int axis = 0; axis < 2; axis++)
+        {
+            // axis 0 = 行 (x へ動く・切る線は z が一定)・1 = 列 (z へ動く・切る線は x が一定)
+            float v = axis == 0 ? w->slideRowV[b + 12] : w->slideColV[b + 12];
+            if (fabsf(v) < 10.0f) continue;
+            float lo, hi;
+            SlideBandRange(b, axis == 0 ? 400.0f : 540.0f, lo, hi);
+            for (int i = 0; i < 2 * ticks; i++)
+            {
+                float edge = rr(w, 0, 1) < 0.5f ? lo : hi;
+                if (fabsf(edge) > 1e8f) continue;
+                float along = (axis == 0 ? cam.x : cam.z) + rr(w, -1100, 1100);
+                V3 at = axis == 0 ? v3(along, gy + rr(w, 0, 8), edge) : v3(edge, gy + rr(w, 0, 8), along);
+                V3 vel = (axis == 0 ? v3(v * 0.25f, 0, rr(w, -18, 18)) : v3(rr(w, -18, 18), 0, v * 0.25f)) + v3(0, rr(w, 8, 30), 0);
+                Emit(w, 7, at, vel, rr(w, 2.5f, 4.5f), rr(w, 10, 18), rr(w, 34, 64), 0.7f, du0, du1)->g = 1.0f;
+            }
+        }
+}
+
 // 街の帯のずれと升の上下を渡す (row / col = 24 個・lift = 81 個・描く側と同じ値)。速さは前に渡した値との差から出す。
 // row = null で全部 0 に戻す
 MRP_API void mrp_flt_city_slide(World* w, const float* row, const float* col, const float* lift, float dt)
@@ -4886,6 +5059,7 @@ MRP_API void mrp_flt_city_slide(World* w, const float* row, const float* col, co
     {
         memset(w->slideRow, 0, sizeof(w->slideRow)); memset(w->slideCol, 0, sizeof(w->slideCol)); memset(w->slideLift, 0, sizeof(w->slideLift));
         memset(w->slideRowV, 0, sizeof(w->slideRowV)); memset(w->slideColV, 0, sizeof(w->slideColV)); memset(w->slideLiftV, 0, sizeof(w->slideLiftV));
+        memset(w->slideRise, 0, sizeof(w->slideRise));
         w->slideOn = 0;
         return;
     }
@@ -4905,9 +5079,12 @@ MRP_API void mrp_flt_city_slide(World* w, const float* row, const float* col, co
         if (l != 0) on = 1;
     }
     w->slideOn = on;
+    FxCityMove(w, dt);
 }
 
 MRP_API void mrp_flt_view(World* w, const float* v6) { memcpy(w->view, v6, sizeof(float) * 6); }
+// 聞く所 (null = 無し)
+MRP_API void mrp_flt_ear(World* w, const float* p3) { w->earOn = p3 != nullptr; if (p3) memcpy(w->ear, p3, sizeof(float) * 3); }
 
 // 船が落ちた所の爆発 (撃墜を決めた側が呼ぶ)
 MRP_API void mrp_flt_explode(World* w, const float* p, float scale)

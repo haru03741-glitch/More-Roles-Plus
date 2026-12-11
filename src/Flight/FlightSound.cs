@@ -43,6 +43,214 @@ internal static class FlightSound
         return s;
     }
 
+    // ---- 場所のある音 ----
+    // 聞く所はカメラ。音ごとに口を 1 つ使い、左右 (音のした側へ寄せる)・届くまでの遅れ (遠い爆発は光より遅れて聞こえる)・
+    // 高さ (聞く所と音の出どころが近づく速さで上がり、離れる速さで下がる = ドップラー効果) を付ける。
+    // 大きさは鳴らす側が距離から決めた値をそのまま使う。Unity の立体の音源は使わない (毎フレーム置き直すことになる)
+    private const int Voices = 14;
+    private const float PanMax = 0.8f;
+    private const float DelaySpeed = 1200f, DelayMax = 0.9f; // 遅れを出す音の速さ (600 離れた爆発で 0.5 秒)
+    private static readonly AudioSource[] _vo = new AudioSource[Voices];
+    private static readonly float[] _voX = new float[Voices], _voY = new float[Voices], _voZ = new float[Voices];
+    private static readonly float[] _voBase = new float[Voices], _voPitch = new float[Voices], _voPan = new float[Voices];
+    private static readonly double[] _voFrom = new double[Voices], _voEnd = new double[Voices];
+    private static int _voNext, _voLive;
+    private static float _earX, _earY, _earZ, _earVx, _earVy, _earVz, _earRx = 1f, _earRy, _earRz;
+    private static bool _earOk;
+    internal static int Placed; // 確かめ用: 場所を付けて鳴らした数
+    internal static string VoiceStat() => System.FormattableString.Invariant($"placed={Placed} live={_voLive} earV=({_earVx:0},{_earVy:0},{_earVz:0}) lastPan={_lastPan:0.00} lastPitch={_lastPitch:0.00} lastDelay={_lastDelay:0.00} whiz={Whizzes} monHit={MonsterHits} near={_nearNow:0.00}@{_nearPan:0.00}x{_nearPitchNow:0.00}");
+    private static float _lastPan, _lastPitch = 1f, _lastDelay;
+
+    // 毎フレーム (カメラを決めた後): 聞く所と向き。速さは前のフレームとの差から (カメラが切り替わったフレームは 0)
+    internal static void Ear(float x, float y, float z, float qx, float qy, float qz, float qw, float dt)
+    {
+        if (_earOk && dt > 1e-5f)
+        {
+            float jx = x - _earX, jy = y - _earY, jz = z - _earZ;
+            if (jx * jx + jy * jy + jz * jz > 150f * 150f) _earVx = _earVy = _earVz = 0f;
+            else
+            {
+                float k = 1f - (float)System.Math.Exp(-dt * 10f);
+                _earVx += (jx / dt - _earVx) * k; _earVy += (jy / dt - _earVy) * k; _earVz += (jz / dt - _earVz) * k;
+            }
+        }
+        _earX = x; _earY = y; _earZ = z;
+        _earRx = 1f - 2f * (qy * qy + qz * qz); _earRy = 2f * (qx * qy + qw * qz); _earRz = 2f * (qx * qz - qw * qy);
+        _earOk = true;
+        if (_voLive <= 0) return;
+        // 鳴っている長い音は、聞く所の動きで高さと左右が変わり続ける (値が変わった時だけ書く)
+        double now = FlightWire.Mono();
+        int live = 0;
+        for (int i = 0; i < Voices; i++)
+        {
+            if (_voEnd[i] <= now) continue;
+            live++;
+            if (now < _voFrom[i]) continue;
+            Place(_voX[i], _voY[i], _voZ[i], 0f, 0f, 0f, out float pan, out float dop, out _);
+            float p = _voBase[i] * dop;
+            if (System.Math.Abs(p - _voPitch[i]) > 0.012f) { _voPitch[i] = p; _vo[i].pitch = p; }
+            if (System.Math.Abs(pan - _voPan[i]) > 0.04f) { _voPan[i] = pan; _vo[i].panStereo = pan; }
+        }
+        _voLive = live;
+    }
+
+    // (x, y, z) の音の左右・高さの倍率・距離。(vx, vy, vz) = 音の出どころの速さ
+    private static void Place(float x, float y, float z, float vx, float vy, float vz, out float pan, out float dop, out float d)
+    {
+        float dx = x - _earX, dy = y - _earY, dz = z - _earZ;
+        d = (float)System.Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        if (d < 1f) { pan = 0f; dop = 1f; return; }
+        // すぐそばの音は真ん中から (カメラのわずかな向きで左右へ飛ばない)
+        pan = (dx * _earRx + dy * _earRy + dz * _earRz) / d * PanMax * Step01(6f, 50f, d);
+        float closing = ((_earVx - vx) * dx + (_earVy - vy) * dy + (_earVz - vz) * dz) / d;
+        dop = System.Math.Clamp(SoundSpeed / (SoundSpeed - System.Math.Clamp(closing, -380f, 380f)), 0.72f, 1.4f);
+    }
+
+    // (x, y, z) で鳴らす。delay = 届くまでの遅れを付ける (技の予告のように、見た目と同時に聞こえないと困る音には付けない)
+    internal static void At(AudioClip c, float x, float y, float z, float vol, float pitch = 1f, bool delay = false, float vx = 0f, float vy = 0f, float vz = 0f)
+    {
+        if (!c || vol <= 0.004f || !Ensure()) return;
+        if (!_earOk || float.IsNaN(x)) { _shot.PlayOneShot(c, vol); return; }
+        double now = FlightWire.Mono();
+        int i = _voNext;
+        for (int k = 0; k < Voices; k++)
+        {
+            int j = (_voNext + k) % Voices;
+            if (_voEnd[j] <= now) { i = j; break; }
+        }
+        _voNext = (i + 1) % Voices;
+        if (!_vo[i]) _vo[i] = Make(_sm, false, null);
+        Place(x, y, z, vx, vy, vz, out float pan, out float dop, out float d);
+        float wait = delay ? System.Math.Min(d / DelaySpeed, DelayMax) : 0f;
+        float p = pitch * dop;
+        var src = _vo[i];
+        src.Stop();
+        src.clip = c;
+        src.volume = vol > 1f ? 1f : vol;
+        src.panStereo = pan;
+        src.pitch = p;
+        if (wait > 0.02f) src.PlayDelayed(wait); else src.Play();
+        _voX[i] = x; _voY[i] = y; _voZ[i] = z;
+        _voBase[i] = pitch; _voPitch[i] = p; _voPan[i] = pan;
+        _voFrom[i] = now + wait;
+        _voEnd[i] = now + wait + c.length / System.Math.Max(p, 0.3f);
+        _voLive++;
+        Placed++;
+        _lastPan = pan; _lastPitch = p; _lastDelay = wait;
+    }
+
+    // 名前で引いて (x, y, z) で鳴らす。場所が無ければ (x が NaN) 真ん中から
+    private static void Shot(AudioClip c, float vol, float x, float y, float z, bool delay = false, float pitch = 1f)
+    {
+        if (!c) return;
+        if (float.IsNaN(x)) _shot.PlayOneShot(c, vol);
+        else At(c, x, y, z, vol, pitch, delay);
+    }
+
+    // 弾や花びらが聞く所のすぐ脇を抜けた風切り (near = 0..1・すぐ脇ほど 1・fast = 弾は真・花びらは偽 = 低く柔らかい)。
+    // 続けて抜けても重ねすぎない (0.07 秒に 1 つ)
+    internal static int Whizzes;
+    private static readonly string[] WhizNames = { "flt_whiz_1", "flt_whiz_2", "flt_whiz_3", "flt_whiz_4" };
+    private static readonly string[] PetalNames = { "flt_petal_1", "flt_petal_2", "flt_petal_3" };
+    private static double _whizAt;
+    private static int _whizNext;
+    internal static void Whiz(float x, float y, float z, float near, bool fast)
+    {
+        double now = FlightWire.Mono();
+        if (now - _whizAt < (fast ? 0.07 : 0.16) || !Ensure()) return;
+        _whizAt = now;
+        _whizNext = (_whizNext + 1) % 4;
+        var c = Hearing.Clip(fast ? WhizNames[_whizNext] : PetalNames[_whizNext % 3]);
+        if (!c) return;
+        // 抜ける音は録音の中に近づいて離れる高さの変化を持つので、ここでは聞く所の動きの分だけを掛ける
+        At(c, x, y, z, (fast ? 0.35f + 0.5f * near : 0.25f + 0.35f * near) * Duck01, fast ? 1f : 0.85f);
+        Whizzes++;
+    }
+    // 花びらの群れ (先頭 3 つが位置の並び) のうち、聞く所のすぐ脇にある物の風切り。一番近い 1 枚の所で鳴らす
+    private const float PetalNear = 60f;
+    internal static unsafe void PetalsNear(float* p, int n, int stride)
+    {
+        if (!_earOk || n <= 0 || FlightWire.Mono() - _whizAt < 0.16) return;
+        float best = PetalNear * PetalNear;
+        int at = -1;
+        for (int i = 0; i < n; i++)
+        {
+            float* o = p + i * stride;
+            float dx = o[0] - _earX, dy = o[1] - _earY, dz = o[2] - _earZ, d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < best) { best = d2; at = i; }
+        }
+        if (at < 0) return;
+        float* q = p + at * stride;
+        Whiz(q[0], q[1], q[2], 1f - (float)System.Math.Sqrt(best) / PetalNear, false);
+    }
+
+    // 弾が化物の体に当たった (0.14 秒に 1 つ・遠ければこもった音)。own = 自分の体 (撃たれた手応えなので、届くまでの遅れを付けない)
+    private static double _monHitAt;
+    private static int _monHitNext;
+    internal static int MonsterHits;
+    internal static void MonsterHit(float vol, float x, float y, float z, bool own)
+    {
+        double now = FlightWire.Mono();
+        if (now - _monHitAt < 0.14 || !Ensure()) return;
+        _monHitAt = now;
+        _monHitNext = (_monHitNext + 1) % 3;
+        string name = "abyss_hit_" + (_monHitNext + 1);
+        Shot((vol < 0.45f && !own ? Hearing.Clip(name + "_m") : null) ?? Hearing.Clip(name), 0.6f * (own ? System.Math.Max(vol, 0.7f) : vol), x, y, z, !own);
+        MonsterHits++;
+    }
+
+    // 化物が目を撃たれて怯んだ (化物の人の手元)
+    internal static void Flinch()
+    {
+        if (!Ensure()) return;
+        var c = Hearing.Clip("abyss_flinch");
+        if (c) _shot.PlayOneShot(c, 0.8f);
+    }
+
+    // 街を掴む技 (0 = 街じゅうの切る線が割れる・1 = 動く前の予告・2 = 街区が突き上がって止まる・3 = 動いた帯が止まる)
+    private static readonly string[] GripNames = { "grip_seam", "grip_warn", "grip_lift", "grip_stop" };
+    internal static void Grip(int kind, float vol, float x = float.NaN, float y = 0f, float z = 0f)
+    {
+        if (kind < 0 || kind >= GripNames.Length || !Ensure()) return;
+        Shot(Hearing.Clip(GripNames[kind]), vol * (kind == 1 ? 0.7f : 0.95f), x, y, z);
+        if (kind == 0) { Duck = System.Math.Min(Duck, 0.4f); _duckHold = System.Math.Max(_duckHold, 2.2f); }
+    }
+
+    // 帯が横へ動いている間の擦れ (k = 大きさ 0..1・0 で止める)。値が変わった時だけ書く
+    private static AudioSource _gripSlide;
+    private static float _gripVol = -1f;
+    internal static void GripSlide(float k)
+    {
+        if (k <= 0f)
+        {
+            if (_gripVol > 0f) { _gripSlide.Stop(); _gripVol = -1f; }
+            return;
+        }
+        if (!Ensure()) return;
+        if (!_gripSlide)
+        {
+            var c = Hearing.Clip("grip_slide");
+            if (!c) return;
+            _gripSlide = Make(_sm, true, c);
+        }
+        float v = 0.75f * k;
+        if (_gripVol <= 0f) { _gripSlide.volume = v; _gripSlide.Play(); _gripVol = v; }
+        else if (System.Math.Abs(v - _gripVol) > 0.02f) { _gripVol = v; _gripSlide.volume = v; }
+    }
+
+    // 沈みの浅い版 (風切りは爆発の後でも聞こえる)
+    private static float Duck01 => 0.6f + 0.4f * Duck;
+
+    // 一番近い他の船の噴射 (戦いの間): 映像と同じ録音の 4 本を、聞く所から見た距離・近づく速さ・向き・左右で鳴らす。
+    // level 0 = 近くに船がいない
+    private static float _nearLv, _nearNow, _nearPan, _nearPanSet = 9f, _nearPitchNow = 1f;
+    internal static void NearJet(float level, float dist, float closing, float side, float pan)
+    {
+        _nearLv = level;
+        if (level <= 0f || CineEngine >= 0f) return;
+        _jetDist = dist; _jetClose = closing; _jetSide = side; _nearPan = pan;
+    }
+
     // 映像の間の噴射の大きさ (0..1・負 = 映像ではない)。映像では船が映らないカットも多く、鳴り続けると全部のカットの後ろで
     // 同じ音がするので、既定は無音にして、噴射が絵の主役のカットだけ台本が上げる。姿勢制御の噴射は映像の間は鳴らさない
     internal static float CineEngine = -1f;
@@ -100,7 +308,8 @@ internal static class FlightSound
         float back = (1f - _jetSide) * 0.5f, front = 1f - back;
         float near = 1f / (1f + (float)System.Math.Pow(d / 150f, 1.4));
         float farK = Step01(250f, 1100f, d);
-        float cabin = 1f - Step01(28f, 70f, d);
+        // 機内の響きはカメラが船に乗る映像のカットだけ (戦いで他の船がすぐ脇を抜けても機内の音にはしない)
+        float cabin = CineEngine >= 0f ? 1f - Step01(28f, 70f, d) : 0f;
         float open = 1f - cabin;
         _jetAim[0] = near * (1f - 0.8f * farK) * open * (0.3f + 0.7f * back) * (1f + 0.5f * boost) * 1.1f;
         _jetAim[1] = near * (1f - farK) * open * (0.1f + 0.9f * front * (float)System.Math.Sqrt(front)) * 0.85f;
@@ -118,6 +327,13 @@ internal static class FlightSound
             if (v <= 0f) { if (_jetVol[i] > 0f) { _jet[i].Stop(); _jetVol[i] = 0f; } continue; }
             if (System.Math.Abs(v - _jetVol[i]) > 0.004f) { _jetVol[i] = v; _jet[i].volume = v; }
             if (System.Math.Abs(p - _jetPitch[i]) > 0.004f) { _jetPitch[i] = p; _jet[i].pitch = p; }
+        }
+        _nearPitchNow = dop;
+        float pan = CineEngine >= 0f ? 0f : _nearPan;
+        if (System.Math.Abs(pan - _nearPanSet) > 0.04f)
+        {
+            _nearPanSet = pan;
+            for (int i = 0; i < Jets; i++) _jet[i].panStereo = pan;
         }
         if (level <= 0f && _jetNow[0] + _jetNow[1] + _jetNow[2] + _jetNow[3] < 0.004f) StopJet();
         return true;
@@ -164,6 +380,7 @@ internal static class FlightSound
             _jetVol[i] = _jetPitch[i] = -1f;
             _jetNow[i] = 0f;
         }
+        _nearNow = 0f;
     }
 
     // 毎フレーム (3D の場面の間だけ): thr = 噴射の出力 0..1・rcs = 姿勢制御の噴射の強さ 0..1。
@@ -172,7 +389,15 @@ internal static class FlightSound
     {
         if (!Ensure()) return;
         TickRain(dt);
-        if (turn >= 0f) { TickBody(turn); return; }
+        if (turn >= 0f)
+        {
+            TickBody(turn);
+            _nearNow += (_nearLv - _nearNow) * (1f - (float)System.Math.Exp(-dt * 6f));
+            if (_nearLv <= 0f && _nearNow < 0.01f) _nearNow = 0f;
+            if (CineEngine >= 0f) { if (_jetOn) StopJet(); }
+            else if (_nearNow > 0f || _jetOn) TickJet(dt, _nearNow * (0.55f + 0.45f * Duck));
+            return;
+        }
         if (_bodyVol > 0f) StopBody();
         float vol = (0.22f + 0.38f * thr) * Duck * EngineGain;
         if (CineEngine >= 0f)
@@ -183,7 +408,13 @@ internal static class FlightSound
             vol = TickJet(dt, _cineLv * (0.55f + 0.45f * Duck)) ? 0f : vol * _cineLv;
             rcs = 0f;
         }
-        else if (_jetOn) StopJet();
+        else
+        {
+            // 戦いの間: 近くを飛ぶ他の船の噴射 (自分の噴射より小さく)
+            _nearNow += (_nearLv - _nearNow) * (1f - (float)System.Math.Exp(-dt * 6f));
+            if (_nearLv <= 0f && _nearNow < 0.01f) _nearNow = 0f;
+            if (_nearNow > 0f || _jetOn) TickJet(dt, _nearNow * (0.55f + 0.45f * Duck));
+        }
         float pitch = 0.8f + 0.4f * thr;
         if (_vol < 0f) { _engine.volume = vol; _vol = vol; _engine.Play(); }
         if (System.Math.Abs(vol - _vol) > 0.01f) { _vol = vol; _engine.volume = vol; }
@@ -206,7 +437,6 @@ internal static class FlightSound
     {
         if (_vol >= 0f) { _engine.Stop(); _vol = _pitch = -1f; }
         if (_rcsVol > 0f) { _rcs.Stop(); _rcsVol = -1f; }
-        if (_jetOn) StopJet();
         if (!_body)
         {
             var b = Hearing.Clip("abyss_body");
@@ -297,7 +527,7 @@ internal static class FlightSound
 
     // 船が爆ぜた音 (sc = 爆発の大きさ・dist = 聞く所からの距離)。離れるほど小さく、遠い爆発は高い所の落ちたこもった音。
     // 同じフレームに重ねるのは 2 つまで
-    internal static void Boom(float sc, float dist)
+    internal static void Boom(float sc, float dist, float x = float.NaN, float y = 0f, float z = 0f)
     {
         if (!Ensure()) return;
         int f = Time.frameCount;
@@ -312,7 +542,7 @@ internal static class FlightSound
         var c = (k < 0.5f ? MrpBundle.Clip(name + "_m") : null) ?? MrpBundle.Clip(name);
         if (!c) return;
         _boomCount++;
-        _shot.PlayOneShot(c, (0.5f + 0.5f * size / 1.5f) * (0.25f + 0.75f * k * k));
+        Shot(c, (0.5f + 0.5f * size / 1.5f) * (0.25f + 0.75f * k * k), x, y, z, true);
         // 近い爆発の間は噴射と警報を沈める (爆発の後の静けさで次の音が立つ)
         if (k > 0.6f) { Duck = System.Math.Min(Duck, 0.45f); _duckHold = System.Math.Max(_duckHold, 0.35f); }
     }
@@ -320,7 +550,7 @@ internal static class FlightSound
     // 光弾が船体に当たった音。inside = 見ている人の乗る船に当たった (船の中で聞く音をそのまま)。
     // ほかの船への当たりは外から聞くこもった音を小さく
     private static float _hullFarAt, _hullOwnAt;
-    internal static bool HullHit(float vol, bool inside)
+    internal static bool HullHit(float vol, bool inside, float x = float.NaN, float y = 0f, float z = 0f)
     {
         if (!Ensure()) return false;
         int f = Time.frameCount;
@@ -343,7 +573,8 @@ internal static class FlightSound
         _hullNext = (_hullNext + 1) % 3;
         if (!c) return false;
         _hullCount++;
-        _shot.PlayOneShot(c, (inside ? 0.7f : 0.3f) * vol);
+        if (inside) _shot.PlayOneShot(c, 0.7f * vol);
+        else Shot(c, 0.3f * vol, x, y, z, true);
         return true;
     }
 
@@ -413,7 +644,7 @@ internal static class FlightSound
     }
 
     // 主砲を撃った音 (連射で同じに聞こえないよう 3 つを順に)・溜め撃ちは別の音・foe = 敵機の軽い砲 (2 つを順に)
-    internal static void Fire(bool big, float vol, bool foe = false)
+    internal static void Fire(bool big, float vol, bool foe = false, float x = float.NaN, float y = 0f, float z = 0f)
     {
         if (!Ensure()) return;
         string name = big ? "noise_flt_fire_big"
@@ -421,7 +652,7 @@ internal static class FlightSound
             : _fireNext switch { 0 => "noise_flt_fire_1", 1 => "noise_flt_fire_2", _ => "noise_flt_fire_3" };
         _fireNext = (_fireNext + 1) % 3;
         var c = MrpBundle.Clip(name);
-        if (c) _shot.PlayOneShot(c, (big ? 0.85f : 0.42f) * vol);
+        Shot(c, (big ? 0.85f : 0.42f) * vol, x, y, z, true);
     }
 
     // 船がビルを擦っている間 (擦れの出来事が来るたびに少し延ばす)。k = 強さ 0..1
@@ -463,53 +694,55 @@ internal static class FlightSound
     }
 
     // ビルが燃え始めた (外壁にひびが走って剥がれ、火が回る)
-    internal static void BuildingBurn(float vol)
+    internal static void BuildingBurn(float vol, float x = float.NaN, float y = 0f, float z = 0f)
     {
         if (!Ensure() || vol <= 0.02f) return;
-        var c = MrpBundle.Clip("noise_flt_bldburn");
-        if (c) _shot.PlayOneShot(c, 0.7f * vol);
+        Shot(MrpBundle.Clip("noise_flt_bldburn"), 0.7f * vol, x, y, z, true);
     }
 
     // ビルが崩れ始めた (h = 高さ・高いほど低く長く聞こえるよう少し下げる)
-    internal static void BuildingCollapse(float vol, float h)
+    internal static void BuildingCollapse(float vol, float h, float x = float.NaN, float y = 0f, float z = 0f)
     {
         if (!Ensure() || vol <= 0.02f) return;
         var c = MrpBundle.Clip("noise_flt_collapse");
         if (!c) return;
         // 高さは鳴り始めの時だけ決める (鳴っている途中で変えると先の崩れの音程まで揺れる)
         if (!_collapse) _collapse = Make(_sm, false, c);
-        if (!_collapse.isPlaying) _collapse.pitch = Mathf.Clamp(1.15f - h / 900f, 0.65f, 1.1f);
+        if (!_collapse.isPlaying)
+        {
+            _collapse.pitch = Mathf.Clamp(1.15f - h / 900f, 0.65f, 1.1f);
+            float pan = 0f;
+            if (_earOk && !float.IsNaN(x)) Place(x, y, z, 0f, 0f, 0f, out pan, out _, out _);
+            _collapse.panStereo = pan;
+        }
         _collapse.PlayOneShot(c, 0.95f * vol);
     }
 
     private static AudioSource _collapse;
 
     // 光弾がビルに当たった (vol = 離れるほど小さく)
-    internal static void BuildingHit(float vol)
+    internal static void BuildingHit(float vol, float x = float.NaN, float y = 0f, float z = 0f)
     {
         if (!Ensure()) return;
         _bldNext = (_bldNext + 1) % 3;
-        var c = MrpBundle.Clip("noise_flt_bldhit_" + (_bldNext + 1));
-        if (c) _shot.PlayOneShot(c, 0.5f * vol);
+        Shot(MrpBundle.Clip("noise_flt_bldhit_" + (_bldNext + 1)), 0.5f * vol, x, y, z, true);
     }
 
     private static int _splashNext;
 
     // 光弾が川面に当たった (水を打つ音・蒸気・崩れる水柱・落ちる粒)
-    internal static void Splash(float vol)
+    internal static void Splash(float vol, float x = float.NaN, float y = 0f, float z = 0f)
     {
         if (!Ensure()) return;
         _splashNext = (_splashNext + 1) % 2;
-        var c = MrpBundle.Clip("noise_flt_splash_" + (_splashNext + 1));
-        if (c) _shot.PlayOneShot(c, 0.55f * vol);
+        Shot(MrpBundle.Clip("noise_flt_splash_" + (_splashNext + 1)), 0.55f * vol, x, y, z, true);
     }
 
     // 撃たれた車が爆ぜた (ガラスが割れ、燃料に火が回って燃え広がる)
-    internal static void CarBoom(float vol)
+    internal static void CarBoom(float vol, float x = float.NaN, float y = 0f, float z = 0f)
     {
         if (!Ensure() || vol <= 0.02f) return;
-        var c = MrpBundle.Clip("noise_flt_car_boom");
-        if (c) _shot.PlayOneShot(c, 0.85f * vol);
+        Shot(MrpBundle.Clip("noise_flt_car_boom"), 0.85f * vol, x, y, z, true);
     }
 
     private static AudioSource _carAlarm;
@@ -572,6 +805,12 @@ internal static class FlightSound
         StopRain();
         _sirenVol = -1f;
         _shot.Stop();
+        for (int i = 0; i < Voices; i++) { if (_vo[i] && _voEnd[i] > 0) _vo[i].Stop(); _voEnd[i] = 0; }
+        if (_gripVol > 0f) { _gripSlide.Stop(); _gripVol = -1f; }
+        _voLive = 0;
+        _earOk = false;
+        _earVx = _earVy = _earVz = 0f;
+        _nearLv = _nearNow = 0f;
         _vol = _pitch = _rcsVol = -1f;
     }
 
@@ -588,14 +827,16 @@ internal static class FlightSound
         var clip = Hearing.Clip(far ? AbyssNames[kind] + "_m" : AbyssNames[kind]) ?? Hearing.Clip(AbyssNames[kind]);
         if (!clip) return;
         float vol = System.Math.Clamp(1.1f - d / 2600f, 0.25f, 1f) * (kind == 0 ? 0.7f : 1f);
-        sm.PlaySound(clip, false, vol, sm.SfxChannel);
+        // 自分が化物なら真ん中から。受ける側は化物のいる側から聞こえる (予告の溜めも技の瞬間も、見た目と同時に鳴らす)
+        float px = mine ? float.NaN : at.x, py = at.y, pz = at.z;
+        Shot(clip, vol, px, py, pz);
         // 重ねる層: 溜め = 空気が化物へ吸い寄せられて街の窓ガラスが枠の中で震える (他の音は沈む)・
         // 柱 = 空気が焼ける放電の唸りと、遠くで鳴っているようなリードオルガンの和音
         string layer = kind == 0 ? "abyss_draw" : kind == 1 ? "abyss_beam_arc" : null;
         if (layer != null)
         {
             var lc = Hearing.Clip(far ? layer + "_m" : layer) ?? Hearing.Clip(layer);
-            if (lc) sm.PlaySound(lc, false, vol * (kind == 0 ? 0.8f : 0.6f), sm.SfxChannel);
+            Shot(lc, vol * (kind == 0 ? 0.8f : 0.6f), px, py, pz);
         }
         if (kind == 0) _duckHold = Monster.ChargeSec + 0.6f;     // 溜めの間は街の音が引く (柱が出た瞬間に戻る)
         else if (kind == 1) _duckHold = 0f;

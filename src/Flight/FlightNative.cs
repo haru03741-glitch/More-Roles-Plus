@@ -23,7 +23,7 @@ internal static unsafe class FlightNative
     // Ship.aux の並び (flight.h の Aux と同じ)
     internal const int AuxAimYaw = 0, AuxAimPitch = 1, AuxHatch = 2, AuxRear = 3;
 
-    internal enum Ev { Fire = 1, Hit = 2, BoltEnd = 3, Dodge = 4, UTurn = 5, Graze = 6, Ignite = 7, Building = 8, Scrape = 9, Ground = 10, Abyss = 11, Dent = 12, Crack = 13, Rubble = 14, Cine = 15, Boom = 16 }
+    internal enum Ev { Fire = 1, Hit = 2, BoltEnd = 3, Dodge = 4, UTurn = 5, Graze = 6, Ignite = 7, Building = 8, Scrape = 9, Ground = 10, Abyss = 11, Dent = 12, Crack = 13, Rubble = 14, Cine = 15, Boom = 16, Whiz = 17 }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Sphere { public float X, Y, Z, R; public int Sector; }
@@ -95,6 +95,7 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, int, float, int> Turret;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, int> Garbage;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, void> View;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, void> Ear;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int, void> Car;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, void> Bump;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, float, int, void> Breach;
@@ -150,6 +151,7 @@ internal static unsafe class FlightNative
             Turret = (delegate* unmanaged[Cdecl]<IntPtr, int, int, float, int>)Need("mrp_flt_turret");
             Garbage = (delegate* unmanaged[Cdecl]<IntPtr, int, int>)Need("mrp_flt_garbage");
             View = (delegate* unmanaged[Cdecl]<IntPtr, float*, void>)Need("mrp_flt_view");
+            Ear = (delegate* unmanaged[Cdecl]<IntPtr, float*, void>)Need("mrp_flt_ear");
             Car = (delegate* unmanaged[Cdecl]<IntPtr, float*, int, void>)Need("mrp_flt_car");
             Bump = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, void>)Need("mrp_flt_bump");
             Breach = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float, int, void>)Need("mrp_flt_breach");

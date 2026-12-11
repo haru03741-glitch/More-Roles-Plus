@@ -60,10 +60,11 @@ enum MarkerKind { MkMuzzle = 1, MkEngine = 2, MkSector = 3, MkTurret = 4, MkHatc
 // 出来事 (C# へ返す)
 // EvFire の c = 1 は溜め撃ち・EvGraze = 回避の最中に敵の弾がすぐ横を抜けた (溜めが満ちる)
 // EvIgnite = 加速の点火 (a = 船)
+// EvWhiz = 他の船の弾が聞く所のすぐ脇を抜けた (a = 撃った船・xyz = 一番近づいた点・f = その距離)。弾ごとに 1 回
 // EvBuilding = 弾や船がビルに当たった (a = 当てた船 (-1 = 船の外の弾)・b = 棟の番号・c = 0x10000 自分の弾・0x20000 船がぶつかった・f = 削った量)
 // EvScrape = 自分の船がビルを擦った/ぶつかった (a = 船・c = 1 正面からぶつかった・f = 強さ 0..1)
 // EvAbyss = 根を張った化物の技の瞬間 (a = 船・c = 0 溜め始め・1 柱が出た・2 噛んだ・3 傷んで段が上がった)。音を鳴らす合図 (どの画面でも同じ値から出る)
-enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10, EvAbyss = 11, EvDent = 12, EvCrack = 13, EvRubble = 14, EvCine = 15, EvBoom = 16 };
+enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10, EvAbyss = 11, EvDent = 12, EvCrack = 13, EvRubble = 14, EvCine = 15, EvBoom = 16, EvWhiz = 17 };
 
 // 街の当たり (flight_city.cpp が作って持ち、場面の間だけ World が借りる)。軸に沿った箱を区画の升に入れた表
 // 向きの付いた箱: mn/mx は (pv を軸に rc/rs だけ回した) 箱の向きの座標。軸に沿った箱は rc = 1・rs = 0・pv = 0
@@ -214,7 +215,7 @@ struct Ship
 
 // kind 0 = 戦いの弾・1 = 砲台が小惑星を撃つ光線 (船に当たらず、届いた所で小惑星が砕ける)
 // size = 見た目と当たりの太さの倍率 (溜め撃ちは大きい)
-struct Bolt { float p[3], v[3]; float age, life; int32_t owner, alive, mine; float dmg; int32_t kind; float size; };
+struct Bolt { float p[3], v[3]; float age, life; int32_t owner, alive, mine; float dmg; int32_t kind; float size; int32_t whiz; };
 
 struct Event { int32_t kind, a, b, c; float x, y, z, f; };
 
@@ -292,6 +293,7 @@ struct World
     uint32_t rng;
     int32_t camInit;
     int32_t latchDodge, latchUTurn; // 押した瞬間の入力 (刻みが回るまで持つ)
+    float ear[3]; int32_t earOn;    // 聞く所 (カメラ)。弾がすぐ脇を抜けた出来事に使う
     float view[6];                  // 確かめ用の視点 (yaw・pitch 度・距離・見る点 xyz = 船の中)。距離 0 = 普段の追うカメラ
     Particle part[MaxParticles];
     int32_t partNext;
@@ -300,6 +302,8 @@ struct World
     const CityCol* city;            // 街の当たり (無い場面は null)
     // 街の帯のずれと升の上下 (描く側と同じ値・添字 = 帯 + 12・升 = (z の帯 + 4) × 9 + (x の帯 + 4))。V = その速さ。slideOn = どれかが 0 でない
     float slideRow[24], slideCol[24], slideLift[81], slideRowV[24], slideColV[24], slideLiftV[81];
+    uint8_t slideRise[81];           // 升が上がっている最中だった (止まった瞬間の土煙に使う)
+    float slideFxAcc;               // 動く街の土煙を出す間隔の端数
     int32_t slideOn;
     Ruin ruin[MaxRuins];
     Burn burn[MaxBurns];

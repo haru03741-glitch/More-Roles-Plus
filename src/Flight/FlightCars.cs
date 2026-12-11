@@ -322,7 +322,7 @@ internal static unsafe class FlightCars
                 c[0] = at.x; c[1] = at.y; c[2] = at.z;
                 IntPtr w = FlightCity.WorldPtr;
                 if (w != IntPtr.Zero) FlightNative.Car(w, c, 1);
-                FlightSound.CarBoom(Volume(at, 1400f));
+                FlightSound.CarBoom(Volume(at, 1400f), at.x, at.y, at.z);
                 return true;
             }
         return false;

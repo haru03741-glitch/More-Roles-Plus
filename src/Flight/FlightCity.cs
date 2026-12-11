@@ -127,7 +127,7 @@ internal static unsafe class FlightCity
     private const float SlideSpeed0 = 120f, LiftSpeed0 = 60f;
     private const int LiftVecs = (LiftSide * LiftSide + 1) / 2;
     private static float _slideSpeed = SlideSpeed0, _liftSpeed = LiftSpeed0;
-    private static bool _slideBusy, _slideWide, _slideDirty;
+    private static bool _slideBusy, _slideWide, _slideReal, _slideDirty;
     private static readonly float[] _rowWarn = new float[24], _colWarn = new float[24], _liftWarn = new float[LiftSide * LiftSide];
     private static float _seamOpen;
     private static int _seamId;
@@ -143,6 +143,8 @@ internal static unsafe class FlightCity
         if (_seamOpen != 0f) SeamOpen(0f);
         _slideSpeed = SlideSpeed0; _liftSpeed = LiftSpeed0;
         _slideBusy = false;
+        _idleOn = _idleAny = false;
+        Array.Clear(_rowIdle); Array.Clear(_colIdle);
         SlidePush();
     }
 
@@ -170,7 +172,7 @@ internal static unsafe class FlightCity
     private static bool _nativeSlide;
     internal static void SlideToNative(IntPtr world, float dt)
     {
-        if (!_slideWide)
+        if (!_slideReal)
         {
             if (_nativeSlide) { _nativeSlide = false; FlightNative.CitySlide(world, null, null, null, 0f); }
             return;
@@ -229,14 +231,14 @@ internal static unsafe class FlightCity
     internal static float RowNow(int band) => band < -SlideBands || band > SlideBands ? 0f : _rowNow[band + 12];
     internal static float ColNow(int band) => band < -SlideBands || band > SlideBands ? 0f : _colNow[band + 12];
     internal static float LiftNow(int bx, int bz) => Math.Abs(bx) > LiftR || Math.Abs(bz) > LiftR ? 0f : _liftNow[(bz + LiftR) * LiftSide + bx + LiftR];
-    internal static bool SlideAny => _slideWide;
+    internal static bool SlideAny => _slideReal;
 
     // 今の位置 (ずれた街) の点が、元の街のどこに当たるか。どの升にも入らない隙間 (帯がずれて空いた所) なら false。
     // 行と列が同時にずれていると逆向きには一意に決まらないので、升を総当たりして「ずらすとこの点に来る升」を探す
     internal static bool Unslide(float x, float z, out float ox, out float oz, out float lift)
     {
         ox = x; oz = z; lift = 0f;
-        if (!_slideWide) return true;
+        if (!_slideReal) return true;
         for (int bz = -SlideBands; bz <= SlideBands; bz++)
         {
             float rx = x - _rowNow[bz + 12];
@@ -263,8 +265,76 @@ internal static unsafe class FlightCity
         return moving;
     }
 
+    // 最終形態の間、戦場の外の帯 (番号が IdleFrom 以上) は掴まれていなくても勝手に動き続ける: 待つ → 等速でずれる → 止まる → 等速で戻る。
+    // 描く位置だけに足し、当たりの側へは渡さない (飛べる場の外なので、船も弾も柱も届かない)。帯ごとに時間割がずれている
+    internal const int IdleFrom = 6;
+    private const float IdleSpeed = 70f, IdleHold = 2.5f, IdleBack = 110f;
+    private static readonly float[] _rowIdle = new float[24], _colIdle = new float[24];
+    private static bool _idleOn, _idleAny;
+    private static double _idleAt, _idleNext;
+    internal static void IdleDrift(bool on)
+    {
+        if (_idleOn == on) return;
+        _idleOn = on;
+        if (on) { _idleAt = FlightWire.Mono(); _idleNext = 0; }
+    }
+
+    private static uint IdleHash(uint x)
+    {
+        x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16;
+        return x;
+    }
+
+    // 帯 band (row = 行) の、始まってから t 秒の勝手なずれ
+    private static float IdleAt(int band, bool row, float t)
+    {
+        uint h = IdleHash((uint)(band + 12) * 2u + (row ? 1u : 0u) + 0x51EDu);
+        float c = t - (h & 1023) * (9f / 1023f);
+        if (c < 0f) return 0f;
+        float T = 22f + ((h >> 10) & 255) * (8f / 255f);
+        int cyc = (int)(c / T);
+        float x = c - cyc * T;
+        uint g = IdleHash(h + (uint)cyc * 0x9E3779B9u);
+        float d = 220f + (g & 1023) * (380f / 1023f), sign = (g & 1024) != 0 ? 1f : -1f, tm = d / IdleSpeed;
+        float v = x < tm ? IdleSpeed * x : x < tm + IdleHold ? d : x < 2f * tm + IdleHold ? d - IdleSpeed * (x - tm - IdleHold) : 0f;
+        return sign * v;
+    }
+
+    private static void TickIdle(float dt)
+    {
+        double now = FlightWire.Mono();
+        if (_idleOn)
+        {
+            // 遠くのゆっくりした動きなので、毎秒 30 回だけ書く
+            if (now < _idleNext) return;
+            _idleNext = now + 1.0 / 30.0;
+            float t = (float)(now - _idleAt);
+            for (int b = -SlideBands; b <= SlideBands; b++)
+            {
+                if (b > -IdleFrom && b < IdleFrom) continue;
+                float r = IdleAt(b, true, t), c = IdleAt(b, false, t);
+                if (r != _rowIdle[b + 12]) { _rowIdle[b + 12] = r; _slideDirty = true; }
+                if (c != _colIdle[b + 12]) { _colIdle[b + 12] = c; _slideDirty = true; }
+            }
+            _idleAny = true;
+            return;
+        }
+        // 終わった後は等速で元の位置へ戻す
+        bool any = false;
+        float step = IdleBack * dt;
+        for (int i = 0; i < 24; i++)
+        {
+            float r = _rowIdle[i], c = _colIdle[i];
+            if (r != 0f) { _rowIdle[i] = Math.Abs(r) <= step ? 0f : r - Math.Sign(r) * step; any = true; }
+            if (c != 0f) { _colIdle[i] = Math.Abs(c) <= step ? 0f : c - Math.Sign(c) * step; any = true; }
+        }
+        _idleAny = any;
+        _slideDirty = true;
+    }
+
     private static void TickSlide(float dt)
     {
+        if (_idleOn || _idleAny) TickIdle(dt);
         if (!_slideBusy)
         {
             if (_slideDirty) SlidePush();
@@ -286,15 +356,16 @@ internal static unsafe class FlightCity
             _slideId = Shader.PropertyToID("_MrpSlide");
             _liftId = Shader.PropertyToID("_MrpLift");
         }
-        bool any = false;
+        bool any = false, idle = false;
         _slideDirty = false;
         // 値は使い回しの構造体の欄へ書いて渡す (動いている間は毎フレーム通るので、構造体を作り直さない)
         Vector4 v = default;
         for (int i = 0; i < 24; i++)
         {
-            v.x = _rowNow[i]; v.z = _colNow[i]; v.y = _rowWarn[i]; v.w = _colWarn[i];
+            v.x = _rowNow[i] + _rowIdle[i]; v.z = _colNow[i] + _colIdle[i]; v.y = _rowWarn[i]; v.w = _colWarn[i];
             _slideArr[i] = v;
             any |= _rowNow[i] != 0f || _colNow[i] != 0f;
+            idle |= _rowIdle[i] != 0f || _colIdle[i] != 0f;
         }
         for (int i = 0; i < LiftVecs; i++)
         {
@@ -306,6 +377,8 @@ internal static unsafe class FlightCity
         Shader.SetGlobalVectorArray(_slideId, _slideArr);
         Shader.SetGlobalVectorArray(_liftId, _liftArr);
         // 動いている間だけ網目の範囲を広げる (普段は広げない: 画面の外の区画を描かずに済ませる)
+        _slideReal = any;
+        any |= idle;
         if (any == _slideWide) return;
         _slideWide = any;
         var grow = new Vector3(MaxSlide * 2f, MaxLift * 2f, MaxSlide * 2f);
@@ -711,7 +784,7 @@ internal static unsafe class FlightCity
         for (int i = Flatten.Count - 1; i >= 0; i--)
             if (_clock >= Flatten[i].At) { _flatten(_city, Flatten[i].Bld, Flatten[i].Cut); Flatten.RemoveAt(i); }
         for (int i = Impacts.Count - 1; i >= 0; i--)
-            if (_clock >= Impacts[i].At) { FlightSound.BuildingCollapse(Volume(Impacts[i].P), Impacts[i].L); Impacts.RemoveAt(i); }
+            if (_clock >= Impacts[i].At) { FlightSound.BuildingCollapse(Volume(Impacts[i].P), Impacts[i].L, Impacts[i].P.x, Impacts[i].P.y, Impacts[i].P.z); Impacts.RemoveAt(i); }
         if (_clock > _clockUntil) _clockUntil = -1f;
     }
 
@@ -789,7 +862,7 @@ internal static unsafe class FlightCity
             p[0] = hit.x; p[1] = hit.y; p[2] = hit.z;
             WallNormal(k, hit, n);
             if (_world != IntPtr.Zero) _burn(_world, p, n, k);
-            FlightSound.BuildingBurn(Volume(hit));
+            FlightSound.BuildingBurn(Volume(hit), hit.x, hit.y, hit.z);
             return true;
         }
         return false;
@@ -838,7 +911,7 @@ internal static unsafe class FlightCity
         c[0] = (_box[k * 6] + _box[k * 6 + 3]) * 0.5f; c[1] = _box[k * 6 + 1]; c[2] = (_box[k * 6 + 2] + _box[k * 6 + 5]) * 0.5f;
         if (_world != IntPtr.Zero) _ruin(_world, c, (_box[k * 6 + 3] - _box[k * 6]) * 0.5f, (_box[k * 6 + 5] - _box[k * 6 + 2]) * 0.5f, h, k, topple ? tp : null);
         // 折れる棟は折れた時に小さく鳴り、倒れた塊が地面を打つ時に大きく鳴る
-        FlightSound.BuildingCollapse(Volume(new Vector3(c[0], c[1] + h * 0.3f, c[2])) * (topple ? 0.45f : 1f), h);
+        FlightSound.BuildingCollapse(Volume(new Vector3(c[0], c[1] + h * 0.3f, c[2])) * (topple ? 0.45f : 1f), h, c[0], c[1] + h * 0.3f, c[2]);
         FlightCars.OnCollapse(_box[k * 6], _box[k * 6 + 2], _box[k * 6 + 3], _box[k * 6 + 5]);
         if (topple)
         {
@@ -870,7 +943,7 @@ internal static unsafe class FlightCity
         Shattered.Add((k, 1e9f));
         float h = _box[k * 6 + 4] - _box[k * 6 + 1];
         var c = new Vector3((_box[k * 6] + _box[k * 6 + 3]) * 0.5f, _box[k * 6 + 1] + h * 0.3f, (_box[k * 6 + 2] + _box[k * 6 + 5]) * 0.5f);
-        FlightSound.BuildingCollapse(Volume(c) * 0.6f, h);
+        FlightSound.BuildingCollapse(Volume(c) * 0.6f, h, c.x, c.y, c.z);
         FlightCars.OnCollapse(_box[k * 6] - h * 0.3f, _box[k * 6 + 2] - h * 0.3f, _box[k * 6 + 3] + h * 0.3f, _box[k * 6 + 5] + h * 0.3f);
         return true;
     }
@@ -1020,7 +1093,7 @@ internal static unsafe class FlightCity
         p[0] = at.x; p[1] = at.y; p[2] = at.z;
         n[0] = 0f; n[1] = 0f; n[2] = -1f;
         if (_world != IntPtr.Zero) _burn(_world, p, n, k);
-        if (animate) FlightSound.BuildingBurn(Volume(at));
+        if (animate) FlightSound.BuildingBurn(Volume(at), at.x, at.y, at.z);
     }
 
     // 自分の船からの距離で音の大きさ (1500 で聞こえなくなる)

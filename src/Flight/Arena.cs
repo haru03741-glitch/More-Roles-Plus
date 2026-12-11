@@ -957,6 +957,7 @@ internal static unsafe class Arena
     // 化物の人の画面の見え方 (V で切り替え): 0 = 砲台 (冠の上の後ろから、狙う先の街と船を見る)・1 = 目 (柱頭の目から見る)。
     // C++ のカメラを元に、ここで置き直す。切り替えは少しの間で滑らかに移る
     internal static int MonsterView;
+    internal static bool ChaseBot; // 確かめ用: 練習戦の相手の船を追うカメラ
     internal static float MonsterViewShownAt = -99f; // 切り替えた時刻 (画面に見え方の名前を少し出す)
     internal static float TurretLift = 900f;  // 砲台: 化物の根元からの高さ (照準の線が自分の花びらの上を通る)
     internal static float TurretBack = 300f;  // 砲台: 化物の根元から後ろへの距離
@@ -976,7 +977,16 @@ internal static unsafe class Arena
         hf = hf.sqrMagnitude > 1e-6f ? hf.normalized : Vector3.forward;
         var ncp = new Vector3(_camOut[0], _camOut[1], _camOut[2]);
         Vector3 want, look;
-        if (MonsterView == 1)
+        if (ChaseBot && Spar.BotState(out float bx, out float by, out float bz, out float bvx, out float bvy, out float bvz))
+        {
+            // 確かめ用: 練習戦の相手の船の後ろの上から、船の進む先を見る (避ける側から見た技と音)
+            var bp = new Vector3(bx, by, bz);
+            var bv = new Vector3(bvx, bvy, bvz);
+            var bf = bv.sqrMagnitude > 1e-4f ? bv.normalized : Vector3.forward;
+            want = bp - bf * 62f + Vector3.up * 16f;
+            look = bp + bf * 220f;
+        }
+        else if (MonsterView == 1)
         {
             // 目: 噛む口の少し上の後ろ (顎と花びらが視界をふさがない所)
             float* b = stackalloc float[3];
@@ -1182,6 +1192,9 @@ internal static unsafe class Arena
         _camT.localPosition = cp;
         _camT.localRotation = cq;
         _skyT.localPosition = cp;
+        // 聞く所 = カメラ (音の左右・ドップラー効果・弾の風切り)
+        FlightSound.Ear(_camOut[0], _camOut[1], _camOut[2], _camOut[3], _camOut[4], _camOut[5], _camOut[6], Time.deltaTime);
+        FlightNative.Ear(_world, _camOut);
         if (Mathf.Abs(_camOut[7] - _fov) > 0.05f) { _fov = _camOut[7]; _cam.fieldOfView = _fov; FlightView.SetFov(_fov); }
         // 化物の光 (花の冠の真ん中): 街と船を照らし、霞に散り、光の筋の元になる。化物がいない・見えない時は消す
         {
@@ -1706,7 +1719,8 @@ internal static unsafe class Arena
     private static readonly float[] PassDist = new float[FlightNative.MaxShips];
     private static readonly float[] PassWait = new float[FlightNative.MaxShips];
     private static readonly bool[] PassClosing = new bool[FlightNative.MaxShips];
-    private static float _passCx, _passCy, _passCz;
+    private static float _passCx, _passCy, _passCz, _nearRate;
+    internal static float NearJetReach = 900f, NearJetLevel = 0.6f; // 他の船の噴射が聞こえる距離と大きさ
     private static void TickPass(float dt)
     {
         if (dt <= 1e-5f) return;
@@ -1714,6 +1728,8 @@ internal static unsafe class Arena
         float jx = cx - _passCx, jy = cy - _passCy, jz = cz - _passCz;
         bool cut = jx * jx + jy * jy + jz * jz > 150f * 150f;
         _passCx = cx; _passCy = cy; _passCz = cz;
+        int near = -1;
+        float nearD = NearJetReach, nearRate = 0f;
         for (int s = 0; s < FlightNative.MaxShips; s++)
         {
             if (PassWait[s] > 0f) PassWait[s] -= dt;
@@ -1724,6 +1740,7 @@ internal static unsafe class Arena
             PassDist[s] = d;
             if (cut || prev < 0f) { PassClosing[s] = false; continue; }
             float rate = (d - prev) / dt;
+            if (d < nearD && ShipModel[s] != 1 && o[7] > 0.5f) { near = s; nearD = d; nearRate = rate; }
             if (rate < -160f) PassClosing[s] = true;
             else if (rate > 160f && PassClosing[s])
             {
@@ -1732,6 +1749,20 @@ internal static unsafe class Arena
                 if (d < 110f && PassWait[s] <= 0f && !FlightCine.On) { PassWait[s] = 1.2f; FlightSound.Flyby(1f - 0.6f * d / 110f); _passSounds++; }
             }
         }
+        // 一番近い他の船の噴射 (映像の間は台本が鳴らす)。向き = 船首がカメラを向いているほど 1・左右 = カメラの右の側なら正
+        if (near >= 0 && !FlightCine.On)
+        {
+            float* o = _shipOut + near * 8;
+            float dx = cx - o[0], dy = cy - o[1], dz = cz - o[2], inv = nearD > 1e-3f ? 1f / nearD : 0f;
+            float qx = o[3], qy = o[4], qz = o[5], qw = o[6];
+            float fx = 2f * (qx * qz + qw * qy), fy = 2f * (qy * qz - qw * qx), fz = 1f - 2f * (qx * qx + qy * qy);
+            float cqx = _camOut[3], cqy = _camOut[4], cqz = _camOut[5], cqw = _camOut[6];
+            float rx = 1f - 2f * (cqy * cqy + cqz * cqz), ry = 2f * (cqx * cqy + cqw * cqz), rz = 2f * (cqx * cqz - cqw * cqy);
+            float pan = -(dx * rx + dy * ry + dz * rz) * inv * 0.8f * Math.Clamp((nearD - 6f) / 44f, 0f, 1f);
+            _nearRate += (nearRate - _nearRate) * (1f - MathF.Exp(-dt * 12f));
+            FlightSound.NearJet(NearJetLevel, nearD, -_nearRate, (fx * dx + fy * dy + fz * dz) * inv, pan);
+        }
+        else { FlightSound.NearJet(0f, 0f, 0f, 0f, 0f); _nearRate = 0f; }
         float g = 1f;
         if (FlightCine.On && _local >= 0)
         {
@@ -1756,21 +1787,26 @@ internal static unsafe class Arena
                 float vol = 1f;
                 if (e.A != _local)
                 {
-                    // 他の船の砲声は離れるほど小さく (400 で聞こえなくなる)
+                    // 他の船の砲声は離れるほど小さく (400 で聞こえなくなる)。根を張った大きな化物の人は、巣のまわりを飛ぶ船の砲声が届く
                     float* lo = _shipOut + _local * 8;
                     float dx = e.X - lo[0], dy = e.Y - lo[1], dz = e.Z - lo[2];
                     float d = (float)System.Math.Sqrt(dx * dx + dy * dy + dz * dz);
-                    vol = 0.6f * (1f - d / 400f);
+                    vol = 0.6f * (1f - d / (LocalModel == 1 && MonsterRooted ? 1600f : 400f));
                 }
-                if (vol > 0.02f) { FlightSound.Fire(e.C == 1, vol); if (e.A != _local) _otherShots++; }
+                if (vol > 0.02f)
+                {
+                    if (e.A == _local) FlightSound.Fire(e.C == 1, vol);
+                    else { FlightSound.Fire(e.C == 1, vol, false, e.X, e.Y, e.Z); _otherShots++; }
+                }
             }
             if (e.Kind == (int)FlightNative.Ev.Abyss) { MonsterFx.OnAbyss(e.C); FlightSound.Abyss(e.C, new Vector3(e.X, e.Y, e.Z), LocalShipPos, e.A == _local); continue; }
             if (e.Kind == (int)FlightNative.Ev.Graze) { if (e.A == _local) _grazes++; continue; }
+            if (e.Kind == (int)FlightNative.Ev.Whiz) { FlightSound.Whiz(e.X, e.Y, e.Z, 1f - e.F / 48f, true); continue; }
             if (e.Kind == (int)FlightNative.Ev.Cine) { CineLastEvent = e.A; continue; }
             // 船が爆ぜた (F = 大きさ・C の 1 = 遅れて続く小さな爆発でない)。小さな爆発 (被弾・車・ビル) はそれぞれの音が鳴る
             if (e.Kind == (int)FlightNative.Ev.Boom)
             {
-                if (e.C == 1 && e.F >= 0.9f) FlightSound.Boom(e.F, CamDist(e.X, e.Y, e.Z));
+                if (e.C == 1 && e.F >= 0.9f) FlightSound.Boom(e.F, CamDist(e.X, e.Y, e.Z), e.X, e.Y, e.Z);
                 continue;
             }
             // 自分の船のへこみと、ぶつけた壁のひび: 戦いの間は 3D にいる他の人の画面にも出す
@@ -1810,7 +1846,7 @@ internal static unsafe class Arena
                 float dx = e.X - lo[0], dy = e.Y - lo[1], dz = e.Z - lo[2];
                 float d = (float)System.Math.Sqrt(dx * dx + dy * dy + dz * dz);
                 float vol = 1f - d / 700f;
-                if (vol > 0.03f) { FlightSound.BuildingHit(vol); _bldSounds++; }
+                if (vol > 0.03f) { FlightSound.BuildingHit(vol, e.X, e.Y, e.Z); _bldSounds++; }
                 continue;
             }
             if (e.Kind == (int)FlightNative.Ev.Ground)
@@ -1823,7 +1859,7 @@ internal static unsafe class Arena
                     float* lw = _shipOut + _local * 8;
                     float wx = e.X - lw[0], wy = e.Y - lw[1], wz = e.Z - lw[2];
                     float wv = 0.7f * (1f - (float)System.Math.Sqrt(wx * wx + wy * wy + wz * wz) / 650f);
-                    if (wv > 0.03f) { FlightSound.Splash(wv); _bldSounds++; }
+                    if (wv > 0.03f) { FlightSound.Splash(wv, e.X, e.Y, e.Z); _bldSounds++; }
                     continue;
                 }
                 var at = new Vector3(e.X, e.Y, e.Z);
@@ -1835,7 +1871,7 @@ internal static unsafe class Arena
                 float* lo = _shipOut + _local * 8;
                 float dx = e.X - lo[0], dy = e.Y - lo[1], dz = e.Z - lo[2];
                 float vol = 0.6f * (1f - (float)System.Math.Sqrt(dx * dx + dy * dy + dz * dz) / 600f);
-                if (vol > 0.03f) { FlightSound.BuildingHit(vol); _bldSounds++; }
+                if (vol > 0.03f) { FlightSound.BuildingHit(vol, e.X, e.Y, e.Z); _bldSounds++; }
                 continue;
             }
             if (e.Kind == (int)FlightNative.Ev.Fire) { if (e.C == 1 && e.A == _local) _bigShots++; continue; }
@@ -1846,7 +1882,13 @@ internal static unsafe class Arena
                 // 船体に当たった音: 見ている人の乗る船ならそのまま (映像の間はカメラからの距離で絞る)、他の船は離れるほど小さく
                 bool own = target == _local;
                 float hv = own && !FlightCine.On ? 1f : (own ? 1.15f : 0.9f) * (1f - CamDist(e.X, e.Y, e.Z) / (own ? 700f : 420f));
-                if (hv > 0.04f && FlightSound.HullHit(hv > 1f ? 1f : hv, own)) _hullSounds++;
+                if (hv > 0.04f && FlightSound.HullHit(hv > 1f ? 1f : hv, own, e.X, e.Y, e.Z)) _hullSounds++;
+            }
+            // 化物の体に弾が当たった音 (どの画面でも・カメラから離れるほど小さく)
+            if (e.A >= 0 && target >= 0 && target < FlightNative.MaxShips && ShipModel[target] == 1)
+            {
+                float mv = 1.1f * (1f - CamDist(e.X, e.Y, e.Z) / 2600f);
+                if (mv > 0.04f) FlightSound.MonsterHit(mv > 1f ? 1f : mv, e.X, e.Y, e.Z, target == _local);
             }
             bool mine = (e.C & 0x10000) != 0;
             if (target < 0 || target >= FlightNative.MaxShips) continue;

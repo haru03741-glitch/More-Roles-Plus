@@ -150,6 +150,7 @@ internal static unsafe class Spar
         Monster.Reset();
         Bloom.Reset();
         CityGrip.Reset();
+        Arena.ChaseBot = false;
         Final = false;
         Arena.Stage = _savedStage; Arena.LocalModel = _savedModel; Arena.LocalTeam = _savedTeam;
         FlightParams.Values[FlightParams.Find("arena")] = _savedArena;

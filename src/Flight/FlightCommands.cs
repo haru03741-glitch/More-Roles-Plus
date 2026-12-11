@@ -65,6 +65,8 @@ internal static class FlightCommands
                             reply(gr == null ? "OK flight spar grip " + CityGrip.Stat() : "ERR flight spar grip " + gr);
                             return;
                         }
+                        if (op == "chase") { Arena.ChaseBot = args.Length > 2 && args[2] == "1"; reply($"OK flight spar chase={(Arena.ChaseBot ? 1 : 0)}"); return; }
+                        if (op == "snd") { reply("OK flight spar " + FlightSound.VoiceStat()); return; }
                         if (op == "autobloom") { Spar.AutoBloom = args.Length > 2 && args[2] == "1"; reply($"OK flight spar autobloom={(Spar.AutoBloom ? 1 : 0)}"); return; }
                         if (op == "trace") { Spar.Trace = !Spar.Trace; reply($"OK flight spar trace={Spar.Trace}"); return; }
                         if (op == "auto") { Spar.Auto = args.Length > 2 && args[2] is "1" or "2"; Spar.AimOnly = args.Length > 2 && args[2] == "2"; reply($"OK flight spar auto={(Spar.Auto ? 1 : 0)}"); return; }

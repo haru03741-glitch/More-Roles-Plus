@@ -25,7 +25,9 @@ internal static class CityGrip
     // 帯を引く
     internal static float GrabAfter = 0.4f, DragMin = 50f, BandWarn = 0.7f, BandSpeed = 160f, BandHold = 1.2f, BandBack = 110f, BandWait = 2.5f, BandMaxHold = 5f;
 
-    private struct Lift { public int Bx, Bz; public double At; }
+    private struct Lift { public int Bx, Bz; public double At; public bool Rose; }
+    // 帯の真ん中 (FlightCity.BandOf の逆)
+    private static float BandMid(int band, bool x) => band == 0 ? 0f : MathF.Sign(band) * ((x ? 540f : 400f) + (MathF.Abs(band) - 0.5f) * 400f);
     private static readonly Lift[] _lifts = new Lift[3];
     private static int _liftN;
     private static double _liftReady, _bandReady, _pressAt = -1;
@@ -47,7 +49,8 @@ internal static class CityGrip
         Reset();
         Open = true;
         FlightCity.SeamOpen(1f);
-        FlightSound.Quake(1f);
+        FlightCity.IdleDrift(true);
+        FlightSound.Grip(0, 1f);
         MonsterQuake.Kick(1.2f);
     }
 
@@ -61,7 +64,7 @@ internal static class CityGrip
         Casts = 0;
         _bandIdxShown = 0;
         // 溝の光は街が無くても消す (全体に効く値なので、残ると次の街に出る)
-        if (was) { FlightCity.SeamOpen(0f); if (FlightCity.Active) FlightCity.SlideReset(); }
+        if (was) { FlightCity.SeamOpen(0f); FlightCity.IdleDrift(false); FlightSound.GripSlide(0f); if (FlightCity.Active) FlightCity.SlideReset(); }
     }
 
     // 照準の色: 掴める升を指していて、待ちが済んでいれば花の色
@@ -115,7 +118,7 @@ internal static class CityGrip
             // 押している間は照準に付いてくる。離すか、長く持ちすぎたらそこで止める
             bool held = down && now - _pressAt < BandMaxHold;
             if (held && aim) _bandTo = Math.Clamp(_bandRow ? ax - _grabX : az - _grabZ, -FlightCity.MaxSlide, FlightCity.MaxSlide);
-            if (_band == 2 && now - _bandAt >= BandWarn) { _band = 3; _moveAt = now; FlightSound.Quake(0.8f); }
+            if (_band == 2 && now - _bandAt >= BandWarn) { _band = 3; _moveAt = now; }
             if (_band == 3)
             {
                 float d = _bandTo - _bandNow, step = BandSpeed * dt;
@@ -124,6 +127,7 @@ internal static class CityGrip
                 {
                     _band = 4; _bandAt = now;
                     MonsterQuake.Kick(0.8f); // 急に止まる
+                    FlightSound.Grip(3, 1f);
                 }
             }
         }
@@ -135,8 +139,12 @@ internal static class CityGrip
         {
             float step = BandBack * dt;
             _bandNow = MathF.Abs(_bandNow) <= step ? 0f : _bandNow - MathF.Sign(_bandNow) * step;
-            if (_bandNow == 0f) { _band = 0; if (ThreatKind >= 2) ThreatKind = 0; }
+            if (_bandNow == 0f) { _band = 0; if (ThreatKind >= 2) ThreatKind = 0; FlightSound.Grip(3, 0.5f); }
         }
+        // 帯が動いている間の擦れ (引いている間は大きく・戻る間は小さく)。予告が始まった時に 1 回鳴らす
+        if (_band == 2 && !_bandWarned) FlightSound.Grip(1, 1f);
+        _bandWarned = _band == 2;
+        FlightSound.GripSlide(_band == 3 && _bandNow != _bandTo ? 1f : _band == 5 ? 0.55f : 0f);
         if (_band >= 2)
         {
             FlightCity.SlideSet(_bandRow, _bandIdx, _bandNow);
@@ -159,7 +167,7 @@ internal static class CityGrip
         TickLifts(now);
     }
     private static int _bandIdxShown;
-    private static bool _bandRowShown;
+    private static bool _bandRowShown, _bandWarned;
 
     private static void Cast(int kind, int bx, int bz)
     {
@@ -176,6 +184,7 @@ internal static class CityGrip
         for (int i = 0; i < _liftN; i++) if (_lifts[i].Bx == bx && _lifts[i].Bz == bz) return false;
         _lifts[_liftN++] = new Lift { Bx = bx, Bz = bz, At = now };
         _liftReady = now + LiftWait;
+        FlightSound.Grip(1, 0.8f, BandMid(bx, true), FlightCity.Ground, BandMid(bz, false));
         Cast(1, bx, bz);
         return true;
     }
@@ -203,7 +212,7 @@ internal static class CityGrip
             bool done = h < 0f;
             // 上がり始めと、上で止まった瞬間に揺れる
             float up = LiftHeight / LiftUp;
-            if (!done && t >= LiftWarn && t - LiftWarn < 0.05f) FlightSound.Quake(0.7f);
+            if (!done && t >= LiftWarn && !_lifts[i].Rose) { _lifts[i].Rose = true; FlightSound.Grip(2, 1f, BandMid(_lifts[i].Bx, true), FlightCity.Ground, BandMid(_lifts[i].Bz, false)); }
             if (!done && t >= LiftWarn + up && t - LiftWarn - up < 0.05f) MonsterQuake.Kick(0.6f);
             FlightCity.LiftSet(_lifts[i].Bx, _lifts[i].Bz, done ? 0f : h, done ? 0f : warn);
             if (done)

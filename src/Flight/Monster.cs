@@ -311,6 +311,7 @@ internal static unsafe class Monster
         double now = FlightWire.Mono();
         _flinchUntil = now + FlinchSec;
         _openT = 0f;
+        FlightSound.Flinch();
         if (_tongueAt >= 0)
         {
             // 溜めの途中なら柱を出さずに裂片を閉じる (戻しの先頭へ送ると柱が一瞬最大まで伸びて当たる)。出ている柱は引き戻す

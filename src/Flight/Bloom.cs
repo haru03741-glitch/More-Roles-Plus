@@ -171,6 +171,7 @@ internal static unsafe class Bloom
         _castAt = now;
         Casts++;
         FlightSound.Bloom(kind, 0, 1f);
+        MonsterQuake.Kick(0.5f); // 花びらを吐き出す反動
         return true;
     }
 
@@ -213,6 +214,7 @@ internal static unsafe class Bloom
         FlightNative.Petals(world, _petal, pn);
         FlightNative.Rays(world, _ray, rn);
         _pushed = true;
+        FlightSound.PetalsNear(_petal, pn, PetalStride);
     }
 
     private static float DmgK(int st) => st <= 0 ? 1f : (st == 1 ? 1.2f : 1.4f);
