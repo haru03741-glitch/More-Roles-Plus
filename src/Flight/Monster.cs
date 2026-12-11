@@ -129,7 +129,7 @@ internal static unsafe class Monster
         }
     }
     internal static int Bites, Tongues, Grabs; // 確認用: 申告した数・引かれた数
-    // 化物の人の照準の色 (0 普段・1 今押せば噛める・2 今の向きの柱の線上に船がいる・3 技が当たった) と、柱をまた出せるまでの割合 (0..1)
+    // 化物の人の照準の色 (0 普段・1 今押せば噛める・2 今の向きの柱の線上に船がいる・3 技が当たった・5 今短く押せば花の弾幕) と、柱をまた出せるまでの割合 (0..1)
     internal static int AimTint { get; private set; }
     internal static float BeamCool { get; private set; } = 1f;
     private static double _hitFlashUntil;
@@ -167,6 +167,7 @@ internal static unsafe class Monster
         input.UTurn = 0;
         bool flinched = now < _flinchUntil;
         Rites.TickCaster(world, local, ref input, flinched);
+        Bloom.TickCaster(world, local);
         bool busy = Rites.Casting;
         // 攻撃のボタン (左): 短く押すと噛みつき・押し続けると光の柱・柱が出切るまで押したままなら薙ぎ払い。
         // 化物は主砲を持たないので、撃つ入力は C++ へ渡さない
@@ -185,7 +186,12 @@ internal static unsafe class Monster
         if (!atk && _atkPrev)
         {
             // 短く離した: 口が噛める所まで開くのを待ってから閉じる
-            if (_atkMode == 1 && _openT < BiteMinOpen && now >= _biteReady) _tapBite = true;
+            // 船が噛める所にいなければ、短押しは花の弾幕になる
+            if (_atkMode == 1 && _openT < BiteMinOpen)
+            {
+                if (Bloom.Usable && !BiteTouches(world, local) && Bloom.TapCast(world, local)) _openT = 0f;
+                else if (now >= _biteReady) _tapBite = true;
+            }
             _atkMode = 0;
         }
         _atkPrev = atk;
@@ -251,7 +257,7 @@ internal static unsafe class Monster
             if (val > 0f && Jaw < floor) Jaw = floor;
         }
         // 大技の構えから隙の終わりまで口を開けたまま
-        float rj = Rites.JawFloor;
+        float rj = MathF.Max(Rites.JawFloor, Bloom.JawFloor);
         if (Jaw < rj) Jaw = rj;
         if (Jaw >= FlightWire.JawOpenMin) OpenAt = now;
         if (Jaw < FlightWire.JawShutMax) ShutAt = now;
@@ -280,6 +286,8 @@ internal static unsafe class Monster
                     float cx = ax + dx * u - sx, cy = ay + dy * u - sy, cz = az + dz * u - sz, r = SkeldRadius * _shapeK;
                     if (cx * cx + cy * cy + cz * cz <= r * r) tint = 2;
                 }
+                // 噛めも柱の線上でもない時、短押しで花の弾幕が出るなら花の色
+                if (tint == 0 && Bloom.Usable && Bloom.Cool >= 1f) tint = 5;
             }
             AimTint = tint;
         }

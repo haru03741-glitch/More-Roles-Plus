@@ -48,7 +48,7 @@ internal static class FlightHud
             _enteredAt = Time.time;
             _sec = _topK = _lowK = -1;
             _goal.text = new Text(abyss ? "Battle.Hud.GoalAbyss" : "Battle.Hud.GoalSeat");
-            _hint.text = new Text(abyss ? "Battle.Hud.HintAbyss" : "Battle.Hud.HintSeat");
+            _hint.text = new Text(abyss ? (Bloom.Usable ? "Battle.Hud.HintAbyssBloom" : "Battle.Hud.HintAbyss") : "Battle.Hud.HintSeat");
             _topLabel.text = new Text(abyss ? "Battle.Hud.Hull" : "Battle.Hud.Monster");
             _lowLabel.text = new Text(abyss ? "Battle.Hud.Monster" : "Battle.Hud.Hull");
             _topFill.color = abyss ? HullCol : AbyssCol;

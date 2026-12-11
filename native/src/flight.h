@@ -270,6 +270,12 @@ struct Frag { float p[3], v[3]; float age, life, drag, emitT; int32_t alive, mod
 const int MaxFreeBeams = 2; // C# の MaxFx は 1 本 532 枚で枠を取る
 struct FreeBeam { float p[3], d[3], len, r; int32_t on; };
 
+// 花の弾幕 (散る花びらと細い光の筋)。位置と向きは C# が毎フレーム閉じた式から出して渡し、当たりも C# が同じ値で決める。
+// ここは受け取った物を描くだけ (花びら = 中の筋で折った板 2 枚・筋 = 細い殻 2 層)
+const int MaxPetals = 640, PetalStride = 12; // 位置 3・向き (四元数) 4・長さの半分・幅の割合・折れ (ラジアン)・自分で光る割合・色の番号
+const int MaxRays = 64, RayStride = 10;      // 出どころ 3・向き 3・長さ・半径・明るさ 0..1・色の番号
+const int RayQuads = 33;                     // 筋 1 本の板の数 (C# の MaxFx の枠もこの数で取る)
+
 struct World
 {
     float prm[MaxParams];
@@ -332,6 +338,8 @@ struct World
     int32_t cineCam, cineShip;      // このフレームに表のカメラを使ったか・表が動かしている船の番号のビット (0 = 無し)
     float cineCamP[3], cineCamQ[4], cineFov;
     FreeBeam freeBeam[MaxFreeBeams];
+    float petal[MaxPetals * PetalStride], ray[MaxRays * RayStride];
+    int32_t petalN, rayN;
     double fragBurstAt;             // 爆発が尾を引く破片を最後に出した時刻 (続けて起きる爆発で破片と煙の枠を埋めない)
     // 爆発の後に遅れて続く小さな爆発 (弾薬や燃料に火が回る)。at = 起きる時刻
     struct { float p[3], v[3]; double at; float sc; int32_t alive; } lateBoom[MaxLateBooms];

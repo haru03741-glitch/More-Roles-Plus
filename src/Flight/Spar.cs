@@ -21,6 +21,8 @@ internal static unsafe class Spar
     internal static float Duration = 0f; // 0 = 本番の制限時間
     internal static bool Trace;
     internal static bool Auto;           // 確かめ用: 化物も自動で動かす (釣り合いを測る)
+    internal static bool AimOnly;        // 確かめ用: 自動の化物は船を狙うだけで、技は出さない
+    internal static bool AutoBloom = true; // 確かめ用: 自動の化物が花の弾幕も使う (切ると前の打ち方)
     internal static int Slot { get; private set; } = -1;
     internal static float Left => On ? MathF.Max(0f, (float)(_endsAt - FlightWire.Mono())) : 0f;
     internal static int Stage
@@ -46,16 +48,17 @@ internal static unsafe class Spar
     private static float _speed, _boost, _phaseT, _orbitSide, _breakAt, _alt;
     private static double _endsAt, _startAt, _volleyAt, _lastFireAt, _pullUntil, _stunUntil, _evadeUntil, _flinchAt, _endShownAt = -1;
     private static Vector3 _evadeDir;
-    private static int _beamSeen, _riteSeen, _riteHit;
-    private static bool _beamDodge, _riteDodge;
+    private static int _beamSeen, _riteSeen, _riteHit, _bloomSeen;
+    private static bool _beamDodge, _riteDodge, _bloomDodge;
+    private static double _bloomReactAt;
     private static System.Random _rnd = new();
     private static HudReadout _readout;
     private static Lifespan _readoutLife;
     private static int _shownSec = -1, _shownHull = -1, _shownMonster = -1;
 
     // 測る物 (stat)
-    private static float _dBeam, _dBite, _dRite, _dBody, _dMouth, _dEye, _fireT, _distSum, _distN;
-    private static int _nBeam, _nBite, _nRite, _nFlinch, _beams, _bites;
+    private static float _dBeam, _dBite, _dRite, _dBloom, _dBody, _dMouth, _dEye, _fireT, _distSum, _distN;
+    private static int _nBeam, _nBite, _nRite, _nBloom, _nFlinch, _beams, _bites, _blooms;
     private static readonly float[] _phT = new float[3];
     private static float _tEvade, _tHeld, _tUp;
     internal static string LastResult = "-";
@@ -65,8 +68,8 @@ internal static unsafe class Spar
     internal static string Stat()
     {
         float el = On ? (float)(FlightWire.Mono() - _startAt) : 0f;
-        return $"on={(On ? 1 : 0)} t={el:0.0} left={Left:0.0} hull={HullHp:0} monster={MonsterHp:0} stage={Stage} phase={_phase} dist={Dist():0} skill={Skill:0.00} last={LastResult} auto[beams={_beams} bites={_bites}] " +
-               $"dealt[beam={_dBeam:0}/{_nBeam} bite={_dBite:0}/{_nBite} rite={_dRite:0}/{_nRite}] taken[body={_dBody:0} mouth={_dMouth:0} eye={_dEye:0} flinch={_nFlinch}] fire={(el > 0 ? _fireT / el : 0):0.00} ph[orbit={_phT[0]:0} run={_phT[1]:0} break={_phT[2]:0} evade={_tEvade:0} held={_tHeld:0} pullup={_tUp:0}] avgDist={(_distN > 0 ? _distSum / _distN : 0):0}";
+        return $"on={(On ? 1 : 0)} t={el:0.0} left={Left:0.0} hull={HullHp:0} monster={MonsterHp:0} stage={Stage} phase={_phase} dist={Dist():0} skill={Skill:0.00} last={LastResult} auto[beams={_beams} bites={_bites} blooms={_blooms}] " +
+               $"dealt[beam={_dBeam:0}/{_nBeam} bite={_dBite:0}/{_nBite} rite={_dRite:0}/{_nRite} bloom={_dBloom:0}/{_nBloom}] taken[body={_dBody:0} mouth={_dMouth:0} eye={_dEye:0} flinch={_nFlinch}] fire={(el > 0 ? _fireT / el : 0):0.00} ph[orbit={_phT[0]:0} run={_phT[1]:0} break={_phT[2]:0} evade={_tEvade:0} held={_tHeld:0} pullup={_tUp:0}] avgDist={(_distN > 0 ? _distSum / _distN : 0):0}";
     }
 
     private static float Dist()
@@ -93,6 +96,7 @@ internal static unsafe class Spar
         if (!r.StartsWith("ok")) { On = false; return r; }
         Monster.Reset();
         Rites.Reset();
+        Bloom.Reset();
         _rnd = new System.Random(Environment.TickCount);
         _orbitSide = _rnd.Next(2) == 0 ? -1f : 1f;
         _p = new Vector3(0f, Battle.NestPos.y + 120f, -OrbitR - 200f);
@@ -106,9 +110,9 @@ internal static unsafe class Spar
         _volleyAt = _lastFireAt = now;
         _pullUntil = _stunUntil = _evadeUntil = 0; _flinchAt = -1e9;
         _endShownAt = -1;
-        _beamSeen = _riteSeen = _riteHit = 0;
-        _dBeam = _dBite = _dRite = _dBody = _dMouth = _dEye = _fireT = _distSum = _distN = 0f;
-        _nBeam = _nBite = _nRite = _nFlinch = _beams = _bites = 0;
+        _beamSeen = _riteSeen = _riteHit = _bloomSeen = 0;
+        _dBeam = _dBite = _dRite = _dBloom = _dBody = _dMouth = _dEye = _fireT = _distSum = _distN = 0f;
+        _nBeam = _nBite = _nRite = _nBloom = _nFlinch = _beams = _bites = _blooms = 0;
         _phT[0] = _phT[1] = _phT[2] = _tEvade = _tHeld = _tUp = 0f;
         LastResult = "-";
         Slot = Arena.RemoteSlot(BotPid, 0, 0, _p, Quaternion.identity);
@@ -136,6 +140,7 @@ internal static unsafe class Spar
         _readout = null;
         _endShownAt = -1;
         Monster.Reset();
+        Bloom.Reset();
         Arena.Stage = _savedStage; Arena.LocalModel = _savedModel; Arena.LocalTeam = _savedTeam;
         FlightParams.Values[FlightParams.Find("arena")] = _savedArena;
         FlightParams.Values[FlightParams.Find("boltLife")] = _savedBoltLife;
@@ -253,6 +258,24 @@ internal static unsafe class Spar
             }
         }
 
+        // 花の弾幕: 花びらの来ない筋へ寄る・蕾や落ちる花から離れる (腕前で割合と反応の速さが変わる)
+        if (Bloom.Any)
+        {
+            if (_bloomSeen != Bloom.Casts)
+            {
+                _bloomSeen = Bloom.Casts;
+                _bloomDodge = _rnd.NextDouble() < 0.25 + 0.65 * Skill;
+                _bloomReactAt = now + 0.3 + (1f - Skill) * 0.5;
+            }
+            if (_bloomDodge && now >= _bloomReactAt && Bloom.Avoid(_p.x, _p.y, _p.z, out float bx, out float by, out float bz))
+            {
+                // 今の進む向きも残す (横へ切りすぎて止まらない)
+                want = Unit(bx + want.x * 0.35f, by + want.y * 0.35f, bz + want.z * 0.35f);
+                boost = true;
+                _tEvade += dt;
+            }
+        }
+
         // 前に棟があれば引き起こす
         {
             float* a = stackalloc float[3] { _p.x, _p.y, _p.z };
@@ -367,6 +390,32 @@ internal static unsafe class Spar
         Hurt(dmg, kind == 1 ? 1.2f : 0.4f);
     }
 
+    // 確かめ用: 化物の耐久を割合で決める (段を変える)
+    internal static void DebugMonsterHp(float frac)
+    {
+        if (!On || _endShownAt >= 0) return;
+        MonsterHp = Math.Clamp(frac, 0.02f, 1f) * Battle.MonsterMax;
+        Arena.SparLocalHp(MonsterHp);
+    }
+
+    // 相手の船の位置と速さ (花の弾幕の狙いと当たり)
+    internal static bool BotState(out float x, out float y, out float z, out float vx, out float vy, out float vz)
+    {
+        x = _p.x; y = _p.y; z = _p.z;
+        vx = _f.x * _speed; vy = _f.y * _speed; vz = _f.z * _speed;
+        return On && Slot >= 0 && _endShownAt < 0;
+    }
+
+    // 花の弾幕が相手の船に当たった (Bloom.Tick から)。軽い傷で、弾かれも引かれもしない
+    internal static void BloomHit(int kind, float dmg)
+    {
+        if (!On || _endShownAt >= 0 || Slot < 0) return;
+        _dBloom += dmg; _nBloom++;
+        Monster.HitConfirm(0.35f);
+        Rites.Feed(0.6f);
+        Hurt(dmg, 0.3f);
+    }
+
     private static void TickRite(double now)
     {
         if (Rites.Kind == 0 || _riteHit == Rites.Casts || now < _stunUntil - 10) return;
@@ -453,12 +502,13 @@ internal static unsafe class Spar
         };
         FlightInput.Forced = i;
         FlightInput.ForcedT = 0.2f;
-        if (now < _autoAtkAt) return;
+        if (AimOnly || now < _autoAtkAt) return;
         bool aimed = MathF.Abs(yawErr) < 7f;
         if (Rites.Gauge >= 1f && !Rites.Casting) { Rites.Press = true; _autoAtkAt = now + 1.0; return; }
         if (!aimed) return;
         // 噛める所にいれば噛む・柱の届く所なら柱
         if (td < 500f) { Monster.PressAttack(0.15f); _bites++; _autoAtkAt = now + 1.2; }
+        else if (AutoBloom && Bloom.Cool >= 1f && Monster.BeamCool < 1f) { Monster.PressAttack(0.15f); _blooms++; _autoAtkAt = now + 1.0; }
         else if (td < Monster.AimRange + 60f) { Monster.PressAttack(0.6f); _beams++; _autoAtkAt = now + 2.5; }
         else return;
         _autoLead = 0.2f + 1.3f * (float)_rnd.NextDouble();

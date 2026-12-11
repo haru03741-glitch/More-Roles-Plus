@@ -51,9 +51,11 @@ internal static class FlightCommands
                         // spar [腕前 0..1] [秒]: 化物の練習戦 (自動で飛ぶスケルドと戦う・何も送らない) / spar off / spar stat / spar auto <0|1> (化物も自動 = 釣り合いを測る)
                         string op = args.Length > 1 ? args[1] : "";
                         if (op == "off") { Spar.Stop(); reply("OK flight spar off"); return; }
-                        if (op == "stat") { reply("OK flight spar " + Spar.Stat() + " | " + Monster.Stat() + " " + Rites.Stat()); return; }
+                        if (op == "stat") { reply("OK flight spar " + Spar.Stat() + " | " + Monster.Stat() + " " + Rites.Stat() + " " + Bloom.Stat()); return; }
+                        if (op == "hp" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float shp)) { Spar.DebugMonsterHp(shp); reply($"OK flight spar hp stage={Spar.Stage}"); return; }
+                        if (op == "autobloom") { Spar.AutoBloom = args.Length > 2 && args[2] == "1"; reply($"OK flight spar autobloom={(Spar.AutoBloom ? 1 : 0)}"); return; }
                         if (op == "trace") { Spar.Trace = !Spar.Trace; reply($"OK flight spar trace={Spar.Trace}"); return; }
-                        if (op == "auto") { Spar.Auto = args.Length > 2 && args[2] == "1"; reply($"OK flight spar auto={(Spar.Auto ? 1 : 0)}"); return; }
+                        if (op == "auto") { Spar.Auto = args.Length > 2 && args[2] is "1" or "2"; Spar.AimOnly = args.Length > 2 && args[2] == "2"; reply($"OK flight spar auto={(Spar.Auto ? 1 : 0)}"); return; }
                         if (float.TryParse(op, NumberStyles.Float, CultureInfo.InvariantCulture, out float sk)) Spar.Skill = Math.Clamp(sk, 0f, 1f);
                         Spar.Duration = args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float sd) ? sd : 0f;
                         string r = Spar.Start();
@@ -160,6 +162,8 @@ internal static class FlightCommands
                         { if (!FlightWire.HostDebugHurtMonster((byte)Battle.AbyssId, mh)) { reply("ERR flight battle mhurt"); return; } }
                         // 大技を 1 回: rite <1 根の葬列 | 2 鯨幕 | 3 納棺 | 4 葬列> (待ちを無視)
                         else if (op == "rite" && args.Length > 2 && int.TryParse(args[2], out int rk) && rk is >= 1 and <= 4) Rites.Force = rk;
+                        // 花の弾幕を 1 回: bloom <1 散華 | 2 彼岸花 | 3 白菊の献花> (待ちを無視)
+                        else if (op == "bloom" && args.Length > 2 && int.TryParse(args[2], out int bk) && bk is >= 1 and <= 3) Bloom.Force = bk;
                         else if (op == "end") Battle.HostEnd(Battle.EndReason.Aborted);
                         else if (op == "set" && args.Length > 3 && float.TryParse(args[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float bv))
                         {
@@ -178,6 +182,10 @@ internal static class FlightCommands
                                 case "bitereach": Monster.BiteReach = bv; break;
                                 case "bitewait": Monster.BiteWait = bv; break;
                                 case "tongue": Monster.TongueDmg = bv; break;
+                                case "bloomwait": Bloom.Wait = bv; break;
+                                case "sange": Bloom.SangeDmg = bv; break;
+                                case "higan": Bloom.HiganDmg = bv; break;
+                                case "kiku": Bloom.KikuDmg = bv; break;
                                 case "rangefull": Battle.RangeFull = bv; break;
                                 case "rangefar": Battle.RangeFar = System.Math.Max(bv, Battle.RangeFull + 1f); break;
                                 case "rangemul": Battle.RangeFarMul = bv; break;

@@ -2464,6 +2464,7 @@ Battle.Hud.Hull: Hull
 Battle.Hud.GoalAbyss: Hold out until time runs out
 Battle.Hud.GoalSeat: Bring the monster down in time
 Battle.Hud.HintAbyss: Left click  tap = Bite  hold = Beam  keep holding = Sweep   /   Right click = Ultimate   /   V = View
+Battle.Hud.HintAbyssBloom: Left click  tap = Bite (petal barrage on distant ships)  hold = Beam  keep holding = Sweep   /   Right click = Ultimate   /   V = View
 Battle.Hud.HintSeat: Mouse = Aim   Left click = Fire (hold off to charge)   Right click = Dodge   Shift = Boost   /   Closer hits harder
 Battle.Hud.ViewTurret: View: Turret
 Battle.Hud.ViewEye: View: Eye

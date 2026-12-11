@@ -659,6 +659,16 @@ internal static class FlightSound
         { "rite_coffin_gather", "rite_coffin_seal" },
         { "rite_procession_form", "rite_procession_march" },
     };
+    // 花の弾幕 (cue 0 = 出した時)。化物の人の手元で鳴らす
+    internal static void Bloom(int kind, int cue, float vol)
+    {
+        var sm = SoundManager.Instance;
+        if (!sm || kind < 1 || kind > 3 || cue != 0) return;
+        var clip = Hearing.Clip(BloomNames[kind - 1]);
+        if (clip) sm.PlaySound(clip, false, vol, sm.SfxChannel);
+    }
+    private static readonly string[] BloomNames = { "bloom_sange", "bloom_higan", "bloom_kiku" };
+
     internal static void Rite(int kind, int cue, Vector3 at, Vector3 me)
     {
         if (kind < 1 || kind > 4 || cue < 0 || cue > 1) return;

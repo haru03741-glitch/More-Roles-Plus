@@ -525,6 +525,7 @@ int WriteFlames(World* w, FrameArgs* a, V3 cam, V3 cr, V3 cu);
 int WriteMuzzle(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
 int WriteAbyss(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
 int WriteFreeBeams(World* w, FrameArgs* a, int n, V3 cam, V3 cu);
+int WriteBloom(World* w, FrameArgs* a, int n, V3 cam, V3 cu);
 int WriteSag(World* w, FrameArgs* a, int n, V3 cam, V3 cr, V3 cu);
 
 static inline uint32_t Hash32(uint32_t x);
@@ -589,6 +590,7 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
     n = WriteMuzzle(w, a, n, cam, cr, cu);
     n = WriteAbyss(w, a, n, cam, cr, cu);
     n = WriteFreeBeams(w, a, n, cam, cu);
+    n = WriteBloom(w, a, n, cam, cu);
     n = WriteSag(w, a, n, cam, cr, cu);
     n = WriteMist(w, a, n, cam, cr);
     static const float uvRound[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
@@ -2016,6 +2018,142 @@ int WriteFreeBeams(World* w, FrameArgs* a, int n, V3 cam, V3 cu)
         n = WriteBeamShells(a->fxVerts, n, a->fxCap, tp, td, b.len, kk * flick, 0.15f + 0.85f * e * e, false, tm, cam, cu);
         float u = clampf(dot(cam - tp, td), 0, b.len);
         AddLight(w, tp + td * u, 170.0f * kk + 60.0f, 1.6f * e, 1.0f * e, 0.9f * e, 0.1f, -1, v3(0, 0, 0), 790 + i);
+    }
+    return n;
+}
+
+// 花の弾幕 (毎フレーム)。細い光の筋は柱と同じ筒の殻を 2 層 (色の付いた外の光と白い芯) だけ書く。
+// 花びらは世界の中で向きを持つ薄い板を中の筋で折った 2 枚: 両側の面が別の向きで光を受けるので、回ると陰が変わる。
+// 深さを書かないので、花びらは遠い物から書く
+int WriteBloom(World* w, FrameArgs* a, int n, V3 cam, V3 cu)
+{
+    uint8_t* out = a->fxVerts;
+    float tm = (float)fmod(w->time, 3600.0);
+    static const float RayCr[3][3] = { { 0.95f, 0.14f, 0.12f }, { 1.0f, 0.86f, 0.74f }, { 1.0f, 0.42f, 0.30f } };
+    static const float RayF[4] = { 0.0f, 0.1f, 0.82f, 1.0f }, RayG[4] = { 0.35f, 1.0f, 1.0f, 0.0f };
+    int lit = -1;
+    float litK = 0, litU = 0;
+    for (int i = 0; i < w->rayN; i++)
+    {
+        const float* it = w->ray + i * RayStride;
+        float L = it[6], R = it[7], br = it[8];
+        if (L < 1.0f || R < 0.05f || br < 0.01f) continue;
+        if (n + RayQuads > a->fxCap) break;
+        V3 tp = ld(it), td = ld(it + 3);
+        int tint = (int)it[9];
+        if (tint < 0 || tint > 2) tint = 0;
+        V3 u0 = norm(cross(td, fabsf(td.y) < 0.9f ? V3{ 0, 1, 0 } : V3{ 1, 0, 0 }), cu);
+        V3 v0 = cross(td, u0);
+        float flick = 1.0f + 0.06f * sinf(tm * 41.0f + i * 2.7f);
+        for (int l = 0; l < 2; l++)
+        {
+            int S = l == 0 ? 6 : 5;
+            float wr = (l == 0 ? R : R * 0.3f) * flick, g = (l == 0 ? 70.0f : 230.0f) * br, pw = l == 0 ? 1.7f : 0.45f;
+            float lv = l == 0 ? 0.0f : 4.0f;
+            const float* cr = l == 0 ? RayCr[tint] : RayCr[1];
+            V3 ringP[2][6];
+            float ringW[2][6];
+            for (int j = 0; j < 4; j++)
+            {
+                float dist = L * RayF[j];
+                V3 pc = tp + td * dist;
+                V3* rp = ringP[j & 1];
+                float* rw = ringW[j & 1];
+                for (int q = 0; q < S; q++)
+                {
+                    float ang = 6.2831853f * q / S;
+                    V3 nq = u0 * cosf(ang) + v0 * sinf(ang);
+                    rp[q] = pc + nq * (j == 3 ? wr * 0.4f : wr);
+                    V3 vd = norm(cam - rp[q], cu);
+                    V3 vp = vd - td * dot(vd, td);
+                    float sn = len(vp);
+                    float nv = sn > 1e-3f ? fabsf(dot(nq, vp)) / sn : 1.0f;
+                    float thick = 1.0f / (sn > 0.28f ? sn : 0.28f);
+                    rw[q] = powf(nv, pw) * g * 0.5f * thick * RayG[j];
+                }
+                if (j == 0) continue;
+                const V3* pp = ringP[(j - 1) & 1];
+                const float* pwt = ringW[(j - 1) & 1];
+                float xa = 13.0f + L * RayF[j - 1] / 4096.0f, xb = 13.0f + dist / 4096.0f;
+                for (int q = 0; q < S; q++)
+                {
+                    int q1 = (q + 1) % S;
+                    V3 vs[4] = { pp[q], pp[q1], rp[q1], rp[q] };
+                    const float ws[4] = { pwt[q], pwt[q1], rw[q1], rw[q] };
+                    uint8_t col[4][4];
+                    for (int c4 = 0; c4 < 4; c4++)
+                    {
+                        col[c4][0] = (uint8_t)clampf(cr[0] * ws[c4], 0, 255);
+                        col[c4][1] = (uint8_t)clampf(cr[1] * ws[c4], 0, 255);
+                        col[c4][2] = (uint8_t)clampf(cr[2] * ws[c4], 0, 255);
+                        col[c4][3] = 0;
+                    }
+                    float ua = (float)q / S, ub = (float)(q + 1) / S;
+                    float uv[4][2] = { { xa, lv + ua }, { xa, lv + ub }, { xb, lv + ub }, { xb, lv + ua } };
+                    PutQuadC(out, n++, vs, col, uv);
+                }
+            }
+        }
+        // そばを通る船や街を照らす光は、カメラに一番近く明るい 1 本にだけ置く
+        float u = clampf(dot(cam - tp, td), 0, L);
+        float k = br * R / (40.0f + len(cam - (tp + td * u)));
+        if (k > litK) { litK = k; lit = i; litU = u; }
+    }
+    if (lit >= 0)
+    {
+        const float* it = w->ray + lit * RayStride;
+        float e = clampf(it[8], 0, 1);
+        if (e > 0.3f) AddLight(w, ld(it) + ld(it + 3) * litU, 120.0f + it[7] * 6.0f, 1.5f * e, 0.5f * e, 0.42f * e, 0.1f, -1, v3(0, 0, 0), 795);
+    }
+
+    int pn = w->petalN;
+    if (pn <= 0) return n;
+    static int order[MaxPetals];
+    static float key[MaxPetals];
+    for (int i = 0; i < pn; i++)
+    {
+        V3 d = ld(w->petal + i * PetalStride) - cam;
+        key[i] = dot(d, d);
+        order[i] = i;
+    }
+    // 遠い順 (挿し込み: 花びらは前のフレームとほぼ同じ並びなので速い)
+    for (int i = 1; i < pn; i++)
+    {
+        int o = order[i];
+        float kv = key[o];
+        int j = i - 1;
+        while (j >= 0 && key[order[j]] < kv) { order[j + 1] = order[j]; j--; }
+        order[j + 1] = o;
+    }
+    // 色: 象牙色に血の差した花びら・白菊・彼岸花
+    static const float PetalCr[3][3] = { { 236, 208, 190 }, { 244, 242, 234 }, { 214, 22, 30 } };
+    for (int oi = 0; oi < pn && n + 2 <= a->fxCap; oi++)
+    {
+        int i = order[oi];
+        const float* it = w->petal + i * PetalStride;
+        float size = it[7];
+        if (size < 0.01f) continue;
+        V3 p = ld(it);
+        Q4 q = ldq(it + 3);
+        float wide = size * it[8], curl = it[9];
+        int tint = (int)it[11];
+        if (tint < 0 || tint > 2) tint = 0;
+        V3 ex = rot(q, v3(1, 0, 0)), en = rot(q, v3(0, 1, 0)), ey = rot(q, v3(0, 0, 1)) * size;
+        float cc = cosf(curl) * wide, sc = sinf(curl) * wide;
+        V3 wl = ex * -cc + en * sc, wr = ex * cc + en * sc;
+        // 枚ごとの色の違い (同じ花びらはいつも同じ色)
+        uint32_t h = Hash32((uint32_t)i * 2654435761u);
+        float var = 0.82f + 0.18f * (float)(h & 255) / 255.0f;
+        // 象牙色の花びらは付け根の側の血の色が枚ごとに違う
+        float gk = tint == 0 ? 1.0f - 0.22f * (float)((h >> 8) & 255) / 255.0f : 1.0f;
+        uint8_t cs[4] = { (uint8_t)(PetalCr[tint][0] * var), (uint8_t)(PetalCr[tint][1] * var * gk), (uint8_t)(PetalCr[tint][2] * var * gk), (uint8_t)(clampf(it[10], 0, 1) * 255.0f) };
+        V3 b0 = p - ey, b1 = p + ey;
+        V3 vl[4] = { b0 + wl, b0, b1, b1 + wl };
+        V3 vr[4] = { b0, b0 + wr, b1 + wr, b1 };
+        static const float uvl[4][2] = { { -17, 14 }, { -16.5f, 14 }, { -16.5f, 15 }, { -17, 15 } };
+        static const float uvr[4][2] = { { -16.5f, 14 }, { -16, 14 }, { -16, 15 }, { -16.5f, 15 } };
+        PutQuad(out, n++, vl, cs, uvl);
+        PutQuad(out, n++, vr, cs, uvr);
     }
     return n;
 }
@@ -4756,6 +4894,25 @@ MRP_API void mrp_flt_free_beam(World* w, int32_t slot, const float* p, const flo
     if (r <= 0 || len <= 0 || !p || !d) { b.on = 0; return; }
     st(b.p, ld(p)); st(b.d, norm(ld(d), v3(0, 0, 1)));
     b.len = len; b.r = r; b.on = 1;
+}
+
+// 花の弾幕の花びら・光の筋を入れ替える (n = 0 で消す)。並びは flight.h の PetalStride / RayStride
+MRP_API void mrp_flt_petals(World* w, const float* items, int32_t n)
+{
+    if (!w) return;
+    if (n < 0 || !items) n = 0;
+    if (n > MaxPetals) n = MaxPetals;
+    if (n > 0) memcpy(w->petal, items, sizeof(float) * PetalStride * n);
+    w->petalN = n;
+}
+
+MRP_API void mrp_flt_rays(World* w, const float* items, int32_t n)
+{
+    if (!w) return;
+    if (n < 0 || !items) n = 0;
+    if (n > MaxRays) n = MaxRays;
+    if (n > 0) memcpy(w->ray, items, sizeof(float) * RayStride * n);
+    w->rayN = n;
 }
 
 // 出ている船に付かない柱のうち一番太い物の線 (out = 出どころ 3・向き 3・長さ・外の光の半径)。無ければ 0

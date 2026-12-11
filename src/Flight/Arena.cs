@@ -348,6 +348,7 @@ internal static unsafe class Arena
         if (was) _exitFrame = Time.frameCount;
         if (was) FlightWire.OnExit();
         Rites.Reset();
+        Bloom.Reset();
         FlightCine.Reset();
         Spar.OnArenaExit();
         for (int i = 0; i < SlotPid.Length; i++) SlotPid[i] = -1;
@@ -848,10 +849,10 @@ internal static unsafe class Arena
         _coolState = state;
     }
 
-    // 照準の色: 0 普段 (緑)・1 今押せば噛める (琥珀)・2 柱の線上に船がいる (赤)・3 技が当たった (白)・4 遠くて弾が効きにくい (薄い緑)
+    // 照準の色: 0 普段 (緑)・1 今押せば噛める (琥珀)・2 柱の線上に船がいる (赤)・3 技が当たった (白)・4 遠くて弾が効きにくい (薄い緑)・5 短押しで花の弾幕が出る (花の色)
     private static readonly Color32[] RetColors =
     {
-        new(120, 255, 170, 230), new(255, 196, 70, 240), new(255, 96, 80, 240), new(255, 255, 255, 255), new(120, 255, 170, 90),
+        new(120, 255, 170, 230), new(255, 196, 70, 240), new(255, 96, 80, 240), new(255, 255, 255, 255), new(120, 255, 170, 90), new(255, 186, 214, 240),
     };
     private static void SetRetTint(int tint)
     {
@@ -1123,6 +1124,7 @@ internal static unsafe class Arena
         if (_dummyBeamT >= 0f) DummyBeam(Time.deltaTime);
         // 化物の大技の反り (どの画面でも大技の経過時間から)。化物の番号は前のフレームの描く所で見つけた物
         if (_bossK >= 0) FlightNative.Aux(_world, _bossK, FlightNative.AuxRear, Rites.BodyRear);
+        Bloom.Tick(_world);
         FlightNative.Frame(&a);
         if (_partPtr != null) Shader.SetGlobalVectorArray(_partsId, _partArr);
         if (_lightPtr != null)

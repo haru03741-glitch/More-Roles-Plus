@@ -15,7 +15,7 @@ internal static unsafe class FlightNative
     internal const int MaxCracks = 12;
     internal const int MaxBolts = 1024;
     // 粒 (固い塊は立体の箱で、見えている面が 3 つまであるのでその分 512) + 宇宙の塵 + 噴射口の炎の殻 (C++ の FlameQuads と同じ 1536) + 砲口の閃光の殻 512 + 化物の気配の粒 56 と煙 5 筋 × 40 + 化物 2 体の柱 (筒の殻 532 + 煤の筋 22 + 跡の煙 36 + 輪切りと光 約 12) + 停電の前線の放電と閃光 320 (粒より先に書くので枠を足しておく)
-    internal const int MaxFx = 2048 + 512 + 320 + 1536 + 512 + 56 + 5 * 40 + 2 * 620 + 320 + MaxFreeBeams * 532;
+    internal const int MaxFx = 2048 + 512 + 320 + 1536 + 512 + 56 + 5 * 40 + 2 * 620 + 320 + MaxFreeBeams * 532 + Bloom.MaxPetals * 2 + Bloom.MaxRays * Bloom.RayQuads;
     internal const int MaxParts = 48;
     internal const int PartShips = 2;
     internal const int SignalCount = 14;
@@ -117,6 +117,8 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int> FreeBeamSeg;
     internal static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int> CineLoad;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float, float> CineCtl;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int, void> Petals;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, int, void> Rays;
 
     private static int _state; // 0 = 未 / 1 = 使える / 2 = 使えない
 
@@ -168,6 +170,8 @@ internal static unsafe class FlightNative
             GroundRip = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, void>)Need("mrp_flt_ground_rip");
             CineLoad = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int>)Need("mrp_flt_cine_load");
             CineCtl = (delegate* unmanaged[Cdecl]<IntPtr, int, float, float>)Need("mrp_flt_cine_ctl");
+            Petals = (delegate* unmanaged[Cdecl]<IntPtr, float*, int, void>)Need("mrp_flt_petals");
+            Rays = (delegate* unmanaged[Cdecl]<IntPtr, float*, int, void>)Need("mrp_flt_rays");
             // 構造体の大きさが C++ と違えば口を開けない (片方だけ欄を足した時に壊れた値で動かさない)
             int cs = Size(), ms = sizeof(FrameArgs);
             if (cs != ms) throw new InvalidOperationException($"FrameArgs size C++ {cs} != C# {ms}");
