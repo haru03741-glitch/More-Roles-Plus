@@ -63,7 +63,7 @@ internal static class MrpBundle
             "noise_rl_load", "noise_rl_bang_1", "noise_rl_bang_2", "noise_rl_bang_3", "noise_rl_escape", "noise_rl_shatter", "noise_rl_fire", "noise_rl_fly_loop", "noise_rl_blast",
             "noise_guess_aim", "noise_guess_shot", "noise_pusher_shove", "noise_foam_tear",
             "noise_flt_engine_loop", "noise_flt_ignite", "noise_flt_rcs_loop",
-            "noise_flt_fire_1", "noise_flt_fire_2", "noise_flt_fire_3", "noise_flt_fire_big", "noise_flt_siren_loop", "noise_flt_blackout",
+            "noise_flt_fire_1", "noise_flt_fire_2", "noise_flt_fire_3", "noise_flt_fire_big", "noise_flt_foefire_1", "noise_flt_foefire_2", "noise_flt_siren_loop", "noise_flt_blackout",
             "noise_flt_scrape_loop", "noise_flt_crash", "noise_flt_bldhit_1", "noise_flt_bldhit_2", "noise_flt_bldhit_3", "noise_flt_collapse", "noise_flt_bldburn", "noise_flt_splash_1", "noise_flt_splash_2",
             "noise_flt_car_boom", "noise_flt_car_alarm_loop", "noise_flt_horn_1", "noise_flt_horn_2", "noise_flt_skid",
             "noise_flt_boom_1", "noise_flt_boom_2", "noise_flt_boom_3", "noise_flt_hullhit_1", "noise_flt_hullhit_2", "noise_flt_hullhit_3", "noise_flt_flyby_1", "noise_flt_flyby_2",

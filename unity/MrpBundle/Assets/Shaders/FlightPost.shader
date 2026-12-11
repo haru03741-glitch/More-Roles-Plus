@@ -34,6 +34,10 @@ Shader "MRP/FlightPost"
         float4 _Post5;  // x = 柱のまわりの熱の揺らぎの強さ / y = 揺らぐ幅 (画面の高さに対する割合) / z = 衝撃の殻の半径 (同) / w = 殻の強さ
         float4 _Post6;  // xy = 殻の真ん中 (化物の画面の位置) / zw = 化物のいる向き (画面の上の単位の向き)
         float4 _Post7;  // x = 化物の方から回り込む眩しさ / y = 縁から回り込む割合 (化物が画面の外にいるほど 1) / z = 縦横比
+        float4 _Mb;     // 動きのぼけ: x = シャッターの開いている割合 (0 = ぼかさない) / y = ぼかす長さの上限 (画面の高さに対する割合) / z = tan(画角 / 2) / w = 縦横比
+        float4 _MbR0, _MbR1, _MbR2;             // 今のカメラの向きの線を前のコマのカメラへ写す回転 (w = カメラの進んだ分 / 景色までの距離)
+        float4 _MbS0, _MbS1, _MbS2, _MbS3;      // 機体: xy = 画面の位置 / z = 半径 (画面の高さに対する割合・0 = 無し)
+        float4 _MbV0, _MbV1, _MbV2, _MbV3;      // その機体が前のコマから画面の上を動いた分
 
         struct appdata { float4 vertex : POSITION; };
         struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -195,12 +199,56 @@ Shader "MRP/FlightPost"
                 return o;
             }
 
+            float SubMask(float2 uv, float4 sub)
+            {
+                float2 q = (uv - sub.xy) * float2(_Mb.w, 1.0);
+                return sub.z > 0.0 ? 1.0 - smoothstep(0.7 * sub.z, 1.15 * sub.z, length(q)) : 0.0;
+            }
+
+            float SubAny(float2 uv)
+            {
+                return max(max(SubMask(uv, _MbS0), SubMask(uv, _MbS1)), max(SubMask(uv, _MbS2), SubMask(uv, _MbS3)));
+            }
+
+            // この画素がシャッターの開いている間に画面の上を流れた分 (画面の座標)
+            float2 Motion(float2 uv)
+            {
+                float2 half_ = float2(_Mb.w * _Mb.z, _Mb.z);
+                float3 ray = float3((uv * 2.0 - 1.0) * half_, 1.0);
+                float3 p = float3(dot(_MbR0.xyz, ray) + _MbR0.w, dot(_MbR1.xyz, ray) + _MbR1.w, dot(_MbR2.xyz, ray) + _MbR2.w);
+                float2 v = uv - (p.xy / max(p.z, 1e-3) / half_ * 0.5 + 0.5);
+                v = lerp(v, _MbV0.xy, SubMask(uv, _MbS0));
+                v = lerp(v, _MbV1.xy, SubMask(uv, _MbS1));
+                v = lerp(v, _MbV2.xy, SubMask(uv, _MbS2));
+                v = lerp(v, _MbV3.xy, SubMask(uv, _MbS3));
+                v *= _Mb.x;
+                float l = length(v * float2(_Mb.w, 1.0));
+                return v * min(1.0, _Mb.y / max(l, 1e-5));
+            }
+
             half4 frag(v2f i) : SV_Target
             {
                 float2 uv = i.uv;
                 if (_Post5.x > 0.0 || _Post5.w > 0.0) uv += Warp(uv);
-                half3 c = Sane(tex2D(_MainTex, uv).rgb);
-                if (_Post2.w > 0.0)
+                half3 c;
+                float2 mv = _Mb.x > 0.0 ? Motion(uv) : float2(0.0, 0.0);
+                bool blur = length(mv * _MainTex_TexelSize.zw) > 1.0;
+                if (blur)
+                {
+                    // 流れた向きに 8 点。景色の画素は機体の上の点を拾わない (追っている機体の色が景色へ尾を引かない)
+                    float own = SubAny(uv), j = Ign(i.pos.xy), ws = 0.0;
+                    half3 acc = half3(0, 0, 0);
+                    for (int k = 0; k < 8; k++)
+                    {
+                        float2 q = uv + mv * ((k + j) / 8.0 - 0.5);
+                        float w = 1.0 - 0.95 * saturate(SubAny(q) - own);
+                        acc += Sane(tex2Dlod(_MainTex, float4(q, 0, 0)).rgb) * w;
+                        ws += w;
+                    }
+                    c = acc / ws;
+                }
+                else c = Sane(tex2D(_MainTex, uv).rgb);
+                if (_Post2.w > 0.0 && !blur)
                 {
                     // 低い解像度で描いた時の縁を立てる: 十字の 4 画素との差を足し、4 画素の上限と下限の間に収める
                     float2 t = _MainTex_TexelSize.xy;

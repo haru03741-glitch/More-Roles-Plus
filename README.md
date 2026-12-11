@@ -208,6 +208,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-native.ps1 -Skip
   トリガーハッピーの機関銃とロケットランチャーの大砲の音。rob762x51 (機関銃の連射)、Legand569・Artninja・qubodup・SamsterBirdies (銃の金具と装填)、aust_paul・morganpurkis・Artmasterrich (跳弾)、GrayJoy (薬莢)、kyles・ThabzMalik (重い蓋と留め金)、SamsterBirdies (大砲の発射)、Nox_Sound・kmyers1316・JeffPearson (金属を叩く)、17nflores2・StevenJMUK・Robo9418 (金属が裂ける・きしむ)、craigsmith・xkeril (爆発と破片) の録音を切り出して重ねています
 * **[Freesound](https://freesound.org/) の録音 (CC0)**  
   エクリプスの隕石とノヴァの光線の音。humanoide9000・Miulew (隕石が空を切る音)、NearTheAtmoshphere・LookIMadeAThing (火の玉と炎)、xkeril (落ちる瓦礫)、Artninja (金具)、cb9382・ironcross32 (放電のパチパチ)、SamsterBirdies・craigsmith (キャノンの破裂と爆発) の録音を切り出して重ねています
+* **[Freesound](https://freesound.org/) の録音 (CC0)**  
+  3D の艦隊戦の砲声・被弾・爆発の音。qubodup・ajhartman42295・InMotionAudio・SamsterBirdies (機関砲・重機関銃・大砲の発砲)、craigsmith・pushkin・Nox_Sound・JavierZumer・Richard27 (鉄に当たる弾・重い鉄の打撃・降る破片)、craigsmith・Robo9418・magnuswaker・xkeril (爆発と落ちる瓦礫)、mrspivey・Roshambo40 (戦闘機が抜ける音)、weaveofkev・follytowers・Kinoton・craigsmith・kyles (溶接の火花・高圧の放電・変圧器の唸り)、brunoboselli (抜ける圧) の録音を切り出して重ねています
 
 ※ライセンスの全文および各著作権通知の詳細は [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) をご覧ください。
 

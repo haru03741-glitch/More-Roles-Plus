@@ -252,11 +252,13 @@ internal static class FlightSound
         if (id == 6) { Duck = System.Math.Min(Duck, 0.6f); _duckHold = System.Math.Max(_duckHold, 2.5f); }
     }
 
-    // 主砲を撃った音 (連射で同じに聞こえないよう 3 つを順に)・溜め撃ちは別の音
-    internal static void Fire(bool big, float vol)
+    // 主砲を撃った音 (連射で同じに聞こえないよう 3 つを順に)・溜め撃ちは別の音・foe = 敵機の軽い砲 (2 つを順に)
+    internal static void Fire(bool big, float vol, bool foe = false)
     {
         if (!Ensure()) return;
-        string name = big ? "noise_flt_fire_big" : _fireNext switch { 0 => "noise_flt_fire_1", 1 => "noise_flt_fire_2", _ => "noise_flt_fire_3" };
+        string name = big ? "noise_flt_fire_big"
+            : foe ? ((_fireNext & 1) == 0 ? "noise_flt_foefire_1" : "noise_flt_foefire_2")
+            : _fireNext switch { 0 => "noise_flt_fire_1", 1 => "noise_flt_fire_2", _ => "noise_flt_fire_3" };
         _fireNext = (_fireNext + 1) % 3;
         var c = MrpBundle.Clip(name);
         if (c) _shot.PlayOneShot(c, (big ? 0.85f : 0.42f) * vol);

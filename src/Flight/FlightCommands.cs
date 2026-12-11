@@ -320,7 +320,7 @@ internal static class FlightCommands
                 case "post":
                     {
                         // post [on|off] [scale <倍率|auto>] [<名前> <値> ...]: 確かめ用。画面の仕上げを切り替え・値を上書きする
-                        // (名前 = thr knee bloom exp shaft sharp・化物の光の scatter core spec light radius・筋の slen srad)。on/off と scale は作り直す
+                        // (名前 = thr knee bloom exp shaft sharp・映像の動きのぼけの blur shutter blurmax blurdepth・化物の光の scatter core spec light radius・筋の slen srad)。on/off と scale は作り直す
                         bool rebuild = false;
                         for (int k = 1; k < args.Length; k++)
                         {
@@ -346,6 +346,10 @@ internal static class FlightCommands
                                 case "radius": Arena.BossColor.w = f; break;
                                 case "slen": FlightPost.ShaftLen = f; break;
                                 case "srad": FlightPost.ShaftRadius = f; break;
+                                case "blur": FlightPost.BlurInCine = f > 0.5f; break;
+                                case "shutter": FlightPost.Shutter = f; break;
+                                case "blurmax": FlightPost.BlurMax = f; break;
+                                case "blurdepth": FlightPost.BlurDepth = f; break;
                             }
                         }
                         if (rebuild) Arena.RebuildPost();

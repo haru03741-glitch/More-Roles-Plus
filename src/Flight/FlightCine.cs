@@ -117,6 +117,7 @@ internal static class FlightCine
         {
             On = true;
             Arena.CineHideAim = true;
+            Arena.CineFar(true);
             Seek(t);
         }
         return now;
@@ -193,7 +194,7 @@ internal static class FlightCine
                 Arena.CineBolt(a.Slot, new Vector3(a.A, a.B, a.C), new Vector3(a.D, a.E, a.F), a.G);
                 // 砲声は 1 フレームに 1 回 (同じフレームに何発出ても重ねない)
                 int f = Time.frameCount;
-                if (f != _shotFrame) { _shotFrame = f; FlightSound.Fire(false, a.Slot < 0 ? 1f : 0.45f); }
+                if (f != _shotFrame) { _shotFrame = f; FlightSound.Fire(false, a.Slot < 0 ? 1f : 0.45f, a.Slot >= 0); }
             }
             else if (a.Kind == 6) Front(ref a, t);
             else if (a.Kind == 7) FrontEnd(_next - 1, t);
@@ -206,6 +207,7 @@ internal static class FlightCine
         if (!On) return;
         On = false;
         Arena.CineHideAim = false;
+        Arena.CineFar(false);
         if (_fog.Length > 0) FlightCity.Fog(0f);
         for (int s = 1; s < FlightNative.MaxShips; s++) Remove(s, false);
         for (int i = 0; i < _props.Length; i++) { Arena.CinePropHide(i); _props[i].Sent = false; }

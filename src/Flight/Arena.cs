@@ -163,6 +163,13 @@ internal static unsafe class Arena
     }
 
     // 場面を出た (置き物は場面の親ごと消える)
+    // 映像の間だけ果てまで描く (宇宙いっぱいに張った幕は、端が画素より小さくなる遠さまで延びている)
+    private const float FarBattle = 6000f, FarCine = 4.0e6f;
+    internal static void CineFar(bool on)
+    {
+        if (_cam) _cam.farClipPlane = on ? FarCine : FarBattle;
+    }
+
     internal static void CinePropForget()
     {
         for (int i = 0; i < CineProps; i++)
@@ -573,7 +580,7 @@ internal static unsafe class Arena
         _cam.backgroundColor = Color.black;
         _cam.orthographic = false;
         _cam.nearClipPlane = 0.5f;
-        _cam.farClipPlane = 6000f;
+        _cam.farClipPlane = FarBattle;
         _cam.fieldOfView = _fov = FlightParams.Values[FlightParams.Find("fov")];
         var main = Camera.main;
         _cam.depth = (main ? main.depth : 0) + 10;
@@ -1208,6 +1215,13 @@ internal static unsafe class Arena
             boss.x += OriginX;
             Shader.SetGlobalVector(_bossId, boss);
             if (FlightPost.On) FlightPost.Tick(_camOut[0], _camOut[1], _camOut[2], _camOut[3], _camOut[4], _camOut[5], _camOut[6], _fov);
+            if (FlightPost.On && (FlightPost.Blur || FlightCine.On))
+            {
+                FlightPost.Blur = FlightCine.On && FlightPost.BlurInCine;
+                uint live = 0;
+                for (int k = 0; k < _shipN; k++) if (ShipT[k] is not null) live |= 1u << k;
+                FlightPost.TickBlur(_camOut, _fov, _shipOut, live, _local, fdt);
+            }
         }
 
         // 照準: 機首の先 (見た目の傾きを除いた向き) に 2 つ。カメラへ向ける

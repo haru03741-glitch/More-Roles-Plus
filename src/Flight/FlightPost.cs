@@ -346,9 +346,91 @@ internal static class FlightPost
         vx = ox; vy = oy; vz = oz;
     }
 
+    // 動きのぼけ (映像の間だけ): シャッターが開いている間に画面の上を流れた分だけ、流れた向きへぼかす。
+    // 景色の流れはカメラの回り方と進み方から画素ごとに求め (景色までの距離は BlurDepth と置く)、船と敵機は
+    // その機体が画面の上を動いた分で置き換える (カメラが追っている機体は流れず、横切る機体だけが流れる)
+    internal static bool Blur;
+    internal static bool BlurInCine = true; // 確かめ用 (bridge の flight post blur 0)
+    internal static float Shutter = 1f / 48f, BlurMax = 0.045f, BlurDepth = 700f;
+    private const int BlurSubs = 4;
+    private static readonly int _mbId = Shader.PropertyToID("_Mb");
+    private static readonly int[] _mbRowId = { Shader.PropertyToID("_MbR0"), Shader.PropertyToID("_MbR1"), Shader.PropertyToID("_MbR2") };
+    private static readonly int[] _mbSubId = { Shader.PropertyToID("_MbS0"), Shader.PropertyToID("_MbS1"), Shader.PropertyToID("_MbS2"), Shader.PropertyToID("_MbS3") };
+    private static readonly int[] _mbVelId = { Shader.PropertyToID("_MbV0"), Shader.PropertyToID("_MbV1"), Shader.PropertyToID("_MbV2"), Shader.PropertyToID("_MbV3") };
+    private static bool _mbHave, _mbWritten;
+    private static readonly float[] _mbCam = new float[7], _mbShip = new float[FlightNative.MaxShips * 3];
+    private static uint _mbLive;
+    private static readonly float[] _mbPick = new float[BlurSubs * 5];
+
+    // cam = 位置 3 + 向き 4・ships = 枠ごとに 8 つ (頭の 3 つが位置)・live = 出ている枠・own = 見ている人の枠
+    internal static unsafe void TickBlur(float* cam, float fov, float* ships, uint live, int own, float dt)
+    {
+        if (!On) return;
+        if (!Blur || dt <= 1e-4f)
+        {
+            if (_mbWritten) { _composite.SetVector(_mbId, default); _mbWritten = false; }
+            _mbHave = false;
+            return;
+        }
+        float t = (float)Math.Tan(fov * 0.5 * Math.PI / 180.0);
+        float k = Math.Min(Shutter / dt, 1.5f);
+        float mx = cam[0] - _mbCam[0], my = cam[1] - _mbCam[1], mz = cam[2] - _mbCam[2];
+        float dotq = cam[3] * _mbCam[3] + cam[4] * _mbCam[4] + cam[5] * _mbCam[5] + cam[6] * _mbCam[6];
+        // カットの切り替わり (カメラが飛ぶ) と流し始めの 1 コマはぼかさない (前のカットのカメラとの差で画面全体が流れる)
+        if (!_mbHave || mx * mx + my * my + mz * mz > 80f * 80f || Math.Abs(dotq) < 0.9962f) k = 0f;
+        if (k > 0f)
+        {
+            // 今のカメラの向きの線を、前のコマのカメラの向きへ写す回転 (列 = 今のカメラの軸を前のカメラで見た向き) と、カメラの進んだ分
+            for (int r = 0; r < 3; r++)
+            {
+                float ax = r == 0 ? 1f : 0f, ay = r == 1 ? 1f : 0f, az = r == 2 ? 1f : 0f;
+                Rot(_mbCam[3], _mbCam[4], _mbCam[5], _mbCam[6], ref ax, ref ay, ref az);   // 前のカメラの軸 r (世界)
+                float c0x = 1f, c0y = 0f, c0z = 0f, c1x = 0f, c1y = 1f, c1z = 0f, c2x = 0f, c2y = 0f, c2z = 1f;
+                Rot(cam[3], cam[4], cam[5], cam[6], ref c0x, ref c0y, ref c0z);
+                Rot(cam[3], cam[4], cam[5], cam[6], ref c1x, ref c1y, ref c1z);
+                Rot(cam[3], cam[4], cam[5], cam[6], ref c2x, ref c2y, ref c2z);
+                _composite.SetVector(_mbRowId[r], new Vector4(ax * c0x + ay * c0y + az * c0z, ax * c1x + ay * c1y + az * c1z, ax * c2x + ay * c2y + az * c2z,
+                    (ax * mx + ay * my + az * mz) / BlurDepth));
+            }
+            // 画面に大きく映っている機体から BlurSubs 機
+            for (int i = 0; i < BlurSubs; i++) _mbPick[i * 5 + 2] = 0f;
+            for (int sl = 0; sl < FlightNative.MaxShips; sl++)
+            {
+                if ((live & _mbLive & (1u << sl)) == 0) continue;
+                float* o = ships + sl * 8;
+                float dx = o[0] - cam[0], dy = o[1] - cam[1], dz = o[2] - cam[2];
+                Rot(-cam[3], -cam[4], -cam[5], cam[6], ref dx, ref dy, ref dz);
+                float px = _mbShip[sl * 3] - _mbCam[0], py = _mbShip[sl * 3 + 1] - _mbCam[1], pz = _mbShip[sl * 3 + 2] - _mbCam[2];
+                Rot(-_mbCam[3], -_mbCam[4], -_mbCam[5], _mbCam[6], ref px, ref py, ref pz);
+                if (dz < 2f || pz < 2f) continue;
+                float u = 0.5f + dx / (dz * t * _aspect) * 0.5f, v = 0.5f + dy / (dz * t) * 0.5f;
+                float rad = (sl == own ? 40f : 22f) / (dz * t) * 0.5f;
+                if (u < -rad || u > 1f + rad || v < -rad || v > 1f + rad) continue;
+                int at = -1;
+                for (int i = 0; i < BlurSubs; i++) if (_mbPick[i * 5 + 2] < rad && (at < 0 || _mbPick[i * 5 + 2] < _mbPick[at * 5 + 2])) at = i;
+                if (at < 0) continue;
+                _mbPick[at * 5] = u; _mbPick[at * 5 + 1] = v; _mbPick[at * 5 + 2] = rad;
+                _mbPick[at * 5 + 3] = u - (0.5f + px / (pz * t * _aspect) * 0.5f);
+                _mbPick[at * 5 + 4] = v - (0.5f + py / (pz * t) * 0.5f);
+            }
+            for (int i = 0; i < BlurSubs; i++)
+            {
+                _composite.SetVector(_mbSubId[i], new Vector4(_mbPick[i * 5], _mbPick[i * 5 + 1], _mbPick[i * 5 + 2], 0f));
+                _composite.SetVector(_mbVelId[i], new Vector4(_mbPick[i * 5 + 3], _mbPick[i * 5 + 4], 0f, 0f));
+            }
+        }
+        if (k > 0f || _mbWritten) { _composite.SetVector(_mbId, new Vector4(k, BlurMax, t, _aspect)); _mbWritten = k > 0f; }
+        for (int i = 0; i < 7; i++) _mbCam[i] = cam[i];
+        for (int sl = 0; sl < FlightNative.MaxShips; sl++)
+            if ((live & (1u << sl)) != 0) { _mbShip[sl * 3] = ships[sl * 8]; _mbShip[sl * 3 + 1] = ships[sl * 8 + 1]; _mbShip[sl * 3 + 2] = ships[sl * 8 + 2]; }
+        _mbLive = live;
+        _mbHave = true;
+    }
+
     internal static void End()
     {
         _warpWritten = false;
+        _mbHave = _mbWritten = false;
         _beamOn = false;
         On = false;
         Shader.SetGlobalFloat(_hdrId, 0f);

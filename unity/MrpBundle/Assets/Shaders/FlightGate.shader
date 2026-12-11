@@ -1,6 +1,7 @@
 // 3D の艦隊戦の映像: 宇宙に張られた幕の合わせ目から覗く、向こう側の夜の街。
-// 幕の奥に置いた面を窓として扱い、カメラから画素への向きだけで遠くの景色を描く (面に絵を貼らないので、カメラが動くと
-// 窓の向こうの景色がずれて見える): 夕暮れの残る地平・下から赤く照らされた雲・暗い星・遠い街の棟の影と窓の灯・地平の下に広がる街の灯
+// 幕のずっと奥に置いた大きな面を窓として扱い、カメラの位置から画素へ引いた線で向こう側の景色を切る。
+// 棟の列は幕からの奥行きが違う 3 枚の面、街の灯は低い地面の上にあるので、カメラが動くと手前の棟ほど大きくずれ、
+// 奥へ伸びる通りの灯が 1 点へ集まって見える。空 (夕暮れの残り・雲・星・いちばん遠い棟の影) だけは向きで描く
 Shader "MRP/FlightGate"
 {
     Properties
@@ -24,13 +25,18 @@ Shader "MRP/FlightGate"
             sampler2D _Noise;
 
             struct appdata { float4 vertex : POSITION; };
-            struct v2f { float4 pos : SV_POSITION; float3 dir : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float3 op : TEXCOORD0; float3 ro : TEXCOORD1; };
+
+            // 面は幕の DC 奥に置いてある (形の座標: x = 横・y = 高さ・z = 奥)。地面は幕の真ん中の高さから GROUND 下
+            #define DC 3200.0
+            #define GROUND -1500.0
 
             v2f vert(appdata v)
             {
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
-                o.dir = mul(unity_ObjectToWorld, v.vertex).xyz - _WorldSpaceCameraPos;
+                o.op = v.vertex.xyz;
+                o.ro = mul(unity_WorldToObject, float4(_WorldSpaceCameraPos, 1.0)).xyz;
                 return o;
             }
 
@@ -55,13 +61,77 @@ Shader "MRP/FlightGate"
                 return inside;
             }
 
+            // 幕から depth 奥に立つ棟の列を、カメラからの線で切る。棟は幅と同じ奥行きの箱で、正面のほかに、カメラの側を向いた
+            // 側面も見える (横から覗くほど側面が広く見え、カメラが動くと正面との割合が変わる)。
+            // 返り = 棟の中か (0/1)・lit = 窓の灯の明るさ・shade = 面の明るさ (正面 1・側面は暗い)・base = 足元からの高さ
+            void Tower(float col, float colW, float tall, float seed, out float cx, out float hw, out float top)
+            {
+                float h = hash1(col + seed);
+                // 棟ごとに幅と高さが違い、所々は空き地 (奥の列が覗く)
+                top = GROUND + tall * (0.16 + 0.84 * h * h) * step(0.22, hash1(col * 1.7 + seed + 5.0));
+                hw = colW * (0.28 + 0.16 * hash1(col * 2.3 + seed + 9.0));
+                cx = (col + 0.5) * colW;
+            }
+
+            float Windows(float2 q, float col, float seed, float fine)
+            {
+                // 階ごとに灯っている割合が違う (明るい階と暗い階がある)。細かくなりすぎたら、まとまった明るさへ寄せる
+                float2 id = floor(q);
+                float floorOn = hash1(id.y * 1.31 + col * 7.7 + seed);
+                float on = step(1.0 - 0.55 * floorOn * floorOn - 0.08, hash2(id + float2(col * 3.1 + seed, 0.0)));
+                float cell = step(0.22, frac(q.x)) * step(0.4, frac(q.y));
+                return lerp(on * cell, 0.09, fine);
+            }
+
+            float Row(float3 ro, float3 rd, float depth, float colW, float tall, float seed, out float lit, out float shade, out float base)
+            {
+                float zf = depth - DC;
+                float3 P = ro + rd * ((zf - ro.z) / max(rd.z, 1e-4));
+                float slope = rd.x / max(rd.z, 1e-4), rise = rd.y / max(rd.z, 1e-4);
+                float g = P.x / colW;
+                float col = floor(g);
+                float cx, hw, top;
+                Tower(col, colW, tall, seed, cx, hw, top);
+                float fineY = saturate(fwidth(P.y) / 9.0 * 1.4);
+                lit = 0.0; shade = 1.0; base = P.y - GROUND;
+                // 正面
+                if (abs(P.x - cx) < hw && P.y > GROUND && P.y < top)
+                {
+                    lit = Windows(float2((P.x - cx + hw) / 7.0, (P.y - GROUND) / 9.0), col, seed, fineY);
+                    return 1.0;
+                }
+                // 側面: 線が正面の面を棟の外で抜けた後、奥へ進むうちに横の壁へ当たる。線の進む側にある棟 (この升か隣の升) を見る
+                float side = slope > 0.0 ? 1.0 : -1.0;
+                for (int k = 0; k < 2; k++)
+                {
+                    float c2 = col + side * k;
+                    Tower(c2, colW, tall, seed, cx, hw, top);
+                    float wall = cx - side * hw;
+                    float dz = (wall - P.x) / (slope + side * 1e-5);
+                    if (dz > 0.0 && dz < 2.0 * hw)
+                    {
+                        float y = P.y + rise * dz;
+                        if (y > GROUND && y < top)
+                        {
+                            lit = Windows(float2(dz / 7.0, (y - GROUND) / 9.0), c2 + 0.5, seed, fineY) * 0.45;
+                            shade = 0.45;
+                            base = y - GROUND;
+                            return 1.0;
+                        }
+                    }
+                }
+                return 0.0;
+            }
+
             fixed4 frag(v2f i) : SV_Target
             {
-                float3 d = normalize(i.dir);
+                float3 ro = i.ro;
+                float3 d = normalize(i.op - ro);
                 float e = d.y;
                 float az = atan2(d.x, d.z);
                 float3 dusk = float3(1.0, 0.36, 0.10);
                 float3 red = float3(0.42, 0.045, 0.05);
+                float3 hazeC = dusk * 0.22 + red * 0.3;
                 float3 c = float3(0.006, 0.003, 0.008);
                 float up = max(e, 0.0);
                 // 夕暮れの残り: 地平のすぐ上に細く明るい帯、その上に深い赤が広く残る
@@ -79,37 +149,45 @@ Shader "MRP/FlightGate"
                     float2 pos = float2(hash2(floor(g) + 7.0), hash2(floor(g) + 19.0));
                     float s = step(0.9, h) * saturate(1.0 - length(frac(g) - pos) / 0.09);
                     c += s * 0.5 * smoothstep(0.1, 0.4, e) * (1.0 - cloud);
-                    // 遠い棟の列 (奥) と近い棟の列 (手前)。奥は霞で地平の色へ溶け、手前はほぼ黒
-                    float litF, litN;
-                    float far = Skyline(az, e, 420.0, 0.045, 3.0, litF);
-                    float near_ = Skyline(az, e, 150.0, 0.11, 41.0, litN);
-                    float3 hazeC = dusk * 0.22 + red * 0.3;
-                    c = lerp(c, hazeC * 0.55, far * 0.82);
-                    c += float3(1.0, 0.66, 0.34) * (litF * 0.3);
-                    c = lerp(c, float3(0.012, 0.006, 0.01), near_ * 0.96);
-                    c += float3(1.0, 0.7, 0.4) * (litN * 0.6);
+                    // いちばん遠い棟の影 (地平に貼り付いて動かない)
+                    float litF;
+                    float far = Skyline(az, e, 420.0, 0.03, 3.0, litF);
+                    c = lerp(c, hazeC * 0.6, far * 0.7);
+                    c += float3(1.0, 0.66, 0.34) * (litF * 0.2);
                 }
-                else
+                // 地面: 見下ろした街の灯。線が地面に届いた所を升目で読む。奥へ伸びる大通りと横切る通りに灯が並ぶ
+                if (d.y < -1e-4)
                 {
-                    // 地平より下: 見下ろした街の灯。視線を低い面へ落として升目で読む。遠いほど霞に溶ける
-                    float2 P = d.xz / max(-e, 0.004) * 500.0;
-                    float dist = length(P);
-                    float haze = saturate(exp(-dist / 14000.0));
-                    float3 ground = float3(0.01, 0.004, 0.006);
-                    float2 cellp = P / 55.0;
+                    float3 P = ro + d * ((GROUND - ro.y) / d.y);
+                    float2 G = float2(P.x, max(P.z + DC, 0.0));
+                    float dist = length(P - ro);
+                    float haze = exp(-dist / 16000.0);
+                    float2 cellp = G / 70.0;
                     float2 id = floor(cellp);
                     float2 f = frac(cellp) - 0.5;
                     float h2 = hash2(id);
-                    // 家々の灯 (まばらな点) と通りの灯 (升目の線に沿って並ぶ)
-                    float dot1 = step(0.55, h2) * saturate(1.0 - length(f - (float2(hash2(id + 3.0), hash2(id + 11.0)) - 0.5) * 0.6) / 0.16);
-                    float street = saturate(1.0 - abs(f.x) / 0.05) * step(0.5, frac(cellp.y * 3.0)) * step(0.7, hash1(id.x + 2.0));
-                    float3 lights = float3(1.0, 0.7, 0.36) * dot1 * 1.3 + float3(1.0, 0.5, 0.2) * street * 0.9;
-                    // 遠くでは点が画素より小さくなるので、まとまった明るさへ寄せる
-                    float fine = saturate(dist / 9000.0);
-                    lights = lerp(lights, float3(1.0, 0.62, 0.3) * 0.12, fine);
-                    float3 hz = dusk * 0.5 + red * 0.5;
-                    c = lerp(hz * 0.9, ground + lights, haze * saturate(-e * 40.0 + 0.15));
+                    float fine = saturate(max(fwidth(cellp.x), fwidth(cellp.y)) * 1.2);
+                    float dot1 = step(0.5, h2) * saturate(1.0 - length(f - (float2(hash2(id + 3.0), hash2(id + 11.0)) - 0.5) * 0.6) / 0.18);
+                    float ave = saturate(1.0 - abs(frac(G.x / 560.0) - 0.5) * 560.0 / 10.0) * step(0.45, frac(G.y / 64.0));
+                    float cross_ = saturate(1.0 - abs(frac(G.y / 780.0) - 0.5) * 780.0 / 10.0) * step(0.45, frac(G.x / 64.0));
+                    float3 lights = float3(1.0, 0.7, 0.36) * dot1 * 1.2 + float3(1.0, 0.52, 0.2) * (ave * 1.5 + cross_ * 1.1);
+                    lights = lerp(lights, float3(1.0, 0.6, 0.3) * 0.16, fine);
+                    float3 ground = float3(0.012, 0.005, 0.007) + lights;
+                    c = lerp(hazeC * 1.6, ground, haze);
                 }
+                // 棟の列を奥から手前へ重ねる。奥ほど霞で夕暮れの色へ溶け、手前はほぼ黒い影に窓の灯。
+                // 足元は街の灯の霞で明るく、上へ行くほど暗い (足元の霞に棟が沈む)。側面は正面より明るさが落ちる
+                float l3, l2, l1, s3, s2, s1, b3, b2, b1;
+                float r3 = Row(ro, d, 7600.0, 300.0, 4600.0, 71.0, l3, s3, b3);
+                float r2 = Row(ro, d, 3900.0, 230.0, 3900.0, 23.0, l2, s2, b2);
+                float r1 = Row(ro, d, 1700.0, 190.0, 3600.0, 41.0, l1, s1, b1);
+                float3 glow = dusk * 0.30 + red * 0.25;
+                float3 w3 = hazeC * (0.38 + 0.16 * s3) + glow * (0.9 * exp(-b3 / 900.0));
+                float3 w2 = hazeC * (0.10 + 0.14 * s2) + float3(0.01, 0.005, 0.008) + glow * (0.6 * exp(-b2 / 700.0));
+                float3 w1 = float3(0.008, 0.004, 0.007) + hazeC * (0.07 * s1) + glow * (0.4 * exp(-b1 / 500.0));
+                c = lerp(c, w3, r3 * 0.9) + float3(1.0, 0.66, 0.34) * (l3 * 0.3);
+                c = lerp(c, w2, r2 * 0.96) + float3(1.0, 0.68, 0.36) * (l2 * 0.5);
+                c = lerp(c, w1, r1 * 0.985) + float3(1.0, 0.72, 0.42) * (l1 * 0.75);
                 return fixed4(c, 1);
             }
             ENDCG
