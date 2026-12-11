@@ -43,6 +43,9 @@ internal static unsafe class MonsterWeather
     private static Vector4 _wx, _wx2, _light;
     private static readonly float[] _wind = new float[12];
     private static int _forceStage = -1;       // 確かめ用 (`flight weather`)
+    // 映像が決める雨 (0..1・負 = 映像は雨を決めていない)。化物との戦いの外でも降らせ、段の移りを待たずにその値にする
+    private static float _cineRain = -1f;
+    internal static void CineRain(float k) => _cineRain = k;
 
     // 確かめ用: 段を固定する (-1 = 耐久から)
     internal static int ForceStage
@@ -130,6 +133,8 @@ internal static unsafe class MonsterWeather
         _gustA = _downA = 0f;
         _hasNest = false;
         _forceStage = -1;
+        _cineRain = -1f;
+        FlightPost.RainK = 0f;
         _world = IntPtr.Zero;
         Array.Clear(_wind, 0, _wind.Length);
         if (world != IntPtr.Zero) fixed (float* w = _wind) FlightNative.Wind(world, w);
@@ -155,13 +160,13 @@ internal static unsafe class MonsterWeather
     {
         _world = world;
         bool fight = Battle.Fighting || _clear >= 0f;
-        if (!fight && _forceStage < 0)
+        if (!fight && _forceStage < 0 && _cineRain < 0f)
         {
             if (_wrote || _vortex > 0f) Reset(world);
             return;
         }
         if (found) { _nestX = bx; _nestZ = bz; _hasNest = true; }
-        if (!_hasNest) return;
+        if (!_hasNest && _cineRain < 0f) return;
 
         int stage = _forceStage >= 0 ? _forceStage : Battle.MonsterStage;
         bool clearing = _clear >= 0f;
@@ -173,7 +178,7 @@ internal static unsafe class MonsterWeather
         // 晴れていく間も雲の厚さはゆっくり抜ける (裂け目が広がっていくのを見せる)
         _vortex += (tv - _vortex) * (clearing ? Math.Min(dt * 0.15f, 1f) : k);
         _dusk += (td - _dusk) * k;
-        _rain += (tr - _rain) * k;
+        if (_cineRain >= 0f) _rain = _cineRain; else _rain += (tr - _rain) * k;
         _turb += (tt - _turb) * Math.Min(dt * 0.6f, 1f);
         _swirl += (ts - _swirl) * k;
         _surge = Math.Max(0f, _surge - dt * 0.35f);
@@ -225,6 +230,7 @@ internal static unsafe class MonsterWeather
         _wind[8] = down2;
         _wind[9] = _turb * hush * calm;
         _wind[10] = _rain;
+        FlightPost.RainK = _rain;
         _wind[11] = CapK * cruise;
         fixed (float* w = _wind) FlightNative.Wind(world, w);
 
@@ -238,7 +244,7 @@ internal static unsafe class MonsterWeather
         _wx2.x = _nestX + worldDx; _wx2.y = _nestZ; _wx2.z = _spin; _wx2.w = flash;
         Shader.SetGlobalVector(Wx2Id, _wx2);
         _wrote = true;
-        FlightCity.Weather(_dusk, _rain, _wx.w);
+        FlightCity.Weather(_dusk, _rain, _wx.w, _cineRain >= 0f);
         // 晴れ間の月明かりが街と船を照らす
         if (clearing && (!_wroteLight || _light.w != 1f + 0.6f * _wx.w))
         {

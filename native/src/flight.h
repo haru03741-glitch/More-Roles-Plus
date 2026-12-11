@@ -18,6 +18,7 @@ const int MaxSnaps = 12;
 const int MaxParams = 128;
 const int MaxParticles = 2048;
 const int MaxDust = 320;
+const float RainFall = 9.0f;      // 雨粒の落ちる速さ (m/秒)
 const int MaxParts = 48;   // 船 1 隻の動く部品 (翼・舵・噴射口の首振り・姿勢制御の噴射など)
 const int MaxScars = 4;    // 船 1 隻の撃たれた跡 (シェーダの配列 = MaxShips * MaxScars)
 const int MaxDents = 6;    // 船 1 隻の壁で潰れた面 (シェーダの配列 = PartShips * MaxDents * 2・潰れるのは番号 0..1 の船だけ)
@@ -335,6 +336,7 @@ struct World
     // 爆発の後に遅れて続く小さな爆発 (弾薬や燃料に火が回る)。at = 起きる時刻
     struct { float p[3], v[3]; double at; float sc; int32_t alive; } lateBoom[MaxLateBooms];
     float wreckV[3]; double wreckAt; // 直前に落ちた船の速さ (その船の爆発の火と煙が少し流れる)
+    float rainCamP[3], rainCamV[3]; int32_t rainCamOk; // 映像のカメラの前のフレームの位置と速さ (雨の筋の向き)
 };
 
 // 塊の細かさ (端末の粒の倍率 0.3..1)。塊の動きは端末ごとの見た目なので、余裕の小さい端末は層を厚くして塊の枠と割れる回数を減らす

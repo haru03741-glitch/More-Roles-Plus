@@ -123,6 +123,37 @@ internal static class FlightSound
         return true;
     }
 
+    // 映像の雨音 (0..1): 濡れた路面に降り続ける雨の録音のループ。大きさは台本が決め、ほかの音が鳴る間は少し沈む
+    internal static float CineRain;
+    private static AudioSource _rainSrc;
+    private static float _rainNow, _rainVol = -1f;
+    private static bool _rainMissing;
+
+    private static void TickRain(float dt)
+    {
+        if (_rainMissing || (CineRain <= 0f && _rainVol <= 0f)) return;
+        if (!_rainSrc)
+        {
+            var c = MrpBundle.Clip("noise_flt_rain");
+            if (!c) { _rainMissing = true; return; }
+            _rainSrc = Make(_sm, true, c);
+        }
+        // 上がる時はゆっくり、台本が 0 にした時 (静けさ) は速く引く
+        float aim = CineRain * 0.5f * (0.6f + 0.4f * Duck);
+        _rainNow += (aim - _rainNow) * (1f - (float)System.Math.Exp(-dt * (aim < _rainNow ? 9f : 2.5f)));
+        float v = _rainNow < 0.004f ? 0f : _rainNow;
+        if (v > 0f && _rainVol <= 0f) { _rainSrc.volume = v; _rainVol = v; _rainSrc.Play(); return; }
+        if (v <= 0f) { if (_rainVol > 0f) StopRain(); return; }
+        if (System.Math.Abs(v - _rainVol) > 0.004f) { _rainVol = v; _rainSrc.volume = v; }
+    }
+
+    private static void StopRain()
+    {
+        if (_rainVol > 0f && _rainSrc) _rainSrc.Stop();
+        _rainVol = -1f;
+        _rainNow = 0f;
+    }
+
     private static void StopJet()
     {
         if (!_jetOn) return;
@@ -140,6 +171,7 @@ internal static class FlightSound
     internal static void Tick(float dt, float thr, float rcs, float turn = -1f)
     {
         if (!Ensure()) return;
+        TickRain(dt);
         if (turn >= 0f) { TickBody(turn); return; }
         if (_bodyVol > 0f) StopBody();
         float vol = (0.22f + 0.38f * thr) * Duck * EngineGain;
@@ -536,6 +568,8 @@ internal static class FlightSound
         CineEngine = -1f;
         CineBoost = 0f;
         StopJet();
+        CineRain = 0f;
+        StopRain();
         _sirenVol = -1f;
         _shot.Stop();
         _vol = _pitch = _rcsVol = -1f;

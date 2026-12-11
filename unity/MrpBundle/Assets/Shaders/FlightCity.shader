@@ -788,6 +788,77 @@ Shader "MRP/FlightCity"
                 return e * _MrpCity.z;
             }
 
+            // 雨に濡れた車道と歩道。地の色が沈み、水の膜が空の残り明かりと街灯を映す (低い所から見るほど強く映る)。
+            // 窪みの水たまりは鏡に近く、雨粒が叩いた所から輪が広がる。街灯の映りは見る人の方へ縦に伸びる
+            float4 _MrpFltWx;          // z = 雨 (0..1)
+            static float gWetSurf = 0.0, gWetLamp = 0.0, gWetPool = 0.0; // 濡れる面か・その場所の街灯の強さ (停電で消える分も入る)・光の溜まり
+
+            float VNoise(float2 p)
+            {
+                float2 i = floor(p), f = p - i;
+                f = f * f * (3.0 - 2.0 * f);
+                return lerp(lerp(Hash12(i), Hash12(i + float2(1.0, 0.0)), f.x), lerp(Hash12(i + float2(0.0, 1.0)), Hash12(i + float2(1.0, 1.0)), f.x), f.y);
+            }
+
+            // 濡れた路面に映る街灯 1 つ (GroundReal と同じ升と位置の灯・高さ 9)。映りの真ん中は、カメラと灯を結ぶ線の上の
+            // 「カメラの高さと灯の高さで分けた点」。水面の細かい波で、その線に沿って長く伸び、横には細い
+            float LampStreak(float2 q, float2 camQ, float h, float2 probe)
+            {
+                float2 cell = floor(probe / 32.0);
+                float2 lp = (cell + 0.5 + (float2(Hash12(cell + 1.7), Hash12(cell + 9.3)) - 0.5) * 0.6) * 32.0;
+                float2 toL = lp - camQ;
+                float dl = max(length(toL), 1e-3);
+                float2 dir = toL / dl;
+                float k = h / (h + 9.0);
+                float2 r = q - (camQ + toL * k);
+                float along = dot(r, dir), lat = dot(r, float2(-dir.y, dir.x));
+                float sl = 0.45 + 0.012 * dl, sa = 2.0 + 0.3 * dl * k;
+                return step(Hash12(cell * 1.37 + 2.1), 0.6) * exp(-lat * lat / (sl * sl) - along * along / (sa * sa));
+            }
+
+            float3 WetGround(float3 c, float3 wp, float2 q, float fm, bool real)
+            {
+                float wet = _MrpFltWx.z * gWetSurf;
+                float3 tv = _WorldSpaceCameraPos - wp;
+                float hd = length(tv.xz), h = max(tv.y, 0.5);
+                float3 V = tv / max(length(tv), 1e-3);
+                float2 away = -tv.xz / max(hd, 1e-3);
+                float fres = 0.04 + 0.96 * pow(1.0 - saturate(V.y), 5.0);
+                float pud = smoothstep(0.5, 0.68, VNoise(wp.xz / 6.5) * 0.65 + VNoise(wp.xz / 1.9 + 11.0) * 0.35);
+                pud = lerp(pud, 0.35, saturate(fm / 3.0 - 0.2));
+                float film = wet * lerp(0.4, 1.0, pud);
+                // 高さ 9 の灯は、見ている地面の点より奥にある灯が映る (カメラが低いほど遠くの灯)。水面の細かい波で奥行きの向きに伸びる
+                float streak = gWetPool * 0.2;
+                if (real)
+                {
+                    // 見ている点に映る灯は、その点より奥にある (カメラが低いほど遠くの灯)。その辺りの升の灯を 3 つ調べる
+                    float d0 = min(9.0 * hd / h, 160.0);
+                    float2 camQ = q + tv.xz;
+                    streak = max(LampStreak(q, camQ, h, q + away * d0), max(LampStreak(q, camQ, h, q + away * d0 * 0.65), LampStreak(q, camQ, h, q + away * d0 * 1.45)));
+                }
+                // 雨粒が水面を叩く: 近くは輪が広がり (落ちた瞬間に小さく跳ねる)、離れると細かいまたたきになる
+                float near = saturate(1.0 - fm / 0.1);
+                float ring = 0.0;
+                if (near > 0.0)
+                {
+                    float2 g = wp.xz / 0.55;
+                    float2 id = floor(g);
+                    float2 f = g - id - 0.5;
+                    float hh = Hash12(id);
+                    float ph = frac(_Time.y * (1.1 + 0.6 * hh) + hh * 7.0);
+                    float r = length(f - (float2(Hash12(id + 3.1), Hash12(id + 8.7)) - 0.5) * 0.5);
+                    ring = (1.0 - smoothstep(0.0, 0.05, abs(r - ph * 0.42))) * (1.0 - ph) * (1.0 - ph);
+                    ring += (1.0 - smoothstep(0.0, 0.05, r)) * saturate(1.0 - ph * 9.0) * 2.0;
+                    ring *= near * _MrpFltWx.z;
+                }
+                float shimmer = 0.8 + 0.4 * Hash12(floor(wp.xz / max(0.35, fm * 2.0)) + floor(_Time.y * 14.0));
+                shimmer = lerp(shimmer, 1.0, saturate(fm / 1.5));
+                float3 sky = _MrpFltSky.rgb * 2.2;
+                float3 lampR = float3(1.0, 0.24, 0.12) * (3.2 * gWetLamp * streak * shimmer);
+                c *= 1.0 - 0.45 * wet;
+                return c + (sky * (1.0 + 2.5 * ring) + lampR * (1.0 + ring)) * (fres * film);
+            }
+
             // 地面 = 車道 (アスファルト・車線・横断歩道・停止線)・歩道 (敷石と縁石)・敷地 (舗装)。
             // 色は反射の割合で決め、空の照り返しと街灯の溜まりに照らされた分だけ見える (標示は自ら光らないので停電で消える)。
             // alb = 砲口の閃光や爆発に照らされる時の反射の割合
@@ -864,6 +935,9 @@ Shader "MRP/FlightCity"
                 float3 lampL = float3(1.0, 0.16, 0.07) * 2.2 * pool * _MrpCity.z * Flicker(li.x * 7.0 + li.y * 3.0, 0) * max(pw, lerp(alive * 0.8, 0.02, far));
                 // 空の照り返し (停電で暗くなる)
                 float3 amb = float3(0.24, 0.11, 0.12) * min(1.0 - 0.6 * _MrpCity.x, 1.0 - 0.9 * md) * _MrpCity.z;
+                gWetSurf = max(onRoad, walk);
+                gWetPool = pool;
+                gWetLamp = _MrpCity.z * max(pw, lerp(alive * 0.8, 0.02, far));
                 // 濡れた車道は灯の光を鈍く照り返す
                 return alb * (amb + lampL) + lampL * onRoad * (1.0 - med) * 0.05 + emis;
             }
@@ -932,6 +1006,9 @@ Shader "MRP/FlightCity"
                 float3 lampL = float3(1.0, 0.16, 0.07) * 2.2 * pool * _MrpCity.z * max(pw, lerp(alive * 0.8, 0.02, far));
                 float3 amb = float3(0.24, 0.11, 0.12) * min(1.0 - 0.6 * _MrpCity.x, 1.0 - 0.9 * md) * _MrpCity.z;
                 float3 c = alb * (amb + lampL) + lampL * isRoad * 0.05;
+                gWetSurf = max(isRoad, isWalk);
+                gWetPool = pool;
+                gWetLamp = _MrpCity.z * max(pw, lerp(alive * 0.8, 0.02, far));
                 if (water > 0.5)
                 {
                     // 川面: さざ波に揺れる空の照り返しと、岸の明かりの縦に伸びた映り (遠いほど鏡に近い)
@@ -1221,6 +1298,9 @@ Shader "MRP/FlightCity"
                     float gcls = floor(i.col.g * 255.0 + 0.5) - 1.0;
                     if (gcls >= 0.0) c = GroundReal(i.wp, gcls, i.uv, seed, dist, albedo);
                     else c = Ground(i.wp, dist, albedo);
+                    float2 gfw = fwidth(i.wp.xz);
+                    UNITY_BRANCH
+                    if (_MrpFltWx.z > 0.0) c = WetGround(c, i.wp, i.uv, max(max(gfw.x, gfw.y), 1e-3), gcls >= 0.0);
                     albedo *= 2.0; // 閃光は近くの強い光なので、暗い路面でも照らされた形が分かる程度に
                 }
                 else if (mat > 6.5) c = CutFace(i, fac, seed, litRatio, albedo);

@@ -40,6 +40,8 @@ Shader "MRP/FlightPost"
         float4 _MbV0, _MbV1, _MbV2, _MbV3;      // その機体が前のコマから画面の上を動いた分
         float4 _Fx;     // 映像の演出: x = 真ん中から外へ流れるぼけ / y = レンズの色ずれ / z = 白飛び / w = 上下の黒い帯 (画面の高さに対する片側の割合)
         float4 _Fx2;    // x = 周りの暗がり / y = 色を抜く / z = 縦横比
+        float4 _Rain;   // 雨の幕: xyz = カメラから見た雨粒の速さ (落ちる速さ = 1・x 右 y 上 z 奥) / w = 降り方 (0 = 無し)
+        float4 _Rain2;  // x = 時計 (秒) / y = tan(画角 / 2) / z = 縦横比
 
         struct appdata { float4 vertex : POSITION; };
         struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -56,6 +58,17 @@ Shader "MRP/FlightPost"
         half Luma(half3 c) { return dot(c, half3(0.2126, 0.7152, 0.0722)); }
         // 数でない値は 0 に、大きすぎる値は上限に (max を先に掛けると、数でない値が 0 の側へ落ちる)
         half3 Sane(half3 c) { return min(max(c, 0.0), 64.0); }
+
+        // 遠くの雨の幕 1 枚: 筋の向きに長い升を流し、升ごとに 1 本の細い筋を置く (升の半分は空ける)
+        half RainSheet(float2 p, float2 dir, float dens, float lenK, float speed, float seed)
+        {
+            float2 g = float2(dot(p, float2(-dir.y, dir.x)) * dens, dot(p, dir) * dens * lenK - _Rain2.x * speed);
+            float2 id = floor(g);
+            float2 f = g - id;
+            float h = frac(sin(dot(id + seed, float2(127.1, 311.7))) * 43758.5453);
+            float l = saturate(1.0 - abs(f.x - 0.5 - (h - 0.5) * 0.7) * 9.0);
+            return l * smoothstep(0.0, 0.25, f.y) * smoothstep(1.0, 0.5, f.y) * step(0.45, frac(h * 13.7));
+        }
 
         // 画素ごとに決まった揺らぎ (0..1)。歩みの始まりと階調の段を散らす
         float Ign(float2 px) { return frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715)))); }
@@ -287,6 +300,23 @@ Shader "MRP/FlightPost"
                     float2 q = (i.uv - 0.5) * float2(_Post7.z, 1.0);
                     float side = dot(q, _Post6.zw) / (0.5 * max(_Post7.z, 1.0));
                     c += _SunCol.rgb * _Post7.x * (0.5 * _Post7.y * exp((side - 1.0) * 3.2) + 0.05);
+                }
+                if (_Rain.w > 0.0)
+                {
+                    // 雨粒が画面の上を動く向き (見下ろすほど 1 点へ集まる)。視線が雨の向きに近い所は筋にならないので薄める
+                    float2 tp = (i.uv - 0.5) * 2.0 * float2(_Rain2.z, 1.0) * _Rain2.y;
+                    float2 dv = _Rain.xy - tp * _Rain.z;
+                    float sp = length(dv);
+                    float2 dir = dv / max(sp, 1e-4);
+                    float2 q = tp / _Rain2.y;
+                    half r = RainSheet(q, dir, 34.0, 0.1, 2.4 * sp, 3.1) * 0.5 + RainSheet(q, dir, 62.0, 0.085, 1.9 * sp, 17.7) * 0.36
+                        + RainSheet(q, dir, 110.0, 0.075, 1.5 * sp, 41.3) * 0.24;
+                    // 風で雨の濃い所と薄い所が流れる
+                    half gust = 0.65 + 0.35 * sin(dot(q, float2(1.7, 0.6)) * 1.3 + _Rain2.x * 0.7) * sin(q.x * 0.9 - _Rain2.x * 0.43 + 1.0);
+                    // 筋は後ろの明かりを通して光る (暗い所の前ではほとんど見えない)
+                    c += half3(0.55, 0.62, 0.75) * (r * gust * _Rain.w * smoothstep(0.15, 0.6, sp) * (0.07 + 0.6 * Luma(c)));
+                    // 雨の夜の色: 少し色が抜け、冷たい方へ寄る
+                    c = lerp(c, Luma(c) * half3(0.88, 0.98, 1.12), 0.38 * _Rain.w);
                 }
                 c *= _Post.w;
                 if (_Fx2.y > 0.0) c = lerp(c, Luma(c).xxx, _Fx2.y);

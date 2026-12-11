@@ -252,6 +252,44 @@ internal static class FlightPost
         _shaftMat.SetVector(_post3Id, new Vector4(ShaftLen, rad, _aspect, 0.93f));
         _composite.SetVector(_post2Id, new Vector4(sx, sy, k * ShaftK, _sharp));
         TickWarp(cx, cy, cz, qx, qy, qz, qw, fov);
+        TickRain(cx, cy, cz, qx, qy, qz, qw, fov);
+    }
+
+    // 遠くの雨の幕 (画面の上に重ねる細い筋)。k = 降り方 (0..1)。筋の向きは、カメラから見た雨粒の速さ (落ちる速さ − カメラの速さ) から決める
+    internal static float RainK;
+    private const float RainFall = 9f;
+    private static readonly int _rainId = Shader.PropertyToID("_Rain"), _rain2Id = Shader.PropertyToID("_Rain2");
+    private static bool _rainWritten, _rainHas;
+    private static long _rainStamp;
+    private static float _rainX, _rainY, _rainZ, _rainVx, _rainVy, _rainVz, _rainClock;
+
+    private static void TickRain(float cx, float cy, float cz, float qx, float qy, float qz, float qw, float fov)
+    {
+        if (RainK <= 0f)
+        {
+            _rainHas = false;
+            if (_rainWritten) { _rainWritten = false; _composite.SetVector(_rainId, default); }
+            return;
+        }
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        float dt = _rainHas ? (float)((now - _rainStamp) / (double)System.Diagnostics.Stopwatch.Frequency) : 0f;
+        _rainStamp = now;
+        float dx = cx - _rainX, dy = cy - _rainY, dz = cz - _rainZ;
+        // カットの切り替わり (1 フレームに大きく跳ぶ) と止まったフレームでは、前の速さのまま
+        if (_rainHas && dt > 1e-4f && dt < 0.25f && dx * dx + dy * dy + dz * dz < (400f * dt + 2f) * (400f * dt + 2f))
+        {
+            _rainVx = dx / dt; _rainVy = dy / dt; _rainVz = dz / dt;
+        }
+        else if (!_rainHas) _rainVx = _rainVy = _rainVz = 0f;
+        _rainX = cx; _rainY = cy; _rainZ = cz;
+        _rainHas = true;
+        _rainClock += Math.Min(dt, 0.1f);
+        if (_rainClock > 600f) _rainClock -= 600f;
+        float vx = -_rainVx / RainFall, vy = (-RainFall - _rainVy) / RainFall, vz = -_rainVz / RainFall;
+        Rot(-qx, -qy, -qz, qw, ref vx, ref vy, ref vz);
+        _composite.SetVector(_rainId, new Vector4(vx, vy, vz, Math.Min(RainK, 1f)));
+        _composite.SetVector(_rain2Id, new Vector4(_rainClock, (float)Math.Tan(fov * 0.5 * Math.PI / 180.0), _aspect, 0f));
+        _rainWritten = true;
     }
 
     // 空気の揺らぎ (柱の熱・衝撃の殻) と、画面の外の化物が強く光る時の眩しさ。何も無い間は値を書かない

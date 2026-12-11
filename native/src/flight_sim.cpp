@@ -734,39 +734,63 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
         float sp = len(app);
         V3 dir = norm(app, rot(camQ, v3(0, 0, 1)));
         float L = sp * P[PDustStreak] + 0.25f;
-        // 霧雨: 塵の一部を、カメラのまわりの小さな箱で巻き戻る雨粒にする (風に流されながら 1 秒に 7 m 落ちる)
+        // 雨: 塵の一部を、カメラのまわりの箱で巻き戻る雨粒にする (風に流されながら 1 秒に RainFall m 落ちる)。
+        // 筋の長さ = 見る側から見た雨粒の速さ × シャッターの開いている時間。映像の間はカメラが船から離れるので、カメラの動きで測る
         float rain = clampf(w->wx[10], 0, 1);
         int rainN = (int)(MaxDust * 0.85f * rain);
-        const float DR = 46.0f;
-        V3 rainV = windV - v3(0, 7.0f, 0);
-        V3 rapp = shipV - rainV;
+        // 近くの太い粒・中ほど・遠くの細かい粒の 3 層 (箱の大きさは巻き戻しの周期 8280 の約数)。余裕の小さい端末は層を減らす
+        static const float RainBox[3] = { 46.0f, 18.0f, 120.0f }, RainWide[3] = { 0.03f, 0.016f, 0.075f },
+            RainNear[3] = { 2.0f, 0.8f, 24.0f }, RainAlpha[3] = { 0.62f, 0.4f, 0.5f }, RainLen[3] = { 1.0f, 0.8f, 1.7f };
+        int rainLayers = w->fxScale > 0.7f ? 3 : (w->fxScale > 0.4f ? 2 : 1);
+        V3 rainV = windV - v3(0, RainFall, 0);
+        V3 rapp = (w->cineCam ? ld(w->rainCamV) : shipV) - rainV;
         V3 rdir = norm(rapp, v3(0, 1, 0));
-        float rL = len(rapp) * 0.045f + 0.5f;
+        // 速く動くカメラからは筋が長く伸びるが、長すぎると画面を横切る傷に見えるので 2.4 m で頭を打ち、その分だけ薄くする
+        float rL0 = len(rapp) * 0.033f + 0.12f, rL = rL0 < 2.4f ? rL0 : 2.4f;
+        float rFast = rL0 > 2.4f ? 2.4f / rL0 : 1.0f;
         for (int i = 0; i < MaxDust && n < a->fxCap; i++)
         {
             bool drop = i < rainN;
-            float B = drop ? DR : D;
+            if (drop)
+            {
+                V3 d0 = ld(w->dust[i]);
+                // 粒ごとの明るさの違い (同じ粒はいつも同じ値)
+                float var = 0.55f + 0.45f * (i * 0.6180339f - floorf(i * 0.6180339f));
+                for (int l = 0; l < rainLayers && n < a->fxCap; l++)
+                {
+                    float B = RainBox[l];
+                    // 層ごとに座標の並びを入れ替えて、同じ粒が層の間で重ならないようにする
+                    V3 d = (l == 0 ? d0 : l == 1 ? v3(d0.z + 7.3f, d0.x + 3.1f, d0.y) : v3(d0.y + 41.0f, d0.z + 17.0f, d0.x)) + off;
+                    d.y -= w->rainAcc;
+                    V3 rel = d - cam;
+                    rel.x -= B * floorf(rel.x / B + 0.5f);
+                    rel.y -= B * floorf(rel.y / B + 0.5f);
+                    rel.z -= B * floorf(rel.z / B + 0.5f);
+                    float dist = len(rel);
+                    float near = clampf((dist - RainNear[l]) / (RainNear[l] * 2.5f), 0, 1), far = clampf(1.0f - (dist - B * 0.25f) / (B * 0.25f), 0, 1);
+                    float al = near * far * RainAlpha[l] * rain * var * rFast;
+                    if (al < 0.02f) continue;
+                    V3 p = cam + rel;
+                    // 雨粒は空の残り明かりを通す冷たい灰の筋
+                    uint8_t col[4] = { (uint8_t)(138 * al), (uint8_t)(150 * al), (uint8_t)(172 * al), 0 };
+                    V3 side = norm(cross(rdir, rel * -1.0f), cr) * RainWide[l];
+                    V3 tail = p - rdir * (rL * RainLen[l]);
+                    V3 vs[4] = { tail - side, tail + side, p + side, p - side };
+                    PutQuad(out, n++, vs, col, uvStreak);
+                }
+                continue;
+            }
+            float B = D;
             V3 d = ld(w->dust[i]) + off;
-            if (drop) d.y -= w->rainAcc;
             V3 rel = d - cam;
             rel.x -= B * floorf(rel.x / B + 0.5f);
             rel.y -= B * floorf(rel.y / B + 0.5f);
             rel.z -= B * floorf(rel.z / B + 0.5f);
             float dist = len(rel);
-            float near = clampf((dist - (drop ? 2.0f : 4.0f)) / (drop ? 5.0f : 10.0f), 0, 1), far = clampf(1.0f - (dist - B * 0.25f) / (B * 0.25f), 0, 1);
-            float al = near * far * (drop ? 0.55f * rain : P[PDustAlpha]);
+            float near = clampf((dist - 4.0f) / 10.0f, 0, 1), far = clampf(1.0f - (dist - B * 0.25f) / (B * 0.25f), 0, 1);
+            float al = near * far * P[PDustAlpha];
             if (al < 0.02f) continue;
             V3 p = cam + rel;
-            if (drop)
-            {
-                // 雨粒は下の街明かりと霞の色を受けた薄い灰の筋
-                uint8_t col[4] = { (uint8_t)(150 * al), (uint8_t)(128 * al), (uint8_t)(136 * al), 0 };
-                V3 side = norm(cross(rdir, rel * -1.0f), cr) * 0.035f;
-                V3 tail = p - rdir * rL;
-                V3 vs[4] = { tail - side, tail + side, p + side, p - side };
-                PutQuad(out, n++, vs, col, uvStreak);
-                continue;
-            }
             // 宇宙は星明かりの青白・夜の街は下の赤い明かりを受けた色
             float dr = P[PDustRed];
             uint8_t col[4] = { (uint8_t)((170 + 70 * dr) * al), (uint8_t)((190 - 120 * dr) * al), (uint8_t)((230 - 150 * dr) * al), 0 };
@@ -5282,10 +5306,10 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
     {
         V3 wv = WindAt(w, ld(w->ship[a->local].p));
         float d3[3] = { wv.x, wv.y, wv.z };
-        // 巻き戻しの周期は霧の升 120・塵の箱 180・雨の箱 46 の公倍数 (巻き戻した瞬間に模様が跳ばない)
+        // 巻き戻しの周期は霧の升 120・塵の箱 180・雨の箱 18 / 46 / 120 の公倍数 (巻き戻した瞬間に模様が跳ばない)
         for (int k = 0; k < 3; k++) w->windAcc[k] = (float)fmod(w->windAcc[k] + d3[k] * dt, 8280.0);
     }
-    if (w->wx[10] > 0) w->rainAcc = (float)fmod(w->rainAcc + 7.0f * dt, 8280.0);
+    if (w->wx[10] > 0) w->rainAcc = (float)fmod(w->rainAcc + RainFall * dt, 8280.0);
     a->steps = steps;
     // 描く位置 = 最後の刻み + 刻みの余りの分だけ進めた所 (画面の更新が刻みと合わない時のがたつきを消す)
     for (int k = 0; k < w->shipN; k++)
@@ -5388,6 +5412,15 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
     WriteBolts(w, a, cpo);
     {
         int li0 = a->local >= 0 && a->local < w->shipN ? a->local : 0;
+        // 表のカメラの速さ (雨の筋の向きと長さに使う)。カットの切り替わり (1 フレームに大きく跳ぶ) は前の値のまま
+        if (w->cineCam)
+        {
+            V3 cp = ld(w->cineCamP), dv = cp - ld(w->rainCamP);
+            if (w->rainCamOk && dt > 1e-4f && len(dv) < 400.0f * dt + 2.0f) st(w->rainCamV, dv * (1.0f / dt));
+            st(w->rainCamP, cp);
+            w->rainCamOk = 1;
+        }
+        else w->rainCamOk = 0;
         WriteFx(w, a, cpo, cq, ld(w->ship[li0].v));
     }
     if (a->lightOut) WriteLights(w, a->lightOut);

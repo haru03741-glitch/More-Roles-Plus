@@ -454,14 +454,16 @@ internal static unsafe class FlightCity
     // 化物の力の天気 (MonsterWeather が書く): 夕暮れの色・霧雨・倒した後の晴れ間 (0..1)。街の霞の色と霞む距離を動かす
     // (霞の色は空・壁の照り返し・映り込み・霧の全部が読むので、ここで変えれば街全体が同じ空の下になる)
     private static float _wDusk, _wRain, _wClear;
+    // 映像の雨: 霞む距離はカットごとの霧の値に任せ、霞の色だけを冷たい灰へ寄せる
+    private static bool _wRainCine;
     internal static float FogDist = 520f;
     private static bool _wDirty;
 
-    internal static void Weather(float dusk, float rain, float clear)
+    internal static void Weather(float dusk, float rain, float clear, bool cine = false)
     {
-        if (Math.Abs(dusk - _wDusk) <= 0.004f && Math.Abs(rain - _wRain) <= 0.004f && Math.Abs(clear - _wClear) <= 0.004f
+        if (cine == _wRainCine && Math.Abs(dusk - _wDusk) <= 0.004f && Math.Abs(rain - _wRain) <= 0.004f && Math.Abs(clear - _wClear) <= 0.004f
             && (dusk == 0f) == (_wDusk == 0f) && (rain == 0f) == (_wRain == 0f) && (clear == 0f) == (_wClear == 0f)) return;
-        _wDusk = dusk; _wRain = rain; _wClear = clear;
+        _wDusk = dusk; _wRain = rain; _wClear = clear; _wRainCine = cine;
         _wDirty = true;
         if (Active) ApplyDark(_dark);
     }
@@ -514,11 +516,17 @@ internal static unsafe class FlightCity
         float sr = Sky.x, sg = Sky.y, sb = Sky.z, sd = Sky.w;
         sr += (0.07f - sr) * _wDusk; sg += (0.02f - sg) * _wDusk; sb += (0.013f - sb) * _wDusk;
         sr += (0.055f - sr) * _wRain * 0.5f; sg += (0.024f - sg) * _wRain * 0.5f; sb += (0.024f - sb) * _wRain * 0.5f;
-        sd += (3600f - sd) * _wRain;
+        if (!_wRainCine) sd += (3600f - sd) * _wRain;
         sr += (0.055f - sr) * _wClear; sg += (0.012f - sg) * _wClear; sb += (0.022f - sb) * _wClear;
         sd += (6500f - sd) * _wClear;
         sr += (0.17f - sr) * _wFog; sg += (0.12f - sg) * _wFog; sb += (0.11f - sb) * _wFog;
         sd += (_wFogDist - sd) * _wFog;
+        if (_wRainCine)
+        {
+            // 雨に煙る夜: 霧の暖かい灰から赤みを抜いて、冷たい青みの灰へ
+            float kr = _wRain * 0.85f;
+            sr += (0.082f - sr) * kr; sg += (0.098f - sg) * kr; sb += (0.125f - sb) * kr;
+        }
         _skyV.x = sr * k; _skyV.y = sg * k; _skyV.z = sb * k; _skyV.w = sd;
         Shader.SetGlobalVector(_skyId, _skyV);
         // 縁の光と塵は 0.02 刻みで変わった時だけ (シムへ値を渡し直すのは重い)
