@@ -655,11 +655,25 @@ internal static unsafe class Arena
         _retCharge.gameObject.SetActive(false);
         _chargeK = -1;
         // 化物の人の画面: 遠くて小さい相手の船に付ける印 (内向きの山形を赤で小さく)
-        _foeMark = Reticle("MrpFlightFoeMark", 1f, "flt_ret_foe", out var foeR);
-        foeR.color = new Color32(255, 110, 90, 235);
-        foeR.sortingOrder = 98;
+        // 色は船の噴射と同じ水色 (街・花びら・照準の赤や緑と混ざらない)。暗い影を 1 枚敷いて、明るい柱や花びらの上でも読めるようにする
+        _foeMark = Reticle("MrpFlightFoeMark", 1f, "flt_ret_foe", out _foeR);
+        _foeR.color = FoeColor;
+        _foeR.sortingOrder = 98;
+        _foeFull = _foeR.sprite;
+        // 画面の外にいる時の矢印 = 同じ絵の山形 1 つ (下向き) を切り出して、船のいる向きへ回す
+        if (!_foeArrow && _foeFull) _foeArrow = Sprite.Create(_foeFull.texture, new Rect(96f, 176f, 64f, 64f), new Vector2(0.5f, 0.5f), RetPpu, 0, SpriteMeshType.FullRect);
+        if (_foeArrow) _foeArrow.hideFlags |= HideFlags.HideAndDontSave;
+        var foeShade = new GameObject("MrpFlightFoeShade") { layer = Layer };
+        foeShade.transform.SetParent(_foeMark, false);
+        foeShade.transform.localPosition = new Vector3(0.06f, -0.06f, 0f);
+        _foeShadeR = foeShade.AddComponent<SpriteRenderer>();
+        _foeShadeR.sprite = _foeFull;
+        _foeShadeR.color = new Color32(0, 0, 0, 170);
+        _foeShadeR.sortingOrder = 97;
         _foeMark.gameObject.SetActive(false);
         _foeShown = false;
+        _foeEdge = false;
+        _foeAspect = Screen.height > 0 ? Screen.width / (float)Screen.height : 16f / 9f;
         _coolBack = Bar("MrpFlightBeamCoolBack", new Color32(0, 0, 0, 200), 99, out _);
         _coolFill = Bar("MrpFlightBeamCool", new Color32(245, 248, 255, 255), 100, out _coolFillR);
         _coolState = -1;
@@ -899,6 +913,13 @@ internal static unsafe class Arena
         return go.transform;
     }
 
+    // 相手の船の印: 画面の中での大きさ・画面の外の矢印の大きさ・矢印を置く縁 (上下は耐久の棒に重ならない所)
+    internal static float FoeScale = 3.4f, FoeArrowScale = 7f, FoeEdgeX = 0.9f, FoeEdgeY = 0.7f;
+    private static readonly Color32 FoeColor = new(120, 225, 255, 245);
+    private static SpriteRenderer _foeR, _foeShadeR;
+    private static Sprite _foeFull, _foeArrow;
+    private static bool _foeEdge;
+    private static float _foeAspect = 16f / 9f, _foeT;
     private const float RetNear = 30f; // 化物の照準を置く、カメラからの距離 (近くの切り捨て 0.5 より十分先・化物の体より手前)
     // カメラから p への線の上で、カメラから d の所
     private static Vector3 OnSight(Vector3 p, Vector3 cam, float d)
@@ -998,15 +1019,6 @@ internal static unsafe class Arena
     {
         MonsterView ^= 1;
         MonsterViewShownAt = Time.time;
-    }
-
-    // 化物の人の画面: 席の船が画面のどこにあるか (0..1・z < 0 はカメラの後ろ)。無ければ false
-    internal static bool FoeViewport(out Vector3 vp)
-    {
-        vp = default;
-        if (!Active || !_cam || !_root || !Monster.FoePos(out float x, out float y, out float z)) return false;
-        vp = _cam.WorldToViewportPoint(_root.transform.TransformPoint(new Vector3(x, y, z)));
-        return true;
     }
 
     private static void HideHud(bool hide)
@@ -1275,13 +1287,49 @@ internal static unsafe class Arena
                     float vx = ex - cp.x, vy = ey - cp.y, vz = ez - cp.z;
                     float cfx = 2f * (cq.x * cq.z + cq.w * cq.y), cfy = 2f * (cq.y * cq.z - cq.w * cq.x), cfz = 1f - 2f * (cq.x * cq.x + cq.y * cq.y);
                     float vl = MathF.Sqrt(vx * vx + vy * vy + vz * vz);
-                    foe = vl > 1f && (vx * cfx + vy * cfy + vz * cfz) / vl > 0.2f;
+                    foe = vl > 1f;
                     if (foe)
                     {
-                        float fk = (RetNear + 3f) / vl;
-                        _foeMark.localPosition = new Vector3(cp.x + vx * fk, cp.y + vy * fk, cp.z + vz * fk);
-                        _foeMark.localRotation = cq;
-                        _foeMark.localScale = Vector3.one * (1.5f * (RetNear + 3f) / 120f);
+                        // カメラの右・上の軸と、画面の中での位置 (−1..1)
+                        float crx = 1f - 2f * (cq.y * cq.y + cq.z * cq.z), cry = 2f * (cq.x * cq.y + cq.w * cq.z), crz = 2f * (cq.x * cq.z - cq.w * cq.y);
+                        float cux = 2f * (cq.x * cq.y - cq.w * cq.z), cuy = 1f - 2f * (cq.x * cq.x + cq.z * cq.z), cuz = 2f * (cq.y * cq.z + cq.w * cq.x);
+                        float dz = vx * cfx + vy * cfy + vz * cfz, dx = vx * crx + vy * cry + vz * crz, dy = vx * cux + vy * cuy + vz * cuz;
+                        float th = MathF.Tan(_fov * 0.008726646f), tw = th * _foeAspect;
+                        float fd = RetNear + 3f, fs = fd / 120f;
+                        float nx = dz > 1f ? dx / (dz * tw) : 9f, ny = dz > 1f ? dy / (dz * th) : 9f;
+                        bool edge = nx > FoeEdgeX || nx < -FoeEdgeX || ny > FoeEdgeY || ny < -FoeEdgeY;
+                        if (edge != _foeEdge)
+                        {
+                            _foeEdge = edge;
+                            _foeR.sprite = edge ? _foeArrow : _foeFull;
+                            _foeShadeR.sprite = _foeR.sprite;
+                        }
+                        if (!edge)
+                        {
+                            float fk = fd / vl;
+                            _foeMark.localPosition = new Vector3(cp.x + vx * fk, cp.y + vy * fk, cp.z + vz * fk);
+                            _foeMark.localRotation = cq;
+                            _foeMark.localScale = Vector3.one * (FoeScale * fs);
+                        }
+                        else
+                        {
+                            // 画面の外・後ろ: 船のいる向き (画面の上での向き) の縁に矢印を置き、ゆっくり脈を打たせる
+                            float ax = dx / tw, ay = dy / th;
+                            float al = MathF.Sqrt(ax * ax + ay * ay);
+                            if (al < 1e-4f) { ax = 0f; ay = -1f; al = 1f; }
+                            ax /= al; ay /= al;
+                            float kx = MathF.Abs(ax) > 1e-4f ? FoeEdgeX / MathF.Abs(ax) : 1e9f, ky = MathF.Abs(ay) > 1e-4f ? FoeEdgeY / MathF.Abs(ay) : 1e9f;
+                            float ek = kx < ky ? kx : ky;
+                            float lx = ax * ek * tw * fd, ly = ay * ek * th * fd;
+                            _foeMark.localPosition = new Vector3(cp.x + crx * lx + cux * ly + cfx * fd, cp.y + cry * lx + cuy * ly + cfy * fd, cp.z + crz * lx + cuz * ly + cfz * fd);
+                            // 切り出した山形は下向き → 船の向きへ回す (カメラの向きに、前の軸まわりの回転を掛ける)
+                            float ha = (MathF.Atan2(ay * th, ax * tw) + 1.5707964f) * 0.5f;
+                            float hs = MathF.Sin(ha), hc = MathF.Cos(ha);
+                            _foeMark.localRotation = new Quaternion(cq.x * hc + cq.y * hs, cq.y * hc - cq.x * hs, cq.z * hc + cq.w * hs, cq.w * hc - cq.z * hs);
+                            _foeT += Time.deltaTime;
+                            float pulse = 1f + 0.18f * MathF.Sin(_foeT * 7f);
+                            _foeMark.localScale = Vector3.one * (FoeArrowScale * fs * pulse);
+                        }
                     }
                 }
                 if (foe != _foeShown) { _foeShown = foe; _foeMark.gameObject.SetActive(foe); }

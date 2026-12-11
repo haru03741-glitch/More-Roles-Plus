@@ -9,7 +9,7 @@ namespace MoreRolesPlus.Flight;
 
 // 化物との戦い (本番と練習戦) の 3D の間の画面。シューティングの定石の並びに、計器の細い線を少し混ぜる:
 //   上の真ん中 = 残り時間 (大きく) と相手の耐久の棒 (席の人には出さず、本編のタスクの棒の場所に出す = FlightHijack)・下の真ん中 = 自分の耐久の棒・
-//   下 = 入ってから少しの間だけ操作の案内・化物の人には画面の外にいる席の船への矢印と、見え方を替えた時の名前。
+//   下 = 入ってから少しの間だけ操作の案内・化物の人には見え方を替えた時の名前 (相手の船の印と画面の外の矢印は Arena が 3D の中に出す)。
 // 2D の札 (HudReadout の「残り・船体・化物」) は 3D の間は出さない (Battle / Spar の TickReadout)。
 // 部品は HudManager の子なので、場面が替わると壊れ、次に要る時に作り直す (_top が null に見える)。
 internal static class FlightHud
@@ -19,7 +19,7 @@ internal static class FlightHud
     private static readonly Color AbyssCol = new(0.86f, 0.22f, 0.32f), HullCol = new(0.45f, 0.95f, 0.75f), Rim = new(1f, 1f, 1f, 0.35f);
 
     private static GameObject _top, _low, _mid, _topBar;
-    private static TextMeshPro _timer, _goal, _topLabel, _topPct, _lowLabel, _lowPct, _hint, _view, _arrow;
+    private static TextMeshPro _timer, _goal, _topLabel, _topPct, _lowLabel, _lowPct, _hint, _view;
     private static SpriteRenderer _topFill, _lowFill;
     private static Sprite _white;
     private static float _enteredAt = -1f;
@@ -77,31 +77,6 @@ internal static class FlightHud
         float tv = Time.time - Arena.MonsterViewShownAt;
         if (abyss && tv < ViewSec) _view.text = new Text(Arena.MonsterView == 1 ? "Battle.Hud.ViewEye" : "Battle.Hud.ViewTurret");
         SetAlpha(_view, abyss ? Fade(tv, ViewSec) : 0f);
-        TickArrow(abyss);
-    }
-
-    // 化物の人: 席の船が画面の外 (かカメラの後ろ) にいる間、その向きの画面の縁に矢印
-    private static void TickArrow(bool abyss)
-    {
-        bool on = false;
-        if (abyss && Arena.FoeViewport(out var vp))
-        {
-            var d = new Vector2(vp.x - 0.5f, vp.y - 0.5f);
-            if (vp.z < 0f) d = -d;
-            bool inside = vp.z > 0f && Mathf.Abs(d.x) < 0.45f && Mathf.Abs(d.y) < 0.42f;
-            if (!inside && d.sqrMagnitude > 1e-6f)
-            {
-                var cam = Camera.main;
-                float hh = cam ? cam.orthographicSize : 3f, hw = hh * (cam ? cam.aspect : 16f / 9f);
-                // 縁から少し内側の楕円の上
-                d.Normalize();
-                float k = 1f / Mathf.Sqrt(d.x * d.x / ((hw - 0.9f) * (hw - 0.9f)) + d.y * d.y / ((hh - 0.9f) * (hh - 0.9f)));
-                _arrow.transform.localPosition = new Vector3(d.x * k, d.y * k, -1f);
-                _arrow.transform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f);
-                on = true;
-            }
-        }
-        if (_arrow.gameObject.activeSelf != on) _arrow.gameObject.SetActive(on);
     }
 
     private static float Fade(float t, float span) => t < 0f ? 0f : t < span - 1f ? 1f : Mathf.Clamp01(span - t);
@@ -156,10 +131,6 @@ internal static class FlightHud
 
         _mid = Root("MrpFlightHudMid", AspectPosition.EdgeAlignments.Center, new Vector3(0f, 0f, -20f));
         _view = Label(src, _mid.transform, new Vector3(0f, 1.3f, 0f), 4f, 0.4f, 1.8f, TextAlignmentOptions.Center);
-        _arrow = Label(src, _mid.transform, Vector3.zero, 0.8f, 0.6f, 2.6f, TextAlignmentOptions.Center);
-        _arrow.text = "▲";
-        _arrow.color = new Color(1f, 0.43f, 0.35f);
-        _arrow.gameObject.SetActive(false);
         Show(false);
         return true;
     }
