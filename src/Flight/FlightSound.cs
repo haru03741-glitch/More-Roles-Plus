@@ -147,7 +147,8 @@ internal static class FlightSound
         {
             _cineLv += (CineEngine - _cineLv) * (1f - (float)System.Math.Exp(-dt * 5f));
             if (CineEngine <= 0f && _cineLv < 0.02f) _cineLv = 0f;
-            vol = TickJet(dt, _cineLv * Duck) ? 0f : vol * _cineLv;
+            // ほかの音が鳴る間の沈め方は浅くする (撃ち合いの間じゅう何かが鳴っているので、深く沈めると噴射が聞こえなくなる)
+            vol = TickJet(dt, _cineLv * (0.55f + 0.45f * Duck)) ? 0f : vol * _cineLv;
             rcs = 0f;
         }
         else if (_jetOn) StopJet();
