@@ -166,6 +166,19 @@ internal static unsafe class FlightCity
         return true;
     }
 
+    // 当たりの側 (C++) へ今のずれを渡す (毎フレーム・シムの前)。どれも 0 に戻ったら 1 回だけ「全部 0」を渡して止める
+    private static bool _nativeSlide;
+    internal static void SlideToNative(IntPtr world, float dt)
+    {
+        if (!_slideWide)
+        {
+            if (_nativeSlide) { _nativeSlide = false; FlightNative.CitySlide(world, null, null, null, 0f); }
+            return;
+        }
+        _nativeSlide = true;
+        fixed (float* r = _rowNow, c = _colNow, l = _liftNow) FlightNative.CitySlide(world, r, c, l, dt);
+    }
+
     // 切る線の番号 (シェーダの SlideBand と同じ式)。x = true は x の帯 (列)・false は z の帯 (行)
     internal static int BandOf(float v, bool x)
     {

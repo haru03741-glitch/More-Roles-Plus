@@ -3189,17 +3189,91 @@ void FxScrape(World* w, V3 p, V3 n, V3 v, float k)
 }
 
 // 自分の船とビル: 部品の球ごとに重なりを見て押し出す。浅い角度は擦って減速し機首が壁に沿う、正面からは大きく削れて跳ね返る
+// 街の切る線 (シェーダの SlideBand・C# の FlightCity.BandOf と同じ式)
+static int SlideBandOf(float v, float c0)
+{
+    float a = fabsf(v) - c0;
+    int k = a < 0 ? 0 : (int)floorf(a / 400.0f) + 1;
+    if (k > 11) k = 11;
+    return v < 0 ? -k : k;
+}
+// 帯の範囲 (元の街の座標)
+static void SlideBandRange(int b, float c0, float& lo, float& hi)
+{
+    if (b == 0) { lo = -c0; hi = c0; return; }
+    int k = b < 0 ? -b : b;
+    float a = c0 + 400.0f * (k - 1), e = k >= 11 ? 1e9f : a + 400.0f;
+    if (b > 0) { lo = a; hi = e; } else { lo = -e; hi = -a; }
+}
+
+// 球と、動く升の地面の塊 (rect = x0 x1 z0 z1・上の面 top・下は底なし)。返り値 = 重なりの深さ
+static float PrismSphere(const float* rect, float top, V3 p, float r, bool rising, V3* nOut)
+{
+    V3 q = v3(clampf(p.x, rect[0], rect[1]), fminf(p.y, top), clampf(p.z, rect[2], rect[3]));
+    V3 d = p - q;
+    float d2 = dot(d, d);
+    if (d2 >= r * r) return 0;
+    if (d2 > 1e-8f) { float dl = sqrtf(d2); *nOut = d * (1.0f / dl); return r - dl; }
+    // 中心が塊の中: 上の面か、一番近い横の面から出す
+    float pen[5] = { top - p.y, p.x - rect[0], rect[1] - p.x, p.z - rect[2], rect[3] - p.z };
+    int m = 0;
+    // 上がってくる地面に飲まれた時は、浅ければ上へ出す (横の面が近くても、下から突き上げられた形にする)
+    if (!(rising && pen[0] < 4.0f * r))
+        for (int f = 1; f < 5; f++) if (pen[f] < pen[m]) m = f;
+    *nOut = m == 0 ? v3(0, 1, 0) : m == 1 ? v3(-1, 0, 0) : m == 2 ? v3(1, 0, 0) : m == 3 ? v3(0, 0, -1) : v3(0, 0, 1);
+    return pen[m] + r;
+}
+
+// 動く街に当たった時の傷の倍率 (止まった壁の全速の正面 22 に対して。船体の 2 割弱 = 1 回で落ちない)
+const float SlideCrashMul = 4.0f;
+const float SlideHitGap = 1.0f;
+
+static void CityShipAt(World* w, Ship& s, int idx, V3& p, Q4& q, float dt, V3 wallV, const float* rect, float prismTop);
+
+// 自分の船とビル。街が動いている間は、近くの升ごとに「元の街の座標」へ戻して同じ処理を回す (升の動く速さを壁の速さとして渡す)
 void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
+{
+    s.scrapeT -= dt;
+    s.touchT -= dt;
+    if (s.slideHitT > 0) s.slideHitT -= dt;
+    if (!w->city) return;
+    if (!w->slideOn) { CityShipAt(w, s, idx, p, q, dt, v3(0, 0, 0), nullptr, -1e9f); return; }
+    float R = w->model[s.model].bound;
+    for (int bz = -11; bz <= 11; bz++)
+    {
+        float z0, z1; SlideBandRange(bz, 400.0f, z0, z1);
+        for (int bx = -11; bx <= 11; bx++)
+        {
+            float dz = w->slideCol[bx + 12];
+            if (p.z - dz + R < z0 || p.z - dz - R > z1) continue;
+            float x0, x1; SlideBandRange(bx, 540.0f, x0, x1);
+            float dx = w->slideRow[bz + 12];
+            if (p.x - dx + R < x0 || p.x - dx - R > x1) continue;
+            bool lifts = bx >= -4 && bx <= 4 && bz >= -4 && bz <= 4;
+            int li = (bz + 4) * 9 + bx + 4;
+            float dy = lifts ? w->slideLift[li] : 0.0f;
+            V3 D = v3(dx, dy, dz), V = v3(w->slideRowV[bz + 12], lifts ? w->slideLiftV[li] : 0.0f, w->slideColV[bx + 12]);
+            float rect[4] = { x0, x1, z0, z1 };
+            V3 pl = p - D;
+            // 上がった升は地面の塊としても当たる (横の壁と上の面)
+            float G = w->prm[PGroundY] > -1e5f ? w->prm[PGroundY] : -1e9f;
+            CityShipAt(w, s, idx, pl, q, dt, V, rect, dy > 0.5f ? G : -1e9f);
+            p = pl + D;
+        }
+    }
+}
+
+// rect = この升の範囲 (null = 街の全部)・wallV = 升の動く速さ・prismTop = 升の地面の高さ (-1e9 = 地面の塊は当てない)。p は升と一緒に動く座標
+static void CityShipAt(World* w, Ship& s, int idx, V3& p, Q4& q, float dt, V3 wallV, const float* rect, float prismTop)
 {
     const CityCol* c = w->city;
     const float* P = w->prm;
     const Model& m = w->model[s.model];
     float R = m.bound;
-    s.scrapeT -= dt;
-    s.touchT -= dt;
-    if (!c || p.y - R > c->top) return;
+    bool prism = rect && prismTop > -1e8f;
+    if (!c || (p.y - R > c->top && !prism)) return;
     int i0, j0, i1, j1;
-    if (!CityCells(c, p.x - R, p.z - R, p.x + R, p.z + R, i0, j0, i1, j1)) return;
+    if (!CityCells(c, p.x - R, p.z - R, p.x + R, p.z + R, i0, j0, i1, j1)) { if (!prism) return; i0 = j0 = 0; i1 = j1 = -1; }
     // 粗い球に届く箱だけを候補に (同じ箱が隣の升にも入っているので重ねない)
     int cand[96], candN = 0;
     for (int j = j0; j <= j1; j++)
@@ -3210,6 +3284,13 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
             {
                 int b = c->item[k];
                 const CityBox& bx = c->box[b];
+                // 升ごとに回す時は、この升に建っている箱だけ (箱の軸の位置で決める)
+                if (rect)
+                {
+                    float mx = (bx.mn[0] + bx.mx[0]) * 0.5f, mz = (bx.mn[2] + bx.mx[2]) * 0.5f;
+                    float wx = bx.pv[0] + bx.rc * mx - bx.rs * mz, wz = bx.pv[1] + bx.rs * mx + bx.rc * mz;
+                    if (wx < rect[0] || wx > rect[1] || wz < rect[2] || wz > rect[3]) continue;
+                }
                 float lx, lz; CityToBox(bx, p.x, p.z, lx, lz);
                 V3 lp = v3(lx, p.y, lz);
                 V3 qp = v3(clampf(lx, bx.mn[0], bx.mx[0]), clampf(p.y, bx.mn[1], bx.mx[1]), clampf(lz, bx.mn[2], bx.mx[2]));
@@ -3219,31 +3300,39 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
                 if (!dup) cand[candN++] = b;
             }
         }
-    if (candN == 0) return;
+    if (candN == 0 && !prism) return;
+    bool moving = dot(wallV, wallV) > 1e-4f;
     for (int iter = 0; iter < 2; iter++)
     {
         float deep = 0; V3 n = v3(0, 1, 0), hp = p; int box = -1, sec = -1;
+        bool ground = false;
         for (int j = 0; j < m.sphN; j++)
         {
             V3 sc = p + rot(q, ld(m.sph[j].c));
             V3 sn = v3(0, 1, 0); int sb = -1;
-            float d = CitySphere(c, sc, m.sph[j].r, cand, candN, &sn, &sb);
-            if (d > deep) { deep = d; n = sn; box = sb; hp = sc - sn * (m.sph[j].r - d); sec = m.sph[j].sector; }
+            float d = candN > 0 ? CitySphere(c, sc, m.sph[j].r, cand, candN, &sn, &sb) : 0.0f;
+            if (d > deep) { deep = d; n = sn; box = sb; hp = sc - sn * (m.sph[j].r - d); sec = m.sph[j].sector; ground = false; }
+            if (prism)
+            {
+                d = PrismSphere(rect, prismTop, sc, m.sph[j].r, wallV.y > 0, &sn);
+                if (d > deep) { deep = d; n = sn; box = -1; hp = sc - sn * (m.sph[j].r - d); sec = m.sph[j].sector; ground = true; }
+            }
         }
         // 船がぶつかった傷: 区画 = 一番深く当たった球の区画 (無ければ 0xFF)・自分の弾の印 (0x10000) は立てない
         int hitC = sec >= 0 && sec < 0xFF ? sec : 0xFF;
-        if (deep <= 0 || box < 0) break;
+        if (deep <= 0 || (box < 0 && !ground)) break;
         p = p + n * deep;
         if (iter > 0) continue;
         // 新しくぶつかったか (触れ続けている間は跳ね返りと回りを出さず、壁に沿って擦る)
         bool fresh = s.touchT <= 0;
         s.touchT = 0.25f;
         V3 fwd = rot(q, v3(0, 0, 1));
-        V3 v = fwd * s.speed + ld(s.bumpV) + ld(s.slipV);
+        // 壁と一緒に動く目で見た速さ (止まった船に壁が来ても当たる)
+        V3 v = fwd * s.speed + ld(s.bumpV) + ld(s.slipV) - wallV;
         float vn = dot(v, n);
         if (vn >= 0) continue;
         float impact = -vn;
-        int bld = c->box[box].bld;
+        int bld = box >= 0 ? c->box[box].bld : -1;
         float k = clampf(impact / (P[PBoost] > 1 ? P[PBoost] : 1), 0, 1);
         // 壁が押し返す撃力 (質量 1 あたり): 垂直な速さを打ち消して係数の分だけ跳ね返る。
         // 斜めに当たった分は摩擦で壁に沿う速さが減る (撃力 × 摩擦係数まで)。触れ続けている間は跳ね返らない
@@ -3253,7 +3342,7 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
         float vtl = len(vt);
         V3 J = n * jn;
         if (fresh && vtl > 1e-4f) J = J - vt * (fminf(P[PCrashFriction] * jn, vtl) / vtl);
-        V3 v2 = v + J;
+        V3 v2 = v + J + wallV; // 世界の速さへ戻す (壁に押された分が残る)
         if (fresh)
         {
             // 当たった所が重心からずれていれば向きが回る (腕 × 撃力・慣性は半径 0.4 R の塊)。
@@ -3274,7 +3363,10 @@ void CityShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
         if (fresh && impact > 2.0f)
         {
             // 傷みは垂直な速さの 2 乗 (かすりは軽く、全速の正面は重い)
-            float dmg = P[PCrashDamage] * k * k;
+            // 動く街の大きな傷は 1 秒に 1 回まで (突き上げる地面に乗って何度も弾んでも、1 回の技で落ちない)。その間は止まった壁と同じ傷
+            bool heavy = moving && s.slideHitT <= 0;
+            if (heavy) s.slideHitT = SlideHitGap;
+            float dmg = P[PCrashDamage] * k * k * (heavy ? SlideCrashMul : moving ? 0.0f : 1.0f);
             bool crash = impact > P[PCrashSpeed];
             if (crash)
             {
@@ -4783,7 +4875,37 @@ MRP_API void mrp_flt_burn(World* w, const float* p, const float* n, int32_t bld)
 }
 
 // 街の当たりを貸す (null = 外す)。街は場面を出るまで生きている
-MRP_API void mrp_flt_city(World* w, const CityCol* c) { if (w) w->city = c; }
+MRP_API void mrp_flt_city(World* w, const CityCol* c) { if (w) { w->city = c; w->slideOn = 0; } }
+
+// 街の帯のずれと升の上下を渡す (row / col = 24 個・lift = 81 個・描く側と同じ値)。速さは前に渡した値との差から出す。
+// row = null で全部 0 に戻す
+MRP_API void mrp_flt_city_slide(World* w, const float* row, const float* col, const float* lift, float dt)
+{
+    if (!w) return;
+    if (!row || !col || !lift)
+    {
+        memset(w->slideRow, 0, sizeof(w->slideRow)); memset(w->slideCol, 0, sizeof(w->slideCol)); memset(w->slideLift, 0, sizeof(w->slideLift));
+        memset(w->slideRowV, 0, sizeof(w->slideRowV)); memset(w->slideColV, 0, sizeof(w->slideColV)); memset(w->slideLiftV, 0, sizeof(w->slideLiftV));
+        w->slideOn = 0;
+        return;
+    }
+    float inv = dt > 1e-4f ? 1.0f / dt : 0.0f;
+    int on = 0;
+    for (int i = 0; i < 24; i++)
+    {
+        float r = row[i] == row[i] ? row[i] : 0.0f, cl = col[i] == col[i] ? col[i] : 0.0f;
+        w->slideRowV[i] = clampf((r - w->slideRow[i]) * inv, -400.0f, 400.0f); w->slideRow[i] = r;
+        w->slideColV[i] = clampf((cl - w->slideCol[i]) * inv, -400.0f, 400.0f); w->slideCol[i] = cl;
+        if (r != 0 || cl != 0) on = 1;
+    }
+    for (int i = 0; i < 81; i++)
+    {
+        float l = lift[i] == lift[i] ? lift[i] : 0.0f;
+        w->slideLiftV[i] = clampf((l - w->slideLift[i]) * inv, -400.0f, 400.0f); w->slideLift[i] = l;
+        if (l != 0) on = 1;
+    }
+    w->slideOn = on;
+}
 
 MRP_API void mrp_flt_view(World* w, const float* v6) { memcpy(w->view, v6, sizeof(float) * 6); }
 

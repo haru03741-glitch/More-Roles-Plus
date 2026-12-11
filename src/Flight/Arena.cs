@@ -1096,6 +1096,7 @@ internal static unsafe class Arena
         if (leave && !Battle.LocksLeave) { Exit(); return; }
         if (MonsterRooted && LocalModel == 1) AimToRate(ref input);
         Monster.TickLocal(_world, _local, LocalModel, ref input, Time.deltaTime);
+        FlightCity.SlideToNative(_world, Time.deltaTime);
         if (Spar.On)
         {
             Spar.Tick(_world, Time.deltaTime);

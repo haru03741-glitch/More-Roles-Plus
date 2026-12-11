@@ -179,6 +179,7 @@ struct Ship
     float bumpV[3];              // ビルにぶつかって跳ね返る速さ (世界の向き・すぐ減る)
     float scrapeT;               // 擦った火花と削れの出来事の間隔
     float touchT;                // ビルに触れてからの残り (0 より大きい間は触れ続けている扱い・新しくぶつかったとしない)
+    float slideHitT;             // 動く街に当たってからの残り (0 より大きい間は、動く街の傷を重ねない)
     // 撃たれた跡 (船の中の位置・半径・熱 1→0)。煙と火 (化物は傷から漏れる光と血) はここから出て、シェーダが焦げ跡を描く
     float scarP[MaxScars][3], scarR[MaxScars], scarHeat[MaxScars];
     int32_t scarN, scarNext;
@@ -297,6 +298,9 @@ struct World
     float dust[MaxDust][3];
     FlashLight light[MaxLights];
     const CityCol* city;            // 街の当たり (無い場面は null)
+    // 街の帯のずれと升の上下 (描く側と同じ値・添字 = 帯 + 12・升 = (z の帯 + 4) × 9 + (x の帯 + 4))。V = その速さ。slideOn = どれかが 0 でない
+    float slideRow[24], slideCol[24], slideLift[81], slideRowV[24], slideColV[24], slideLiftV[81];
+    int32_t slideOn;
     Ruin ruin[MaxRuins];
     Burn burn[MaxBurns];
     int32_t burnNext;
