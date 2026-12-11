@@ -29,7 +29,7 @@ internal static class FlightCine
     // 根の芯 (出ているコマだけを持つ)。節の置き物は TrackProps 番から、1 本に CurveSegs 個まで
     private struct Curve { public int Start, Frames, Points, At; public float Radius; public bool Shown; }
     private static Curve[] _curves = Array.Empty<Curve>();
-    private const int TrackProps = 12, CurveSegs = 13, MaxCurves = 4;
+    private const int TrackProps = 12, CurveSegs = 21, MaxCurves = 4;
     private static int _frames;
     private static float _rate;
     // 霧の値 (時刻の順)。_fogAt = 今の時刻より前の最後の値の番号

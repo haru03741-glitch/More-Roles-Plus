@@ -80,7 +80,7 @@ internal static unsafe class Arena
         _clothMat.SetVector(_clothId, GateCloth);
         return _clothMat;
     }
-    internal const int CineProps = 64;
+    internal const int CineProps = 96;
     private static readonly Transform[] CinePropT = new Transform[CineProps];
     private static readonly bool[] CinePropOn = new bool[CineProps];
     // 光の柱を出している枠 (形の物を持たず、戦いの柱と同じ描き方へ毎フレーム渡す)
