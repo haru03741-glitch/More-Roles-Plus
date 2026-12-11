@@ -492,7 +492,8 @@ internal static unsafe class FlightCars
             float v = Math.Clamp(1f - (d - AlmR[i]) / 700f, 0f, 1f) * Math.Clamp((38f - age) / 4f, 0f, 1f) * Math.Clamp(age / 0.6f, 0f, 1f);
             if (v > best) best = v;
         }
-        float vol = 0.32f * best;
+        // 映像の間は鳴らさない (船の位置で決まる音が、船の映らないカットの後ろで鳴る)
+        float vol = FlightCine.On ? 0f : 0.32f * best;
         if (vol <= 0.005f) vol = 0f;
         if (Math.Abs(vol - _alarmVol) < 0.01f && (vol == 0f) == (_alarmVol <= 0f)) return;
         _alarmVol = vol;
@@ -504,7 +505,7 @@ internal static unsafe class FlightCars
     private static void TickHorn(float dt, Vector3 ship)
     {
         _hornCd -= dt;
-        if (_hornCd > 0f) return;
+        if (_hornCd > 0f || FlightCine.On) return;
         float h = ship.y - FlightCity.Ground;
         if (h > 75f) return;
         bool over = LaneAt(ship.x, ship.z, 0, out _, out _, out _) || LaneAt(ship.x, ship.z, 1, out _, out _, out _);

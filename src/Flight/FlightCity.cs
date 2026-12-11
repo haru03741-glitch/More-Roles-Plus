@@ -361,7 +361,8 @@ internal static unsafe class FlightCity
         if (_alarmS < 0f)
         {
             ApplyDark(0f);
-            _nextAlarm -= dt;
+            // 映像の間は、時々の警報を始めない (停電とサイレンが台本と関係なく入る)
+            if (!FlightCine.On) _nextAlarm -= dt;
             if (_nextAlarm <= 0f) StartAlarm(20f);
             return;
         }

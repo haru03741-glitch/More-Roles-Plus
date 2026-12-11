@@ -43,14 +43,27 @@ internal static class FlightSound
         return s;
     }
 
+    // 映像の間の噴射の大きさ (0..1・負 = 映像ではない)。映像では船が映らないカットも多く、鳴り続けると全部のカットの後ろで
+    // 同じ音がするので、既定は無音にして、噴射が絵の主役のカットだけ台本が上げる。姿勢制御の噴射は映像の間は鳴らさない
+    internal static float CineEngine = -1f;
+    private static float _cineLv;
+    internal static void CineBegin(float level) { CineEngine = _cineLv = level; }
+
     // 毎フレーム (3D の場面の間だけ): thr = 噴射の出力 0..1・rcs = 姿勢制御の噴射の強さ 0..1。
     // turn >= 0 = 自分は根を張った化物 (turn = 体を回す強さ 0..1): 船の音の代わりに化物の体の音を鳴らす
-    internal static void Tick(float thr, float rcs, float turn = -1f)
+    internal static void Tick(float dt, float thr, float rcs, float turn = -1f)
     {
         if (!Ensure()) return;
         if (turn >= 0f) { TickBody(turn); return; }
         if (_bodyVol > 0f) StopBody();
         float vol = (0.22f + 0.38f * thr) * Duck * EngineGain;
+        if (CineEngine >= 0f)
+        {
+            _cineLv += (CineEngine - _cineLv) * (1f - (float)System.Math.Exp(-dt * 5f));
+            if (CineEngine <= 0f && _cineLv < 0.02f) _cineLv = 0f;
+            vol *= _cineLv;
+            rcs = 0f;
+        }
         float pitch = 0.8f + 0.4f * thr;
         if (_vol < 0f) _engine.Play();
         if (System.Math.Abs(vol - _vol) > 0.01f) { _vol = vol; _engine.volume = vol; }
@@ -254,6 +267,7 @@ internal static class FlightSound
             13 => "noise_flt_quake_far",
             _ => null,
         };
+        if (id == 14) { if (CineEngine >= 0f) CineEngine = vol; return; }
         if (name == null) return;
         var c = MrpBundle.Clip(name);
         if (c) _shot.PlayOneShot(c, vol);
@@ -399,6 +413,9 @@ internal static class FlightSound
         if (k) _shot.PlayOneShot(k, 0.5f * vol);
     }
 
+    // 確かめ用: 鳴り続ける口の今の大きさ (噴射・姿勢の噴射・化物の気配・警報・擦れ・沈み・映像の間の噴射の倍率)
+    internal static string LoopStat() => System.FormattableString.Invariant($"eng={_vol:0.00} rcs={_rcsVol:0.00} pres={_presVol:0.00} siren={_sirenVol:0.00} scrape={_scrapeVol:0.00} duck={Duck:0.00} gain={EngineGain:0.00} cine={CineEngine:0.00}/{_cineLv:0.00}");
+
     internal static void Stop()
     {
         if (!_ready) return;
@@ -415,6 +432,7 @@ internal static class FlightSound
         Duck = 1f;
         _duckHold = 0f;
         EngineGain = 1f;
+        CineEngine = -1f;
         _sirenVol = -1f;
         _shot.Stop();
         _vol = _pitch = _rcsVol = -1f;

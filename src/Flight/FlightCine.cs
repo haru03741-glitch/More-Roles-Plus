@@ -130,6 +130,18 @@ internal static class FlightCine
         return acts;
     }
 
+    // 映像の間は、船内の環境音 (2D の自分がいる部屋の機械の音) を止める。3D の間も 2D の船は裏で動いていて、
+    // その音が全部のカットの後ろで鳴り続ける
+    private static bool _ambienceOff;
+    private static void Ambience(bool on)
+    {
+        if (on != _ambienceOff) return;
+        var sm = SoundManager.Instance;
+        if (!sm) return;
+        _ambienceOff = !on;
+        sm.ChangeAmbienceVolume(on ? AmongUs.Data.DataManager.Settings.Audio.AmbienceVolume : 0f);
+    }
+
     // op: 0 = やめる / 1 = t から再生 / 2 = t で止めて見せ続ける / 3 = 止める・続ける / ほか = 今の時刻を聞くだけ
     internal static float Ctl(int op, float t)
     {
@@ -138,6 +150,7 @@ internal static class FlightCine
         if ((op == 1 || op == 2) && now >= 0f)
         {
             On = true;
+            Ambience(false);
             Arena.CineHideAim = true;
             Arena.CineFar(true);
             Seek(t);
@@ -151,12 +164,15 @@ internal static class FlightCine
         Span<int> last = stackalloc int[FlightNative.MaxShips];
         last.Fill(-1);
         int i = 0;
+        float engine = 0f;
         for (; i < _acts.Length && _acts[i].T <= t; i++)
         {
             ref Act a = ref _acts[i];
+            if (a.Kind == 8 && (int)a.A == 14) engine = a.B;
             if (a.Kind >= 1 && a.Kind <= 3 && a.Slot > 0 && a.Slot < last.Length) last[a.Slot] = a.Kind == 1 ? i : -1;
         }
         _next = i;
+        FlightSound.CineBegin(engine);
         Pose(t);
         // 停電の前線は、最後に始まった物を今の時刻まで進めた所から
         bool front = false;
@@ -230,6 +246,8 @@ internal static class FlightCine
     {
         if (!On) return;
         On = false;
+        Ambience(true);
+        FlightSound.CineEngine = -1f;
         Arena.CineHideAim = false;
         Arena.CineFar(false);
         if (_fog.Length > 0) FlightCity.Fog(0f);
@@ -375,6 +393,8 @@ internal static class FlightCine
     internal static void Reset()
     {
         On = false;
+        Ambience(true);
+        FlightSound.CineEngine = -1f;
         _mine = 0;
         _next = 0;
         _fogAt = 0;

@@ -269,7 +269,7 @@ internal static class FlightCommands
                         }
                         if (op == "stop") FlightCineChain.Stop();
                         float now = op == "play" ? FlightCine.Ctl(1, T(2)) : op == "seek" ? FlightCine.Ctl(2, T(2)) : op == "pause" ? FlightCine.Ctl(3, 0f) : op == "stop" ? FlightCine.Ctl(0, 0f) : FlightCine.Ctl(-1, 0f);
-                        reply($"OK flight cine {op} t={now.ToString("0.000", CultureInfo.InvariantCulture)} ev={Arena.CineLastEvent}");
+                        reply($"OK flight cine {op} t={now.ToString("0.000", CultureInfo.InvariantCulture)} ev={Arena.CineLastEvent} {FlightSound.LoopStat()}");
                         return;
                     }
                 case "view":

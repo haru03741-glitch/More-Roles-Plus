@@ -1336,7 +1336,7 @@ internal static unsafe class Arena
         }
         float frameDt = Time.deltaTime;
         TickPass(frameDt);
-        FlightSound.Tick(_hud[8], _hud[9], LocalModel == 1 && MonsterRooted ? _hud[10] : -1f);
+        FlightSound.Tick(frameDt, _hud[8], _hud[9], LocalModel == 1 && MonsterRooted ? _hud[10] : -1f);
         FlightSound.TickScrape(frameDt);
         FlightCity.Tick(frameDt);
         FlightCity.Props(_camOut[0], _camOut[2]);
@@ -1658,7 +1658,7 @@ internal static unsafe class Arena
         if (FlightCine.On && _local >= 0)
         {
             float* lo = _shipOut + _local * 8;
-            g = Math.Clamp(1.2f - CamDist(lo[0], lo[1], lo[2]) / 380f, 0.1f, 1f);
+            g = Math.Clamp(1.2f - CamDist(lo[0], lo[1], lo[2]) / 380f, 0f, 1f);
         }
         FlightSound.EngineGain = g;
     }
