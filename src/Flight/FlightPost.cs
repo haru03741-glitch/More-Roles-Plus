@@ -427,10 +427,44 @@ internal static class FlightPost
         _mbHave = true;
     }
 
+    // 映像の画面の演出 (台本が時刻で値を渡す): 0 = 真ん中から外へ流れるぼけ / 1 = レンズの色ずれ / 2 = 白飛び / 3 = 上下の黒い帯 (画面の高さに対する片側の割合) /
+    // 4 = 周りの暗がり / 5 = 色を抜く。値が変わった時だけ材質へ書く
+    internal const int FxChannels = 6;
+    private static readonly int _fxId = Shader.PropertyToID("_Fx"), _fx2Id = Shader.PropertyToID("_Fx2");
+    private static readonly float[] _fxSent = new float[FxChannels];
+    private static bool _fxWritten;
+
+    internal static void FxSet(float[] v)
+    {
+        if (!On) return;
+        bool same = true, any = false;
+        for (int i = 0; i < FxChannels; i++)
+        {
+            if (Math.Abs(v[i] - _fxSent[i]) > 0.002f) same = false;
+            if (v[i] > 0f) any = true;
+        }
+        if (same && (any || !_fxWritten)) return;
+        for (int i = 0; i < FxChannels; i++) _fxSent[i] = v[i];
+        _composite.SetVector(_fxId, new Vector4(v[0], v[1], v[2], v[3]));
+        _composite.SetVector(_fx2Id, new Vector4(v[4], v[5], _aspect, 0f));
+        _fxWritten = any;
+    }
+
+    internal static void FxClear()
+    {
+        for (int i = 0; i < FxChannels; i++) _fxSent[i] = 0f;
+        if (!On || !_fxWritten) return;
+        _composite.SetVector(_fxId, default);
+        _composite.SetVector(_fx2Id, new Vector4(0f, 0f, _aspect, 0f));
+        _fxWritten = false;
+    }
+
     internal static void End()
     {
         _warpWritten = false;
         _mbHave = _mbWritten = false;
+        _fxWritten = false;
+        Array.Clear(_fxSent, 0, FxChannels);
         _beamOn = false;
         On = false;
         Shader.SetGlobalFloat(_hdrId, 0f);

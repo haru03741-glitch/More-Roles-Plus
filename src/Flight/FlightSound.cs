@@ -222,8 +222,9 @@ internal static class FlightSound
         if (c) _shot.PlayOneShot(c, 0.7f * vol);
     }
 
-    // 映像の台本が時刻で鳴らす音 (1 幕が開く / 2 幕が閉じる / 3 光の柱の前触れ / 4 光の柱 / 5 根が機体を叩く / 6 根が船を掴む)
-    private static int _lashNext;
+    // 映像の台本が時刻で鳴らす音 (1 幕が開く / 2 幕が閉じる / 3 光の柱の前触れ / 4 光の柱 / 5 根が機体を叩く / 6 根が船を掴む /
+    // 7 敵機がカメラの脇を抜ける / 8 船がカメラの脇を抜ける / 9 吹き抜ける風 / 10 すぐ脇を抜ける物の風切り)
+    private static int _lashNext, _passNext, _gustNext, _whipNext;
     internal static void Cue(int id, float vol)
     {
         if (!Ensure()) return;
@@ -243,6 +244,10 @@ internal static class FlightSound
             3 => "noise_flt_beam_warn",
             5 => (_lashNext ^= 1) == 1 ? "noise_flt_root_lash_1" : "noise_flt_root_lash_2",
             6 => "noise_flt_root_grab",
+            7 => (_passNext = (_passNext + 1) % 3) switch { 0 => "noise_flt_pass_1", 1 => "noise_flt_pass_2", _ => "noise_flt_pass_3" },
+            8 => "noise_flt_shippass",
+            9 => (_gustNext ^= 1) == 1 ? "noise_flt_gust_1" : "noise_flt_gust_2",
+            10 => (_whipNext ^= 1) == 1 ? "noise_flt_whip_1" : "noise_flt_whip_2",
             _ => null,
         };
         if (name == null) return;
@@ -250,6 +255,8 @@ internal static class FlightSound
         if (c) _shot.PlayOneShot(c, vol);
         // 掴まれた後は噴射を沈めて、船体のうめきを前に出す
         if (id == 6) { Duck = System.Math.Min(Duck, 0.6f); _duckHold = System.Math.Max(_duckHold, 2.5f); }
+        // 脇を抜ける音と風の間は噴射を少し沈める (鳴り続ける噴射に埋もれる)
+        else if (id >= 7) { Duck = System.Math.Min(Duck, 0.65f); _duckHold = System.Math.Max(_duckHold, id == 9 ? 1.4f : 0.6f); }
     }
 
     // 主砲を撃った音 (連射で同じに聞こえないよう 3 つを順に)・溜め撃ちは別の音・foe = 敵機の軽い砲 (2 つを順に)

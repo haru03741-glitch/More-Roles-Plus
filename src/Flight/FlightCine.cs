@@ -13,6 +13,8 @@ namespace MoreRolesPlus.Flight;
 //   種類 6 = 街の停電の前線を化物の巣から広げる (始まりの半径・速さ・端に届いてから暗いままの秒・戻る秒)
 //   種類 7 = 広がっている停電を終える (灯が戻り切るまでの秒)
 //   種類 8 = 音 (番号・大きさ)。途中から流す時は鳴らさない
+//   種類 9 = 画面の演出 (種類・強さ・立ち上がりの秒・保つ秒・消える秒)。種類 0 = 真ん中から外へ流れるぼけ / 1 = レンズの色ずれ /
+//            2 = 白飛び / 3 = 上下の黒い帯 / 4 = 周りの暗がり / 5 = 色を抜く。同じ種類が重なる間は強い方
 internal static class FlightCine
 {
     private struct Act { public float T; public int Kind, Slot; public float A, B, C, D, E, F, G; }
@@ -35,6 +37,10 @@ internal static class FlightCine
     // 霧の値 (時刻の順)。_fogAt = 今の時刻より前の最後の値の番号
     private struct FogKey { public float T, K, Start, Range, Dist; public bool Cut; }
     private static FogKey[] _fog = Array.Empty<FogKey>();
+    // 画面の演出 (時刻の順)。時刻だけで値が決まるので、途中から流しても止めても同じ絵になる
+    private struct FxKey { public float T, Peak, Up, Hold, Down; public int Ch; }
+    private static FxKey[] _fx = Array.Empty<FxKey>();
+    private static readonly float[] _fxNow = new float[FlightPost.FxChannels];
     private static int _fogAt;
     internal static bool On { get; private set; }
     internal static int Count => _acts.Length;
@@ -48,6 +54,7 @@ internal static class FlightCine
         _props = Array.Empty<Prop>();
         _curves = Array.Empty<Curve>();
         _fog = Array.Empty<FogKey>();
+        _fx = Array.Empty<FxKey>();
         _data = null;
         if (!Arena.CineLoad(data)) return false;
         _data = data;
@@ -77,6 +84,7 @@ internal static class FlightCine
         if (n < 0 || n > 4096 || at + (long)n * Stride > d.Length) return Array.Empty<Act>();
         var acts = new Act[n];
         var fog = new System.Collections.Generic.List<FogKey>();
+        var fx = new System.Collections.Generic.List<FxKey>();
         float last = float.NegativeInfinity;
         for (int i = 0; i < n; i++)
         {
@@ -86,9 +94,11 @@ internal static class FlightCine
             // 時刻の順に並んでいない台本は使わない (途中から再生する時に、どこまで済んだかを番号 1 つで持つため)
             if (!(acts[i].T >= last)) return Array.Empty<Act>();
             last = acts[i].T;
+            if (acts[i].Kind == 9 && acts[i].A >= 0f && acts[i].A < FlightPost.FxChannels) fx.Add(new FxKey { T = acts[i].T, Ch = (int)acts[i].A, Peak = Math.Clamp(acts[i].B, 0f, 2f), Up = Math.Max(acts[i].C, 0f), Hold = Math.Max(acts[i].D, 0f), Down = Math.Max(acts[i].E, 0f) });
             if (acts[i].Kind == 5) fog.Add(new FogKey { T = acts[i].T, K = acts[i].A, Start = acts[i].B, Range = acts[i].C, Dist = acts[i].D, Cut = acts[i].E > 0.5f });
         }
         _fog = fog.ToArray();
+        _fx = fx.ToArray();
         at += (long)n * Stride;
         if (at + 8 <= d.Length && BitConverter.ToUInt32(d, (int)at) == 0x4350524Du)
         {
@@ -209,6 +219,7 @@ internal static class FlightCine
         Arena.CineHideAim = false;
         Arena.CineFar(false);
         if (_fog.Length > 0) FlightCity.Fog(0f);
+        FlightPost.FxClear();
         for (int s = 1; s < FlightNative.MaxShips; s++) Remove(s, false);
         for (int i = 0; i < _props.Length; i++) { Arena.CinePropHide(i); _props[i].Sent = false; }
         for (int c = 0; c < _curves.Length; c++) HideCurve(c);
@@ -273,12 +284,33 @@ internal static class FlightCine
         FlightCity.Fog(a.K + (b.K - a.K) * u, a.Start + (b.Start - a.Start) * u, a.Range + (b.Range - a.Range) * u, a.Dist + (b.Dist - a.Dist) * u);
     }
 
+    // 画面の演出を時刻 t の値へ (立ち上がり → 保つ → 消える)
+    private static void PoseFx(float t)
+    {
+        if (_fx.Length == 0) return;
+        float[] v = _fxNow;
+        for (int c = 0; c < v.Length; c++) v[c] = 0f;
+        for (int i = 0; i < _fx.Length; i++)
+        {
+            ref FxKey k = ref _fx[i];
+            float u = t - k.T;
+            if (u < 0f) break;
+            float e = u < k.Up ? u / k.Up : u < k.Up + k.Hold ? 1f : k.Down > 0f ? 1f - (u - k.Up - k.Hold) / k.Down : 0f;
+            if (e <= 0f) continue;
+            // なだらかに立ち上がって消える
+            e = e * e * (3f - 2f * e) * k.Peak;
+            if (e > v[k.Ch]) v[k.Ch] = e;
+        }
+        FlightPost.FxSet(v);
+    }
+
     // 置き物を時刻 t の姿勢へ (前後のコマの間を補う)
     private const int PropStride = 11 * 4;
     private static void Pose(float t)
     {
         if (_data == null || _frames < 2) return;
         PoseFog(t);
+        PoseFx(t);
         float f = Math.Clamp(t * _rate, 0f, _frames - 1);
         PoseCurves(f);
         int i0 = Math.Min((int)f, _frames - 2);
@@ -312,6 +344,7 @@ internal static class FlightCine
         _fogAt = 0;
         _frontOn = false;
         if (_fog.Length > 0) FlightCity.Fog(0f);
+        FlightPost.FxClear();
         Arena.CineHideAim = false;
         Arena.CinePropForget();
         for (int i = 0; i < _props.Length; i++) _props[i].Sent = false;

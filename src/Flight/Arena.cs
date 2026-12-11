@@ -1641,7 +1641,8 @@ internal static unsafe class Arena
             else if (rate > 160f && PassClosing[s])
             {
                 PassClosing[s] = false;
-                if (d < 110f && PassWait[s] <= 0f) { PassWait[s] = 1.2f; FlightSound.Flyby(1f - 0.6f * d / 110f); _passSounds++; }
+                // 映像の間は台本が、一番近づく時刻に山を合わせた音を鳴らす
+                if (d < 110f && PassWait[s] <= 0f && !FlightCine.On) { PassWait[s] = 1.2f; FlightSound.Flyby(1f - 0.6f * d / 110f); _passSounds++; }
             }
         }
         float g = 1f;

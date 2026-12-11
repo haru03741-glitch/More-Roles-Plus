@@ -38,6 +38,8 @@ Shader "MRP/FlightPost"
         float4 _MbR0, _MbR1, _MbR2;             // 今のカメラの向きの線を前のコマのカメラへ写す回転 (w = カメラの進んだ分 / 景色までの距離)
         float4 _MbS0, _MbS1, _MbS2, _MbS3;      // 機体: xy = 画面の位置 / z = 半径 (画面の高さに対する割合・0 = 無し)
         float4 _MbV0, _MbV1, _MbV2, _MbV3;      // その機体が前のコマから画面の上を動いた分
+        float4 _Fx;     // 映像の演出: x = 真ん中から外へ流れるぼけ / y = レンズの色ずれ / z = 白飛び / w = 上下の黒い帯 (画面の高さに対する片側の割合)
+        float4 _Fx2;    // x = 周りの暗がり / y = 色を抜く / z = 縦横比
 
         struct appdata { float4 vertex : POSITION; };
         struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -232,6 +234,16 @@ Shader "MRP/FlightPost"
                 if (_Post5.x > 0.0 || _Post5.w > 0.0) uv += Warp(uv);
                 half3 c;
                 float2 mv = _Mb.x > 0.0 ? Motion(uv) : float2(0.0, 0.0);
+                // 真ん中からの向きと遠さ (画面の高さの半分 = 1)
+                float2 rc = (uv - 0.5) * float2(_Fx2.z, 1.0) * 2.0;
+                float rr = dot(rc, rc);
+                // 速さで景色が外へ流れる: 真ん中は流れず、縁ほど長く流れる
+                if (_Fx.x > 0.0)
+                {
+                    mv += (uv - 0.5) * (min(_Fx.x, 1.0) * 0.11 * smoothstep(0.02, 1.2, rr));
+                    // 8 点の間が開いて縞に見えない長さまで
+                    mv *= min(1.0, 0.07 / max(length(mv * float2(_Fx2.z, 1.0)), 1e-5));
+                }
                 bool blur = length(mv * _MainTex_TexelSize.zw) > 1.0;
                 if (blur)
                 {
@@ -248,6 +260,14 @@ Shader "MRP/FlightPost"
                     c = acc / ws;
                 }
                 else c = Sane(tex2D(_MainTex, uv).rgb);
+                if (_Fx.y > 0.0)
+                {
+                    // 強い衝撃でレンズの色がずれる: 赤は外へ、青は内へ (縁ほど大きい)
+                    float2 d = (uv - 0.5) * (_Fx.y * 0.006 * (0.35 + rr));
+                    half r2 = Sane(tex2Dlod(_MainTex, float4(uv - d, 0, 0)).rgb).r;
+                    half b2 = Sane(tex2Dlod(_MainTex, float4(uv + d, 0, 0)).rgb).b;
+                    c = half3(lerp(c.r, r2, 0.7), c.g, lerp(c.b, b2, 0.7));
+                }
                 if (_Post2.w > 0.0 && !blur)
                 {
                     // 低い解像度で描いた時の縁を立てる: 十字の 4 画素との差を足し、4 画素の上限と下限の間に収める
@@ -269,11 +289,17 @@ Shader "MRP/FlightPost"
                     c += _SunCol.rgb * _Post7.x * (0.5 * _Post7.y * exp((side - 1.0) * 3.2) + 0.05);
                 }
                 c *= _Post.w;
+                if (_Fx2.y > 0.0) c = lerp(c, Luma(c).xxx, _Fx2.y);
+                if (_Fx2.x > 0.0) c *= 1.0 - 0.9 * _Fx2.x * smoothstep(0.0, 3.6, rr);
+                // 白飛び: 強い光でフィルムが焼ける (明るい所から先に飛ぶ)
+                if (_Fx.z > 0.0) c += half3(1.0, 0.96, 0.9) * (_Fx.z * (0.6 + 1.2 * Luma(c)));
                 // 0.75 を超えた分だけをなだらかに 1 へ寄せる (色ごと。明るすぎる色は白へ寄る)
                 half3 over = max(c - 0.75, 0.0);
                 c = min(c, 0.75) + 0.25 * (1.0 - exp(-over * 4.0));
                 // 暗い霞の階調の段を散らす
                 c += (Ign(i.pos.xy) - 0.5) / 255.0;
+                // 上下の黒い帯 (横長の映画の画面)
+                if (_Fx.w > 0.0) c *= step(abs(i.uv.y - 0.5), 0.5 - _Fx.w);
                 return half4(c, 1.0);
             }
             ENDCG
