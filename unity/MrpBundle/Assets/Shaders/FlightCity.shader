@@ -1355,6 +1355,9 @@ Shader "MRP/FlightCity"
                     float hot = step(Hash12(cell), 0.07) * (0.5 + 0.5 * sin(_Time.y * (1.3 + 2.0 * Hash12(cell + 3.1)) + Hash12(cell + 9.2) * 6.3));
                     c += float3(1.0, 0.3, 0.06) * hot * 0.55 * i.ruin.y * saturate(1.0 - dist / 1500.0);
                 }
+                // 切る線の光 (最終形態の間だけ)
+                UNITY_BRANCH
+                if (_MrpSeamOpen > 0.0) c += SeamGlow(mul(unity_WorldToObject, float4(i.wp, 1.0)).xz) * (1.0 - i.ruin.x);
                 // 霞: 遠いほど赤黒い霞へ。地面の近くは街の明かりを受けて少し明るい霧が這う
                 float fog = 1.0 - exp(-dist / max(_MrpFltSky.a, 1.0));
                 // 霧は地面から 320 より上ではほぼ 0 なので計算しない (ビルの上の方の画素の分を省く)

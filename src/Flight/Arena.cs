@@ -920,6 +920,9 @@ internal static unsafe class Arena
     private static Sprite _foeFull, _foeArrow;
     private static bool _foeEdge;
     private static float _foeAspect = 16f / 9f, _foeT;
+    // 化物の人の照準が指している地面の点 (空を指している間は Ok = false)
+    internal static bool AimGroundOk;
+    internal static float AimGroundX, AimGroundZ;
     private const float RetNear = 30f; // 化物の照準を置く、カメラからの距離 (近くの切り捨て 0.5 より十分先・化物の体より手前)
     // カメラから p への線の上で、カメラから d の所
     private static Vector3 OnSight(Vector3 p, Vector3 cam, float d)
@@ -1274,7 +1277,18 @@ internal static unsafe class Arena
                 fwd = new Quaternion(g[6], g[7], g[8], g[9]) * Vector3.forward;
                 // 狙う点は化物の体の向こうにあって体に隠れるので、カメラからその点への線の上でカメラのすぐ前に置く (見える大きさは船の照準と同じ)
                 float r = Monster.AimRange;
-                var near = OnSight(sp + fwd * r, cp, RetNear);
+                var aimAt = sp + fwd * r;
+                var near = OnSight(aimAt, cp, RetNear);
+                // 照準の下の街 (カメラから照準を通る線が地面に当たる所) = 画面で照準が重なって見える街区
+                {
+                    float gy = aimAt.y - cp.y;
+                    AimGroundOk = gy < -1f;
+                    if (AimGroundOk)
+                    {
+                        float gt = (FlightCity.Ground - cp.y) / gy;
+                        AimGroundX = cp.x + (aimAt.x - cp.x) * gt; AimGroundZ = cp.z + (aimAt.z - cp.z) * gt;
+                    }
+                }
                 PlaceReticle(_ret1, OnSight(sp + fwd * (r * 0.55f), cp, RetNear + 2f), 2.2f * (RetNear + 2f) / 120f);
                 PlaceReticle(_ret2, near, 3.2f * RetNear / 120f);
                 _retWide = true;

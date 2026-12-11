@@ -2459,12 +2459,14 @@ Battle.Repelled: The monster was driven off
 Spar.WonHull: The Skeld went down
 Spar.WonTime: Time is up. The ship could not stop the monster
 Spar.Lost: The monster was brought down
+Spar.Final: The monster will not fall. The city awakens
 Battle.Hud.Monster: Monster
 Battle.Hud.Hull: Hull
 Battle.Hud.GoalAbyss: Hold out until time runs out
 Battle.Hud.GoalSeat: Bring the monster down in time
 Battle.Hud.HintAbyss: Left click  tap = Bite  hold = Beam  keep holding = Sweep   /   Right click = Ultimate   /   V = View
 Battle.Hud.HintAbyssBloom: Left click  tap = Bite (petal barrage on distant ships)  hold = Beam  keep holding = Sweep   /   Right click = Ultimate   /   V = View
+Battle.Hud.HintAbyssGrip: Left click  tap = Thrust the aimed block up  hold and move the aim = Drag a strip of the city   /   Right click = Ultimate   /   V = View
 Battle.Hud.HintSeat: Mouse = Aim   Left click = Fire (hold off to charge)   Right click = Dodge   Shift = Boost   /   Closer hits harder
 Battle.Hud.ViewTurret: View: Turret
 Battle.Hud.ViewEye: View: Eye

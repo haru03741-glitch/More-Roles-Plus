@@ -127,7 +127,10 @@ internal static unsafe class FlightCity
     private const float SlideSpeed0 = 120f, LiftSpeed0 = 60f;
     private const int LiftVecs = (LiftSide * LiftSide + 1) / 2;
     private static float _slideSpeed = SlideSpeed0, _liftSpeed = LiftSpeed0;
-    private static bool _slideBusy, _slideWide;
+    private static bool _slideBusy, _slideWide, _slideDirty;
+    private static readonly float[] _rowWarn = new float[24], _colWarn = new float[24], _liftWarn = new float[LiftSide * LiftSide];
+    private static float _seamOpen;
+    private static int _seamId;
     private static int _slideId, _liftId;
 
     // 全部を元の位置へ戻す (動かさずにその場で)
@@ -135,6 +138,9 @@ internal static unsafe class FlightCity
     {
         Array.Clear(_rowNow); Array.Clear(_rowTo); Array.Clear(_colNow); Array.Clear(_colTo);
         Array.Clear(_liftNow); Array.Clear(_liftTo);
+        Array.Clear(_rowWarn); Array.Clear(_colWarn); Array.Clear(_liftWarn);
+        _slideDirty = false;
+        if (_seamOpen != 0f) SeamOpen(0f);
         _slideSpeed = SlideSpeed0; _liftSpeed = LiftSpeed0;
         _slideBusy = false;
         SlidePush();
@@ -160,6 +166,77 @@ internal static unsafe class FlightCity
         return true;
     }
 
+    // 切る線の番号 (シェーダの SlideBand と同じ式)。x = true は x の帯 (列)・false は z の帯 (行)
+    internal static int BandOf(float v, bool x)
+    {
+        float a = MathF.Abs(v) - (x ? 540f : 400f);
+        int k = a < 0f ? 0 : Math.Min((int)MathF.Floor(a / 400f) + 1, SlideBands);
+        return v < 0f ? -k : k;
+    }
+
+    // 技が自分で動かす時の口: 今の値をその場で決める (等速で追わない)
+    internal static void SlideSet(bool row, int band, float value)
+    {
+        if (band == 0 || band < -SlideBands || band > SlideBands || !float.IsFinite(value)) return;
+        value = Math.Clamp(value, -MaxSlide, MaxSlide);
+        var now = row ? _rowNow : _colNow;
+        if (now[band + 12] == value) return;
+        now[band + 12] = value; (row ? _rowTo : _colTo)[band + 12] = value;
+        _slideDirty = true;
+    }
+
+    // 動く前の予告 (0..1): その帯の切る線が白く光る
+    internal static void SlideWarn(bool row, int band, float warn)
+    {
+        if (band == 0 || band < -SlideBands || band > SlideBands) return;
+        var w = row ? _rowWarn : _colWarn;
+        if (w[band + 12] == warn) return;
+        w[band + 12] = warn;
+        _slideDirty = true;
+    }
+
+    internal static void LiftSet(int bx, int bz, float height, float warn)
+    {
+        if ((bx == 0 && bz == 0) || Math.Abs(bx) > LiftR || Math.Abs(bz) > LiftR || !float.IsFinite(height)) return;
+        int i = (bz + LiftR) * LiftSide + bx + LiftR;
+        height = Math.Clamp(height, -MaxLift, MaxLift);
+        if (_liftNow[i] == height && _liftWarn[i] == warn) return;
+        _liftNow[i] = _liftTo[i] = height; _liftWarn[i] = warn;
+        _slideDirty = true;
+    }
+
+    // 切る線の溝を開く (最終形態の間だけ街じゅうの線が見える)
+    internal static void SeamOpen(float k)
+    {
+        if (_seamId == 0) _seamId = Shader.PropertyToID("_MrpSeamOpen");
+        _seamOpen = k;
+        Shader.SetGlobalFloat(_seamId, k);
+    }
+
+    internal static float RowNow(int band) => band < -SlideBands || band > SlideBands ? 0f : _rowNow[band + 12];
+    internal static float ColNow(int band) => band < -SlideBands || band > SlideBands ? 0f : _colNow[band + 12];
+    internal static float LiftNow(int bx, int bz) => Math.Abs(bx) > LiftR || Math.Abs(bz) > LiftR ? 0f : _liftNow[(bz + LiftR) * LiftSide + bx + LiftR];
+    internal static bool SlideAny => _slideWide;
+
+    // 今の位置 (ずれた街) の点が、元の街のどこに当たるか。どの升にも入らない隙間 (帯がずれて空いた所) なら false。
+    // 行と列が同時にずれていると逆向きには一意に決まらないので、升を総当たりして「ずらすとこの点に来る升」を探す
+    internal static bool Unslide(float x, float z, out float ox, out float oz, out float lift)
+    {
+        ox = x; oz = z; lift = 0f;
+        if (!_slideWide) return true;
+        for (int bz = -SlideBands; bz <= SlideBands; bz++)
+        {
+            float rx = x - _rowNow[bz + 12];
+            int bx = BandOf(rx, true);
+            float rz = z - _colNow[bx + 12];
+            if (BandOf(rz, false) != bz) continue;
+            ox = rx; oz = rz;
+            lift = LiftNow(bx, bz);
+            return true;
+        }
+        return false;
+    }
+
     private static bool SlideStep(float[] now, float[] to, float step)
     {
         bool moving = false;
@@ -175,7 +252,11 @@ internal static unsafe class FlightCity
 
     private static void TickSlide(float dt)
     {
-        if (!_slideBusy) return;
+        if (!_slideBusy)
+        {
+            if (_slideDirty) SlidePush();
+            return;
+        }
         bool moving = SlideStep(_rowNow, _rowTo, _slideSpeed * dt);
         moving |= SlideStep(_colNow, _colTo, _slideSpeed * dt);
         moving |= SlideStep(_liftNow, _liftTo, _liftSpeed * dt);
@@ -193,17 +274,19 @@ internal static unsafe class FlightCity
             _liftId = Shader.PropertyToID("_MrpLift");
         }
         bool any = false;
+        _slideDirty = false;
         // 値は使い回しの構造体の欄へ書いて渡す (動いている間は毎フレーム通るので、構造体を作り直さない)
         Vector4 v = default;
         for (int i = 0; i < 24; i++)
         {
-            v.x = _rowNow[i]; v.z = _colNow[i];
+            v.x = _rowNow[i]; v.z = _colNow[i]; v.y = _rowWarn[i]; v.w = _colWarn[i];
             _slideArr[i] = v;
             any |= _rowNow[i] != 0f || _colNow[i] != 0f;
         }
         for (int i = 0; i < LiftVecs; i++)
         {
-            v.x = _liftNow[i * 2]; v.z = i * 2 + 1 < _liftNow.Length ? _liftNow[i * 2 + 1] : 0f;
+            v.x = _liftNow[i * 2]; v.y = _liftWarn[i * 2];
+            if (i * 2 + 1 < _liftNow.Length) { v.z = _liftNow[i * 2 + 1]; v.w = _liftWarn[i * 2 + 1]; } else { v.z = 0f; v.w = 0f; }
             _liftArr[i] = v;
             any |= v.x != 0f || v.z != 0f;
         }

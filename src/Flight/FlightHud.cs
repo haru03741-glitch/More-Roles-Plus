@@ -15,6 +15,8 @@ namespace MoreRolesPlus.Flight;
 internal static class FlightHud
 {
     private const float HintSec = 20f, GoalSec = 6f, ViewSec = 2f;
+    private static float _hintAt;
+    private static bool _gripHint;
     private const float TopW = 5.2f, TopH = 0.15f, LowW = 3.6f, LowH = 0.11f;
     private static readonly Color AbyssCol = new(0.86f, 0.22f, 0.32f), HullCol = new(0.45f, 0.95f, 0.75f), Rim = new(1f, 1f, 1f, 0.35f);
 
@@ -45,7 +47,8 @@ internal static class FlightHud
         if (!_shown || abyss != _asAbyss)
         {
             _asAbyss = abyss;
-            _enteredAt = Time.time;
+            _enteredAt = _hintAt = Time.time;
+            _gripHint = false;
             _sec = _topK = _lowK = -1;
             _goal.text = new Text(abyss ? "Battle.Hud.GoalAbyss" : "Battle.Hud.GoalSeat");
             _hint.text = new Text(abyss ? (Bloom.Usable ? "Battle.Hud.HintAbyssBloom" : "Battle.Hud.HintAbyss") : "Battle.Hud.HintSeat");
@@ -73,7 +76,15 @@ internal static class FlightHud
 
         float t = Time.time - _enteredAt;
         SetAlpha(_goal, Fade(t, GoalSec));
-        SetAlpha(_hint, Fade(t, HintSec));
+        // 最終形態に入ると攻撃のボタンの中身が変わるので、案内を出し直す
+        if (abyss && CityGrip.Usable != _gripHint)
+        {
+            _gripHint = CityGrip.Usable;
+            _hint.text = new Text(_gripHint ? "Battle.Hud.HintAbyssGrip" : Bloom.Usable ? "Battle.Hud.HintAbyssBloom" : "Battle.Hud.HintAbyss");
+            // 最終形態に入った知らせ (左下の札) と重ならないよう、少し後から出す
+            _hintAt = Time.time + (_gripHint ? 7f : 0f);
+        }
+        SetAlpha(_hint, Fade(Time.time - _hintAt, HintSec));
         float tv = Time.time - Arena.MonsterViewShownAt;
         if (abyss && tv < ViewSec) _view.text = new Text(Arena.MonsterView == 1 ? "Battle.Hud.ViewEye" : "Battle.Hud.ViewTurret");
         SetAlpha(_view, abyss ? Fade(tv, ViewSec) : 0f);

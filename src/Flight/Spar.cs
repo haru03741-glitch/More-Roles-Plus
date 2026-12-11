@@ -24,11 +24,16 @@ internal static unsafe class Spar
     internal static bool AimOnly;        // 確かめ用: 自動の化物は船を狙うだけで、技は出さない
     internal static bool AutoBloom = true; // 確かめ用: 自動の化物が花の弾幕も使う (切ると前の打ち方)
     internal static int Slot { get; private set; } = -1;
+    // 最終形態: 耐久が尽きても倒れず、街を動かす姿で立ち直る (耐久を張り直し、残り時間を延ばす)
+    internal static bool Final { get; private set; }
+    internal static float FinalHp = 0.35f, FinalSec = 30f, FinalArmor = 0.5f;
+    internal static float GripWall = 110f, GripLift = 60f; // 動く棟・突き上がる街区に当たった傷
     internal static float Left => On ? MathF.Max(0f, (float)(_endsAt - FlightWire.Mono())) : 0f;
     internal static int Stage
     {
         get
         {
+            if (Final) return 2;
             float f = Battle.MonsterMax > 0f ? MonsterHp / Battle.MonsterMax : 1f;
             return f > 0.66f ? 0 : (f > 0.33f ? 1 : 2);
         }
@@ -58,7 +63,7 @@ internal static unsafe class Spar
 
     // 測る物 (stat)
     private static float _dBeam, _dBite, _dRite, _dBloom, _dBody, _dMouth, _dEye, _fireT, _distSum, _distN;
-    private static int _nBeam, _nBite, _nRite, _nBloom, _nFlinch, _beams, _bites, _blooms;
+    private static int _nBeam, _nBite, _nRite, _nBloom, _nFlinch, _beams, _bites, _blooms, _grips;
     private static readonly float[] _phT = new float[3];
     private static float _tEvade, _tHeld, _tUp;
     internal static string LastResult = "-";
@@ -68,8 +73,8 @@ internal static unsafe class Spar
     internal static string Stat()
     {
         float el = On ? (float)(FlightWire.Mono() - _startAt) : 0f;
-        return $"on={(On ? 1 : 0)} t={el:0.0} left={Left:0.0} hull={HullHp:0} monster={MonsterHp:0} stage={Stage} phase={_phase} dist={Dist():0} skill={Skill:0.00} last={LastResult} auto[beams={_beams} bites={_bites} blooms={_blooms}] " +
-               $"dealt[beam={_dBeam:0}/{_nBeam} bite={_dBite:0}/{_nBite} rite={_dRite:0}/{_nRite} bloom={_dBloom:0}/{_nBloom}] taken[body={_dBody:0} mouth={_dMouth:0} eye={_dEye:0} flinch={_nFlinch}] fire={(el > 0 ? _fireT / el : 0):0.00} ph[orbit={_phT[0]:0} run={_phT[1]:0} break={_phT[2]:0} evade={_tEvade:0} held={_tHeld:0} pullup={_tUp:0}] avgDist={(_distN > 0 ? _distSum / _distN : 0):0}";
+        return $"on={(On ? 1 : 0)} t={el:0.0} left={Left:0.0} hull={HullHp:0} monster={MonsterHp:0} stage={Stage} phase={_phase} dist={Dist():0} skill={Skill:0.00} last={LastResult} auto[beams={_beams} bites={_bites} blooms={_blooms} grips={_grips}] " +
+               $"dealt[beam={_dBeam:0}/{_nBeam} bite={_dBite:0}/{_nBite} grip={_dGrip:0}/{_gripHits} rite={_dRite:0}/{_nRite} bloom={_dBloom:0}/{_nBloom}] taken[body={_dBody:0} mouth={_dMouth:0} eye={_dEye:0} flinch={_nFlinch}] fire={(el > 0 ? _fireT / el : 0):0.00} ph[orbit={_phT[0]:0} run={_phT[1]:0} break={_phT[2]:0} evade={_tEvade:0} held={_tHeld:0} pullup={_tUp:0}] avgDist={(_distN > 0 ? _distSum / _distN : 0):0}";
     }
 
     private static float Dist()
@@ -97,6 +102,9 @@ internal static unsafe class Spar
         Monster.Reset();
         Rites.Reset();
         Bloom.Reset();
+        Final = false;
+        CityGrip.Reset();
+        _gripSeen = 0; _gripHitAt = -1e9; _gripHits = 0; _dGrip = 0f; _prevOk = false;
         _rnd = new System.Random(Environment.TickCount);
         _orbitSide = _rnd.Next(2) == 0 ? -1f : 1f;
         _p = new Vector3(0f, Battle.NestPos.y + 120f, -OrbitR - 200f);
@@ -112,7 +120,7 @@ internal static unsafe class Spar
         _endShownAt = -1;
         _beamSeen = _riteSeen = _riteHit = _bloomSeen = 0;
         _dBeam = _dBite = _dRite = _dBloom = _dBody = _dMouth = _dEye = _fireT = _distSum = _distN = 0f;
-        _nBeam = _nBite = _nRite = _nBloom = _nFlinch = _beams = _bites = _blooms = 0;
+        _nBeam = _nBite = _nRite = _nBloom = _nFlinch = _beams = _bites = _blooms = _grips = 0;
         _phT[0] = _phT[1] = _phT[2] = _tEvade = _tHeld = _tUp = 0f;
         LastResult = "-";
         Slot = Arena.RemoteSlot(BotPid, 0, 0, _p, Quaternion.identity);
@@ -141,6 +149,8 @@ internal static unsafe class Spar
         _endShownAt = -1;
         Monster.Reset();
         Bloom.Reset();
+        CityGrip.Reset();
+        Final = false;
         Arena.Stage = _savedStage; Arena.LocalModel = _savedModel; Arena.LocalTeam = _savedTeam;
         FlightParams.Values[FlightParams.Find("arena")] = _savedArena;
         FlightParams.Values[FlightParams.Find("boltLife")] = _savedBoltLife;
@@ -276,6 +286,24 @@ internal static unsafe class Spar
             }
         }
 
+        // 街を掴む技: 光った街区・帯の上にいたら、棟の届かない高さへ上がる (腕前で割合と反応の速さが変わる)
+        if (CityGrip.ThreatKind != 0)
+        {
+            if (_gripSeen != CityGrip.Casts)
+            {
+                _gripSeen = CityGrip.Casts;
+                _gripDodge = _rnd.NextDouble() < 0.25 + 0.65 * Skill;
+                _gripReactAt = now + 0.3 + (1f - Skill) * 0.5;
+            }
+            if (_gripDodge && now >= _gripReactAt && FlightCity.Unslide(_p.x, _p.z, out float gox, out float goz, out _))
+            {
+                int gbx = FlightCity.BandOf(gox, true), gbz = FlightCity.BandOf(goz, false);
+                bool inIt = CityGrip.ThreatKind == 1 ? gbx == CityGrip.ThreatBx && gbz == CityGrip.ThreatBz : CityGrip.ThreatKind == 2 ? gbz == CityGrip.ThreatBz : gbx == CityGrip.ThreatBx;
+                float safe = FlightCity.FloorY + (CityGrip.ThreatKind == 1 ? CityGrip.LiftHeight + 120f : 240f);
+                if (inIt && _p.y < safe) { want = Unit(want.x * 0.5f, 1f, want.z * 0.5f); boost = true; _tEvade += dt; }
+            }
+        }
+
         // 前に棟があれば引き起こす
         {
             float* a = stackalloc float[3] { _p.x, _p.y, _p.z };
@@ -328,6 +356,7 @@ internal static unsafe class Spar
         _p = new Vector3(_p.x + (_f.x * _speed + _push.x) * dt, _p.y + (_f.y * _speed + _push.y) * dt, _p.z + (_f.z * _speed + _push.z) * dt);
         float floor = FlightCity.FloorY + 20f;
         if (_p.y < floor) _p.y = floor;
+        if (CityGrip.Open) GripHit(world, now);
 
         if (Trace && (int)(now * 2) != (int)((now - dt) * 2)) Plugin.Logger.LogInfo($"spar-trace {_phase} pt={_phaseT:0.0} h={h:0} d={dist:0} y={_p.y:0} sp={_speed:0} f=({_f.x:0.00},{_f.y:0.00},{_f.z:0.00}) want=({want.x:0.00},{want.y:0.00},{want.z:0.00}) brk={_breakAt:0} push={MathF.Sqrt(_push.x*_push.x+_push.y*_push.y+_push.z*_push.z):0}");
         var vel = new Vector3(_f.x * _speed + _push.x, _f.y * _speed + _push.y, _f.z * _speed + _push.z);
@@ -365,6 +394,8 @@ internal static unsafe class Spar
         float fx = 2f * (qx * qz + qw * qy), fz = 1f - 2f * (qx * qx + qy * qy);
         float fl = MathF.Sqrt(fx * fx + fz * fz), hl = MathF.Sqrt(rx * rx + rz * rz);
         bool front = fl > 1e-4f && hl > 1e-3f && (fx * -rx + fz * -rz) / (fl * hl) > 0.5f;
+        // 最終形態: 口を閉じている間は花が固く閉じていて、傷が通りにくい (街を大きく動かして口が開いた時が攻め時)
+        if (Final && Monster.Jaw < 0.5f) dmg *= FinalArmor;
         if (front && Monster.Jaw >= 0.5f && _rnd.NextDouble() < 0.35 + 0.45 * Skill) { dmg *= Battle.MouthMul; _dMouth += dmg; }
         else if (front && Monster.Jaw < FlightWire.JawShutMax && _rnd.NextDouble() < 0.1 + 0.3 * Skill)
         {
@@ -373,8 +404,56 @@ internal static unsafe class Spar
         }
         else _dBody += dmg;
         MonsterHp = Math.Max(0f, MonsterHp - dmg);
+        if (MonsterHp <= 0f && !Final) { EnterFinal(now); return; }
         Arena.SparLocalHp(MonsterHp);
         if (MonsterHp <= 0f) End("monster down");
+    }
+
+    // 動く街との当たり (粗い): 船を「元の街の座標」へ戻して見る。
+    //   突き上がった街区の地面より下にいる = 下から突き上げられた。
+    //   街区が動いた分だけ元の街の中を動いたことになるので、その線の上に棟があれば、動く棟に当たった
+    private static int _gripSeen, _gripHits;
+    private static bool _gripDodge, _prevOk;
+    private static double _gripReactAt, _gripHitAt;
+    private static float _dGrip;
+    private static Vector3 _prevOrig, _prevP;
+    private static void GripHit(IntPtr world, double now)
+    {
+        bool ok = FlightCity.Unslide(_p.x, _p.z, out float ox, out float oz, out float lift);
+        var orig = new Vector3(ox, _p.y - lift, oz);
+        if (ok && _prevOk && now - _gripHitAt >= 1.2)
+        {
+            // 街区そのものが動いた分 = 元の座標での動き − 船が自分で動いた分
+            float mx = (orig.x - _prevOrig.x) - (_p.x - _prevP.x), my = (orig.y - _prevOrig.y) - (_p.y - _prevP.y), mz = (orig.z - _prevOrig.z) - (_p.z - _prevP.z);
+            bool moved = mx * mx + my * my + mz * mz > 1e-4f && mx * mx + mz * mz < 400f * 400f;
+            if (lift > 1f && orig.y < FlightCity.FloorY + 20f)
+            {
+                // 突き上がる地面: 上へ弾かれる
+                _gripHitAt = now; _gripHits++; _dGrip += GripLift;
+                _p.y = FlightCity.FloorY + lift + 30f;
+                _push = new Vector3(_push.x, 140f, _push.z);
+                Monster.HitConfirm(0.8f);
+                Hurt(GripLift, 1.0f);
+            }
+            else if (moved)
+            {
+                float* a = stackalloc float[3] { _prevOrig.x + (_p.x - _prevP.x), _prevOrig.y + (_p.y - _prevP.y), _prevOrig.z + (_p.z - _prevP.z) };
+                float* b = stackalloc float[3] { orig.x, orig.y, orig.z };
+                int bld;
+                if (FlightNative.Seg(world, a, b, 24f, &bld) >= 0f)
+                {
+                    // 動く棟: 棟の動く向きへ押され、上へ逃がす
+                    _gripHitAt = now; _gripHits++; _dGrip += GripWall;
+                    float ml = MathF.Sqrt(mx * mx + mz * mz);
+                    float k = ml > 1e-3f ? 120f / ml : 0f;
+                    _push = new Vector3(-mx * k, 90f, -mz * k);
+                    _stunUntil = now + 0.5;
+                    Monster.HitConfirm(1f);
+                    Hurt(GripWall, 1.2f);
+                }
+            }
+        }
+        _prevOk = ok; _prevOrig = orig; _prevP = _p;
     }
 
     // 化物 (自分) の技が当たった (Battle.SendStrike から)。0 = 光の柱・1 = 噛みつき
@@ -388,6 +467,18 @@ internal static unsafe class Spar
         else { _dBite += dmg; _nBite++; Knock(now, 150f); }
         Monster.HitConfirm(kind == 1 ? 1f : 0.6f);
         Hurt(dmg, kind == 1 ? 1.2f : 0.4f);
+    }
+
+    internal static void EnterFinal(double now)
+    {
+        if (!On || Final || _endShownAt >= 0) return;
+        Final = true;
+        MonsterHp = FinalHp * Battle.MonsterMax;
+        _endsAt += FinalSec;
+        Arena.SparLocalHp(MonsterHp);
+        CityGrip.Begin();
+        PortKit.Notice(new Text("Spar.Final"));
+        Plugin.Logger.LogInfo($"spar: final t={now - _startAt:0.0} left={_endsAt - now:0}");
     }
 
     // 確かめ用: 化物の耐久を割合で決める (段を変える)
@@ -503,6 +594,14 @@ internal static unsafe class Spar
         FlightInput.Forced = i;
         FlightInput.ForcedT = 0.2f;
         if (AimOnly || now < _autoAtkAt) return;
+        if (Final)
+        {
+            // 最終形態: 船の 1.4 秒先の街を動かす (帯と突き上げを半々)
+            float lx = _p.x + _f.x * _speed * 1.4f, lz = _p.z + _f.z * _speed * 1.4f;
+            float amt = (_rnd.Next(2) == 0 ? -1f : 1f) * (_rnd.Next(2) == 0 ? 400f : 800f);
+            if (CityGrip.AutoCast(lx, lz, _f.x, _f.z, _rnd.Next(2) == 0, amt)) { _grips++; _autoAtkAt = now + 1.0; }
+            return;
+        }
         bool aimed = MathF.Abs(yawErr) < 7f;
         if (Rites.Gauge >= 1f && !Rites.Casting) { Rites.Press = true; _autoAtkAt = now + 1.0; return; }
         if (!aimed) return;

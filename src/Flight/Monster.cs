@@ -169,9 +169,16 @@ internal static unsafe class Monster
         Rites.TickCaster(world, local, ref input, flinched);
         Bloom.TickCaster(world, local);
         bool busy = Rites.Casting;
+        // 最終形態: 攻撃のボタンは街を掴む (噛みつき・柱・花の弾幕の代わり)
+        bool grip = CityGrip.Usable;
+        if (grip)
+        {
+            CityGrip.TickCaster(!flinched && !busy && (now < _forceAtkUntil || input.Fire != 0), dt);
+            input.Fire = 0;
+        }
         // 攻撃のボタン (左): 短く押すと噛みつき・押し続けると光の柱・柱が出切るまで押したままなら薙ぎ払い。
         // 化物は主砲を持たないので、撃つ入力は C++ へ渡さない
-        bool atk = !flinched && !busy && (now < _forceAtkUntil || input.Fire != 0); // 撃つ入力 = 左クリック / Space (FlightInput が読んだ物)
+        bool atk = !grip && !flinched && !busy && (now < _forceAtkUntil || input.Fire != 0); // 撃つ入力 = 左クリック / Space (FlightInput が読んだ物)
         input.Fire = 0;
         if (atk && !_atkPrev) { _atkAt = now; _atkMode = 1; }
         bool tongueKey = !busy && (ForceTongue || Input.GetKeyDown(KeyCode.F));
@@ -258,7 +265,7 @@ internal static unsafe class Monster
             if (val > 0f && Jaw < floor) Jaw = floor;
         }
         // 大技の構えから隙の終わりまで口を開けたまま
-        float rj = MathF.Max(Rites.JawFloor, Bloom.JawFloor);
+        float rj = MathF.Max(MathF.Max(Rites.JawFloor, Bloom.JawFloor), CityGrip.JawFloor);
         if (Jaw < rj) Jaw = rj;
         if (Jaw >= FlightWire.JawOpenMin) OpenAt = now;
         if (Jaw < FlightWire.JawShutMax) ShutAt = now;
@@ -290,6 +297,7 @@ internal static unsafe class Monster
                 // 噛めも柱の線上でもない時、短押しで花の弾幕が出るなら花の色
                 if (tint == 0 && Bloom.Usable && Bloom.Cool >= 1f && ex * ex + ey * ey + ez * ez > br * br * BloomBiteK * BloomBiteK) tint = 5;
             }
+            if (CityGrip.Usable && tint != 3) tint = CityGrip.Ready ? 5 : 0;
             AimTint = tint;
         }
         // 毎フレーム入れ直す (船を出し直すと C++ の側の値が 0 に戻るので、変わった時だけ送ると口が閉じたまま戻らない)

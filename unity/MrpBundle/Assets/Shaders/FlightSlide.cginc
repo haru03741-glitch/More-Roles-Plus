@@ -36,3 +36,40 @@ float3 SlideOffset(float2 oxz)
     }
     return o;
 }
+
+// ---- 切る線の光 (画素) ----
+// 最終形態の間は街じゅうの切る線がかすかに光って見え、動く前の帯と升は縁が白く強く光る (白い光 = これから動く)
+float _MrpSeamOpen;
+
+// 一番近い切る線までの距離
+float SeamDist(float v, float c0)
+{
+    float a = abs(v) - c0;
+    float k = clamp(floor(a / 400.0 + 0.5), 0.0, 10.0);
+    return abs(a - 400.0 * k);
+}
+
+// oxz = 物の座標の xz (ずれる前の位置)
+float3 SeamGlow(float2 oxz)
+{
+    float bx = SlideBand(oxz.x, 540.0), bz = SlideBand(oxz.y, 400.0);
+    float dx = SeamDist(oxz.x, 540.0), dz = SeamDist(oxz.y, 400.0);
+    float rowW = _MrpSlide[(int)(bz + 12.0)].y, colW = _MrpSlide[(int)(bx + 12.0)].w, liftW = 0.0;
+    if (abs(bx) < 4.5 && abs(bz) < 4.5)
+    {
+        float cell = (bz + 4.0) * 9.0 + (bx + 4.0);
+        float4 l = _MrpLift[(int)floor(cell * 0.5)];
+        liftW = frac(cell * 0.5) > 0.25 ? l.w : l.y;
+    }
+    // 線のすぐ上の細い芯と、まわりへ滲む光
+    float cx = exp(-dx * dx / 16.0), cz = exp(-dz * dz / 16.0);
+    float hx = exp(-dx * dx / 900.0), hz = exp(-dz * dz / 900.0);
+    // 行は z の線 (行の両縁)・列は x の線・升は四辺
+    float core = max(rowW * cz, max(colW * cx, liftW * max(cx, cz)));
+    float halo = max(rowW * hz, max(colW * hx, liftW * max(hx, hz)));
+    float anyW = max(rowW, max(colW, liftW));
+    float pulse = 0.8 + 0.2 * sin(_Time.y * 16.0);
+    float3 warn = float3(1.0, 0.96, 0.88) * ((core * 2.4 + halo * 0.5) * pulse + anyW * 0.05);
+    float3 open = float3(0.85, 0.8, 0.78) * (max(cx, cz) * 0.22 * _MrpSeamOpen);
+    return warn + open;
+}

@@ -53,6 +53,18 @@ internal static class FlightCommands
                         if (op == "off") { Spar.Stop(); reply("OK flight spar off"); return; }
                         if (op == "stat") { reply("OK flight spar " + Spar.Stat() + " | " + Monster.Stat() + " " + Rites.Stat() + " " + Bloom.Stat()); return; }
                         if (op == "hp" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float shp)) { Spar.DebugMonsterHp(shp); reply($"OK flight spar hp stage={Spar.Stage}"); return; }
+                        if (op == "final") { Spar.EnterFinal(FlightWire.Mono()); reply($"OK flight spar final={(Spar.Final ? 1 : 0)}"); return; }
+                        if (op == "grip")
+                        {
+                            // spar grip [lift <bx> <bz> | row <z の帯> <量> | col <x の帯> <量>]: 街を掴む技を照準なしで出す / 引数なしで今の値
+                            if (args.Length < 4) { reply("OK flight spar " + CityGrip.Stat() + " " + FlightCity.SlideInfo()); return; }
+                            int.TryParse(args[3], out int ga);
+                            int gb = 0; float gv = 0f;
+                            if (args.Length > 4) { int.TryParse(args[4], out gb); float.TryParse(args[4], NumberStyles.Float, CultureInfo.InvariantCulture, out gv); }
+                            string gr = CityGrip.Debug(args[2], ga, gb, gv);
+                            reply(gr == null ? "OK flight spar grip " + CityGrip.Stat() : "ERR flight spar grip " + gr);
+                            return;
+                        }
                         if (op == "autobloom") { Spar.AutoBloom = args.Length > 2 && args[2] == "1"; reply($"OK flight spar autobloom={(Spar.AutoBloom ? 1 : 0)}"); return; }
                         if (op == "trace") { Spar.Trace = !Spar.Trace; reply($"OK flight spar trace={Spar.Trace}"); return; }
                         if (op == "auto") { Spar.Auto = args.Length > 2 && args[2] is "1" or "2"; Spar.AimOnly = args.Length > 2 && args[2] == "2"; reply($"OK flight spar auto={(Spar.Auto ? 1 : 0)}"); return; }
