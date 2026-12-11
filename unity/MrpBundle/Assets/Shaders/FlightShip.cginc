@@ -41,6 +41,21 @@ void ClothSway(inout float3 pos, inout float3 n1, inout float3 n2)
     n2 = normalize(n2 - float3(g, 0) * n2.z + 1e-6) * l2;
 }
 
+// 焼け落ちていく布 (_ClothBurn.z > 0): 布の面 (形の x・y) の上で、点 (0, _ClothBurn.x) から半径 _ClothBurn.y までが焼け落ちている。
+// 縁から幅 _ClothBurn.z の帯は縦の糸に裂けてほつれ (糸の束ごとに進みが違う)、縁に近いほど糸が間引かれて熾火の色に光る。
+// 返す値が負の所は描かない。glow = 熾火の強さ 0..1
+float4 _ClothBurn;
+float ClothBurnCut(float3 lp, out float glow)
+{
+    float r = length(float2(lp.x, lp.y - _ClothBurn.x));
+    float bundle = frac(sin(floor(lp.x / 14.0) * 12.9898) * 43758.5453);
+    float thread = frac(sin(floor(lp.x / 3.5) * 78.233) * 43758.5453);
+    float edge = r - _ClothBurn.y - bundle * _ClothBurn.z * 0.8;
+    float k = saturate(edge / _ClothBurn.z);
+    glow = (1.0 - k) * (1.0 - k) * (0.75 + 0.25 * sin(_Time.y * 31.0 + bundle * 40.0));
+    return min(edge, k * 1.25 - thread);
+}
+
 // 姿の定まらない化物 (_Mirage > 0): 形の座標でゆっくり流れる低い揺れが、かげろうのように輪郭を波打たせる。
 // 揺れは時々強まって通り過ぎる (熱の波が抜けるように)。本体と縁取りに同じ揺れを掛けるので縁は離れない。
 // ph をずらすと別の揺れになる (残像は本体と違う揺れ方をする)

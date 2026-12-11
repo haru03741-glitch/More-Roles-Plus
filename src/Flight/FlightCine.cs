@@ -19,6 +19,8 @@ namespace MoreRolesPlus.Flight;
 //   種類 10 = 根が路面を割る (場所 3・進む向き 3・強さ)。途中から流す時は出さない
 //   種類 11 = 地面の揺れの値 (巣のまわりの震え・波の前線の半径・波の強さ・カメラの揺れ・1 なら切り替える)。値の間は時刻で補う
 //   種類 12 = 地面を叩いた一撃 (カメラの突き上げの強さ)。途中から流す時は出さない
+//   種類 13 = 幕が焼け落ちていく値 (焼け始めの高さ・焼け落ちた半径・ほつれる縁の幅・1 なら切り替える)。値の間は時刻で補う
+//   種類 14 = 化物が吠える (技の番号: 戦いで技が出た時と同じ衝撃波・突風・雲の放電を出す)。途中から流す時は出さない
 internal static class FlightCine
 {
     private struct Act { public float T; public int Kind, Slot; public float A, B, C, D, E, F, G; }
@@ -50,6 +52,10 @@ internal static class FlightCine
     private struct QuakeKey { public float T, Tremor, RingR, RingA, Cam; public bool Cut; }
     private static QuakeKey[] _quake = Array.Empty<QuakeKey>();
     private static int _quakeAt;
+    // 幕が焼け落ちていく値 (時刻の順)
+    private struct BurnKey { public float T, Y, R, Band; public bool Cut; }
+    private static BurnKey[] _burn = Array.Empty<BurnKey>();
+    private static int _burnAt;
     // 画面の演出 (時刻の順)。時刻だけで値が決まるので、途中から流しても止めても同じ絵になる
     private struct FxKey { public float T, Peak, Up, Hold, Down; public int Ch; }
     private static FxKey[] _fx = Array.Empty<FxKey>();
@@ -69,6 +75,7 @@ internal static class FlightCine
         _fog = Array.Empty<FogKey>();
         _fx = Array.Empty<FxKey>();
         _quake = Array.Empty<QuakeKey>();
+        _burn = Array.Empty<BurnKey>();
         _data = null;
         if (!Arena.CineLoad(data)) return false;
         _data = data;
@@ -104,6 +111,7 @@ internal static class FlightCine
         var fog = new System.Collections.Generic.List<FogKey>();
         var fx = new System.Collections.Generic.List<FxKey>();
         var quake = new System.Collections.Generic.List<QuakeKey>();
+        var burn = new System.Collections.Generic.List<BurnKey>();
         float last = float.NegativeInfinity;
         for (int i = 0; i < n; i++)
         {
@@ -116,7 +124,9 @@ internal static class FlightCine
             if (acts[i].Kind == 9 && acts[i].A >= 0f && acts[i].A < FlightPost.FxChannels) fx.Add(new FxKey { T = acts[i].T, Ch = (int)acts[i].A, Peak = Math.Clamp(acts[i].B, 0f, 2f), Up = Math.Max(acts[i].C, 0f), Hold = Math.Max(acts[i].D, 0f), Down = Math.Max(acts[i].E, 0f) });
             if (acts[i].Kind == 5) fog.Add(new FogKey { T = acts[i].T, K = acts[i].A, Start = acts[i].B, Range = acts[i].C, Dist = acts[i].D, Cut = acts[i].E > 0.5f, Low = Math.Clamp(acts[i].F, 0f, 2f), LowH = Math.Max(acts[i].G, 1f) });
             if (acts[i].Kind == 11) quake.Add(new QuakeKey { T = acts[i].T, Tremor = Math.Clamp(acts[i].A, 0f, 12f), RingR = Math.Max(acts[i].B, 0f), RingA = Math.Clamp(acts[i].C, 0f, 30f), Cam = Math.Clamp(acts[i].D, 0f, 3f), Cut = acts[i].E > 0.5f });
+            if (acts[i].Kind == 13) burn.Add(new BurnKey { T = acts[i].T, Y = acts[i].A, R = Math.Max(acts[i].B, 0f), Band = Math.Max(acts[i].C, 0f), Cut = acts[i].D > 0.5f });
         }
+        _burn = burn.ToArray();
         _quake = quake.ToArray();
         _fog = fog.ToArray();
         _fx = fx.ToArray();
@@ -250,6 +260,7 @@ internal static class FlightCine
             else if (a.Kind == 8) FlightSound.Cue((int)a.A, a.B);
             else if (a.Kind == 10) Arena.CineRip(a.A, a.B, a.C, a.D, a.E, a.F, a.G);
             else if (a.Kind == 12) MonsterQuake.Kick(Math.Clamp(a.A, 0f, 3f));
+            else if (a.Kind == 14) MonsterFx.CineRoar((int)a.A);
         }
     }
 
@@ -264,6 +275,7 @@ internal static class FlightCine
         if (_fog.Length > 0) FlightCity.Fog(0f);
         MonsterQuake.CineOff();
         FlightPost.FxClear();
+        Arena.CineClothBurn(0f, 0f, 0f);
         for (int s = 1; s < FlightNative.MaxShips; s++) Remove(s, false);
         for (int i = 0; i < _props.Length; i++) { Arena.CinePropHide(i); _props[i].Sent = false; }
         for (int c = 0; c < _curves.Length; c++) HideCurve(c);
@@ -348,6 +360,21 @@ internal static class FlightCine
         MonsterQuake.Cine(a.Tremor + (b.Tremor - a.Tremor) * u, a.RingR + (b.RingR - a.RingR) * u, a.RingA + (b.RingA - a.RingA) * u, a.Cam + (b.Cam - a.Cam) * u);
     }
 
+    // 幕の焼け落ちを時刻 t の値へ (霧と同じ補い方)。値が無い表と、最初の値より前は焼けていない
+    private static void PoseBurn(float t)
+    {
+        int n = _burn.Length;
+        if (n == 0) return;
+        if (_burnAt >= n || _burn[_burnAt].T > t) _burnAt = 0;
+        while (_burnAt + 1 < n && _burn[_burnAt + 1].T <= t) _burnAt++;
+        ref BurnKey a = ref _burn[_burnAt];
+        if (a.T > t) { Arena.CineClothBurn(0f, 0f, 0f); return; }
+        if (_burnAt + 1 >= n || _burn[_burnAt + 1].Cut) { Arena.CineClothBurn(a.Y, a.R, a.Band); return; }
+        ref BurnKey b = ref _burn[_burnAt + 1];
+        float u = b.T > a.T ? (t - a.T) / (b.T - a.T) : 1f;
+        Arena.CineClothBurn(a.Y + (b.Y - a.Y) * u, a.R + (b.R - a.R) * u, a.Band + (b.Band - a.Band) * u);
+    }
+
     // 画面の演出を時刻 t の値へ (立ち上がり → 保つ → 消える)
     private static void PoseFx(float t)
     {
@@ -413,6 +440,7 @@ internal static class FlightCine
         PoseFog(t);
         PoseFx(t);
         PoseQuake(t);
+        PoseBurn(t);
         float f = Math.Clamp(t * _rate, 0f, _frames - 1);
         PoseJet(f);
         PoseCurves(f);
@@ -448,10 +476,12 @@ internal static class FlightCine
         _next = 0;
         _fogAt = 0;
         _quakeAt = 0;
+        _burnAt = 0;
         _frontOn = false;
         if (_fog.Length > 0) FlightCity.Fog(0f);
         MonsterQuake.CineOff();
         FlightPost.FxClear();
+        Arena.CineClothBurn(0f, 0f, 0f);
         Arena.CineHideAim = false;
         Arena.CinePropForget();
         for (int i = 0; i < _props.Length; i++) _props[i].Sent = false;

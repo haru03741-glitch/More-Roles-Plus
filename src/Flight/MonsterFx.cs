@@ -96,6 +96,15 @@ internal static class MonsterFx
         }
     }
 
+    // 映像: 化物が吠える。技が出た時と同じ衝撃波・突風・雲の放電と体の光を出す (停電は映像の台本が別に持つ)
+    internal static void CineRoar(int kind)
+    {
+        if (kind < 0 || kind > 3) return;
+        MonsterQuake.OnAbyss(kind);
+        MonsterWeather.OnAbyss(kind);
+        if (kind is 1 or 3) _flareT = 0f;
+    }
+
     // 映像: 巣から広がる停電の前線を 1 本だけにする (始まってから age 秒たった所から)。地響きと天気は動かさない
     internal static void CineFront(float age, float r0, float speed, float hold, float restore)
     {

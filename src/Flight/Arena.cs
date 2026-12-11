@@ -80,6 +80,12 @@ internal static unsafe class Arena
         _clothMat.SetVector(_clothId, GateCloth);
         return _clothMat;
     }
+    // 幕が焼け落ちていく: 焼け始めの高さ (形の縦)・焼け落ちた半径・ほつれる縁の幅 (0 = 焼けていない)
+    internal static void CineClothBurn(float y, float r, float band)
+    {
+        if (!_clothMat) return;
+        _clothMat.SetVector(_clothBurnId, new Vector4(y, r, band, 0f));
+    }
     internal const int CineProps = 180;
     private static readonly Transform[] CinePropT = new Transform[CineProps];
     private static readonly bool[] CinePropOn = new bool[CineProps];
@@ -226,7 +232,7 @@ internal static unsafe class Arena
     private static readonly float[] RiteRaw = new float[FlightNative.MaxShips];
     private static readonly float[] RiteBeamAt = new float[FlightNative.MaxShips];
     private static int _riteId;
-    private static int _clothId;
+    private static int _clothId, _clothBurnId;
     private static readonly float[] Hp = new float[FlightNative.MaxShips];
     private static readonly int[] ShipModel = new int[FlightNative.MaxShips];
     private static MaterialPropertyBlock _mpb;
@@ -568,6 +574,7 @@ internal static unsafe class Arena
         _mirageId = Shader.PropertyToID("_Mirage");
         _riteId = Shader.PropertyToID("_Rite");
         _clothId = Shader.PropertyToID("_Cloth");
+        _clothBurnId = Shader.PropertyToID("_ClothBurn");
         _riteActId = Shader.PropertyToID("_RiteAct");
         _riteGo = null; _riteR = null; _riteShown = 0; _riteAct = default;
         if (_monsterWide) { var mm = ModelBank.Get(1); if (mm != null && mm.Mesh) mm.Mesh.bounds = mm.Rest; }

@@ -326,7 +326,8 @@ internal static class FlightSound
 
     // 映像の台本が時刻で鳴らす音 (1 幕が開く / 2 幕が閉じる / 3 光の柱の前触れ / 4 光の柱 / 5 根が機体を叩く / 6 根が船を掴む /
     // 7 敵機がカメラの脇を抜ける / 8 船がカメラの脇を抜ける / 9 吹き抜ける風 / 10 すぐ脇を抜ける物の風切り /
-    // 11 根が路面を割って這う / 12 根が路面を叩く / 13 遠くの地鳴り / 14 噴射を鳴らす大きさ (0 = 鳴らさない) / 15 噴射の出力の上乗せ)
+    // 11 根が路面を割って這う / 12 根が路面を叩く / 13 遠くの地鳴り / 14 噴射を鳴らす大きさ (0 = 鳴らさない) / 15 噴射の出力の上乗せ /
+    // 16 幕が焼け落ちる / 17 化物が現れる (咆哮) / 18 鳴っている音を一度に止める (静けさを作る))
     private static int _lashNext, _passNext, _gustNext, _whipNext, _slamNext;
     internal static void Cue(int id, float vol)
     {
@@ -354,8 +355,12 @@ internal static class FlightSound
             11 => "noise_flt_root_crawl",
             12 => (_slamNext ^= 1) == 1 ? "noise_flt_root_slam_1" : "noise_flt_root_slam_2",
             13 => "noise_flt_quake_far",
+            16 => "noise_flt_gate_burn",
+            17 => "noise_flt_boss_reveal",
             _ => null,
         };
+        // 鳴り終わっていない音 (地鳴り・根の這う音の尾) を切って、次の音までを無音にする
+        if (id == 18) { _shot.Stop(); return; }
         if (id == 14) { if (CineEngine >= 0f) CineEngine = vol; return; }
         if (id == 15) { CineBoost = System.Math.Clamp(vol, 0f, 1f); return; }
         if (name == null) return;
@@ -363,11 +368,15 @@ internal static class FlightSound
         // 噴射が鳴っている間は、船が脇を抜ける時の轟きを鳴り続ける噴射が距離と速さで自分で出す。重ねるのは風を切る分だけ
         bool jetPass = id == 8 && CineEngine > 0f;
         if (c) _shot.PlayOneShot(c, jetPass ? 0.45f * vol : vol);
+        // 咆哮は同じ音をもう 1 枚重ねて倍の大きさにする (1 枚の上限では、前の場面の地鳴りと同じ大きさにしかならない)
+        if (c && id == 17) _shot.PlayOneShot(c, vol);
         // 掴まれた後は噴射を沈めて、船体のうめきを前に出す
         if (id == 6) { Duck = System.Math.Min(Duck, 0.6f); _duckHold = System.Math.Max(_duckHold, 2.5f); }
         // 脇を抜ける音と風の間は噴射を少し沈める (鳴り続ける噴射に埋もれる)
         // 根が這う間は船が映らないので、噴射を深く沈めて地鳴りだけを聞かせる
         else if (id == 11) { Duck = System.Math.Min(Duck, 0.25f); _duckHold = System.Math.Max(_duckHold, 4.2f); }
+        // 咆哮の間は、ほかの鳴り続ける音を深く沈める
+        else if (id == 17) { Duck = System.Math.Min(Duck, 0.2f); _duckHold = System.Math.Max(_duckHold, 3.5f); }
         else if (id >= 7 && !jetPass) { Duck = System.Math.Min(Duck, 0.65f); _duckHold = System.Math.Max(_duckHold, id == 9 ? 1.4f : 0.6f); }
     }
 

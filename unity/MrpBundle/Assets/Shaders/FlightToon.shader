@@ -37,6 +37,7 @@ Shader "MRP/FlightToon"
         _Mirage ("Mirage", Float) = 0
         _Rite ("Coffin surge", Float) = 0
         _Cloth ("Cloth sway", Vector) = (0, 1, 1, 1)
+        _ClothBurn ("Cloth burn", Vector) = (0, 0, 0, 0)
     }
 
     CGINCLUDE
@@ -950,6 +951,14 @@ Shader "MRP/FlightToon"
                 }
                 float3 c = lerp(shade, base * 0.8, mid);
                 c = lerp(c, base * 1.06, lit);
+                // 硬い面 (船・機体・置き物) は、段の中にもなだらかな明暗を残す: 光へ向くほど明るく、背くほど暗く、下を向いた面は
+                // 沈んで冷たい色を帯びる。段だけで塗ると広い面が 1 色のべた塗りになり、丸みと面の向きが読めない
+                if (!organic && !skin && !(mat > 16.5 && mat < 19.5))
+                {
+                    float wrap = ndl * 0.5 + 0.5;
+                    c *= 0.84 + 0.34 * wrap * wrap;
+                    c *= lerp(float3(0.78, 0.8, 0.9), float3(1.03, 1.02, 1.0), smoothstep(0.0, 1.0, n.y * 0.5 + 0.5));
+                }
                 c *= 1.0 - seamDark;
                 // 遺影の写真は祭壇の灯りを受けたように、陰の側でも写っている人が読める明るさを残す
                 if (mat > 18.5 && mat < 19.5) c = max(c, base * 0.62);
@@ -1094,6 +1103,17 @@ Shader "MRP/FlightToon"
                     float smooth = saturate(gloss + metal + slick);
                     c += BossSpec(i.wp, ns, vdir, lerp(12.0, 90.0, smooth) * (1.0 - rough * 0.5)) * (0.12 + smooth);
                 }
+                // 幕のひだ: 縞の境の谷は陰り、手前へ出た山は明るい (形の z = ひだの出。平らに塗ると、どれだけ寄っても板に見える)。
+                // ひだを作っていない遠くの縞 (合わせ目から 88 縞より先) は平均の明るさのまま
+                if (_Cloth.x > 0 && abs(lp.x) < 14960.0) c *= 0.7 + 0.42 * smoothstep(0.0, 1.0, saturate(-lp.z / 38.0));
+                // 焼け落ちていく幕: 焼けた所と間引かれた糸は描かず、縁は熾火の色に光る
+                if (_ClothBurn.z > 0)
+                {
+                    float ember;
+                    clip(ClothBurnCut(lp, ember));
+                    c = lerp(c, float3(1.0, 0.36, 0.08) * (1.0 + 1.6 * _MrpFltHdr), ember);
+                    glow = max(glow, ember);
+                }
                 // 奥行きの霞
                 float d = distance(_WorldSpaceCameraPos, i.wp);
                 float fog = saturate(d / max(_MrpFltSky.a, 1.0));
@@ -1132,13 +1152,14 @@ Shader "MRP/FlightToon"
             #include "FlightFog.cginc"
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 smooth : TEXCOORD1; float2 uv : TEXCOORD2; float4 c0 : TEXCOORD3; float4 c1 : TEXCOORD4; float4 c2 : TEXCOORD5; };
-            struct v2f { float4 pos : SV_POSITION; float4 fog : TEXCOORD0; };
+            struct v2f { float4 pos : SV_POSITION; float4 fog : TEXCOORD0; float3 lp : TEXCOORD1; };
 
             v2f vert(appdata v)
             {
                 v2f o;
                 float3 sn = v.smooth.xyz, dummy = sn;
                 float wgt = length(sn);
+                o.lp = v.vertex.xyz;
                 if (abs(v.smooth.w) < 0.004) v.vertex.xyz += DentDisp(v.vertex.xyz);
                 v.vertex.xyz = Flutter(v.vertex.xyz, v.normal, v.uv);
                 if (_Cloth.x > 0) ClothSway(v.vertex.xyz, sn, dummy);
@@ -1166,6 +1187,8 @@ Shader "MRP/FlightToon"
 
             fixed4 frag(v2f i) : SV_Target
             {
+                // 焼け落ちた所とほつれる縁には縁取りを残さない (縦に長い 1 枚の面も、焼けた所だけが消える)
+                if (_ClothBurn.z > 0) clip(length(float2(i.lp.x, i.lp.y - _ClothBurn.x)) - _ClothBurn.y - _ClothBurn.z * 1.8);
                 float3 c = lerp(lerp(_OutlineColor.rgb, _MrpFltSky.rgb, i.fog.x * i.fog.x * 0.7), LowFogColor(_MrpFltSky.rgb, 1.0), i.fog.w);
                 return fixed4(lerp(c, float3(0.004, 0.0015, 0.003) + _MrpFltSky.rgb * i.fog.z, i.fog.y), 0);
             }
