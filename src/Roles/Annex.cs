@@ -33,6 +33,13 @@ internal static class Annex
         public System.Action Closed;             // 閉じた時 (全員の端末で)
         public System.Action<float, float> View; // 開いている間、自分の足元を数 tick ごとに渡す (見る側で変わる物の切り替え用)
         public bool HoldsCritical;               // 開いている間、時間切れで負けるサボタージュを起こさせない
+        // 開く時と閉じる時に絵を動かす長さ (秒・0 = すぐ)。開ききるまでは誰も越えられない。
+        // 閉じる時は、始めてから CloseReturn 秒で中の人を戻し、CloseSeconds 秒で絵を片付ける (中の人は空間が消える所を、外の人は幕が外れる所を見る)
+        public float OpenSeconds, CloseSeconds, CloseReturn;
+        public System.Action<float, bool> Reveal; // 絵の出かた (0 = 無い 〜 1 = 出きった)・閉じている途中か。開く間と閉じる間は毎 tick
+        public System.Action<float, float> Frame; // 絵がある間は毎 tick (自分の足元)。布など、人に合わせて動く物を進める
+        // 誰かが入り口を越えた (全員の端末で): その人・入り口の番号 (使い手が運んだ人は OwnerDoor)・入ったか・自分か
+        public System.Action<byte, byte, bool, bool> Passed;
     }
 
     internal const byte OwnerDoor = 255; // 入り口を通らずに置かれた人 (使い手が運んだ人)
@@ -58,11 +65,18 @@ internal static class Annex
     private static GameObject _root;
     private static object _match;
     private static bool _open, _localIn, _everOpened;
+    // 絵の段階: 開いている途中 → 開いた → 閉じている途中 (判定はもう閉じていて、絵と中の人だけが残る)
+    private enum Phase : byte { None, Opening, Open, Closing }
+    private static Phase _phase;
+    private static float _phaseT;
+    private static bool _returned, _frameFailed;
     private static byte _localDoor;
     private static float _backX, _backY;
     private static int _stranded;
 
     internal static bool Open => _open;
+    // 絵がまだ残っている (閉じている途中も含む)。次を開けるのは片付いた後
+    internal static bool Busy => _phase != Phase.None;
     internal static bool LocalInside => _localIn;
     internal static float LocalVision => _localIn && _venue != null ? _venue.Vision : 1f;
     internal static IReadOnlyList<Door> OpenDoors => Doors;
@@ -74,12 +88,12 @@ internal static class Annex
 
     // その点が開いている空間の中か (損傷の依頼を断る・置く能力を止める)
     internal static bool Covers(float x, float y) =>
-        _open && FxMath.Abs(x - _venue.X) <= _venue.HalfW && FxMath.Abs(y - _venue.Y) <= _venue.HalfH;
+        _phase != Phase.None && FxMath.Abs(x - _venue.X) <= _venue.HalfW && FxMath.Abs(y - _venue.Y) <= _venue.HalfH;
 
     internal static string Describe()
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append($"open={_open} localIn={_localIn} door={_localDoor} passes={Passes} doors={Doors.Count}");
+        sb.Append($"open={_open} phase={_phase} localIn={_localIn} door={_localDoor} passes={Passes} doors={Doors.Count}");
         foreach (var d in Doors) sb.Append($" [{d.X:F2},{d.Y:F2} dir={d.Dir} half={d.Half:F2}]");
         foreach (var kv in Inside) sb.Append($" in:{kv.Key}@{kv.Value}");
         return sb.ToString();
@@ -92,10 +106,10 @@ internal static class Annex
         var life = RoleState.Match;
         life.OnRelease(() =>
         {
-            Shut(true);
+            Shut(true, true);
             _match = null;
         });
-        Events<MeetingStartEvent>.Subscribe(_ => Shut(true), life, owner: "Annex.Meeting");
+        Events<MeetingStartEvent>.Subscribe(_ => Shut(true, true), life, owner: "Annex.Meeting");
     }
 
     // ---- 開く・閉じる (ホストが決めて全員へ) ----
@@ -118,22 +132,23 @@ internal static class Annex
         (_, v) => Raise(v.kind, v.doors));
 
     private static readonly RemoteCall<byte> ShutCall = new("Annex.Shut", Route.HostToAll,
-        (w, v) => w.Write(v), r => r.ReadByte(), (_, _) => Shut(true));
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => Shut(true, v != 0));
 
     internal static bool HostOpen(byte kind, List<Door> doors)
     {
-        if (!AmongUsClient.Instance.AmHost || _open || doors.Count == 0 || doors.Count > Prev.Length || !Kinds.ContainsKey(kind)) return false;
+        if (!AmongUsClient.Instance.AmHost || Busy || doors.Count == 0 || doors.Count > Prev.Length || !Kinds.ContainsKey(kind)) return false;
         var arr = doors.ToArray();
         OpenCall.Send((kind, arr));
         Raise(kind, arr);
         return true;
     }
 
-    internal static void HostShut()
+    // instant = 絵を動かさずにすぐ片付ける (画面がすぐ別の物へ切り替わる時)
+    internal static void HostShut(bool instant = false)
     {
         if (!AmongUsClient.Instance.AmHost || !_open) return;
-        ShutCall.Send(0);
-        Shut(true);
+        ShutCall.Send((byte)(instant ? 1 : 0));
+        Shut(true, instant);
     }
 
     private static void Raise(byte kind, Door[] doors)
@@ -143,7 +158,7 @@ internal static class Annex
         if (!Kinds.TryGetValue(kind, out var venue) || !ShipStatus.Instance || doors.Length > Prev.Length) return;
         foreach (var d in doors)
             if (d.Dir > 3 || !float.IsFinite(d.X) || !float.IsFinite(d.Y) || !(d.Half > 0f && d.Half < 20f)) return;
-        Shut(false);
+        Shut(true, true);
         Ensure();
         _venue = venue;
         Doors.Clear();
@@ -152,9 +167,14 @@ internal static class Annex
         _open = true;
         _everOpened = true;
         _localIn = false;
+        _returned = false;
+        _frameFailed = false;
         _root = FxRoot.New("MrpAnnex");
         RoleState.Match.Bind(_root);
         venue.Build?.Invoke(_root.transform, Doors);
+        _phase = venue.OpenSeconds > 0f ? Phase.Opening : Phase.Open;
+        _phaseT = Time.time;
+        Show(venue, _phase == Phase.Opening ? 0f : 1f, false);
         var lp = PlayerControl.LocalPlayer;
         Vector2 foot = lp ? lp.GetTruePosition() : default;
         for (int i = 0; i < Doors.Count; i++) Prev[i] = Depth(Doors[i], foot.x, foot.y);
@@ -163,17 +183,38 @@ internal static class Annex
         catch (System.Exception e) { Plugin.Logger.LogError($"Annex.Opened: {e}"); }
     }
 
-    // 閉じる。back = 中の人と死体を入った入り口の内側へ戻す
-    private static void Shut(bool back)
+    // 閉じる。back = 中の人と死体を入った入り口の内側へ戻す・instant = 絵を動かさずにすぐ片付ける
+    private static void Shut(bool back, bool instant)
     {
-        if (!_open) return;
-        _open = false;
-        var venue = _venue;
-        if (back)
+        if (_phase == Phase.None) return;
+        if (!instant && _venue.CloseSeconds > 0f)
         {
-            if (_localIn) Return(false);
-            MoveBodiesOut(venue);
+            if (_phase == Phase.Closing) return;
+            // 判定は今閉じる。絵と中の人は、閉じる動きが済むまで残す
+            float shown = _phase == Phase.Opening ? FxMath.Clamp01((Time.time - _phaseT) / _venue.OpenSeconds) : 1f;
+            _open = false;
+            _phase = Phase.Closing;
+            _phaseT = Time.time - (1f - shown) * _venue.CloseSeconds;
+            _returned = !back;
+            Plugin.Logger.LogInfo("[Annex] closing");
+            return;
         }
+        Finish(back && !_returned);
+    }
+
+    private static void BringBack(Venue venue)
+    {
+        _returned = true;
+        if (_localIn) Return(false);
+        MoveBodiesOut(venue);
+    }
+
+    private static void Finish(bool back)
+    {
+        _open = false;
+        _phase = Phase.None;
+        var venue = _venue;
+        if (back) BringBack(venue);
         _localIn = false;
         Inside.Clear();
         if (_root) Object.Destroy(_root);
@@ -182,6 +223,32 @@ internal static class Annex
         Plugin.Logger.LogInfo("[Annex] shut");
         try { venue?.Closed?.Invoke(); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Annex.Closed: {e}"); }
+    }
+
+    private static void Show(Venue venue, float t, bool closing)
+    {
+        try { venue.Reveal?.Invoke(t, closing); }
+        catch (System.Exception e) { Plugin.Logger.LogError($"Annex.Reveal: {e}"); }
+    }
+
+    // 開く・閉じる動きを進める。偽 = 片付いた
+    private static bool TickPhase()
+    {
+        float now = Time.time;
+        if (_phase == Phase.Opening)
+        {
+            float t = (now - _phaseT) / _venue.OpenSeconds;
+            if (t >= 1f) { t = 1f; _phase = Phase.Open; }
+            Show(_venue, t, false);
+        }
+        else if (_phase == Phase.Closing)
+        {
+            float e = now - _phaseT;
+            if (!_returned && e >= _venue.CloseReturn) BringBack(_venue);
+            if (e >= _venue.CloseSeconds) { Finish(!_returned); return false; }
+            Show(_venue, 1f - e / _venue.CloseSeconds, true);
+        }
+        return true;
     }
 
     // ---- 通る ----
@@ -196,6 +263,9 @@ internal static class Annex
         if (!_open) return;
         if (into) Inside[id] = door;
         else Inside.Remove(id);
+        var lp = PlayerControl.LocalPlayer;
+        try { _venue.Passed?.Invoke(id, door, into, lp && lp.PlayerId == id); }
+        catch (System.Exception e) { Plugin.Logger.LogError($"Annex.Passed: {e}"); }
     }
 
     // 入り口の線からの深さ (内側が正) と、線に沿ったずれ
@@ -220,22 +290,36 @@ internal static class Annex
     // FixedUpdate (Teleport.Tick より前)
     internal static void Tick()
     {
-        if (!_open)
+        if (_phase == Phase.None)
         {
             if (_everOpened && ++_stranded >= StrandedEvery) { _stranded = 0; Stranded(); }
             return;
         }
         var lp = PlayerControl.LocalPlayer;
         if (!lp || MeetingHud.Instance || RewindPlayback.Active) return;
+        if (_phase != Phase.Open && !TickPhase()) return;
         Vector2 foot = lp.GetTruePosition();
-        if (++_viewTick >= ViewEvery) { _viewTick = 0; _venue.View?.Invoke(foot.x, foot.y); }
+        try
+        {
+            _venue.Frame?.Invoke(foot.x, foot.y);
+            if (++_viewTick >= ViewEvery) { _viewTick = 0; _venue.View?.Invoke(foot.x, foot.y); }
+        }
+        catch (System.Exception e)
+        {
+            // 絵の側が壊れても、越える・閉じるの判定は止めない (同じ例外で毎 tick 書かない)
+            if (!_frameFailed) Plugin.Logger.LogError($"Annex.Frame: {e}");
+            _frameFailed = true;
+        }
+        if (_phase == Phase.Closing) return;
+        // 開ききるまでは越えさせない (幕が降りる前に通った人は、そのまま本物の部屋へ入る)
+        bool pass = _phase == Phase.Open;
         if (!_localIn)
         {
             for (int i = 0; i < Doors.Count; i++)
             {
                 var d = Doors[i];
                 float now = Depth(d, foot.x, foot.y), was = Prev[i];
-                if (was < 0f && now >= 0f && was > -CrossReach && now < CrossReach && FxMath.Abs(Along(d, foot.x, foot.y)) <= d.Half + EdgeInset)
+                if (pass && was < 0f && now >= 0f && was > -CrossReach && now < CrossReach && FxMath.Abs(Along(d, foot.x, foot.y)) <= d.Half + EdgeInset)
                 {
                     // 移せない tick は線の手前へ押し戻す (幕の内側の本物の部屋へ素通りさせない)
                     if (!CanShift()) { PushBack(d, foot, now, -HoldDepth); return; }
@@ -324,7 +408,7 @@ internal static class Annex
         _localIn = false;
         Shift(foot, tx, ty);
         for (int i = 0; i < Doors.Count; i++) Prev[i] = Depth(Doors[i], tx, ty);
-        Announce(_localDoor, false);
+        Announce((byte)index, false); // 出た入り口の番号 (受け手は出たことだけを見る)
         Passes++;
     }
 
