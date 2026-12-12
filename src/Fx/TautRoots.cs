@@ -41,11 +41,13 @@ internal static class TautRoots
 
     private static readonly List<Bundle> Live = new();
     private static Material _mat;
+    private static object _match;     // 束を張った試合 (替わったら残りを捨てる)
 
     // from (引く人) と to (呑まれた人) の間の束を張る / 張り具合 (0 たるみ〜1 ぴんと) と切れた割合 (0〜1) を変える
     internal static void Set(PlayerControl from, PlayerControl to, float tension, float cut)
     {
-        if (!from || !to) return;
+        if (!from || !to || MeetingHud.Instance || Roles.RewindPlayback.Active) return;
+        if (!ReferenceEquals(_match, Roles.RoleState.Match)) { ClearAll(); _match = Roles.RoleState.Match; }
         var b = Find(from.PlayerId, to.PlayerId);
         if (b == null)
         {
@@ -201,7 +203,8 @@ internal static class TautRoots
         for (int bi = Live.Count - 1; bi >= 0; bi--)
         {
             var b = Live[bi];
-            if (!b.From || !b.To || (b.Releasing && now - b.ReleaseAt > SnapTime + 0.4f))
+            if (!b.From || !b.To || !b.S[0].Go || !b.S[0].Mesh || !ReferenceEquals(_match, Roles.RoleState.Match)
+                || (b.Releasing && now - b.ReleaseAt > SnapTime + 0.4f))
             {
                 Destroy(b);
                 Live.RemoveAt(bi);

@@ -181,6 +181,9 @@ public sealed class Abyss : RoleBase
             if (_rite) Annex.HostShut();
             if (_kneeling && CrewFlip.ClipOf(PlayerId) == KneelClip) CrewFlip.Stop(PlayerId);
             Overgrowth.Drop(PlayerId);
+            // 掴んでいた人の姿勢と根の束を残さない
+            SetPullers(0);
+            TautRoots.ReleaseAll(PlayerId);
             if (_resistOwner == PlayerId) DropResistButton();
             if (All.Count == 0) { DropPeelButton(); ClearCut(); TestPull.Clear(); TapBudget.Clear(); _testResist = 0f; }
         });
@@ -903,6 +906,9 @@ public sealed class Abyss : RoleBase
         float side = m.x >= a.x ? 1f : -1f;
         var to = FxMath.V2(a.x + side * GripGap, a.y);
         if (!Pusher.CanStand(to)) return;
+        // 壁や幕を挟んだ向こうへは詰めない
+        float ddx = to.x - m.x, ddy = to.y - m.y, dd = FxMath.Sqrt(ddx * ddx + ddy * ddy);
+        if (dd > 0.01f && PhysicsHelpers.AnyNonTriggersBetween(m, FxMath.V2(ddx / dd, ddy / dd), dd, Constants.ShipAndObjectsMask | Constants.ShadowMask)) return;
         Vector3 root = me.transform.position;
         Teleport.Self(FxMath.V2(to.x + root.x - m.x, to.y + root.y - m.y));
     }

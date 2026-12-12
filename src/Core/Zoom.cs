@@ -119,6 +119,8 @@ internal static class Zoom
     {
         var client = AmongUsClient.Instance;
         if (!client) return false;
+        // 綱引きの画面がカメラを寄せている間は、ホイールのズームと取り合わない
+        if (UI.TugHud.Open) return false;
         if (MeetingHud.Instance || ExileController.Instance || Minigame.Instance || GameSettingMenu.Instance
             || PlayerCustomizationMenu.Instance || Dev.DevConsole.IsOpen) return false;
         if (MapBehaviour.Instance && MapBehaviour.Instance.IsOpen) return false;

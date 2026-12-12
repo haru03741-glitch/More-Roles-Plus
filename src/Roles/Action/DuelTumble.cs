@@ -138,6 +138,7 @@ internal static partial class DuelTumble
         {
             SamuraiBlade.ReleaseBody(id);
             GatlingFx.ReleaseJolt(pc);
+            CrewFlip.Stop(id);
             _live++;
         }
         else Restore(s);

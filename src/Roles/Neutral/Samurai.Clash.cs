@@ -354,6 +354,12 @@ public sealed partial class Samurai
                 if (Input.GetTouch(i).phase == TouchPhase.Began) press = true;
         }
         else press = !Flight.Arena.TakesInput && (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space));
+        // チャットに打っている・上に画面が出ている間の押しは連打に数えない
+        if (press)
+        {
+            var chat = Vanilla.Chat;
+            if ((chat && chat.IsOpenOrOpening) || UI.TextField.Typing || Menu.Emotes.Covered()) press = false;
+        }
         if (press) { _mash++; UI.DuelHud.MashPressed(); }
         if (now >= _mashNext && _mash > _mashSent)
         {
@@ -366,6 +372,7 @@ public sealed partial class Samurai
     // 当事者の画面: 二人へ一気に寄る (カットで切り替える)。寄せるのは世界のカメラだけ。
     // 本編の端に寄せたボタン (右上・右下・チャット) は世界のカメラの大きさで置き直されてずれるので、その間だけ隠す (動けないので要らない)
     private const float LockZoom = 0.62f;
+    private static float _camSet = -1f;
     private static GameObject _hidTop, _hidBottom, _hidChat;
 
     private static void ZoomIn()
@@ -373,7 +380,7 @@ public sealed partial class Samurai
         var cam = Camera.main;
         if (!cam || _camBase >= 0f || Zoom.Zoomed) return;
         _camBase = cam.orthographicSize;
-        cam.orthographicSize = _camBase * LockZoom;
+        cam.orthographicSize = _camSet = _camBase * LockZoom;
         var hud = Vanilla.Hud;
         if (!hud) return;
         _hidTop = Group(hud, hud.SettingsButton ? hud.SettingsButton.transform : null);
@@ -399,7 +406,8 @@ public sealed partial class Samurai
     {
         if (_camBase < 0f) return;
         var cam = Camera.main;
-        if (cam) cam.orthographicSize = _camBase;
+        // 寄せた後に他 (演出のカメラなど) が大きさを書き換えていたら、そちらを残す
+        if (cam && FxMath.Abs(cam.orthographicSize - _camSet) < 0.001f) cam.orthographicSize = _camBase;
         _camBase = -1f;
         if (_hidTop) _hidTop.SetActive(true);
         if (_hidBottom) _hidBottom.SetActive(true);

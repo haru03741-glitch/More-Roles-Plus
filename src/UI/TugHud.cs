@@ -19,8 +19,9 @@ internal static class TugHud
     private static TextMeshPro _text;
     private static float _y, _shown = 0.5f, _goal = 0.5f, _keepUntil, _pressT = -10f, _openT;
     private static bool _on;
+    private static object _match;       // 開いた試合 (試合が替わったら閉じて戻す)
     private static int _presses;
-    private static float _camBase = -1f;
+    private static float _camBase = -1f, _camSet = -1f;
     private static GameObject _hidTop, _hidBottom, _hidChat;
     private static Sprite _white, _glowSprite;
     private static GameObject _tasks;
@@ -35,6 +36,7 @@ internal static class TugHud
         _keepUntil = Time.time + KeepFor;
         _goal = FxMath.Clamp01(mine);
         if (_on) return;
+        _match = Roles.RoleState.Match;
         if (!Build()) return;
         _on = true;
         _openT = Time.time;
@@ -67,7 +69,7 @@ internal static class TugHud
     {
         if (!_on) return;
         float now = Time.time;
-        if (now > _keepUntil || !_root || MeetingHud.Instance || Roles.RewindPlayback.Active) { Close(); return; }
+        if (now > _keepUntil || !_root || MeetingHud.Instance || Roles.RewindPlayback.Active || !ReferenceEquals(_match, Roles.RoleState.Match)) { Close(); TestRate = 0f; return; }
         bool press;
         if (OperatingSystem.IsAndroid())
         {
@@ -77,6 +79,12 @@ internal static class TugHud
                 if (Input.GetTouch(i).phase == TouchPhase.Began) press = true;
         }
         else press = !Flight.Arena.TakesInput && (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space));
+        // チャットに打っている・上に画面が出ている間の押しは連打に数えない
+        if (press)
+        {
+            var chat = Vanilla.Chat;
+            if ((chat && chat.IsOpenOrOpening) || TextField.Typing || Menu.Emotes.Covered()) press = false;
+        }
         // 開いた押しと同じフレームの押しは数えない
         if (press && now - _openT > 0.05f) { _presses++; _pressT = now; }
         if (TestRate > 0f)
@@ -178,7 +186,7 @@ internal static class TugHud
         var cam = Camera.main;
         if (!cam || _camBase >= 0f || Zoom.Zoomed) return;
         _camBase = cam.orthographicSize;
-        cam.orthographicSize = _camBase * ZoomBy;
+        cam.orthographicSize = _camSet = _camBase * ZoomBy;
         var hud = Vanilla.Hud;
         if (!hud) return;
         _hidTop = Group(hud, hud.SettingsButton ? hud.SettingsButton.transform : null);
@@ -207,12 +215,15 @@ internal static class TugHud
     {
         if (_camBase < 0f) return;
         var cam = Camera.main;
-        if (cam) cam.orthographicSize = _camBase;
+        // 寄せた後に他 (演出のカメラなど) が大きさを書き換えていたら、そちらを残す
+        if (cam && FxMath.Abs(cam.orthographicSize - _camSet) < 0.001f) cam.orthographicSize = _camBase;
         _camBase = -1f;
         if (_hidTop) _hidTop.SetActive(true);
         if (_hidBottom) _hidBottom.SetActive(true);
-        if (_hidChat) _hidChat.SetActive(true);
-        if (_tasks) _tasks.SetActive(true);
+        // 会議で閉じた時は、作業の一覧とチャットのボタンは会議が明けた後の本編の出し直しに任せる
+        bool meeting = MeetingHud.Instance;
+        if (_hidChat && !meeting) _hidChat.SetActive(true);
+        if (_tasks && !meeting) _tasks.SetActive(true);
         _hidTop = _hidBottom = _hidChat = _tasks = null;
     }
 }
