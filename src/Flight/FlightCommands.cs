@@ -76,6 +76,7 @@ internal static class FlightCommands
                             return;
                         }
                         if (op == "slip") { Spar.SlipBeam = args.Length > 2 && args[2] == "1"; reply($"OK flight spar slip={(Spar.SlipBeam ? 1 : 0)}"); return; }
+                        if (op == "human") { Spar.HumanDodge = args.Length > 2 && args[2] == "1"; reply($"OK flight spar human={(Spar.HumanDodge ? 1 : 0)}"); return; }
                         if (op == "chase") { Arena.ChaseBot = args.Length > 2 && args[2] == "1"; reply($"OK flight spar chase={(Arena.ChaseBot ? 1 : 0)}"); return; }
                         if (op == "snd") { reply("OK flight spar " + FlightSound.VoiceStat()); return; }
                         if (op == "autobloom") { Spar.AutoBloom = args.Length > 2 && args[2] == "1"; reply($"OK flight spar autobloom={(Spar.AutoBloom ? 1 : 0)}"); return; }

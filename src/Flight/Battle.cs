@@ -18,7 +18,7 @@ internal static class Battle
     internal static float DurationSec = 90f;   // 戦いの制限時間
     internal static float StunSec = 5f;        // 体へ戻った後の動けない秒
     internal static float HullMax = 480f;      // スケルドの船体の耐久 (席を替わっても続く)
-    internal static float MonsterMax = 1100f;  // 化物の耐久 (スケルドの間近の連射は毎秒約 57。間近で胴を撃ち続けて約 19 秒)
+    internal static float MonsterMax = 1250f;  // 化物の耐久 (スケルドの間近の連射は毎秒約 57。間近で胴を撃ち続けて約 22 秒)
     internal static float TouchReach = 1f;     // 抜け殻に触れる距離
     internal static float BlastEvery = 48f;    // 同じ区画にこれだけ当たるたびに、2D のその部屋が壊れる
     internal static float MouthMul = 2.5f;     // 開いた口の中に当たった時の倍率

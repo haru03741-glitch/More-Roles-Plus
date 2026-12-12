@@ -134,7 +134,7 @@ internal static unsafe class Spar
         LastResult = "-";
         _mYaw = MathF.PI; _mPitch = 0f; _mYawV = 0f; // 化物は席の船の出る側 (南) を向いて始まる
         _autoAtkAt = now + (pilot ? 4.0 : 0.0);       // 船の練習戦: 飛び方に慣れる間は撃ってこない
-        _dodgedBeam = 0; _dodges = 0; _slips = 0;
+        _dodgedBeam = 0; _dodges = 0; _slips = 0; _dodgePlan = -1;
         Slot = pilot ? Arena.RemoteSlot(BotPid, 1, 1, Battle.NestPos, LookRot(new Vector3(0f, 0f, -1f))) : Arena.RemoteSlot(BotPid, 0, 0, _p, Quaternion.identity);
         if (Slot < 0) { Stop(); return "no slot"; }
         if (pilot) Arena.RemoteHp(Slot, MonsterHp);
@@ -687,6 +687,10 @@ internal static unsafe class Spar
     private static double _flinchPilotAt = -1e9;
     private static int _dodgedBeam, _dodges, _slips;
     internal static bool SlipBeam = true; // 船の練習戦: 横転で柱をすり抜けられる
+    internal static bool HumanDodge = true; // 自動の船の横転に人の手のずれを入れる (切ると毎回ちょうどの時に押す)
+    private static int _dodgePlan = -1;
+    private static bool _dodgePanic;
+    private static double _dodgeLate, _dodgeDue;
 
     private static void TickPilot(IntPtr world, double now, float dt)
     {
@@ -772,11 +776,28 @@ internal static unsafe class Spar
         float fwx = 2f * (s[6] * s[8] + s[9] * s[7]), fwy = 2f * (s[7] * s[8] - s[9] * s[6]), fwz = 1f - 2f * (s[6] * s[6] + s[7] * s[7]);
         if (dist > 1f && dist < FireDist && (fwx * rx + fwy * ry + fwz * rz) / dist >= FireCone) { i.Fire = 1; _fireT += Time.deltaTime; }
         // 柱が伸び始めたら横転でかわす (溜めを見て逃げると決めていた時だけ・柱ごとに 1 回)
-        if (_beamSeen == 2 && Monster.Tongue >= 0.3f && _dodgedBeam != _beams)
+        if (_beamSeen == 2 && _dodgedBeam != _beams)
         {
-            _dodgedBeam = _beams;
-            _dodges++;
-            i.Dodge = yaw >= 0f ? 1 : -1;
+            // 人の手のずれ: 柱が伸び始めてから押すまでの遅れは腕前が低いほど長くばらつき、慌てて溜めの間に押してしまうこともある
+            if (_dodgePlan != _beams)
+            {
+                _dodgePlan = _beams;
+                _dodgePanic = HumanDodge && _rnd.NextDouble() < (1f - Skill) * 0.35;
+                _dodgeLate = HumanDodge ? _rnd.NextDouble() * (0.04 + 0.4 * (1f - Skill)) : 0.0;
+                _dodgeDue = -1;
+            }
+            bool press = _dodgePanic;
+            if (!press && Monster.Tongue >= 0.3f)
+            {
+                if (_dodgeDue < 0) _dodgeDue = now + _dodgeLate;
+                press = now >= _dodgeDue;
+            }
+            if (press)
+            {
+                _dodgedBeam = _beams;
+                _dodges++;
+                i.Dodge = yaw >= 0f ? 1 : -1;
+            }
         }
         FlightInput.Forced = i;
         FlightInput.ForcedT = 0.2f;
