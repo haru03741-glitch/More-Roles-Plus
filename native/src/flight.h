@@ -50,6 +50,7 @@ enum Param
     PGrip, PBoostTurn, PTurnBleed, PAnchorAccel, PAnchorLag, PAnchorBank,
     PCamTilt, PShakeK, PMist,
     PAnchorAim, PAnchorAimResp, PAnchorCam,
+    PStrikeLaunch, PStrikeSpin, PStrikeStop, PStrikeStagger, PStrikeCrash, PStrikeCam,
     ParamCount
 };
 
@@ -211,6 +212,12 @@ struct Ship
     // 消えた柱の通り道に残る煙 (柱が出ている間の付け根・向き・長さを控え、消えてから漂わせる)
     float trailP[3], trailD[3], trailL, trailAge;
     int32_t chargeSide;          // 溜めで首を傾ける向き (±1・溜めのたびに替わる)
+    // 化物の技で吹き飛ばされる: 当たった瞬間は震えて止まり (strikeT)、その後に押し出しと回りが入る
+    float strikeT, strikeK, strikeV[3]; // 押し出しまでの残り・強さ・押し出す速さ (世界の向き)
+    float tumble, tumbleV;       // 吹き飛ばされて機体が回る角度と速さ (前後の軸・描く姿だけ)
+    float stagger;               // 舵が効きにくい残り (横転で立て直せる)
+    float thrownT;               // 吹き飛ばされている残り (この間にビルへ当たった傷は軽い)
+    float trailAcc;              // 回っている間に散る火花の端数
 };
 
 // kind 0 = 戦いの弾・1 = 砲台が小惑星を撃つ光線 (船に当たらず、届いた所で小惑星が砕ける)
@@ -339,6 +346,8 @@ struct World
     SagFlash sagFlash[MaxSagFlashes];
     float sagArcAcc, sagCrownAcc, sagFlashAcc;
     float camSide;                  // 根を張った化物が柱を溜めて吐く間、カメラが横へ回り込んでいる量 (-1..1)
+    // 自分の船が吹き飛ばされた時のカメラ: 押された向きへの揺り戻し・傾き・船を追う遅れ (残り秒)
+    float camKick[3], camKickV[3], camRoll, camRollV, camLoose;
     // 台本どおりの映像: 軌道の表 (カメラと船の姿勢を決まった刻みで並べた物) を読んで動かす。表は World が写しを持つ
     uint8_t* cine; int32_t cineLen;
     int32_t cineOn;                 // 0 = 無し / 1 = 再生 / 2 = 止めて同じ時刻を見せ続ける

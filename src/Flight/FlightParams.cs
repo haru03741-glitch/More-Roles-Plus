@@ -38,6 +38,9 @@ internal static class FlightParams
         // 根を張った形の上下: 1 = マウスの上下の位置がそのまま狙う角度 (中心で正面へ戻る)・0 = 位置が回る速さ (戻らず上限まで回り切る)・
         // 狙う角度へ寄る速さ (1/秒)・カメラの台が上下の狙いに付いて回る割合 (1 = 体の前と上に全部付く)
         ("anchorAim", 1f), ("anchorAimResp", 3f), ("anchorCam", 0.4f),
+        // 化物の技で吹き飛ばされる: 押し出す速さ (強さ 1 あたり・動く距離 = これ / 5)・機体が回る速さ (rad/秒)・当たった瞬間に震えて止まる秒・
+        // 舵が効きにくい秒 (強さ 1 あたり・横転で立て直せる)・吹き飛ばされている間のビルの傷の割合・カメラの揺り戻しと傾きの倍率
+        ("strikeLaunch", 560f), ("strikeSpin", 11f), ("strikeStop", 0.09f), ("strikeStagger", 0.6f), ("strikeCrash", 0.35f), ("strikeCam", 1f),
     };
 
     internal static readonly float[] Values = MakeValues();

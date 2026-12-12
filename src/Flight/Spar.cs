@@ -450,7 +450,7 @@ internal static unsafe class Spar
                 _p.y = FlightCity.FloorY + lift + 30f;
                 _push = new Vector3(_push.x, 140f, _push.z);
                 Monster.HitConfirm(0.8f);
-                Hurt(GripLift, 1.0f);
+                Hurt(GripLift, 1.0f, false, 2);
             }
             else if (moved)
             {
@@ -466,7 +466,7 @@ internal static unsafe class Spar
                     _push = new Vector3(-mx * k, 90f, -mz * k);
                     _stunUntil = now + 0.5;
                     Monster.HitConfirm(1f);
-                    Hurt(GripWall, 1.2f);
+                    Hurt(GripWall, 1.2f, false, 2);
                 }
             }
         }
@@ -491,7 +491,7 @@ internal static unsafe class Spar
         if (kind == 0) { _dBeam += dmg; _nBeam++; if (Pilot) Monster.Grabbed(); else _pullUntil = now + Monster.PullSec; }
         else { _dBite += dmg; _nBite++; if (Pilot) Monster.Released(); else Knock(now, 150f); }
         Monster.HitConfirm(kind == 1 ? 1f : 0.6f);
-        Hurt(dmg, kind == 1 ? 1.2f : 0.4f, kind == 1);
+        Hurt(dmg, kind == 1 ? 1.2f : 0.4f, kind == 1, kind == 1 ? 1 : 0);
     }
 
     internal static void EnterFinal(double now)
@@ -529,7 +529,7 @@ internal static unsafe class Spar
         _dBloom += dmg; _nBloom++;
         Monster.HitConfirm(0.35f);
         Rites.Feed(0.6f);
-        Hurt(dmg, 0.3f);
+        Hurt(dmg, 0.3f, false, 3);
     }
 
     private static void TickRite(double now)
@@ -544,7 +544,7 @@ internal static unsafe class Spar
         else if (grab) _pullUntil = now + Monster.PullSec;
         else Knock(now, 120f);
         Monster.HitConfirm(0.8f);
-        Hurt(dmg, 0.9f, !grab);
+        Hurt(dmg, 0.9f, !grab, 2);
     }
 
     private static void Knock(double now, float speed)
@@ -558,18 +558,18 @@ internal static unsafe class Spar
     }
 
     // push = 船の練習戦で、自分の船を化物から離れる向きへ本当に押し出す (噛みつき・大技)
-    private static void Hurt(float dmg, float power, bool push = false)
+    private static void Hurt(float dmg, float power, bool push, int kind)
     {
         if (Pilot)
         {
             HullHp = Math.Max(0f, Arena.LocalHp - dmg);
-            Arena.SparStruck(Slot, power, push);
+            Arena.SparStruck(Slot, power, push, kind);
             if (HullHp > 0f) Arena.SparLocalHp(HullHp);
             else End("hull destroyed");
             return;
         }
         HullHp = Math.Max(0f, HullHp - dmg);
-        Arena.SparImpact(Slot, power);
+        Arena.SparImpact(Slot, power, kind);
         Arena.RemoteHp(Slot, HullHp);
         if (HullHp <= 0f) End("hull destroyed");
     }

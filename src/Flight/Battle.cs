@@ -395,7 +395,9 @@ internal static class Battle
         if (LocalIsAbyss) Monster.HitConfirm(bite ? 1f : 0.6f);
         // 噛まれた船は引き寄せを切って弾き飛ばす (引き寄せは毎フレーム押す速さを入れ直すので、残すと押し出しが消える)
         if (mine) { if (bite) Monster.Released(); else Monster.Grabbed(); }
-        Arena.StrikeImpact(pid, AbyssId, bite ? 1.2f : 0.4f, mine && bite);
+        // 音の種類は受けた側で決める: 大技の最中なら叩かれる音・噛みつきは噛み砕かれる音・柱は焼かれる音
+        int kind = Rites.Kind != 0 ? 2 : bite ? 1 : 0;
+        Arena.StrikeImpact(pid, AbyssId, bite ? 1.2f : 0.4f, mine && bite, kind);
     }
 
     private static void OnFlinch(byte pid)

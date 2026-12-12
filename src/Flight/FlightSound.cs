@@ -578,6 +578,45 @@ internal static class FlightSound
         return true;
     }
 
+    // 船体が化物の技を受けた音 (kind 0 = 光の柱に焼かれる・1 = 噛み砕かれる・2 = 大技や地面に叩かれる・3 = 花びらの弾)。
+    // inside = 聞く人の乗る船が受けた (船の中で聞く音をそのまま・届くまでの遅れを付けない)。thrown = 吹き飛ばされて回る間の軋みを重ねる
+    private static double _searAt, _peltAt;
+    private static int _hullSlamNext, _searNext, _peltNext;
+    internal static int Strucks;
+    internal static void Struck(int kind, float vol, bool inside, bool thrown, float x = float.NaN, float y = 0f, float z = 0f)
+    {
+        if (!Ensure()) return;
+        double now = FlightWire.Mono();
+        string name;
+        if (kind == 0)
+        {
+            // 柱は当たり続ける間に何度も届くので、焼ける音は重ねすぎない
+            if (now - _searAt < 0.35) return;
+            _searAt = now;
+            name = (_searNext ^= 1) == 0 ? "hull_sear_1" : "hull_sear_2";
+        }
+        else if (kind == 3)
+        {
+            if (now - _peltAt < 0.08) return;
+            _peltAt = now;
+            _peltNext = (_peltNext + 1) % 3;
+            name = "hull_pelt_" + (_peltNext + 1);
+        }
+        else if (kind == 1) name = "hull_bite";
+        else name = (_hullSlamNext ^= 1) == 0 ? "hull_slam_1" : "hull_slam_2";
+        var c = (inside ? null : Hearing.Clip(name + "_m")) ?? Hearing.Clip(name);
+        if (!c) return;
+        Strucks++;
+        if (inside)
+        {
+            _shot.PlayOneShot(c, (kind == 3 ? 0.5f : 0.9f) * vol);
+            if (thrown) { var g = Hearing.Clip("hull_groan"); if (g) _shot.PlayOneShot(g, 0.55f * vol); }
+            // 重い一撃の間は噴射と警報を沈める (被弾の後の静けさで次の音が立つ)
+            if (kind == 1 || kind == 2) { Duck = System.Math.Min(Duck, 0.4f); _duckHold = System.Math.Max(_duckHold, 0.4f); }
+        }
+        else Shot(c, (kind == 3 ? 0.3f : 0.6f) * vol, x, y, z, true);
+    }
+
     // 他の機体がすぐ横を抜けた音
     internal static void Flyby(float vol)
     {
