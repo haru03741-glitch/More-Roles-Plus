@@ -1,0 +1,520 @@
+using System.Collections.Generic;
+using AmongUs.GameOptions;
+using MoreRolesPlus.Fx;
+using MoreRolesPlus.Net;
+using MoreRolesPlus.Options;
+using UnityEngine;
+
+namespace MoreRolesPlus.Roles.Impostor;
+
+// 姿なき深淵 (インポスター): 普通のキルができない代わりに、近くの人を「生贄」にして囚える。
+// 生贄にされた人は死体を残さずに消え、会議では行方不明として並ぶ。場所は次の会議の後に全員へ明かされる。
+// 深淵が追放されるか倒されると、生贄にされた人は囚われた場所へ生きて戻る。
+// 生贄が揃い、場所が全部明かされたら、生贄の場の上で儀式を始められる。儀式の間は動けず、全員に残り時間が知らされる。
+// 止め方 = 深淵を倒す・追放する / そばで【引き剥がす】を押して何秒か留まる (何人かでやると人数分だけ速い)
+public sealed class Abyss : RoleBase
+{
+    public override Team BaseTeam => Team.Impostor;
+    public override string Color => "#FF1919";
+    public override Text Name => new("Abyss.Name");
+    public override string Reading => "すがたなきしんえん";
+    public override Text Blurb => new("Abyss.Blurb");
+    public override int MaxCount => 1;
+    public override HelpSection[] HelpSections => new HelpSection[] { new("Abyss.Sacrifice", "abyss_sacrifice"), new("Abyss.Rite", "abyss_sacrifice") };
+
+    // 儀式と化物への移り変わりが入るまでは、設定と普通の割り当てに出さない
+    public override bool MadeByOthers => true;
+
+    public static readonly IntOpt Needed = new("Abyss.Needed", 3, 1, 6);
+    public static readonly IntOpt NeededSmall = new("Abyss.NeededSmall", 2, 1, 6);
+    public static readonly FloatOpt CooldownMul = new("Abyss.CooldownMul", 1.3f, 1f, 3f, 0.1f, "x");
+    public static readonly FloatOpt RiteSeconds = new("Abyss.RiteSeconds", 20f, 10f, 60f, 2.5f, "s");
+    public static readonly FloatOpt PeelSeconds = new("Abyss.PeelSeconds", 4f, 1f, 15f, 0.5f, "s");
+    public static readonly FloatOpt PeelStun = new("Abyss.PeelStun", 5f, 0f, 15f, 0.5f, "s");
+
+    // この人数以下で始まった試合は「少人数の時の生贄の数」を使う
+    private const int SmallRoom = 7;
+
+    private const float SiteReach = 1.1f;   // 儀式を始められる、生贄の場からの距離
+    private const float PeelReach = 1.3f;   // 引き剥がせる、深淵からの距離
+    private const int CheckEvery = 8;
+    private const float PeelLeave = 1.9f;   // これより離れた人は引き剥がしから外れる
+    private static readonly float Dt = Time.fixedDeltaTime * CheckEvery; // ホストが引き剥がしを進める刻み (CheckEvery 回に 1 度)
+    private const float PeelSendEvery = 0.25f;
+
+    private static readonly List<Abyss> All = new();
+    private static readonly List<(byte id, Vector2 at)> SiteBuf = new();
+
+    private int _needed;
+    private Ability _riteAbility;
+
+    // 儀式 (全員の端末で同じ)
+    private bool _rite;
+    private float _riteEnds;       // Time.time
+    private bool _riteBlocked;     // 引き剥がされた後、次の会議が終わるまで儀式はできない
+    private float _peel;           // 引き剥がしの進み (秒)
+    private int _peelCount;
+    private bool _cancelled;
+    private int _warned;           // 残り時間の知らせを出した段
+
+    // 本人の端末
+    private bool _nearSite;
+    private int _check;
+    private float _stunUntil;
+
+    // ホスト
+    private readonly HashSet<byte> _peelers = new();
+    private float _hostRiteStart, _peelSendT;
+
+    // 自分の端末: 引き剥がしている相手の深淵 (255 = していない) と、ボタン
+    private static byte _localPeeling = 255;
+    private static Lifespan _peelLife;
+    private static ModButton _peelButton;
+    private static bool _peelLabelHolding;
+
+    public bool InRite => _rite;
+
+    // 自分の端末: 儀式・引き剥がし・引き剥がされた後で動けない
+    internal static bool LocalBound
+    {
+        get
+        {
+            if (_localPeeling != 255) return true;
+            if (RoleState.Local is not Abyss a) return false;
+            if (a._rite) return true;
+            if (a._stunUntil <= 0f) return false;
+            if (Time.time < a._stunUntil) return true;
+            a._stunUntil = 0f;
+            return false;
+        }
+    }
+
+    // 集める生贄の数 (試合の始めの人数で決まる・全員の端末で同じ)
+    public int NeededNow => _needed;
+    public int Gathered => Captive.CountBy(PlayerId);
+
+    public override void OnAssigned()
+    {
+        int players = GameData.Instance ? GameData.Instance.PlayerCount : 15;
+        _needed = players <= SmallRoom ? System.Math.Min(Needed, NeededSmall) : Needed;
+        AddAbility(new Ability(new Text("Abyss.Sacrifice"), "abyss_sacrifice")
+        {
+            Target = AbilityTarget.Player,
+            Cooldown = () => KillCooldown() * CooldownMul,
+            CanTarget = (_, t) => !PortKit.IsImpostor(t),
+            Usable = () => Gathered < _needed,
+            OnUsed = (user, t) =>
+            {
+                // 納棺: 棺が立ち上がって蓋が閉じるまで、受ける人はその場から動けない
+                if (t.AmOwner) Captive.HoldLocalStill(CoffinArt.ShutAt + 0.3f);
+                if (!MeetingHud.Instance) CoffinArt.Entomb(t.GetTruePosition());
+                if (!AmongUsClient.Instance.AmHost) return;
+                PortKit.After(CoffinArt.ShutAt, () =>
+                {
+                    if (!PortKit.Alive(user) || !PortKit.Alive(t)) return;
+                    // 守り (身代わりなど) は普通のキルと同じく通す
+                    string no;
+                    UchuKit.AbilityKill = PlayerId;
+                    try { no = BeforeMurderEvent.Ask(user, t); }
+                    finally { UchuKit.AbilityKill = -1; }
+                    if (no == null) Captive.HostTake(user, t);
+                });
+            },
+        });
+        _riteAbility = AddAbility(new Ability(new Text("Abyss.Rite"), "abyss_sacrifice")
+        {
+            CooldownAtStart = false,
+            Duration = () => RiteSeconds,
+            Cancellable = true,
+            WhileStill = true,
+            CancelLabel = new Text("Abyss.RiteCancel"),
+            Usable = () => _rite || (_nearSite && CanStartRite()),
+            OnUse = () =>
+            {
+                if (_rite || !_nearSite || !CanStartRite() || !PortKit.Alive(Player) || MeetingHud.Instance) return false;
+                if (Player.MyPhysics && Player.MyPhysics.body) Player.MyPhysics.body.velocity = Vector2.zero;
+                _cancelled = false;
+                RiteCall.SendAs(Player, true);
+                SetRite(Player, true);
+                return true;
+            },
+            OnCancel = () => _cancelled = true,
+            OnEnd = () =>
+            {
+                // 引き剥がされた時は先に _rite が下りている。時間まで続いたら完遂をホストへ、それ以外 (やめた・会議・死亡) は中止を配る
+                if (!_rite) return;
+                bool done = !_cancelled && PortKit.Alive(Player) && !MeetingHud.Instance && Time.time >= _riteEnds - 0.3f;
+                if (done) DoneAsk.SendAs(Player, PlayerId);
+                else
+                {
+                    RiteCall.SendAs(Player, false);
+                    SetRite(Player, false);
+                }
+            },
+        });
+        All.Add(this);
+        Lifespan.OnRelease(() =>
+        {
+            All.Remove(this);
+            if (All.Count == 0) DropPeelButton();
+        });
+        HookArt();
+    }
+
+    // 生贄が揃い、場所が全部明かされていて、引き剥がされた後の待ちでない
+    private bool CanStartRite() => !_riteBlocked && Gathered >= _needed && Captive.AllShownBy(PlayerId);
+
+    // ---- 儀式の始まりと終わり ----
+
+    private static readonly RemoteCall<bool> RiteCall = new("Abyss.Rite", Route.Anyone,
+        (w, on) => w.Write(on), r => r.ReadBoolean(), (sender, on) => SetRite(sender, on));
+
+    private static void SetRite(PlayerControl p, bool on)
+    {
+        if (RoleState.Of(p) is not Abyss a || a._rite == on) return;
+        // 生贄の数や場の公開は端末ごとに届く時がずれるので、受け手は条件を見ない。ホストだけが確かめて、合わなければ止める
+        if (on && AmongUsClient.Instance.AmHost && !a.CanStartRite())
+        {
+            HaltCall.Send(a.PlayerId);
+            if (a.IsLocal && a._riteAbility.InEffect) a._riteAbility.EndEffect();
+            return;
+        }
+        a._rite = on;
+        a._peel = 0f;
+        a._peelCount = 0;
+        a._peelers.Clear();
+        a._warned = 0;
+        if (on)
+        {
+            float len = RiteSeconds;
+            a._riteEnds = Time.time + len;
+            a._hostRiteStart = Time.time;
+            Hearing.Self("rite_orin", 0.8f);
+            PortKit.Notice(new Text("Abyss.RiteAlarm").With("s", (int)len).ToString());
+        }
+        else
+        {
+            StopLocalPeel(a.PlayerId);
+            if (!a.IsLocal) PortKit.Notice(new Text("Abyss.RiteStopped").ToString());
+            else if (a._riteAbility.InEffect) a._riteAbility.EndEffect();
+        }
+        Plugin.Logger.LogInfo($"[Abyss] rite {(on ? "start" : "stop")} by {a.PlayerId}");
+    }
+
+    // ホストが儀式を止める (深淵が倒れた・抜けた・会議が始まったのに、本人からの中止が届かない時の備え)
+    private static readonly RemoteCall<byte> HaltCall = new("Abyss.Halt", Route.HostToAll,
+        (w, id) => w.Write(id), r => r.ReadByte(), (_, id) => SetRite(PortKit.ById(id), false));
+
+    private void HostHalt()
+    {
+        HaltCall.Send(PlayerId);
+        SetRite(Player, false);
+    }
+
+    // 時間まで続いた: ホストが確かめて全員へ
+    private static readonly RemoteCall<byte> DoneAsk = new("Abyss.DoneAsk", Route.ToHost,
+        (w, id) => w.Write(id), r => r.ReadByte(), (sender, id) =>
+        {
+            if (RoleState.Of(sender) is not Abyss a || a.PlayerId != id || !a._rite || !PortKit.Alive(sender)) return;
+            // 客の時計との差を見込んでも、始めてから短すぎる完遂は通さない (儀式は止める)
+            if (Time.time - a._hostRiteStart < RiteSeconds - 1.5f) { a.HostHalt(); return; }
+            DoneCall.Send(id);
+            OnRiteDone(id);
+        });
+
+    private static readonly RemoteCall<byte> DoneCall = new("Abyss.Done", Route.HostToAll,
+        (w, id) => w.Write(id), r => r.ReadByte(), (_, id) => OnRiteDone(id));
+
+    // 儀式が成った (全員の端末で)。化物になる流れはここへつなぐ
+    public static event System.Action<byte> OnRiteCompleted;
+
+    private static void OnRiteDone(byte id)
+    {
+        if (RoleState.Of(PortKit.ById(id)) is not Abyss a || !a._rite) return;
+        a._rite = false;
+        a._peelers.Clear();
+        a._riteBlocked = true;
+        StopLocalPeel(id);
+        Hearing.Self("rite_curtain_fall", 0.8f);
+        PortKit.Notice(new Text("Abyss.RiteDone").ToString());
+        Plugin.Logger.LogInfo($"[Abyss] rite done by {id}");
+        try { OnRiteCompleted?.Invoke(id); }
+        catch (System.Exception e) { Plugin.Logger.LogError($"Abyss.OnRiteCompleted: {e}"); }
+    }
+
+    // ---- 引き剥がす ----
+
+    private static readonly RemoteCall<(byte abyss, bool on)> PeelAsk = new("Abyss.PeelAsk", Route.ToHost,
+        (w, m) => { w.Write(m.abyss); w.Write(m.on); }, r => (r.ReadByte(), r.ReadBoolean()), (sender, m) =>
+        {
+            if (!sender || RoleState.Of(PortKit.ById(m.abyss)) is not Abyss a) return;
+            if (!m.on) { a._peelers.Remove(sender.PlayerId); return; }
+            if (!a._rite || !PortKit.Alive(sender) || PortKit.IsImpostor(sender) || !Within(sender, a.Player, PeelLeave)) return;
+            a._peelers.Add(sender.PlayerId);
+        });
+
+    // 進みと人数 (ホスト → 全員・引き剥がしている間だけ)
+    private static readonly RemoteCall<(byte abyss, float peel, byte count)> PeelCall = new("Abyss.Peel", Route.HostToAll,
+        (w, m) => { w.Write(m.abyss); w.Write(m.peel); w.Write(m.count); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadByte()),
+        (_, m) => OnPeel(m.abyss, m.peel, m.count), Delivery.Queued);
+
+    private static void OnPeel(byte id, float peel, byte count)
+    {
+        if (RoleState.Of(PortKit.ById(id)) is not Abyss a || !a._rite) return;
+        a._peel = peel;
+        a._peelCount = count;
+    }
+
+    // 引き剥がされた (ホスト → 全員)。mask = 引き剥がした人 (その人にだけ正体が分かる)
+    private static readonly RemoteCall<(byte abyss, uint mask)> PeeledCall = new("Abyss.Peeled", Route.HostToAll,
+        (w, m) => { w.Write(m.abyss); w.Write(m.mask); }, r => (r.ReadByte(), r.ReadUInt32()), (_, m) => OnPeeled(m.abyss, m.mask));
+
+    private static void OnPeeled(byte id, uint mask)
+    {
+        var p = PortKit.ById(id);
+        if (RoleState.Of(p) is not Abyss a || !a._rite) return;
+        a._rite = false;
+        a._peelers.Clear();
+        a._riteBlocked = true;
+        StopLocalPeel(id);
+        var me = PlayerControl.LocalPlayer;
+        if (a.IsLocal)
+        {
+            a._stunUntil = Time.time + PeelStun;
+            a._riteAbility.EndEffect();
+            PortKit.Notice(new Text("Abyss.Peeled").ToString());
+        }
+        else if (me && (mask & (1u << me.PlayerId)) != 0 && p.Data != null)
+            PortKit.Notice(new Text("Abyss.PeeledBy").With("name", p.Data.PlayerName).ToString());
+        else PortKit.Notice(new Text("Abyss.RiteStopped").ToString());
+        Hearing.Self("rite_roots_burst", 0.6f);
+        Plugin.Logger.LogInfo($"[Abyss] rite peeled {id} mask {mask}");
+    }
+
+    private static bool Within(PlayerControl a, PlayerControl b, float reach)
+    {
+        if (!a || !b) return false;
+        Vector2 p = a.GetTruePosition(), q = b.GetTruePosition();
+        float dx = p.x - q.x, dy = p.y - q.y;
+        return dx * dx + dy * dy <= reach * reach;
+    }
+
+    private static void StopLocalPeel(byte abyss)
+    {
+        if (_localPeeling == abyss) _localPeeling = 255;
+    }
+
+    private static void DropPeelButton()
+    {
+        _peelLife?.Release();
+        _peelLife = null;
+        _peelButton = null;
+        _peelLabelHolding = false;
+        _localPeeling = 255;
+    }
+
+    // 確認用の 1 行
+    internal static string Describe()
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var a in All)
+            sb.Append($"[{a.PlayerId} n={a.Gathered}/{a._needed} shown={Captive.AllShownBy(a.PlayerId)} rite={a._rite} left={(a._rite ? a._riteEnds - Time.time : 0f):F1} peel={a._peel:F2}x{a._peelCount} peelers={a._peelers.Count} blocked={a._riteBlocked} near={a._nearSite}] ");
+        return sb.Append($"localPeel={_localPeeling} bound={LocalBound}").ToString();
+    }
+
+    // 確認用: ホストがその人を引き剥がす側へ入れる (ダミーに引き剥がさせる)
+    internal static void HostTestPeel(byte abyss, byte peeler)
+    {
+        if (RoleState.Of(PortKit.ById(abyss)) is Abyss a && a._rite) a._peelers.Add(peeler);
+    }
+
+    // ホスト: 引き剥がしている人を数えて進める
+    private void HostPeelTick()
+    {
+        if (!PortKit.Alive(Player) || MeetingHud.Instance || Time.time - _hostRiteStart > RiteSeconds + 3f) { HostHalt(); return; }
+        if (_peelers.Count == 0)
+        {
+            if (_peel > 0f && (_peelSendT -= Dt) <= 0f) { _peelSendT = PeelSendEvery; PeelCall.Send((PlayerId, _peel, 0)); OnPeel(PlayerId, _peel, 0); }
+            return;
+        }
+        _peelers.RemoveWhere(id =>
+        {
+            var q = PortKit.ById(id);
+            return !PortKit.Alive(q) || !Within(q, Player, PeelLeave);
+        });
+        _peel += Dt * _peelers.Count;
+        if (_peel >= PeelSeconds)
+        {
+            uint mask = 0;
+            foreach (byte id in _peelers) mask |= 1u << id;
+            PeeledCall.Send((PlayerId, mask));
+            OnPeeled(PlayerId, mask);
+            return;
+        }
+        if ((_peelSendT -= Dt) > 0f) return;
+        _peelSendT = PeelSendEvery;
+        PeelCall.Send((PlayerId, _peel, (byte)_peelers.Count));
+        OnPeel(PlayerId, _peel, (byte)_peelers.Count);
+    }
+
+    // インポスターでない人の端末: 儀式中の深淵のそばで【引き剥がす】を出す。もう一度押すとやめる (押している間は動けない)。いる深淵の 1 人目が回す
+    private static void TickPeelButton()
+    {
+        var me = PlayerControl.LocalPlayer;
+        Abyss near = null;
+        if (PortKit.Alive(me) && !PortKit.IsImpostor(me) && !MeetingHud.Instance)
+            foreach (var a in All)
+                if (a._rite && Within(me, a.Player, _localPeeling == a.PlayerId ? PeelLeave : PeelReach)) { near = a; break; }
+        if (_localPeeling != 255 && (near == null || near.PlayerId != _localPeeling))
+        {
+            PeelAsk.Send((_localPeeling, false));
+            _localPeeling = 255;
+        }
+        if (near == null)
+        {
+            if (_peelLife != null) DropPeelButton();
+            return;
+        }
+        if (_peelLife == null || _peelLife.IsDead)
+        {
+            if (!Vanilla.Hud) return;
+            _peelLife = RoleState.Match.Child();
+            _peelButton = ModButton.Create(_peelLife, ButtonIcons.Get("abyss_sacrifice"), new Text("Abyss.Peel"), 0f, () =>
+            {
+                Abyss target = null;
+                var local = PlayerControl.LocalPlayer;
+                foreach (var a in All) if (a._rite && Within(local, a.Player, PeelReach)) { target = a; break; }
+                if (_localPeeling != 255)
+                {
+                    PeelAsk.Send((_localPeeling, false));
+                    _localPeeling = 255;
+                }
+                else if (target != null)
+                {
+                    if (local.MyPhysics && local.MyPhysics.body) local.MyPhysics.body.velocity = Vector2.zero;
+                    _localPeeling = target.PlayerId;
+                    PeelAsk.Send((target.PlayerId, true));
+                }
+                return false;
+            });
+        }
+        if (_peelButton == null) return;
+        bool holding = _localPeeling != 255;
+        if (holding != _peelLabelHolding)
+        {
+            _peelLabelHolding = holding;
+            _peelButton.SetLabel(new Text(holding ? "Abyss.PeelStop" : "Abyss.Peel").ToString());
+        }
+        _peelButton.ShowGauge(near._peel, PeelSeconds, near._peelCount > 0 ? near._peelCount.ToString() : null);
+    }
+
+    // 残り時間の知らせ (全員の端末で・半分と残り 5 秒)
+    private void WarnTick()
+    {
+        float left = _riteEnds - Time.time;
+        int stage = left <= 5f ? 2 : left <= RiteSeconds * 0.5f ? 1 : 0;
+        if (stage <= _warned) return;
+        _warned = stage;
+        Hearing.Self("rite_orin", 0.6f);
+        PortKit.Notice(new Text("Abyss.RiteLeft").With("s", (int)System.MathF.Ceiling(left)).ToString());
+    }
+
+    // 生贄の場の絵: 場所が明かされたら棺を出し、戻ったら片付ける (試合に 1 回だけつなぐ)
+    private static object _artMatch;
+
+    private static void HookArt()
+    {
+        if (ReferenceEquals(_artMatch, RoleState.Match)) return;
+        _artMatch = RoleState.Match;
+        Captive.OnSiteShown += ShowSite;
+        Captive.OnFreed += HideSite;
+        RoleState.Match.OnRelease(() =>
+        {
+            Captive.OnSiteShown -= ShowSite;
+            Captive.OnFreed -= HideSite;
+            CoffinArt.Clear();
+            _artMatch = null;
+        });
+    }
+
+    private static void ShowSite(byte id, Vector2 at)
+    {
+        var p = PortKit.ById(id);
+        int c = p && p.Data != null ? p.Data.DefaultOutfit.ColorId : -1;
+        var bloom = c >= 0 && c < Palette.PlayerColors.Length ? (UnityEngine.Color)Palette.PlayerColors[c] : UnityEngine.Color.white;
+        CoffinArt.ShowSite(id, at, bloom);
+    }
+
+    private static void HideSite(byte id, Vector2 at) => CoffinArt.HideSite(id);
+
+    private static float KillCooldown()
+    {
+        var o = GameOptionsManager.Instance?.CurrentGameOptions;
+        return o != null ? o.GetFloat(FloatOptionNames.KillCooldown) : 25f;
+    }
+
+    public override void OnFixedUpdate()
+    {
+        Captive.Tick();
+        if (IsLocal) UchuKit.HideKillButton();
+        if (++_check < CheckEvery) return;
+        _check = 0;
+        if (All.Count > 0 && All[0] == this) CoffinArt.Tick(CheckEvery);
+        if (_rite && AmongUsClient.Instance.AmHost) HostPeelTick();
+        if (_rite) WarnTick();
+        // 完遂の返事も中止も届かなかった時に、本人が動けないまま残らないようにする
+        if (_rite && IsLocal && Time.time > _riteEnds + 4f)
+        {
+            RiteCall.SendAs(Player, false);
+            SetRite(Player, false);
+        }
+        if (IsLocal) _nearSite = !_rite && CanStartRite() && NearSite();
+        if (All.Count > 0 && All[0] == this) TickPeelButton();
+    }
+
+    private bool NearSite()
+    {
+        SiteBuf.Clear();
+        Captive.Sites(PlayerId, SiteBuf);
+        Vector2 p = Player.GetTruePosition();
+        foreach (var (_, at) in SiteBuf)
+        {
+            float dx = p.x - at.x, dy = p.y - at.y;
+            if (dx * dx + dy * dy <= SiteReach * SiteReach) return true;
+        }
+        return false;
+    }
+
+    // 普通のキルはできない
+    [HostOnly]
+    private void OnBeforeMurder(BeforeMurderEvent e)
+    {
+        if (e.Canceled || !e.Killer || e.Killer.PlayerId != PlayerId || e.Target.PlayerId == PlayerId) return;
+        if (UchuKit.AbilityKill != PlayerId) e.Cancel("abyss has no normal kill");
+    }
+
+    // 会議の頭に、集まった生贄の数を全員へ知らせる
+    private void OnMeetingStart(MeetingStartEvent e)
+    {
+        int n = Gathered;
+        if (n == 0) return;
+        PortKit.Notice(new Text("Abyss.MeetingCount").With("n", n).With("max", _needed).ToString());
+    }
+
+    // 引き剥がされた後の待ちは、次の会議が終わるまで
+    private void OnMeetingEnd(MeetingEndEvent e)
+    {
+        _riteBlocked = false;
+        _stunUntil = 0f;
+    }
+
+    // 深淵が倒れたら生贄は戻る (会議・追放の最中なら、歩けるようになってから)。地形で死んだ時も同じ
+    [HostOnly, OnlyMine]
+    private void OnMurdered(PlayerMurderedEvent e) => Captive.HostFreeBy(PlayerId);
+
+    [HostOnly, OnlyMine]
+    private void OnExiled(PlayerExiledEvent e) => Captive.HostFreeBy(PlayerId);
+
+    [HostOnly, OnlyMine]
+    private void OnTerrainKilled(TerrainKilledEvent e) => Captive.HostFreeBy(PlayerId);
+}

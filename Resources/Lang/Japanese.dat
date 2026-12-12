@@ -2494,6 +2494,31 @@ FlightView.FrameOuter: 外枠
 FlightView.FrameCross: 外枠と中央線
 FlightView.FrameAll: すべて
 FlightView.Center: 中央の印
+Abyss.Name: 姿なき深淵
+Abyss.Blurb: 生贄を集め、深淵を呼べ
+Abyss.Summary: キルの代わりに、近くの人を生贄として囚えるインポスターです。
+Abyss.Sacrifice: 生贄
+Abyss.Sacrifice.Help: 近くの人を生贄にします。生贄にされた人は死体を残さずに消え、会議では行方不明として並びます。場所は次の会議の後に全員へ明かされます。深淵が追放されるか倒されると、生贄にされた人は元の場所へ生きて戻ります。普通のキルはできません。
+Abyss.Sacrifice.Short: 近くの人を生贄として囚える
+Abyss.Needed: 集める生贄の数
+Abyss.NeededSmall: 7 人以下の時の生贄の数
+Abyss.CooldownMul: 生贄の待ち時間 (キルの待ち時間の倍率)
+Abyss.MeetingCount: 生贄 {n}/{max}
+Abyss.Rite: 儀式
+Abyss.RiteCancel: やめる
+Abyss.Peel: 引き剥がす
+Abyss.PeelStop: 手を離す
+Abyss.Rite.Help: 生贄が揃い、すべての生贄の場が明かされると、生贄の場の上で儀式を始められます。儀式の間は動けず、全員に残り時間が知らされます。最後まで続けると儀式が成ります。深淵が倒されるか、そばで【引き剥がす】を押した人が留まり続けると止められます。引き剥がされると、次の会議が終わるまで儀式はできません。
+Abyss.Rite.Short: 生贄の場の上で儀式を始める
+Abyss.RiteSeconds: 儀式にかかる時間
+Abyss.PeelSeconds: 引き剥がすのにかかる時間
+Abyss.PeelStun: 引き剥がされた後に動けない時間
+Abyss.RiteAlarm: 儀式が始まった。残り {s} 秒
+Abyss.RiteLeft: 儀式の残り {s} 秒
+Abyss.RiteStopped: 儀式が止まった
+Abyss.RiteDone: 儀式が成った
+Abyss.Peeled: 引き剥がされた。次の会議が終わるまで儀式はできない
+Abyss.PeeledBy: 儀式をしていたのは {name} だった
 Captive.Missing: 行方不明
 Captive.Taken: 囚われた。囚えた者が倒れれば戻れる
 Captive.Freed: 解き放たれた

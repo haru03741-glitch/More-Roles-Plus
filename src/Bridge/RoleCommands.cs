@@ -744,6 +744,14 @@ internal static class RoleCommands
             reply($"OK captive {Captive.Describe()}");
         });
 
+        TestBridge.Register("abyss", "[peel <深淵> <引き剥がす人>] 深淵の儀式の状態 / ホストがその人を引き剥がす側へ入れる", (args, reply) =>
+        {
+            var a = args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+            if (a.Length >= 3 && a[0] == "peel" && byte.TryParse(a[1], out byte aid) && byte.TryParse(a[2], out byte pid))
+                Roles.Impostor.Abyss.HostTestPeel(aid, pid);
+            reply($"OK abyss {Roles.Impostor.Abyss.Describe()}");
+        });
+
         TestBridge.Register("winner", "最後に配られた試合の結果", (_, reply) =>
         {
             var r = GameEnd.Last;

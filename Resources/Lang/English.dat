@@ -2494,6 +2494,31 @@ FlightView.FrameOuter: Outer
 FlightView.FrameCross: Outer + center lines
 FlightView.FrameAll: All
 FlightView.Center: Center mark
+Abyss.Name: Formless Abyss
+Abyss.Blurb: Gather sacrifices and call the abyss
+Abyss.Summary: An Impostor who takes nearby players as sacrifices instead of killing.
+Abyss.Sacrifice: Sacrifice
+Abyss.Sacrifice.Help: Takes a nearby player as a sacrifice. They vanish without a body and are listed as missing in meetings. The place is revealed to everyone after the next meeting. If the Abyss is ejected or killed, the sacrificed players return alive where they were taken. The Abyss cannot kill normally.
+Abyss.Sacrifice.Short: Take a nearby player as a sacrifice
+Abyss.Needed: Sacrifices to gather
+Abyss.NeededSmall: Sacrifices with 7 or fewer players
+Abyss.CooldownMul: Sacrifice cooldown (kill cooldown multiplier)
+Abyss.MeetingCount: Sacrifices {n}/{max}
+Abyss.Rite: Rite
+Abyss.RiteCancel: Stop
+Abyss.Peel: Tear Away
+Abyss.PeelStop: Let Go
+Abyss.Rite.Help: Once enough sacrifices are gathered and every sacrifice site has been revealed, you can begin the rite on a sacrifice site. You cannot move during the rite, and everyone is told the time left. The rite completes if it runs to the end. It stops if the Abyss is killed, or if players next to the Abyss press Tear Away and stay there long enough. After being torn away, the rite cannot be started until the next meeting ends.
+Abyss.Rite.Short: Begin the rite on a sacrifice site
+Abyss.RiteSeconds: Rite Duration
+Abyss.PeelSeconds: Time to Tear Away
+Abyss.PeelStun: Stun After Being Torn Away
+Abyss.RiteAlarm: A rite has begun. {s}s left
+Abyss.RiteLeft: Rite: {s}s left
+Abyss.RiteStopped: The rite has stopped
+Abyss.RiteDone: The rite is complete
+Abyss.Peeled: You were torn away. No rite until the next meeting ends
+Abyss.PeeledBy: The one performing the rite was {name}
 Captive.Missing: Missing
 Captive.Taken: You have been taken. You return when your captor falls
 Captive.Freed: You are free
