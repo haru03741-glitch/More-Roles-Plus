@@ -163,6 +163,7 @@ public sealed class Abyss : RoleBase
             All.Remove(this);
             // 儀式の最中に役職が外れた時も、会場に人を残さない
             if (_rite) Annex.HostShut();
+            if (_kneeling && CrewFlip.ClipOf(PlayerId) == KneelClip) CrewFlip.Stop(PlayerId);
             if (All.Count == 0) { DropPeelButton(); ClearCut(); }
         });
         HookArt();
@@ -173,7 +174,7 @@ public sealed class Abyss : RoleBase
 
     // 生贄が揃い、場所が全部明かされていて、引き剥がされた後の待ちでない
     private bool CanStartRite() => !_spent && !_riteBlocked && !Flight.Battle.Active && OnSkeld && Gathered >= _needed && Captive.AllShownBy(PlayerId)
-        && !Annex.Open && !CriticalSabotage();
+        && !Annex.Busy && !CriticalSabotage();
 
     // 時間切れで負けるサボタージュ (原子炉・酸素) が鳴っているか。儀式の部屋には幕が掛かって直しに入れなくなるので、その間は始めさせない
     private static bool CriticalSabotage()
@@ -220,11 +221,18 @@ public sealed class Abyss : RoleBase
     }
 
     // 会場が開いた (全員の端末で): 儀式をしている本人は祭壇の前へ移る
+    private static readonly List<byte> MournBuf = new();
+
     private static void OnHallOpened()
     {
         foreach (var a in All)
         {
             if (!a._rite) continue;
+            // 祭壇に生贄の人の遺影を並べる
+            Captive.Sites(a.PlayerId, SiteBuf);
+            MournBuf.Clear();
+            foreach (var s in SiteBuf) MournBuf.Add(s.id);
+            FuneralHall.ShowPortraits(MournBuf);
             if (a.IsLocal) Annex.LocalPlace(FuneralHall.RiteX, FuneralHall.RiteY);
             else if (a.IsBot && AmongUsClient.Instance.AmHost)
             {
@@ -687,6 +695,23 @@ public sealed class Abyss : RoleBase
         _peelButton.ShowGauge(near._peel, PeelSeconds, near._peelCount > 0 ? near._peelCount.ToString() : null);
     }
 
+    // 儀式の間は、棺の前にうずくまって手を合わせる (全員の端末で。他の演出に断られた時は次の回にもう一度流す)
+    private const string KneelClip = "mourn";
+    private bool _kneeling;
+
+    private void Kneel()
+    {
+        if (_rite)
+        {
+            if (!CrewFlip.IsPlaying(PlayerId)) _kneeling = CrewFlip.Play(Player, KneelClip);
+        }
+        else if (_kneeling)
+        {
+            _kneeling = false;
+            if (CrewFlip.ClipOf(PlayerId) == KneelClip) CrewFlip.Stop(PlayerId);
+        }
+    }
+
     // 残り時間の知らせ (全員の端末で・半分と残り 5 秒)
     private void WarnTick()
     {
@@ -745,6 +770,7 @@ public sealed class Abyss : RoleBase
         if (_rite && AmongUsClient.Instance.AmHost) HostPeelTick();
         if (_rite) WarnTick();
         if (_rite) FuneralHall.SetBloom(1f - (_riteEnds - Time.time) / RiteSeconds);
+        Kneel();
         // 完遂の返事も中止も届かなかった時に、本人が動けないまま残らないようにする
         if (_rite && IsLocal && Time.time > _riteEnds + 4f)
         {

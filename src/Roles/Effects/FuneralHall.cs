@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using MoreRolesPlus.Fx;
 using UnityEngine;
 
@@ -19,13 +20,21 @@ internal static class FuneralHall
     private const float SouthX = -1f, NorthX = 3.2f, SideY = -0.5f;
     private const float AltarL = -3.4f, AltarR = 1.4f, AltarB = 2.6f;
     private const float CoffinL = -1.85f, CoffinR = -0.15f, CoffinB = 2.0f;
+    private const float CenserL = -1.45f, CenserR = -0.55f, CenserB = 1.8f; // 棺の前の焼香台
+    // 床に立つ物 (供花・行灯・受付の机): 中心と半分の幅・奥行き
+    private static readonly float[] Stands =
+    {
+        -4.05f, 1.95f, 0.16f, 0.12f, 4.08f, 2.7f, 0.16f, 0.12f, 4.08f, 1.15f, 0.16f, 0.12f, 1.9f, 2.35f, 0.16f, 0.12f,
+        -4.05f, 3.05f, 0.14f, 0.1f, 1.85f, 3.05f, 0.14f, 0.1f, -4.05f, -2.5f, 0.14f, 0.1f, 4.05f, -2.5f, 0.14f, 0.1f,
+        3.05f, -2.375f, 0.6f, 0.175f,
+    };
     private const int ShipLayer = 9, ShadowLayer = 10;
     private const float BodyLift = 0.3636f;
 
     // 絵
     private const float Ppu = 100f;
-    private const float BasePivotX = 0.5f, BasePivotY = 0.45f;
-    private const float RedPivotX = 0.6984f, RedPivotY = -1.5843f;
+    private const float BasePivotX = 0.5f, BasePivotY = 0.4327f;
+    private const float RedPivotX = 0.6966f, RedPivotY = -1.5843f;
     private const float FloorZ = 5f;        // 人より奥
     private const float GlowZ = -1.5f;      // 人より手前
     private const int GlowOrder = 150;      // 影の板より手前 (見えていない所の灯りも見える)
@@ -41,7 +50,7 @@ internal static class FuneralHall
     private static readonly float[] SidePivotY = { 0.2766f, 0.3368f };
 
     // 深淵が儀式をする所 (棺の前)
-    internal const float RiteX = Cx + SouthX, RiteY = Cy + 1.6f;
+    internal const float RiteX = Cx + SouthX, RiteY = Cy + 1.25f;
 
     private static Annex.Venue _venue;
     private static SpriteRenderer _red;
@@ -54,6 +63,8 @@ internal static class FuneralHall
         {
             X = Cx, Y = Cy + 0.25f, HalfW = 4.5f + Stub + 0.5f, HalfH = 3.25f + Stub + 0.5f,
             Vision = 0.75f, Build = Build, View = View, HoldsCritical = true,
+            OpenSeconds = OpenSeconds, CloseSeconds = CloseSeconds, CloseReturn = CloseReturn,
+            Reveal = Reveal, Frame = Frame, Passed = Passed,
         };
         _venue.Mouths[0] = new Annex.Door { X = Cx + SouthX, Y = Cy + B, Half = MouthHalf, Dir = 0 };
         _venue.Mouths[1] = new Annex.Door { X = Cx + L, Y = Cy + SideY, Half = MouthHalf, Dir = 1 };
@@ -67,6 +78,10 @@ internal static class FuneralHall
     private static void Build(Transform root, List<Annex.Door> doors)
     {
         Veils.Clear();
+        _lit = -1f;
+        _hallRoot = root;
+        _creepStage = -1;
+        _riteSeen = -10f;
         Walls(root);
         HallArt(root);
         for (int k = 0; k < 4; k++) Curtain(root, _venue.Mouths[k], true);
@@ -86,13 +101,23 @@ internal static class FuneralHall
             L, T, L, yt, L - Stub, yt, L - Stub, yb, L, yb, L, B,
         };
         // 祭壇と、その前の棺
-        var altar = new[] { AltarL, T, AltarL, AltarB, CoffinL, AltarB, CoffinL, CoffinB, CoffinR, CoffinB, CoffinR, AltarB, AltarR, AltarB, AltarR, T };
+        var altar = new[]
+        {
+            AltarL, T, AltarL, AltarB, CoffinL, AltarB, CoffinL, CoffinB, CenserL, CoffinB, CenserL, CenserB,
+            CenserR, CenserB, CenserR, CoffinB, CoffinR, CoffinB, CoffinR, AltarB, AltarR, AltarB, AltarR, T,
+        };
         foreach (int layer in new[] { ShipLayer, ShadowLayer })
         {
             // 名前で壊す処理から守る (boundary)
             var go = FxRoot.New("MrpAnnexBoundary", layer, root);
             Edge(go, ring);
-            if (layer == ShipLayer) Edge(go, altar);
+            if (layer != ShipLayer) continue;
+            Edge(go, altar);
+            for (int i = 0; i < Stands.Length; i += 4)
+            {
+                float x = Stands[i], y = Stands[i + 1], w = Stands[i + 2], h = Stands[i + 3];
+                Edge(go, new[] { x - w, y - h, x + w, y - h, x + w, y + h, x - w, y + h, x - w, y - h });
+            }
         }
     }
 
@@ -104,7 +129,7 @@ internal static class FuneralHall
         go.AddComponent<EdgeCollider2D>().points = pts;
     }
 
-    // 幕: 向こうは見えない (影の層の線)・歩いて通れる
+    // 幕: 向こうは見えない (影の層の線)・歩いて通れる。絵は布の網に貼り、人が通ると押されて揺れる
     private static void Curtain(Transform root, in Annex.Door d, bool inHall)
     {
         bool across = (d.Dir & 1) == 0; // 線が左右に伸びる入り口 (北か南へ歩いて越える)
@@ -123,25 +148,26 @@ internal static class FuneralHall
             Line(near, d.X + SideShade, d.Y - half, d.X + SideShade, d.Y + half);
             Line(far, d.X - SideShade, d.Y - half, d.X - SideShade, d.Y + half);
         }
+        near.SetActive(false);
         far.SetActive(false);
-        Veils.Add(new Veil { Near = near, Far = far, Across = across, At = across ? d.Y - LightLift : d.X, NearOn = true });
+        var v = new Veil { Near = near, Far = far, Across = across, At = across ? (d.Dir == 0 ? d.Y : d.Y - LightLift) : d.X, NearOn = true, X = d.X, Y = d.Y, Half = d.Half };
 
-        var go = FxRoot.New("MrpAnnexVeilArt", 0, root);
-        var sr = go.AddComponent<SpriteRenderer>();
         float need = d.Half * 2f + 0.1f;
+        string art;
+        float px, py;
         if (across)
         {
             int k = 0;
             while (k < FrontWidth.Length - 1 && FrontWidth[k] < need) k++;
-            sr.sprite = ButtonIcons.Load($"abyss_veil_f{k}", Ppu, FxMath.V2(FrontPivotX[k], FrontPivotY[k]));
+            art = $"abyss_veil_f{k}"; px = FrontPivotX[k]; py = FrontPivotY[k];
         }
         else
         {
             int k = need + 0.2f > SideLength[0] * 1.15f ? 1 : 0;
-            sr.sprite = ButtonIcons.Load($"abyss_veil_s{k}", Ppu, FxMath.V2(SidePivotX[k], SidePivotY[k]));
+            art = $"abyss_veil_s{k}"; px = SidePivotX[k]; py = SidePivotY[k];
         }
-        go.transform.position = FxMath.V3(d.X, d.Y, (d.Y + BodyLift) / 1000f);
-        if (inHall) sr.color = FxMath.Rgba(VeilTint, VeilTint * 0.86f, VeilTint * 0.86f);
+        Cloth(root, v, art, px, py, inHall);
+        Veils.Add(v);
     }
 
     private const float SideShade = 0.2f;  // 横から見る幕の影の線を、絵の向こう側へずらす幅
@@ -150,11 +176,135 @@ internal static class FuneralHall
     private sealed class Veil
     {
         internal GameObject Near, Far;
-        internal bool Across, NearOn;
-        internal float At;
+        internal bool Across, NearOn, Shade;
+        internal float At, X, Y, Half;
+        // 布の網: Along = 入り口の線に沿う点の数・Other = もう一方 (正面の幕なら高さ・横の幕なら厚み)
+        internal Mesh Mesh;
+        internal Il2CppStructArray<Vector3> V;
+        internal Il2CppStructArray<Color32> C;
+        internal int Along, Other;
+        internal float Left, Bottom, W, H, Z;
+        internal float[] Off, Vel, Lift, LiftVel, Tgt, LiftTgt; // 線に沿う点ごとの裾のずれと持ち上がり
+        internal float Dir, DirUntil;    // 押している人の進む向き (+1 / -1・0 = 誰も触れていない) と、それを保つ時刻
+        internal float GhostAt = -10f, GhostAlong; // 越えた知らせだけが届いた人の分 (位置が届く前に消える) を、歩く速さで通す
+        internal float Shown = 1f, Drop;  // 降りている割合・外れて落ちた割合
+        internal byte Tint = 255, Alpha = 255;
+        internal bool Live, Dirty;
+        internal int Idle;
     }
 
     private static readonly List<Veil> Veils = new();
+    private static readonly Dictionary<string, Material> ClothMats = new();
+    private static Material _spriteMat;
+
+    private const float ClothStep = 0.11f;   // 布の点の間隔
+    private const int ClothRows = 7;
+    private const float PushReach = 0.5f;    // 幕の線からこの距離で体が布に触れる
+    private const float PartWide = 0.5f, PartBy = 0.24f; // 体の左右へ布が分かれる幅と量
+    private const float LiftWide = 0.6f, LiftBy = 0.3f;  // 体に乗って裾が上がる幅と量
+    private const float BulgeTall = 0.8f, BulgeBy = 0.26f; // 横の幕が進む向きへ膨らむ長さと量
+    private const float Spring = 110f, Damp = 9f;
+    private const float GhostSeconds = 0.45f;
+    private const float SwayBy = 0.012f, SwayNear = 7f;
+
+    private static Material ClothMaterial(string art, Sprite sprite)
+    {
+        if (ClothMats.TryGetValue(art, out var m) && m) return m;
+        var shader = Shader.Find("Sprites/Default");
+        m = shader ? new Material(shader) : new Material(_spriteMat);
+        m.hideFlags = HideFlags.HideAndDontSave;
+        m.mainTexture = sprite.texture;
+        ClothMats[art] = m;
+        return m;
+    }
+
+    private static void Cloth(Transform root, Veil v, string art, float pivotX, float pivotY, bool inHall)
+    {
+        var sprite = ButtonIcons.Load(art, Ppu, FxMath.V2(pivotX, pivotY));
+        var tex = sprite.texture;
+        v.W = tex.width / Ppu; v.H = tex.height / Ppu;
+        v.Left = -pivotX * v.W; v.Bottom = -pivotY * v.H;
+        v.Z = (v.Y + BodyLift) / 1000f;
+        if (v.Across) { v.Along = FxMath.Max(3, (int)(v.W / ClothStep) + 1); v.Other = ClothRows; }
+        else { v.Along = FxMath.Max(3, (int)(v.H / ClothStep) + 1); v.Other = 3; }
+        int n = v.Along * v.Other;
+        v.Off = new float[v.Along]; v.Vel = new float[v.Along]; v.Lift = new float[v.Along];
+        v.LiftVel = new float[v.Along]; v.Tgt = new float[v.Along]; v.LiftTgt = new float[v.Along];
+        if (inHall) v.Tint = (byte)(VeilTint * 255f);
+
+        v.V = new Il2CppStructArray<Vector3>((long)n);
+        v.C = new Il2CppStructArray<Color32>((long)n);
+        var uv = new Il2CppStructArray<Vector2>((long)n);
+        // 点の並び: 正面の幕は 横 (Along) × 縦 (Other)・横の幕は 縦 (Along) × 横 (Other)
+        int cols = v.Across ? v.Along : v.Other, rows = v.Across ? v.Other : v.Along;
+        for (int j = 0; j < rows; j++)
+            for (int i = 0; i < cols; i++)
+                uv[j * cols + i] = FxMath.V2(i / (float)(cols - 1), j / (float)(rows - 1));
+        var idx = new Il2CppStructArray<int>((long)((cols - 1) * (rows - 1) * 6));
+        int o = 0;
+        for (int j = 0; j < rows - 1; j++)
+            for (int i = 0; i < cols - 1; i++)
+            {
+                int a = j * cols + i, b = a + 1, c = a + cols, e = c + 1;
+                idx[o++] = a; idx[o++] = c; idx[o++] = b;
+                idx[o++] = b; idx[o++] = c; idx[o++] = e;
+            }
+        var go = FxRoot.New("MrpAnnexVeilArt", 0, root);
+        go.transform.position = FxMath.V3(v.X, v.Y, v.Z);
+        v.Mesh = new Mesh { name = "MrpAnnexVeil" };
+        Shape(v);
+        Paint(v);
+        v.Mesh.vertices = v.V;
+        v.Mesh.uv = uv;
+        v.Mesh.colors32 = v.C;
+        v.Mesh.triangles = idx;
+        v.Mesh.bounds = new Bounds(FxMath.V3(v.Left + v.W * 0.5f, v.Bottom + v.H * 0.5f, 0f), FxMath.V3(v.W + 2f, v.H + 2f, 1f));
+        go.AddComponent<MeshFilter>().mesh = v.Mesh;
+        go.AddComponent<MeshRenderer>().sharedMaterial = ClothMaterial(art, sprite);
+        FxRoot.Track(v.Mesh, v.V, v.C);
+    }
+
+    // 布の点を今の揺れ・降り具合で置く
+    private static void Shape(Veil v)
+    {
+        float top = v.Bottom + v.H;
+        float fall = 1f - v.Drop * v.Drop;
+        if (v.Across)
+        {
+            int cols = v.Along, rows = v.Other;
+            float dx = v.W / (cols - 1), dy = v.H / (rows - 1);
+            for (int j = 0; j < rows; j++)
+            {
+                float h = j / (float)(rows - 1), loose = (1f - h) * FxMath.Sqrt(1f - h);
+                float y = v.Bottom + j * dy;
+                y = top - (top - y) * v.Shown;
+                y = v.Bottom + (y - v.Bottom) * fall;
+                for (int i = 0; i < cols; i++)
+                    v.V[j * cols + i] = FxMath.V3(v.Left + i * dx + v.Off[i] * loose, y + v.Lift[i] * loose, 0f);
+            }
+        }
+        else
+        {
+            int cols = v.Other, rows = v.Along;
+            float dx = v.W / (cols - 1), dy = v.H / (rows - 1);
+            for (int j = 0; j < rows; j++)
+            {
+                float y = v.Bottom + j * dy;
+                y = top - (top - y) * v.Shown;
+                y = v.Bottom + (y - v.Bottom) * fall;
+                for (int i = 0; i < cols; i++)
+                    v.V[j * cols + i] = FxMath.V3(v.Left + i * dx + v.Off[j], y, 0f);
+            }
+        }
+    }
+
+    private static void Paint(Veil v)
+    {
+        byte t = v.Tint, g = (byte)(t * 0.86f);
+        var c = FxMath.Rgba32(t, g, g, v.Alpha);
+        if (v.Tint == 255) c = FxMath.Rgba32(255, 255, 255, v.Alpha);
+        for (int i = 0; i < v.C.Length; i++) v.C[i] = c;
+    }
 
     private static void Line(GameObject go, params float[] xy)
     {
@@ -172,9 +322,239 @@ internal static class FuneralHall
             bool nearSide = (v.Across ? y : x) < v.At;
             if (nearSide == v.NearOn) continue;
             v.NearOn = nearSide;
+            if (!v.Shade) continue;
             if (v.Near) v.Near.SetActive(nearSide);
             if (v.Far) v.Far.SetActive(!nearSide);
         }
+    }
+
+    private static void SetShade(Veil v, bool on)
+    {
+        if (v.Shade == on) return;
+        v.Shade = on;
+        if (v.Near) v.Near.SetActive(on && v.NearOn);
+        if (v.Far) v.Far.SetActive(on && !v.NearOn);
+    }
+
+    // ---- 開く・閉じる ----
+
+    private const float OpenSeconds = 0.9f, CloseSeconds = 1.3f, CloseReturn = 0.55f;
+    private const float UnrollSeconds = 0.7f, DropSeconds = CloseSeconds - CloseReturn;
+
+    // 開く: 幕が上から降り、会場の灯りがともる。閉じる: 会場の灯りが落ちて (中の人が戻り)、幕が外れて落ちる
+    private static void Reveal(float t, bool closing)
+    {
+        float shown, drop, lit;
+        if (!closing)
+        {
+            float e = t * OpenSeconds;
+            shown = Ease(e / UnrollSeconds); drop = 0f; lit = FxMath.Clamp01(t);
+        }
+        else
+        {
+            float e = (1f - t) * CloseSeconds;
+            shown = 1f; drop = FxMath.Clamp01((e - CloseReturn) / DropSeconds); lit = 1f - FxMath.Clamp01(e / (CloseReturn - 0.05f));
+        }
+        foreach (var v in Veils)
+        {
+            byte alpha = (byte)(255f * (closing ? FxMath.Clamp01((1f - drop) / 0.4f) : FxMath.Clamp01(shown * 5f)));
+            if (alpha != v.Alpha) { v.Alpha = alpha; Paint(v); if (v.Mesh) v.Mesh.colors32 = v.C; }
+            if (shown != v.Shown || drop != v.Drop) { v.Shown = shown; v.Drop = drop; v.Dirty = true; }
+            SetShade(v, closing ? drop < 0.1f : shown > 0.8f);
+        }
+        SetLit(lit);
+    }
+
+    private static float Ease(float t)
+    {
+        t = FxMath.Clamp01(t);
+        return t * t * (3f - 2f * t);
+    }
+
+    private static SpriteRenderer _shroud, _glow;
+    private static float _lit = -1f;
+
+    private static void SetLit(float lit)
+    {
+        if (lit == _lit) return;
+        _lit = lit;
+        if (_shroud)
+        {
+            bool on = lit < 0.999f;
+            if (_shroud.enabled != on) _shroud.enabled = on;
+            if (on) _shroud.color = FxMath.Rgba(0f, 0f, 0f, 1f - lit);
+        }
+    }
+
+    // ---- 布の揺れ ----
+
+    private static int _othersTick;
+    private static readonly float[] OtherX = new float[32], OtherY = new float[32];
+    private static int _otherN;
+
+    // 毎 tick: 幕に触れている人で布を押し、ばねで戻す
+    private static void Frame(float x, float y)
+    {
+        float now = Time.time, dt = Time.fixedDeltaTime;
+        // 自分の近くに幕が無く、揺れている幕も無ければ、他の人の足元は読まない
+        bool any = false;
+        foreach (var v in Veils)
+        {
+            float ax = x - v.X, ay = y - v.Y;
+            if (v.Live || v.Dirty || ax * ax + ay * ay < SwayNear * SwayNear) { any = true; break; }
+        }
+        if (!any) _otherN = 0;
+        // 他の人の足元は 2 tick に 1 回だけ読む
+        else if ((++_othersTick & 1) == 0)
+        {
+            _otherN = 0;
+            var lp = PlayerControl.LocalPlayer;
+            var all = PlayerControl.AllPlayerControls;
+            for (int i = 0; i < all.Count && _otherN < OtherX.Length; i++)
+            {
+                var p = all[i];
+                if (!p || p == lp || p.Data == null || p.Data.IsDead || p.inVent) continue;
+                Vector2 f = p.GetTruePosition();
+                OtherX[_otherN] = f.x; OtherY[_otherN] = f.y; _otherN++;
+            }
+        }
+        foreach (var v in Veils)
+        {
+            float ddx = x - v.X, ddy = y - v.Y;
+            bool nearMe = ddx * ddx + ddy * ddy < SwayNear * SwayNear;
+            if (!nearMe && !v.Live && !v.Dirty) continue;
+            bool pushed = false;
+            for (int i = 0; i < v.Along; i++) { v.Tgt[i] = 0f; v.LiftTgt[i] = 0f; }
+            if (v.Shown >= 1f && v.Drop <= 0f)
+            {
+                pushed |= Push(v, x, y);
+                for (int i = 0; i < _otherN; i++) pushed |= Push(v, OtherX[i], OtherY[i]);
+                float g = now - v.GhostAt;
+                if (g >= 0f && g < GhostSeconds)
+                {
+                    float s = -PushReach + g / GhostSeconds * PushReach * 2f;
+                    Press(v, v.GhostAlong, s);
+                    pushed = true;
+                }
+            }
+            if (!pushed && now > v.DirUntil) v.Dir = 0f;
+            float energy = 0f;
+            for (int i = 0; i < v.Along; i++)
+            {
+                v.Vel[i] += (Spring * (v.Tgt[i] - v.Off[i]) - Damp * v.Vel[i]) * dt;
+                v.Off[i] += v.Vel[i] * dt;
+                v.LiftVel[i] += (Spring * (v.LiftTgt[i] - v.Lift[i]) - Damp * v.LiftVel[i]) * dt;
+                v.Lift[i] += v.LiftVel[i] * dt;
+                energy += FxMath.Abs(v.Off[i]) + FxMath.Abs(v.Vel[i]) * 0.1f + FxMath.Abs(v.Lift[i]) + FxMath.Abs(v.LiftVel[i]) * 0.1f;
+            }
+            bool live = pushed || energy > 0.002f * v.Along;
+            if (!live && v.Live)
+                for (int i = 0; i < v.Along; i++) { v.Off[i] = 0f; v.Vel[i] = 0f; v.Lift[i] = 0f; v.LiftVel[i] = 0f; }
+            // 近くの幕は、触れていなくても裾が少しだけ揺れている (3 tick に 1 回だけ書く)
+            bool sway = nearMe && !live && v.Across && ++v.Idle >= 3;
+            if (sway)
+            {
+                v.Idle = 0;
+                for (int i = 0; i < v.Along; i++) v.Off[i] = SwayBy * FxMath.Sin(now * 1.3f + i * 0.45f + v.X);
+            }
+            if (live || v.Live || v.Dirty || sway)
+            {
+                Shape(v);
+                if (v.Mesh) v.Mesh.vertices = v.V;
+            }
+            v.Live = live;
+            v.Dirty = false;
+        }
+        Flicker(now);
+        Smoke(now);
+        RiteSound(now);
+    }
+
+    // 足元 (x, y) の人が幕に触れていれば押す
+    private static bool Push(Veil v, float x, float y)
+    {
+        float depth = v.Across ? y - v.Y : x - v.X, along = v.Across ? x - v.X : y - v.Y;
+        if (depth < -PushReach || depth > PushReach || along < -v.Half - 0.5f || along > v.Half + 0.5f) return false;
+        if (v.Dir == 0f) v.Dir = depth < 0f ? 1f : -1f;
+        Press(v, along, depth * v.Dir);
+        return true;
+    }
+
+    // 線に沿って along の所を、進み s (-PushReach = 触れ始め 〜 +PushReach = 抜ける) の体が押す
+    private static void Press(Veil v, float along, float s)
+    {
+        float a = Ease((s + PushReach) / 0.7f);
+        if (v.Across)
+        {
+            float dx = v.W / (v.Along - 1);
+            for (int i = 0; i < v.Along; i++)
+            {
+                float o = v.Left + i * dx - along, ao = o < 0f ? -o : o;
+                if (ao < PartWide) v.Tgt[i] += (o < 0f ? -1f : 1f) * a * PartBy * (1f - ao / PartWide);
+                if (ao < LiftWide) v.LiftTgt[i] += a * LiftBy * (1f - ao / LiftWide);
+            }
+        }
+        else
+        {
+            // 横から見る幕は、体の高さのぶん絵の上の方が押される
+            float dy = v.H / (v.Along - 1);
+            for (int j = 0; j < v.Along; j++)
+            {
+                float o = v.Bottom + j * dy - (along + 0.35f), ao = o < 0f ? -o : o;
+                if (ao < BulgeTall) v.Tgt[j] += v.Dir * a * BulgeBy * (1f - ao / BulgeTall);
+            }
+        }
+    }
+
+    private static float Axis(byte dir) => dir is 0 or 1 ? 1f : -1f;
+
+    // 誰かが越えた: 自分なら、くぐっている布の形を移った先の幕へ引き継ぐ (越えた瞬間に布が跳ばない)。
+    // 他の人なら、位置が届く前に姿が移るので、越えた所の布をその人が通ったように押す
+    private static void Passed(byte id, byte door, bool into, bool local)
+    {
+        var doors = Annex.OpenDoors;
+        if (door >= doors.Count || 4 + door >= Veils.Count) return;
+        var d = doors[door];
+        Veil outer = Veils[4 + door], inner = Veils[d.Dir];
+        Veil from = into ? outer : inner, to = into ? inner : outer;
+        float dir = into ? Axis(d.Dir) : -Axis(d.Dir);
+        float now = Time.time;
+        to.Dir = dir; to.DirUntil = now + 0.6f;
+        if (local)
+        {
+            Carry(from, to);
+            Hearing.Self("funeral_cloth", 0.4f);
+            return;
+        }
+        Hearing.At("funeral_cloth", from.X, from.Y, 6f, 0.5f);
+        from.Dir = dir; from.DirUntil = now + GhostSeconds;
+        from.GhostAt = now;
+        var p = PortKit.ById(id);
+        float along = 0f;
+        if (p && Annex.IsInside(id) != into)
+        {
+            // まだ移る前の位置が見えている時だけ、その人の通った所を使う
+            Vector2 f = p.GetTruePosition();
+            along = FxMath.Clamp(from.Across ? f.x - from.X : f.y - from.Y, -from.Half, from.Half);
+        }
+        from.GhostAlong = along;
+    }
+
+    // 布の形を、中心からの距離が同じ点へ写す
+    private static void Carry(Veil from, Veil to)
+    {
+        if (from.Across != to.Across) return;
+        float fs = (from.Across ? from.W : from.H) / (from.Along - 1), ts = (to.Across ? to.W : to.H) / (to.Along - 1);
+        float f0 = from.Across ? from.Left : from.Bottom, t0 = to.Across ? to.Left : to.Bottom;
+        for (int i = 0; i < to.Along; i++)
+        {
+            int k = (int)((t0 + i * ts - f0) / fs + 0.5f);
+            bool has = k >= 0 && k < from.Along;
+            to.Off[i] = has ? from.Off[k] : 0f; to.Vel[i] = has ? from.Vel[k] : 0f;
+            to.Lift[i] = has ? from.Lift[k] : 0f; to.LiftVel[i] = has ? from.LiftVel[k] : 0f;
+        }
+        to.Live = true;
+        to.Dirty = true;
     }
 
     // ---- 絵 ----
@@ -202,6 +582,7 @@ internal static class FuneralHall
         var ds = dark.AddComponent<SpriteRenderer>();
         ds.sprite = Dark();
         ds.color = Color.black;
+        _spriteMat = ds.sharedMaterial;
         var lossy = dark.transform.lossyScale;
         var local = dark.transform.localScale;
         dark.transform.localScale = FxMath.V3(local.x * DarkW / lossy.x, local.y * DarkH / lossy.y, 1f);
@@ -219,22 +600,210 @@ internal static class FuneralHall
         _red = redGo.AddComponent<SpriteRenderer>();
         _red.sprite = ButtonIcons.Load("abyss_hall_red", Ppu, FxMath.V2(RedPivotX, RedPivotY));
         _red.color = FxMath.Rgba(1f, 1f, 1f, 0f);
+        // 祭壇の奥は視界の外で影の板に隠れるので、花と遺影は影の板より手前に出す (灯りのにじみよりは奥)
+        _red.sortingOrder = GlowOrder - 2;
         _bloomStep = 0;
+
+        // 儀式の進みで広がる根とヘドロ (床の上・人の下)
+        _creep ??= ButtonIcons.Frames("abyss_rite_creep", CreepFrames, Ppu);
+        _creepA = Creep(root, 0.012f);
+        _creepB = Creep(root, 0.014f);
+        BuildSmoke(root);
 
         // 行灯と蝋燭の光のにじみ
         var glowGo = FxRoot.New("MrpAnnexHallGlow", 0, root);
         glowGo.transform.position = FxMath.V3(Cx, Cy, GlowZ);
-        var gs = glowGo.AddComponent<SpriteRenderer>();
-        gs.sprite = ButtonIcons.Load("abyss_hall_glow", Ppu / 4f, FxMath.V2(BasePivotX, BasePivotY));
-        gs.sortingOrder = GlowOrder;
+        _glow = glowGo.AddComponent<SpriteRenderer>();
+        _glow.sprite = ButtonIcons.Load("abyss_hall_glow", Ppu / 4f, FxMath.V2(BasePivotX, BasePivotY));
+        _glow.sortingOrder = GlowOrder;
+
+        // 灯りが落ちた時の闇 (開く時と閉じる時に、会場ごと暗がりから出て暗がりへ消える)
+        var shroud = FxRoot.New("MrpAnnexHallShroud", 0, root);
+        shroud.transform.position = FxMath.V3(Cx, Cy, GlowZ - 0.2f);
+        _shroud = shroud.AddComponent<SpriteRenderer>();
+        _shroud.sprite = Dark();
+        _shroud.color = Color.black;
+        _shroud.sortingOrder = GlowOrder + 1;
+        shroud.transform.localScale = dark.transform.localScale;
     }
 
-    // 儀式の進み (0〜1) で、祭壇の白菊が彼岸花へ咲き変わる
+    // 行灯と蝋燭の火の揺らぎ (3 tick に 1 回)
+    private static int _flickTick;
+
+    private static void Flicker(float now)
+    {
+        if (!Annex.LocalInside || ++_flickTick < 3 || !_glow) return;
+        _flickTick = 0;
+        float k = 0.93f + 0.045f * FxMath.Sin(now * 7.3f) + 0.025f * FxMath.Sin(now * 17.9f + 1.3f);
+        _glow.color = FxMath.Rgba(1f, 1f, 1f, k);
+    }
+
+    private static SpriteRenderer Creep(Transform root, float lift)
+    {
+        var go = FxRoot.New("MrpAnnexRiteCreep", 0, root);
+        // 絵の原点は真ん中なので、足元の位置 (枠の下から 45%) が儀式の所へ来るようにずらす
+        go.transform.position = FxMath.V3(RiteX, RiteY + (0.5f - CreepPivotY) * 2f, FloorZ - lift);
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.enabled = false;
+        return sr;
+    }
+
+    // 儀式の進み (0〜1) で、祭壇の白菊が彼岸花へ咲き変わり、棺から這い出した根とヘドロが手を合わせる人のまわりへ広がる
     internal static void SetBloom(float t)
     {
-        int step = (int)(FxMath.Clamp01(t) * 40f);
+        t = FxMath.Clamp01(t);
+        _riteP = t;
+        _riteSeen = Time.time;
+        int step = (int)(t * 40f);
         if (step == _bloomStep || !Annex.Open) return;
         _bloomStep = step;
         if (_red) _red.color = FxMath.Rgba(1f, 1f, 1f, step / 40f);
+        if (_creep == null || !_creepA || !_creepB) return;
+        // 段の間は、次の段の絵を上へ重ねて濃くしていく
+        float f = t * _creep.Length;
+        int k = FxMath.Min((int)f, _creep.Length - 1);
+        if (k != _creepStage)
+        {
+            _creepStage = k;
+            _creepA.enabled = k > 0;
+            if (k > 0) _creepA.sprite = _creep[k - 1];
+            _creepB.sprite = _creep[k];
+            _creepB.enabled = true;
+        }
+        _creepB.color = FxMath.Rgba(1f, 1f, 1f, FxMath.Clamp01((f - k) * 1.6f));
+    }
+
+    private const int CreepFrames = 6;
+    private const float CreepPivotY = 0.45f;
+    private static Sprite[] _creep;
+    private static SpriteRenderer _creepA, _creepB;
+    private static int _creepStage = -1;
+    private static float _riteP, _riteSeen = -10f, _nextKnock, _nextChant;
+
+    // 儀式の間の音: 低い読経の唸りと、進むほど速くなる木魚 (会場の中にいる人に聞こえる)
+    private const float SoundRange = 11f;
+
+    private static void RiteSound(float now)
+    {
+        if (now - _riteSeen > 0.5f) { _nextKnock = 0f; _nextChant = 0f; return; }
+        if (now >= _nextChant)
+        {
+            _nextChant = now + 3.5f;
+            Hearing.At("funeral_chant", RiteX, RiteY, SoundRange, 0.5f);
+        }
+        if (now >= _nextKnock)
+        {
+            _nextKnock = now + 1.0f - 0.66f * _riteP;
+            Hearing.At("funeral_mokugyo", RiteX, RiteY, SoundRange, 0.5f);
+        }
+    }
+
+    // ---- 生贄の遺影 ----
+
+    private const float PortraitPivotY = 0.0638f;
+    private const float PortraitY = 3.58f;         // 祭壇の中段の上 (絵の上での高さ)
+    private const float PortraitFace = 0.2f;       // 額の下から窓の中心まで
+    private const float PortraitCrew = 0.26f;      // 窓の中の姿の高さ
+    private static readonly float[] PortraitX = { -2.45f, 0.45f, -3.05f, 1.05f, -1.7f, -0.3f };
+    private static Transform _hallRoot;
+
+    // 立っている姿の絵を借りる人: 生きていて、体の絵を別の姿へ描き替えていない人
+    private static SpriteRenderer StandingBody()
+    {
+        // 自分の体は着せ替えで絵や材質が替わっていることがあるので、先に他の人から探す
+        var all = PlayerControl.AllPlayerControls;
+        for (int pass = 0; pass < 2; pass++)
+            for (int i = 0; i < all.Count; i++)
+            {
+                var p = all[i];
+                if (!p || p.AmOwner != (pass == 1) || p.Data == null || p.Data.IsDead || p.inVent || p.cosmetics == null || CrewFlip.IsPlaying(p.PlayerId)) continue;
+                var form = p.cosmetics.currentBodySprite;
+                if (form != null && form.BodySprite && form.BodySprite.sprite) return form.BodySprite;
+            }
+        return null;
+    }
+
+    // 生贄の人の色の姿を、黒いリボンの額に入れて祭壇へ並べる
+    internal static void ShowPortraits(List<byte> ids)
+    {
+        if (!_hallRoot) return;
+        var src = StandingBody();
+        if (!src) return;
+        var frame = ButtonIcons.Load("abyss_hall_portrait", Ppu, FxMath.V2(0.5f, PortraitPivotY));
+        var b = src.sprite.bounds;
+        float k = PortraitCrew / b.size.y;
+        for (int i = 0; i < ids.Count && i < PortraitX.Length; i++)
+        {
+            var p = PortKit.ById(ids[i]);
+            if (!p || p.Data == null) continue;
+            float x = Cx + PortraitX[i], y = Cy + PortraitY;
+            var fg = FxRoot.New("MrpAnnexPortrait", 0, _hallRoot);
+            fg.transform.position = FxMath.V3(x, y, FloorZ - 0.02f);
+            var fr = fg.AddComponent<SpriteRenderer>();
+            fr.sprite = frame;
+            fr.sortingOrder = GlowOrder - 2;
+            fr.color = FxMath.Rgba(0.75f, 0.72f, 0.72f);
+            var cg = FxRoot.New("MrpAnnexPortraitCrew", 0, _hallRoot);
+            cg.transform.position = FxMath.V3(x - b.center.x * k, y + PortraitFace - b.center.y * k, FloorZ - 0.03f);
+            var ls = cg.transform.lossyScale;
+            var lc = cg.transform.localScale;
+            cg.transform.localScale = FxMath.V3(lc.x * k / ls.x, lc.y * k / ls.y, 1f);
+            var cr = cg.AddComponent<SpriteRenderer>();
+            cr.sprite = src.sprite;
+            // 体の材質は人ごとに 2 色塗りなどで書き換わっているので、素のクルーの材質に色を塗る
+            var mat = FxHands.PlayerMat();
+            cr.sharedMaterial = mat ? mat : src.sharedMaterial;
+            int color = p.Data.DefaultOutfit.ColorId;
+            if (color >= 0 && color < Palette.PlayerColors.Length) PlayerMaterial.SetColors(color, cr);
+            cr.sortingOrder = GlowOrder - 1;
+            cr.color = FxMath.Rgba(0.7f, 0.7f, 0.7f);
+        }
+    }
+
+    // ---- 線香の煙 ----
+
+    private const int Wisps = 8;
+    private const float WispLife = 2.8f, WispEvery = WispLife / Wisps;
+    private const float CenserX = Cx - 1f, CenserY = Cy + 2.3f; // 香炉の口 (絵の上での位置)
+    private static readonly Transform[] WispT = new Transform[Wisps];
+    private static readonly SpriteRenderer[] WispR = new SpriteRenderer[Wisps];
+    private static readonly float[] WispBorn = new float[Wisps], WispSeed = new float[Wisps];
+    private static float _wispBase = 1f;
+    private static Sprite _wisp;
+    private static int _wispTick;
+
+    private static void BuildSmoke(Transform root)
+    {
+        if (!_wisp) _wisp = FxSprites.Rect(32, 32, FxSprites.Soft, "MrpAnnexWisp");
+        for (int i = 0; i < Wisps; i++)
+        {
+            var go = FxRoot.New("MrpAnnexWisp", 0, root);
+            WispT[i] = go.transform;
+            WispR[i] = go.AddComponent<SpriteRenderer>();
+            WispR[i].sprite = _wisp;
+            WispR[i].color = FxMath.Rgba(0.8f, 0.78f, 0.76f, 0f);
+            WispBorn[i] = Time.time - i * WispEvery;
+            WispSeed[i] = i * 1.7f;
+        }
+        _wispBase = WispT[0].localScale.x;
+    }
+
+    // 煙は細い筋で立ち、昇るほど広がって薄れ、ゆっくり横へ流れる (会場の中にいる時だけ・2 tick に 1 回)
+    private static void Smoke(float now)
+    {
+        if (!Annex.LocalInside || (++_wispTick & 1) != 0) return;
+        for (int i = 0; i < Wisps; i++)
+        {
+            if (!WispT[i]) return;
+            float age = now - WispBorn[i];
+            if (age >= WispLife) { WispBorn[i] = now; WispSeed[i] += 2.3f; age = 0f; }
+            float u = age / WispLife;
+            float sway = FxMath.Sin(WispSeed[i] + u * 4.2f) * 0.1f * u + 0.16f * u * u;
+            WispT[i].position = FxMath.V3(CenserX + sway, CenserY + 0.9f * u, FloorZ - 0.05f);
+            float size = (0.1f + 0.4f * u) * _wispBase;
+            WispT[i].localScale = FxMath.V3(size * 0.8f, size * 1.7f, 1f);
+            float a = u < 0.12f ? u / 0.12f : 1f - (u - 0.12f) / 0.88f;
+            WispR[i].color = FxMath.Rgba(0.86f, 0.85f, 0.84f, 0.3f * a);
+        }
     }
 }
