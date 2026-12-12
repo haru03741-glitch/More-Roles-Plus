@@ -188,6 +188,8 @@ internal static class FuneralHall
         internal float Dir, DirUntil;    // 押している人の進む向き (+1 / -1・0 = 誰も触れていない) と、それを保つ時刻
         internal float GhostAt = -10f, GhostAlong; // 越えた知らせだけが届いた人の分 (位置が届く前に消える) を、歩く速さで通す
         internal float Shown = 1f, Drop;  // 降りている割合・外れて落ちた割合
+        internal float Melt;              // 溶けた割合 (0 = 布・1 = 床の溜まりになって引いた)
+        internal byte Wet;                // 塗った濡れの段 (変わった時だけ色を書き直す)
         internal byte Tint = 255, Alpha = 255;
         internal bool Live, Dirty;
         internal int Idle;
@@ -198,7 +200,7 @@ internal static class FuneralHall
     private static Material _spriteMat;
 
     private const float ClothStep = 0.11f;   // 布の点の間隔
-    private const int ClothRows = 7;
+    private const int ClothRows = 11;
     private const float PushReach = 0.5f;    // 幕の線からこの距離で体が布に触れる
     private const float PartWide = 0.5f, PartBy = 0.24f; // 体の左右へ布が分かれる幅と量
     private const float LiftWide = 0.6f, LiftBy = 0.3f;  // 体に乗って裾が上がる幅と量
@@ -264,23 +266,32 @@ internal static class FuneralHall
         FxRoot.Track(v.Mesh, v.V, v.C);
     }
 
-    // 布の点を今の揺れ・降り具合で置く
+    // 布の点を今の揺れ・降り具合・溶け具合で置く
     private static void Shape(Veil v)
     {
         float top = v.Bottom + v.H;
         float fall = 1f - v.Drop * v.Drop;
+        float mid = v.Left + v.W * 0.5f;
         if (v.Across)
         {
             int cols = v.Along, rows = v.Other;
             float dx = v.W / (cols - 1), dy = v.H / (rows - 1);
+            for (int i = 0; i < cols; i++) MeltCol[i] = VeilMelt(v, i);
             for (int j = 0; j < rows; j++)
             {
                 float h = j / (float)(rows - 1), loose = (1f - h) * FxMath.Sqrt(1f - h);
-                float y = v.Bottom + j * dy;
-                y = top - (top - y) * v.Shown;
-                y = v.Bottom + (y - v.Bottom) * fall;
+                float y0 = v.Bottom + j * dy;
+                y0 = top - (top - y0) * v.Shown;
+                y0 = v.Bottom + (y0 - v.Bottom) * fall;
                 for (int i = 0; i < cols; i++)
-                    v.V[j * cols + i] = FxMath.V3(v.Left + i * dx + v.Off[i] * loose, y + v.Lift[i] * loose, 0f);
+                {
+                    // 溶けた布は列ごとに遅れて垂れ落ち、床で左右へ広がって溜まる (上ほど長く落ちる)
+                    float f = MeltCol[i];
+                    float y = v.Bottom + (y0 - v.Bottom) * (1f - 0.97f * f);
+                    float x = v.Left + i * dx;
+                    x += (x - mid) * f * (0.18f + 0.3f * h) + (f > 0f ? MeltJit(v, i) * f * 0.06f : 0f);
+                    v.V[j * cols + i] = FxMath.V3(x + v.Off[i] * loose, y + v.Lift[i] * loose - f * 0.04f, 0f);
+                }
             }
         }
         else
@@ -289,20 +300,44 @@ internal static class FuneralHall
             float dx = v.W / (cols - 1), dy = v.H / (rows - 1);
             for (int j = 0; j < rows; j++)
             {
+                float f = VeilMelt(v, j);
                 float y = v.Bottom + j * dy;
                 y = top - (top - y) * v.Shown;
                 y = v.Bottom + (y - v.Bottom) * fall;
+                y = v.Bottom + (y - v.Bottom) * (1f - 0.9f * f);
                 for (int i = 0; i < cols; i++)
-                    v.V[j * cols + i] = FxMath.V3(v.Left + i * dx + v.Off[j], y, 0f);
+                    v.V[j * cols + i] = FxMath.V3(v.Left + i * dx + v.Off[j] + (i - (cols - 1) * 0.5f) * f * 0.12f, y - f * 0.04f, 0f);
             }
         }
     }
 
+    private static readonly float[] MeltCol = new float[64];
+
+    // 列 i の溶けた割合 (布全体の溶け具合 Melt を、列ごとの遅れと速さで散らす。速い列が筋になって先に垂れる)
+    private static float VeilMelt(Veil v, int i)
+    {
+        if (v.Melt <= 0f) return 0f;
+        float delay = 0.3f * Hash(i, v.X + v.Y), speed = 0.7f + 0.7f * Hash(i + 31, v.X - v.Y);
+        float k = FxMath.Clamp01((v.Melt - delay) * speed / 0.6f);
+        float e = k * k * (3f - 2f * k);
+        return e * FxMath.Sqrt(e);
+    }
+
+    private static float MeltJit(Veil v, int i) => Hash(i + 57, v.Y) * 2f - 1f;
+
+    private static float Hash(int i, float s)
+    {
+        float x = FxMath.Sin(i * 12.9898f + s * 78.233f) * 43758.5453f;
+        return x - (float)System.Math.Floor(x);
+    }
+
     private static void Paint(Veil v)
     {
-        byte t = v.Tint, g = (byte)(t * 0.86f);
+        // 溶けた布は濡れて色が沈む
+        float wet = 1f - 0.3f * (v.Wet / 8f);
+        byte t = (byte)(v.Tint * wet), g = (byte)(v.Tint * 0.86f * wet);
         var c = FxMath.Rgba32(t, g, g, v.Alpha);
-        if (v.Tint == 255) c = FxMath.Rgba32(255, 255, 255, v.Alpha);
+        if (v.Tint == 255) { byte w = (byte)(255f * wet); c = FxMath.Rgba32(w, w, w, v.Alpha); }
         for (int i = 0; i < v.C.Length; i++) v.C[i] = c;
     }
 
@@ -338,31 +373,101 @@ internal static class FuneralHall
 
     // ---- 開く・閉じる ----
 
-    private const float OpenSeconds = 0.9f, CloseSeconds = 1.3f, CloseReturn = 0.55f;
-    private const float UnrollSeconds = 0.7f, DropSeconds = CloseSeconds - CloseReturn;
+    // 開く: 床の溜まりから会場と幕が立ち上がって固まる (濡れた照りが消えて乾く)・灯りが闇からともる。
+    // 閉じる: 会場と幕が溶けて崩れ、溜まりになる。溶けきって灯りが落ちてから中の人が戻る
+    private const float OpenSeconds = 2.0f, CloseSeconds = 2.35f, CloseReturn = 1.9f;
+    private const float FormFrom = 0.1f, FormTo = 1.85f;        // 開く: 液から固まる区間
+    private const float MeltTo = 1.75f;                         // 閉じる: 溶けきるまで
+    private const float LitOff = 1.45f;                         // 閉じる: 灯りが落ち始める
+    private const float VeilFrom = 0.15f, VeilTo = 2.3f;        // 閉じる: 幕が溶ける区間
 
-    // 開く: 幕が上から降り、会場の灯りがともる。閉じる: 会場の灯りが落ちて (中の人が戻り)、幕が外れて落ちる
     private static void Reveal(float t, bool closing)
     {
-        float shown, drop, lit;
+        float melt, veil, lit;
         if (!closing)
         {
             float e = t * OpenSeconds;
-            shown = Ease(e / UnrollSeconds); drop = 0f; lit = FxMath.Clamp01(t);
+            melt = 1f - Ease((e - FormFrom) / (FormTo - FormFrom)); veil = melt; lit = FxMath.Clamp01(e / 0.5f);
         }
         else
         {
             float e = (1f - t) * CloseSeconds;
-            shown = 1f; drop = FxMath.Clamp01((e - CloseReturn) / DropSeconds); lit = 1f - FxMath.Clamp01(e / (CloseReturn - 0.05f));
+            melt = FxMath.Clamp01(e / MeltTo); veil = FxMath.Clamp01((e - VeilFrom) / (VeilTo - VeilFrom));
+            lit = 1f - FxMath.Clamp01((e - LitOff) / (CloseReturn - LitOff - 0.05f));
         }
+        SetMelt(melt);
         foreach (var v in Veils)
         {
-            byte alpha = (byte)(255f * (closing ? FxMath.Clamp01((1f - drop) / 0.4f) : FxMath.Clamp01(shown * 5f)));
-            if (alpha != v.Alpha) { v.Alpha = alpha; Paint(v); if (v.Mesh) v.Mesh.colors32 = v.C; }
-            if (shown != v.Shown || drop != v.Drop) { v.Shown = shown; v.Drop = drop; v.Dirty = true; }
-            SetShade(v, closing ? drop < 0.1f : shown > 0.8f);
+            // 溶けきる前に溜まりが床へ引いていく
+            byte alpha = (byte)(255f * (1f - FxMath.Clamp01((veil - 0.82f) / 0.18f)));
+            byte wet = (byte)(8f * FxMath.Clamp01(veil * 3f));
+            if (alpha != v.Alpha || wet != v.Wet) { v.Alpha = alpha; v.Wet = wet; Paint(v); if (v.Mesh) v.Mesh.colors32 = v.C; }
+            if (veil != v.Melt || v.Shown != 1f || v.Drop != 0f) { v.Melt = veil; v.Shown = 1f; v.Drop = 0f; v.Dirty = true; }
+            SetShade(v, veil < 0.4f);
         }
         SetLit(lit);
+    }
+
+    // ---- 会場が液から固まる・溶けて崩れる ----
+    // 全景を Blender で溶かして描いた 20 コマ (高い所から柔らかくなって垂れ落ち、床で広がって溜まる・流れている所は濡れて照る)。
+    // 全景の描画物の絵を差し替えるので、影の板が落ちる材質 (部屋の絵の材質) のまま流れる。開く時は逆に流す (液が立ち上がって固まる)
+    private const int MeltFrames = 20, MeltCols = 5, MeltRows = 4;
+    private static Sprite[] _melt;
+    private static SpriteRenderer _base, _baseB;
+    private static Sprite _baseSprite;
+    private static float _meltShown = -1f, _glowMul = 1f;
+    private static readonly List<SpriteRenderer> Portraits = new();
+
+    private static Sprite[] MeltSprites()
+    {
+        if (_melt != null) return _melt;
+        var sheet = ButtonIcons.Load("abyss_hall_melt", Ppu / 2f, new Vector2(0.5f, 0.5f));
+        if (!sheet) return null;
+        var tex = sheet.texture;
+        int w = tex.width / MeltCols, h = tex.height / MeltRows;
+        var list = new Sprite[MeltFrames];
+        for (int i = 0; i < MeltFrames; i++)
+        {
+            int cx = i % MeltCols, cy = MeltRows - 1 - i / MeltCols;
+            list[i] = Sprite.Create(tex, new Rect(cx * w, cy * h, w, h), new Vector2(BasePivotX, BasePivotY), Ppu / 2f, 0, SpriteMeshType.FullRect);
+            list[i].hideFlags = HideFlags.HideAndDontSave;
+        }
+        return _melt = list;
+    }
+
+    // melt = 0 固まった会場 〜 1 溶けきった溜まり
+    private static void SetMelt(float melt)
+    {
+        if (melt == _meltShown || !_base) return;
+        _meltShown = melt;
+        var fr = MeltSprites();
+        if (melt <= 0.001f || fr == null)
+        {
+            if (_base.sprite != _baseSprite) _base.sprite = _baseSprite;
+            if (_baseB && _baseB.enabled) _baseB.enabled = false;
+        }
+        else
+        {
+            // 隣のコマを重ねて濃くする (12 コマ/秒前後の連番を滑らかに)
+            float f = melt * (MeltFrames - 1);
+            int k = FxMath.Min((int)f, MeltFrames - 2);
+            _base.sprite = fr[k];
+            if (_baseB)
+            {
+                _baseB.sprite = fr[k + 1];
+                _baseB.color = FxMath.Rgba(1f, 1f, 1f, FxMath.Clamp01(f - k));
+                if (!_baseB.enabled) _baseB.enabled = true;
+            }
+        }
+        // 細かい飾り (祭壇の彼岸花の重ね・棺のまわりの根・遺影・煙) は、溶けた絵が描いているので溶け始めに引く
+        bool deco = melt < 0.12f;
+        if (_red && _red.enabled != deco) _red.enabled = deco;
+        if (_creepA && !deco) _creepA.enabled = false;
+        if (_creepB && !deco) _creepB.enabled = false;
+        foreach (var p in Portraits) if (p && p.enabled != deco) p.enabled = deco;
+        // 行灯の光は灯りが溶けて沈むのに合わせて消える
+        _glowMul = 1f - FxMath.Clamp01((melt - 0.45f) / 0.5f);
+        if (_glow) _glow.color = FxMath.Rgba(1f, 1f, 1f, 0.93f * _glowMul);
     }
 
     private static float Ease(float t)
@@ -592,7 +697,20 @@ internal static class FuneralHall
         baseGo.transform.position = FxMath.V3(Cx, Cy, FloorZ);
         var bs = baseGo.AddComponent<SpriteRenderer>();
         bs.sprite = ButtonIcons.Load("abyss_hall_base", Ppu, FxMath.V2(BasePivotX, BasePivotY));
-        if (RoomMaterial() is { } mat) bs.sharedMaterial = mat;
+        var roomMat = RoomMaterial();
+        if (roomMat) bs.sharedMaterial = roomMat;
+        _base = bs;
+        _baseSprite = bs.sprite;
+        // 溶ける連番の隣のコマを重ねる 2 枚目 (同じ材質で少し手前)
+        var bGo = FxRoot.New("MrpAnnexHallMelt", ShipLayer, root);
+        bGo.transform.position = FxMath.V3(Cx, Cy, FloorZ - 0.001f);
+        _baseB = bGo.AddComponent<SpriteRenderer>();
+        if (roomMat) _baseB.sharedMaterial = roomMat;
+        _baseB.enabled = false;
+        _meltShown = -1f;
+        _glowMul = 1f;
+        Portraits.Clear();
+        MeltSprites();
 
         // 祭壇の彼岸花: 儀式が進むほど濃くなる
         var redGo = FxRoot.New("MrpAnnexHallRed", 0, root);
@@ -635,7 +753,7 @@ internal static class FuneralHall
         if (!Annex.LocalInside || ++_flickTick < 3 || !_glow) return;
         _flickTick = 0;
         float k = 0.93f + 0.045f * FxMath.Sin(now * 7.3f) + 0.025f * FxMath.Sin(now * 17.9f + 1.3f);
-        _glow.color = FxMath.Rgba(1f, 1f, 1f, k);
+        _glow.color = FxMath.Rgba(1f, 1f, 1f, k * _glowMul);
     }
 
     private static SpriteRenderer Creep(Transform root, float lift)
@@ -743,6 +861,8 @@ internal static class FuneralHall
             fr.sprite = frame;
             fr.sortingOrder = GlowOrder - 2;
             fr.color = FxMath.Rgba(0.75f, 0.72f, 0.72f);
+            fr.enabled = _meltShown < 0.12f;
+            Portraits.Add(fr);
             var cg = FxRoot.New("MrpAnnexPortraitCrew", 0, _hallRoot);
             cg.transform.position = FxMath.V3(x - b.center.x * k, y + PortraitFace - b.center.y * k, FloorZ - 0.03f);
             var ls = cg.transform.lossyScale;
@@ -757,6 +877,8 @@ internal static class FuneralHall
             if (color >= 0 && color < Palette.PlayerColors.Length) PlayerMaterial.SetColors(color, cr);
             cr.sortingOrder = GlowOrder - 1;
             cr.color = FxMath.Rgba(0.7f, 0.7f, 0.7f);
+            cr.enabled = _meltShown < 0.12f;
+            Portraits.Add(cr);
         }
     }
 
@@ -792,6 +914,11 @@ internal static class FuneralHall
     private static void Smoke(float now)
     {
         if (!Annex.LocalInside || (++_wispTick & 1) != 0) return;
+        if (_meltShown > 0.12f)
+        {
+            for (int i = 0; i < Wisps; i++) if (WispR[i]) WispR[i].color = FxMath.Rgba(0.86f, 0.85f, 0.84f, 0f);
+            return;
+        }
         for (int i = 0; i < Wisps; i++)
         {
             if (!WispT[i]) return;
