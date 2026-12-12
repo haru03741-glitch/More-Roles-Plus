@@ -75,7 +75,7 @@ internal static class Watch
     private static bool CanWatch()
     {
         var lp = PlayerControl.LocalPlayer;
-        return lp && lp.Data != null && lp.Data.IsDead && ShipStatus.Instance && Vanilla.Hud
+        return lp && lp.Data != null && lp.Data.IsDead && !Captive.LocalHeld && ShipStatus.Instance && Vanilla.Hud
             && !MeetingHud.Instance && !ExileController.Instance && GameEnd.Last == null;
     }
 

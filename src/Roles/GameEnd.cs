@@ -204,8 +204,10 @@ public static class GameEnd
         if (nk == 0)
         {
             if (crew == 0 && imp == 0) return new GameResult();
+            // 囚われでないクルーが 1 人もいなければ、囚われの人が何人いてもインポスターの勝ち (戻せる人がいない)
+            if (imp > 0 && heldCrew > 0 && crew == heldCrew) return Addons.Lovers.BlocksImpostorCount(imp) ? null : TeamResult(Team.Impostor);
             // 囚われの人を戻せるクルーが残っている間は、人数ではインポスターの勝ちにしない
-            if (crew <= imp && imp > 0 && heldCrew > 0 && crew > heldCrew) return null;
+            if (crew <= imp && imp > 0 && heldCrew > 0) return null;
             if (crew <= imp) return Addons.Lovers.BlocksImpostorCount(imp) ? null : TeamResult(Team.Impostor);
             // インポスターの居ない試合 (0 人で始めた) は数では終わらない (タスクか第三陣営で終わる)
             if (imp == 0 && NoImpostorGame()) return Neutral.Survivor.EndResult();

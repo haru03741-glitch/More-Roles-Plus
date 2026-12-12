@@ -224,6 +224,7 @@ public static class Captive
         if (MeetingHud.Instance || ExileController.Instance)
         {
             if (!FreeLater.Contains(by)) FreeLater.Add(by);
+            Plugin.Logger.LogInfo($"[Captive] free by {by} after meeting");
             return;
         }
         var ids = new List<byte>();
@@ -297,6 +298,9 @@ public static class Captive
         if (!hud || MeetingHud.Instance || ExileController.Instance) return;
         var q = hud.ShadowQuad;
         if (q && !q.gameObject.activeSelf) q.gameObject.SetActive(true);
+        // 本編の幽霊のボタン (他の人に憑いて見て回る) は使わせない
+        var haunt = hud.AbilityButton;
+        if (haunt && haunt.gameObject.activeSelf) haunt.gameObject.SetActive(false);
     }
 
     internal static bool NarrowVision(byte playerId, ref float radius)
@@ -329,5 +333,15 @@ internal static class CaptiveChatPatch
         var lp = PlayerControl.LocalPlayer;
         if (!lp || lp.Data == null || !lp.Data.IsDead || lp.PlayerId == sourcePlayer.PlayerId) return true;
         return Captive.Is(lp.PlayerId) == Captive.Is(sourcePlayer.PlayerId);
+    }
+}
+
+// 囚われの人には、本編が死んだ人へ配る幽霊の役職 (守護天使) を付けない (囚われの間に守りを使えてしまう)
+[HarmonyPatch(typeof(RoleManager), nameof(RoleManager.AssignRoleOnDeath))]
+internal static class CaptiveGhostRolePatch
+{
+    public static void Prefix([HarmonyArgument(0)] PlayerControl player, [HarmonyArgument(1)] ref bool specialRolesAllowed)
+    {
+        if (Captive.Any && player && Captive.Is(player.PlayerId)) specialRolesAllowed = false;
     }
 }
