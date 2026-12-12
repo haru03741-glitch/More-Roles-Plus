@@ -130,10 +130,10 @@ public sealed class Abyss : RoleBase
             Cancellable = true,
             WhileStill = true,
             CancelLabel = new Text("Abyss.RiteCancel"),
-            Usable = () => _rite || (_nearSite && CanStartRite()),
+            Usable = () => _rite || (AtSite && CanStartRite()),
             OnUse = () =>
             {
-                if (_rite || !_nearSite || !CanStartRite() || !PortKit.Alive(Player) || MeetingHud.Instance) return false;
+                if (_rite || !AtSite || !CanStartRite() || !PortKit.Alive(Player) || MeetingHud.Instance) return false;
                 if (Player.MyPhysics && Player.MyPhysics.body) Player.MyPhysics.body.velocity = Vector2.zero;
                 _cancelled = false;
                 RiteCall.SendAs(Player, true);
@@ -162,6 +162,9 @@ public sealed class Abyss : RoleBase
         });
         HookArt();
     }
+
+    // 生贄の場の上にいるか。本人の端末は 8 tick ごとに調べた値、ホストが動かすボットは押した時に調べる
+    private bool AtSite => IsLocal ? _nearSite : NearSite();
 
     // 生贄が揃い、場所が全部明かされていて、引き剥がされた後の待ちでない
     private bool CanStartRite() => !_spent && !_riteBlocked && !Flight.Battle.Active && OnSkeld && Gathered >= _needed && Captive.AllShownBy(PlayerId);
