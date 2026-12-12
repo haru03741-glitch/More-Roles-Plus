@@ -2495,3 +2495,6 @@ FlightView.FrameOuter: 外枠
 FlightView.FrameCross: 外枠と中央線
 FlightView.FrameAll: すべて
 FlightView.Center: 中央の印
+Captive.Missing: 行方不明
+Captive.Taken: 囚われた。囚えた者が倒れれば戻れる
+Captive.Freed: 解き放たれた

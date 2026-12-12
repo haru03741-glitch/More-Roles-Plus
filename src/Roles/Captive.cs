@@ -1,0 +1,333 @@
+using System.Collections.Generic;
+using HarmonyLib;
+using MoreRolesPlus.Net;
+using UnityEngine;
+
+namespace MoreRolesPlus.Roles;
+
+// 囚われ: 試合から一時的に外された人。本編の死んだ人と同じに扱われる (狙えない・見えない・投票できない・通報されない) が、
+// 倒された出来事は起こさず、人数の勝敗には生きている人として数え、後で同じ場所へ生きて戻せる。
+// 決めるのはホストだけ。役職は HostTake で囚え、HostFree / HostFreeBy で戻す。囚えた人が部屋を抜けたら自動で戻る。
+//
+// 戻る人が持ち帰れる物を減らすため、囚われの間は幽霊の役職表示を見せず、幽霊のチャットとも分け、視界を自分のまわりだけにする。
+// 使う役職は OnFixedUpdate から Tick を呼ぶ (囚われた本人の端末で視界の影を保つ)
+public static class Captive
+{
+    // 囚われの人の視界の広さ
+    private const float Vision = 1.15f;
+    private const long TickMs = 250;
+
+    private sealed class Entry
+    {
+        public byte By;
+        public Vector2 At;    // 囚われた場所 (ホストは囚えた時から・客は場所が明かされてから)
+        public bool HasAt;
+        public bool Shown;    // 場所が全員に明かされた
+    }
+
+    private static readonly Dictionary<byte, Entry> Taken = new();
+    private static object _match;
+    private static long _nextTick;
+
+    public static bool Any => Taken.Count > 0;
+    public static bool Is(byte playerId) => Taken.Count > 0 && Taken.ContainsKey(playerId);
+
+    // 自分が囚われている
+    public static bool LocalHeld { get; private set; }
+
+    // 自分が囚われる途中で動けない (囚える演出の間。囚える役職が立てて、囚われた時か時間で下ろす)
+    public static bool LocalStill { get; private set; }
+
+    // 自分の端末で: seconds 秒の間動けなくする (囚える演出の間、その場に留める)
+    public static void HoldLocalStill(float seconds)
+    {
+        LocalStill = true;
+        PortKit.After(seconds, () => LocalStill = false);
+    }
+
+    // by が囚えている人数
+    public static int CountBy(byte by)
+    {
+        int n = 0;
+        foreach (var e in Taken.Values) if (e.By == by) n++;
+        return n;
+    }
+
+    // 囚われた / 場所が明かされた / 戻った (全員の端末で)。場所を絵にする物が受ける
+    public static event System.Action<byte, byte> OnTaken;        // (囚えた人, 囚われた人)
+    public static event System.Action<byte, Vector2> OnSiteShown; // (囚われた人, 場所)
+    public static event System.Action<byte, Vector2> OnFreed;     // (囚われた人, 戻った場所)
+
+    // 明かされた場所 (id = 囚われた人)
+    public static bool TrySite(byte id, out Vector2 at)
+    {
+        if (Taken.TryGetValue(id, out var e) && e.Shown) { at = e.At; return true; }
+        at = default;
+        return false;
+    }
+
+    // 明かされた場所を順に (by = 囚えた人・255 で全員の分)
+    public static void Sites(byte by, List<(byte id, Vector2 at)> into)
+    {
+        into.Clear();
+        foreach (var kv in Taken)
+            if (kv.Value.Shown && (by == 255 || kv.Value.By == by)) into.Add((kv.Key, kv.Value.At));
+    }
+
+    // by が囚えた人の場所が全部明かされている
+    public static bool AllShownBy(byte by)
+    {
+        foreach (var e in Taken.Values) if (e.By == by && !e.Shown) return false;
+        return true;
+    }
+
+    private static bool AmHost => AmongUsClient.Instance && AmongUsClient.Instance.AmHost;
+
+    // 確認用の 1 行
+    internal static string Describe()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"n={Taken.Count} localHeld={LocalHeld} still={LocalStill}");
+        foreach (var kv in Taken)
+            sb.Append($" [{kv.Key} by={kv.Value.By} shown={kv.Value.Shown} at={(kv.Value.HasAt ? $"{kv.Value.At.x:F2},{kv.Value.At.y:F2}" : "-")}]");
+        return sb.ToString();
+    }
+
+    private static void Ensure()
+    {
+        if (ReferenceEquals(_match, RoleState.Match)) return;
+        _match = RoleState.Match;
+        var life = RoleState.Match;
+        life.OnRelease(() =>
+        {
+            Taken.Clear();
+            FreeLater.Clear();
+            LocalHeld = false;
+            LocalStill = false;
+            _match = null;
+        });
+        RoleFrame.AddExtraMark(life, seen => MeetingHud.Instance && Is(seen.PlayerId) ? MissingMark() : null);
+        Events<MeetingStartEvent>.Subscribe(_ => MarkPlates(), life, owner: "Captive.Plates");
+        Events<MeetingEndEvent>.Subscribe(_ => HostShowSites(), life, owner: "Captive.Sites");
+    }
+
+    private static string MissingMark() => $" <size=70%><color=#B8B0C8>{new Text("Captive.Missing")}</color></size>";
+
+    // ---- 囚える ----
+
+    // ホストの端末でだけ: by が target を囚える (会議・追放の最中は囚えない)。囚えたら true
+    public static bool HostTake(PlayerControl by, PlayerControl target)
+    {
+        if (!AmHost || !by || !PortKit.Alive(target) || MeetingHud.Instance || ExileController.Instance) return false;
+        Vector2 at = target.GetTruePosition();
+        TakeCall.Send((by.PlayerId, target.PlayerId));
+        OnTake(by.PlayerId, target.PlayerId);
+        if (Taken.TryGetValue(target.PlayerId, out var e)) { e.At = at; e.HasAt = true; }
+        return true;
+    }
+
+    private static readonly RemoteCall<(byte by, byte target)> TakeCall = new("Captive.Take", Route.HostToAll,
+        (w, m) => { w.Write(m.by); w.Write(m.target); }, r => (r.ReadByte(), r.ReadByte()),
+        (_, m) => OnTake(m.by, m.target));
+
+    private static void OnTake(byte by, byte id)
+    {
+        var t = PortKit.ById(id);
+        if (!t || t.Data == null || t.Data.IsDead) return;
+        Ensure();
+        Taken[id] = new Entry { By = by };
+        // 本編の追放の死に方を借りる (死体が出ない)。倒された出来事も追放の出来事も起こさない
+        PortKit.Vanishing = id;
+        try { t.Exiled(); }
+        finally { PortKit.Vanishing = -1; }
+        // 会議の始まりと行き違って届いた時は、会議中に死んだ人と同じに名札と HUD を合わせる
+        if (MeetingHud.Instance)
+        {
+            PortKit.MeetingDeath(t);
+            if (t.AmOwner) PortKit.HideDeadHud();
+            MarkPlates();
+        }
+        if (t.AmOwner)
+        {
+            LocalHeld = true;
+            LocalStill = false;
+            _nextTick = 0;
+            PortKit.Notice(new Text("Captive.Taken").ToString());
+        }
+        Plugin.Logger.LogInfo($"[Captive] take {id} by {by}");
+        try { OnTaken?.Invoke(by, id); }
+        catch (System.Exception e) { Plugin.Logger.LogError($"Captive.OnTaken: {e}"); }
+    }
+
+    // ---- 場所を明かす (会議が終わるたびに、まだの分を) ----
+
+    private static void HostShowSites()
+    {
+        if (!AmHost) return;
+        if (FreeLater.Count > 0)
+        {
+            var later = FreeLater.ToArray();
+            FreeLater.Clear();
+            foreach (byte by in later) HostFreeBy(by);
+        }
+        if (Taken.Count == 0) return;
+        foreach (var kv in Taken)
+        {
+            var e = kv.Value;
+            if (e.Shown) continue;
+            Vector2 at = e.HasAt ? e.At : Fallback(kv.Key);
+            SiteCall.Send((kv.Key, at.x, at.y));
+            OnSite(kv.Key, at);
+        }
+    }
+
+    // 場所を知らないホスト (途中でホストになった) は、その人の今の所を場所にする
+    private static Vector2 Fallback(byte id)
+    {
+        var p = PortKit.ById(id);
+        return p ? p.GetTruePosition() : default;
+    }
+
+    private static readonly RemoteCall<(byte id, float x, float y)> SiteCall = new("Captive.Site", Route.HostToAll,
+        (w, m) => { w.Write(m.id); w.Write(m.x); w.Write(m.y); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
+        (_, m) => OnSite(m.id, new Vector2(m.x, m.y)));
+
+    private static void OnSite(byte id, Vector2 at)
+    {
+        if (!Taken.TryGetValue(id, out var e) || e.Shown) return;
+        e.At = at;
+        e.HasAt = true;
+        e.Shown = true;
+        Plugin.Logger.LogInfo($"[Captive] site {id} at {at.x:F2},{at.y:F2}");
+        try { OnSiteShown?.Invoke(id, at); }
+        catch (System.Exception ex) { Plugin.Logger.LogError($"Captive.OnSiteShown: {ex}"); }
+    }
+
+    // ---- 戻す ----
+
+    // ホストの端末でだけ: その人を囚われた場所へ生きて戻す
+    public static void HostFree(byte id)
+    {
+        if (!AmHost || !Taken.TryGetValue(id, out var e)) return;
+        Vector2 at = e.HasAt ? e.At : Fallback(id);
+        FreeCall.Send((id, at.x, at.y));
+        OnFree(id, at);
+    }
+
+    // 会議・追放の最中に戻すと名札や票と生死が食い違うので、歩けるようになってから戻す分 (囚えた人の番号)
+    private static readonly List<byte> FreeLater = new();
+
+    // ホストの端末でだけ: by が囚えた人を全員戻す (会議・追放の最中なら、会議が終わってから)
+    public static void HostFreeBy(byte by)
+    {
+        if (!AmHost || Taken.Count == 0) return;
+        if (MeetingHud.Instance || ExileController.Instance)
+        {
+            if (!FreeLater.Contains(by)) FreeLater.Add(by);
+            return;
+        }
+        var ids = new List<byte>();
+        foreach (var kv in Taken) if (kv.Value.By == by) ids.Add(kv.Key);
+        foreach (var id in ids) HostFree(id);
+    }
+
+    private static readonly RemoteCall<(byte id, float x, float y)> FreeCall = new("Captive.Free", Route.HostToAll,
+        (w, m) => { w.Write(m.id); w.Write(m.x); w.Write(m.y); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
+        (_, m) => OnFree(m.id, new Vector2(m.x, m.y)));
+
+    private static void OnFree(byte id, Vector2 at)
+    {
+        if (!Taken.Remove(id)) return;
+        var p = PortKit.ById(id);
+        if (p && p.Data != null && !p.Data.Disconnected)
+        {
+            if (p.AmOwner) LocalHeld = false;
+            Dev.DevCommands.ReviveLocal(id);
+            if (p.AmOwner)
+            {
+                Teleport.Self(at);
+                PortKit.Notice(new Text("Captive.Freed").ToString());
+            }
+        }
+        Plugin.Logger.LogInfo($"[Captive] free {id} at {at.x:F2},{at.y:F2}");
+        try { OnFreed?.Invoke(id, at); }
+        catch (System.Exception e) { Plugin.Logger.LogError($"Captive.OnFreed: {e}"); }
+    }
+
+    // 全員の端末で: 囚われの人が別の道で生き返った (時戻し・蘇生の命令)。記録を外し、場を片付けさせる
+    internal static void Forget(byte id)
+    {
+        if (Taken.Count == 0 || !Taken.Remove(id, out var e)) return;
+        var p = PortKit.ById(id);
+        if (p && p.AmOwner) LocalHeld = false;
+        Plugin.Logger.LogInfo($"[Captive] forget {id}");
+        try { OnFreed?.Invoke(id, e.At); }
+        catch (System.Exception ex) { Plugin.Logger.LogError($"Captive.OnFreed: {ex}"); }
+    }
+
+    // 囚えた人が部屋を抜けた: その人が囚えた全員を戻す。囚われの人が抜けた分は記録を残す (場所は残る)
+    internal static void HostOnLeft(byte leaver)
+    {
+        if (Taken.Count > 0) HostFreeBy(leaver);
+    }
+
+    // ---- 会議の名札: 死亡の × を出さない (行方不明の印は名前の後ろに付く) ----
+
+    private static void MarkPlates()
+    {
+        var mh = MeetingHud.Instance;
+        if (!mh || Taken.Count == 0) return;
+        foreach (var pva in mh.playerStates)
+        {
+            if (!pva || !Is(pva.PlayerId.Value)) continue;
+            if (pva.XMark) pva.XMark.gameObject.SetActive(false);
+        }
+    }
+
+    // ---- 囚われた本人の端末: 視界の影を保つ ----
+
+    // 本編は死んだ人の視界の影を外す。囚われの間は付けたままにして、視界を自分のまわりだけにする
+    public static void Tick()
+    {
+        if (!LocalHeld) return;
+        long now = System.Environment.TickCount64;
+        if (now < _nextTick) return;
+        _nextTick = now + TickMs;
+        var hud = Vanilla.Hud;
+        if (!hud || MeetingHud.Instance || ExileController.Instance) return;
+        var q = hud.ShadowQuad;
+        if (q && !q.gameObject.activeSelf) q.gameObject.SetActive(true);
+    }
+
+    internal static bool NarrowVision(byte playerId, ref float radius)
+    {
+        if (!LocalHeld || !Is(playerId)) return false;
+        radius = Vision;
+        return true;
+    }
+}
+
+[HarmonyPatch(typeof(AmongUsClient), nameof(AmongUsClient.OnPlayerLeft))]
+internal static class CaptiveLeftPatch
+{
+    public static void Prefix([HarmonyArgument(0)] InnerNet.ClientData data)
+    {
+        if (!Captive.Any || data == null || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
+        var pc = data.Character;
+        if (pc) Captive.HostOnLeft(pc.PlayerId);
+    }
+}
+
+// 幽霊のチャットを囚われの人と分ける (本物の幽霊は役職を知っているので、戻る人に読ませない)。
+// 生きている人の発言は本編のまま囚われの人にも見える
+[HarmonyPatch(typeof(ChatController), nameof(ChatController.AddChat))]
+internal static class CaptiveChatPatch
+{
+    public static bool Prefix([HarmonyArgument(0)] PlayerControl sourcePlayer)
+    {
+        if (!Captive.Any || !sourcePlayer || sourcePlayer.Data == null || !sourcePlayer.Data.IsDead) return true;
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp || lp.Data == null || !lp.Data.IsDead || lp.PlayerId == sourcePlayer.PlayerId) return true;
+        return Captive.Is(lp.PlayerId) == Captive.Is(sourcePlayer.PlayerId);
+    }
+}

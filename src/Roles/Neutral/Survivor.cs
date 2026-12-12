@@ -29,7 +29,7 @@ public sealed class Survivor : RoleBase
     // ベストを脱ぐ時刻 (各端末の Time.time・全員の端末で持つ。判定に使うのはホストの値)
     private float _vestUntil;
 
-    public override bool AlsoWins(GameResult result) => Player && !Player.Data.IsDead;
+    public override bool AlsoWins(GameResult result) => Player && (!Player.Data.IsDead || Captive.Is(PlayerId));
 
     // ---- 原作の WinConditionMet: 生存者が生きていて、キル役がいなくて、生き残りが 3 人以下で、
     // クルーとキルしない善い第三陣営だけではない (= 勝ちに絡まない第三陣営が残っている) なら、試合を終わらせる ----
@@ -46,7 +46,7 @@ public sealed class Survivor : RoleBase
         for (int i = 0; i < all.Count; i++)
         {
             var p = all[i];
-            if (p == null || p.Disconnected || p.IsDead) continue;
+            if (p == null || p.Disconnected || (p.IsDead && !Captive.Is(p.PlayerId))) continue;
             alive++;
             var role = RoleState.Of(p.PlayerId);
             if (role is Survivor s) { first ??= s; ids.Add(p.PlayerId); continue; }

@@ -165,7 +165,7 @@ public static class GameEnd
         }
         var loversWin = Addons.Lovers.SoloResult();
         if (loversWin != null) { info = null; return loversWin; }
-        int imp = 0, crew = 0, nk = 0;
+        int imp = 0, crew = 0, nk = 0, heldCrew = 0;
         Killers.Clear();
         LiveFactions.Clear();
         var all = GameData.Instance.AllPlayers;
@@ -173,14 +173,16 @@ public static class GameEnd
         for (int i = 0; i < all.Count; i++)
         {
             var p = all[i];
-            if (p == null || p.Disconnected || p.IsDead) continue;
+            if (p == null || p.Disconnected || (p.IsDead && !Captive.Is(p.PlayerId))) continue;
             var role = RoleState.Of(p.PlayerId);
             if (role is { Team: Team.Neutral, IsKiller: true } && role.Faction != null) LiveFactions.Add(role.Faction);
         }
         for (int i = 0; i < all.Count; i++)
         {
             var p = all[i];
-            if (p == null || p.Disconnected || p.IsDead) continue;
+            // 囚われの人は後で戻るので、生きている人として数える
+            bool held = p != null && p.IsDead && Captive.Is(p.PlayerId);
+            if (p == null || p.Disconnected || (p.IsDead && !held)) continue;
             var role = RoleState.Of(p.PlayerId);
             string killer = TestKillers.Contains(p.PlayerId) ? "test"
                 : role is { Team: Team.Neutral } && role.Faction != null && LiveFactions.Contains(role.Faction) ? role.Faction : null;
@@ -191,13 +193,19 @@ public static class GameEnd
                 nk++;
             }
             else if (IsImpostor(p)) imp++;
-            else crew++;
+            else
+            {
+                crew++;
+                if (held) heldCrew++;
+            }
         }
         info = !withInfo ? null : $"imp={imp} crew={crew} killers=[{string.Join(",", Killers.Select(k => $"{k.Key}:{k.Value}"))}]";
 
         if (nk == 0)
         {
             if (crew == 0 && imp == 0) return new GameResult();
+            // 囚われの人を戻せるクルーが残っている間は、人数ではインポスターの勝ちにしない
+            if (crew <= imp && imp > 0 && heldCrew > 0 && crew > heldCrew) return null;
             if (crew <= imp) return Addons.Lovers.BlocksImpostorCount(imp) ? null : TeamResult(Team.Impostor);
             // インポスターの居ない試合 (0 人で始めた) は数では終わらない (タスクか第三陣営で終わる)
             if (imp == 0 && NoImpostorGame()) return Neutral.Survivor.EndResult();
@@ -600,7 +608,7 @@ internal static class CheckEndCriteriaPatch
     {
         if (GameEnd.Held) return false;
         // 終わり方を止めるルールの試合も MRP の判定で見る (本編の判定は終わり方ごとに止められない)
-        if (!RoleState.AnyNeutral && !Rules.GameRules.EndRuleOn && !GameEnd.NoImpostorGame()) return true;
+        if (!RoleState.AnyNeutral && !Rules.GameRules.EndRuleOn && !GameEnd.NoImpostorGame() && !Captive.Any) return true;
         GameEnd.Check();
         return false;
     }
@@ -614,7 +622,7 @@ internal static class GameOverDueToDeathPatch
     public static bool Prefix(ref bool __result)
     {
         bool held = GameEnd.Held || Rules.GameRules.NoCountWin;
-        if (!RoleState.AnyNeutral && !held && !GameEnd.NoImpostorGame()) return true;
+        if (!RoleState.AnyNeutral && !held && !GameEnd.NoImpostorGame() && !Captive.Any) return true;
         __result = !held && GameData.Instance && GameEnd.Decide(out _, out _) != null;
         return false;
     }

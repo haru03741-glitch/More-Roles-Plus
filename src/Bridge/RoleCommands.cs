@@ -735,6 +735,15 @@ internal static class RoleCommands
             reply($"OK endcheck {info} -> {res}");
         });
 
+        TestBridge.Register("captive", "[free <番号> | take <囚える人> <相手>] 囚われの人の一覧 (囚えた人・場所・明かされたか) / ホストが戻す・囚える", (args, reply) =>
+        {
+            var a = args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+            if (a.Length >= 2 && a[0] == "free" && byte.TryParse(a[1], out byte fid)) Captive.HostFree(fid);
+            else if (a.Length >= 3 && a[0] == "take" && byte.TryParse(a[1], out byte by) && byte.TryParse(a[2], out byte tid))
+                Captive.HostTake(PortKit.ById(by), PortKit.ById(tid));
+            reply($"OK captive {Captive.Describe()}");
+        });
+
         TestBridge.Register("winner", "最後に配られた試合の結果", (_, reply) =>
         {
             var r = GameEnd.Last;

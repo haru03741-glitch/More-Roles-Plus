@@ -292,6 +292,7 @@ internal static class MatchLog
             var d = Of(p.PlayerId);
             if (!p.IsDead && !p.Disconnected) sb.Append(" / ").Append(new Text("MatchLog.Alive").ToString());
             else if (d != null) sb.Append(" / ").Append(Describe(d));
+            else if (Captive.Is(p.PlayerId)) sb.Append(" / ").Append(new Text("Captive.Missing").ToString());
             else if (p.Disconnected) sb.Append(" / ").Append(new Text("MatchLog.Disconnected").ToString());
             string tasks = TaskLabel(p);
             if (tasks != null) sb.Append(" / ").Append(tasks);

@@ -723,7 +723,7 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
     }
 
     // 守の道: インポスターを決めた人数斬り、生きていてクルーが勝てば一緒に勝つ (修羅に堕ちていない時だけ)
-    public override bool AlsoWins(GameResult result) => result.Team == Team.Crew && !_fallen && _pathDone && Player && !Player.Data.IsDead;
+    public override bool AlsoWins(GameResult result) => result.Team == Team.Crew && !_fallen && _pathDone && Player && (!Player.Data.IsDead || Captive.Is(PlayerId));
 
     public override void OnRewound()
     {

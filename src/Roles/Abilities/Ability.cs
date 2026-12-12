@@ -261,7 +261,7 @@ internal static class Abilities
     {
         if (a.UsesLeft == 0 || a.MeetingLeft == 0 || a.Locked) return false; // UsesPerMeeting: 会議の間の回数 (会議の外の能力では 1 ターンの回数)
         var lp = PlayerControl.LocalPlayer;
-        if (!lp || lp.Data == null || lp.Data.IsDead != a.Ghost || (!a.WhileStill && !lp.CanMove)) return false;
+        if (!lp || lp.Data == null || lp.Data.IsDead != a.Ghost || Captive.Is(lp.PlayerId) || (!a.WhileStill && !lp.CanMove)) return false;
         if (a.Target == AbilityTarget.Self)
         {
             if (a.OnHold != null) return true; // 長押しの能力は押せるかだけを返す (ボタンが溜め始め、離した時に Released)
@@ -320,7 +320,7 @@ internal static class Abilities
             return ReferenceEquals(before, LastRefusal) ? null : LastRefusal;
         }
         if (a.UsesLeft == 0) return "no uses";
-        if (!user || user.Data == null || user.Data.IsDead != a.Ghost) return "user";
+        if (!user || user.Data == null || user.Data.IsDead != a.Ghost || Captive.Is(user.PlayerId)) return "user";
         if (a.InEffect)
         {
             // 効果の間にもう一度 = 途中で終える (本人がボタンを押し直したのと同じ)
@@ -498,7 +498,7 @@ internal static class Abilities
         var hud = MeetingHud.Instance;
         if (meeting ? !hud || hud.state is MeetingHud.MeetingStates.Results or MeetingHud.MeetingStates.Proceeding
                     : hud || ExileController.Instance) return "not now";
-        if (!user || user.Data == null || user.Data.IsDead != a.Ghost || user.Data.Disconnected) return "user";
+        if (!user || user.Data == null || user.Data.IsDead != a.Ghost || user.Data.Disconnected || Captive.Is(user.PlayerId)) return "user";
         if (!meeting && (user.inVent || user.inMovingPlat)) return "user busy";
         if (a.UsesLeft == 0) return "no uses";
         if (a.MeetingLeft == 0) return "no uses this meeting";

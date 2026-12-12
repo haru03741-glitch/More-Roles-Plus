@@ -22,6 +22,7 @@ internal static class VisionPatch
     internal static void Apply(ShipStatus ship, NetworkedPlayerInfo player, ref float result)
     {
         // 第三陣営のキル役はインポスターと同じ形 (停電で狭まらない・船の最大の明るさ × 第三陣営の視界)。幽霊は本編のまま
+        if (Captive.NarrowVision(player.PlayerId, ref result)) return;
         var role = RoleState.All.Count > 0 ? RoleState.Of(player.PlayerId) : null;
         if (NeutralKillSettings.Applies(role) && !player.IsDead) result = ship.MaxLightRadius * NeutralKillSettings.Vision;
         if (Terrain.DustCloud.VisionMul < 1f && player.PlayerId == Terrain.DustCloud.LocalId) result *= Terrain.DustCloud.VisionMul;

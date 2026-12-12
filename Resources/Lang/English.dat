@@ -2495,3 +2495,6 @@ FlightView.FrameOuter: Outer
 FlightView.FrameCross: Outer + center lines
 FlightView.FrameAll: All
 FlightView.Center: Center mark
+Captive.Missing: Missing
+Captive.Taken: You have been taken. You return when your captor falls
+Captive.Freed: You are free

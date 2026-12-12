@@ -78,7 +78,7 @@ public sealed class Lovers : AddonBase, PortKit.ILovers
         for (int i = 0; i < all.Count; i++)
         {
             var p = all[i];
-            if (p != null && !p.Disconnected && !p.IsDead) alive++;
+            if (p != null && !p.Disconnected && (!p.IsDead || Captive.Is(p.PlayerId))) alive++;
         }
         if (alive > 3) return null;
         var r = new GameResult { Role = RoleState.Of(first.PlayerId) };

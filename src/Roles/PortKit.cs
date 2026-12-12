@@ -131,7 +131,7 @@ public static class PortKit
     }
 
     // 会議中に死んだ人を名札に反映する: 死んだ印を付け、その人への票とその人の票を外す。ホストは投票が揃ったかを見直す
-    private static void MeetingDeath(PlayerControl target)
+    internal static void MeetingDeath(PlayerControl target)
     {
         var mh = MeetingHud.Instance;
         foreach (var pva in mh.playerStates)
@@ -471,11 +471,11 @@ internal static class PortFreezePatch
         if (!__result) return;
         var local = RoleState.Local;
         bool held = Impostor.RocketLauncher.Held.Count > 0, controlled = Impostor.RemoteController.Controlled.Count > 0;
-        bool chicken = ChickenFx.LocalOmen != 255 || TerrainDeath.LocalDoom != 255 || TerrainDeath.LocalDodge != 255 || Rescue.LocalCarried != 255 || Flight.Arena.Active;
+        bool chicken = ChickenFx.LocalOmen != 255 || TerrainDeath.LocalDoom != 255 || TerrainDeath.LocalDodge != 255 || Rescue.LocalCarried != 255 || Flight.Arena.Active || Captive.LocalStill;
         if (!held && !controlled && !chicken && local is not Impostor.RemoteController && local is not Crew.Ubiquitous) return;
         if (!__instance.AmOwner) return;
         byte id = __instance.PlayerId;
-        if (Flight.Arena.Active
+        if (Flight.Arena.Active || Captive.LocalStill
             || (chicken && (ChickenFx.LocalOmen == id || TerrainDeath.LocalDoom == id || TerrainDeath.LocalDodge == id || Rescue.LocalCarried == id))
             || ((held && Impostor.RocketLauncher.Held.Contains(id))
             || (controlled && Impostor.RemoteController.Controlled.Contains(id))
