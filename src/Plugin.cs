@@ -195,6 +195,8 @@ public class Ticker : MonoBehaviour
         Roles.CurseInk.Tick();
         Roles.DuelGloom.Tick();
         UI.DuelHud.Tick();
+        UI.TugHud.Tick();
+        Fx.TautRoots.Tick();
         Menu.Emotes.Tick();
         Menu.MeetingStamps.Tick();
         Roles.GuessShotFx.Tick();

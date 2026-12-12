@@ -2509,8 +2509,11 @@ Abyss.RiteCancel: Stop
 Abyss.Peel: Tear Away
 Abyss.PeelStop: Let Go
 Abyss.PeelPull: Pull! (Mash)
-Abyss.Resist: Take Root
-Abyss.Rite.Help: Once enough sacrifices are gathered and every sacrifice site has been revealed, you can begin the rite on a sacrifice site. When it begins, the Abyss moves to the funeral hall, and black-and-white curtains hang over the entrances of the room where the rite began. Anyone who walks through a curtain enters the funeral hall. The rite cannot begin while a reactor or oxygen sabotage is active. You cannot move during the rite, and everyone is told the time left. The rite completes if it runs to the end. Killers can stop it by killing the Abyss. Anyone else can press Tear Away next to the Abyss to grab the roots, then keep mashing to pull. The Abyss can mash Take Root to pull back. More people pulling is stronger, and the roots grow stronger as the rite nears its end. If you stop pressing, the roots grow back. After being torn away, the rite cannot be started until the next meeting ends.
+Abyss.TugPull: Mash click or Space to tear away
+Abyss.TugPullTouch: Mash the screen to tear away
+Abyss.TugResist: Mash click or Space to take root
+Abyss.TugResistTouch: Mash the screen to take root
+Abyss.Rite.Help: Once enough sacrifices are gathered and every sacrifice site has been revealed, you can begin the rite on a sacrifice site. When it begins, the Abyss moves to the funeral hall, and black-and-white curtains hang over the entrances of the room where the rite began. Anyone who walks through a curtain enters the funeral hall. The rite cannot begin while a reactor or oxygen sabotage is active. You cannot move during the rite, and everyone is told the time left. The rite completes if it runs to the end. Killers can stop it by killing the Abyss. Anyone else can press Tear Away next to the Abyss to grab the roots, then keep mashing to pull. The Abyss can mash to take root and pull back. More people pulling is stronger, and the roots grow stronger as the rite nears its end. If you stop pressing, the roots grow back. After being torn away, the rite cannot be started until the next meeting ends.
 Abyss.Rite.Short: Begin the rite on a sacrifice site
 Abyss.RiteSeconds: Rite Duration
 Abyss.PeelSeconds: Time for One Person to Tear Away

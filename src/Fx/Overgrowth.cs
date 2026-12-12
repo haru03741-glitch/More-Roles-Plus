@@ -27,6 +27,9 @@ internal static class Overgrowth
         public float Shake;                                 // 揺れの強さ (時間で減る)
         public int Stage = -1;
         public float LastDry = -1f, LastFrac = -1f;
+        public bool Torn;                                   // 体が引き抜かれた後の、その場に残った根の殻
+        public float TornAt;
+        public Vector3 TornPos;
     }
 
     private static readonly List<Vine> Live = new();
@@ -81,10 +84,27 @@ internal static class Overgrowth
         for (int i = Live.Count - 1; i >= 0; i--) Remove(Live[i]);
     }
 
+    // 体に付いている重ね絵 (引き抜かれた後の殻は含めない)
     private static Vine Find(byte id)
     {
-        for (int i = 0; i < Live.Count; i++) if (Live[i].Id == id) return Live[i];
+        for (int i = 0; i < Live.Count; i++) if (Live[i].Id == id && !Live[i].Torn) return Live[i];
         return null;
+    }
+
+    // 体が根から引き抜かれた: 重ね絵を体から外してその場に残し (中身の抜けた根の殻)、乾いて崩れながら沈んで消える
+    internal static void Tear(byte id)
+    {
+        var v = Find(id);
+        if (v == null || !v.Go) return;
+        var root = Roles.FxRoot.Get();
+        if (root) v.T.SetParent(root, true);
+        else v.T.SetParent(null, true);
+        v.Torn = true;
+        v.TornAt = Time.time;
+        v.TornPos = v.T.position;
+        v.Shake = 0f;
+        // 体の分だけ空いた殻は、引き抜かれた勢いで一度大きく揺れる
+        v.LastDry = -1f;
     }
 
     private static Vine Make(PlayerControl pc)
@@ -151,6 +171,11 @@ internal static class Overgrowth
         for (int i = Live.Count - 1; i >= 0; i--)
         {
             var v = Live[i];
+            if (v.Torn)
+            {
+                if (!v.Go || TickTorn(v, now)) Remove(v);
+                continue;
+            }
             if (!v.Go || !v.Body || !v.Pc || v.Pc.Data == null || v.Pc.Data.IsDead)
             {
                 Remove(v);
@@ -190,6 +215,24 @@ internal static class Overgrowth
                 v.T.localPosition = FxMath.V3(0f, 0f, FrontZ);
             }
         }
+    }
+
+    private const float TornLife = 1.6f;
+
+    // 殻: 引き抜かれた直後に揺れ、0.4 秒後から乾いた色になって崩れるように沈みながら薄れる。終わったら true
+    private static bool TickTorn(Vine v, float now)
+    {
+        float k = (now - v.TornAt) / TornLife;
+        if (k >= 1f) return true;
+        float shake = FxMath.Clamp01(1f - k * 5f) * 0.05f;
+        float sink = FxMath.Clamp01((k - 0.3f) / 0.7f);
+        v.T.position = FxMath.V3(v.TornPos.x + shake * FxMath.Sin(now * 51f), v.TornPos.y - 0.18f * sink * sink, v.TornPos.z);
+        float dry = FxMath.Clamp01(k * 2.5f);
+        float a = 1f - sink;
+        float r = 1f - 0.35f * dry, g = 1f - 0.42f * dry, b = 1f - 0.5f * dry;
+        v.A.color = FxMath.Rgba(r, g, b, a);
+        v.B.color = FxMath.Rgba(r, g, b, a * FxMath.Clamp01(v.LastFrac < 0f ? 1f : v.LastFrac * 1.4f));
+        return false;
     }
 
     // 段の間は、次の段を上へ重ねて濃くする。dry = 枯れの色 (0〜1)

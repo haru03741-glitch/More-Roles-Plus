@@ -754,6 +754,12 @@ internal static class RoleCommands
             reply($"OK abyss {Roles.Impostor.Abyss.Describe()}");
         });
 
+        TestBridge.Register("tug", "[毎秒の連打] 綱引きの画面が出ている間、自分の端末で毎秒この回数だけ押したことにする (0 で止める・引数なしで今の状態)", (args, reply) =>
+        {
+            if (float.TryParse(args.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float r)) UI.TugHud.TestRate = r;
+            reply($"OK tug open={UI.TugHud.Open} rate={UI.TugHud.TestRate}");
+        });
+
         TestBridge.Register("annex", "[doors | open | shut | place] 別の空間の状態 / doors = 全部の部屋の入り口を割り出して並べる / open = 自分のいる部屋に幕を掛けて会場を開く / shut = 閉じる / place = 自分を祭壇の前へ", (args, reply) =>
         {
             if (args.Trim() == "doors")

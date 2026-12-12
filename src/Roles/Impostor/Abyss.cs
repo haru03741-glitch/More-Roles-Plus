@@ -66,6 +66,7 @@ public sealed class Abyss : RoleBase
     private bool _riteBlocked;     // 引き剥がされた後、次の会議が終わるまで儀式はできない
     private float _peel;           // 綱引きの目盛り (0 = 根付いている・1 = 剥がれる)
     private int _peelCount;
+    private uint _peelMask;        // 掴んでいる人 (全員の端末で同じ・体の姿勢と根の束を出す)
     private bool _cancelled;
     private int _warned;           // 残り時間の知らせを出した段
 
@@ -85,8 +86,6 @@ public sealed class Abyss : RoleBase
     private static Lifespan _peelLife;
     private static ModButton _peelButton;
     private static bool _peelLabelHolding;
-    private static Lifespan _resistLife;
-    private static ModButton _resistButton;
     private static byte _localTapTarget = 255;   // 押した数を送る相手の深淵
     private static int _localTaps;
     private static float _localTapSent, _localLastTap;
@@ -330,6 +329,7 @@ public sealed class Abyss : RoleBase
         a._hostPull = a._hostResist = a._lastPullAt = 0f;
         if (on) { TestPull.Clear(); _testResist = 0f; }
         a._peelCount = 0;
+        a.SetPullers(0);
         a._peelers.Clear();
         a._warned = 0;
         if (on)
@@ -386,6 +386,7 @@ public sealed class Abyss : RoleBase
     {
         if (RoleState.Of(PortKit.ById(id)) is not Abyss a || !a._rite) return;
         a._rite = false;
+        a.SetPullers(0);
         // 呑まれた姿のまま抜け殻になる (戦いの始まりが届くまで姿勢を保つ)
         a._kneelUntil = Time.time + 3f;
         a._peelers.Clear();
@@ -439,19 +440,69 @@ public sealed class Abyss : RoleBase
     }
 
     // 進みと人数 (ホスト → 全員・引き剥がしている間だけ)
-    private static readonly RemoteCall<(byte abyss, float peel, byte count)> PeelCall = new("Abyss.Peel", Route.HostToAll,
-        (w, m) => { w.Write(m.abyss); w.Write(m.peel); w.Write(m.count); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadByte()),
-        (_, m) => OnPeel(m.abyss, m.peel, m.count), Delivery.Queued);
+    // 目盛りと掴んでいる人 (ホスト → 全員・引き剥がしている間だけ)
+    private static readonly RemoteCall<(byte abyss, float peel, uint mask)> PeelCall = new("Abyss.Peel", Route.HostToAll,
+        (w, m) => { w.Write(m.abyss); w.Write(m.peel); w.Write(m.mask); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadUInt32()),
+        (_, m) => OnPeel(m.abyss, m.peel, m.mask), Delivery.Queued);
 
-    private static void OnPeel(byte id, float peel, byte count)
+    private static void OnPeel(byte id, float peel, uint mask)
     {
         if (RoleState.Of(PortKit.ById(id)) is not Abyss a || !a._rite) return;
         // 引かれて目盛りが進んだ時は根が大きく揺れ、引き返した時は小さく揺れる
         float d = peel - a._peel;
         if (d > 0.005f) Overgrowth.Tug(id, FxMath.Min(0.6f, d * 6f));
-        else if (d < -0.005f && count > 0) Overgrowth.Tug(id, 0.15f);
+        else if (d < -0.005f && mask != 0u) Overgrowth.Tug(id, 0.15f);
         a._peel = peel;
-        a._peelCount = count;
+        a.SetPullers(mask);
+    }
+
+    // 掴んでいる人が替わった (全員の端末で): 新しく掴んだ人は深淵の横で体を反らせて根を引き、離した人は姿勢を戻す
+    private void SetPullers(uint mask)
+    {
+        uint was = _peelMask;
+        _peelMask = mask;
+        _peelCount = System.Numerics.BitOperations.PopCount(mask);
+        if (was == mask) return;
+        for (int i = 0; i < 32; i++)
+        {
+            uint bit = 1u << i;
+            bool on = (mask & bit) != 0, before = (was & bit) != 0;
+            if (on == before) continue;
+            var p = PortKit.ById((byte)i);
+            if (!p) continue;
+            if (on) { PullPose(p, true); Hearing.At("funeral_cloth", p.GetTruePosition().x, p.GetTruePosition().y, 6f, 0.5f); }
+            else
+            {
+                PullPose(p, false);
+                TautRoots.Release(p.PlayerId, PlayerId);
+            }
+        }
+    }
+
+    private const string PullClip = "rootpull", ThrowClip = "rootthrow";
+
+    private void PullPose(PlayerControl p, bool on)
+    {
+        if (on)
+        {
+            if (CrewFlip.ClipOf(p.PlayerId) != PullClip) CrewFlip.Play(p, PullClip);
+            CrewFlip.Face(p.PlayerId, Player && Player.transform.position.x < p.transform.position.x);
+        }
+        else if (CrewFlip.ClipOf(p.PlayerId) == PullClip) CrewFlip.Stop(p.PlayerId);
+    }
+
+    // 毎 tick (全員の端末で): 掴んでいる人ごとに根の束を張る (張り = 目盛り・切れた割合 = 目盛り)
+    private void TickRoots()
+    {
+        if (_peelMask == 0 || !_rite || !Player) return;
+        for (int i = 0; i < 32; i++)
+        {
+            if ((_peelMask & (1u << i)) == 0) continue;
+            var p = PortKit.ById((byte)i);
+            if (!p) continue;
+            if (CrewFlip.ClipOf(p.PlayerId) != PullClip) PullPose(p, true);
+            TautRoots.Set(p, Player, 0.55f + 0.45f * _peel, _peel * 0.999f);
+        }
     }
 
     // 引き剥がされた (ホスト → 全員)。mask = 引き剥がした人 (その人にだけ正体が分かる)
@@ -467,11 +518,12 @@ public sealed class Abyss : RoleBase
         a._riteBlocked = true;
         StopLocalPeel(id);
         Annex.HostShut();
-        a.Unroot();
+        a.Rip(mask);
         var me = PlayerControl.LocalPlayer;
         if (a.IsLocal)
         {
-            a._stunUntil = Time.time + PeelStun;
+            // 投げ飛ばされて着地してから動けない時間を数える
+            a._stunUntil = Time.time + ThrowSeconds + PeelStun;
             a._riteAbility.EndEffect();
             PortKit.Notice(new Text("Abyss.Peeled").ToString());
         }
@@ -480,6 +532,34 @@ public sealed class Abyss : RoleBase
         else PortKit.Notice(new Text("Abyss.RiteStopped").ToString());
         Hearing.Self("rite_roots_burst", 0.6f);
         Plugin.Logger.LogInfo($"[Abyss] rite peeled {id} mask {mask}");
+    }
+
+    private const float ThrowSeconds = 1.3f; // 投げ飛ばされて起き上がるまで (吹っ飛びの空中・跳ね・滑り・起き上がり)
+
+    // 剥がれた (全員の端末で): 根が全部切れ、掴んでいた人は踏み込んで投げる。深淵の体は根の殻から抜けて投げ飛ばされ、殻はその場で崩れる
+    private void Rip(uint mask)
+    {
+        byte thrower = 255;
+        for (int i = 0; i < 32; i++)
+        {
+            if ((mask & (1u << i)) == 0) continue;
+            var p = PortKit.ById((byte)i);
+            if (!p) continue;
+            if (thrower == 255) thrower = (byte)i;
+            TautRoots.SnapAll(p.PlayerId, PlayerId);
+            bool left = Player && Player.transform.position.x < p.transform.position.x;
+            CrewFlip.Stop(p.PlayerId);
+            if (CrewFlip.Play(p, ThrowClip)) CrewFlip.Face(p.PlayerId, left);
+        }
+        SetPullers(0);
+        _peelMask = 0;
+        Overgrowth.Tear(PlayerId);
+        _kneeling = false;
+        _kneelUntil = 0f;
+        _unrooting = false;
+        if (CrewFlip.ClipOf(PlayerId) == KneelClip) CrewFlip.Stop(PlayerId);
+        if (thrower != 255 && Player) DuelTumble.Launch(PlayerId, thrower);
+        else Unroot();
     }
 
     private static bool Within(PlayerControl a, PlayerControl b, float reach)
@@ -498,7 +578,7 @@ public sealed class Abyss : RoleBase
     private static void DropPeelButton()
     {
         ClearTaps();
-        if (_peelButton != null && ModButton.Mash == _peelButton) ModButton.Mash = null;
+        UI.TugHud.Close();
         _peelLife?.Release();
         _peelLife = null;
         _peelButton = null;
@@ -512,10 +592,7 @@ public sealed class Abyss : RoleBase
     {
         _resistOwner = 255;
         ClearTaps();
-        if (_resistButton != null && ModButton.Mash == _resistButton) ModButton.Mash = null;
-        _resistLife?.Release();
-        _resistLife = null;
-        _resistButton = null;
+        UI.TugHud.Close();
     }
 
     private static void ClearTaps()
@@ -752,12 +829,14 @@ public sealed class Abyss : RoleBase
             OnPeeled(PlayerId, mask);
             return;
         }
-        bool countChanged = _peelers.Count != _peelCount;
+        uint pm = 0;
+        foreach (byte pid in _peelers) pm |= 1u << pid;
+        bool countChanged = pm != _peelMask;
         _peelSendT -= Dt;
         if (!countChanged && (_peelSendT > 0f || (next == was && next == 0f))) { _peel = next; return; }
         _peelSendT = PeelSendEvery;
-        PeelCall.Send((PlayerId, next, (byte)_peelers.Count));
-        OnPeel(PlayerId, next, (byte)_peelers.Count);
+        PeelCall.Send((PlayerId, next, pm));
+        OnPeel(PlayerId, next, pm);
     }
 
     // キル役でない人の端末: 儀式中の深淵のそばに【引き剥がす】を出す。押すと根を掴み、続けて押すたびに引く。
@@ -774,6 +853,7 @@ public sealed class Abyss : RoleBase
             PeelAsk.Send((_localPeeling, false));
             _localPeeling = 255;
             ClearTaps();
+            UI.TugHud.Close();
         }
         if (near == null)
         {
@@ -789,17 +869,14 @@ public sealed class Abyss : RoleBase
                 Abyss target = null;
                 var local = PlayerControl.LocalPlayer;
                 foreach (var a in All) if (a._rite && Within(local, a.Player, _localPeeling == a.PlayerId ? PeelLeave : PeelReach)) { target = a; break; }
-                if (target == null) return false;
-                if (_localPeeling != target.PlayerId)
-                {
-                    if (local.MyPhysics && local.MyPhysics.body) local.MyPhysics.body.velocity = Vector2.zero;
-                    _localPeeling = target.PlayerId;
-                    PeelAsk.Send((target.PlayerId, true));
-                }
-                Tap(target.PlayerId);
+                if (target == null || _localPeeling == target.PlayerId) return false;
+                if (local.MyPhysics && local.MyPhysics.body) local.MyPhysics.body.velocity = Vector2.zero;
+                _localPeeling = target.PlayerId;
+                _localLastTap = Time.time;
+                StepIn(local, target.Player);
+                PeelAsk.Send((target.PlayerId, true));
                 return false;
             });
-            if (_peelButton != null) ModButton.Mash = _peelButton;
         }
         if (_peelButton == null) return;
         bool holding = _localPeeling != 255;
@@ -809,32 +886,38 @@ public sealed class Abyss : RoleBase
             _peelButton.SetLabel(new Text(holding ? "Abyss.PeelPull" : "Abyss.Peel").ToString());
         }
         _peelButton.ShowGauge(near._peel, 1f, near._peelCount > 0 ? near._peelCount.ToString() : null);
-        if (holding) FlushTaps();
+        if (!holding) return;
+        // 掴んでいる間: カメラが寄り、画面のどこを押しても引く
+        UI.TugHud.Keep(near._peel, "Abyss.TugPull");
+        for (int n = UI.TugHud.TakePresses(); n > 0; n--) Tap(near.PlayerId);
+        FlushTaps();
     }
 
-    // 深淵本人の端末: 引かれている間だけ【根を張る】を出す。押すたびに引き返す
+    private const float GripGap = 1.0f; // 掴む人の足元と深淵の足元の横の間 (伸ばした手が体に届く)
+
+    // 掴んだ: 深淵の横 (来た側) へ詰めて、根に手を掛ける
+    private static void StepIn(PlayerControl me, PlayerControl abyss)
+    {
+        if (!me || !abyss) return;
+        Vector2 a = abyss.GetTruePosition(), m = me.GetTruePosition();
+        float side = m.x >= a.x ? 1f : -1f;
+        var to = FxMath.V2(a.x + side * GripGap, a.y);
+        if (!Pusher.CanStand(to)) return;
+        Vector3 root = me.transform.position;
+        Teleport.Self(FxMath.V2(to.x + root.x - m.x, to.y + root.y - m.y));
+    }
+
+    // 深淵本人の端末: 引かれている間だけ、カメラが寄って画面のどこを押しても根を張って引き返す
     private void TickResistButton()
     {
         if (!_rite || _peelCount == 0 || !PortKit.Alive(Player) || MeetingHud.Instance)
         {
-            if (_resistLife != null) DropResistButton();
+            if (_resistOwner == PlayerId) DropResistButton();
             return;
         }
-        if (_resistLife == null || _resistLife.IsDead)
-        {
-            if (!Vanilla.Hud) return;
-            _resistLife = Lifespan.Child();
-            byte self = PlayerId;
-            _resistOwner = self;
-            _resistButton = ModButton.Create(_resistLife, ButtonIcons.Get("abyss_sacrifice"), new Text("Abyss.Resist").ToString(), 0f, () =>
-            {
-                Tap(self);
-                return false;
-            });
-            if (_resistButton != null) ModButton.Mash = _resistButton;
-        }
-        if (_resistButton == null) return;
-        _resistButton.ShowGauge(_peel, 1f, _peelCount.ToString());
+        _resistOwner = PlayerId;
+        UI.TugHud.Keep(1f - _peel, "Abyss.TugResist");
+        for (int n = UI.TugHud.TakePresses(); n > 0; n--) Tap(PlayerId);
         FlushTaps();
     }
 
@@ -937,6 +1020,7 @@ public sealed class Abyss : RoleBase
         if (_rite && AmongUsClient.Instance.AmHost) HostPeelTick();
         if (_rite) WarnTick();
         if (_rite) FuneralHall.SetBloom(1f - (_riteEnds - Time.time) / RiteSeconds);
+        if (_rite) TickRoots();
         Kneel();
         // 完遂の返事も中止も届かなかった時に、本人が動けないまま残らないようにする
         if (_rite && IsLocal && Time.time > _riteEnds + 4f)
