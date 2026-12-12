@@ -125,6 +125,22 @@ public sealed partial class PortalMaker : RoleBase
         {
             Cooldown = () => PlaceCooldown,
             OnUse = Use,
+            // 2 つ置いた後のこのボタンは片付け (OnUse)
+            Place = new PlaceSpec
+            {
+                When = () => _count < 2,
+                Ghost = PortalArt.MachineSprite,
+                GhostOffset = new Vector2(0f, PortalArt.MachineRise),
+                ArtBox = new Vector4(-PortalMachineArt.PadR - 0.04f, PortalMachineArt.PadR + 0.04f, PortalArt.MachineRise - 0.4f, PortalArt.GateTop),
+                Radius = PortalMachineArt.PadR,
+                Check = (feet, at) => Placement.Why(feet, at, PortalMachineArt.PadR) ?? TooClose(at),
+                OnPlace = at =>
+                {
+                    if (!TryAdd(at.x, at.y)) return false;
+                    MarkCall.Send(at);
+                    return true;
+                },
+            },
         });
         // 原作: 持ち主は、置いた 2 つのどちらへもどこからでも飛べる (使用ボタンの待ち時間は誰が使っても共通)
         for (int i = 0; i < 2; i++)
@@ -152,60 +168,21 @@ public sealed partial class PortalMaker : RoleBase
 
     private static PortalMaker Of(PlayerControl sender) => sender == null ? null : RoleState.Of(sender.PlayerId) as PortalMaker;
 
+    // 2 つ置いた後: 片付ける (置く時は Place の OnPlace)
     private bool Use()
     {
-        var lp = PlayerControl.LocalPlayer;
-        if (!lp) return false;
-        if (_count == 2)
-        {
-            if (!CanRemove) return false;
-            ClearMarks();
-            ClearCall.Send(0);
-            return true;
-        }
-        // はしご・昇降床・ベントの中は、着いた人がそこから動けなくなるので置かない
-        if (lp.inVent || lp.onLadder || lp.inMovingPlat) return false;
-        Vector2 me = lp.GetTruePosition();
-        if (!FindSpot(me.x, me.y, out float x, out float y))
-        {
-            Refuse("no room", -1);
-            var hud = Vanilla.Hud;
-            if (hud && hud.Notifier) hud.Notifier.AddDisconnectMessage(new Text("PortalMaker.NoRoom"));
-            return false;
-        }
-        if (!TryAdd(x, y)) return false;
-        MarkCall.Send(FxMath.V2(x, y));
+        if (_count < 2 || !CanRemove) return false;
+        ClearMarks();
+        ClearCall.Send(0);
         return true;
     }
 
-    // 足元に置けなければ (ベント・端末・扉・はしごの近く)、近くで置ける所を近い順に探す。
-    // 壁や閉じた扉の向こうへは置かない (足元からその点まで歩ける所が続き、船の層の当たり判定が無いこと)
-    private const float ShiftReach = 1f, ShiftRing = 0.25f;
-    private const int ShiftDirs = 12;
-    private static bool FindSpot(float mx, float my, out float x, out float y)
+    // 1 つ目に近すぎる (受け手も同じ幅で断るので、置けない所として赤で見せる)
+    private string TooClose(Vector2 at)
     {
-        x = mx; y = my;
-        if (!NearFixture(FxMath.V2(mx, my))) return true;
-        for (float r = ShiftRing; r <= ShiftReach + 1e-4f; r += ShiftRing)
-            for (int k = 0; k < ShiftDirs; k++)
-            {
-                float a = k * (MathF.PI * 2f / ShiftDirs);
-                float cx = mx + MathF.Sin(a) * r, cy = my + MathF.Cos(a) * r;
-                if (NearFixture(FxMath.V2(cx, cy)) || !Reachable(mx, my, cx, cy)) continue;
-                x = cx; y = cy;
-                return true;
-            }
-        return false;
-    }
-
-    private static bool Reachable(float fx, float fy, float px, float py)
-    {
-        if (!LineOpen(fx, fy, px, py, true)) return false;
-        float dx = px - fx, dy = py - fy, len = MathF.Sqrt(dx * dx + dy * dy);
-        if (len < 0.05f) return true;
-        foreach (var hit in Physics2D.CircleCastAll(FxMath.V2(fx, fy), 0.1f, FxMath.V2(dx / len, dy / len), len, 1 << ShipLayer))
-            if (hit.collider && !hit.collider.isTrigger && hit.distance > TouchSlack) return false;
-        return true;
+        if (_count != 1) return null;
+        float dx = at.x - _x[0], dy = at.y - _y[0];
+        return dx * dx + dy * dy < MinGap * MinGap ? "too close" : null;
     }
 
     private bool TryAdd(float x, float y)
@@ -454,16 +431,7 @@ public sealed partial class PortalMaker : RoleBase
     }
 
     // ベント・端末・扉・はしごの上には置かない (着いた人がそれに重なり、ベントは出入りのたびに飛ばされる)
-    internal static bool NearFixture(Vector2 at)
-    {
-        if (SolidMap.Valid && SolidMap.Solid(at.x, at.y)) return true;
-        foreach (var col in Physics2D.OverlapCircleAll(at, FixtureClear, ~0))
-        {
-            if (!col) continue;
-            if (TrickWall.IsDoor(col) || col.GetComponentInParent<Vent>() || col.GetComponentInParent<global::Console>() || col.GetComponentInParent<Ladder>()) return true;
-        }
-        return false;
-    }
+    internal static bool NearFixture(Vector2 at) => Placement.NearFixture(at, FixtureClear);
 
     // 足元からポータルまでの間に、歩けない所 (壁・仕掛け壁) も船の層の当たり判定 (閉じた扉) も無いか
     private static bool CanEnter(float fx, float fy, float px, float py)

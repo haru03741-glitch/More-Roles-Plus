@@ -42,13 +42,20 @@ public sealed class Mushroomer : RoleBase
         {
             Cooldown = () => PlantCooldown,
             MaxUses = () => PlantCount,
-            OnUse = () =>
+            Place = new PlaceSpec
             {
-                if (!Player.CanMove) return false;
-                Vector2 at = Player.transform.position;
-                PlantCall.Send(at);
-                Plant(Player, at);
-                return true;
+                Ghost = GhostSprite,
+                GhostScale = () => _ghostScale,
+                GhostOffset = new Vector2(0f, StemLift),
+                Radius = 0.25f,
+                OnPlace = floor =>
+                {
+                    if (!Player.CanMove) return false;
+                    var at = new Vector2(floor.x, floor.y + StemLift);
+                    PlantCall.Send(at);
+                    Plant(Player, at);
+                    return true;
+                },
             },
         });
         AddAbility(new Ability(new Text("Mushroomer.Explode"), "snr_spore")
@@ -65,6 +72,35 @@ public sealed class Mushroomer : RoleBase
             },
         });
         Lifespan.OnRelease(Spores.Clear);
+    }
+
+    // キノコの位置は床の点からこれだけ上 (体の真ん中に植えていた頃と同じ高さ)
+    private const float StemLift = 0.3636f;
+    private static Sprite _ghost;
+    private static float _ghostScale = 1f;
+    private static bool _ghostAsked;
+    private static object _askedIn;
+
+    // 置く場所を選ぶ時の形 = 本編のキノコの絵 (船の部品を読み終わるまでは出さない)
+    private static Sprite GhostSprite()
+    {
+        if (_ghost) return _ghost;
+        if (_ghostAsked && ReferenceEquals(_askedIn, RoleState.Match)) return null;
+        _askedIn = RoleState.Match;
+        _ghostAsked = true;
+        // 読めなかった時は試合の間は読み直さない (形が無くても植えられる)
+        FungleLoader.Load(m =>
+        {
+            if (!m) return;
+            var r = m.GetComponent<SpriteRenderer>();
+            if (!r || !r.sprite) return;
+            _ghostAsked = false;
+            _ghost = r.sprite;
+            var ship = ShipStatus.Instance;
+            float k = ship ? Fx.FxMath.Abs(ship.transform.lossyScale.x) : 1f;
+            _ghostScale = Fx.FxMath.Abs(m.transform.localScale.x) * k;
+        });
+        return _ghost;
     }
 
     // 会議の後、植えたキノコが動き出す

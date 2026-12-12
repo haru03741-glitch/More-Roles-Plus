@@ -37,6 +37,9 @@ internal static class FloorPropArt
     // 宙を飛ぶ物の絵だけ (手に持たせる時など・原点は絵の真ん中)
     internal static Sprite Air(string name) => Load(name, false);
 
+    // 床に置く物の絵だけ (原点は床の点・置く場所を選ぶ時の形に)
+    internal static Sprite Ground(string name) => Load(name, false);
+
     // 床の点 pos に置く。life が終わると消え、置く前へ時を戻しても消える
     internal static SpriteRenderer Place(Lifespan life, Vector2 pos, string name, Color? tint = null)
     {

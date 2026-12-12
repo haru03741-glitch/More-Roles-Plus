@@ -37,15 +37,21 @@ public sealed class Sonar : RoleBase
         {
             Cooldown = () => PlaceCooldown,
             MaxUses = () => NumOfAntenna,
-            OnUse = () =>
+            Place = new PlaceSpec
             {
-                Vector2 at = Player.GetTruePosition();
-                var art = FloorPropArt.Place(Lifespan, at, "antenna");
-                _antennas.Add(new Antenna { At = at, Art = art });
-                Bodies.Prop(AntennaKind, art.transform, 0.2f, 0.25f); // 壊れると聞けなくなるので、当たっても火花だけ
-                return true;
+                Ghost = () => FloorPropArt.Ground("antenna"),
+                Radius = 0.3f,
+                OnPlace = Plant,
             },
         });
+    }
+
+    private bool Plant(Vector2 at)
+    {
+        var art = FloorPropArt.Place(Lifespan, at, "antenna");
+        _antennas.Add(new Antenna { At = at, Art = art });
+        Bodies.Prop(AntennaKind, art.transform, 0.2f, 0.25f); // 壊れると聞けなくなるので、当たっても火花だけ
+        return true;
     }
 
     // 自分の端末: アンテナの近くでキル

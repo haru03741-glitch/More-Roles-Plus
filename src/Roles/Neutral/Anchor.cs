@@ -42,12 +42,16 @@ public sealed class Anchor : RoleBase
             Cooldown = () => PlaceCooldown,
             MaxUses = () => NumOfAnchor,
             UsesPerMeeting = PerTurn,
-            OnUse = () =>
+            Place = new PlaceSpec
             {
-                Vector2 at = Player.GetTruePosition();
-                PlaceCall.Send((at.x, at.y));
-                Place(at);
-                return true;
+                Ghost = () => FloorPropArt.Ground("anchor"),
+                Radius = 0.4f,
+                OnPlace = at =>
+                {
+                    PlaceCall.Send((at.x, at.y));
+                    Place(at);
+                    return true;
+                },
             },
         });
         AddAbility(new Ability(new Text("Anchor.Echo"), "anchor_echo")

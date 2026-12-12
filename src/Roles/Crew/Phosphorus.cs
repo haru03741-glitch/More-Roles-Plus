@@ -67,12 +67,16 @@ public sealed partial class Phosphorus : RoleBase
         {
             Cooldown = () => PutCooldown,
             MaxUses = () => PutLimit,
-            OnUse = () =>
+            Place = new PlaceSpec
             {
-                var at = Player.GetTruePosition();
-                PutCall.Send(at);
-                Put(at);
-                return true;
+                Ghost = () => { EnsureArt(); return _off; },
+                Radius = 0.22f,
+                OnPlace = at =>
+                {
+                    PutCall.Send(at);
+                    Put(at);
+                    return true;
+                },
             },
         });
         AddAbility(new Ability(new Text("Phosphorus.Light"), "snr_light")

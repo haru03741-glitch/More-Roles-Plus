@@ -58,6 +58,9 @@ internal static class ArchitectDeskArt
     // 役職が付いた時に読んでおく (初めて置いた時に PNG を開かないように)
     internal static void Prewarm() => EnsureSprite();
 
+    // 置く場所を選ぶ時の形 (原点は床の点)
+    internal static Sprite GhostSprite() => EnsureSprite();
+
     internal static Handle Place(float x, float y)
     {
         var h = new Handle { X = x, Y = y };

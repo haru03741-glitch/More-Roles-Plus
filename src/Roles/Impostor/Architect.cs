@@ -33,7 +33,7 @@ public sealed partial class Architect : RoleBase
     public override TerrainPermit TerrainPermit => TerrainPermit.None.WithWall(TerrainPermit.MaxWallLength, push: true).WithWater();
 
     private const float MinGap = 3f;          // 設計台どうしの間
-    internal const float DeskBack = 0.5f;     // 設計台は置いた人の足元からこれだけ奥 (置いた人が台の手前に立つ)
+    internal const float DeskBack = 0.5f;     // 台へ飛んだ人が立つ所は、台の床の点からこれだけ手前
     // 足元が設計台の床の点からこの範囲 (左右・手前・奥) にあれば設計図を開ける
     private const float UseHalfW = 0.75f, UseFront = 1.0f, UseBack = 0.15f;
     private const int CheckEvery = 5;         // 設計図のボタンを点けるかを見直す間隔 (FixedUpdate の回数・0.1 秒)
@@ -169,7 +169,13 @@ public sealed partial class Architect : RoleBase
         {
             Cooldown = () => DeskCooldown,
             MaxUses = () => DeskCount,
-            OnUse = PlaceHere,
+            Place = new PlaceSpec
+            {
+                Ghost = ArchitectDeskArt.GhostSprite,
+                Radius = ArchitectDeskArt.FootHalfW,
+                Check = (feet, at) => Spot(feet.x, feet.y, at.x, at.y) ?? TooClose(at.x, at.y),
+                OnPlace = PlaceAt,
+            },
         });
         _plan = AddAbility(new Ability(new Text("Architect.Plan"), "blueprint")
         {
@@ -596,44 +602,25 @@ public sealed partial class Architect : RoleBase
         if (IsLocal) ArchitectPlan.MarkDirty();
     }
 
-    private bool PlaceHere()
+    private bool PlaceAt(Vector2 at)
     {
-        var lp = PlayerControl.LocalPlayer;
-        if (!lp || lp.inVent || lp.onLadder || lp.inMovingPlat) return false;
-        Vector2 me = lp.GetTruePosition();
-        if (!FindSpot(me.x, me.y, out float x, out float y, out string why))
-        {
-            _lastDesk = why;
-            Plugin.Logger.LogInfo($"Architect: desk refused {why}");
-            var hud = Vanilla.Hud;
-            if (hud && hud.Notifier) hud.Notifier.AddDisconnectMessage(new Text("Architect.DeskNoRoom"));
-            return false;
-        }
+        if (!TryAdd(at.x, at.y)) { _lastDesk = "refused"; return false; }
         _lastDesk = "placed";
-        if (!TryAdd(x, y)) return false;
-        DeskCall.Send(FxMath.V2(x, y));
+        DeskCall.Send(at);
         return true;
     }
 
-    // 足元の少し奥に置けなければ、近くで置ける所を近い順に探す (壁や端末の脇に立っていても置けるように)。
-    // 壁の向こうへは置かない (足元から台の手前の縁までの間が歩ける所で続いていること)。why = 足元の少し奥で断った理由
-    private const float ShiftReach = 1f, ShiftRing = 0.25f;
-    private const int ShiftDirs = 12;
-    private static bool FindSpot(float mx, float my, out float x, out float y, out string why)
+    // ほかの台に近すぎる (受け手も同じ幅で断る)
+    private string TooClose(float x, float y)
     {
-        x = mx; y = my + DeskBack;
-        why = Spot(mx, my, x, y);
-        if (why == null) return true;
-        for (float r = ShiftRing; r <= ShiftReach + 1e-4f; r += ShiftRing)
-            for (int k = 0; k < ShiftDirs; k++)
-            {
-                float a = k * (MathF.PI * 2f / ShiftDirs);
-                float cx = mx + MathF.Sin(a) * r, cy = my + DeskBack + MathF.Cos(a) * r; // 奥 (上) から回る
-                if (Spot(mx, my, cx, cy) != null) continue;
-                x = cx; y = cy;
-                return true;
-            }
-        return false;
+        if (_desks.Count >= DeskCount) return "no desks left";
+        foreach (var d in _desks)
+        {
+            if (d.Broken) continue;
+            float dx = x - d.X, dy = y - d.Y;
+            if (dx * dx + dy * dy < MinGap * MinGap) return "too close";
+        }
+        return null;
     }
 
     private static string Spot(float mx, float my, float x, float y)
@@ -985,8 +972,12 @@ public sealed partial class Architect : RoleBase
         return true;
     }
 
-    // テスト用: 能力ボタンと同じ道で自分の足元に置く (待ち時間と回数は使わない)
-    internal bool HereForTest() => PlaceHere();
+    // テスト用: 置く場所を狙わずに、前の置ける所へ置く (待ち時間と回数は使わない)
+    internal bool HereForTest()
+    {
+        var a = Abilities.Count > 0 ? Abilities[0] : null;
+        return a != null && Player && Placement.DefaultSpot(a, Player, out var at) && PlaceAt(at);
+    }
 
     // テスト用: 設計図を開かずに自分の端末だけでドローンを飛ばす (見た目の確認用) / 行き先を足す / 降ろす
     internal bool FlyForTest()

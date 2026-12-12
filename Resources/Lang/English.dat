@@ -36,9 +36,8 @@ Lighter.FlashlightWidth: Flashlight width
 PortalMaker.Name: Portal Maker
 PortalMaker.Blurb: Link two places with portals
 PortalMaker.Summary: A crewmate who can link two distant places with portals.
-PortalMaker.Portal.Help: Place a portal at your feet. If a vent, console, door, or ladder is too close, it goes to the nearest open spot. Once two are placed they only work after the next meeting ends; until then only you can see them. Then any living player can stand on one and press Use to travel to the other, and must wait before using one again. On PC and mobile, the Portal Maker also gets two Move buttons that jump to either portal from anywhere. At the start of each meeting you are told who used the portals. Press again after placing both to remove them and place again. The settings decide whether they can be removed.
-PortalMaker.Portal.Short: Place at your feet. Two make a link
-PortalMaker.NoRoom: No room to place a portal nearby
+PortalMaker.Portal.Help: Place a portal. Press to show the outline of the object in front of you, walk to aim, then press again to place it there (the outline turns red where it cannot go). It cannot go next to a vent, console, door, or ladder, behind a wall, or where someone stands. Once two are placed they only work after the next meeting ends; until then only you can see them. Then any living player can stand on one and press Use to travel to the other, and must wait before using one again. On PC and mobile, the Portal Maker also gets two Move buttons that jump to either portal from anywhere. At the start of each meeting you are told who used the portals. Press again after placing both to remove them and place again. The settings decide whether they can be removed.
+PortalMaker.Portal.Short: Place nearby. Two make a link
 PortalMaker.Tips: Impostors can use the portals too. A portal breaks after three hits from the Demolisher's hammer.
 PortalMaker.Quote: No more long way around.
 PortalMaker.PlaceCooldown: Portal Cooldown
@@ -80,9 +79,8 @@ Rewinder.Rewind: Rewind
 Architect.Name: Architect
 Architect.Blurb: Reshape the ship from your blueprint
 Architect.Summary: An impostor who can draw lines on a blueprint to raise walls in the ship.
-Architect.Desk.Help: Place a drafting desk just behind your feet. If walls or consoles are in the way, it goes to the nearest open spot. Everyone can see the desks, and anyone can use them. A desk breaks after three hits from the Demolisher's hammer or when caught in an explosion, and a broken one cannot be placed again.
+Architect.Desk.Help: Place a drafting desk. Press to show the outline of the object in front of you, walk to aim, then press again to place it there (the outline turns red where it cannot go). It cannot go next to walls or consoles, where someone stands, or where it would block the way. Everyone can see the desks, and anyone can use them. A desk breaks after three hits from the Demolisher's hammer or when caught in an explosion, and a broken one cannot be placed again.
 Architect.Desk.Short: Place a desk to open the blueprint
-Architect.DeskNoRoom: No room to place a desk nearby
 Architect.Plan.Help: Press it in front of a desk to open a top-down blueprint of where the ship can be walked. Other players appear as colorless shadows. Hold and drag to draw a line; release to raise walls from the floor along it. You can only draw inside the circle your desk reaches, and only as far as your gauge allows. The gauge refills over time. Anyone standing where a wall rises is pushed aside. Walls crumble after a while and can also be broken by hammers and explosions. While the blueprint is open you cannot move or kill.
 Architect.Plan.Short: Draw a line to raise a wall
 Architect.Pipe: Pipes
@@ -1023,6 +1021,7 @@ HudTweaks.Screenshot: Screenshot saved ({path})
 
 # ── Ability buttons ──
 Ability.Hold: HOLD
+Ability.PlaceHere: PLACE
 
 # ── ColorPicker ──
 ColorPicker.MakeAColor: Make a color
@@ -1536,7 +1535,7 @@ Phosphorus.Name: Phosphorus
 Phosphorus.Blurb: A lantern against the dark
 Phosphorus.Summary: A crewmate who places lanterns and lights them up.
 Phosphorus.Put: Place
-Phosphorus.Put.Help: Places a lantern where you stand. Everyone can see it from the next round. If an explosion or a blow knocks it over, it breaks and spills oil, which catches fire if the lantern was lit.
+Phosphorus.Put.Help: Places a lantern. Press to show the outline of the object in front of you, walk to aim, then press again to place it there (the outline turns red where it cannot go). Everyone can see it from the next round. If an explosion or a blow knocks it over, it breaks and spills oil, which catches fire if the lantern was lit.
 Phosphorus.Put.Short: Place a lantern
 Phosphorus.Light: Light
 Phosphorus.Light.Help: Lights your lanterns for a while, brightening their surroundings (press again to turn off). Walls block the light, but it leaks through holes in them. A lantern goes out under water and lights up by itself near fire.
@@ -1551,7 +1550,7 @@ Mushroomer.Name: Mushroomer
 Mushroomer.Blurb: Smother them in spores
 Mushroomer.Summary: An impostor who plants mushrooms and makes every mushroom on the ship burst with spores. Works on any map.
 Mushroomer.Plant: Plant
-Mushroomer.Plant.Help: Plants a mushroom at your feet. It becomes active after the next meeting (impostors see it faintly).
+Mushroomer.Plant.Help: Plants a mushroom. Press to show the outline of the object in front of you, walk to aim, then press again to place it there (the outline turns red where it cannot go). It becomes active after the next meeting (impostors see it faintly).
 Mushroomer.Plant.Short: Plant a mushroom
 Mushroomer.Explode: Burst
 Mushroomer.Explode.Help: Usable once all your mushrooms are planted and active. Every active mushroom on the ship bursts with spores at once.
@@ -2100,7 +2099,7 @@ Sonar.Name: Sonar
 Sonar.Blurb: Report kills with trap antennas
 Sonar.Summary: A crewmate who places antennas only they can see. When a kill happens right next to one, everyone gets an arrow and the antenna breaks.
 Sonar.Place: Place
-Sonar.Place.Help: Places an antenna at your feet. When a kill happens within its range outside a meeting, everyone briefly gets an arrow. Collapsing walls, explosions, flooding and fires starting are heard much farther away (3x the range, another 2x for an antenna under water) and give only you an arrow. The antenna does not break from these.
+Sonar.Place.Help: Places an antenna. Press to show the outline of the object in front of you, walk to aim, then press again to place it there (the outline turns red where it cannot go). When a kill happens within its range outside a meeting, everyone briefly gets an arrow. Collapsing walls, explosions, flooding and fires starting are heard much farther away (3x the range, another 2x for an antenna under water) and give only you an arrow. The antenna does not break from these.
 Sonar.Place.Short: Place an antenna
 Sonar.PlaceCooldown: Place cooldown
 Sonar.NumOfAntenna: Number of antennas
@@ -2251,10 +2250,10 @@ NekoKabocha.EmbroilCaused: The Neko Kabocha died to what you caused and took you
 # ---- Roles ported from Uchu and others (neutral) ----
 Anchor.Name: Anchor
 Anchor.Blurb: Drop anchor and hold the ship
-Anchor.Summary: A neutral who drops anchors at their feet. If alive at the end of a meeting after placing all of them, they win alone.
+Anchor.Summary: A neutral who drops anchors around them. If alive at the end of a meeting after placing all of them, they win alone.
 Anchor.WinCond: Win alone if you're alive at the end of a meeting after placing every anchor
 Anchor.Place: Place
-Anchor.Place.Help: Drops an anchor at your feet (everyone can see it; limited per turn). Nearby players briefly get an arrow to it. Anyone close to an anchor can hold on to it, so water currents and hull breaches can't drag them away.
+Anchor.Place.Help: Drops an anchor (everyone can see it; limited per turn). Press to show the outline of the object in front of you, walk to aim, then press again to place it there (the outline turns red where it cannot go). Nearby players briefly get an arrow to it. Anyone close to an anchor can hold on to it, so water currents and hull breaches can't drag them away.
 Anchor.Place.Short: Drop an anchor
 Anchor.Echo: Echo
 Anchor.Echo.Help: Opens the map; click one of your anchors to send the arrow to nearby players again from there.

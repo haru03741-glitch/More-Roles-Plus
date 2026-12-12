@@ -23,6 +23,7 @@ internal static class PortalArt
     private const float GateGround = MachineRise + PortalMachineArt.WellZ * PortalMachineArt.Squash;
     private const float GateLip = 0.15f;           // 台座の上面から楕円の下の端まで (レンズの光が見える隙間)
     private const float Lift = GateGround + PortalMachineArt.Thick + GateLip + H * 0.5f; // 足元から楕円の中心まで
+    internal const float GateTop = Lift + H * 0.5f; // 足元から楕円の上の端まで
     private const float BodyLift = 0.3636f;        // 人の奥行きは体の y/1000 で、体は足元よりこれだけ上
     private const float LayerStep = 0.00001f;      // 重ねる絵どうしの奥行きの差 (人との前後は変えない程度)
     private const float OpenTime = 0.35f, CloseTime = 0.3f, PassTime = 0.4f;
@@ -327,6 +328,13 @@ internal static class PortalArt
         sr.sprite = sp;
         sr.color = color;
         return sr;
+    }
+
+    // 台座の絵 (原点は台座の真ん中の床の点・置く場所を選ぶ時の形に)
+    internal static Sprite MachineSprite()
+    {
+        _mBaked ??= MakeBaked();
+        return _mBaked;
     }
 
     // 絵は起動中に 1 回だけ作り、試合をまたいで使い回す (白で作り、色は頂点色で付ける)

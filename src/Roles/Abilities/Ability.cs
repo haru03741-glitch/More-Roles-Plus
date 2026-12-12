@@ -102,6 +102,10 @@ public sealed class Ability
     // Self: 押した時 (自分の端末)。true = 使えた (待ち時間と回数を使う)
     public Func<bool> OnUse { get; init; }
 
+    // Self: 物を置く能力。1 回目に押すと置く物の形が前に出て、もう一度押すとそこへ置く (Placement.cs)。
+    // 置く能力の間 (PlaceSpec.When) は OnUse を使わない
+    public PlaceSpec Place { get; init; }
+
     // Self: 押すと誰に効くかを縁取りで見せる時、その相手 (自分の端末・0.1 秒ごと)。null = 縁取りなし
     public Func<PlayerControl> ShowAim { get; init; }
 
@@ -227,6 +231,7 @@ internal static class Abilities
 
     internal static void Clear()
     {
+        Placement.Cancel();
         if (_local != null)
             foreach (var a in _local.Abilities) SetAim(a, null);
         _local = null;
@@ -259,13 +264,19 @@ internal static class Abilities
 
     private static bool Click(Ability a)
     {
+        if (Placement.Aiming && !Placement.Active(a)) Placement.Cancel(); // 別の能力を押したら置くのをやめる
         if (a.UsesLeft == 0 || a.MeetingLeft == 0 || a.Locked) return false; // UsesPerMeeting: 会議の間の回数 (会議の外の能力では 1 ターンの回数)
         var lp = PlayerControl.LocalPlayer;
         if (!lp || lp.Data == null || lp.Data.IsDead != a.Ghost || Captive.Is(lp.PlayerId) || (!a.WhileStill && !lp.CanMove)) return false;
         if (a.Target == AbilityTarget.Self)
         {
             if (a.OnHold != null) return true; // 長押しの能力は押せるかだけを返す (ボタンが溜め始め、離した時に Released)
-            if (a.OnUse == null || !a.OnUse()) return false;
+            if (Placement.Active(a))
+            {
+                if (lp.inVent || lp.onLadder || lp.inMovingPlat) return false;
+                if (!Placement.Press(a, lp)) return false;
+            }
+            else if (a.OnUse == null || !a.OnUse()) return false;
             a.Spend();
             if (a.UsesLeft == 0) a.Button?.SetUsable(false);
             return true;
@@ -335,6 +346,11 @@ internal static class Abilities
             float max = a.HoldMax?.Invoke() ?? 1f, min = a.HoldMin?.Invoke() ?? 0f;
             if (!a.OnHold(Math.Clamp(hold < 0f ? max : hold, min, max))) return "refused";
         }
+        else if (Placement.Active(a))
+        {
+            if (user.inVent || user.onLadder || user.inMovingPlat || !Placement.DefaultSpot(a, user, out var spot)) return "no spot";
+            if (a.Place.OnPlace == null || !a.Place.OnPlace(spot)) return "refused";
+        }
         else if (a.OnUse == null || !a.OnUse()) return "refused";
         a.Spend();
         a.HostLastMs = Environment.TickCount64;
@@ -378,6 +394,7 @@ internal static class Abilities
     internal static void Tick()
     {
         TickBots();
+        Placement.Tick(_local);
         var role = _local;
         if (role == null || ++_scan < ScanEvery) return;
         _scan = 0;
