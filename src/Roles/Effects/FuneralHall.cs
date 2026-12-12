@@ -55,6 +55,7 @@ internal static class FuneralHall
     private static Annex.Venue _venue;
     private static SpriteRenderer _red;
     private static int _bloomStep = -1;
+    private static float _redA, _redMul = 1f;     // 祭壇の彼岸花の濃さ (儀式の進み) と、会場が溶ける間に薄める分
 
     internal static void Register()
     {
@@ -71,6 +72,8 @@ internal static class FuneralHall
         _venue.Mouths[2] = new Annex.Door { X = Cx + NorthX, Y = Cy + T, Half = MouthHalf, Dir = 2 };
         _venue.Mouths[3] = new Annex.Door { X = Cx + R, Y = Cy + SideY, Half = MouthHalf, Dir = 3 };
         Annex.Register(Kind, _venue);
+        // 溶ける連番 (大きい絵) は儀式の最中ではなく、役職が付いた試合の始めに読んでおく
+        MeltSprites();
     }
 
     internal static Annex.Venue Venue => _venue;
@@ -461,7 +464,11 @@ internal static class FuneralHall
         }
         // 細かい飾り (祭壇の彼岸花の重ね・棺のまわりの根・遺影・煙) は、溶けた絵が描いているので溶け始めに引く
         bool deco = melt < 0.12f;
-        if (_red && _red.enabled != deco) _red.enabled = deco;
+        // 根の飾りは次の SetBloom で付け直させる (固まりきった後に出す)
+        if (deco) _bloomStep = -1;
+        // 祭壇の彼岸花は祭壇が崩れるのに合わせて薄れる (溶けた絵には描いていない)
+        _redMul = FxMath.Clamp01(1f - melt / 0.35f);
+        if (_red) _red.color = FxMath.Rgba(1f, 1f, 1f, _redA * _redMul);
         if (_creepA && !deco) _creepA.enabled = false;
         if (_creepB && !deco) _creepB.enabled = false;
         foreach (var p in Portraits) if (p && p.enabled != deco) p.enabled = deco;
@@ -709,6 +716,8 @@ internal static class FuneralHall
         _baseB.enabled = false;
         _meltShown = -1f;
         _glowMul = 1f;
+        _redA = 0f;
+        _redMul = 1f;
         Portraits.Clear();
         MeltSprites();
 
@@ -775,7 +784,8 @@ internal static class FuneralHall
         int step = (int)(t * 40f);
         if (step == _bloomStep || !Annex.Open) return;
         _bloomStep = step;
-        if (_red) _red.color = FxMath.Rgba(1f, 1f, 1f, step / 40f);
+        _redA = step / 40f;
+        if (_red) _red.color = FxMath.Rgba(1f, 1f, 1f, _redA * _redMul);
         if (_creep == null || !_creepA || !_creepB) return;
         // 段の間は、次の段の絵を上へ重ねて濃くしていく
         float f = t * _creep.Length;
