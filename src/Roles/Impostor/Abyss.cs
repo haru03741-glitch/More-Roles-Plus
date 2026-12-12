@@ -31,6 +31,8 @@ public sealed class Abyss : RoleBase
     public static readonly FloatOpt RiteSeconds = new("Abyss.RiteSeconds", 20f, 10f, 60f, 2.5f, "s");
     public static readonly FloatOpt PeelSeconds = new("Abyss.PeelSeconds", 4f, 1f, 15f, 0.5f, "s");
     public static readonly FloatOpt PeelStun = new("Abyss.PeelStun", 5f, 0f, 15f, 0.5f, "s");
+    public static readonly FloatOpt CutSeconds = new("Abyss.CutSeconds", 12f, 4f, 30f, 1f, "s");
+    public static readonly IntOpt CutDamage = new("Abyss.CutDamage", 20, 5, 50);
 
     // この人数以下で始まった試合は「少人数の時の生贄の数」を使う
     private const int SmallRoom = 7;
@@ -79,7 +81,7 @@ public sealed class Abyss : RoleBase
     {
         get
         {
-            if (_localPeeling != 255) return true;
+            if (_localPeeling != 255 || _localCutting != 255) return true;
             if (RoleState.Local is not Abyss a) return false;
             if (a._rite) return true;
             if (a._stunUntil <= 0f) return false;
@@ -102,7 +104,7 @@ public sealed class Abyss : RoleBase
             Target = AbilityTarget.Player,
             Cooldown = () => KillCooldown() * CooldownMul,
             CanTarget = (_, t) => !PortKit.IsImpostor(t),
-            Usable = () => Gathered < _needed,
+            Usable = () => !_spent && Gathered < _needed,
             OnUsed = (user, t) =>
             {
                 // 納棺: 棺が立ち上がって蓋が閉じるまで、受ける人はその場から動けない
@@ -156,13 +158,46 @@ public sealed class Abyss : RoleBase
         Lifespan.OnRelease(() =>
         {
             All.Remove(this);
-            if (All.Count == 0) DropPeelButton();
+            if (All.Count == 0) { DropPeelButton(); ClearCut(); }
         });
         HookArt();
     }
 
     // 生贄が揃い、場所が全部明かされていて、引き剥がされた後の待ちでない
-    private bool CanStartRite() => !_riteBlocked && Gathered >= _needed && Captive.AllShownBy(PlayerId);
+    private bool CanStartRite() => !_spent && !_riteBlocked && !Flight.Battle.Active && OnSkeld && Gathered >= _needed && Captive.AllShownBy(PlayerId);
+
+    // 化物の戦いの舞台はスケルドだけ (試合の間は変わらないので 1 回だけ調べる)
+    private static object _mapMatch;
+    private static bool _onSkeld;
+    private static bool OnSkeld
+    {
+        get
+        {
+            if (ReferenceEquals(_mapMatch, RoleState.Match)) return _onSkeld;
+            var ship = ShipStatus.Instance;
+            if (!ship) return false;
+            _mapMatch = RoleState.Match;
+            return _onSkeld = ship.Type == ShipStatus.MapType.Ship;
+        }
+    }
+
+    // 化物が倒された後: 生贄も儀式も使えず、普通のキルを持つインポスターになる
+    private bool _spent;
+    public bool Spent => _spent;
+
+    private static void OnBattleEnded(Flight.Battle.EndReason why, byte abyss)
+    {
+        if (why is not (Flight.Battle.EndReason.MonsterDown or Flight.Battle.EndReason.AbyssGone)) return;
+        if (why == Flight.Battle.EndReason.MonsterDown && RoleState.Of(PortKit.ById(abyss)) is Abyss a)
+        {
+            a._spent = true;
+            // 隠していた本編のキルボタンを戻す
+            var hud = Vanilla.Hud;
+            if (a.IsLocal && PortKit.Alive(a.Player) && hud && hud.KillButton) hud.KillButton.gameObject.SetActive(true);
+        }
+        // 化物が倒れたら生贄は戻る
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) Captive.HostFreeBy(abyss);
+    }
 
     // ---- 儀式の始まりと終わり ----
 
@@ -220,6 +255,9 @@ public sealed class Abyss : RoleBase
             if (Time.time - a._hostRiteStart < RiteSeconds - 1.5f) { a.HostHalt(); return; }
             DoneCall.Send(id);
             OnRiteDone(id);
+            // 儀式が成った: 深淵は化物になり、体は抜け殻としてその場に残る
+            string no = Flight.Battle.HostStart(sender);
+            if (no != null) Plugin.Logger.LogWarning($"[Abyss] battle refused: {no}");
         });
 
     private static readonly RemoteCall<byte> DoneCall = new("Abyss.Done", Route.HostToAll,
@@ -313,13 +351,167 @@ public sealed class Abyss : RoleBase
         _localPeeling = 255;
     }
 
+    // ---- 場を断つ (化物との戦いの間) ----
+    // インポスター以外の人が生贄の場のそばで【断つ】を押して留まると、その場が断たれる:
+    // 化物の耐久が減って怯み、その場の人がその場で戻る。何人かでやると人数分だけ速い
+
+    private static byte _localCutting = 255;                       // 自分が断っている場 (囚われた人の番号・255 = していない)
+    private static Lifespan _cutLife;
+    private static ModButton _cutButton;
+    private static bool _cutLabelHolding;
+    private static readonly Dictionary<byte, float> CutProgress = new();   // 場 → 進み (秒・全員の端末で同じ)
+    private static readonly Dictionary<byte, byte> Cutters = new();        // ホスト: 断っている人 → 場
+    private static readonly List<byte> CutBuf = new();
+    private static float _cutSendT;
+
+    private static readonly RemoteCall<(byte site, bool on)> CutAsk = new("Abyss.CutAsk", Route.ToHost,
+        (w, m) => { w.Write(m.site); w.Write(m.on); }, r => (r.ReadByte(), r.ReadBoolean()), (sender, m) =>
+        {
+            if (!sender) return;
+            if (!m.on) { Cutters.Remove(sender.PlayerId); return; }
+            if (!CanCut(sender) || !Captive.TrySite(m.site, out var at) || !Near(sender, at, PeelLeave)) return;
+            Cutters[sender.PlayerId] = m.site;
+        });
+
+    // 進み (ホスト → 全員・断っている間だけ)。255 秒以上にはならないので 0.1 秒刻みの 1 バイトで足りない分は float で送る
+    private static readonly RemoteCall<(byte site, float t)> CutCall = new("Abyss.Cut", Route.HostToAll,
+        (w, m) => { w.Write(m.site); w.Write(m.t); }, r => (r.ReadByte(), r.ReadSingle()), (_, m) => CutProgress[m.site] = m.t, Delivery.Queued);
+
+    private static bool CanCut(PlayerControl p) =>
+        Flight.Battle.Active && PortKit.Alive(p) && !PortKit.IsImpostor(p) && p.PlayerId != Flight.Battle.AbyssId && p.PlayerId != Flight.Battle.SeatPid && !p.inVent;
+
+    private static bool Near(PlayerControl p, Vector2 at, float reach)
+    {
+        Vector2 q = p.GetTruePosition();
+        float dx = q.x - at.x, dy = q.y - at.y;
+        return dx * dx + dy * dy <= reach * reach;
+    }
+
+    private static void ClearCut()
+    {
+        Cutters.Clear();
+        CutProgress.Clear();
+        _localCutting = 255;
+        _cutLife?.Release();
+        _cutLife = null;
+        _cutButton = null;
+        _cutLabelHolding = false;
+    }
+
+    // ホスト: 断っている人を数えて進める (CheckEvery 回に 1 度)
+    private static void HostCutTick()
+    {
+        if (Cutters.Count == 0) return;
+        CutBuf.Clear();
+        foreach (var kv in Cutters)
+        {
+            var p = PortKit.ById(kv.Key);
+            if (!CanCut(p) || !Captive.TrySite(kv.Value, out var at) || !Near(p, at, PeelLeave)) { CutBuf.Add(kv.Key); continue; }
+            CutProgress.TryGetValue(kv.Value, out float t);
+            CutProgress[kv.Value] = t + Dt;
+        }
+        foreach (byte id in CutBuf) Cutters.Remove(id);
+        CutBuf.Clear();
+        float need = CutSeconds;
+        foreach (var kv in CutProgress) if (kv.Value >= need) CutBuf.Add(kv.Key);
+        foreach (byte site in CutBuf)
+        {
+            CutProgress.Remove(site);
+            Plugin.Logger.LogInfo($"[Abyss] site cut {site}");
+            Flight.Battle.HostSever(CutDamage / 100f);
+            Captive.HostFree(site);
+        }
+        // 場を全部断たれた化物は落ちる
+        if (CutBuf.Count > 0 && Flight.Battle.Active && Captive.CountBy(Flight.Battle.AbyssId) == 0)
+            Flight.Battle.HostEnd(Flight.Battle.EndReason.MonsterDown);
+        if (CutBuf.Count > 0)
+        {
+            var gone = new List<byte>();
+            foreach (var kv in Cutters) if (CutBuf.Contains(kv.Value)) gone.Add(kv.Key);
+            foreach (byte id in gone) Cutters.Remove(id);
+            foreach (byte site in CutBuf) CutCall.Send((site, need));
+        }
+        if ((_cutSendT -= Dt) > 0f) return;
+        _cutSendT = PeelSendEvery;
+        foreach (var kv in CutProgress) CutCall.Send((kv.Key, kv.Value));
+    }
+
+    // インポスター以外の人の端末: 戦いの間、生贄の場のそばで【断つ】を出す。もう一度押すとやめる (押している間は動けない)
+    private static void TickCutButton()
+    {
+        if (!Flight.Battle.Active)
+        {
+            if (_cutLife != null || CutProgress.Count > 0 || Cutters.Count > 0) ClearCut();
+            return;
+        }
+        var me = PlayerControl.LocalPlayer;
+        byte near = 255;
+        if (CanCut(me) && !MeetingHud.Instance)
+        {
+            SiteBuf.Clear();
+            Captive.Sites(Flight.Battle.AbyssId, SiteBuf);
+            foreach (var (id, at) in SiteBuf)
+                if (Near(me, at, _localCutting == id ? PeelLeave : SiteReach)) { near = id; break; }
+        }
+        if (_localCutting != 255 && near != _localCutting)
+        {
+            CutAsk.Send((_localCutting, false));
+            _localCutting = 255;
+        }
+        if (near == 255)
+        {
+            if (_cutLife != null) { _cutLife.Release(); _cutLife = null; _cutButton = null; _cutLabelHolding = false; }
+            return;
+        }
+        if (_cutLife == null || _cutLife.IsDead)
+        {
+            if (!Vanilla.Hud) return;
+            _cutLife = RoleState.Match.Child();
+            _cutButton = ModButton.Create(_cutLife, ButtonIcons.Get("abyss_sacrifice"), new Text("Abyss.Cut"), 0f, () =>
+            {
+                var local = PlayerControl.LocalPlayer;
+                if (_localCutting != 255)
+                {
+                    CutAsk.Send((_localCutting, false));
+                    _localCutting = 255;
+                    return false;
+                }
+                if (!CanCut(local)) return false;
+                SiteBuf.Clear();
+                Captive.Sites(Flight.Battle.AbyssId, SiteBuf);
+                foreach (var (id, at) in SiteBuf)
+                {
+                    if (!Near(local, at, SiteReach)) continue;
+                    if (local.MyPhysics && local.MyPhysics.body) local.MyPhysics.body.velocity = Vector2.zero;
+                    _localCutting = id;
+                    CutAsk.Send((id, true));
+                    break;
+                }
+                return false;
+            });
+        }
+        if (_cutButton == null) return;
+        bool holding = _localCutting != 255;
+        if (holding != _cutLabelHolding)
+        {
+            _cutLabelHolding = holding;
+            _cutButton.SetLabel(new Text(holding ? "Abyss.PeelStop" : "Abyss.Cut").ToString());
+        }
+        CutProgress.TryGetValue(near, out float done);
+        _cutButton.ShowGauge(done, CutSeconds, null);
+    }
+
+    // 確認用: ホストがその人を、その場を断つ側へ入れる
+    internal static void HostTestCut(byte cutter, byte site) => Cutters[cutter] = site;
+
     // 確認用の 1 行
     internal static string Describe()
     {
         var sb = new System.Text.StringBuilder();
         foreach (var a in All)
-            sb.Append($"[{a.PlayerId} n={a.Gathered}/{a._needed} shown={Captive.AllShownBy(a.PlayerId)} rite={a._rite} left={(a._rite ? a._riteEnds - Time.time : 0f):F1} peel={a._peel:F2}x{a._peelCount} peelers={a._peelers.Count} blocked={a._riteBlocked} near={a._nearSite}] ");
-        return sb.Append($"localPeel={_localPeeling} bound={LocalBound}").ToString();
+            sb.Append($"[{a.PlayerId} spent={a._spent} n={a.Gathered}/{a._needed} shown={Captive.AllShownBy(a.PlayerId)} rite={a._rite} left={(a._rite ? a._riteEnds - Time.time : 0f):F1} peel={a._peel:F2}x{a._peelCount} peelers={a._peelers.Count} blocked={a._riteBlocked} near={a._nearSite}] ");
+        foreach (var kv in CutProgress) sb.Append($"cut[{kv.Key}]={kv.Value:F1} ");
+        return sb.Append($"cutters={Cutters.Count} localPeel={_localPeeling} localCut={_localCutting} bound={LocalBound}").ToString();
     }
 
     // 確認用: ホストがその人を引き剥がす側へ入れる (ダミーに引き剥がさせる)
@@ -428,10 +620,13 @@ public sealed class Abyss : RoleBase
         _artMatch = RoleState.Match;
         Captive.OnSiteShown += ShowSite;
         Captive.OnFreed += HideSite;
+        Flight.Battle.Ended += OnBattleEnded;
         RoleState.Match.OnRelease(() =>
         {
             Captive.OnSiteShown -= ShowSite;
             Captive.OnFreed -= HideSite;
+            Flight.Battle.Ended -= OnBattleEnded;
+            _mapMatch = null;
             CoffinArt.Clear();
             _artMatch = null;
         });
@@ -456,7 +651,7 @@ public sealed class Abyss : RoleBase
     public override void OnFixedUpdate()
     {
         Captive.Tick();
-        if (IsLocal) UchuKit.HideKillButton();
+        if (IsLocal && !_spent) UchuKit.HideKillButton();
         if (++_check < CheckEvery) return;
         _check = 0;
         if (All.Count > 0 && All[0] == this) CoffinArt.Tick(CheckEvery);
@@ -469,7 +664,12 @@ public sealed class Abyss : RoleBase
             SetRite(Player, false);
         }
         if (IsLocal) _nearSite = !_rite && CanStartRite() && NearSite();
-        if (All.Count > 0 && All[0] == this) TickPeelButton();
+        if (All.Count > 0 && All[0] == this)
+        {
+            TickPeelButton();
+            TickCutButton();
+            if (Flight.Battle.Active && AmongUsClient.Instance.AmHost) HostCutTick();
+        }
     }
 
     private bool NearSite()
@@ -490,7 +690,7 @@ public sealed class Abyss : RoleBase
     private void OnBeforeMurder(BeforeMurderEvent e)
     {
         if (e.Canceled || !e.Killer || e.Killer.PlayerId != PlayerId || e.Target.PlayerId == PlayerId) return;
-        if (UchuKit.AbilityKill != PlayerId) e.Cancel("abyss has no normal kill");
+        if (!_spent && UchuKit.AbilityKill != PlayerId) e.Cancel("abyss has no normal kill");
     }
 
     // 会議の頭に、集まった生贄の数を全員へ知らせる

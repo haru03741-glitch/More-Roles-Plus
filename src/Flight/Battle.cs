@@ -16,7 +16,7 @@ internal static class Battle
 
     // 値 (確かめ用に flight battle set で替える)
     internal static float DurationSec = 90f;   // 戦いの制限時間
-    internal static float StunSec = 5f;        // 体へ戻った後の動けない秒
+    internal static float StunSec = 10f;       // 体へ戻った後の動けない秒
     internal static float HullMax = 480f;      // スケルドの船体の耐久 (席を替わっても続く)
     internal static float MonsterMax = 1250f;  // 化物の耐久 (スケルドの間近の連射は毎秒約 57。間近で胴を撃ち続けて約 22 秒)
     internal static float TouchReach = 1f;     // 抜け殻に触れる距離
@@ -97,7 +97,10 @@ internal static class Battle
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnSeat(v == 255 ? -1 : v));
     private static readonly RemoteCall<(byte reason, byte who)> EndCall = new("Battle.End", Route.HostToAll,
         (w, m) => { w.Write(m.reason); w.Write(m.who); }, r => (r.ReadByte(), r.ReadByte()), (_, m) => OnEnd((EndReason)m.reason, m.who));
-    // 客 → ホスト: 0 = 席に着く・1 = 席を立つ・2 = 抜け殻に触る・3 = 化物の人が 3D に入れなかった (戦いを打ち切る)
+    // ホスト → 触った人だけ: 抜け殻の正体 (戦いは終わらない)
+    private static readonly RemoteCall<byte> RevealCall = new("Battle.Reveal", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, who) => OnReveal(who));
+    // 客 → ホスト: 0 = 席に着く・1 = 席を立つ・2 = 抜け殻に触る (触った人にだけ正体が分かる)・3 = 化物の人が 3D に入れなかった (戦いを打ち切る)
     private static readonly RemoteCall<byte> AskCall = new("Battle.Ask", Route.ToHost,
         (w, v) => w.Write(v), r => r.ReadByte(), (s, v) => HostAsk(s, v), perSecond: 6);
 
@@ -156,7 +159,11 @@ internal static class Battle
         {
             case 0: if (CanSit(sender)) HostSeat(sender.PlayerId); break;
             case 1: if (SeatPid == sender.PlayerId) HostSeat(-1); break;
-            case 2: if (CanTouch(sender)) HostEnd(EndReason.Touched, sender.PlayerId); break;
+            case 2:
+                if (!CanTouch(sender)) break;
+                if (sender.AmOwner) OnReveal(sender.PlayerId);
+                else RevealCall.Send(sender.PlayerId, sender.OwnerId);
+                break;
             case 3: if (sender.PlayerId == AbyssId) HostEnd(EndReason.Aborted); break;
         }
     }
@@ -174,6 +181,16 @@ internal static class Battle
         EndCall.Send(((byte)why, (byte)who));
         OnEnd(why, (byte)who);
         if (why is EndReason.Timeout or EndReason.HullDestroyed) GameEnd.WinTeamBySabotage(Team.Impostor);
+    }
+
+    // ホスト: 2D の側から化物を傷つける (生贄の場が断たれた)。frac = 耐久の上限に対する割合。化物は怯む
+    internal static void HostSever(float frac)
+    {
+        var c = AmongUsClient.Instance;
+        if (!Active || !c || !c.AmHost || MonsterHp <= 0) return;
+        FlinchCall.Send(AbyssId);
+        OnFlinch(AbyssId);
+        FlightWire.HostDebugHurtMonster(AbyssId, MonsterMax * frac);
     }
 
     // ホスト: 化物の弱点の倍率 (FlightWire.OnHit で申告を確かめた後)。開けば口の中・閉じれば目が弱い
@@ -536,10 +553,23 @@ internal static class Battle
         }
     }
 
+    // 戦いが終わった (全員の端末で・理由と化物だった人)
+    internal static event System.Action<EndReason, byte> Ended;
+
+    private static void OnReveal(byte who)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (!Active || !lp || lp.PlayerId != who) return;
+        var abyss = PortKit.ById(AbyssId);
+        string name = abyss && abyss.Data != null ? abyss.Data.PlayerName : "?";
+        PortKit.Notice(new Text("Battle.TouchedYou").With("name", name));
+    }
+
     private static void OnEnd(EndReason why, byte who)
     {
         if (!Active) return;
         Active = false;
+        byte endedAbyss = AbyssId;
         Fx.MrpBundle.WantBossSkin(2, false);
         LastEnd = why.ToString();
         Plugin.Logger.LogInfo($"battle: end {why} who={who}");
@@ -574,6 +604,8 @@ internal static class Battle
         }
         else if (why is EndReason.MonsterDown or EndReason.Touched) PortKit.Notice(new Text(why == EndReason.Touched ? "Battle.Severed" : "Battle.Repelled"));
         if (!linger) ShowReport();
+        try { Ended?.Invoke(why, endedAbyss); }
+        catch (System.Exception e) { Plugin.Logger.LogError($"Battle.Ended: {e}"); }
     }
 
     private const double LingerSec = 6.5;

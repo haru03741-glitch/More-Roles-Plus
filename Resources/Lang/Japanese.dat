@@ -2452,7 +2452,7 @@ Battle.Started: 警報: 宇宙の巨大な化物が船を襲っている。航�
 Battle.Readout: 残り {sec} 秒・船体 {hull}%・化物 {monster}%
 Battle.Sit: 席に着く
 Battle.Touch: 触る
-Battle.TouchedYou: 抜け殻は {name} だった。化物とのつながりが切れた
+Battle.TouchedYou: 抜け殻は {name} だった
 Battle.Severed: 化物とのつながりが切れた
 Battle.Repelled: 化物を退けた
 Spar.WonHull: スケルドを落とした
@@ -2519,6 +2519,9 @@ Abyss.RiteStopped: 儀式が止まった
 Abyss.RiteDone: 儀式が成った
 Abyss.Peeled: 引き剥がされた。次の会議が終わるまで儀式はできない
 Abyss.PeeledBy: 儀式をしていたのは {name} だった
+Abyss.Cut: 断つ
+Abyss.CutSeconds: 生贄の場を断つのにかかる時間
+Abyss.CutDamage: 場を 1 つ断った時に化物が失う耐久 (%)
 Captive.Missing: 行方不明
 Captive.Taken: 囚われた。囚えた者が倒れれば戻れる
 Captive.Freed: 解き放たれた
