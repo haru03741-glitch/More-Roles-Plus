@@ -81,7 +81,7 @@ internal static unsafe class Spar
     internal static string Stat()
     {
         float el = On ? (float)(FlightWire.Mono() - _startAt) : 0f;
-        return $"on={(On ? 1 : 0)} pilot={(Pilot ? 1 : 0)}{(Pilot ? $" pauto={(PilotAuto ? 1 : 0)} mskill={MonsterSkill:0.00} dodges={_dodges} slips={_slips}" : "")} t={el:0.0} left={Left:0.0} hull={HullHp:0} monster={MonsterHp:0} stage={Stage} phase={_phase} dist={Dist():0} skill={Skill:0.00} last={LastResult} auto[beams={_beams} bites={_bites} blooms={_blooms} grips={_grips}] " +
+        return $"struck={FlightSound.Strucks} on={(On ? 1 : 0)} pilot={(Pilot ? 1 : 0)}{(Pilot ? $" pauto={(PilotAuto ? 1 : 0)} mskill={MonsterSkill:0.00} dodges={_dodges} slips={_slips}" : "")} t={el:0.0} left={Left:0.0} hull={HullHp:0} monster={MonsterHp:0} stage={Stage} phase={_phase} dist={Dist():0} skill={Skill:0.00} last={LastResult} auto[beams={_beams} bites={_bites} blooms={_blooms} grips={_grips}] " +
                $"dealt[beam={_dBeam:0}/{_nBeam} bite={_dBite:0}/{_nBite} grip={_dGrip:0}/{_gripHits} rite={_dRite:0}/{_nRite} bloom={_dBloom:0}/{_nBloom}] taken[body={_dBody:0} mouth={_dMouth:0} eye={_dEye:0} flinch={_nFlinch}] fire={(el > 0 ? _fireT / el : 0):0.00} ph[orbit={_phT[0]:0} run={_phT[1]:0} break={_phT[2]:0} evade={_tEvade:0} held={_tHeld:0} pullup={_tUp:0}] avgDist={(_distN > 0 ? _distSum / _distN : 0):0}";
     }
 
