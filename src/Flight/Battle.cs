@@ -137,7 +137,8 @@ internal static class Battle
 
     // ---- ホスト ----
     // abyss が化物を呼ぶ。断る時は理由を返す
-    internal static string HostStart(PlayerControl abyss)
+    // at = 抜け殻を残す所 (渡さなければ今いる所)
+    internal static string HostStart(PlayerControl abyss, Vector2? husk = null)
     {
         var c = AmongUsClient.Instance;
         if (!c || !c.AmHost) return "not host";
@@ -146,7 +147,7 @@ internal static class Battle
         if (!ship || MeetingHud.Instance) return "no game";
         if (ship.Type != ShipStatus.MapType.Ship) return "skeld only";
         if (!PortKit.Alive(abyss)) return "not alive";
-        Vector2 at = abyss.GetTruePosition();
+        Vector2 at = husk ?? abyss.GetTruePosition();
         StartCall.Send((abyss.PlayerId, at.x, at.y, DurationSec));
         OnStart(abyss.PlayerId, DurationSec);
         return null;

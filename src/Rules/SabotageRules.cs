@@ -176,11 +176,18 @@ internal static class SabotageRulesUpdatePatch
             Plugin.Logger.LogInfo($"sabotage rules: refused from dead {player.PlayerId}");
             return false;
         }
-        if (!SabotageRules.Disable) return true;
+        bool hold = Roles.Annex.HoldsCritical;
+        if (!SabotageRules.Disable && !hold) return true;
         var r = MessageReader.Get(msgReader);
         var t = (SystemTypes)r.ReadByte();
         r.Recycle();
-        if (!SabotageRules.IsOff(t)) return true;
+        // 幕の掛かった部屋へは直しに入れないので、その間は時間切れで負けるサボタージュを起こさせない
+        if (hold && t is SystemTypes.Reactor or SystemTypes.LifeSupp or SystemTypes.Laboratory or SystemTypes.HeliSabotage)
+        {
+            Plugin.Logger.LogInfo($"sabotage rules: {t} refused while the annex is open");
+            return false;
+        }
+        if (!SabotageRules.Disable || !SabotageRules.IsOff(t)) return true;
         Plugin.Logger.LogInfo($"sabotage rules: {t} refused");
         return false;
     }

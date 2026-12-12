@@ -754,6 +754,36 @@ internal static class RoleCommands
             reply($"OK abyss {Roles.Impostor.Abyss.Describe()}");
         });
 
+        TestBridge.Register("annex", "[doors | open | shut | place] 別の空間の状態 / doors = 全部の部屋の入り口を割り出して並べる / open = 自分のいる部屋に幕を掛けて会場を開く / shut = 閉じる / place = 自分を祭壇の前へ", (args, reply) =>
+        {
+            if (args.Trim() == "doors")
+            {
+                var sb = new System.Text.StringBuilder();
+                var list = new System.Collections.Generic.List<Annex.Door>();
+                foreach (var room in ShipStatus.Instance.AllRooms)
+                {
+                    if (!room || !room.roomArea) continue;
+                    Annex.FindDoors(room, list);
+                    var b = room.roomArea.bounds;
+                    sb.Append($" | DOORS {room.RoomId} ({b.min.x:F1},{b.min.y:F1})-({b.max.x:F1},{b.max.y:F1})");
+                    foreach (var d in list) sb.Append($" [{d.X:F2},{d.Y:F2} dir={d.Dir} w={d.Half * 2f:F2}]");
+                }
+                reply($"OK annex doors{sb}");
+                return;
+            }
+            if (args.Trim() == "open")
+            {
+                // 儀式を通さずに、自分のいる部屋の入り口へ幕を掛けて会場を開く (出入りの確かめ用)
+                FuneralHall.Register();
+                var list = new System.Collections.Generic.List<Annex.Door>();
+                Annex.FindDoors(Terrain.TerrainDamage.RoomAt(PlayerControl.LocalPlayer.GetTruePosition()), list);
+                Annex.HostOpen(FuneralHall.Kind, list);
+            }
+            else if (args.Trim() == "shut") Annex.HostShut();
+            else if (args.Trim() == "place") Annex.LocalPlace(FuneralHall.RiteX, FuneralHall.RiteY);
+            reply($"OK annex {Annex.Describe()}");
+        });
+
         TestBridge.Register("winner", "最後に配られた試合の結果", (_, reply) =>
         {
             var r = GameEnd.Last;

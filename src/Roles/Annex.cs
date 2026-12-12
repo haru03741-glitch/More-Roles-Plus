@@ -1,0 +1,506 @@
+using System.Collections.Generic;
+using MoreRolesPlus.Fx;
+using MoreRolesPlus.Net;
+using MoreRolesPlus.Terrain;
+using UnityEngine;
+
+namespace MoreRolesPlus.Roles;
+
+// マップの外に置く別の空間と、そこへつながる幕の入り口。
+//   - ホストが部屋の入り口 (Door) の一覧と空間の種類を全員へ配る。開いている間、入り口には幕が掛かる。
+//   - 幕を外から内へ歩いて越えた人は、その tick に空間の同じ向きの口 (Mouth) へ移る。
+//     自分の体とカメラを同じだけずらすので、歩きは止まらず画面も切り替わらない。
+//   - 空間の口を内から外へ越えると、入った入り口の外へ戻る。閉じる時は中の全員を入った入り口の内側へ戻す。
+// 位置は各自の端末が自分で動かす (Teleport)。誰がどの入り口から入ったかだけを全員へ配る。
+// 空間の形と絵は使い手が Venue で渡す。開けるのは同時に 1 つ
+internal static class Annex
+{
+    // 向き: その口を越えて入る時に歩く向き。0 = 北 (+y)・1 = 東 (+x)・2 = 南・3 = 西
+    internal struct Door
+    {
+        public float X, Y, Half;
+        public byte Dir;
+    }
+
+    internal sealed class Venue
+    {
+        public float X, Y;                       // 空間の中心
+        public float HalfW, HalfH;               // 外枠 (幽霊がここを出たら戻す・損傷を断る範囲)
+        public readonly Door[] Mouths = new Door[4]; // 向きごとの口 (Dir = 添字)
+        public float Vision = 1f;                // 中にいる間の視界の倍率
+        public System.Action<Transform, List<Door>> Build; // 空間の絵と当たり判定・入り口の幕を root の下へ作る
+        public System.Action Opened;             // 開いた時 (全員の端末で・絵ができた後)
+        public System.Action Closed;             // 閉じた時 (全員の端末で)
+        public System.Action<float, float> View; // 開いている間、自分の足元を数 tick ごとに渡す (見る側で変わる物の切り替え用)
+        public bool HoldsCritical;               // 開いている間、時間切れで負けるサボタージュを起こさせない
+    }
+
+    internal const byte OwnerDoor = 255; // 入り口を通らずに置かれた人 (使い手が運んだ人)
+
+    private const float CrossReach = 1.0f;   // 幕の線からこの距離の中で越えた時だけ通す (ベントで出た人を通さない)
+    private const float EdgeInset = 0.25f;   // 口の端からこの内側へ寄せる (壁にめり込まない)
+    private const float BackStep = 0.7f;     // 閉じた時に戻す所 (入り口の内側へこれだけ)
+    private const float OutStep = 0.12f;     // 出る時に置く所 (入り口の線の外へこれだけ)
+    private const int StrandedEvery = 32;
+    private const int ViewEvery = 3;
+    private const float PassGap = 0.35f;     // 越えた後、次に越えられるまでの秒
+    private const float HoldDepth = 0.03f;   // 押し戻す時に線から離す幅
+    private static float _lastPass;
+    private static int _viewTick;
+
+    private static readonly Dictionary<byte, Venue> Kinds = new();
+    private static readonly List<Door> Doors = new();
+    private static readonly Dictionary<byte, byte> Inside = new(); // 中にいる人 → 入った入り口
+    private static readonly float[] Prev = new float[32];
+    private static readonly float[] PrevMouth = new float[4];
+
+    private static Venue _venue;
+    private static GameObject _root;
+    private static object _match;
+    private static bool _open, _localIn, _everOpened;
+    private static byte _localDoor;
+    private static float _backX, _backY;
+    private static int _stranded;
+
+    internal static bool Open => _open;
+    internal static bool LocalInside => _localIn;
+    internal static float LocalVision => _localIn && _venue != null ? _venue.Vision : 1f;
+    internal static IReadOnlyList<Door> OpenDoors => Doors;
+    internal static bool IsInside(byte id) => Inside.ContainsKey(id);
+    internal static bool HoldsCritical => _open && _venue.HoldsCritical;
+    public static int Passes; // 計器: 自分が幕を越えた回数
+
+    internal static void Register(byte kind, Venue venue) => Kinds[kind] = venue;
+
+    // その点が開いている空間の中か (損傷の依頼を断る・置く能力を止める)
+    internal static bool Covers(float x, float y) =>
+        _open && FxMath.Abs(x - _venue.X) <= _venue.HalfW && FxMath.Abs(y - _venue.Y) <= _venue.HalfH;
+
+    internal static string Describe()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"open={_open} localIn={_localIn} door={_localDoor} passes={Passes} doors={Doors.Count}");
+        foreach (var d in Doors) sb.Append($" [{d.X:F2},{d.Y:F2} dir={d.Dir} half={d.Half:F2}]");
+        foreach (var kv in Inside) sb.Append($" in:{kv.Key}@{kv.Value}");
+        return sb.ToString();
+    }
+
+    private static void Ensure()
+    {
+        if (ReferenceEquals(_match, RoleState.Match)) return;
+        _match = RoleState.Match;
+        var life = RoleState.Match;
+        life.OnRelease(() =>
+        {
+            Shut(true);
+            _match = null;
+        });
+        Events<MeetingStartEvent>.Subscribe(_ => Shut(true), life, owner: "Annex.Meeting");
+    }
+
+    // ---- 開く・閉じる (ホストが決めて全員へ) ----
+
+    private static readonly RemoteCall<(byte kind, Door[] doors)> OpenCall = new("Annex.Open", Route.HostToAll,
+        (w, v) =>
+        {
+            w.Write(v.kind);
+            w.Write((byte)v.doors.Length);
+            foreach (var d in v.doors) { w.Write(d.X); w.Write(d.Y); w.Write(d.Half); w.Write(d.Dir); }
+        },
+        r =>
+        {
+            byte kind = r.ReadByte();
+            int n = r.ReadByte();
+            var doors = new Door[n];
+            for (int i = 0; i < n; i++) doors[i] = new Door { X = r.ReadSingle(), Y = r.ReadSingle(), Half = r.ReadSingle(), Dir = r.ReadByte() };
+            return (kind, doors);
+        },
+        (_, v) => Raise(v.kind, v.doors));
+
+    private static readonly RemoteCall<byte> ShutCall = new("Annex.Shut", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, _) => Shut(true));
+
+    internal static bool HostOpen(byte kind, List<Door> doors)
+    {
+        if (!AmongUsClient.Instance.AmHost || _open || doors.Count == 0 || doors.Count > Prev.Length || !Kinds.ContainsKey(kind)) return false;
+        var arr = doors.ToArray();
+        OpenCall.Send((kind, arr));
+        Raise(kind, arr);
+        return true;
+    }
+
+    internal static void HostShut()
+    {
+        if (!AmongUsClient.Instance.AmHost || !_open) return;
+        ShutCall.Send(0);
+        Shut(true);
+    }
+
+    private static void Raise(byte kind, Door[] doors)
+    {
+        // 空間の種類は受け手の端末でも登録されている必要がある (使い手の役職がその端末でまだ作られていなくても開けるように)
+        FuneralHall.Register();
+        if (!Kinds.TryGetValue(kind, out var venue) || !ShipStatus.Instance || doors.Length > Prev.Length) return;
+        foreach (var d in doors)
+            if (d.Dir > 3 || !float.IsFinite(d.X) || !float.IsFinite(d.Y) || !(d.Half > 0f && d.Half < 20f)) return;
+        Shut(false);
+        Ensure();
+        _venue = venue;
+        Doors.Clear();
+        Doors.AddRange(doors);
+        Inside.Clear();
+        _open = true;
+        _everOpened = true;
+        _localIn = false;
+        _root = FxRoot.New("MrpAnnex");
+        RoleState.Match.Bind(_root);
+        venue.Build?.Invoke(_root.transform, Doors);
+        var lp = PlayerControl.LocalPlayer;
+        Vector2 foot = lp ? lp.GetTruePosition() : default;
+        for (int i = 0; i < Doors.Count; i++) Prev[i] = Depth(Doors[i], foot.x, foot.y);
+        Plugin.Logger.LogInfo($"[Annex] open kind={kind} doors={Doors.Count}");
+        try { venue.Opened?.Invoke(); }
+        catch (System.Exception e) { Plugin.Logger.LogError($"Annex.Opened: {e}"); }
+    }
+
+    // 閉じる。back = 中の人と死体を入った入り口の内側へ戻す
+    private static void Shut(bool back)
+    {
+        if (!_open) return;
+        _open = false;
+        var venue = _venue;
+        if (back)
+        {
+            if (_localIn) Return(false);
+            MoveBodiesOut(venue);
+        }
+        _localIn = false;
+        Inside.Clear();
+        if (_root) Object.Destroy(_root);
+        _root = null;
+        Doors.Clear();
+        Plugin.Logger.LogInfo("[Annex] shut");
+        try { venue?.Closed?.Invoke(); }
+        catch (System.Exception e) { Plugin.Logger.LogError($"Annex.Closed: {e}"); }
+    }
+
+    // ---- 通る ----
+
+    private static readonly RemoteCall<(byte door, bool into)> PassCall = new("Annex.Pass", Route.Anyone,
+        (w, v) => { w.Write(v.door); w.Write(v.into); },
+        r => (r.ReadByte(), r.ReadBoolean()),
+        (sender, v) => { if (sender) Note(sender.PlayerId, v.door, v.into); });
+
+    private static void Note(byte id, byte door, bool into)
+    {
+        if (!_open) return;
+        if (into) Inside[id] = door;
+        else Inside.Remove(id);
+    }
+
+    // 入り口の線からの深さ (内側が正) と、線に沿ったずれ
+    private static float Depth(in Door d, float x, float y) => d.Dir switch
+    {
+        0 => y - d.Y,
+        1 => x - d.X,
+        2 => d.Y - y,
+        _ => d.X - x,
+    };
+
+    private static float Along(in Door d, float x, float y) => (d.Dir & 1) == 0 ? x - d.X : y - d.Y;
+
+    // 線に沿って along・内側へ depth の点
+    private static void Point(in Door d, float along, float depth, out float x, out float y)
+    {
+        x = d.X; y = d.Y;
+        if ((d.Dir & 1) == 0) { x += along; y += d.Dir == 0 ? depth : -depth; }
+        else { y += along; x += d.Dir == 1 ? depth : -depth; }
+    }
+
+    // FixedUpdate (Teleport.Tick より前)
+    internal static void Tick()
+    {
+        if (!_open)
+        {
+            if (_everOpened && ++_stranded >= StrandedEvery) { _stranded = 0; Stranded(); }
+            return;
+        }
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp || MeetingHud.Instance || RewindPlayback.Active) return;
+        Vector2 foot = lp.GetTruePosition();
+        if (++_viewTick >= ViewEvery) { _viewTick = 0; _venue.View?.Invoke(foot.x, foot.y); }
+        if (!_localIn)
+        {
+            for (int i = 0; i < Doors.Count; i++)
+            {
+                var d = Doors[i];
+                float now = Depth(d, foot.x, foot.y), was = Prev[i];
+                if (was < 0f && now >= 0f && was > -CrossReach && now < CrossReach && FxMath.Abs(Along(d, foot.x, foot.y)) <= d.Half + EdgeInset)
+                {
+                    // 移せない tick は線の手前へ押し戻す (幕の内側の本物の部屋へ素通りさせない)
+                    if (!CanShift()) { PushBack(d, foot, now, -HoldDepth); return; }
+                    Enter((byte)i, d, foot, now);
+                    return;
+                }
+                Prev[i] = now;
+            }
+            return;
+        }
+        var v = _venue;
+        // 幽霊は壁を抜けるので、外枠を出たら戻す
+        if (FxMath.Abs(foot.x - v.X) > v.HalfW || FxMath.Abs(foot.y - v.Y) > v.HalfH)
+        {
+            if (Remote.HasBudget()) Return(true);
+            return;
+        }
+        for (int k = 0; k < 4; k++)
+        {
+            var m = v.Mouths[k];
+            float now = Depth(m, foot.x, foot.y), was = PrevMouth[k];
+            if (was >= 0f && now < 0f && now > -CrossReach && FxMath.Abs(Along(m, foot.x, foot.y)) <= m.Half + EdgeInset)
+            {
+                if (!CanShift()) { PushBack(m, foot, now, HoldDepth); return; }
+                Leave(k, m, foot, now);
+                return;
+            }
+            PrevMouth[k] = now;
+        }
+    }
+
+    // 電文の予算があり、前に越えてから間が空いているか (線の上で往復されても、位置の電文を 1 人の上限より多く出さない)
+    private static bool CanShift() => Remote.HasBudget() && Time.time - _lastPass >= PassGap;
+
+    // 足元を線から depth の所へ戻して止める (手元だけ。位置はいつもの同期で伝わる)
+    private static void PushBack(in Door d, Vector2 foot, float now, float depth)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        float back = depth - now, dx = 0f, dy = 0f;
+        switch (d.Dir)
+        {
+            case 0: dy = back; break;
+            case 1: dx = back; break;
+            case 2: dy = -back; break;
+            default: dx = -back; break;
+        }
+        var root = lp.transform.position;
+        lp.transform.position = FxMath.V3(root.x + dx, root.y + dy, root.z);
+        if (lp.MyPhysics && lp.MyPhysics.body) lp.MyPhysics.body.velocity = Vector2.zero;
+    }
+
+    private static void Enter(byte index, in Door d, Vector2 foot, float depth)
+    {
+        _lastPass = Time.time;
+        var m = _venue.Mouths[d.Dir];
+        float along = FxMath.Clamp(Along(d, foot.x, foot.y), -(m.Half - EdgeInset), m.Half - EdgeInset);
+        Point(m, along, depth, out float tx, out float ty);
+        _backX = foot.x; _backY = foot.y;
+        _localIn = true;
+        _localDoor = index;
+        Shift(foot, tx, ty);
+        for (int k = 0; k < 4; k++) PrevMouth[k] = Depth(_venue.Mouths[k], tx, ty);
+        Announce(index, true);
+        Passes++;
+    }
+
+    private static void Leave(int mouth, in Door m, Vector2 foot, float depth)
+    {
+        // 同じ向きの入り口へ出る。入った入り口がその向きならそこ、無ければ入った入り口
+        int index = -1;
+        if (_localDoor < Doors.Count && Doors[_localDoor].Dir == mouth) index = _localDoor;
+        else
+            for (int i = 0; i < Doors.Count; i++)
+                if (Doors[i].Dir == mouth) { index = i; break; }
+        if (index < 0 && _localDoor < Doors.Count) index = _localDoor;
+        if (index < 0) { Return(true); return; }
+        _lastPass = Time.time;
+        var d = Doors[index];
+        float tx, ty;
+        if (d.Dir == mouth)
+        {
+            float along = FxMath.Clamp(Along(m, foot.x, foot.y), -(d.Half - EdgeInset), d.Half - EdgeInset);
+            Point(d, along, depth, out tx, out ty);
+        }
+        else Point(d, 0f, -OutStep, out tx, out ty);
+        _localIn = false;
+        Shift(foot, tx, ty);
+        for (int i = 0; i < Doors.Count; i++) Prev[i] = Depth(Doors[i], tx, ty);
+        Announce(_localDoor, false);
+        Passes++;
+    }
+
+    // 入り口を通らずに中へ置く (使い手が運ぶ人。閉じると元の所へ戻る)
+    internal static void LocalPlace(float x, float y)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (!_open || !lp || _localIn) return;
+        Vector2 foot = lp.GetTruePosition();
+        _backX = foot.x; _backY = foot.y;
+        _localIn = true;
+        _localDoor = OwnerDoor;
+        Shift(foot, x, y);
+        SnapCamera();
+        for (int k = 0; k < 4; k++) PrevMouth[k] = Depth(_venue.Mouths[k], x, y);
+        Announce(OwnerDoor, true);
+    }
+
+    // 外へ戻す。outside = 入り口の外 (自分で出た時)・偽 = 入り口の内側 (閉じた時)
+    private static void Return(bool outside)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp) { _localIn = false; return; }
+        float tx = _backX, ty = _backY;
+        if (_localDoor < Doors.Count)
+        {
+            var d = Doors[_localDoor];
+            // 同じ入り口へ何人も戻るので、番号で横にずらす
+            float spread = FxMath.Clamp(((lp.PlayerId % 5) - 2) * 0.3f, -(d.Half - EdgeInset), d.Half - EdgeInset);
+            Point(d, spread, outside ? -OutStep : BackStep, out tx, out ty);
+        }
+        _localIn = false;
+        Shift(lp.GetTruePosition(), tx, ty);
+        SnapCamera();
+        for (int i = 0; i < Doors.Count; i++) Prev[i] = Depth(Doors[i], tx, ty);
+        if (_open) Announce(_localDoor, false);
+    }
+
+    private static void Announce(byte door, bool into)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        Note(lp.PlayerId, door, into);
+        if (AmongUsClient.Instance.NetworkMode != NetworkModes.FreePlay) PassCall.Send((door, into));
+    }
+
+    // 足元を (tx, ty) へ。体とカメラを同じだけずらす
+    private static void Shift(Vector2 foot, float tx, float ty)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        var root = lp.transform.position;
+        float dx = tx - foot.x, dy = ty - foot.y;
+        Teleport.Self(FxMath.V2(root.x + dx, root.y + dy));
+        var hud = Vanilla.Hud;
+        if (hud && hud.PlayerCam)
+        {
+            // 本編のカメラは自分の持つ中心 (centerPosition) を相手へ寄せて、そこから置き場所を決める。中心ごとずらさないと元の所から流れてくる
+            var cam = hud.PlayerCam;
+            var center = cam.centerPosition;
+            cam.centerPosition = FxMath.V2(center.x + dx, center.y + dy);
+            var ct = cam.transform;
+            var cp = ct.position;
+            ct.position = FxMath.V3(cp.x + dx, cp.y + dy, cp.z);
+        }
+    }
+
+    private static void SnapCamera()
+    {
+        var hud = Vanilla.Hud;
+        if (hud && hud.PlayerCam) hud.PlayerCam.SnapToTarget();
+    }
+
+    // 閉じた後も空間の辺りに残っていたら (時戻しなど別の道で運ばれた)、入る前の所へ戻す
+    private static void Stranded()
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (_venue == null || !lp || !ShipStatus.Instance || MeetingHud.Instance || RewindPlayback.Active) return;
+        Vector2 foot = lp.GetTruePosition();
+        if (FxMath.Abs(foot.x - _venue.X) > _venue.HalfW + 4f || FxMath.Abs(foot.y - _venue.Y) > _venue.HalfH + 4f) return;
+        if (!Remote.HasBudget()) return;
+        Shift(foot, _backX, _backY);
+        SnapCamera();
+    }
+
+    // 中に残った死体を、その人が入った入り口の内側へ出す (全員の端末で同じ所)
+    private static void MoveBodiesOut(Venue v)
+    {
+        if (v == null || Doors.Count == 0) return;
+        foreach (var body in Object.FindObjectsOfType<DeadBody>())
+        {
+            if (!body) continue;
+            var p = body.transform.position;
+            if (FxMath.Abs(p.x - v.X) > v.HalfW || FxMath.Abs(p.y - v.Y) > v.HalfH) continue;
+            byte id = body.ParentId;
+            var d = Inside.TryGetValue(id, out byte door) && door < Doors.Count ? Doors[door] : Doors[0];
+            float spread = FxMath.Clamp(((id % 5) - 2) * 0.3f, -(d.Half - EdgeInset), d.Half - EdgeInset);
+            Point(d, spread, BackStep + 0.3f, out float tx, out float ty);
+            body.transform.position = FxMath.V3(tx, ty, ty / 1000f);
+        }
+    }
+
+    // ---- 部屋の入り口を割り出す ----
+
+    private const float Cell = 0.25f;
+    private const float MinDoorWidth = 0.6f;
+    private static readonly List<(float x, float y, byte dir)> Edge = new();
+    private static readonly List<int> Group = new();
+
+    // 部屋の範囲の縁のうち、歩いて越えられる所をまとめて入り口にする (Dir = 部屋へ入る向き)
+    internal static void FindDoors(PlainShipRoom room, List<Door> into)
+    {
+        into.Clear();
+        if (!room || !room.roomArea || !SolidMap.Ensure()) return;
+        var area = room.roomArea;
+        var b = area.bounds;
+        float x0 = FxMath.Floor((b.min.x - 0.5f) / Cell) * Cell + Cell * 0.5f, y0 = FxMath.Floor((b.min.y - 0.5f) / Cell) * Cell + Cell * 0.5f;
+        int w = (int)((b.max.x + 0.5f - x0) / Cell) + 1, h = (int)((b.max.y + 0.5f - y0) / Cell) + 1;
+        // 0 = 歩けない・1 = 部屋の中の床・2 = 部屋の外の床
+        var kind = new byte[w * h];
+        for (int j = 0; j < h; j++)
+            for (int i = 0; i < w; i++)
+            {
+                float x = x0 + i * Cell, y = y0 + j * Cell;
+                if (SolidMap.Solid(x, y)) continue;
+                kind[j * w + i] = area.OverlapPoint(FxMath.V2(x, y)) ? (byte)1 : (byte)2;
+            }
+        Edge.Clear();
+        for (int j = 1; j < h - 1; j++)
+            for (int i = 1; i < w - 1; i++)
+            {
+                if (kind[j * w + i] != 2) continue;
+                float x = x0 + i * Cell, y = y0 + j * Cell;
+                // 外の床の升から見て、隣が中の床ならそこが境
+                if (kind[(j + 1) * w + i] == 1) Edge.Add((x, y + Cell * 0.5f, 0));
+                if (kind[j * w + i + 1] == 1) Edge.Add((x + Cell * 0.5f, y, 1));
+                if (kind[(j - 1) * w + i] == 1) Edge.Add((x, y - Cell * 0.5f, 2));
+                if (kind[j * w + i - 1] == 1) Edge.Add((x - Cell * 0.5f, y, 3));
+            }
+        // 同じ向きで、線に沿って隣り合う境を 1 つの入り口にまとめる
+        var used = new bool[Edge.Count];
+        for (int s = 0; s < Edge.Count; s++)
+        {
+            if (used[s]) continue;
+            Group.Clear();
+            Group.Add(s);
+            used[s] = true;
+            for (int g = 0; g < Group.Count; g++)
+            {
+                var a = Edge[Group[g]];
+                for (int t = 0; t < Edge.Count; t++)
+                {
+                    if (used[t] || Edge[t].dir != a.dir) continue;
+                    float dx = FxMath.Abs(Edge[t].x - a.x), dy = FxMath.Abs(Edge[t].y - a.y);
+                    bool horizontal = (a.dir & 1) == 0;
+                    if (horizontal ? dx <= Cell * 1.01f && dy <= Cell * 2.01f : dy <= Cell * 1.01f && dx <= Cell * 2.01f)
+                    {
+                        used[t] = true;
+                        Group.Add(t);
+                    }
+                }
+            }
+            float minA = float.MaxValue, maxA = float.MinValue, sumN = 0f;
+            byte dir = Edge[s].dir;
+            foreach (int g in Group)
+            {
+                var e = Edge[g];
+                float al = (dir & 1) == 0 ? e.x : e.y, nm = (dir & 1) == 0 ? e.y : e.x;
+                if (al < minA) minA = al;
+                if (al > maxA) maxA = al;
+                sumN += nm;
+            }
+            float width = maxA - minA + Cell;
+            if (width < MinDoorWidth) continue;
+            float mid = (minA + maxA) * 0.5f, line = sumN / Group.Count;
+            into.Add((dir & 1) == 0
+                ? new Door { X = mid, Y = line, Half = width * 0.5f, Dir = dir }
+                : new Door { X = line, Y = mid, Half = width * 0.5f, Dir = dir });
+        }
+    }
+}

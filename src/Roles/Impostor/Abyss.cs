@@ -154,10 +154,15 @@ public sealed class Abyss : RoleBase
                 }
             },
         });
+        FuneralHall.Register();
+        FuneralHall.Venue.Opened = OnHallOpened;
+        FuneralHall.Venue.Closed = OnHallClosed;
         All.Add(this);
         Lifespan.OnRelease(() =>
         {
             All.Remove(this);
+            // 儀式の最中に役職が外れた時も、会場に人を残さない
+            if (_rite) Annex.HostShut();
             if (All.Count == 0) { DropPeelButton(); ClearCut(); }
         });
         HookArt();
@@ -167,7 +172,82 @@ public sealed class Abyss : RoleBase
     private bool AtSite => IsLocal ? _nearSite : NearSite();
 
     // 生贄が揃い、場所が全部明かされていて、引き剥がされた後の待ちでない
-    private bool CanStartRite() => !_spent && !_riteBlocked && !Flight.Battle.Active && OnSkeld && Gathered >= _needed && Captive.AllShownBy(PlayerId);
+    private bool CanStartRite() => !_spent && !_riteBlocked && !Flight.Battle.Active && OnSkeld && Gathered >= _needed && Captive.AllShownBy(PlayerId)
+        && !Annex.Open && !CriticalSabotage();
+
+    // 時間切れで負けるサボタージュ (原子炉・酸素) が鳴っているか。儀式の部屋には幕が掛かって直しに入れなくなるので、その間は始めさせない
+    private static bool CriticalSabotage()
+    {
+        var ship = ShipStatus.Instance;
+        if (!ship) return false;
+        var sys = ship.Systems;
+        if (sys.ContainsKey(SystemTypes.Reactor) && sys[SystemTypes.Reactor].TryCast<ICriticalSabotage>() is { IsActive: true }) return true;
+        return sys.ContainsKey(SystemTypes.LifeSupp) && sys[SystemTypes.LifeSupp].TryCast<LifeSuppSystemType>() is { IsActive: true };
+    }
+
+    // ---- 葬式会場 ----
+
+    private static readonly List<Annex.Door> DoorBuf = new();
+    private static readonly List<Annex.Door> DoorTry = new();
+    private Vector2 _riteAt; // ホスト: 儀式を始めた所 (深淵は会場へ移るので、成った時の抜け殻はここに残す)
+
+    // ホスト: 儀式を始めた場のある部屋の入り口に幕を掛け、会場を開く。部屋の外の場なら、いちばん近い入り口を持つ部屋
+    private void HostOpenHall()
+    {
+        _riteAt = Player.GetTruePosition();
+        var ship = ShipStatus.Instance;
+        DoorBuf.Clear();
+        var room = Terrain.TerrainDamage.RoomAt(_riteAt);
+        if (room) Annex.FindDoors(room, DoorBuf);
+        if (DoorBuf.Count == 0)
+        {
+            float best = float.MaxValue;
+            foreach (var r in ship.AllRooms)
+            {
+                if (!r || !r.roomArea) continue;
+                Annex.FindDoors(r, DoorTry);
+                foreach (var d in DoorTry)
+                {
+                    float dx = d.X - _riteAt.x, dy = d.Y - _riteAt.y, q = dx * dx + dy * dy;
+                    if (q >= best) continue;
+                    best = q;
+                    DoorBuf.Clear();
+                    DoorBuf.AddRange(DoorTry);
+                }
+            }
+        }
+        if (!Annex.HostOpen(FuneralHall.Kind, DoorBuf)) Plugin.Logger.LogWarning($"[Abyss] hall not opened (doors={DoorBuf.Count})");
+    }
+
+    // 会場が開いた (全員の端末で): 儀式をしている本人は祭壇の前へ移る
+    private static void OnHallOpened()
+    {
+        foreach (var a in All)
+        {
+            if (!a._rite) continue;
+            if (a.IsLocal) Annex.LocalPlace(FuneralHall.RiteX, FuneralHall.RiteY);
+            else if (a.IsBot && AmongUsClient.Instance.AmHost)
+            {
+                // ホストが動かすボットは自分では移れないので、ホストが運ぶ
+                a._botAway = true;
+                a.Player.NetTransform.SnapTo(FxMath.V2(FuneralHall.RiteX, FuneralHall.RiteY + BotRootLift));
+            }
+        }
+    }
+
+    private const float BotRootLift = 0.3636f; // 体の根は足元よりこれだけ上
+    private bool _botAway;
+
+    // 会場が閉じた (全員の端末で): ホストが運んだボットを儀式を始めた所へ戻す
+    private static void OnHallClosed()
+    {
+        foreach (var a in All)
+        {
+            if (!a._botAway) continue;
+            a._botAway = false;
+            if (a.Player) a.Player.NetTransform.SnapTo(FxMath.V2(a._riteAt.x, a._riteAt.y + BotRootLift));
+        }
+    }
 
     // 化物の戦いの舞台はスケルドだけ (試合の間は変わらないので 1 回だけ調べる)
     private static object _mapMatch;
@@ -229,12 +309,14 @@ public sealed class Abyss : RoleBase
             a._hostRiteStart = Time.time;
             Hearing.Self("rite_orin", 0.8f);
             PortKit.Notice(new Text("Abyss.RiteAlarm").With("s", (int)len).ToString());
+            if (AmongUsClient.Instance.AmHost) a.HostOpenHall();
         }
         else
         {
             StopLocalPeel(a.PlayerId);
             if (!a.IsLocal) PortKit.Notice(new Text("Abyss.RiteStopped").ToString());
             else if (a._riteAbility.InEffect) a._riteAbility.EndEffect();
+            Annex.HostShut();
         }
         Plugin.Logger.LogInfo($"[Abyss] rite {(on ? "start" : "stop")} by {a.PlayerId}");
     }
@@ -259,7 +341,7 @@ public sealed class Abyss : RoleBase
             DoneCall.Send(id);
             OnRiteDone(id);
             // 儀式が成った: 深淵は化物になり、体は抜け殻としてその場に残る
-            string no = Flight.Battle.HostStart(sender);
+            string no = Flight.Battle.HostStart(sender, a._riteAt);
             if (no != null) Plugin.Logger.LogWarning($"[Abyss] battle refused: {no}");
         });
 
@@ -276,6 +358,7 @@ public sealed class Abyss : RoleBase
         a._peelers.Clear();
         a._riteBlocked = true;
         StopLocalPeel(id);
+        Annex.HostShut();
         Hearing.Self("rite_curtain_fall", 0.8f);
         PortKit.Notice(new Text("Abyss.RiteDone").ToString());
         Plugin.Logger.LogInfo($"[Abyss] rite done by {id}");
@@ -318,6 +401,7 @@ public sealed class Abyss : RoleBase
         a._peelers.Clear();
         a._riteBlocked = true;
         StopLocalPeel(id);
+        Annex.HostShut();
         var me = PlayerControl.LocalPlayer;
         if (a.IsLocal)
         {
@@ -660,6 +744,7 @@ public sealed class Abyss : RoleBase
         if (All.Count > 0 && All[0] == this) CoffinArt.Tick(CheckEvery);
         if (_rite && AmongUsClient.Instance.AmHost) HostPeelTick();
         if (_rite) WarnTick();
+        if (_rite) FuneralHall.SetBloom(1f - (_riteEnds - Time.time) / RiteSeconds);
         // 完遂の返事も中止も届かなかった時に、本人が動けないまま残らないようにする
         if (_rite && IsLocal && Time.time > _riteEnds + 4f)
         {
