@@ -51,6 +51,10 @@ internal sealed class ModButton
     private TMPro.TextMeshPro _hint;
     private bool _hintShown;
     internal static bool HoldLearned;
+
+    // 連打を受けるボタン (綱引きなど)。出している間は、能力の 1 つ目のキーがこのボタンを押す (null = 無し)。
+    // 出した側が消す時に null へ戻す
+    internal static ModButton Mash;
     // 溜めた秒を 1 秒に 1 つ点す粒 (ボタンの縁の弧・溜めている間だけ)
     private GameObject _pipRoot;
     private SpriteRenderer[] _pips;
@@ -219,6 +223,7 @@ internal sealed class ModButton
         life.OnRelease(() =>
         {
             All.Remove(mb);
+            if (Mash == mb) Mash = null;
             // 待ち時間の表示で複製されたマテリアルは GameObject と一緒には消えない
             if (b && b.graphic) UnityEngine.Object.Destroy(b.graphic.material);
             // Destroy は遅れて効くので、先に並びから外す (同じフレームの並べ直しが消えかけのボタンを読んで落ちる)

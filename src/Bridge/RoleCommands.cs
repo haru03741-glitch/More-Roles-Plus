@@ -744,11 +744,11 @@ internal static class RoleCommands
             reply($"OK captive {Captive.Describe()}");
         });
 
-        TestBridge.Register("abyss", "[peel <深淵> <引き剥がす人> | cut <断つ人> <場の人>] 深淵の儀式の状態 / ホストがその人を引き剥がす側・場を断つ側へ入れる", (args, reply) =>
+        TestBridge.Register("abyss", "[peel <深淵> <引き剥がす人> [毎秒の連打] | cut <断つ人> <場の人>] 深淵の儀式の状態 / ホストがその人を引き剥がす側へ入れて連打させる (同じ番号なら深淵が引き返す・0 で外す)・場を断つ側へ入れる", (args, reply) =>
         {
             var a = args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
             if (a.Length >= 3 && a[0] == "peel" && byte.TryParse(a[1], out byte aid) && byte.TryParse(a[2], out byte pid))
-                Roles.Impostor.Abyss.HostTestPeel(aid, pid);
+                Roles.Impostor.Abyss.HostTestPeel(aid, pid, a.Length >= 4 && float.TryParse(a[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float rate) ? rate : 7f);
             else if (a.Length >= 3 && a[0] == "cut" && byte.TryParse(a[1], out byte cid) && byte.TryParse(a[2], out byte sid))
                 Roles.Impostor.Abyss.HostTestCut(cid, sid);
             reply($"OK abyss {Roles.Impostor.Abyss.Describe()}");

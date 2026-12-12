@@ -180,6 +180,12 @@ internal static class Keybinds
             else if (!Typing() && !UI.TextField.Typing) PressButton(s);
             return;
         }
+        // 連打を受けるボタンが出ている間は、能力の 1 つ目のキーをそのボタンへ回す (役職の能力より先)
+        if (Roles.ModButton.Mash is { } mash && mash.Transform && Roles.ModButton.HudShown && Down(Slot.Ability1))
+        {
+            if (!Typing() && !Emotes.Covered()) mash.Press(KeyCode.None);
+            return;
+        }
         int n = Math.Min(3, Roles.Abilities.Local.Count); // 能力の数だけ読む
         if (n == 0 || !Roles.ModButton.HudShown) return;
         for (int i = 0; i < n; i++)

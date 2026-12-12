@@ -514,6 +514,7 @@ internal static class CrewFlipLatePatch
     public static void Postfix()
     {
         CrewFlip.LateTick();
+        Overgrowth.LateTick();
         DrownFx.LateTick();
         Terrain.WaterWade.LateTick();
         Terrain.BodyCover.LateTick();
