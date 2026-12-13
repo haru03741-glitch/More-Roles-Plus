@@ -30,6 +30,8 @@ internal static class Overgrowth
         public bool Torn;                                   // 体が引き抜かれた後の、その場に残った根の殻
         public float TornAt;
         public Vector3 TornPos;
+        public bool Pinned;                                 // 体が引かれてずれても、重ね絵 (殻) はこの場に残す
+        public float PinX, PinY, PinZ;                      // 残す所 (人の位置からのずれ)
     }
 
     private static readonly List<Vine> Live = new();
@@ -68,6 +70,23 @@ internal static class Overgrowth
     {
         var v = Find(id);
         if (v != null && v.WitherLen <= 0f) v.Shake = FxMath.Min(1f, v.Shake + amount);
+    }
+
+    // 体が殻から引きずり出されている間: 重ね絵を今の場所に止め、体の動きに付いて行かせない。false = 体に付け直す
+    // sx/sy = 体を今ずらして見せている分 (ずれた後に付いた殻も、ずれる前の場所に置く)
+    internal static void Pin(byte id, bool on, float sx = 0f, float sy = 0f)
+    {
+        var v = Find(id);
+        if (v == null || v.Pinned == on || !v.T || !v.Pc) return;
+        v.Pinned = on;
+        if (on)
+        {
+            Vector3 p = v.T.position, c = v.Pc.transform.position;
+            v.PinX = p.x - sx - c.x;
+            v.PinY = p.y - sy - c.y;
+            v.PinZ = p.z - c.z;
+        }
+        else v.T.localPosition = FxMath.V3(0f, 0f, FrontZ);
     }
 
     internal static bool Has(byte id) => Find(id) != null;
@@ -200,10 +219,17 @@ internal static class Overgrowth
             bool on = v.Body.enabled && v.Pc.Visible;
             Show(v, t, on, dry);
             // 体の向きに合わせる (本編は歩く向きで体の絵だけを返す)
-            bool flip = v.Body.flipX;
+            bool flip = v.Pinned ? v.A.flipX : v.Body.flipX;
             if (v.A.flipX != flip) { v.A.flipX = flip; v.B.flipX = flip; }
             // 揺れ: 小さく左右に震えて減る
-            if (v.Shake > 0.001f)
+            if (v.Pinned)
+            {
+                v.Shake = FxMath.Max(0f, v.Shake - dt * 2.4f);
+                float s = v.Shake * 0.022f;
+                var c = v.Pc.transform.position;
+                v.T.position = FxMath.V3(c.x + v.PinX + s * FxMath.Sin(now * 47f), c.y + v.PinY + s * 0.4f * FxMath.Sin(now * 31f + 1.1f), c.z + v.PinZ);
+            }
+            else if (v.Shake > 0.001f)
             {
                 v.Shake = FxMath.Max(0f, v.Shake - dt * 2.4f);
                 float s = v.Shake * 0.035f;

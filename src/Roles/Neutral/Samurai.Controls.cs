@@ -570,7 +570,7 @@ internal static class SamuraiDashPatch
     public static void Postfix(PlayerPhysics __instance)
     {
         // 吹っ飛ばされている・のけぞっている間 (役職によらない)
-        if (__instance.AmOwner && __instance.myPlayer && DuelTumble.Velocity(__instance.myPlayer.PlayerId, out var tumbleVel))
+        if (__instance.myPlayer && (__instance.AmOwner || DuelTumble.HostMoves(__instance.myPlayer)) && DuelTumble.Velocity(__instance.myPlayer.PlayerId, out var tumbleVel))
         {
             __instance.body.velocity = tumbleVel;
             return;

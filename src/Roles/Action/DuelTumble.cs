@@ -43,6 +43,8 @@ internal static partial class DuelTumble
         public SpriteRenderer Shadow;    // 浮いている間の床の影 (根の子・使い回す)
         public IntPtr ShadowOwner;       // 影を付けた人 (同じ番号に別の人が入ったら作り直す)
         public float NextDust;
+        public bool Thrown;              // 向きを決めて放られた
+        public float OffX, OffY;         // 飛び始めのずれ (根の手元の座標・着地までに消える)
     }
 
     private static readonly State[] States = new State[256];
@@ -114,11 +116,15 @@ internal static partial class DuelTumble
         (w, v) => { w.Write((byte)v.Dx); w.Write((byte)v.Dy); }, r => ((sbyte)r.ReadByte(), (sbyte)r.ReadByte()),
         (sender, v) => { if (sender) Trip(sender.PlayerId, v.Dx / 127f, v.Dy / 127f); });
 
-    internal static void Launch(byte id, byte from)
+    // dirX/dirY = 飛ばす向き (0, 0 なら from から離れる向き)。offX/offY = 体をずらして見せていた所から飛ばす時のずれ (世界の単位・着地までに消える)
+    internal static void Launch(byte id, byte from, float dirX = 0f, float dirY = 0f, float offX = 0f, float offY = 0f)
     {
-        var s = Begin(id, from, Mode.Launch);
+        var s = Begin(id, from, Mode.Launch, dirX, dirY);
         if (s == null) return;
         Launches++;
+        s.Thrown = dirX != 0f || dirY != 0f;
+        s.OffX = offX / s.Scale;
+        s.OffY = offY / s.Scale;
         var pc = s.Pc;
         try { pc.MyPhysics.Animations.PlayIdleAnimation(); }
         catch (Exception e) { Plugin.Logger.LogWarning($"tumble idle: {e.Message}"); }
@@ -159,6 +165,8 @@ internal static partial class DuelTumble
         s.Spin = s.Dx >= 0f ? -1f : 1f;
         s.Mode = mode;
         s.T0 = Time.time;
+        s.Thrown = false;
+        s.OffX = s.OffY = 0f;
         s.Tech = s.TechSpent = s.Landed = false;
         s.Pc = pc;
         if (s.Shadow && s.ShadowOwner != pc.Pointer)
@@ -242,6 +250,10 @@ internal static partial class DuelTumble
     internal static bool Posing(byte id) => _live > 0 && States[id] is { } s && s.Mode != Mode.None;
 
     internal static bool AnyLive => _live > 0;
+
+    // 放られたダミーは、飛ばす本人の端末が無いのでホストが体を動かす
+    internal static bool HostMoves(PlayerControl pc) =>
+        _live > 0 && States[pc.PlayerId] is { Mode: Mode.Launch, Thrown: true } && pc.isDummy && AmongUsClient.Instance.AmHost;
 
     private static float LaunchLen(State s) => Air + (s.Tech ? TechRise : Bounce + Slide + Rise);
 
@@ -470,7 +482,15 @@ internal static partial class DuelTumble
     {
         float lift = h / s.Scale;
         var off = FxMath.RotateZ(ang, s.Px, s.Py);
-        float ox = s.Px - off.x, oy = s.Py - off.y + lift;
+        float ox = s.Px - off.x, oy = s.Py - off.y + lift, nx = 0f, ny = 0f;
+        if (s.OffX != 0f || s.OffY != 0f)
+        {
+            float left = FxMath.Clamp01(1f - (Time.time - s.T0) / Air);
+            nx = s.OffX * left;
+            ny = s.OffY * left;
+            ox += nx;
+            oy += ny;
+        }
         var rot = FxMath.RotZ(ang);
         if (s.Body)
         {
@@ -482,7 +502,7 @@ internal static partial class DuelTumble
             s.Cos.localPosition = FxMath.V3(s.CosBase.x + ox, s.CosBase.y + oy, s.CosBase.z);
             s.Cos.localRotation = rot;
         }
-        if (s.Names) s.Names.localPosition = FxMath.V3(s.NamesBase.x, s.NamesBase.y + lift, s.NamesBase.z);
+        if (s.Names) s.Names.localPosition = FxMath.V3(s.NamesBase.x + nx, s.NamesBase.y + lift + ny, s.NamesBase.z);
     }
 
     private static void End(State s)

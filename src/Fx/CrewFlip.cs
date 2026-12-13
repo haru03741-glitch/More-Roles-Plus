@@ -62,6 +62,12 @@ internal static partial class CrewFlip
         public float UnderZ = float.NaN;          // 後ろの層を置く世界の奥行き (NaN = 体のすぐ奥)
         public float Lift;                        // 体と着せ替えを持ち上げる高さ (絵の単位・宙に浮かせて運ぶ時)
         public bool Ghost;                        // 幽霊の体 (死んでいるのが当たり前)
+        public int Held = -1;                     // 0 以上 = 時間で進めず、この絵で止める (使い手が毎フレーム選ぶ)
+        public float BodyPar, CosPar, BodyParZ = 1f, CosParZ = 1f; // 体の絵と着せ替えの親の世界の倍率 (ずらす時に 1 回測る・Z は奥行き)
+        public float Sx, Sy, Sz;                  // 体と着せ替えを今ずらしている分 (世界の単位)
+        public float Bsx, Bsy, Bsz, Csx, Csy, Csz; // そのうち体の絵・着せ替えの位置に足し終えた分 (それぞれの親の単位)
+        public Transform Names;                   // 名前の札 (体をずらしている間は一緒に動かす)
+        public float Nsx, Nsy, NamesPar, Sn;
         public sbyte Face = -1;                   // 向かせる向き (-1 = 本編の向きのまま・0 = 右・1 = 左)。歩く向きと逆を向いたまま下がる姿に
     }
 
@@ -86,7 +92,8 @@ internal static partial class CrewFlip
     // fallen = 倒れる流し方 (服と、頭の無い絵へ移る時の帽子・バイザーを周りへ落とす。流している間に死んだら倒れた姿のまま死体になる)
     // reverse = 終わりのコマから始めのコマへ、seconds の間に流しきる (倒れた姿から起き上がる)。回る連番には使わない
     // ghost = 幽霊の体の絵を描き替える (幽霊の画面にだけ見える。死んでいても止めない)
-    internal static bool Play(PlayerControl pc, string name, float seconds = 0f, bool fallen = false, bool reverse = false, bool ghost = false)
+    // from = 連番をこのコマ (24fps の番号) から流し始める
+    internal static bool Play(PlayerControl pc, string name, float seconds = 0f, bool fallen = false, bool reverse = false, bool ghost = false, int from = 0)
     {
         Clip c = Find(name);
         if (!pc || c == null || pc.Data == null || pc.Data.IsDead != ghost || pc.inVent || pc.cosmetics == null) { Refused++; return false; }
@@ -104,6 +111,7 @@ internal static partial class CrewFlip
 
         var s = new Show { Pc = pc, Id = id, C = c, Start = Time.time, Body = body, Cos = cos.transform, Fallen = fallen, Ghost = ghost };
         s.Until = seconds > 0f ? s.Start + seconds : 0f;
+        if (from > 0) s.Start -= from / Fps;
         if (reverse) s.Rate = seconds > 0f ? -c.Seq.Length / (Fps * seconds) : -1f;
         s.Skin = cos.skin ? cos.skin.layer : null;
         // 頭の動きは絵の単位 (100 px = 1) なので、着せ替えの親の単位へ直す (体の絵は縮めて置かれている)
@@ -114,7 +122,7 @@ internal static partial class CrewFlip
         Live.Add(s);
         Played++;
         Hide(s);
-        Frame(s, Tick(s, s.Start));
+        Frame(s, reverse ? Tick(s, s.Start) : from);
         Feet(s);
         body.sprite = c.Sprites[s.Cur];
         if (c.Mirror) body.flipX = !s.Flip;
@@ -156,6 +164,105 @@ internal static partial class CrewFlip
                 Feet(s);
                 if (s.Cur >= 0) Head(s, s.Cur);
             }
+    }
+
+    // 流している連番を時間で進めず、この絵で止める (使い手が引き具合などで絵を選ぶ時。毎フレーム呼んでよい)
+    internal static void Pose(byte id, int frame)
+    {
+        foreach (var s in Live)
+            if (s.Id == id && frame >= 0 && frame < s.C.Sprites.Length)
+            {
+                s.Held = frame;
+                if (frame != s.Cur) Set(s, frame);
+            }
+    }
+
+    // 流している間、体と着せ替えと名前の札を本当の位置からこれだけ (世界の単位) ずらして見せる。毎フレーム呼んでよい。
+    // names = 名前の札だけさらに持ち上げる高さ (体を寄せ合って札が重なる時)
+    internal static void Shift(byte id, float x, float y, float z, float names = 0f)
+    {
+        foreach (var s in Live)
+            if (s.Id == id && (s.Sx != x || s.Sy != y || s.Sz != z || s.Sn != names))
+            {
+                s.Sx = x;
+                s.Sy = y;
+                s.Sz = z;
+                s.Sn = names;
+                Slide(s);
+            }
+    }
+
+    // 流している人の体の絵の原点 (ずらしと足元合わせを除いた世界の位置) と、絵の 1 単位が世界の何単位か
+    internal static bool Rest(byte id, out Vector3 at, out float scale)
+    {
+        foreach (var s in Live)
+            if (s.Id == id && s.Body)
+            {
+                var t = s.Body.transform;
+                var p = t.position;
+                Measure(s);
+                float par = s.BodyPar;
+                scale = FxMath.Abs(t.localScale.y) * par;
+                at = FxMath.V3(p.x - (s.Bx + s.Bsx) * par, p.y - (s.By + s.Bsy) * par, p.z - s.Bsz * s.BodyParZ);
+                return true;
+            }
+        at = default;
+        scale = 0f;
+        return false;
+    }
+
+    private static void Measure(Show s)
+    {
+        if (s.BodyPar > 0f) return;
+        var b = s.Body ? s.Body.transform.parent : null;
+        var c = s.Cos ? s.Cos.parent : null;
+        s.BodyPar = b ? FxMath.Abs(b.lossyScale.y) : 1f;
+        s.CosPar = c ? FxMath.Abs(c.lossyScale.y) : 1f;
+        if (s.BodyPar < 0.001f) s.BodyPar = 1f;
+        s.BodyParZ = b ? FxMath.Abs(b.lossyScale.z) : 1f;
+        s.CosParZ = c ? FxMath.Abs(c.lossyScale.z) : 1f;
+        if (s.BodyParZ < 0.001f) s.BodyParZ = 1f;
+        if (s.CosParZ < 0.001f) s.CosParZ = 1f;
+        var root = s.Pc ? s.Pc.transform : null;
+        s.Names = root ? root.Find("Names") : null;
+        s.NamesPar = root ? FxMath.Abs(root.lossyScale.y) : 1f;
+        if (s.NamesPar < 0.001f) s.NamesPar = 1f;
+        if (s.CosPar < 0.001f) s.CosPar = 1f;
+    }
+
+    // ずらしの分を、体の絵と着せ替えのそれぞれの親の単位で足し直す
+    private static void Slide(Show s)
+    {
+        Measure(s);
+        if (s.Body)
+        {
+            var t = s.Body.transform;
+            float par = s.BodyPar;
+            var p = t.localPosition;
+            float x = s.Sx / par, y = s.Sy / par, z = s.Sz / s.BodyParZ;
+            t.localPosition = FxMath.V3(p.x + x - s.Bsx, p.y + y - s.Bsy, p.z + z - s.Bsz);
+            s.Bsx = x;
+            s.Bsy = y;
+            s.Bsz = z;
+        }
+        if (s.Cos)
+        {
+            float par = s.CosPar;
+            var p = s.Cos.localPosition;
+            float x = s.Sx / par, y = s.Sy / par, z = s.Sz / s.CosParZ;
+            s.Cos.localPosition = FxMath.V3(p.x + x - s.Csx, p.y + y - s.Csy, p.z + z - s.Csz);
+            s.Csx = x;
+            s.Csy = y;
+            s.Csz = z;
+        }
+        if (s.Names)
+        {
+            var p = s.Names.localPosition;
+            float x = s.Sx / s.NamesPar, y = (s.Sy + s.Sn) / s.NamesPar;
+            s.Names.localPosition = FxMath.V3(p.x + x - s.Nsx, p.y + y - s.Nsy, p.z);
+            s.Nsx = x;
+            s.Nsy = y;
+        }
     }
 
     internal static void Stop(byte id)
@@ -268,8 +375,12 @@ internal static partial class CrewFlip
         var seq = s.C.Seq;
         int n = seq.Length;
         if (tick >= n) tick = s.C.Loop >= 0 && s.C.Loop < n ? s.C.Loop + (tick - n) % (n - s.C.Loop) : n - 1;
-        int f = seq[tick];
-        if (f == s.Cur) return;
+        int f = s.Held >= 0 ? s.Held : seq[tick];
+        if (f != s.Cur) Set(s, f);
+    }
+
+    private static void Set(Show s, int f)
+    {
         s.Cur = s.Last = f;
         Head(s, f);
         if (s.C.Oxs != null) Feet(s);
@@ -340,6 +451,11 @@ internal static partial class CrewFlip
             // 流している間に死んだ: 今の姿のまま死体になる。生きていれば落ちた物は少し待って消える
             if (s.Pc && s.Pc.Data != null && s.Pc.Data.IsDead && s.Body) FallenCorpse.Corpse(s.Pc, s.C.Sprites[s.Last], s.Body, s.C.Mirror ? !s.Flip : s.Flip);
             else FallenCorpse.Ended(s.Id);
+        }
+        if (s.Sx != 0f || s.Sy != 0f || s.Sz != 0f || s.Sn != 0f)
+        {
+            s.Sx = s.Sy = s.Sz = s.Sn = 0f;
+            Slide(s);
         }
         if (s.Cos && (s.Cx != 0f || s.Cy != 0f))
         {
@@ -513,6 +629,7 @@ internal static class CrewFlipLatePatch
 {
     public static void Postfix()
     {
+        PullFree.LateTick();
         CrewFlip.LateTick();
         Overgrowth.LateTick();
         DrownFx.LateTick();

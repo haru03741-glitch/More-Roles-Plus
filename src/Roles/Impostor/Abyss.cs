@@ -179,11 +179,11 @@ public sealed class Abyss : RoleBase
             All.Remove(this);
             // 儀式の最中に役職が外れた時も、会場に人を残さない
             if (_rite) Annex.HostShut();
+            PullFree.Drop(PlayerId);
             if (_kneeling && CrewFlip.ClipOf(PlayerId) == KneelClip) CrewFlip.Stop(PlayerId);
             Overgrowth.Drop(PlayerId);
-            // 掴んでいた人の姿勢と根の束を残さない
+            // 掴んでいた人の姿勢と手を残さない
             SetPullers(0);
-            TautRoots.ReleaseAll(PlayerId);
             if (_resistOwner == PlayerId) DropResistButton();
             if (All.Count == 0) { DropPeelButton(); ClearCut(); TestPull.Clear(); TapBudget.Clear(); _testResist = 0f; }
         });
@@ -259,7 +259,7 @@ public sealed class Abyss : RoleBase
             {
                 // ホストが動かすボットは自分では移れないので、ホストが運ぶ
                 a._botAway = true;
-                a.Player.NetTransform.SnapTo(FxMath.V2(FuneralHall.RiteX, FuneralHall.RiteY + BotRootLift));
+                a.Player.NetTransform.RpcSnapTo(FxMath.V2(FuneralHall.RiteX, FuneralHall.RiteY + BotRootLift));
             }
         }
     }
@@ -274,7 +274,7 @@ public sealed class Abyss : RoleBase
         {
             if (!a._botAway) continue;
             a._botAway = false;
-            if (a.Player) a.Player.NetTransform.SnapTo(FxMath.V2(a._riteAt.x, a._riteAt.y + BotRootLift));
+            if (a.Player) a.Player.NetTransform.RpcSnapTo(FxMath.V2(a._riteAt.x, a._riteAt.y + BotRootLift));
         }
     }
 
@@ -457,9 +457,10 @@ public sealed class Abyss : RoleBase
         else if (d < -0.005f && mask != 0u) Overgrowth.Tug(id, 0.15f);
         a._peel = peel;
         a.SetPullers(mask);
+        a.ShowPull();
     }
 
-    // 掴んでいる人が替わった (全員の端末で): 新しく掴んだ人は深淵の横で体を反らせて根を引き、離した人は姿勢を戻す
+    // 掴んでいる人が替わった (全員の端末で)
     private void SetPullers(uint mask)
     {
         uint was = _peelMask;
@@ -469,43 +470,19 @@ public sealed class Abyss : RoleBase
         for (int i = 0; i < 32; i++)
         {
             uint bit = 1u << i;
-            bool on = (mask & bit) != 0, before = (was & bit) != 0;
-            if (on == before) continue;
+            if ((mask & bit) == 0 || (was & bit) != 0) continue;
             var p = PortKit.ById((byte)i);
-            if (!p) continue;
-            if (on) { PullPose(p, true); Hearing.At("funeral_cloth", p.GetTruePosition().x, p.GetTruePosition().y, 6f, 0.5f); }
-            else
-            {
-                PullPose(p, false);
-                TautRoots.Release(p.PlayerId, PlayerId);
-            }
+            if (p) Hearing.At("funeral_cloth", p, 6f, 0.5f);
         }
+        ShowPull();
     }
 
-    private const string PullClip = "rootpull", ThrowClip = "rootthrow";
+    private const int KneelLoop = 8;         // うずくまる連番の、うずくまり終えて息をしている所のコマ
 
-    private void PullPose(PlayerControl p, bool on)
+    // 掴んでいる人と目盛りを姿へ渡す (全員の端末で)。掴んだ人は体ごと深淵を引き、深淵は目盛りの分だけ殻から出てくる
+    private void ShowPull()
     {
-        if (on)
-        {
-            if (CrewFlip.ClipOf(p.PlayerId) != PullClip) CrewFlip.Play(p, PullClip);
-            CrewFlip.Face(p.PlayerId, Player && Player.transform.position.x < p.transform.position.x);
-        }
-        else if (CrewFlip.ClipOf(p.PlayerId) == PullClip) CrewFlip.Stop(p.PlayerId);
-    }
-
-    // 毎 tick (全員の端末で): 掴んでいる人ごとに根の束を張る (張り = 目盛り・切れた割合 = 目盛り)
-    private void TickRoots()
-    {
-        if (_peelMask == 0 || !_rite || !Player) return;
-        for (int i = 0; i < 32; i++)
-        {
-            if ((_peelMask & (1u << i)) == 0) continue;
-            var p = PortKit.ById((byte)i);
-            if (!p) continue;
-            if (CrewFlip.ClipOf(p.PlayerId) != PullClip) PullPose(p, true);
-            TautRoots.Set(p, Player, 0.55f + 0.45f * _peel, _peel * 0.999f);
-        }
+        if (Player) PullFree.Set(Player, _rite ? _peelMask : 0u, _peel, KneelClip, KneelLoop);
     }
 
     // 引き剥がされた (ホスト → 全員)。mask = 引き剥がした人 (その人にだけ正体が分かる)
@@ -539,29 +516,26 @@ public sealed class Abyss : RoleBase
 
     private const float ThrowSeconds = 1.3f; // 投げ飛ばされて起き上がるまで (吹っ飛びの空中・跳ね・滑り・起き上がり)
 
-    // 剥がれた (全員の端末で): 根が全部切れ、掴んでいた人は踏み込んで投げる。深淵の体は根の殻から抜けて投げ飛ばされ、殻はその場で崩れる
+    // 剥がれた (全員の端末で): 残った根が全部切れ、掴んでいた人は引いた勢いのまま後ろへ放る。
+    // 深淵の体は根の殻から抜けて掴んでいた人の頭の上を越えて飛び、殻はその場で崩れる
     private void Rip(uint mask)
     {
         byte thrower = 255;
         for (int i = 0; i < 32; i++)
         {
             if ((mask & (1u << i)) == 0) continue;
-            var p = PortKit.ById((byte)i);
-            if (!p) continue;
-            if (thrower == 255) thrower = (byte)i;
-            TautRoots.SnapAll(p.PlayerId, PlayerId);
-            bool left = Player && Player.transform.position.x < p.transform.position.x;
-            CrewFlip.Stop(p.PlayerId);
-            if (CrewFlip.Play(p, ThrowClip)) CrewFlip.Face(p.PlayerId, left);
+            if (!PortKit.ById((byte)i)) continue;
+            thrower = (byte)i;
+            break;
         }
-        SetPullers(0);
-        _peelMask = 0;
         Overgrowth.Tear(PlayerId);
+        float dir = PullFree.Tear(PlayerId, out float sx, out float sy);
+        SetPullers(0);
         _kneeling = false;
         _kneelUntil = 0f;
         _unrooting = false;
         if (CrewFlip.ClipOf(PlayerId) == KneelClip) CrewFlip.Stop(PlayerId);
-        if (thrower != 255 && Player) DuelTumble.Launch(PlayerId, thrower);
+        if (thrower != 255 && Player) DuelTumble.Launch(PlayerId, thrower, dir, 0f, sx, sy);
         else Unroot();
     }
 
@@ -782,6 +756,7 @@ public sealed class Abyss : RoleBase
         foreach (var a in All)
             sb.Append($"[{a.PlayerId} spent={a._spent} n={a.Gathered}/{a._needed} shown={Captive.AllShownBy(a.PlayerId)} rite={a._rite} left={(a._rite ? a._riteEnds - Time.time : 0f):F1} peel={a._peel:F2}x{a._peelCount} peelers={a._peelers.Count} grow={a.RiteProgress:F2} vine={Overgrowth.Has(a.PlayerId)} blocked={a._riteBlocked} near={a._nearSite}] ");
         foreach (var kv in CutProgress) sb.Append($"cut[{kv.Key}]={kv.Value:F1} ");
+        sb.Append($"pull={PullFree.Describe()} ");
         return sb.Append($"cutters={Cutters.Count} localPeel={_localPeeling} localCut={_localCutting} bound={LocalBound}").ToString();
     }
 
@@ -892,18 +867,23 @@ public sealed class Abyss : RoleBase
         if (!holding) return;
         // 掴んでいる間: カメラが寄り、画面のどこを押しても引く
         UI.TugHud.Keep(near._peel, "Abyss.TugPull");
-        for (int n = UI.TugHud.TakePresses(); n > 0; n--) Tap(near.PlayerId);
+        for (int n = UI.TugHud.TakePresses(); n > 0; n--)
+        {
+            Tap(near.PlayerId);
+            PullFree.Kick(near.PlayerId);
+        }
         FlushTaps();
     }
 
-    private const float GripGap = 1.0f; // 掴む人の足元と深淵の足元の横の間 (伸ばした手が体に届く)
+    private const float GripGap = 0.95f; // 掴む人の足元と深淵の足元の横の間 (姿は体に手が掛かる所へ寄せて見せるので、名前が重ならない程度に空ける)
 
-    // 掴んだ: 深淵の横 (来た側) へ詰めて、根に手を掛ける
+    // 掴んだ: 深淵の横 (来た側。先に引いている人がいればその人と同じ側) へ詰めて、体に手を掛ける
     private static void StepIn(PlayerControl me, PlayerControl abyss)
     {
         if (!me || !abyss) return;
         Vector2 a = abyss.GetTruePosition(), m = me.GetTruePosition();
-        float side = m.x >= a.x ? 1f : -1f;
+        float lead = PullFree.SideOf(abyss.PlayerId);
+        float side = lead != 0f ? -lead : m.x >= a.x ? 1f : -1f;
         var to = FxMath.V2(a.x + side * GripGap, a.y);
         if (!Pusher.CanStand(to)) return;
         // 壁や幕を挟んだ向こうへは詰めない
@@ -943,7 +923,7 @@ public sealed class Abyss : RoleBase
         if (hold)
         {
             if (!CrewFlip.IsPlaying(PlayerId)) _kneeling = CrewFlip.Play(Player, KneelClip);
-            bool posed = CrewFlip.ClipOf(PlayerId) == KneelClip;
+            bool posed = CrewFlip.ClipOf(PlayerId) == KneelClip || PullFree.Holds(PlayerId);
             if (_rite || Husk) _unrooting = false;
             if (posed && (_rite || Husk)) Overgrowth.Grow(Player, _rite ? RiteProgress : 1f);
             else if (!posed) Overgrowth.Drop(PlayerId);
@@ -955,6 +935,7 @@ public sealed class Abyss : RoleBase
             _kneeling = false;
             _kneelUntil = 0f;
             _unrooting = false;
+            PullFree.Drop(PlayerId);
             Overgrowth.Drop(PlayerId);
             if (CrewFlip.ClipOf(PlayerId) == KneelClip) CrewFlip.Stop(PlayerId);
         }
@@ -1026,7 +1007,7 @@ public sealed class Abyss : RoleBase
         if (_rite && AmongUsClient.Instance.AmHost) HostPeelTick();
         if (_rite) WarnTick();
         if (_rite) FuneralHall.SetBloom(1f - (_riteEnds - Time.time) / RiteSeconds);
-        if (_rite) TickRoots();
+        if (_peelMask != 0) ShowPull();
         Kneel();
         // 完遂の返事も中止も届かなかった時に、本人が動けないまま残らないようにする
         if (_rite && IsLocal && Time.time > _riteEnds + 4f)
