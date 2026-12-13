@@ -283,6 +283,21 @@ internal static class DevCommands
             reply($"OK dummy spawned={made}");
         });
 
+        TestBridge.Register("dwear", "<番号> <帽子の番目> [服の番目] [顔の番目] ダミーに着せ替えを付ける (ホストのみ・番目 = 本編の一覧の並び)", (args, reply) =>
+        {
+            var a = args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            byte pid = 0;
+            var p = a.Length >= 2 && byte.TryParse(a[0], out pid) ? Player(pid) : null;
+            var hm = HatManager.Instance;
+            if (!p || !hm || !AmongUsClient.Instance.AmHost) { reply("ERR dwear <番号> <帽子> [服] [顔]"); return; }
+            int At(int k, int n) => a.Length > k && int.TryParse(a[k], out int v) ? Math.Clamp(v, 0, n - 1) : 0;
+            string hat = hm.allHats[At(1, hm.allHats.Length)].ProductId, skin = hm.allSkins[At(2, hm.allSkins.Length)].ProductId, visor = hm.allVisors[At(3, hm.allVisors.Length)].ProductId;
+            p.RpcSetHat(hat);
+            p.RpcSetSkin(skin);
+            p.RpcSetVisor(visor);
+            reply($"OK dwear {pid} {hat} {skin} {visor}");
+        });
+
         TestBridge.Register("dwalk", "<番号> <x> <y> ダミーをそこへ歩かせる (ホストのみ・まっすぐ進む)", (args, reply) =>
         {
             var a = args.Split(' ', StringSplitOptions.RemoveEmptyEntries);

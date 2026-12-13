@@ -59,8 +59,8 @@ internal static unsafe class ModelBank
 
     // 映像の置き物 (鯨幕の片側・幕の奥の光・縒った根の節)。船ではないので Names に入れない。
     // 1 番は光の柱で、形のファイルは持たない (戦いの柱と同じ描き方で出す)
-    internal static readonly string[] PropNames = { "gate", null, "gatelight", "rootseg" };
-    internal const int Gate = 0, Pillar = 1, GateView = 2, RootSeg = 3;
+    internal static readonly string[] PropNames = { "gate", null, "gatelight", "rootseg", "gatelight" };
+    internal const int Gate = 0, Pillar = 1, GateView = 2, RootSeg = 3, GateCity = 4;
     private static readonly Model[] Props = new Model[PropNames.Length];
     private static readonly bool[] PropFailed = new bool[PropNames.Length];
     internal static Model GetProp(int id)
@@ -69,6 +69,8 @@ internal static unsafe class ModelBank
         if (Props[id] != null && Props[id].Mesh) return Props[id];
         Props[id] = Load(PropNames[id]);
         if (Props[id] == null) PropFailed[id] = true;
+        // 幕の奥の街は画面いっぱいの板で描くので、どこを向いていても描く範囲から外れないようにする
+        else if (id == GateCity) Props[id].Mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 1e5f);
         return Props[id];
     }
 

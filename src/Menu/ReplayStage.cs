@@ -116,7 +116,7 @@ internal static class ReplayStage
         return true;
     }
 
-    private static PoolablePlayer Proto()
+    internal static PoolablePlayer Proto()
     {
         var egm = Object.FindObjectOfType<EndGameManager>();
         if (egm && egm.PlayerPrefab) return egm.PlayerPrefab;

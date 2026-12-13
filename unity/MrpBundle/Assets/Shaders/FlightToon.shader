@@ -76,6 +76,8 @@ Shader "MRP/FlightToon"
             float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             sampler2D _BossTex;    // 化物の肌の地図: rgb = 色・a = 厚み (0 薄い..1 厚い)
             sampler2D _BossNrm;    // rg = 面に沿った法線・b = 濡れ・a = くぼみの陰
+            sampler2D _MrpMournTex; // 遺影に写す人の立ち絵を横 1 列に並べた絵 (透明な所 = 背景)
+            float _MrpMournN;       // 並んでいる人数 (0 = 誰でもない人を描く)
             #define SKIN_UV 0.01   // 肌の地図の座標は 100 倍で書き出してある
 
             #define UV_FLAG 32.0
@@ -566,34 +568,57 @@ Shader "MRP/FlightToon"
                 else if (mat > 18.5 && mat < 19.5)
                 {
                     // 19 = 褪せた遺影の写真 (模様の座標 x = 横 -1..1 + 4 × 写真の番号・y = 下 0 → 上 1)。
-                    // 誰でもない人の上半身 (髪・顔の陰影・襟元・黒い服) が色の抜けた写真の中でにじむ。目鼻ははっきり描かない。
+                    // 写す人が渡されていれば、番号ごとにその中の 1 人の立ち絵を使う (番号 0 = 真ん中の大きな遺影 = 先頭の人)。
+                    // いなければ誰でもない人の上半身 (髪・顔の陰影・襟元・黒い服) が色の抜けた写真の中でにじむ。目鼻ははっきり描かない。
                     // にじみの幅は画面の 1 画素の大きさより狭くしない (遠目でちらつかない)
                     float sd = floor((uvp.x + 2.0) / 4.0);
                     float x = uvp.x - 4.0 * sd, y = uvp.y;
                     float h1 = Hash12(float2(sd, 3.7)), h2 = Hash12(float2(sd, 8.1)), h3 = Hash12(float2(sd, 1.3));
-                    float bl = 0.05 + 0.05 * h3 + max(fwidth(x), fwidth(y)) * 1.5;
-                    float cx = x - (h1 - 0.5) * 0.12;
-                    float hx = cx / (0.26 + 0.05 * h2), hy = (y - 0.6) / (0.2 + 0.03 * h1);
-                    float head = 1.0 - smoothstep(1.0 - bl * 3.0, 1.0 + bl * 3.0, length(float2(hx, hy)));
-                    float hair = 1.0 - smoothstep(1.0 - bl * 3.0, 1.0 + bl * 3.0, length(float2(hx / 1.13, (hy - 0.16 - 0.1 * h2) / 1.1)));
-                    float hairline = smoothstep(0.7 + 0.06 * h2 - bl, 0.7 + 0.06 * h2 + bl, y + abs(cx) * (0.35 + 0.4 * h3));
-                    float sw = 0.8 * sqrt(saturate((0.43 - y) / 0.2));
-                    float body = (1.0 - smoothstep(sw - bl, sw + bl, abs(cx))) * (1.0 - smoothstep(0.4, 0.46, y));
-                    float neck = (1.0 - smoothstep(0.08, 0.08 + bl, abs(cx))) * smoothstep(0.34, 0.38, y) * (1.0 - smoothstep(0.46, 0.5, y));
-                    float collar = (1.0 - smoothstep(0.0, bl * 2.0, abs(cx) - (0.42 - y) * 0.55)) * smoothstep(0.18, 0.26, y) * body;
-                    float socket = exp(-(pow((abs(cx) - 0.1) / (0.06 + bl), 2.0) + pow((y - 0.62) / (0.035 + bl * 0.5), 2.0)));
                     float g = 0.74 + 0.1 * y - 0.18 * dot(float2(x, y - 0.5), float2(x, y - 0.5));
-                    g = lerp(g, 0.16 + 0.08 * h1, saturate(hair));
-                    float facev = 0.72 + 0.12 * (cx / 0.26) * (h2 - 0.5) - 0.24 * socket;
-                    g = lerp(g, facev, head * (1.0 - hairline));
-                    g = lerp(g, 0.42, neck);
-                    g = lerp(g, 0.1 + 0.06 * h3, saturate(body));
-                    g = lerp(g, 0.7, collar);
-                    // 褪せ・粒子・細かい傷 (寄った時だけ)
                     float grain = (Noise3(float3(uvp * 60.0, sd)).x - 0.5) * 0.1 * near;
                     float scratch = (1.0 - smoothstep(0.0, 0.03, abs(frac(x * 3.1 + y * 0.7 + h1 * 5.0) - 0.5))) * step(0.75, Noise3(float3(x * 2.0, y * 9.0, sd)).y) * near;
-                    g = saturate(lerp(g, 0.62, 0.2) + grain + scratch * 0.3);
-                    base *= g * float3(1.0, 0.95, 0.86);
+                    if (_MrpMournN > 0.5)
+                    {
+                        // 写真ごとに寄りと位置を少し変える (同じ人の写真が並んでも焼き増しに見えない)。真ん中は変えない
+                        float vary = step(0.5, sd);
+                        float zoom = 1.0 - 0.16 * h2 * vary;
+                        float who = floor(fmod(sd, _MrpMournN) + 0.5);
+                        // 升の縦 1 : 横 1.2・写真の縦 1 : 横 0.79 なので、写真の横半分は升の幅の 0.329
+                        float2 muv = float2((who + 0.5 + (x + (h1 - 0.5) * 0.16 * vary) * 0.329 * zoom) / _MrpMournN, 0.5 + (y - 0.5) * zoom + (h3 - 0.5) * 0.05 * vary);
+                        float2 mk = float2(0.329 * zoom / _MrpMournN, zoom);
+                        half4 m = tex2Dgrad(_MrpMournTex, muv, du1 * mk, du2 * mk);
+                        // 褪せた色: 誰か分かる分だけ体の色を残し、黒は浮かせて白は黄ばませる
+                        float lum = dot(m.rgb, float3(0.3, 0.59, 0.11));
+                        float3 man = lerp(lum.xxx, m.rgb, 0.42 - 0.14 * h3);
+                        // 写真館の灯り: 左上から当たり、右下は沈む
+                        man *= 1.05 + 0.16 * (y - 0.5) - 0.14 * x;
+                        float3 ph = g * (1.0 - m.a) + man;
+                        ph = lerp(ph, 0.6, 0.13 + 0.1 * h1 * vary) + grain + scratch * 0.3;
+                        base *= saturate(ph) * float3(1.0, 0.95, 0.86);
+                    }
+                    else
+                    {
+                        float bl = 0.05 + 0.05 * h3 + max(fwidth(x), fwidth(y)) * 1.5;
+                        float cx = x - (h1 - 0.5) * 0.12;
+                        float hx = cx / (0.26 + 0.05 * h2), hy = (y - 0.6) / (0.2 + 0.03 * h1);
+                        float head = 1.0 - smoothstep(1.0 - bl * 3.0, 1.0 + bl * 3.0, length(float2(hx, hy)));
+                        float hair = 1.0 - smoothstep(1.0 - bl * 3.0, 1.0 + bl * 3.0, length(float2(hx / 1.13, (hy - 0.16 - 0.1 * h2) / 1.1)));
+                        float hairline = smoothstep(0.7 + 0.06 * h2 - bl, 0.7 + 0.06 * h2 + bl, y + abs(cx) * (0.35 + 0.4 * h3));
+                        float sw = 0.8 * sqrt(saturate((0.43 - y) / 0.2));
+                        float body = (1.0 - smoothstep(sw - bl, sw + bl, abs(cx))) * (1.0 - smoothstep(0.4, 0.46, y));
+                        float neck = (1.0 - smoothstep(0.08, 0.08 + bl, abs(cx))) * smoothstep(0.34, 0.38, y) * (1.0 - smoothstep(0.46, 0.5, y));
+                        float collar = (1.0 - smoothstep(0.0, bl * 2.0, abs(cx) - (0.42 - y) * 0.55)) * smoothstep(0.18, 0.26, y) * body;
+                        float socket = exp(-(pow((abs(cx) - 0.1) / (0.06 + bl), 2.0) + pow((y - 0.62) / (0.035 + bl * 0.5), 2.0)));
+                        g = lerp(g, 0.16 + 0.08 * h1, saturate(hair));
+                        float facev = 0.72 + 0.12 * (cx / 0.26) * (h2 - 0.5) - 0.24 * socket;
+                        g = lerp(g, facev, head * (1.0 - hairline));
+                        g = lerp(g, 0.42, neck);
+                        g = lerp(g, 0.1 + 0.06 * h3, saturate(body));
+                        g = lerp(g, 0.7, collar);
+                        // 褪せ・粒子・細かい傷 (寄った時だけ)
+                        g = saturate(lerp(g, 0.62, 0.2) + grain + scratch * 0.3);
+                        base *= g * float3(1.0, 0.95, 0.86);
+                    }
                 }
                 else if (mat > 9.5 && mat < 10.5)
                 {

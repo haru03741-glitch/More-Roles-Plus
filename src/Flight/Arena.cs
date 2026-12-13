@@ -148,7 +148,7 @@ internal static unsafe class Arena
             go.transform.SetParent(_root.transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = m.Mesh;
             var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = model == ModelBank.Gate ? ClothMat() : model == ModelBank.GateView ? MrpBundle.FlightMaterials[12] : MrpBundle.FlightMaterials[0];
+            mr.sharedMaterial = model == ModelBank.Gate ? ClothMat() : model == ModelBank.GateView ? MrpBundle.FlightMaterials[12] : model == ModelBank.GateCity ? MrpBundle.FlightMaterials[13] : MrpBundle.FlightMaterials[0];
             mr.shadowCastingMode = ShadowCastingMode.Off;
             mr.receiveShadows = false;
             _mpb.SetFloat(_shieldId, 0f);

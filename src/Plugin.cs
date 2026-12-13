@@ -211,6 +211,7 @@ public class Ticker : MonoBehaviour
         Flight.FlightHud.Tick();
         Flight.FlightWire.Tick();
         Flight.Battle.Tick();
+        Flight.MournPhotos.Tick();
         Flight.MapEngines.Tick();
         Terrain.RubbleBake.Tick(); t = Bridge.Perf.Lane(17, t);
         Terrain.ShadowPatch.Tick(); t = Bridge.Perf.Lane(18, t);

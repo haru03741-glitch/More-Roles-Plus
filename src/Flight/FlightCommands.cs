@@ -37,6 +37,8 @@ internal static class FlightCommands
                     }
                 case "nest":
                     {
+                        // nest gate: 宇宙の幕の奥に化物を置いて入る (化物の側から見た映像の場面)
+                        if (args.Length > 1 && args[1] == "gate") { string gr = Battle.EnterGateNest(); reply(gr == "ok" ? "OK flight nest gate" : "ERR flight " + gr); return; }
                         // nest [0|1] [大きさ] [巣の高さ] [巣の半径]: 戦いと同じ夜の街の巣に一人で入る (1 = 自分が化物・0 = 自分はスケルドで化物は的)
                         float G(int k, float d) => args.Length > k && float.TryParse(args[k], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : d;
                         Battle.MonsterScale = G(2, Battle.MonsterScale);
@@ -281,6 +283,18 @@ internal static class FlightCommands
                         // skyline [刻み] [輪の数]: 確かめ用。化物の巣からの距離の輪ごとの、立っている棟の上の高さの最大
                         float G(int k, float d) => args.Length > k && float.TryParse(args[k], NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : d;
                         reply($"OK flight skyline nest={Battle.NestPos.y:0}{FlightCity.Skyline(Battle.NestPos.x, Battle.NestPos.z, G(1, 200), (int)G(2, 16))}");
+                        return;
+                    }
+                case "mourn":
+                    {
+                        // mourn [<番号> ...] | off: 確かめ用。化物の遺影に写す人を手で決める (先頭 = 真ん中の大きな遺影)
+                        if (args.Length > 1)
+                        {
+                            var ids = new System.Collections.Generic.List<byte>();
+                            for (int i = 1; i < args.Length; i++) if (byte.TryParse(args[i], out byte id)) ids.Add(id);
+                            if (ids.Count == 0) MournPhotos.Clear(); else MournPhotos.Show(ids, pin: true);
+                        }
+                        reply("OK flight mourn " + MournPhotos.Stat());
                         return;
                     }
                 case "cine":

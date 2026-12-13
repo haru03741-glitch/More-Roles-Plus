@@ -522,6 +522,7 @@ internal static class Battle
         Monster.Reset();
         Rites.Reset();
         CitySync.Clear();
+        ShowMourned(abyss);
         _crashDmg = 0f; _crashSector = 255; _crashWindow = 0f;
         CrashSent = CrashTaken = CrashRefused = 0;
         Plugin.Logger.LogInfo($"battle: start abyss={abyss} sec={sec}");
@@ -564,6 +565,17 @@ internal static class Battle
         var abyss = PortKit.ById(AbyssId);
         string name = abyss && abyss.Data != null ? abyss.Data.PlayerName : "?";
         PortKit.Notice(new Text("Battle.TouchedYou").With("name", name));
+    }
+
+    // 化物の遺影に、生贄にされた人を写す (最後に捧げられた人が真ん中)。戦いの途中で戻った人の写真もそのまま残る
+    private static readonly System.Collections.Generic.List<(byte id, Vector2 at)> MournSites = new();
+    private static readonly System.Collections.Generic.List<byte> MournIds = new();
+    private static void ShowMourned(byte abyss)
+    {
+        Captive.Sites(abyss, MournSites);
+        MournIds.Clear();
+        for (int i = MournSites.Count - 1; i >= 0; i--) MournIds.Add(MournSites[i].id);
+        MournPhotos.Show(MournIds);
     }
 
     private static void OnEnd(EndReason why, byte who)
@@ -697,6 +709,24 @@ internal static class Battle
         // 化物を操れないまま抜け殻で時間切れを待つことにならないよう、戦いを打ち切ってもらう。席の人は席を立つ
         if (model == 1) DebugAsk(3);
         else { MoveSpeed.Remove(HuskKey); DebugAsk(1); }
+    }
+
+    // 宇宙の幕の奥に、根を張った化物を置いて入る (化物の側から見た映像の場面。映像の表の花の芯の位置と揃える)
+    private static readonly Vector3 GateNestPos = new(0f, 150f, 6200f);
+    internal static string EnterGateNest()
+    {
+        if (Active) return "battle active";
+        if (Arena.Active) Arena.Exit();
+        Arena.Stage = 0;
+        Arena.LocalModel = Arena.LocalTeam = 0;
+        Arena.MonsterScale = MonsterScale;
+        Arena.MonsterAnchored = true;
+        Arena.TargetAt = GateNestPos;
+        string r;
+        try { r = Arena.Enter(1); }
+        catch (System.Exception e) { Plugin.Logger.LogError($"battle gate nest: {e}"); Arena.Exit(); r = e.GetType().Name; }
+        Arena.TargetAt = null;
+        return r;
     }
 
     // 確かめ用: 戦いを始めずに、戦いと同じ街と巣に入る (model 1 = 自分が化物・0 = 自分は席のスケルドで化物は的)
