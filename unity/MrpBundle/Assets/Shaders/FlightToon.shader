@@ -38,6 +38,7 @@ Shader "MRP/FlightToon"
         _Rite ("Coffin surge", Float) = 0
         _Cloth ("Cloth sway", Vector) = (0, 1, 1, 1)
         _ClothBurn ("Cloth burn", Vector) = (0, 0, 0, 0)
+        _ClothPour ("Cloth pour", Vector) = (0, 0, 0, 0)
     }
 
     CGINCLUDE
@@ -1106,6 +1107,35 @@ Shader "MRP/FlightToon"
                 // 幕のひだ: 縞の境の谷は陰り、手前へ出た山は明るい (形の z = ひだの出。平らに塗ると、どれだけ寄っても板に見える)。
                 // ひだを作っていない遠くの縞 (合わせ目から 88 縞より先) は平均の明るさのまま
                 if (_Cloth.x > 0 && abs(lp.x) < 14960.0) c *= 0.7 + 0.42 * smoothstep(0.0, 1.0, saturate(-lp.z / 38.0));
+                // 液から固まっていく幕: 垂れた所だけを描く。濡れている間は厚みの傾きで光り、固まった所から布のひだへ変わる
+                if (_ClothPour.w > 0)
+                {
+                    float side = unity_ObjectToWorld[0][0], white = step(0.25, base.g), late = white * 0.55, th, tx, ty;
+                    clip(PourField(lp.xy, side, late, th));
+                    float wet = 1.0 - PourSet(lp.xy);
+                    if (wet > 0.001)
+                    {
+                        PourField(lp.xy + float2(2.0, 0.0), side, late, tx);
+                        PourField(lp.xy + float2(0.0, 2.0), side, late, ty);
+                        float3 ln = float3(13.0 * (th - tx), 13.0 * (th - ty), 1.0);
+                        // 太って 1 枚になった後も、表を次の液が伝って落ちる (縦に長いうねりが下へ流れる)
+                        float pt = _ClothPour.x, q1 = lp.y * 0.0060 + pt * 5.2 + lp.x * 0.013, q2 = lp.y * 0.0170 + pt * 9.0 - lp.x * 0.031, q3 = lp.x * 0.052 + 1.6 * sin(lp.y * 0.0035 + pt * 1.7);
+                        ln.xy += float2(0.30 * cos(q3) + 0.16 * cos(q1) - 0.10 * cos(q2), 0.14 * cos(q1) + 0.16 * cos(q2)) * th;
+                        float face = dot(UnityObjectToWorldDir(float3(0, 0, 1)), vdir) > 0.0 ? 1.0 : -1.0;
+                        ln.z *= face;
+                        float3 wn = normalize(mul((float3x3)unity_ObjectToWorld, ln));
+                        float nv = saturate(dot(wn, vdir)), fr = 1.0 - nv;
+                        fr = 0.04 + 0.96 * fr * fr * fr * fr * fr;
+                        float3 rf = reflect(-vdir, wn);
+                        // 映り込み: 上は暗い宇宙・横は星雲の紫
+                        float3 env = float3(0.10, 0.07, 0.19) * (0.35 + 0.65 * saturate(1.0 - abs(rf.y) * 1.6));
+                        float3 hv = normalize(l + vdir);
+                        float sp = pow(saturate(dot(wn, hv)), 90.0), sh = pow(saturate(dot(wn, hv)), 14.0);
+                        float3 wc = c * lerp(1.0, 0.45 + 0.75 * saturate(dot(wn, l) * 0.7 + 0.3), white);
+                        wc += env * (fr * 2.2 + 0.05) * lerp(1.0, 0.5, white) + float3(0.9, 0.93, 1.0) * (sp * (0.9 + 1.2 * _MrpFltHdr) + sh * 0.07) * lerp(1.0, 0.6, white);
+                        c = lerp(c, wc, wet);
+                    }
+                }
                 // 焼け落ちていく幕: 焼けた所と間引かれた糸は描かず、縁は熾火の色に光る
                 if (_ClothBurn.z > 0)
                 {
@@ -1187,6 +1217,8 @@ Shader "MRP/FlightToon"
 
             fixed4 frag(v2f i) : SV_Target
             {
+                // 液の間の幕は縁取りを描かない (垂れていない所に縁だけが残る)
+                if (_ClothPour.w > 0) discard;
                 // 焼け落ちた所とほつれる縁には縁取りを残さない (縦に長い 1 枚の面も、焼けた所だけが消える)
                 if (_ClothBurn.z > 0) clip(length(float2(i.lp.x, i.lp.y - _ClothBurn.x)) - _ClothBurn.y - _ClothBurn.z * 1.8);
                 float3 c = lerp(lerp(_OutlineColor.rgb, _MrpFltSky.rgb, i.fog.x * i.fog.x * 0.7), LowFogColor(_MrpFltSky.rgb, 1.0), i.fog.w);

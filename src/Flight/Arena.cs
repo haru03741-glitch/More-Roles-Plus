@@ -79,6 +79,7 @@ internal static unsafe class Arena
         _clothMat = new Material(MrpBundle.FlightMaterials[0]) { hideFlags = HideFlags.HideAndDontSave };
         _clothMat.SetVector(_clothId, GateCloth);
         _clothBurn = default;
+        _clothPour = default;
         return _clothMat;
     }
     // 幕が焼け落ちていく: 焼け始めの高さ (形の縦)・焼け落ちた半径・ほつれる縁の幅 (0 = 焼けていない)
@@ -91,6 +92,16 @@ internal static unsafe class Arena
         if (v == _clothBurn) return;
         _clothBurn = v;
         _clothMat.SetVector(_clothBurnId, v);
+    }
+    // 幕が液から固まっていく: 垂れ始めてからの秒・固まり始める秒・垂れ始める高さ (形の縦)。高さ 0 = 液ではない (普段の布)
+    private static Vector4 _clothPour;
+    internal static void CineClothPour(float t, float set, float top)
+    {
+        if (!_clothMat) return;
+        var v = top > 0f ? new Vector4(t, set, top, 1f) : default;
+        if (v == _clothPour) return;
+        _clothPour = v;
+        _clothMat.SetVector(_clothPourId, v);
     }
     internal const int CineProps = 180;
     private static readonly Transform[] CinePropT = new Transform[CineProps];
@@ -238,7 +249,7 @@ internal static unsafe class Arena
     private static readonly float[] RiteRaw = new float[FlightNative.MaxShips];
     private static readonly float[] RiteBeamAt = new float[FlightNative.MaxShips];
     private static int _riteId;
-    private static int _clothId, _clothBurnId;
+    private static int _clothId, _clothBurnId, _clothPourId;
     private static readonly float[] Hp = new float[FlightNative.MaxShips];
     private static readonly int[] ShipModel = new int[FlightNative.MaxShips];
     private static MaterialPropertyBlock _mpb;
@@ -582,6 +593,7 @@ internal static unsafe class Arena
         _riteId = Shader.PropertyToID("_Rite");
         _clothId = Shader.PropertyToID("_Cloth");
         _clothBurnId = Shader.PropertyToID("_ClothBurn");
+        _clothPourId = Shader.PropertyToID("_ClothPour");
         _riteActId = Shader.PropertyToID("_RiteAct");
         _riteGo = null; _riteR = null; _riteShown = 0; _riteAct = default;
         if (_monsterWide) { var mm = ModelBank.Get(1); if (mm != null && mm.Mesh) mm.Mesh.bounds = mm.Rest; }

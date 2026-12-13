@@ -21,6 +21,7 @@ namespace MoreRolesPlus.Flight;
 //   種類 12 = 地面を叩いた一撃 (カメラの突き上げの強さ)。途中から流す時は出さない
 //   種類 13 = 幕が焼け落ちていく値 (焼け始めの高さ・焼け落ちた半径・ほつれる縁の幅・1 なら切り替える)。値の間は時刻で補う
 //   種類 15 = 雨の値 (降り方 0..1・雨音の大きさ 0..1・1 なら切り替える)。値の間は時刻で補う。値の無い表は雨を決めない
+//   種類 16 = 幕が液から固まる (固まり始めるまでの秒・布になり切るまでの秒・垂れ始める高さ)。この時刻から垂れ始め、それまで幕は見えない
 //   種類 14 = 化物が吠える (技の番号: 戦いで技が出た時と同じ衝撃波・突風・雲の放電を出す)。途中から流す時は出さない
 internal static class FlightCine
 {
@@ -61,6 +62,8 @@ internal static class FlightCine
     private struct RainKey { public float T, K, Snd; public bool Cut; }
     private static RainKey[] _rain = Array.Empty<RainKey>();
     private static int _rainAt;
+    // 幕が液から固まる (垂れ始める時刻・固まり始めるまでの秒・布になり切るまでの秒・垂れ始める高さ)。高さ 0 = 初めから布
+    private static float _pourT, _pourSet, _pourEnd, _pourTop;
     // 画面の演出 (時刻の順)。時刻だけで値が決まるので、途中から流しても止めても同じ絵になる
     private struct FxKey { public float T, Peak, Up, Hold, Down; public int Ch; }
     private static FxKey[] _fx = Array.Empty<FxKey>();
@@ -82,6 +85,7 @@ internal static class FlightCine
         _quake = Array.Empty<QuakeKey>();
         _burn = Array.Empty<BurnKey>();
         _rain = Array.Empty<RainKey>();
+        _pourTop = 0f;
         _data = null;
         if (!Arena.CineLoad(data)) return false;
         _data = data;
@@ -132,6 +136,7 @@ internal static class FlightCine
             if (acts[i].Kind == 5) fog.Add(new FogKey { T = acts[i].T, K = acts[i].A, Start = acts[i].B, Range = acts[i].C, Dist = acts[i].D, Cut = acts[i].E > 0.5f, Low = Math.Clamp(acts[i].F, 0f, 2f), LowH = Math.Max(acts[i].G, 1f) });
             if (acts[i].Kind == 11) quake.Add(new QuakeKey { T = acts[i].T, Tremor = Math.Clamp(acts[i].A, 0f, 12f), RingR = Math.Max(acts[i].B, 0f), RingA = Math.Clamp(acts[i].C, 0f, 30f), Cam = Math.Clamp(acts[i].D, 0f, 3f), Cut = acts[i].E > 0.5f });
             if (acts[i].Kind == 13) burn.Add(new BurnKey { T = acts[i].T, Y = acts[i].A, R = Math.Max(acts[i].B, 0f), Band = Math.Max(acts[i].C, 0f), Cut = acts[i].D > 0.5f });
+            if (acts[i].Kind == 16) { _pourT = acts[i].T; _pourSet = Math.Max(acts[i].A, 0f); _pourEnd = Math.Max(acts[i].B, 0f); _pourTop = Math.Max(acts[i].C, 0f); }
             if (acts[i].Kind == 15) rain.Add(new RainKey { T = acts[i].T, K = Math.Clamp(acts[i].A, 0f, 1f), Snd = Math.Clamp(acts[i].B, 0f, 1f), Cut = acts[i].C > 0.5f });
         }
         _burn = burn.ToArray();
@@ -285,6 +290,7 @@ internal static class FlightCine
         MonsterQuake.CineOff();
         FlightPost.FxClear();
         Arena.CineClothBurn(0f, 0f, 0f);
+        Arena.CineClothPour(0f, 0f, 0f);
         MonsterWeather.CineRain(-1f);
         FlightSound.CineRain = 0f;
         for (int s = 1; s < FlightNative.MaxShips; s++) Remove(s, false);
@@ -496,6 +502,12 @@ internal static class FlightCine
             if (n < 1e-6f) { qx = qy = qz = 0f; qw = 1f; n = 1f; }
             Arena.CinePropSet(k, pr.Model, true, new Vector3(px, py, pz), new Quaternion(qx / n, qy / n, qz / n, qw / n), new Vector3(sx, L(8), L(9)));
         }
+        // 幕の材質は初めて幕を置いた時にできるので、置いた後に書く (先に書くと、最初の 1 コマだけ出来上がった幕が見える)
+        if (_pourTop > 0f)
+        {
+            if (t < _pourT + _pourEnd) Arena.CineClothPour(Math.Max(t - _pourT, 0f), _pourSet, _pourTop);
+            else Arena.CineClothPour(0f, 0f, 0f);
+        }
     }
 
     // 3D の場面を出た (船の物は場面ごと消えている)
@@ -515,6 +527,7 @@ internal static class FlightCine
         MonsterQuake.CineOff();
         FlightPost.FxClear();
         Arena.CineClothBurn(0f, 0f, 0f);
+        Arena.CineClothPour(0f, 0f, 0f);
         MonsterWeather.CineRain(-1f);
         FlightSound.CineRain = 0f;
         Arena.CineHideAim = false;

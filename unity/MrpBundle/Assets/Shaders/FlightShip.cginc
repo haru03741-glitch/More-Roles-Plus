@@ -56,6 +56,45 @@ float ClothBurnCut(float3 lp, out float glow)
     return min(edge, k * 1.25 - thread);
 }
 
+// 液から固まってできる布 (_ClothPour.w > 0): 縞ごとに 4 本の筋が上から垂れ、太って繋がり、下から固まって布になる。
+// _ClothPour = 垂れ始めてからの秒・固まり始める秒・垂れ始める高さ (形の縦)・1 なら液の間。
+// 垂れた所だけを描く (返す値が負の所は描かない)。thick = 液の厚み 0..1 (筋の真ん中ほど厚い)
+float4 _ClothPour;
+float PourHash(float n) { return frac(sin(n * 12.9898 + 4.1) * 43758.5453); }
+float PourField(float2 p, float side, float late, out float thick)
+{
+    float cell = floor(abs(p.x) / 170.0);
+    float u = abs(p.x) - (cell + 0.5) * 170.0;
+    // 左右の半分が鏡写しに見えないように、側ごとに別の縞として散らす
+    float k = cell + (side > 0.0 ? 0.0 : 211.0);
+    float best = 1000.0, t = _ClothPour.x;
+    float lag = 0.75 * PourHash(k * 1.9 + 2.0) + late;
+    [unroll] for (int j = 0; j < 4; j++)
+    {
+        float r = PourHash(k * 3.7 + j * 17.3), a = max(t - lag - 0.55 * r, 0.0);
+        // 粘るので、先は伸びては溜まりながら落ちる
+        float tip = _ClothPour.z - (900.0 + 700.0 * PourHash(k * 5.1 + j * 3.3)) * a * a * 0.62 - 620.0 * a - 70.0 * sin(a * 5.0 + r * 6.28) * saturate(a);
+        float up = p.y - tip, above = max(up, 0.0);
+        float x0 = (j - 1.5) * 42.0 + 28.0 * (PourHash(k * 2.3 + j * 7.9) - 0.5) + 9.0 * sin(p.y * 0.011 + j * 2.1 + k) * exp(-above / 900.0);
+        float w = 5.0 + 6.0 * PourHash(k + j * 5.0) + 52.0 * smoothstep(60.0, 1900.0, up) + 3.0 * sin(p.y * 0.03 - t * 3.0 + j) * exp(-above / 800.0);
+        float q = (up - 22.0) / 26.0;
+        float d = up > 0.0 ? abs(u - x0) - w - 15.0 * exp(-q * q) : length(float2(u - x0, up));
+        // 近い筋は粘って繋がる
+        float m = saturate(0.5 + (best - d) / 32.0);
+        best = lerp(best, d, m) - 16.0 * m * (1.0 - m);
+    }
+    best = max(best, abs(u) - 85.0);
+    float e = 1.0 - saturate(-best / 34.0);
+    thick = sqrt(saturate(1.0 - e * e));
+    return -best;
+}
+// 固まり具合 0..1: 縞ごとに少しずつずれながら、下から上へ上がっていく
+float PourSet(float2 p)
+{
+    float line_ = -_ClothPour.z + (_ClothPour.x - _ClothPour.y) * 4200.0 + 520.0 * (PourHash(floor(abs(p.x) / 170.0) * 9.1) - 0.5);
+    return smoothstep(0.0, 620.0, line_ - p.y);
+}
+
 // 姿の定まらない化物 (_Mirage > 0): 形の座標でゆっくり流れる低い揺れが、かげろうのように輪郭を波打たせる。
 // 揺れは時々強まって通り過ぎる (熱の波が抜けるように)。本体と縁取りに同じ揺れを掛けるので縁は離れない。
 // ph をずらすと別の揺れになる (残像は本体と違う揺れ方をする)

@@ -659,6 +659,7 @@ internal static class FlightSound
             13 => "noise_flt_quake_far",
             16 => "noise_flt_gate_burn",
             17 => "noise_flt_boss_reveal",
+            19 => "noise_flt_gate_pour",
             _ => null,
         };
         // 鳴り終わっていない音 (地鳴り・根の這う音の尾) を切って、次の音までを無音にする
