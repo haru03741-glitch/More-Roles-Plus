@@ -403,6 +403,10 @@ internal static class Annex
         var root = lp.transform.position;
         lp.transform.position = FxMath.V3(root.x + dx, root.y + dy, root.z);
         if (lp.MyPhysics && lp.MyPhysics.body) lp.MyPhysics.body.velocity = Vector2.zero;
+        // 見る側で切り替える物 (幕の影) は越えた足元で先に切り替わっていることがあるので、戻した足元で合わせ直す
+        // (合わせないと、移る直前に止める画面に幕の向こうの部屋が映る)
+        try { _venue.View?.Invoke(foot.x + dx, foot.y + dy); }
+        catch (System.Exception e) { if (!_frameFailed) Plugin.Logger.LogError($"Annex.View: {e}"); _frameFailed = true; }
     }
 
     private static void Enter(byte index, in Door d, Vector2 foot, float depth)

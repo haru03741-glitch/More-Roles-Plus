@@ -12,12 +12,12 @@ namespace MoreRolesPlus.Fx;
 internal static class ScreenMelt
 {
     internal const float MeltSeconds = 1.35f, HoldSeconds = 0.12f, DrainSeconds = 0.85f;
-    private const int ShotKeepFrames = 8; // 写したまま使われなければ、これだけ経ってから写すのをやめる (写している間は画面を 2 回描く)
+    private const int ShotKeepFrames = 8; // 最後に頼まれてからこれだけ使われなければ写すのをやめる (写している間は画面を 2 回描く)
 
     private static RenderTexture _rt;
     private static GameObject _shotGo;
     private static Camera _shot, _shotOf;
-    private static int _reqFrame = -1;
+    private static int _reqFrame = -1, _askFrame = -1;
     private static bool _rtHeld;   // 写し先を持っている (同上)
     private static bool _shooting; // 写すカメラを有効にしているか (毎フレームの確かめで Unity に触らない)
 
@@ -37,7 +37,9 @@ internal static class ScreenMelt
     // 移る前に呼ぶ。次のコマから写し始める (呼び続けてよい・もう写していれば何もしない)
     internal static void Request()
     {
-        if (_playing || (_shooting && _shotOf)) return;
+        if (_playing) return;
+        _askFrame = Time.frameCount;
+        if (_shooting && _shotOf) return;
         if (!Available) return;
         var cam = Camera.main;
         if (!cam) return;
@@ -137,7 +139,7 @@ internal static class ScreenMelt
         if (!_playing)
         {
             // 使われなかった 1 枚と、カメラごと消えた (場面が替わった) 時の写し先を返す
-            if (_shooting ? !_shot || Time.frameCount - _reqFrame > ShotKeepFrames : _rtHeld) Release();
+            if (_shooting ? !_shot || Time.frameCount - _askFrame > ShotKeepFrames : _rtHeld) Release();
             return;
         }
         if (!_go || !_playCam || MeetingHud.Instance || !ShipStatus.Instance || Roles.RewindPlayback.Active) { Stop(); return; }
