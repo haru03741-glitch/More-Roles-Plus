@@ -34,7 +34,7 @@ PC環境（Windows）はもちろんのこと、**Android端末向けの専用�
 | プラットフォーム | 動作要件 / 備考 |
 | :--- | :--- |
 | **PC (Windows)** | 64-bit Windows / Steam版またはEpic Games版 Among Us |
-| **Android** | Android 8.0 以上（専用ランチャー APK を使用） |
+| **Android** | Android 8.1 以上（専用ランチャー APK を使用） |
 
 ---
 
