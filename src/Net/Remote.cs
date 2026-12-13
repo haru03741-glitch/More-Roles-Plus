@@ -518,7 +518,7 @@ internal static class Remote
             return;
         }
         var client = AmongUsClient.Instance;
-        if (!client)
+        if (!client || Rpc.Cut(client))
         {
             Dropped++;
             w.Recycle();

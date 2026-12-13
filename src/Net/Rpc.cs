@@ -16,7 +16,15 @@ internal static class Rpc
     public static MessageWriter Start(byte id, int target = -1) =>
         AmongUsClient.Instance.StartRpcImmediately(PlayerControl.LocalPlayer.NetId, id, SendOption.Reliable, target);
 
-    public static void Finish(MessageWriter w) => AmongUsClient.Instance.FinishRpcImmediately(w);
+    // 部屋を出た直後のコマは、本編の物がまだ残っているのに接続だけ先に切れていて、送ると本編の中で例外になる
+    public static bool Cut(AmongUsClient c) => c.NetworkMode != NetworkModes.FreePlay && !c.AmConnected;
+
+    public static void Finish(MessageWriter w)
+    {
+        var c = AmongUsClient.Instance;
+        if (!c || Cut(c)) w.Recycle();
+        else c.FinishRpcImmediately(w);
+    }
 
     public static bool FromHost(PlayerControl sender) => sender && sender.OwnerId == AmongUsClient.Instance.HostId;
 }

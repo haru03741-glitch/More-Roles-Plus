@@ -85,7 +85,7 @@ public static class VoiceChat
     {
         var lp = PlayerControl.LocalPlayer;
         var c = AmongUsClient.Instance;
-        if (!lp || !c) return;
+        if (!lp || !c || Net.Rpc.Cut(c)) return;
         // (long) 必須: net10 (Android) では int がポインタ受けのコンストラクタに解決される
         var payload = new Il2CppStructArray<byte>((long)length);
         for (int i = 0; i < length; i++) payload[i] = data[i];

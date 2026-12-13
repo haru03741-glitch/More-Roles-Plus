@@ -172,7 +172,7 @@ internal static class FlightWire
         if (LoopOn) Loop(Buf, now);
         var c = AmongUsClient.Instance;
         var lp = PlayerControl.LocalPlayer;
-        if (!c || !lp || c.NetworkMode == NetworkModes.FreePlay) return;
+        if (!c || !lp || c.NetworkMode == NetworkModes.FreePlay || Rpc.Cut(c)) return;
         var w = c.StartRpcImmediately(lp.NetId, Rpc.FlightState, SendOption.None, -1);
         w.Write((byte)StateBytes);
         for (int i = 0; i < StateBytes; i++) w.Write(Buf[i]);
