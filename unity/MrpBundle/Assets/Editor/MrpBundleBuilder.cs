@@ -230,7 +230,7 @@ public static class MrpBundleBuilder
         Tag(orbitPath);
 
         // 3D の艦隊戦: 船 (トゥーン + 縁取り)・光弾・宇宙の背景
-        foreach (var (shaderName, matName) in new[] { ("FlightToon", "flighttoon"), ("FlightBolt", "flightbolt"), ("FlightSky", "flightsky"), ("FlightFx", "flightfx"), ("FlightCity", "flightcity"), ("FlightLamp", "flightlamp"), ("FlightNight", "flightnight"), ("FlightCar", "flightcar"), ("FlightCarGlow", "flightcarglow"), ("FlightMirage", "flightmirage"), ("FlightPost", "flightpost"), ("FlightSludge", "flightsludge"), ("FlightGate", "flightgate"), ("FlightGateCity", "flightgatecity") })
+        foreach (var (shaderName, matName) in new[] { ("FlightToon", "flighttoon"), ("FlightBolt", "flightbolt"), ("FlightSky", "flightsky"), ("FlightFx", "flightfx"), ("FlightCity", "flightcity"), ("FlightLamp", "flightlamp"), ("FlightNight", "flightnight"), ("FlightCar", "flightcar"), ("FlightCarGlow", "flightcarglow"), ("FlightMirage", "flightmirage"), ("FlightPost", "flightpost"), ("FlightSludge", "flightsludge"), ("FlightGate", "flightgate"), ("FlightGateCity", "flightgatecity"), ("MournPrint", "mournprint") })
         {
             Shader sh = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/" + shaderName + ".shader");
             if (sh == null)

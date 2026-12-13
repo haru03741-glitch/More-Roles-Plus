@@ -76,7 +76,8 @@ Shader "MRP/FlightToon"
             float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             sampler2D _BossTex;    // 化物の肌の地図: rgb = 色・a = 厚み (0 薄い..1 厚い)
             sampler2D _BossNrm;    // rg = 面に沿った法線・b = 濡れ・a = くぼみの陰
-            sampler2D _MrpMournTex; // 遺影に写す人の立ち絵を横 1 列に並べた絵 (透明な所 = 背景)
+            sampler2D _MrpMournTex; // 遺影に写す人の写真を横 1 列に並べた絵 (MournPrint が現像した明るさ)
+            float4 _MrpMournSway;   // 真ん中の写真の頭の振れ: x = 大きさ・y = 振れの真ん中のずれ
             float _MrpMournN;       // 並んでいる人数 (0 = 誰でもない人を描く)
             #define SKIN_UV 0.01   // 肌の地図の座標は 100 倍で書き出してある
 
@@ -568,7 +569,7 @@ Shader "MRP/FlightToon"
                 else if (mat > 18.5 && mat < 19.5)
                 {
                     // 19 = 褪せた遺影の写真 (模様の座標 x = 横 -1..1 + 4 × 写真の番号・y = 下 0 → 上 1)。
-                    // 写す人が渡されていれば、番号ごとにその中の 1 人の立ち絵を使う (番号 0 = 真ん中の大きな遺影 = 先頭の人)。
+                    // 写す人が渡されていれば、番号ごとにその中の 1 人の写真を使う (番号 0 = 真ん中の大きな遺影 = 先頭の人)。
                     // いなければ誰でもない人の上半身 (髪・顔の陰影・襟元・黒い服) が色の抜けた写真の中でにじむ。目鼻ははっきり描かない。
                     // にじみの幅は画面の 1 画素の大きさより狭くしない (遠目でちらつかない)
                     float sd = floor((uvp.x + 2.0) / 4.0);
@@ -579,22 +580,41 @@ Shader "MRP/FlightToon"
                     float scratch = (1.0 - smoothstep(0.0, 0.03, abs(frac(x * 3.1 + y * 0.7 + h1 * 5.0) - 0.5))) * step(0.75, Noise3(float3(x * 2.0, y * 9.0, sd)).y) * near;
                     if (_MrpMournN > 0.5)
                     {
+                        // 番号 0 は並びの先頭の人だけ。残りの写真は 2 人目からに割り振る (1 人しかいなければその人)
+                        float who = sd < 0.5 || _MrpMournN < 1.5 ? 0.0 : 1.0 + floor(fmod(sd - 1.0, _MrpMournN - 1.0) + 0.5);
                         // 写真ごとに寄りと位置を少し変える (同じ人の写真が並んでも焼き増しに見えない)。真ん中は変えない
                         float vary = step(0.5, sd);
                         float zoom = 1.0 - 0.16 * h2 * vary;
-                        float who = floor(fmod(sd, _MrpMournN) + 0.5);
-                        // 升の縦 1 : 横 1.2・写真の縦 1 : 横 0.79 なので、写真の横半分は升の幅の 0.329
-                        float2 muv = float2((who + 0.5 + (x + (h1 - 0.5) * 0.16 * vary) * 0.329 * zoom) / _MrpMournN, 0.5 + (y - 0.5) * zoom + (h3 - 0.5) * 0.05 * vary);
-                        float2 mk = float2(0.329 * zoom / _MrpMournN, zoom);
-                        half4 m = tex2Dgrad(_MrpMournTex, muv, du1 * mk, du2 * mk);
-                        // 褪せた色: 誰か分かる分だけ体の色を残し、黒は浮かせて白は黄ばませる
-                        float lum = dot(m.rgb, float3(0.3, 0.59, 0.11));
-                        float3 man = lerp(lum.xxx, m.rgb, 0.42 - 0.14 * h3);
-                        // 写真館の灯り: 左上から当たり、右下は沈む
-                        man *= 1.05 + 0.16 * (y - 0.5) - 0.14 * x;
-                        float3 ph = g * (1.0 - m.a) + man;
-                        ph = lerp(ph, 0.6, 0.13 + 0.1 * h1 * vary) + grain + scratch * 0.3;
-                        base *= saturate(ph) * float3(1.0, 0.95, 0.86);
+                        float2 pp = float2(0.5 + (x + (h1 - 0.5) * 0.12 * vary) * 0.5 * zoom, 0.5 + (y - 0.5) * zoom + (h3 - 0.5) * 0.04 * vary);
+                        float2 mk = float2(0.5 * zoom / _MrpMournN, zoom);
+                        float2 d1 = du1 * mk, d2 = du2 * mk;
+                        // 長い露光の間に頭だけが振れた写真: 小さい写真の 3 枚に 1 枚ほどと、化物が技を出した時の真ん中の写真。胸から下は止まっている
+                        float sway = lerp(_MrpMournSway.x, step(0.64, h2) * (0.45 + 0.4 * h3), vary) * smoothstep(0.05, 0.4, pp.y);
+                        float ph = 0.0;
+                        if (sway > 0.01)
+                        {
+                            // 露光の長さの中で、振れの両端と途中の 2 か所に少し長く留まる (頭が何重にも見える)
+                            float ws = 0.0;
+                            d1.x += sway * 0.02 / _MrpMournN;
+                            float jit = Hash12(uvp * 411.0) - 0.5;
+                            for (int k = 0; k < 14; k++)
+                            {
+                                float t = (k + 0.5 + jit) / 7.0 - 1.0;
+                                float w = 0.35 + 0.65 * abs(t * t * t) + 1.4 * exp(-pow((t + 0.62) * 9.0, 2.0)) + 1.0 * exp(-pow((t - 0.45) * 9.0, 2.0));
+                                float2 q = float2(clamp(pp.x + (t + _MrpMournSway.y * (1.0 - vary)) * sway * 0.105, 0.01, 0.99), pp.y - abs(t) * sway * 0.02);
+                                ph += w * tex2Dgrad(_MrpMournTex, float2((who + q.x) / _MrpMournN, q.y), d1, d2).r;
+                                ws += w;
+                            }
+                            ph /= ws;
+                        }
+                        else ph = tex2Dgrad(_MrpMournTex, float2((who + clamp(pp.x, 0.01, 0.99)) / _MrpMournN, pp.y), d1, d2).r;
+                        // 焼き付け: 明暗を締め、周りを沈ませ、黒を少し浮かせる。しみと粒子と傷
+                        ph = lerp(ph, ph * ph * (3.0 - 2.0 * ph), 0.5);
+                        ph *= 1.0 - 0.42 * pow(saturate((x * x + (y * 2.0 - 1.0) * (y * 2.0 - 1.0)) * 0.55), 1.4);
+                        float stain = smoothstep(0.55, 0.85, Noise3(float3(x * 2.2, y * 2.8, sd + 4.0)).x);
+                        float fine = (Noise3(float3(x * 26.0, y * 66.0, sd)).x - 0.5) * 0.07 * near;
+                        ph = 0.045 + 1.06 * ph + 0.035 * stain + fine + scratch * 0.2;
+                        base *= saturate(ph) * float3(1.0, 0.955, 0.88);
                     }
                     else
                     {

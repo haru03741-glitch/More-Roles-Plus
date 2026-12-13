@@ -287,8 +287,9 @@ internal static class FlightCommands
                     }
                 case "mourn":
                     {
-                        // mourn [<番号> ...] | off: 確かめ用。化物の遺影に写す人を手で決める (先頭 = 真ん中の大きな遺影)
-                        if (args.Length > 1)
+                        // mourn [<番号> ...] | sway <大きさ> | off: 確かめ用。化物の遺影に写す人を手で決める (先頭 = 真ん中の大きな遺影)
+                        if (args.Length > 2 && args[1] == "sway") MournPhotos.Sway(float.Parse(args[2], CultureInfo.InvariantCulture));
+                        else if (args.Length > 1)
                         {
                             var ids = new System.Collections.Generic.List<byte>();
                             for (int i = 1; i < args.Length; i++) if (byte.TryParse(args[i], out byte id)) ids.Add(id);

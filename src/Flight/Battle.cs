@@ -567,13 +567,14 @@ internal static class Battle
         PortKit.Notice(new Text("Battle.TouchedYou").With("name", name));
     }
 
-    // 化物の遺影に、生贄にされた人を写す (最後に捧げられた人が真ん中)。戦いの途中で戻った人の写真もそのまま残る
+    // 化物の遺影: 真ん中の大きな写真 = 儀式で木になった人・小さい写真 = 生贄にされた人。戦いの途中で戻った人の写真もそのまま残る
     private static readonly System.Collections.Generic.List<(byte id, Vector2 at)> MournSites = new();
     private static readonly System.Collections.Generic.List<byte> MournIds = new();
     private static void ShowMourned(byte abyss)
     {
         Captive.Sites(abyss, MournSites);
         MournIds.Clear();
+        MournIds.Add(abyss);
         for (int i = MournSites.Count - 1; i >= 0; i--) MournIds.Add(MournSites[i].id);
         MournPhotos.Show(MournIds);
     }

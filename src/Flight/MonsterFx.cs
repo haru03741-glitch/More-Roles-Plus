@@ -76,6 +76,7 @@ internal static class MonsterFx
 
     internal static void OnAbyss(int kind)
     {
+        if (kind > 0) MournPhotos.Sway(kind == 2 ? 0.7f : 1f);
         MonsterQuake.OnAbyss(kind);
         MonsterWeather.OnAbyss(kind);
         switch (kind)
@@ -100,6 +101,7 @@ internal static class MonsterFx
     internal static void CineRoar(int kind)
     {
         if (kind < 0 || kind > 3) return;
+        if (kind > 0) MournPhotos.Sway(kind == 2 ? 0.7f : 1f);
         MonsterQuake.OnAbyss(kind);
         MonsterWeather.OnAbyss(kind);
         if (kind is 1 or 3) _flareT = 0f;

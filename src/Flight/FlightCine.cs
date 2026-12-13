@@ -22,6 +22,7 @@ namespace MoreRolesPlus.Flight;
 //   種類 13 = 幕が焼け落ちていく値 (焼け始めの高さ・焼け落ちた半径・ほつれる縁の幅・1 なら切り替える)。値の間は時刻で補う
 //   種類 15 = 雨の値 (降り方 0..1・雨音の大きさ 0..1・1 なら切り替える)。値の間は時刻で補う。値の無い表は雨を決めない
 //   種類 16 = 幕が液から固まる (固まり始めるまでの秒・布になり切るまでの秒・垂れ始める高さ)。この時刻から垂れ始め、それまで幕は見えない
+//   種類 17 = 真ん中の遺影の頭が振れる (大きさ)
 //   種類 14 = 化物が吠える (技の番号: 戦いで技が出た時と同じ衝撃波・突風・雲の放電を出す)。途中から流す時は出さない
 internal static class FlightCine
 {
@@ -277,6 +278,7 @@ internal static class FlightCine
             else if (a.Kind == 10) Arena.CineRip(a.A, a.B, a.C, a.D, a.E, a.F, a.G);
             else if (a.Kind == 12) MonsterQuake.Kick(Math.Clamp(a.A, 0f, 3f));
             else if (a.Kind == 14) MonsterFx.CineRoar((int)a.A);
+            else if (a.Kind == 17) MournPhotos.Sway(Math.Clamp(a.A, 0f, 2f));
         }
     }
 
