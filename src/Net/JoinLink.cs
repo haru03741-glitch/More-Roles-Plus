@@ -55,6 +55,23 @@ internal static class JoinLink
         catch (Exception e) { Plugin.Logger.LogWarning($"join link: register: {e.Message}"); }
     }
 
+    // Epic がゲームのフォルダに置く .egstore の *.mancpn から起動用の ID を読む。Epic 版でなければ null
+    private static string EpicAppName(string game)
+    {
+        try
+        {
+            string store = Path.Combine(game, ".egstore");
+            if (!Directory.Exists(store)) return null;
+            foreach (string file in Directory.GetFiles(store, "*.mancpn"))
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(file), "\"AppName\"\\s*:\\s*\"([A-Za-z0-9_-]+)\"");
+                if (m.Success) return m.Groups[1].Value;
+            }
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"join link: epic id: {e.Message}"); }
+        return null;
+    }
+
     private static string Script()
     {
         static string Q(string v) => "'" + v.Replace("'", "''") + "'";
@@ -62,7 +79,11 @@ internal static class JoinLink
         string exe = Path.Combine(game, "Among Us.exe");
         bool steam = game.IndexOf("steamapps", StringComparison.OrdinalIgnoreCase) >= 0;
         // Steam 版は Steam から起動する (exe を直に開くと Steam が起動し直すので同じ事)
-        string start = steam ? "Start-Process 'steam://rungameid/945360'" : $"Start-Process -FilePath {Q(exe)} -WorkingDirectory {Q(game)}";
+        // Epic 版は exe を直に開くとログインできないので、ランチャーから起動する
+        string epic = steam ? null : EpicAppName(game);
+        string start = steam ? "Start-Process 'steam://rungameid/945360'"
+            : epic != null ? $"Start-Process {Q($"com.epicgames.launcher://apps/{epic}?action=launch&silent=true")}"
+            : $"Start-Process -FilePath {Q(exe)} -WorkingDirectory {Q(game)}";
         return string.Join("\r\n",
             "# More Roles Plus: opens mrp://join/<code> in the game (written by the mod on every start)",
             "param([string]$Link)",

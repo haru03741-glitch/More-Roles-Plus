@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 namespace MrpInstaller.Core;
 
-// Steam (ライブラリの全フォルダ)・Epic (ランチャーのマニフェスト)・前に足したフォルダ・MRP 専用のコピーを探す
+// Steam (ライブラリの全フォルダ)・Epic (ランチャーのマニフェストと、よくある入れ先)・前に足したフォルダ・MRP 専用のコピーを探す
 public static class GameDetector
 {
     public static List<GameInstall> Detect()
@@ -17,6 +17,7 @@ public static class GameDetector
         var found = new List<GameInstall>();
         try { found.AddRange(Steam()); } catch { }
         try { found.AddRange(Epic()); } catch { }
+        try { found.AddRange(EpicFolders()); } catch { }
         foreach (string dir in Settings.Current.ExtraFolders.ToList())
         {
             if (!File.Exists(Path.Combine(dir, "Among Us.exe"))) continue;
@@ -62,13 +63,59 @@ public static class GameDetector
                 string app = d.TryGetValue("AppName", out var a) ? a as string : null;
                 string ns = d.TryGetValue("CatalogNamespace", out var c) ? c as string : null;
                 string cat = d.TryGetValue("CatalogItemId", out var ci) ? ci as string : null;
-                // ランチャーの起動 URL は namespace:catalogItem:appName が確実
-                string launch = ns != null && cat != null && app != null ? $"{ns}%3A{cat}%3A{app}" : app;
+                string launch = LaunchId(ns, cat, app);
                 if (loc != null && File.Exists(Path.Combine(loc, "Among Us.exe"))) g = new GameInstall(loc, GamePlatform.Epic, launch);
             }
             catch { }
             if (g != null) yield return g;
         }
+    }
+
+    // ランチャーの起動 URL は namespace:catalogItem:appName が確実
+    private static string LaunchId(string ns, string cat, string app) => ns != null && cat != null && app != null ? $"{ns}%3A{cat}%3A{app}" : app;
+
+    // 2026-12 の新しい Epic ランチャーは ProgramData のマニフェストを作らないので、よくある入れ先のフォルダを直に見る
+    private static IEnumerable<GameInstall> EpicFolders()
+    {
+        var parents = new List<string>();
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            if (d.DriveType != DriveType.Fixed) continue;
+            parents.Add(Path.Combine(d.Name, "Program Files", "Epic Games"));
+            parents.Add(Path.Combine(d.Name, "Program Files (x86)", "Epic Games"));
+            parents.Add(Path.Combine(d.Name, "Epic Games"));
+        }
+        foreach (string parent in parents)
+        {
+            string[] dirs;
+            try { dirs = Directory.Exists(parent) ? Directory.GetDirectories(parent) : new string[0]; }
+            catch { continue; }
+            var hits = dirs.Where(dir => File.Exists(Path.Combine(dir, "Among Us.exe")) && Directory.Exists(Path.Combine(dir, ".egstore"))).ToList();
+            // 手で写したフォルダにも .egstore が付いてくる。ランチャーが起動するのは元の方だけなので、既定の名前があればそれだけにする
+            var original = hits.Where(dir => string.Equals(Path.GetFileName(dir), "AmongUs", StringComparison.OrdinalIgnoreCase)).ToList();
+            foreach (string dir in original.Count > 0 ? original : hits)
+                yield return new GameInstall(dir, GamePlatform.Epic, ReadEpicStore(dir));
+        }
+    }
+
+    // Epic がゲームのフォルダに置く .egstore の *.mancpn から起動用の ID を読む
+    private static string ReadEpicStore(string dir)
+    {
+        string store = Path.Combine(dir, ".egstore");
+        if (!Directory.Exists(store)) return null;
+        var json = new JavaScriptSerializer();
+        foreach (string file in Directory.GetFiles(store, "*.mancpn").OrderByDescending(File.GetLastWriteTimeUtc))
+        {
+            try
+            {
+                var d = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
+                string Get(string key) => d.TryGetValue(key, out var v) ? v as string : null;
+                string app = Get("AppName");
+                if (!string.IsNullOrEmpty(app)) return LaunchId(Get("CatalogNamespace"), Get("CatalogItemId"), app);
+            }
+            catch { }
+        }
+        return null;
     }
 
     public static GamePlatform GuessPlatform(string dir)
@@ -83,7 +130,7 @@ public static class GameDetector
         try
         {
             string full = Path.GetFullPath(dir).TrimEnd('\\');
-            return Epic().FirstOrDefault(i => string.Equals(i.Path, full, StringComparison.OrdinalIgnoreCase))?.EpicAppName;
+            return Epic().FirstOrDefault(i => string.Equals(i.Path, full, StringComparison.OrdinalIgnoreCase))?.EpicAppName ?? ReadEpicStore(full);
         }
         catch { return null; }
     }
