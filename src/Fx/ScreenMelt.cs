@@ -12,12 +12,14 @@ namespace MoreRolesPlus.Fx;
 internal static class ScreenMelt
 {
     internal const float MeltSeconds = 1.35f, HoldSeconds = 0.12f, DrainSeconds = 0.85f;
-    private const int ShotKeepFrames = 30; // 写したまま使われなければ、これだけ経ってから写すのをやめる
+    private const int ShotKeepFrames = 8; // 写したまま使われなければ、これだけ経ってから写すのをやめる (写している間は画面を 2 回描く)
 
     private static RenderTexture _rt;
     private static GameObject _shotGo;
     private static Camera _shot, _shotOf;
     private static int _reqFrame = -1;
+    private static bool _rtHeld;   // 写し先を持っている (同上)
+    private static bool _shooting; // 写すカメラを有効にしているか (毎フレームの確かめで Unity に触らない)
 
     private static GameObject _go;
     private static Material _mat;
@@ -28,19 +30,19 @@ internal static class ScreenMelt
 
     internal static bool Playing => _playing;
     internal static bool Available => MrpBundle.MapMeltMaterial;
-    internal static bool Shooting => _shot && _shot.enabled;
+    internal static bool Shooting => _shooting && _shot;
     // 写した 1 枚が出来ている (写すカメラを有効にした後に 1 コマ描かれた)
     internal static bool Captured => Shooting && _rt && Time.frameCount > _reqFrame;
 
     // 移る前に呼ぶ。次のコマから写し始める (呼び続けてよい・もう写していれば何もしない)
     internal static void Request()
     {
-        if (!Available || _playing) return;
+        if (_playing || (_shooting && _shotOf)) return;
+        if (!Available) return;
         var cam = Camera.main;
         if (!cam) return;
         int w = Screen.width, h = Screen.height;
         if (_rt && (_rt.width != w || _rt.height != h)) Release();
-        if (Shooting && _shotOf == cam) return;
         if (!_rt)
         {
             _rt = new RenderTexture(w, h, 24, RenderTextureFormat.Default)
@@ -51,6 +53,7 @@ internal static class ScreenMelt
                 wrapMode = TextureWrapMode.Clamp,
             };
             if (!_rt.Create()) { UnityEngine.Object.Destroy(_rt); _rt = null; return; }
+            _rtHeld = true;
         }
         if (!_shot || _shotOf != cam)
         {
@@ -75,6 +78,7 @@ internal static class ScreenMelt
         s.allowMSAA = false;
         s.targetTexture = _rt;
         s.enabled = true;
+        _shooting = true;
         _reqFrame = Time.frameCount;
     }
 
@@ -87,11 +91,13 @@ internal static class ScreenMelt
 
     private static void StopShot()
     {
-        if (_shot) _shot.enabled = false;
+        if (_shooting && _shot) _shot.enabled = false;
+        _shooting = false;
     }
 
     private static void FreeRt()
     {
+        _rtHeld = false;
         if (_shot) _shot.targetTexture = null;
         if (!_rt) { _rt = null; return; }
         _rt.Release();
@@ -130,7 +136,8 @@ internal static class ScreenMelt
     {
         if (!_playing)
         {
-            if (Shooting && Time.frameCount - _reqFrame > ShotKeepFrames) Release();
+            // 使われなかった 1 枚と、カメラごと消えた (場面が替わった) 時の写し先を返す
+            if (_shooting ? !_shot || Time.frameCount - _reqFrame > ShotKeepFrames : _rtHeld) Release();
             return;
         }
         if (!_go || !_playCam || MeetingHud.Instance || !ShipStatus.Instance || Roles.RewindPlayback.Active) { Stop(); return; }
