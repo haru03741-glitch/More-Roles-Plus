@@ -70,6 +70,8 @@ internal static class FlightCine
     private static readonly float[] _fxNow = new float[FlightPost.FxChannels];
     private static int _fogAt;
     internal static bool On { get; private set; }
+    // 映像を流している (2 本を続けて流す間の、1 本目が終わって 2 本目が始まるまでの暗いコマも含む)
+    internal static bool Rolling => On || FlightCineChain.On;
     internal static int Count => _acts.Length;
     // 表の長さ (秒)
     internal static float Length => _rate > 0f ? (_frames - 1) / _rate : 0f;
@@ -283,7 +285,9 @@ internal static class FlightCine
         if (!On) return;
         On = false;
         Ambience(true);
-        FlightSound.CineEngine = -1f;
+        // 続けて流す 2 本の間は、船の音を映像の無音のまま持つ (操縦の音へ戻すと、場面を入れ替える長い 1 コマの間エンジンが鳴る)
+        FlightSound.CineEngine = FlightCineChain.On ? 0f : -1f;
+        FlightSound.CineBoost = 0f;
         Arena.CineHideAim = false;
         Arena.CineFar(false);
         if (_fog.Length > 0) FlightCity.Fog(0f);
@@ -516,6 +520,7 @@ internal static class FlightCine
         On = false;
         Ambience(true);
         FlightSound.CineEngine = -1f;
+        FlightSound.CineBoost = 0f;
         _mine = 0;
         _next = 0;
         _fogAt = 0;

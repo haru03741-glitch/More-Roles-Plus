@@ -49,6 +49,8 @@ internal static class FlightCineChain
         _swap = null;
         _done = null;
         Dim(1f);
+        // 映像が先に終わっていたら、持っていた無音を操縦の音へ返す
+        if (!FlightCine.On) FlightSound.CineEngine = -1f;
     }
 
     private static void Dim(float k)

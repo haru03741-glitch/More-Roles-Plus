@@ -664,6 +664,7 @@ internal static class FlightSound
         };
         // 鳴り終わっていない音 (地鳴り・根の這う音の尾) を切って、次の音までを無音にする
         if (id == 18) { _shot.Stop(); return; }
+        if (id == 20) { Drain(); return; }
         if (id == 14) { if (CineEngine >= 0f) CineEngine = vol; return; }
         if (id == 15) { CineBoost = System.Math.Clamp(vol, 0f, 1f); return; }
         if (name == null) return;

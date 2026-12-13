@@ -1333,7 +1333,8 @@ internal static unsafe class Arena
                 float ex = lo[0] - boss.x, ez = lo[2] - boss.z;
                 if (MonsterFx.FrontAt(MathF.Sqrt(ex * ex + ez * ez)))
                 {
-                    if (_drainT <= 0f) FlightSound.Drain();
+                    // 映像の間は台本が鳴らす (船に乗っていないカットでも、軌道の上の船の位置だけで鳴ってしまう)
+                    if (_drainT <= 0f && !FlightCine.Rolling) FlightSound.Drain();
                     _drainT = 1.3f;
                 }
             }
@@ -1866,7 +1867,9 @@ internal static unsafe class Arena
             // 自分の船のへこみと、ぶつけた壁のひび: 戦いの間は 3D にいる他の人の画面にも出す
             if (e.Kind == (int)FlightNative.Ev.Dent) { if (e.A == _local && Battle.Active) Battle.NoteDent(new Vector3(e.X, e.Y, e.Z), UnpackDir(e.B), e.F); continue; }
             if (e.Kind == (int)FlightNative.Ev.Crack) { if (Battle.Active) Battle.NoteCrack(new Vector3(e.X, e.Y, e.Z), UnpackDir(e.B), e.F, e.A, e.C); continue; }
-            if (e.Kind == (int)FlightNative.Ev.Ignite) { if (e.A == _local) FlightSound.Ignite(); continue; }
+            // 映像の間は鳴らさない: 船の速さは台本の軌道から決まり、操縦していなくても (カットの頭・衝撃で押し戻された時など)
+            // 巡航を越えるたびに点火の出来事が出る。映像の噴射の音は台本が鳴らす
+            if (e.Kind == (int)FlightNative.Ev.Ignite) { if (e.A == _local && !FlightCine.Rolling) FlightSound.Ignite(); continue; }
             // 崩れたビルの塊が地面や下の階を打った (F = 強さ 0..1.5)
             if (e.Kind == (int)FlightNative.Ev.Rubble) { FlightCity.OnRubble(e.X, e.Y, e.Z, e.F); continue; }
             if (e.Kind == (int)FlightNative.Ev.Scrape)
