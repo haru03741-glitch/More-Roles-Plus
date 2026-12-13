@@ -647,6 +647,7 @@ internal static unsafe class RewindCinematic
         mr.sharedMaterial = it.Mat;
         mr.sortingOrder = order;
         if (match) PlayerMaterial.SetColors(color, mr);
+        it.Mat = FxPaint.Own(mr, it.Mat);
         it.Go.SetActive(false);
         return it;
     }

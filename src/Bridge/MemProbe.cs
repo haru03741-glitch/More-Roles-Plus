@@ -21,6 +21,19 @@ internal static class MemProbe
             Sum<RenderTexture>("rt", top, reply, o => { var t = o.Cast<RenderTexture>(); return (long)t.width * t.height * 4; }, o => { var t = o.Cast<RenderTexture>(); return $"{t.width}x{t.height}"; });
             Sum<Mesh>("mesh", top, reply, o => { var m = o.Cast<Mesh>(); return m.isReadable ? (long)m.vertexCount * 48 : 0; }, o => $"v={o.Cast<Mesh>().vertexCount}");
             Sum<AudioClip>("audio", top, reply, o => { var a = o.Cast<AudioClip>(); return (long)a.samples * a.channels * 4; }, o => $"{o.Cast<AudioClip>().length:F1}s");
+            // 材質は小さいので大きさでなく数で見る (塗るたびに複製が増えていないか)
+            var mats = Resources.FindObjectsOfTypeAll(Il2CppInterop.Runtime.Il2CppType.Of<Material>());
+            int copies = 0;
+            var names = new Dictionary<string, int>();
+            foreach (var o in mats)
+            {
+                if (!o || !o.name.EndsWith("(Instance)")) continue;
+                copies++;
+                names[o.name] = names.TryGetValue(o.name, out int c) ? c + 1 : 1;
+            }
+            var most = new List<KeyValuePair<string, int>>(names);
+            most.Sort((x, y) => y.Value.CompareTo(x.Value));
+            reply($"MEM mat n={mats.Length} copies={copies} most=[{string.Join(", ", most.GetRange(0, Math.Min(4, most.Count)).ConvertAll(k => $"{k.Key}x{k.Value}"))}]");
             reply($"MEM env gen0MaxBudget={Environment.GetEnvironmentVariable("DOTNET_GCgen0MaxBudget") ?? "-"} freeSpaceDivisor={Environment.GetEnvironmentVariable("GC_FREE_SPACE_DIVISOR") ?? "-"}");
             reply("OK mem");
         });

@@ -957,9 +957,22 @@ internal static class MrpCosmetics
             bool masked = cur && (cur == hm.MaskedMaterial || cur == hm.MaskedPlayerMaterial || CardMatPtrs.Contains(cur.Pointer));
             want = adaptive ? (masked ? hm.MaskedPlayerMaterial : hm.PlayerMaterial) : (masked ? hm.MaskedMaterial : hm.DefaultShader);
         }
-        if (want && cur != want) r.sharedMaterial = want;
-        if (adaptive) PlayerMaterial.SetColors(color, r);
+        if (!want) return;
+        // 体の色に塗ると、付けた材質は複製に替わる。毎フレーム呼ばれるので、前に塗った複製のままなら付け直さない
+        // (付け直すと、そのたびに複製が 1 つ増えて残り続ける)
+        bool painted = cur && Painted.TryGetValue(r.Pointer, out var p) && p.want == want.Pointer && p.copy == cur.Pointer;
+        if (!painted && cur != want) r.sharedMaterial = want;
+        if (!adaptive) return;
+        PlayerMaterial.SetColors(color, r);
+        if (painted) return;
+        var copy = r.sharedMaterial;
+        if (!copy) return;
+        if (Painted.Count > 512) Painted.Clear(); // 消えた描画物の分が溜まったら忘れる (次に 1 回だけ塗り直す)
+        Painted[r.Pointer] = (want.Pointer, copy.Pointer);
     }
+
+    // 描画物 → 塗る前に付けた材質と、塗って替わった複製
+    private static readonly Dictionary<IntPtr, (IntPtr want, IntPtr copy)> Painted = new();
 
     internal static string Describe()
     {

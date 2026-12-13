@@ -78,6 +78,7 @@ internal static unsafe partial class KatanaCinematic
             v.Body.sharedMaterial = v.BodyMat;
             v.Body.sortingOrder = Order + 4;
             PlayerMaterial.SetColors(v.Color, v.Body);
+            v.BodyMat = FxPaint.Own(v.Body, v.BodyMat);
             if (_flashMat)
             {
                 var fgo = new GameObject("Flash") { layer = layer };
@@ -159,7 +160,7 @@ internal static unsafe partial class KatanaCinematic
             mr.sharedMaterial = mat;
             mr.sortingOrder = orders[s];
             PlayerMaterial.SetColors(v.Color, mr);
-            v.Items.Add((mr, mesh, mat));
+            v.Items.Add((mr, mesh, FxPaint.Own(mr, mat)));
         }
     }
 

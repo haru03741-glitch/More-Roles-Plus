@@ -22,6 +22,7 @@ internal static unsafe partial class KatanaCinematic
         public Material Mat;
         public readonly Mesh[] Mesh = new Mesh[MaxAtkInst];
         public readonly MeshRenderer[] Mr = new MeshRenderer[MaxAtkInst];
+        public readonly Material[] Painted = new Material[MaxAtkInst]; // 体の色に塗って替わった複製
         public readonly Il2CppStructArray<Vector3>[] V = new Il2CppStructArray<Vector3>[MaxAtkInst];
     }
 
@@ -134,6 +135,7 @@ internal static unsafe partial class KatanaCinematic
                 mr.sharedMaterial = part.Mat;
                 mr.sortingOrder = order;
                 PlayerMaterial.SetColors(color, mr);
+                part.Painted[c] = mr.sharedMaterial; // 塗ると複製に替わるので、消す時のために覚える
                 mr.enabled = false;
                 part.Mesh[c] = mesh;
                 part.Mr[c] = mr;
@@ -281,6 +283,7 @@ internal static unsafe partial class KatanaCinematic
         foreach (var part in _attire)
         {
             foreach (var m in part.Mesh) if (m) UnityEngine.Object.Destroy(m);
+            foreach (var m in part.Painted) if (m) UnityEngine.Object.Destroy(m);
             if (part.Mat) UnityEngine.Object.Destroy(part.Mat);
         }
         _attire.Clear();
