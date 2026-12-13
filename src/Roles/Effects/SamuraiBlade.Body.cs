@@ -54,7 +54,7 @@ internal sealed partial class SamuraiBlade
         }
     }
 
-    private bool OthersPose(byte id) => Fx.EmoteArt.IsPlaying(id) || Fx.CrewFlip.IsPlaying(id) || Terrain.CrewBrace.Posed(id) || Terrain.CrewGrip.Flying(id) || DuelTumble.Posing(id);
+    private bool OthersPose(byte id) => Fx.EmoteArt.IsPlaying(id) || Fx.CrewFlip.IsPlaying(id) || Terrain.CrewBrace.Posed(id) || Terrain.CrewGrip.Flying(id) || DuelTumble.Posing(id) || Neutral.RaccoonCarryFx.IsLifted(id);
 
     // 体の姿 (ワールドの値・左右の鏡は済んでいる)
     private void WriteBody(PlayerControl pc, in Pose p)

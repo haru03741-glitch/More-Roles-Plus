@@ -425,10 +425,19 @@ internal sealed partial class RocketCannon
 
     // ---- 飛ぶ姿勢 ----
 
+    // 撃たれて飛んでいる人か (体と着せ替えの位置をここが書いている)
+    internal static bool Posing(byte id)
+    {
+        for (int i = 0; i < Live.Count; i++) if (Live[i]._posed && Live[i]._target && Live[i]._target.PlayerId == id) return true;
+        return false;
+    }
+
     // 相手の体と着せ替えを、体の絵の中心のまわりに回せるように控える (名札は回さない)
     private void BeginPose()
     {
         if (_posed || !_target || !_target.cosmetics) return;
+        // 体を動かしている他の演出を先に元へ戻させる (戻さないと、ずれた姿を元として控えて書き戻す)
+        SamuraiBlade.ReleaseBody(_target.PlayerId);
         var root = _target.transform;
         _poseBody = root.Find("BodyForms");
         _poseCos = _target.cosmetics.transform;

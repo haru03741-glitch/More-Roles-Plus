@@ -188,7 +188,7 @@ internal static class EmoteArt
         NewProp(s, layer);
 
         // 体の根を他の演出 (流れに踏ん張る・吸い出し) が動かしている間は跳ねない (位置の取り合いになる)
-        if (MovesBody(kind) && !Terrain.CrewBrace.Posed(s.Id) && !Terrain.CrewGrip.Active)
+        if (MovesBody(kind) && !Terrain.CrewBrace.Posed(s.Id) && !Terrain.CrewGrip.Active && !Roles.Neutral.RaccoonCarryFx.IsLifted(s.Id))
         {
             Roles.SamuraiBlade.ReleaseBody(s.Id);
             s.Body = s.Root.Find("BodyForms");

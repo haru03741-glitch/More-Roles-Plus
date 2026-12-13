@@ -317,6 +317,9 @@ internal static class RaccoonCarryFx
         foreach (var id in Drop) Restore(id);
     }
 
+    // 担がれている人か。担いでいる間は体・着せ替え・名前の位置をここが毎フレーム書くので、体を動かす他の演出は始めない
+    internal static bool IsLifted(byte id) => Lifted.Count > 0 && Lifted.ContainsKey(id);
+
     private static Part Take(Transform t) => t ? new Part { T = t, Pos = t.localPosition, Rot = t.localRotation } : null;
 
     private static Vector3 BodyCenter(PlayerControl pc)

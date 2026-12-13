@@ -135,7 +135,7 @@ internal static partial class DuelTumble
     private static State Begin(byte id, byte from, Mode mode, float dirX = 0f, float dirY = 0f)
     {
         var pc = Player(id);
-        if (!pc || pc.Data == null || pc.Data.IsDead || pc.inVent || pc.onLadder || pc.inMovingPlat || !pc.cosmetics) return null;
+        if (!pc || pc.Data == null || pc.Data.IsDead || pc.inVent || pc.onLadder || pc.inMovingPlat || !pc.cosmetics || Neutral.RaccoonCarryFx.IsLifted(id)) return null;
         var s = States[id] ??= new State();
         if (s.Mode == Mode.Launch && mode != Mode.Launch) return null;
         // 体を動かしている他の演出 (サムライの構え・撃たれたのけぞり) を先に元へ戻させる。
