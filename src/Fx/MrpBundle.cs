@@ -20,6 +20,7 @@ internal static class MrpBundle
     private const string FlameMatPath = "assets/generated/flame.mat";
     private const string PlayerGradMatPath = "assets/generated/playergrad.mat";
     private const string RiftWarpMatPath = "assets/generated/riftwarp.mat";
+    private const string MapMeltMatPath = "assets/generated/mapmelt.mat";
     private const string UiFireMatPath = "assets/generated/uifire.mat";
     private const string UiBarMatPath = "assets/generated/uibar.mat";
     private const string NovaBeamMatPath = "assets/generated/novabeam.mat";
@@ -101,6 +102,8 @@ internal static class MrpBundle
     public static Shader PlayerGradientShader { get; private set; }
     // 空間の裂け目のせん断 (MRP/RiftWarp)
     public static Material RiftWarpMaterial { get; private set; }
+    // 別の空間へ移る時の画面の切り替え (MRP/MapMelt)
+    public static Material MapMeltMaterial { get; private set; }
     // 必殺技の演出: 0 = 生の画面を板に貼る・1 = 事前に描いたコマ・2 = 被害者の白の閃き
     public static readonly Material[] KatanaMaterials = new Material[4];
     public static Material UiFireMaterial { get; private set; }
@@ -218,6 +221,7 @@ internal static class MrpBundle
             else if (!FlameMaterial && !_fireFailed) TickFire();
             else if (!PlayerGradientShader && !_gradFailed) TickGradient();
             else if (!RiftWarpMaterial && !_riftFailed) TickRift();
+            else if (!MapMeltMaterial && !_meltFailed) TickMapMelt();
             else if (_katanaNext < KatanaMatPaths.Length && !_katanaFailed) TickKatana();
             else if (!UiFireMaterial && !_uiFireFailed) TickUiFire();
             else if (!UiBarMaterial && !_uiBarFailed) TickUiBar();
@@ -376,6 +380,24 @@ internal static class MrpBundle
             Plugin.Logger.LogInfo($"bundle novabeam: shader={mat.shader.name} supported={mat.shader.isSupported}");
         }
         catch (Exception e) { Plugin.Logger.LogError($"bundle novabeam: {e}"); _novaBeamFailed = true; }
+    }
+
+    private static AssetBundleRequest _meltReq;
+    private static bool _meltFailed;
+
+    private static void TickMapMelt()
+    {
+        try
+        {
+            _meltReq ??= _bundle.LoadAssetAsync(MapMeltMatPath, Il2CppInterop.Runtime.Il2CppType.Of<Material>());
+            if (!_meltReq.isDone) return;
+            var mat = _meltReq.asset ? _meltReq.asset.TryCast<Material>() : null;
+            if (!mat) { Plugin.Logger.LogError($"bundle asset not found: {MapMeltMatPath}"); _meltFailed = true; return; }
+            mat.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            MapMeltMaterial = mat;
+            Plugin.Logger.LogInfo($"bundle mapmelt: shader={mat.shader.name} supported={mat.shader.isSupported}");
+        }
+        catch (Exception e) { Plugin.Logger.LogError($"bundle mapmelt: {e}"); _meltFailed = true; }
     }
 
     private static AssetBundleRequest _katanaReq;

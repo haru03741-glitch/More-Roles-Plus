@@ -65,7 +65,7 @@ internal static class FuneralHall
             X = Cx, Y = Cy + 0.25f, HalfW = 4.5f + Stub + 0.5f, HalfH = 3.25f + Stub + 0.5f,
             Vision = 0.75f, Build = Build, View = View, HoldsCritical = true,
             OpenSeconds = OpenSeconds, CloseSeconds = CloseSeconds, CloseReturn = CloseReturn,
-            Reveal = Reveal, Frame = Frame, Passed = Passed,
+            Reveal = Reveal, Frame = Frame, Passed = Passed, Cut = true,
         };
         _venue.Mouths[0] = new Annex.Door { X = Cx + SouthX, Y = Cy + B, Half = MouthHalf, Dir = 0 };
         _venue.Mouths[1] = new Annex.Door { X = Cx + L, Y = Cy + SideY, Half = MouthHalf, Dir = 1 };

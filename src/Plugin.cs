@@ -197,6 +197,7 @@ public class Ticker : MonoBehaviour
         UI.DuelHud.Tick();
         UI.TugHud.Tick();
         Fx.TautRoots.Tick();
+        Fx.ScreenMelt.Tick();
         Menu.Emotes.Tick();
         Menu.MeetingStamps.Tick();
         Roles.GuessShotFx.Tick();

@@ -40,6 +40,8 @@ internal static class Annex
         public System.Action<float, float> Frame; // 絵がある間は毎 tick (自分の足元)。布など、人に合わせて動く物を進める
         // 誰かが入り口を越えた (全員の端末で): その人・入り口の番号 (使い手が運んだ人は OwnerDoor)・入ったか・自分か
         public System.Action<byte, byte, bool, bool> Passed;
+        // 自分が移る時、今の画面を溶かして暗くし、液が引いて移った先を見せる (手元の画面だけ・ScreenMelt)
+        public bool Cut;
     }
 
     internal const byte OwnerDoor = 255; // 入り口を通らずに置かれた人 (使い手が運んだ人)
@@ -52,6 +54,9 @@ internal static class Annex
     private const int ViewEvery = 3;
     private const float PassGap = 0.35f;     // 越えた後、次に越えられるまでの秒
     private const float HoldDepth = 0.03f;   // 押し戻す時に線から離す幅
+    private const float ReturnMelt = 0.5f;   // 閉じて戻される時の溶ける秒 (空間はもう溶けて暗い)
+    private const int PlaceWaitFrames = 10;  // 置く前に画面を写せるまで待つ上限
+    private const float ShotLead = 0.15f;    // 閉じて戻す前、これだけ早く画面を写し始める
     private static float _lastPass;
     private static int _viewTick;
 
@@ -73,6 +78,9 @@ internal static class Annex
     private static byte _localDoor;
     private static float _backX, _backY;
     private static int _stranded;
+    private static bool _placePending;
+    private static float _placeX, _placeY;
+    private static int _placeFrame;
 
     internal static bool Open => _open;
     // 絵がまだ残っている (閉じている途中も含む)。次を開けるのは片付いた後
@@ -93,7 +101,7 @@ internal static class Annex
     internal static string Describe()
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append($"open={_open} phase={_phase} localIn={_localIn} door={_localDoor} passes={Passes} doors={Doors.Count}");
+        sb.Append($"open={_open} phase={_phase} localIn={_localIn} door={_localDoor} passes={Passes} doors={Doors.Count} pending={_placePending} melt[{ScreenMelt.Describe()}]");
         foreach (var d in Doors) sb.Append($" [{d.X:F2},{d.Y:F2} dir={d.Dir} half={d.Half:F2}]");
         foreach (var kv in Inside) sb.Append($" in:{kv.Key}@{kv.Value}");
         return sb.ToString();
@@ -169,6 +177,7 @@ internal static class Annex
         _localIn = false;
         _returned = false;
         _frameFailed = false;
+        _placePending = false;
         _root = FxRoot.New("MrpAnnex");
         RoleState.Match.Bind(_root);
         venue.Build?.Invoke(_root.transform, Doors);
@@ -216,6 +225,8 @@ internal static class Annex
         var venue = _venue;
         if (back) BringBack(venue);
         _localIn = false;
+        _placePending = false;
+        ScreenMelt.Release();
         Inside.Clear();
         if (_root) Object.Destroy(_root);
         _root = null;
@@ -244,6 +255,7 @@ internal static class Annex
         else if (_phase == Phase.Closing)
         {
             float e = now - _phaseT;
+            if (!_returned && _localIn && _venue.Cut && e >= _venue.CloseReturn - ShotLead) ScreenMelt.Request();
             if (!_returned && e >= _venue.CloseReturn) BringBack(_venue);
             if (e >= _venue.CloseSeconds) { Finish(!_returned); return false; }
             Show(_venue, 1f - e / _venue.CloseSeconds, true);
@@ -310,6 +322,12 @@ internal static class Annex
             if (!_frameFailed) Plugin.Logger.LogError($"Annex.Frame: {e}");
             _frameFailed = true;
         }
+        if (_placePending && (ScreenMelt.Captured || Time.frameCount - _placeFrame > PlaceWaitFrames))
+        {
+            _placePending = false;
+            Place(_placeX, _placeY);
+            return;
+        }
         if (_phase == Phase.Closing) return;
         // 開ききるまでは越えさせない (幕が降りる前に通った人は、そのまま本物の部屋へ入る)
         bool pass = _phase == Phase.Open;
@@ -322,7 +340,7 @@ internal static class Annex
                 if (pass && was < 0f && now >= 0f && was > -CrossReach && now < CrossReach && FxMath.Abs(Along(d, foot.x, foot.y)) <= d.Half + EdgeInset)
                 {
                     // 移せない tick は線の手前へ押し戻す (幕の内側の本物の部屋へ素通りさせない)
-                    if (!CanShift()) { PushBack(d, foot, now, -HoldDepth); return; }
+                    if (!CanShift() || NeedShot()) { PushBack(d, foot, now, -HoldDepth); return; }
                     Enter((byte)i, d, foot, now);
                     return;
                 }
@@ -343,7 +361,7 @@ internal static class Annex
             float now = Depth(m, foot.x, foot.y), was = PrevMouth[k];
             if (was >= 0f && now < 0f && now > -CrossReach && FxMath.Abs(Along(m, foot.x, foot.y)) <= m.Half + EdgeInset)
             {
-                if (!CanShift()) { PushBack(m, foot, now, HoldDepth); return; }
+                if (!CanShift() || NeedShot()) { PushBack(m, foot, now, HoldDepth); return; }
                 Leave(k, m, foot, now);
                 return;
             }
@@ -351,8 +369,24 @@ internal static class Annex
         }
     }
 
-    // 電文の予算があり、前に越えてから間が空いているか (線の上で往復されても、位置の電文を 1 人の上限より多く出さない)
-    private static bool CanShift() => Remote.HasBudget() && Time.time - _lastPass >= PassGap;
+    // 電文の予算があり、前に越えてから間が空いているか (線の上で往復されても、位置の電文を 1 人の上限より多く出さない)。
+    // 画面の切り替えの最中も越えさせない (見えないまま引き返して、もう一度切り替わらない)
+    private static bool CanShift() => Remote.HasBudget() && Time.time - _lastPass >= PassGap && !(_venue.Cut && ScreenMelt.Playing);
+
+    // 画面を溶かす空間で、移る直前の画面をまだ写していない。越えた tick は写し始めて線の手前で 1 コマ待たせ、写せてから移す
+    // (写し始められなかった時は待たない: 溶かさずに移る)
+    private static bool NeedShot()
+    {
+        if (!_venue.Cut || !ScreenMelt.Available || ScreenMelt.Captured) return false;
+        ScreenMelt.Request();
+        return ScreenMelt.Shooting;
+    }
+
+    private static void Cut(float melt = ScreenMelt.MeltSeconds)
+    {
+        if (_venue == null || !_venue.Cut) return;
+        if (!ScreenMelt.Play(melt)) Plugin.Logger.LogInfo($"[Annex] cut skipped ({ScreenMelt.Describe()})");
+    }
 
     // 足元を線から depth の所へ戻して止める (手元だけ。位置はいつもの同期で伝わる)
     private static void PushBack(in Door d, Vector2 foot, float now, float depth)
@@ -381,6 +415,7 @@ internal static class Annex
         _localIn = true;
         _localDoor = index;
         Shift(foot, tx, ty);
+        Cut();
         for (int k = 0; k < 4; k++) PrevMouth[k] = Depth(_venue.Mouths[k], tx, ty);
         Announce(index, true);
         Passes++;
@@ -407,13 +442,29 @@ internal static class Annex
         else Point(d, 0f, -OutStep, out tx, out ty);
         _localIn = false;
         Shift(foot, tx, ty);
+        Cut();
         for (int i = 0; i < Doors.Count; i++) Prev[i] = Depth(Doors[i], tx, ty);
         Announce((byte)index, false); // 出た入り口の番号 (受け手は出たことだけを見る)
         Passes++;
     }
 
-    // 入り口を通らずに中へ置く (使い手が運ぶ人。閉じると元の所へ戻る)
+    // 入り口を通らずに中へ置く (使い手が運ぶ人。閉じると元の所へ戻る)。
+    // 画面を溶かす空間では、今の画面を写せてから置く (開いた tick に呼ばれると、まだ写していない)
     internal static void LocalPlace(float x, float y)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (!_open || !lp || _localIn) return;
+        if (NeedShot())
+        {
+            _placePending = true;
+            _placeX = x; _placeY = y;
+            _placeFrame = Time.frameCount;
+            return;
+        }
+        Place(x, y);
+    }
+
+    private static void Place(float x, float y)
     {
         var lp = PlayerControl.LocalPlayer;
         if (!_open || !lp || _localIn) return;
@@ -423,6 +474,7 @@ internal static class Annex
         _localDoor = OwnerDoor;
         Shift(foot, x, y);
         SnapCamera();
+        Cut();
         for (int k = 0; k < 4; k++) PrevMouth[k] = Depth(_venue.Mouths[k], x, y);
         Announce(OwnerDoor, true);
     }
@@ -443,6 +495,7 @@ internal static class Annex
         _localIn = false;
         Shift(lp.GetTruePosition(), tx, ty);
         SnapCamera();
+        Cut(outside ? ScreenMelt.MeltSeconds : ReturnMelt);
         for (int i = 0; i < Doors.Count; i++) Prev[i] = Depth(Doors[i], tx, ty);
         if (_open) Announce(_localDoor, false);
     }

@@ -1,0 +1,191 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace MoreRolesPlus.Fx;
+
+// 自分の画面だけの切り替え: 今の画面が溶けて暗くなり、液が引いて次の場所が見える (MRP/MapMelt)。
+// 移る直前の画面を 1 枚止めて持つ: 移る前に Request を呼ぶと、メインカメラと同じ写り方のカメラを有効にして RenderTexture へ描かせる。
+// 本編の Unity は Camera.Render が削られていて、Android では CommandBuffer.Blit も無いので、有効にしたカメラが次のコマで描くのを待つ
+// (Captured が真になってから移る)。Play を呼んだ tick にそのカメラを止めるので、止めた 1 枚は移る直前のコマの絵になる。
+// 位置・判定・通信には触らない (板を重ねるだけ)。HUD は別のカメラなので溶けない
+internal static class ScreenMelt
+{
+    internal const float MeltSeconds = 1.35f, HoldSeconds = 0.12f, DrainSeconds = 0.85f;
+    private const int ShotKeepFrames = 30; // 写したまま使われなければ、これだけ経ってから写すのをやめる
+
+    private static RenderTexture _rt;
+    private static GameObject _shotGo;
+    private static Camera _shot, _shotOf;
+    private static int _reqFrame = -1;
+
+    private static GameObject _go;
+    private static Material _mat;
+    private static Mesh _quad;
+    private static Camera _playCam;
+    private static float _start, _melt;
+    private static bool _playing;
+
+    internal static bool Playing => _playing;
+    internal static bool Available => MrpBundle.MapMeltMaterial;
+    internal static bool Shooting => _shot && _shot.enabled;
+    // 写した 1 枚が出来ている (写すカメラを有効にした後に 1 コマ描かれた)
+    internal static bool Captured => Shooting && _rt && Time.frameCount > _reqFrame;
+
+    // 移る前に呼ぶ。次のコマから写し始める (呼び続けてよい・もう写していれば何もしない)
+    internal static void Request()
+    {
+        if (!Available || _playing) return;
+        var cam = Camera.main;
+        if (!cam) return;
+        int w = Screen.width, h = Screen.height;
+        if (_rt && (_rt.width != w || _rt.height != h)) Release();
+        if (Shooting && _shotOf == cam) return;
+        if (!_rt)
+        {
+            _rt = new RenderTexture(w, h, 24, RenderTextureFormat.Default)
+            {
+                name = "MrpScreenMelt",
+                hideFlags = HideFlags.HideAndDontSave,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+            };
+            if (!_rt.Create()) { UnityEngine.Object.Destroy(_rt); _rt = null; return; }
+        }
+        if (!_shot || _shotOf != cam)
+        {
+            if (_shotGo) UnityEngine.Object.Destroy(_shotGo);
+            // メインカメラの子にして、同じ所・同じ向きを写す
+            _shotGo = new GameObject("MrpScreenMeltShot");
+            _shotGo.transform.SetParent(cam.transform, false);
+            _shot = _shotGo.AddComponent<Camera>();
+            _shot.enabled = false;
+            _shotOf = cam;
+        }
+        var s = _shot;
+        s.orthographic = cam.orthographic;
+        s.orthographicSize = cam.orthographicSize;
+        s.cullingMask = cam.cullingMask;
+        s.clearFlags = cam.clearFlags;
+        s.backgroundColor = cam.backgroundColor;
+        s.nearClipPlane = cam.nearClipPlane;
+        s.farClipPlane = cam.farClipPlane;
+        s.depth = cam.depth - 1f;
+        s.allowHDR = false;
+        s.allowMSAA = false;
+        s.targetTexture = _rt;
+        s.enabled = true;
+        _reqFrame = Time.frameCount;
+    }
+
+    // 写すのをやめ、写し先も返す (演出の最中は写し先を残す)
+    internal static void Release()
+    {
+        StopShot();
+        if (!_playing) FreeRt();
+    }
+
+    private static void StopShot()
+    {
+        if (_shot) _shot.enabled = false;
+    }
+
+    private static void FreeRt()
+    {
+        if (_shot) _shot.targetTexture = null;
+        if (!_rt) { _rt = null; return; }
+        _rt.Release();
+        UnityEngine.Object.Destroy(_rt);
+        _rt = null;
+    }
+
+    // 止めた 1 枚を溶かし始める。melt = 溶けて暗くなるまでの秒。写せていなければ何もしない (偽)
+    internal static bool Play(float melt = MeltSeconds)
+    {
+        if (!Captured) return false;
+        var cam = _shotOf;
+        StopShot();
+        if (!cam || !Build(cam)) { FreeRt(); return false; }
+        _playCam = cam;
+        _melt = FxMath.Max(0.05f, melt);
+        _start = Time.time;
+        _playing = true;
+        _mat.SetFloat(SeedId, UnityEngine.Random.Range(0f, 97f));
+        Plugin.Logger.LogInfo($"[ScreenMelt] play melt={_melt:F2}");
+        Frame();
+        return true;
+    }
+
+    internal static void Stop()
+    {
+        _playing = false;
+        if (_go) UnityEngine.Object.Destroy(_go);
+        _go = null;
+        _playCam = null;
+        FreeRt();
+    }
+
+    // 毎フレーム (Update)
+    internal static void Tick()
+    {
+        if (!_playing)
+        {
+            if (Shooting && Time.frameCount - _reqFrame > ShotKeepFrames) Release();
+            return;
+        }
+        if (!_go || !_playCam || MeetingHud.Instance || !ShipStatus.Instance || Roles.RewindPlayback.Active) { Stop(); return; }
+        Frame();
+    }
+
+    private static readonly int TId = Shader.PropertyToID("_T"), RId = Shader.PropertyToID("_R"),
+        AspectId = Shader.PropertyToID("_Aspect"), SeedId = Shader.PropertyToID("_Seed");
+
+    private static void Frame()
+    {
+        float e = Time.time - _start, t, r = 0f;
+        if (e < _melt) t = e / _melt;
+        else
+        {
+            t = 1f;
+            float d = (e - _melt - HoldSeconds) / DrainSeconds;
+            if (d >= 1f) { Stop(); return; }
+            if (d > 0f) r = 1f - (1f - d) * (1f - d);
+        }
+        _mat.SetFloat(TId, t);
+        _mat.SetFloat(RId, r);
+        var cam = _playCam;
+        float h = cam.orthographicSize * 2f;
+        _mat.SetFloat(AspectId, cam.aspect);
+        _go.transform.localScale = FxMath.V3(h * cam.aspect, h, 1f);
+    }
+
+    // 画面いっぱいの板 (メインカメラの子・世界の何よりも後に描く)
+    private static bool Build(Camera cam)
+    {
+        if (!_mat) _mat = new Material(MrpBundle.MapMeltMaterial) { name = "MrpScreenMelt", hideFlags = HideFlags.HideAndDontSave };
+        _mat.mainTexture = _rt;
+        if (!_quad)
+        {
+            _quad = new Mesh { name = "MrpScreenMeltQuad", hideFlags = HideFlags.HideAndDontSave };
+            _quad.vertices = new Vector3[] { new(-0.5f, -0.5f, 0f), new(0.5f, -0.5f, 0f), new(0.5f, 0.5f, 0f), new(-0.5f, 0.5f, 0f) };
+            _quad.uv = new Vector2[] { new(0f, 0f), new(1f, 0f), new(1f, 1f), new(0f, 1f) };
+            _quad.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            _quad.bounds = new Bounds(Vector3.zero, FxMath.V3(1f, 1f, 1f));
+        }
+        if (_go) UnityEngine.Object.Destroy(_go);
+        _go = new GameObject("MrpScreenMelt") { layer = cam.gameObject.layer };
+        _go.transform.SetParent(cam.transform, false);
+        _go.transform.localPosition = FxMath.V3(0f, 0f, cam.nearClipPlane + 0.4f);
+        _go.AddComponent<MeshFilter>().sharedMesh = _quad;
+        var mr = _go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = _mat;
+        mr.shadowCastingMode = ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+        // 並びは render queue より sorting layer と order が先に効く (灯りのにじみ order 150 が板の上に出た)。同じ Default の層の最後にする
+        mr.sortingOrder = short.MaxValue;
+        return true;
+    }
+
+    internal static string Describe() =>
+        $"available={Available} shooting={Shooting} captured={Captured} playing={_playing} rt={(_rt ? $"{_rt.width}x{_rt.height}" : "-")}";
+}
