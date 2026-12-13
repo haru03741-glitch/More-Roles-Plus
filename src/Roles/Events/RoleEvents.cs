@@ -223,6 +223,8 @@ internal static class MurderEventPatch
         KillAbility.OnMurder(__instance);
         if (!target || (resultFlags & MurderResultFlags.Succeeded) == 0) return;
         Terrain.BodyCover.OnMurder(); // 本編の死体はここで出るので、水の中ならすぐ水を掛ける
+        // 根に呑まれている人を倒した時は、倒した人を相手の真上へ移さない (体が崩れるのを隠さない)
+        if (__instance != target && Fx.Overgrowth.Claims(target.PlayerId)) RangedKillSnapPatch.Mark(__instance.PlayerId, 2f);
         MatchLog.OnMurder(__instance, target);
         if (RoleState.All.Count == 0) return;
         Events<PlayerMurderedEvent>.Run(new PlayerMurderedEvent { Killer = __instance, Target = target });

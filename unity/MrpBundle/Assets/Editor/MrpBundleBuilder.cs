@@ -14,6 +14,7 @@ using UnityEngine;
 //   playergrad.mat … MRP/PlayerGradient (2 色のグラデーションのクルー。シェーダだけを使う)
 //   riftwarp.mat … MRP/RiftWarp (空間の裂け目: 描き上がった画面を斬った線に沿ってせん断する)
 //   mapmelt.mat … MRP/MapMelt (別の空間へ移る時: 止めた画面が溶けて暗くなり、液が引いて移った先が見える)
+//   overgrow.mat / overgrowmelt.mat … MRP/Overgrow* (体が根と花に呑まれる / その途中で倒れてヘドロへ崩れる)
 //   katanaplate.mat / katanaframe.mat / katanaflash.mat / katanaattire.mat … MRP/Katana* (必殺技の演出: 生の画面を板に貼る / 事前に描いたコマ / 被害者の白の閃き / 攻撃者の着せ替えを隠れる割合で重ねる)
 //   uifire.mat … MRP/UiFire (立ち合いの HUD の炎: 体力のバーから立つ炎・回避の枠の炎の輪)
 //   uibar.mat … MRP/UiBar (立ち合いの HUD の体力のバー・中央の鍔・顔の額縁)
@@ -132,6 +133,31 @@ public static class MrpBundleBuilder
         AssetDatabase.DeleteAsset(meltPath);
         AssetDatabase.CreateAsset(new Material(meltShader) { name = "mapmelt" }, meltPath);
         Tag(meltPath);
+
+        // 体が根と花に呑まれる (育ち) と、その途中で倒れてヘドロへ崩れる (連番は材質と一緒に読む)
+        foreach (var (shaderName, matName) in new[] { ("Overgrow", "overgrow"), ("OvergrowMelt", "overgrowmelt") })
+        {
+            Shader sh = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/" + shaderName + ".shader");
+            if (sh == null)
+            {
+                Debug.LogError("MrpBundleBuilder: " + shaderName + " shader not found");
+                EditorApplication.Exit(2);
+                return;
+            }
+            string path = Folder + "/" + matName + ".mat";
+            AssetDatabase.DeleteAsset(path);
+            var m = new Material(sh) { name = matName };
+            m.SetTexture("_Noise", noise);
+            m.SetTexture("_ColorTex", GrowMap("Assets/Textures/overgrow_color.png", true, true));
+            m.SetTexture("_TimeTex", GrowMap("Assets/Textures/overgrow_time.png", false, false));
+            if (matName == "overgrowmelt")
+            {
+                m.SetTexture("_MeltA", GrowMap("Assets/Textures/overgrow_melt_a.png", false, false));
+                m.SetTexture("_MeltB", GrowMap("Assets/Textures/overgrow_melt_b.png", false, true));
+            }
+            AssetDatabase.CreateAsset(m, path);
+            Tag(path);
+        }
 
         foreach (string name in new[] { "KatanaPlate", "KatanaFrame", "KatanaFlash", "KatanaAttire" })
         {
@@ -384,6 +410,31 @@ public static class MrpBundleBuilder
         importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Standalone", overridden = true, maxTextureSize = 2048, format = TextureImporterFormat.BC7 });
         importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 2048, format = TextureImporterFormat.ASTC_6x6 });
         importer.assetBundleName = BundleName;
+        importer.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+
+    // 呑まれる絵の層と、現れる時刻・流れのずれ。packed = 圧縮してよい (時刻とずれは値がそのまま形になるので圧縮しない)
+    private static Texture2D GrowMap(string path, bool mips, bool packed)
+    {
+        var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+        if (importer == null)
+        {
+            Debug.LogError("MrpBundleBuilder: missing " + path);
+            EditorApplication.Exit(2);
+            return null;
+        }
+        importer.textureType = TextureImporterType.Default;
+        importer.sRGBTexture = false;
+        importer.alphaSource = TextureImporterAlphaSource.FromInput;
+        importer.alphaIsTransparency = false;
+        importer.mipmapEnabled = mips;
+        importer.wrapMode = TextureWrapMode.Clamp;
+        importer.filterMode = mips ? FilterMode.Trilinear : FilterMode.Bilinear;
+        importer.npotScale = TextureImporterNPOTScale.None;
+        importer.maxTextureSize = 2048;
+        importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Standalone", overridden = true, maxTextureSize = 2048, format = packed ? TextureImporterFormat.BC7 : TextureImporterFormat.RGBA32 });
+        importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 2048, format = packed ? TextureImporterFormat.ASTC_4x4 : TextureImporterFormat.RGBA32 });
         importer.SaveAndReimport();
         return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
     }

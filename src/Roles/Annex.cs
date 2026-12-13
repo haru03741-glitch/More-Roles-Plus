@@ -159,6 +159,15 @@ internal static class Annex
         Shut(true, instant);
     }
 
+    // 少し待ってから閉じる (中で起きた事を見せ終えてから)。待つ間に会議・別の道で閉じればそのまま
+    private static float _shutAt = -1f;
+
+    internal static void HostShutAfter(float seconds)
+    {
+        if (!AmongUsClient.Instance.AmHost || !_open) return;
+        if (_shutAt < 0f) _shutAt = Time.time + seconds;
+    }
+
     private static void Raise(byte kind, Door[] doors)
     {
         // 空間の種類は受け手の端末でも登録されている必要がある (使い手の役職がその端末でまだ作られていなくても開けるように)
@@ -173,6 +182,7 @@ internal static class Annex
         Doors.AddRange(doors);
         Inside.Clear();
         _open = true;
+        _shutAt = -1f;
         _everOpened = true;
         _localIn = false;
         _returned = false;
@@ -221,6 +231,7 @@ internal static class Annex
     private static void Finish(bool back)
     {
         _open = false;
+        _shutAt = -1f;
         _phase = Phase.None;
         var venue = _venue;
         if (back) BringBack(venue);
@@ -309,6 +320,7 @@ internal static class Annex
         }
         var lp = PlayerControl.LocalPlayer;
         if (!lp || MeetingHud.Instance || RewindPlayback.Active) return;
+        if (_shutAt >= 0f && Time.time >= _shutAt) { _shutAt = -1f; HostShut(); }
         if (_phase != Phase.Open && !TickPhase()) return;
         Vector2 foot = lp.GetTruePosition();
         try

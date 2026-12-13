@@ -439,6 +439,8 @@ internal static partial class CrewFlip
 
     private static void End(Show s)
     {
+        // 根に呑まれている途中で死んだ: 姿勢と帽子の位置を戻す前に、今の姿をヘドロへ渡す
+        if (!s.Ghost && s.Pc && s.Pc.Data != null && s.Pc.Data.IsDead && Overgrowth.Has(s.Id) && !MeetingHud.Instance) Overgrowth.Died(s.Id);
         if (s.Under)
         {
             // 色を書いた時に複製された材質は描画物を消しても残るので一緒に消す (体の材質は消さない)

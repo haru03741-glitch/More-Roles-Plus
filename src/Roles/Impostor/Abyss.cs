@@ -170,6 +170,7 @@ public sealed class Abyss : RoleBase
                 }
             },
         });
+        Overgrowth.Prepare();
         FuneralHall.Register();
         FuneralHall.Venue.Opened = OnHallOpened;
         FuneralHall.Venue.Closed = OnHallClosed;
@@ -178,7 +179,7 @@ public sealed class Abyss : RoleBase
         {
             All.Remove(this);
             // 儀式の最中に役職が外れた時も、会場に人を残さない
-            if (_rite) Annex.HostShut();
+            if (_rite) ShutHall();
             PullFree.Drop(PlayerId);
             if (_kneeling && CrewFlip.ClipOf(PlayerId) == KneelClip) CrewFlip.Stop(PlayerId);
             Overgrowth.Drop(PlayerId);
@@ -350,9 +351,18 @@ public sealed class Abyss : RoleBase
             a.Unroot();
             if (!a.IsLocal) PortKit.Notice(new Text("Abyss.RiteStopped").ToString());
             else if (a._riteAbility.InEffect) a._riteAbility.EndEffect();
-            Annex.HostShut();
+            a.ShutHall();
         }
         Plugin.Logger.LogInfo($"[Abyss] rite {(on ? "start" : "stop")} by {a.PlayerId}");
+    }
+
+    private const float RotView = 1.9f; // 殺された体が崩れるのを会場の中で見せておく秒
+
+    // 会場を閉じる。殺されて止まった時は、体がヘドロへ崩れるのを見せてから
+    private void ShutHall()
+    {
+        if (Overgrowth.Claims(PlayerId) && !PortKit.Alive(Player)) Annex.HostShutAfter(RotView);
+        else Annex.HostShut();
     }
 
     // ホストが儀式を止める (深淵が倒れた・抜けた・会議が始まったのに、本人からの中止が届かない時の備え)

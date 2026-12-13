@@ -1,18 +1,20 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace MoreRolesPlus.Fx;
 
-// うずくまって手を合わせた体 (CrewFlip の mourn) が、根と花に呑まれていく重ね絵。
-// 使い手は進み (0〜1) を渡すだけ。段の間は次の段を上へ重ねて濃くし、進みは毎フレーム滑らかに追う。
-// 消える時は段を逆に早回しして、色を枯らしながら引いていく (Wither)。引っ張られた時は揺れる (Tug)。
-internal static class Overgrowth
+// うずくまって手を合わせた体 (CrewFlip の mourn) が、根と花に呑まれて木へ変わっていく重ね絵 (MRP/Overgrow の板 1 枚)。
+// 使い手は進み (0〜1) を渡すだけ。根の先・花びらの先まで、進みのとおりに切れ目なく伸びる (絵の枚数を持たない)。
+// 止まった時は進みを巻き戻しながら色を枯らして引いていく (Wither)。引っ張られた時は揺れる (Tug)。
+// 呑まれている途中で死んだら、その時の姿のままヘドロへ崩れて死体になる (Overgrowth.Rot)。
+internal static partial class Overgrowth
 {
-    private const int Frames = 8;
-    private const float Ppu = 200f;                 // 体の絵 (100 px/単位) の倍の細かさ
-    private const float PivotX = 0.3316f, PivotY = 0.7032f; // 体の絵 (本編のかくれんぼの 164 番) の原点が重ね絵の中のどこか
+    // 重ね絵の範囲 (体の絵の単位 = 本編の体の絵 100 px) と、その中の体の絵の原点
+    private const float CellW = 3.225f, CellH = 2.675f, PivotX = 0.37623f, PivotY = 0.60063f;
     private const float FrontZ = -0.0007f;          // 体と着せ替えより手前
-    private const float Follow = 2.5f;              // 進みを追う速さ (1 秒あたり)
+    private const float Follow = 0.6f;              // 進みを追う速さ (1 秒あたり)
 
     private sealed class Vine
     {
@@ -21,23 +23,35 @@ internal static class Overgrowth
         public SpriteRenderer Body;
         public GameObject Go;
         public Transform T;
-        public SpriteRenderer A, B;
+        public SpriteRenderer Sr;
+        public Material Mat;
+        public Sprite Pose;                                 // 体のあった所を決める絵 (うずくまった体)
         public float Target, Shown = -1f;
-        public float WitherFrom, WitherStart, WitherLen;   // WitherLen > 0 = 枯れている途中
+        public float WitherFrom, WitherStart, WitherLen;    // WitherLen > 0 = 枯れている途中
         public float Shake;                                 // 揺れの強さ (時間で減る)
-        public int Stage = -1;
-        public float LastDry = -1f, LastFrac = -1f;
+        public float SentGrow = -1f, SentDry, SentSkin = 1f;
         public bool Torn;                                   // 体が引き抜かれた後の、その場に残った根の殻
+        public bool Veil;                                   // 死んだ直後に手前へ残した重ね絵 (崩れる体へ溶け込んで消える)
         public float TornAt;
         public Vector3 TornPos;
         public bool Pinned;                                 // 体が引かれてずれても、重ね絵 (殻) はこの場に残す
         public float PinX, PinY, PinZ;                      // 残す所 (人の位置からのずれ)
+        public Vector3 At, Size;                            // 体の絵の今の場所と、その大きさ (世界)。死んだ時に、最後に見えていた所から崩す
+        public bool Left;
     }
 
     private static readonly List<Vine> Live = new();
-    private static Sprite[] _frames;
+    private static Sprite _cell;
 
-    // 進みを渡す (無ければ作る)。体が無い・絵が無い時は何もしない
+    private static readonly int GrowId = Shader.PropertyToID("_Grow"), DryId = Shader.PropertyToID("_Dry"), SkinId = Shader.PropertyToID("_Skin"),
+        FadeId = Shader.PropertyToID("_Fade"), CrumbleId = Shader.PropertyToID("_Crumble"), ShellId = Shader.PropertyToID("_Shell"),
+        TintId = Shader.PropertyToID("_Tint"), BodyTexId = Shader.PropertyToID("_BodyTex"), BodyRectId = Shader.PropertyToID("_BodyRect"),
+        BodyMinId = Shader.PropertyToID("_BodyMin"), CellId = Shader.PropertyToID("_Cell");
+
+    // 材質を先に読んでおく (使う役職が出た時に)
+    internal static void Prepare() => MrpBundle.WantOvergrow();
+
+    // 進みを渡す (無ければ作る)。体が無い・絵がまだ読めていない時は何もしない
     internal static void Grow(PlayerControl pc, float t)
     {
         if (!pc || Roles.RewindPlayback.Active) return;
@@ -52,7 +66,7 @@ internal static class Overgrowth
     }
 
     // 枯れて引いていく。返り値 = かかる秒 (無ければ 0)。使い手はその間、体の姿勢を保つ
-    internal static float Wither(byte id, float seconds = 0.7f)
+    internal static float Wither(byte id, float seconds = 0.9f)
     {
         var v = Find(id);
         if (v == null) return 0f;
@@ -91,11 +105,20 @@ internal static class Overgrowth
 
     internal static bool Has(byte id) => Find(id) != null;
 
-    // すぐ消す (会議・死んだ・役職が外れた)
+    // 呑まれている途中 (枯れている間も) か、その姿で死んで崩れ始めたところ
+    internal static bool Claims(byte id)
+    {
+        var v = Find(id);
+        return v != null && v.Shown > RotFrom || Rotting(id);
+    }
+
+    // すぐ消す (会議・役職が外れた)。死んで外れた時は崩れる方へ渡す
     internal static void Drop(byte id)
     {
         var v = Find(id);
-        if (v != null) Remove(v);
+        if (v == null) return;
+        if (v.Pc && v.Pc.Data != null && v.Pc.Data.IsDead && !MeetingHud.Instance) { Died(id); return; }
+        Remove(v);
     }
 
     internal static void ClearAll()
@@ -114,7 +137,12 @@ internal static class Overgrowth
     internal static void Tear(byte id)
     {
         var v = Find(id);
-        if (v == null || !v.Go) return;
+        if (v != null) Tear(v);
+    }
+
+    private static void Tear(Vine v)
+    {
+        if (!v.Go) return;
         var root = Roles.FxRoot.Get();
         if (root) v.T.SetParent(root, true);
         else v.T.SetParent(null, true);
@@ -122,66 +150,103 @@ internal static class Overgrowth
         v.TornAt = Time.time;
         v.TornPos = v.T.position;
         v.Shake = 0f;
-        // 体の分だけ空いた殻は、引き抜かれた勢いで一度大きく揺れる
-        v.LastDry = -1f;
+        v.Mat.SetFloat(ShellId, 1f);
+        v.Mat.SetFloat(SkinId, 0.3f);
     }
 
     private static Vine Make(PlayerControl pc)
     {
+        MrpBundle.WantOvergrow();
+        var proto = MrpBundle.OvergrowMaterials[0];
         var cos = pc.cosmetics;
         var body = cos && cos.currentBodySprite != null ? cos.currentBodySprite.BodySprite : null;
-        if (!body) return null;
-        _frames ??= Load();
-        if (_frames == null) return null;
+        if (!proto || !body || !body.sprite) return null;
         var go = new GameObject("MrpOvergrowth") { layer = body.gameObject.layer };
         var t = go.transform;
         t.SetParent(body.transform, false);
         t.localPosition = FxMath.V3(0f, 0f, FrontZ);
-        var v = new Vine { Id = pc.PlayerId, Pc = pc, Body = body, Go = go, T = t };
-        v.A = NewLayer(go, body, 0);
-        v.B = NewLayer(go, body, 1);
+        t.localScale = FxMath.V3(CellW, CellH, 1f);
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = Cell();
+        sr.sortingOrder = body.sortingOrder;
+        sr.maskInteraction = body.maskInteraction;
+        var mat = new Material(proto) { hideFlags = HideFlags.HideAndDontSave };
+        mat.SetVector(CellId, CellVec());
+        int color = cos.ColorId;
+        if (color >= 0 && color < Palette.PlayerColors.Length) mat.SetColor(TintId, (Color)Palette.PlayerColors[color]);
+        sr.sharedMaterial = mat;
+        sr.enabled = false;
+        var v = new Vine { Id = pc.PlayerId, Pc = pc, Body = body, Go = go, T = t, Sr = sr, Mat = mat, At = body.transform.position, Size = body.transform.lossyScale };
         Live.Add(v);
         return v;
     }
 
-    private static SpriteRenderer NewLayer(GameObject parent, SpriteRenderer body, int order)
+    private static Vector4 CellVec() => new(PivotX, PivotY, 1f / CellW, 1f / CellH);
+
+    // 範囲いっぱいの白い板 (材質が絵を組むので、uv だけ使う)
+    private static Sprite Cell()
     {
-        var go = new GameObject(order == 0 ? "A" : "B") { layer = body.gameObject.layer };
-        go.transform.SetParent(parent.transform, false);
-        go.transform.localPosition = FxMath.V3(0f, 0f, -0.00005f * order);
-        var sr = go.AddComponent<SpriteRenderer>();
-        sr.sortingOrder = body.sortingOrder;
-        sr.maskInteraction = body.maskInteraction;
-        sr.enabled = false;
-        return sr;
+        if (_cell) return _cell;
+        var tex = Texture2D.whiteTexture;
+        _cell = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), FxMath.V2(PivotX, PivotY), tex.width, 0, SpriteMeshType.FullRect);
+        _cell.hideFlags = HideFlags.HideAndDontSave;
+        return _cell;
     }
 
-    private static Sprite[] Load()
+    // 体の絵の「絵の単位 → uv」の式。頂点の配列を読むので、絵ごとに 1 回だけ求めて覚える (うずくまった体は 2 枚を行き来する)
+    private static readonly Dictionary<IntPtr, (Texture2D tex, Vector4 rect, Vector4 min)> Maps = new();
+
+    private static void SetBody(Material mat, Sprite sp)
     {
-        var sheet = Roles.ButtonIcons.Load("abyss_rite_overgrow", Ppu, new Vector2(0.5f, 0.5f));
-        if (!sheet) return null;
-        var tex = sheet.texture;
-        const int cols = 4, rows = 2;
-        int w = tex.width / cols, h = tex.height / rows;
-        var list = new Sprite[Frames];
-        for (int i = 0; i < Frames; i++)
+        if (!Maps.TryGetValue(sp.Pointer, out var m) || !m.tex)
         {
-            int cx = i % cols, cy = rows - 1 - i / cols;
-            list[i] = Sprite.Create(tex, new Rect(cx * w, cy * h, w, h), new Vector2(PivotX, PivotY), Ppu, 0, SpriteMeshType.FullRect);
-            list[i].hideFlags = HideFlags.HideAndDontSave;
+            if (Maps.Count > 64) Maps.Clear();
+            if (!MapOf(sp, out m)) return;
+            Maps[sp.Pointer] = m;
         }
-        return list;
+        mat.SetTexture(BodyTexId, m.tex);
+        mat.SetVector(BodyRectId, m.rect);
+        mat.SetVector(BodyMinId, m.min);
+    }
+
+    // 頂点から式を求める (本編の絵は詰め合わせの 1 枚の中にある)
+    private static bool MapOf(Sprite sp, out (Texture2D tex, Vector4 rect, Vector4 min) map)
+    {
+        map = default;
+        var tex = sp.texture;
+        if (!tex) return false;
+        var vs = sp.vertices;
+        var uv = sp.uv;
+        int n = Math.Min(vs.Length, uv.Length), xi = 0, xa = 0, yi = 0, ya = 0;
+        if (n < 3) return false;
+        float u0 = 1f, v0 = 1f, u1 = 0f, v1 = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            if (vs[i].x < vs[xi].x) xi = i;
+            if (vs[i].x > vs[xa].x) xa = i;
+            if (vs[i].y < vs[yi].y) yi = i;
+            if (vs[i].y > vs[ya].y) ya = i;
+            u0 = FxMath.Min(u0, uv[i].x); u1 = FxMath.Max(u1, uv[i].x);
+            v0 = FxMath.Min(v0, uv[i].y); v1 = FxMath.Max(v1, uv[i].y);
+        }
+        float dx = vs[xa].x - vs[xi].x, dy = vs[ya].y - vs[yi].y;
+        if (dx < 0.01f || dy < 0.01f) return false;
+        float su = (uv[xa].x - uv[xi].x) / dx, sv = (uv[ya].y - uv[yi].y) / dy;
+        map = (tex, new Vector4(uv[xi].x - su * vs[xi].x, uv[yi].y - sv * vs[yi].y, su, sv), new Vector4(u0, v0, u1, v1));
+        return true;
     }
 
     private static void Remove(Vine v)
     {
         if (v.Go) Object.Destroy(v.Go);
+        if (v.Mat) Object.Destroy(v.Mat);
         Live.Remove(v);
     }
 
     // 毎フレーム (体の絵が書かれた後)
     internal static void LateTick()
     {
+        TickRot();
         if (Live.Count == 0) return;
         // 時戻しの逆再生が始まったら終える (体の姿は逆再生が置き、使い手は進みを渡し直す)
         if (Roles.RewindPlayback.Active) { ClearAll(); return; }
@@ -195,13 +260,9 @@ internal static class Overgrowth
                 if (!v.Go || TickTorn(v, now)) Remove(v);
                 continue;
             }
-            if (!v.Go || !v.Body || !v.Pc || v.Pc.Data == null || v.Pc.Data.IsDead)
-            {
-                Remove(v);
-                continue;
-            }
-            float t;
-            float dry = 0f;
+            if (!v.Go || !v.Body || !v.Pc || v.Pc.Data == null) { Remove(v); continue; }
+            if (v.Pc.Data.IsDead) { Died(v.Id); continue; }
+            float t, dry = 0f;
             if (v.WitherLen > 0f)
             {
                 float k = (now - v.WitherStart) / v.WitherLen;
@@ -211,23 +272,33 @@ internal static class Overgrowth
                 float e = k * k;
                 t = v.WitherFrom * (1f - e);
             }
-            else
-            {
-                t = v.Shown < 0f ? v.Target : v.Shown + FxMath.Clamp(v.Target - v.Shown, -Follow * dt, Follow * dt);
-            }
+            else t = v.Shown < 0f ? v.Target : v.Shown + FxMath.Clamp(v.Target - v.Shown, -Follow * dt, Follow * dt);
             v.Shown = t;
-            bool on = v.Body.enabled && v.Pc.Visible;
-            Show(v, t, on, dry);
+            bool on = t > 0.001f && v.Body.enabled && v.Pc.Visible;
+            if (v.Sr.enabled != on) v.Sr.enabled = on;
+            // 体のあった所は、掴まれて姿勢が変わる前のうずくまった絵で決める
+            if (!v.Pinned || !v.Pose)
+            {
+                var sp = v.Body.sprite;
+                if (sp && (!v.Pose || sp.Pointer != v.Pose.Pointer)) { v.Pose = sp; SetBody(v.Mat, sp); }
+            }
             // 体の向きに合わせる (本編は歩く向きで体の絵だけを返す)
-            bool flip = v.Pinned ? v.A.flipX : v.Body.flipX;
-            if (v.A.flipX != flip) { v.A.flipX = flip; v.B.flipX = flip; }
+            bool flip = v.Pinned ? v.Sr.flipX : v.Body.flipX;
+            if (v.Sr.flipX != flip) v.Sr.flipX = flip;
+            v.Left = flip;
+            v.At = v.Body.transform.position;
             // 揺れ: 小さく左右に震えて減る
+            float skin = 1f;
             if (v.Pinned)
             {
                 v.Shake = FxMath.Max(0f, v.Shake - dt * 2.4f);
                 float s = v.Shake * 0.022f;
                 var c = v.Pc.transform.position;
-                v.T.position = FxMath.V3(c.x + v.PinX + s * FxMath.Sin(now * 47f), c.y + v.PinY + s * 0.4f * FxMath.Sin(now * 31f + 1.1f), c.z + v.PinZ);
+                float px = c.x + v.PinX, py = c.y + v.PinY;
+                v.T.position = FxMath.V3(px + s * FxMath.Sin(now * 47f), py + s * 0.4f * FxMath.Sin(now * 31f + 1.1f), c.z + v.PinZ);
+                // 体が根の中から出てくるほど、体に張り付いていた樹皮は剥がれて根だけが残る
+                float ox = v.At.x - px, oy = v.At.y - py;
+                skin = 1f - 0.9f * FxMath.Clamp01(FxMath.Sqrt(ox * ox + oy * oy) / 0.2f);
             }
             else if (v.Shake > 0.001f)
             {
@@ -240,55 +311,34 @@ internal static class Overgrowth
                 v.Shake = 0f;
                 v.T.localPosition = FxMath.V3(0f, 0f, FrontZ);
             }
+            if (!on) continue;
+            // 材質へ書くのは値が変わった時だけ
+            if (FxMath.Abs(t - v.SentGrow) > 0.0008f) { v.SentGrow = t; v.Mat.SetFloat(GrowId, t); }
+            if (dry != v.SentDry) { v.SentDry = dry; v.Mat.SetFloat(DryId, dry); }
+            if (FxMath.Abs(skin - v.SentSkin) > 0.01f) { v.SentSkin = skin; v.Mat.SetFloat(SkinId, skin); }
         }
     }
 
     private const float TornLife = 1.6f;
 
-    // 殻: 引き抜かれた直後に揺れ、0.4 秒後から乾いた色になって崩れるように沈みながら薄れる。終わったら true
+    // 殻: 引き抜かれた直後に揺れ、0.4 秒後から乾いた色になり、崩れて沈みながら消える。終わったら true
     private static bool TickTorn(Vine v, float now)
     {
+        if (v.Veil)
+        {
+            float u = (now - v.TornAt) / VeilFor;
+            if (u >= 1f) return true;
+            v.Mat.SetFloat(FadeId, 1f - u * u * (3f - 2f * u));
+            v.Mat.SetFloat(DryId, 0.8f * u);
+            return false;
+        }
         float k = (now - v.TornAt) / TornLife;
         if (k >= 1f) return true;
         float shake = FxMath.Clamp01(1f - k * 5f) * 0.05f;
         float sink = FxMath.Clamp01((k - 0.3f) / 0.7f);
-        v.T.position = FxMath.V3(v.TornPos.x + shake * FxMath.Sin(now * 51f), v.TornPos.y - 0.18f * sink * sink, v.TornPos.z);
-        float dry = FxMath.Clamp01(k * 2.5f);
-        float a = 1f - sink;
-        float r = 1f - 0.35f * dry, g = 1f - 0.42f * dry, b = 1f - 0.5f * dry;
-        v.A.color = FxMath.Rgba(r, g, b, a);
-        v.B.color = FxMath.Rgba(r, g, b, a * FxMath.Clamp01(v.LastFrac < 0f ? 1f : v.LastFrac * 1.4f));
+        v.T.position = FxMath.V3(v.TornPos.x + shake * FxMath.Sin(now * 51f), v.TornPos.y - 0.12f * sink * sink, v.TornPos.z);
+        v.Mat.SetFloat(DryId, FxMath.Clamp01(k * 2.5f));
+        v.Mat.SetFloat(CrumbleId, sink);
         return false;
-    }
-
-    // 段の間は、次の段を上へ重ねて濃くする。dry = 枯れの色 (0〜1)
-    private static void Show(Vine v, float t, bool on, float dry)
-    {
-        float f = t * Frames;
-        int k = FxMath.Min((int)f, Frames - 1);
-        float frac = f >= Frames ? 1f : f - (int)f;
-        if (!on || f <= 0.001f)
-        {
-            if (v.A.enabled) v.A.enabled = false;
-            if (v.B.enabled) v.B.enabled = false;
-            return;
-        }
-        if (k != v.Stage)
-        {
-            v.Stage = k;
-            if (k > 0) v.A.sprite = _frames[k - 1];
-            v.B.sprite = _frames[k];
-            v.LastFrac = -1f;
-        }
-        bool aOn = k > 0;
-        if (v.A.enabled != aOn) v.A.enabled = aOn;
-        if (!v.B.enabled) v.B.enabled = true;
-        // 色は変わった時だけ書く。枯れる色: 灰がかった茶へ寄せて、少し透かす
-        if (dry == v.LastDry && System.MathF.Abs(frac - v.LastFrac) < 0.004f) return;
-        v.LastDry = dry;
-        v.LastFrac = frac;
-        float r = 1f - 0.35f * dry, g = 1f - 0.42f * dry, b = 1f - 0.5f * dry, a = 1f - 0.25f * dry;
-        v.A.color = FxMath.Rgba(r, g, b, a);
-        v.B.color = FxMath.Rgba(r, g, b, a * FxMath.Clamp01(frac * 1.4f));
     }
 }

@@ -107,6 +107,7 @@ internal static class BodyConsume
             if (src.gameObject.name == "MrpBodyCover") continue; // 水の板 (体の絵ではない)
             bool isBody = false;
             foreach (var r in body.bodyRenderers) if (r && r.Pointer == src.Pointer) { isBody = true; break; }
+            if (Fx.Overgrowth.IsSludge(src)) isBody = false; // 溜まりの板は材質が絵を組むので、そのまま写す
             var p = new GameObject("Part") { layer = layer };
             p.transform.SetParent(k.Tf, false);
             Vector3 at = src.transform.position;

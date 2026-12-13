@@ -59,6 +59,8 @@ internal static class VictimView
             Taken++;
             return true;
         }
+        // 根に呑まれている途中で殺された本人は、自分の体がヘドロへ崩れるのをその場の画面のまま見る
+        if (Fx.Overgrowth.Claims(victim.PlayerId)) { Taken++; return true; }
         var k = killer.Object;
         if (!k || !ShipStatus.Instance) return false;
         // 爆発した直後・乱射している間のキルだけ (全員に届いている状態で決める。近くでのふつうのキルは本編の絵)

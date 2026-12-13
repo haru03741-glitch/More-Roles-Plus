@@ -152,6 +152,8 @@ internal static class BodyCover
     // 元の物の下の水位 (単位)。厚みより浅ければ隠す
     internal static void SetLevel(Cover c, float lvl)
     {
+        // 溜まりの板は体の形をしていないので、水の板の型にしない
+        if (lvl > 0f && c != null && Fx.Overgrowth.IsSludge(c.Src)) lvl = 0f;
         if (c == null || !c.R) return;
         bool show = lvl > c.Thick + 0.005f && c.Tex;
         if (show != c.Shown) { c.R.gameObject.SetActive(show); c.Shown = show; }

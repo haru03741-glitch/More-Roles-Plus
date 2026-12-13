@@ -12,8 +12,8 @@ namespace MoreRolesPlus.Fx;
 // 死ななかった時 (会議で助かった等) は落ちた着せ替えを薄くして消す。誰も倒れていない間は Unity に触らない
 internal static class FallenCorpse
 {
-    // 死に方で死体に足す見た目 (焼けた = 焦げたまま・燠火が冷えて煙が昇る)
-    internal enum Finish : byte { None, Burnt, Drowned, Buried }
+    // 死に方で死体に足す見た目 (焼けた = 焦げたまま・燠火が冷えて煙が昇る / ヘドロ = 体の絵でなく、崩れた溜まりの板)
+    internal enum Finish : byte { None, Burnt, Drowned, Buried, Sludge }
 
     private const float Gravity = 6.5f;            // 落ちる物の重力 (単位/秒²)
     private const float Bounce = 0.28f;            // 床で 1 回だけ跳ね返る速さの割合
@@ -31,6 +31,7 @@ internal static class FallenCorpse
         public float X, Y, Z, Vx, Vy, Ang, Spin, Rest, Ground;
         public int Hits;
         public bool Landed;
+        public float SinkAt = -1f, TopY, Scale = 1f;           // 0 以上 = 溜まりに呑まれていく (始めた時刻と始めの高さ)
     }
 
     private sealed class Entry
@@ -66,6 +67,23 @@ internal static class FallenCorpse
         float face = cos.FlipX ? -1f : 1f;
         int color = cos.ColorId;
         int layer = pc.gameObject.layer;
+        // ヘドロ: 緩んだ頭に乗ったまま一緒に沈み、染まって溜まりに呑まれる
+        if (e.Look == Finish.Sludge)
+        {
+            if (!hatVisor || e.HatShed) return;
+            e.HatShed = true;
+            int had = e.Pieces.Count;
+            if (cos.hat) Launch(e, cos.hat.transform, false, layer, color, ground, -face, 0f, 0f, 20f);
+            if (cos.visor) Launch(e, cos.visor.transform, false, layer, color, ground, face, 0f, 0f, 34f);
+            for (int i = had; i < e.Pieces.Count; i++)
+            {
+                var p = e.Pieces[i];
+                p.SinkAt = Time.time;
+                p.TopY = p.Y;
+                p.Scale = p.Tf.localScale.x;
+            }
+            return;
+        }
         // 下敷き: 着せ替えは遠くへ飛ばず、潰れた体の上 (向いている側) へ小さくこぼれて瓦礫に埋もれる
         if (e.Look == Finish.Buried)
         {
@@ -138,12 +156,38 @@ internal static class FallenCorpse
         Terrain.BodyCover.Track(sr); // 本編の死体に移るまでの人形にも水を掛ける
     }
 
+    // 体がヘドロへ崩れる (Overgrowth.Died): 写しの代わりに、溜まりの板 (mat が今の姿から崩していく) を体のあった所へ置き、
+    // 本編の死体が出たらその描画物へ移す。返り値 = 板の描画物 (別の絵が体を担う死に方・もう写してある時は null)
+    internal static SpriteRenderer Sludge(PlayerControl pc, Sprite cell, Material mat, Vector3 at, Vector3 size, bool flipX, int order)
+    {
+        if (!pc || Roles.DuelTumble.KoActive(pc.PlayerId) || Roles.CutCorpse.Has(pc.PlayerId)) return null;
+        var e = Get(pc);
+        if (e == null || e.Doll) return null;
+        e.Look = Finish.Sludge;
+        ShedCosmetics(pc, true, false, dying: true);   // 服はうずくまった時から隠れている
+        var go = Roles.FxRoot.New("MrpFallenSludge", pc.gameObject.layer);
+        go.transform.position = at;
+        WorldScale(go.transform, size);
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = cell;
+        sr.flipX = flipX;
+        sr.sortingOrder = order;
+        sr.sharedMaterial = mat;
+        int color = pc.cosmetics ? pc.cosmetics.ColorId : 0;
+        if (color >= 0 && color < Palette.PlayerColors.Length) PlayerMaterial.SetColors(color, sr);
+        FxPaint.Own(sr, mat);
+        e.Doll = go;
+        e.Dead = true;
+        e.DiedAt = Time.time;
+        return sr;
+    }
+
     // この人が倒れて死んだ時の死体の見た目 (倒れる連番を流し始める前に呼ぶ)
     internal static void SetFinish(PlayerControl pc, Finish look)
     {
         if (!pc) return;
         var e = Get(pc);
-        if (e != null) e.Look = look;
+        if (e != null && e.Look != Finish.Sludge) e.Look = look; // もうヘドロへ崩れ始めた体は替えない (絵が材質と組になっている)
     }
 
     // 流していた連番が終わった (死んでいなければ、少し待って助かったと決める)
@@ -188,6 +232,8 @@ internal static class FallenCorpse
         // 物の中心を回る軸にする
         float cx = (minX + maxX) * 0.5f, cy = (minY + maxY) * 0.5f;
         tf.position = FxMath.V3(cx, cy, z);
+        var bs = e.Look == Finish.Sludge && e.Pc && e.Pc.cosmetics && e.Pc.cosmetics.currentBodySprite != null ? e.Pc.cosmetics.currentBodySprite.BodySprite : null;
+        float bodyZ = bs ? bs.transform.position.z : z;
         var list = new List<SpriteRenderer>();
         foreach (var s in srcs)
         {
@@ -195,7 +241,7 @@ internal static class FallenCorpse
             var part = Roles.FxRoot.New("Part", layer, tf);
             var pt = part.transform;
             var st = s.transform;
-            pt.position = st.position;
+            pt.position = e.Look == Finish.Sludge ? Around(st.position, bodyZ) : st.position;
             pt.rotation = st.rotation;
             WorldScale(pt, st.lossyScale);
             var sr = part.AddComponent<SpriteRenderer>();
@@ -223,6 +269,10 @@ internal static class FallenCorpse
         });
         Shed++;
     }
+
+    // 体の後ろにあった飾り (尻尾・マントなど) は溜まりの後ろに、前の物は前に残す
+    private static Vector3 Around(Vector3 at, float bodyZ) =>
+        FxMath.V3(at.x, at.y, at.z > bodyZ ? FxMath.Max(at.z, bodyZ + 0.0005f) : FxMath.Min(at.z, bodyZ - 0.0005f));
 
     // 毎フレーム (Plugin の Update から・CrewFlip の後)
     internal static void Tick()
@@ -279,10 +329,37 @@ internal static class FallenCorpse
         }
     }
 
+    private const float SinkFor = 1.75f, SinkDeep = 0.9f;
+
+    // 溜まりに呑まれる: 崩れる頭に乗って下がりながら傾き、黒く染まって、縦に潰れて沈む。消えたら true
+    private static bool Sink(Piece p)
+    {
+        float t = Time.time - p.SinkAt, k = FxMath.Clamp01(t / SinkFor);
+        if (k >= 1f)
+        {
+            Object.Destroy(p.Go);
+            p.Landed = true;
+            return true;
+        }
+        // 体が沈む速さ (ヘドロの枝と花と同じ曲がり) に合わせる
+        float u = FxMath.Clamp01((t - 0.15f) / 1.95f);
+        float down = u * u * (3f - 2f * u);
+        float y = p.Ground + (p.TopY - p.Ground) * (1f - SinkDeep * down);
+        float tilt = p.Rest * k * k;
+        p.Tf.position = FxMath.V3(p.X + (p.Rest < 0f ? 0.10f : -0.07f) * k * k, y, p.Z);
+        p.Tf.rotation = FxMath.RotZ(tilt);
+        p.Tf.localScale = FxMath.V3(p.Scale * (1f + 0.12f * down), p.Scale * (1f - 0.55f * down), 1f);
+        float dark = FxMath.Clamp01((t - 0.1f) / 0.9f), a = FxMath.Clamp01((1f - k) / 0.35f);
+        float r = 1f - 0.86f * dark, g = 1f - 0.87f * dark, b = 1f - 0.91f * dark;
+        foreach (var sr in p.Srs) if (sr) sr.color = FxMath.Rgba(r, g, b, a);
+        return false;
+    }
+
     // 1 つ動かす。床に着いて止まったら true
     private static bool Fly(Piece p, float dt)
     {
         if (p.Landed || !p.Tf) return true;
+        if (p.SinkAt >= 0f) return Sink(p);
         p.Vy -= Gravity * dt;
         p.X += p.Vx * dt;
         p.Y += p.Vy * dt;
@@ -331,6 +408,12 @@ internal static class FallenCorpse
             var dt = e.Doll.transform;
             var ds = e.Doll.GetComponent<SpriteRenderer>();
             main.sprite = ds.sprite;
+            if (e.Look == Finish.Sludge)
+            {
+                main.sharedMaterial = ds.sharedMaterial;
+                main.color = FxMath.Rgba(1f, 1f, 1f, 1f);
+                Overgrowth.Moved(ds, main);
+            }
             main.flipX = ds.flipX;
             var mt = main.transform;
             mt.position = dt.position;
@@ -340,7 +423,7 @@ internal static class FallenCorpse
             mt.localScale = FxMath.V3(ws.x / ps.x, ws.y / ps.y, 1f);
             // 生きている体と同じ 2 色塗りに (倒れた姿のまま色だけ変わらないように)
             int color = e.Pc && e.Pc.cosmetics ? e.Pc.cosmetics.ColorId : -1;
-            if (color >= 0) Menu.CustomColors.ApplyGradient(main, color);
+            if (color >= 0 && e.Look != Finish.Sludge) Menu.CustomColors.ApplyGradient(main, color);
             if (e.Look == Finish.Burnt && color >= 0) BodyChar.Corpse(main, color, e.Id, mt.position);
             else if (e.Look == Finish.Drowned) DrownFx.Corpse(main, e.Id);
             for (int i = 1; i < rs.Length; i++) if (rs[i]) rs[i].enabled = false;
@@ -350,7 +433,13 @@ internal static class FallenCorpse
             e.Dressed = true;
             Bodies++;
         }
-        foreach (var p in e.Pieces) if (p.Tf) Reparent(p.Tf, bt, layer);
+        foreach (var p in e.Pieces)
+        {
+            if (!p.Tf) continue;
+            float was = p.Tf.localScale.x;
+            Reparent(p.Tf, bt, layer);
+            if (p.SinkAt >= 0f && FxMath.Abs(was) > 0.0001f) p.Scale *= p.Tf.localScale.x / was; // 親の倍率が替わっても見た目の大きさは同じに
+        }
         e.Adopted = true;
     }
 
@@ -381,11 +470,12 @@ internal static class FallenCorpse
         var e = Of(body);
         if (e == null) return;
         var rs = body.bodyRenderers;
-        if (e.Dressed && rs != null && rs.Length > 0 && rs[0])
+        if (e.Dressed && e.Look != Finish.Sludge && rs != null && rs.Length > 0 && rs[0])
         {
             Menu.CustomColors.ApplyGradient(rs[0], color);
             if (e.Look == Finish.Burnt) BodyChar.Reapply(rs[0], color, e.Id);
         }
+        if (e.Dressed && e.Look == Finish.Sludge && rs != null && rs.Length > 0) Overgrowth.Plain(rs[0], on);
         foreach (var p in e.Pieces) if (p.Go && p.Go.activeSelf == on) p.Go.SetActive(!on);
     }
 
@@ -427,5 +517,5 @@ internal static class FallenCorpse
         if (_gen != Terrain.GameClock.ShipGen) Kept.Clear();
     }
 
-    internal static string Describe() => $"fallen live={Live.Count} kept={Kept.Count} shed={Shed} bodies={Bodies} noBody={NoBody} saved={Saved}";
+    internal static string Describe() => $"fallen live={Live.Count} kept={Kept.Count} shed={Shed} bodies={Bodies} noBody={NoBody} saved={Saved} {Overgrowth.DescribeRot()}";
 }
