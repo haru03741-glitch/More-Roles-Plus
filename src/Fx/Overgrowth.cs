@@ -38,6 +38,8 @@ internal static partial class Overgrowth
         public float PinX, PinY, PinZ;                      // 残す所 (人の位置からのずれ)
         public Vector3 At, Size;                            // 体の絵の今の場所と、その大きさ (世界)。死んだ時に、最後に見えていた所から崩す
         public bool Left;
+        public Sprite Drawn;                                // 体の絵に今見えている姿と向き (引かれている間は、重ね絵の元のうずくまった姿と違う)
+        public bool DrawnLeft;
     }
 
     private static readonly List<Vine> Live = new();
@@ -196,7 +198,8 @@ internal static partial class Overgrowth
     // 体の絵の「絵の単位 → uv」の式。頂点の配列を読むので、絵ごとに 1 回だけ求めて覚える (うずくまった体は 2 枚を行き来する)
     private static readonly Dictionary<IntPtr, (Texture2D tex, Vector4 rect, Vector4 min)> Maps = new();
 
-    private static void SetBody(Material mat, Sprite sp)
+    // ox/oy = 板の原点から見た体の絵の原点 (絵の単位・板の向きで)・mirror = 体が板と逆を向いている
+    private static void SetBody(Material mat, Sprite sp, float ox = 0f, float oy = 0f, bool mirror = false)
     {
         if (!Maps.TryGetValue(sp.Pointer, out var m) || !m.tex)
         {
@@ -205,7 +208,9 @@ internal static partial class Overgrowth
             Maps[sp.Pointer] = m;
         }
         mat.SetTexture(BodyTexId, m.tex);
-        mat.SetVector(BodyRectId, m.rect);
+        var q = m.rect;
+        float sx = mirror ? -q.z : q.z;
+        mat.SetVector(BodyRectId, new Vector4(q.x - ox * sx, q.y - oy * q.w, sx, q.w));
         mat.SetVector(BodyMinId, m.min);
     }
 
@@ -277,13 +282,15 @@ internal static partial class Overgrowth
             bool on = t > 0.001f && v.Body.enabled && v.Pc.Visible;
             if (v.Sr.enabled != on) v.Sr.enabled = on;
             // 体のあった所は、掴まれて姿勢が変わる前のうずくまった絵で決める
+            var sp = v.Body.sprite;
+            v.Drawn = sp;
+            v.DrawnLeft = v.Body.flipX;
             if (!v.Pinned || !v.Pose)
             {
-                var sp = v.Body.sprite;
                 if (sp && (!v.Pose || sp.Pointer != v.Pose.Pointer)) { v.Pose = sp; SetBody(v.Mat, sp); }
             }
             // 体の向きに合わせる (本編は歩く向きで体の絵だけを返す)
-            bool flip = v.Pinned ? v.Sr.flipX : v.Body.flipX;
+            bool flip = v.Pinned ? v.Sr.flipX : v.DrawnLeft;
             if (v.Sr.flipX != flip) v.Sr.flipX = flip;
             v.Left = flip;
             v.At = v.Body.transform.position;

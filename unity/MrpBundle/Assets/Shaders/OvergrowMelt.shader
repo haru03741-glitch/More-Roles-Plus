@@ -32,6 +32,7 @@ Shader "MRP/OvergrowMelt"
         _Grow ("Growth", Float) = 0
         _Sec ("Seconds since death", Float) = 0
         _Seed ("Seed", Float) = 0
+        _Skin ("Bark skin left on the body", Float) = 1
     }
     SubShader
     {
@@ -51,7 +52,7 @@ Shader "MRP/OvergrowMelt"
             #include "Overgrow.cginc"
             sampler2D _BodyTex, _Noise, _MeltA, _MeltB;
             float4 _BodyRect, _BodyMin, _Sheet;
-            float _Sec, _Seed, _Disp, _Two;
+            float _Sec, _Seed, _Disp, _Two, _Skin;
             fixed4 _BodyColor2, _BackColor2;
             float4 _GradRect, _GradW, _GradEdge;
 
@@ -114,7 +115,7 @@ Shader "MRP/OvergrowMelt"
                 float4 b = Body(src, visor);
                 float ink0 = smoothstep(0.2, 0.8, Body(p, v0).a);
                 float4 s = float4(b.rgb * b.a, b.a);
-                Skin(s, src, smoothstep(0.2, 0.8, b.a));
+                Skin(s, src, smoothstep(0.2, 0.8, b.a) * _Skin);
 
                 float on = smoothstep(0, 0.45, _Sec);
                 float cover = lerp(s.a, smoothstep(0.40, 0.60, A.b), on);

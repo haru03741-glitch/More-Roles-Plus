@@ -51,13 +51,23 @@ internal static partial class Overgrowth
         if (Roles.RewindPlayback.Active || !proto || v.Shown < RotFrom || !v.Pose || !v.Pc || v.Size.x == 0f) { Remove(v); return; }
         var mat = new Material(proto) { hideFlags = HideFlags.HideAndDontSave };
         mat.SetVector(CellId, CellVec());
-        SetBody(mat, v.Pose);
+        // 引かれている最中なら、板は根のある所に置き、体は引き出されて見えていた姿・場所・向きのまま崩し始める
+        var at = v.At;
+        if (v.Pinned && v.T && v.Drawn)
+        {
+            var root = v.T.position;
+            float dir = v.Left ? -1f : 1f;
+            SetBody(mat, v.Drawn, (at.x - root.x) / v.Size.x * dir, (at.y - root.y) / v.Size.y, v.DrawnLeft != v.Left);
+            mat.SetFloat(SkinId, v.SentSkin);
+            at = FxMath.V3(root.x, root.y, at.z);
+        }
+        else SetBody(mat, v.Pose);
         mat.SetFloat(GrowId, v.Shown);
         mat.SetFloat(SecId, 0f);
         mat.SetFloat(SeedId, id * 0.137f % 1f);
         CopyTwoTone(v.Body, mat);
         var size = FxMath.V3(v.Size.x * CellW, v.Size.y * CellH, 1f);
-        var sr = FallenCorpse.Sludge(v.Pc, Cell(), mat, v.At, size, v.Left, v.Body ? v.Body.sortingOrder : 0);
+        var sr = FallenCorpse.Sludge(v.Pc, Cell(), mat, at, size, v.Left, v.Body ? v.Body.sortingOrder : 0);
         if (!sr)
         {
             // 斬られて飛ぶ・二つに分かれる体は別の絵が担う: 根だけがその場に残って崩れる
