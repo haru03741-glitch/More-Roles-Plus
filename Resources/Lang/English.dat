@@ -2539,3 +2539,4 @@ Abyss.CutDamage: Monster Health Lost per Severed Site (%)
 Captive.Missing: Missing
 Captive.Taken: You have been taken. You return when your captor falls
 Captive.Freed: You are free
+Captive.Header: You are being held. You return when your captor falls. You can still do tasks.

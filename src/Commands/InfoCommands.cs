@@ -15,7 +15,7 @@ internal static class InfoCommands
     {
         if (!InGame) return new Text("InfoCommands.OnlyDuringAGameSeeLast");
         var me = PlayerControl.LocalPlayer;
-        if (me.Data == null || !me.Data.IsDead) return new Text("InfoCommands.OnlyAfterYouDie");
+        if (!Captive.TrueGhost(me)) return new Text("InfoCommands.OnlyAfterYouDie");
         byte pid = me.PlayerId;
         if (args.Length > 0 && !byte.TryParse(args, out pid)) return new Text("InfoCommands.NoPlayerSeeId").With("arg", args);
         var info = GameData.Instance.GetPlayerById(pid);

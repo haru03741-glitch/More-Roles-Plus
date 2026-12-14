@@ -32,6 +32,11 @@ public static class Captive
     public static bool Any => Taken.Count > 0;
     public static bool Is(byte playerId) => Taken.Count > 0 && Taken.ContainsKey(playerId);
 
+    // 本物の幽霊か (幽霊だけに見せる・聞かせる物はこれで分ける。囚われの人は戻るので、幽霊の見聞きを持ち帰らせない)
+    public static bool TrueGhost(PlayerControl p) => p && p.Data != null && p.Data.IsDead && !Is(p.PlayerId);
+
+    internal static string HeaderText => new Text("Captive.Header").ToString();
+
     // 自分が囚われている
     public static bool LocalHeld { get; private set; }
 
@@ -344,5 +349,21 @@ internal static class CaptiveGhostRolePatch
     public static void Prefix([HarmonyArgument(0)] PlayerControl player, [HarmonyArgument(1)] ref bool specialRolesAllowed)
     {
         if (Captive.Any && player && Captive.Is(player.PlayerId)) specialRolesAllowed = false;
+    }
+}
+
+// 囚われの人のタスク欄の見出しを、本編の「死亡した。タスクを完了して…」から囚われの文へ替える (戻れるので、死んだとは伝えない)
+[HarmonyPatch(typeof(CrewmateGhostRole), nameof(CrewmateGhostRole.SpawnTaskHeader))]
+internal static class CaptiveTaskHeaderPatch
+{
+    public static void Postfix([HarmonyArgument(0)] PlayerControl playerControl)
+    {
+        if (!Captive.Any || !playerControl || !playerControl.AmOwner || !Captive.Is(playerControl.PlayerId) || playerControl.myTasks == null) return;
+        string dead = TranslationController.Instance.GetString(StringNames.GhostDoTasks);
+        foreach (var t in playerControl.myTasks)
+        {
+            var it = t ? t.TryCast<ImportantTextTask>() : null;
+            if (it != null && it.Text != null && it.Text.Contains(dead)) it.Text = it.Text.Replace(dead, Captive.HeaderText);
+        }
     }
 }

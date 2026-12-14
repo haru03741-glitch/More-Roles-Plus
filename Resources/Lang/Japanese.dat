@@ -2539,3 +2539,4 @@ Abyss.CutDamage: 場を 1 つ断った時に化物が失う耐久 (%)
 Captive.Missing: 行方不明
 Captive.Taken: 囚われた。囚えた者が倒れれば戻れる
 Captive.Freed: 解き放たれた
+Captive.Header: 囚われている。囚えた者が倒れれば戻れる。タスクは進められる。

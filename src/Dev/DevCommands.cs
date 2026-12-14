@@ -1070,7 +1070,7 @@ internal static class DevCommands
             var t = p.myTasks[i];
             var it = t ? t.TryCast<ImportantTextTask>() : null;
             if (it == null || it.Text == null || RoleDisplay.IsTaskHeader(t)) continue; // 役職の行は消さずに書き直す
-            if (it.Text.Contains(a) || it.Text.Contains(b) || it.Text.Contains(c))
+            if (it.Text.Contains(a) || it.Text.Contains(b) || it.Text.Contains(c) || it.Text.Contains(Captive.HeaderText))
             {
                 p.myTasks.RemoveAt(i);
                 UnityEngine.Object.Destroy(it.gameObject);

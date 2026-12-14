@@ -111,7 +111,7 @@ public static class UchuKit
             if (All.Count == 0) return;
             var lp = PlayerControl.LocalPlayer;
             if (!lp) return;
-            bool ghost = lp.Data != null && lp.Data.IsDead;
+            bool ghost = Captive.TrueGhost(lp);
             bool meeting = MeetingHud.Instance || ExileController.Instance || !ShipStatus.Instance;
             foreach (var kv in All)
             {

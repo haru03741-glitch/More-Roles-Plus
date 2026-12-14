@@ -119,7 +119,7 @@ public static class Cloak
         if (_all.Count == 0) return;
         if (MeetingHud.Instance || !ShipStatus.Instance) { RestoreAll(); return; }
         var lp = PlayerControl.LocalPlayer;
-        bool ghost = lp && lp.Data != null && lp.Data.IsDead;
+        bool ghost = Captive.TrueGhost(lp);
         float now = Time.time, step = Time.fixedDeltaTime / Fade;
         List<byte> done = null;
         foreach (var kv in _all)

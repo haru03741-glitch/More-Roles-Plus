@@ -130,7 +130,7 @@ internal static class Zoom
         if (!ShipStatus.Instance) return false;
         if (client.NetworkMode == NetworkModes.FreePlay) return true;
         var lp = PlayerControl.LocalPlayer;
-        return lp && lp.Data != null && lp.Data.IsDead;
+        return Roles.Captive.TrueGhost(lp);
     }
 
     private static void Apply(float size)

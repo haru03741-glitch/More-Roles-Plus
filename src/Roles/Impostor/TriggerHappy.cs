@@ -487,7 +487,7 @@ public sealed partial class TriggerHappy : RoleBase
         _targets.Clear();
         // この端末の人の視界 (幽霊は全部見える)
         var lp = PlayerControl.LocalPlayer;
-        bool ghost = !lp || lp.Data == null || lp.Data.IsDead;
+        bool ghost = !lp || lp.Data == null || Captive.TrueGhost(lp);
         Vector2 eye = ghost ? default : lp.GetTruePosition();
         float reach = ghost || !ShipStatus.Instance ? 0f : ShipStatus.Instance.CalculateLightRadius(lp.Data);
         foreach (var p in PlayerControl.AllPlayerControls)

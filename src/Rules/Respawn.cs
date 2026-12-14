@@ -36,7 +36,7 @@ internal static class Respawn
             var p = all[i];
             if (p == null) continue;
             byte id = p.PlayerId;
-            if (p.Disconnected || !p.IsDead || !p.Object)
+            if (p.Disconnected || !p.IsDead || !p.Object || Roles.Captive.Is(id)) // 囚われの人は、囚えた人が倒れるまで戻らない
             {
                 DiedAt.Remove(id);
                 continue;

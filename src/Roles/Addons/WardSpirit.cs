@@ -55,7 +55,7 @@ public sealed class WardSpirit : AddonBase
         // 止めるのは本編の憑依だけ (守護天使の護衛など、幽霊の別の能力のボタンは残す)
         LocalSealsHaunt = ghost && me.Data.Role && me.Data.Role.Role == AmongUs.GameOptions.RoleTypes.CrewmateGhost;
         if (LocalSealsHaunt) HideHaunt();
-        bool any = ghost && (TerrainDeath.AnyDoomed || Terrain.CrewGrip.AnyClinging) && !MeetingHud.Instance && !ExileController.Instance;
+        bool any = ghost && !Captive.LocalHeld && (TerrainDeath.AnyDoomed || Terrain.CrewGrip.AnyClinging) && !MeetingHud.Instance && !ExileController.Instance;
         if (!any)
         {
             ClearArrows();

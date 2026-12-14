@@ -80,7 +80,7 @@ internal static class Hearing
         if (!source) return true;
         if (!source.Visible) return false;
         bool deadSrc = source.Data != null && source.Data.IsDead;
-        bool deadMe = lp.Data != null && lp.Data.IsDead;
+        bool deadMe = Captive.TrueGhost(lp);
         return !deadSrc || deadMe;
     }
 
@@ -96,7 +96,7 @@ internal static class Hearing
         float near = d <= FullDist ? 1f : 1f - (d - FullDist) / (range - FullDist);
         vol *= MathF.Pow(near, 1.5f);
         pan = Math.Clamp(dx / PanDist, -PanMax, PanMax);
-        bool ghost = lp.Data != null && lp.Data.IsDead;
+        bool ghost = Captive.TrueGhost(lp);
         muffled = d > muffle || (!ghost && BreakNoise.WallBetween(me, FxMath.V2(x, y)));
         if (muffled) vol *= MuffledGain;
         return true;
