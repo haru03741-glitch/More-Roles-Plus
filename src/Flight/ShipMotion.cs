@@ -41,7 +41,19 @@ internal static class ShipMotion
     }
 
     // マップが左右反転していると、船の前 (航行の部屋の側) は左
-    internal static float Nose => MapFlip.Flipped || Terrain.DamageMap.ShipMirrored ? -1f : 1f;
+    internal static float Nose
+    {
+        get
+        {
+            if (_noseGen == Terrain.GameClock.ShipGen) return _nose;
+            var ship = ShipStatus.Instance;
+            if (!ship) return 1f;
+            _noseGen = Terrain.GameClock.ShipGen;
+            return _nose = ship.transform.lossyScale.x < 0f ? -1f : 1f;
+        }
+    }
+    private static float _nose = 1f;
+    private static int _noseGen = -1;
 
     // 毎フレーム (戦いの間だけ)
     internal static void Tick(float dt)
