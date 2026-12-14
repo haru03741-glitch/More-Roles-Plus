@@ -471,11 +471,11 @@ internal static class PortFreezePatch
         if (!__result) return;
         var local = RoleState.Local;
         bool held = Impostor.RocketLauncher.Held.Count > 0, controlled = Impostor.RemoteController.Controlled.Count > 0;
-        bool chicken = ChickenFx.LocalOmen != 255 || TerrainDeath.LocalDoom != 255 || TerrainDeath.LocalDodge != 255 || Rescue.LocalCarried != 255 || Flight.Arena.Active || Captive.LocalStill || Impostor.Abyss.LocalBound;
+        bool chicken = ChickenFx.LocalOmen != 255 || TerrainDeath.LocalDoom != 255 || TerrainDeath.LocalDodge != 255 || Rescue.LocalCarried != 255 || Flight.Arena.Active || Captive.LocalStill || Impostor.Abyss.LocalBound || Flight.RiteFilm.On;
         if (!held && !controlled && !chicken && local is not Impostor.RemoteController && local is not Crew.Ubiquitous) return;
         if (!__instance.AmOwner) return;
         byte id = __instance.PlayerId;
-        if (Flight.Arena.Active || Captive.LocalStill || Impostor.Abyss.LocalBound
+        if (Flight.Arena.Active || Captive.LocalStill || Impostor.Abyss.LocalBound || Flight.RiteFilm.On
             || (chicken && (ChickenFx.LocalOmen == id || TerrainDeath.LocalDoom == id || TerrainDeath.LocalDodge == id || Rescue.LocalCarried == id))
             || ((held && Impostor.RocketLauncher.Held.Contains(id))
             || (controlled && Impostor.RemoteController.Controlled.Contains(id))

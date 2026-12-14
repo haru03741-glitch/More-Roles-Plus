@@ -2528,6 +2528,9 @@ Abyss.RiteStopped: The rite has stopped
 Abyss.RiteDone: The rite is complete
 Abyss.NoMeeting: Meetings are disabled during the rite
 Abyss.Quit: You stopped the rite. No rite until the next meeting ends
+RiteFilm.Skip: Press Space to skip ({n}/{max})
+RiteFilm.SkipTouch: Tap to skip ({n}/{max})
+RiteFilm.Skipping: Skips when everyone agrees ({n}/{max})
 Abyss.Peeled: You were torn away. No rite until the next meeting ends
 Abyss.PeeledBy: The one performing the rite was {name}
 Abyss.Cut: Sever

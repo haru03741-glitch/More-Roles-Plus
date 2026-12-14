@@ -32,7 +32,7 @@ public sealed class Abyss : RoleBase
     public static readonly IntOpt NeededSmall = new("Abyss.NeededSmall", 2, 1, 6);
     public static readonly IntOpt Extra = new("Abyss.Extra", 2, 0, 3);
     public static readonly FloatOpt CooldownMul = new("Abyss.CooldownMul", 1.3f, 1f, 3f, 0.1f, "x");
-    public static readonly FloatOpt RiteSeconds = new("Abyss.RiteSeconds", 20f, 10f, 60f, 2.5f, "s");
+    public static readonly FloatOpt RiteSeconds = new("Abyss.RiteSeconds", 25f, 10f, 60f, 2.5f, "s");
     public static readonly IntOpt PullShare = new("Abyss.PullShare", 35, 15, 70, 5, "%");
     public static readonly FloatOpt PullSeconds = new("Abyss.PullSeconds", 2.5f, 1f, 10f, 0.5f, "s");
     public static readonly FloatOpt PeelStun = new("Abyss.PeelStun", 5f, 0f, 15f, 0.5f, "s");
@@ -223,6 +223,7 @@ public sealed class Abyss : RoleBase
             RefreshRiteOn();
             // 儀式の最中に役職が外れた時も、会場に人を残さない
             if (_rite) ShutHall();
+            MaskName(false);
             PullFree.Drop(PlayerId);
             if (_kneeling && CrewFlip.ClipOf(PlayerId) == KneelClip) CrewFlip.Stop(PlayerId);
             Overgrowth.Drop(PlayerId);
@@ -431,6 +432,7 @@ public sealed class Abyss : RoleBase
             a._hostRiteStart = Time.time;
             Hearing.Self("rite_orin", 0.8f);
             PortKit.Notice(new Text("Abyss.RiteAlarm").With("s", (int)len).ToString());
+            Flight.RiteFilm.ReportSeen();
             if (AmongUsClient.Instance.AmHost)
             {
                 a.HostDecideNeed();
@@ -478,8 +480,12 @@ public sealed class Abyss : RoleBase
             Captive.HostShowSites();
             DoneCall.Send(id);
             OnRiteDone(id);
-            // 儀式が成った: 深淵は化物になり、体は抜け殻としてその場に残る
-            string no = Flight.Battle.HostStart(sender, a._riteAt);
+            // 儀式が成った: 映像を流し、終わったら深淵は化物になる (体は抜け殻としてその場に残る)。映像を始められなければすぐ戦いへ
+            string no = Flight.RiteFilm.HostBegin(sender, a._riteAt);
+            if (no == null) { PortKit.After(FilmHallSeconds, Annex.HostShutReturning); return; }
+            Plugin.Logger.LogWarning($"[Abyss] film refused: {no}");
+            Annex.HostShut();
+            no = Flight.Battle.HostStart(sender, a._riteAt);
             if (no != null) Plugin.Logger.LogWarning($"[Abyss] battle refused: {no}");
         });
 
@@ -488,6 +494,15 @@ public sealed class Abyss : RoleBase
 
     // 儀式が成った (全員の端末で)。化物になる流れはここへつなぐ
     public static event System.Action<byte> OnRiteCompleted;
+
+    // 会場の中の人に、深淵が木になる所を見せてから閉じる秒
+    private const float FilmHallSeconds = 2f;
+
+    // 映像が終わった (全員の端末で)。会議を止めていた分は戦いが引き継ぐ
+    internal static void FilmEnded()
+    {
+        if (!Flight.Battle.Active && !RiteOn && RoleState.Match is { IsDead: false }) PortKit.After(HandoverSeconds, Rules.GameRules.ShowReport);
+    }
 
     private static void OnRiteDone(byte id)
     {
@@ -500,8 +515,7 @@ public sealed class Abyss : RoleBase
         a._peelers.Clear();
         a._riteBlocked = true;
         StopLocalPeel(id);
-        Annex.HostShut();
-        Hearing.Self("rite_curtain_fall", 0.8f);
+        Hearing.Self("rite_orin", 0.8f);
         PortKit.Notice(new Text("Abyss.RiteDone").ToString());
         Plugin.Logger.LogInfo($"[Abyss] rite done by {id}");
         try { OnRiteCompleted?.Invoke(id); }
@@ -615,6 +629,26 @@ public sealed class Abyss : RoleBase
     private void ShowPull()
     {
         if (Player) PullFree.Set(Player, _rite ? _peelMask : 0u, _peel, KneelClip, KneelLoop);
+    }
+
+    // ---- 儀式の間は名前を出さない ----
+    // 会場をのぞいただけでは誰か分からないようにする (引き剥がした人には名前を知らせる)。本人の画面ではそのまま
+    private GameObject _hidName, _hidColor;
+
+    private void MaskName(bool on)
+    {
+        if (on)
+        {
+            if (IsLocal || !Player || Player.cosmetics == null) return;
+            var c = Player.cosmetics;
+            // 本編や役職の表示が後から出し直すことがあるので、毎回見る
+            if (c.nameText && c.nameText.gameObject.activeSelf) { _hidName = c.nameText.gameObject; _hidName.SetActive(false); }
+            if (c.colorBlindText && c.colorBlindText.gameObject.activeSelf) { _hidColor = c.colorBlindText.gameObject; _hidColor.SetActive(false); }
+            return;
+        }
+        if (_hidName) _hidName.SetActive(true);
+        if (_hidColor) _hidColor.SetActive(true);
+        _hidName = _hidColor = null;
     }
 
     // 引き剥がされた (ホスト → 全員)。mask = 引き剥がした人 (その人にだけ正体が分かる)
@@ -1082,7 +1116,7 @@ public sealed class Abyss : RoleBase
     private float _kneelUntil;     // 枯れ終わるまで姿勢を保つ (Time.time)
     private bool _unrooting;       // 枯れ始めた (立ち上がるまで)
 
-    private bool Husk => Flight.Battle.Active && Flight.Battle.AbyssId == PlayerId;
+    private bool Husk => (Flight.Battle.Active && Flight.Battle.AbyssId == PlayerId) || (Flight.RiteFilm.On && Flight.RiteFilm.AbyssId == PlayerId);
 
     private void Kneel()
     {
@@ -1093,6 +1127,7 @@ public sealed class Abyss : RoleBase
             bool posed = CrewFlip.ClipOf(PlayerId) == KneelClip || PullFree.Holds(PlayerId);
             if (_rite || Husk) _unrooting = false;
             if (posed && (_rite || Husk)) Overgrowth.Grow(Player, _rite ? RiteProgress : 1f);
+            if (posed && Husk && !_rite) Overgrowth.Ashen(PlayerId, 1f);
             else if (!posed) Overgrowth.Drop(PlayerId);
         }
         else if (_kneeling)
@@ -1173,6 +1208,8 @@ public sealed class Abyss : RoleBase
         if (All.Count > 0 && All[0] == this) CoffinArt.Tick(CheckEvery);
         if (_rite && AmongUsClient.Instance.AmHost) HostPeelTick();
         if (_rite) WarnTick();
+        if (_rite || Husk || _handover) MaskName(true);
+        else if (_hidName || _hidColor) MaskName(false);
         if (_rite) FuneralHall.SetBloom(1f - (_riteEnds - Time.time) / RiteSeconds);
         if (_peelMask != 0) ShowPull();
         Kneel();
@@ -1211,6 +1248,7 @@ public sealed class Abyss : RoleBase
     [HostOnly]
     private void OnBeforeMurder(BeforeMurderEvent e)
     {
+        if (!e.Canceled && Flight.RiteFilm.On) { e.Cancel("rite film"); return; }
         if (e.Canceled || !e.Killer || e.Killer.PlayerId != PlayerId || e.Target.PlayerId == PlayerId) return;
         if (!_spent && UchuKit.AbilityKill != PlayerId) e.Cancel("abyss has no normal kill");
     }

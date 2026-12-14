@@ -1450,7 +1450,7 @@ internal static unsafe class Arena
 
         HandleEvents(a.EvN);
         // 練習戦は手元だけ (自分の船の状態を配らない)
-        if (_respawnAt < 0 && !Spar.On && FlightWire.SendDue)
+        if (_respawnAt < 0 && !Spar.On && !RiteFilm.HoldsArena && FlightWire.SendDue)
         {
             float* so = stackalloc float[10];
             FlightNative.Get(_world, _local, so);

@@ -22,6 +22,7 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<bool> PreemptiveGc;
     internal static ConfigEntry<bool> ReuseDelegateTypes;
     internal static ConfigEntry<bool> SleepAccountManager;
+    internal static ConfigEntry<int> RiteFilmSeen;
 
     public override void Load()
     {
@@ -47,6 +48,7 @@ public class Plugin : BasePlugin
         // 右の枠が真っ黒になるのは AccountSleep で直したので、既定で止める。保存済みの false を引き継がないよう名前を変えた
         SleepAccountManager = Config.Bind("Performance", "SleepAccountOnStartup", true, "メニューのアカウント表示を止めておき、ログイン待ちの間もメニューを使えるようにする (ログインが終わるまで左上のアカウント欄が出ない)");
         PreemptiveGc = Config.Bind("Performance", "PreemptiveGc", true, "試合開始と終了の演出中に GC を先に回して、遊んでいる最中の引っかかりを減らす");
+        RiteFilmSeen = Config.Bind("Seen", "RiteFilm", 0, "儀式の映像を最後まで見たか (見た映像の番号)。0 に戻すと、もう一度全部流れる");
         Boot.BootClock.Mark("cfg0"); Net.MrpRegion.Bind(Config);
         Menu.ClientOptions.Bind(Config);
         Menu.CustomColors.Bind(Config);
@@ -210,6 +212,7 @@ public class Ticker : MonoBehaviour
         Flight.FlightCineChain.Tick();
         Flight.FlightHud.Tick();
         Flight.FlightWire.Tick();
+        Flight.RiteFilm.Tick();
         Flight.Battle.Tick();
         Flight.MournPhotos.Tick();
         Flight.MapEngines.Tick();
@@ -237,6 +240,7 @@ public class Ticker : MonoBehaviour
     private void LateUpdate()
     {
         long t = Bridge.Perf.Begin();
+        Fx.ShipLurch.Tick(); // 本編のカメラが人に付いた後
         Terrain.TerrainWarm.LateTick(); // 船が出たフレームだけ準備をまとめて (読み込みの止まりに重ねる)
         t = Bridge.Perf.Lane(25, t);
         Terrain.DamageMap.Flush(); // 溜めた損傷マスクの変更を描画の前に送る

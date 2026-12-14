@@ -30,6 +30,8 @@ internal static partial class Overgrowth
         public float WitherFrom, WitherStart, WitherLen;    // WitherLen > 0 = 枯れている途中
         public float Shake;                                 // 揺れの強さ (時間で減る)
         public float SentGrow = -1f, SentDry, SentSkin = 1f;
+        public float Ash, SentAsh;                          // 色も顔も消えた木 (0〜1)
+        public bool Bare;                                   // 着せ替えを隠した
         public bool Torn;                                   // 体が引き抜かれた後の、その場に残った根の殻
         public bool Veil;                                   // 死んだ直後に手前へ残した重ね絵 (崩れる体へ溶け込んで消える)
         public float TornAt;
@@ -46,7 +48,7 @@ internal static partial class Overgrowth
     private static Sprite _cell;
 
     private static readonly int GrowId = Shader.PropertyToID("_Grow"), DryId = Shader.PropertyToID("_Dry"), SkinId = Shader.PropertyToID("_Skin"),
-        FadeId = Shader.PropertyToID("_Fade"), CrumbleId = Shader.PropertyToID("_Crumble"), ShellId = Shader.PropertyToID("_Shell"),
+        AshId = Shader.PropertyToID("_Ash"), FadeId = Shader.PropertyToID("_Fade"), CrumbleId = Shader.PropertyToID("_Crumble"), ShellId = Shader.PropertyToID("_Shell"),
         TintId = Shader.PropertyToID("_Tint"), BodyTexId = Shader.PropertyToID("_BodyTex"), BodyRectId = Shader.PropertyToID("_BodyRect"),
         BodyMinId = Shader.PropertyToID("_BodyMin"), CellId = Shader.PropertyToID("_Cell");
 
@@ -75,10 +77,33 @@ internal static partial class Overgrowth
         if (v.WitherLen > 0f) return FxMath.Max(0f, v.WitherStart + v.WitherLen - Time.time);
         float from = v.Shown < 0f ? v.Target : v.Shown;
         if (from <= 0.01f) { Remove(v); return 0f; }
+        v.Ash = 0f;
         v.WitherFrom = from;
         v.WitherStart = Time.time;
         v.WitherLen = seconds * (0.4f + 0.6f * from);
         return v.WitherLen;
+    }
+
+    // 呑まれきった体から色と顔を消し、ただの木にする (誰だったか分からなくなる)。着せ替えも根の下へ消える。goal = 1 で消えきる
+    private const float AshPerSecond = 0.65f;
+    internal static void Ashen(byte id, float goal)
+    {
+        var v = Find(id);
+        if (v != null && v.WitherLen <= 0f) v.Ash = FxMath.Clamp01(goal);
+    }
+
+    private static void TickAsh(Vine v, float dt)
+    {
+        if (v.SentAsh == v.Ash) return;
+        float step = dt * AshPerSecond;
+        float a = v.Ash > v.SentAsh ? FxMath.Min(v.Ash, v.SentAsh + step) : FxMath.Max(v.Ash, v.SentAsh - step * 2f);
+        v.SentAsh = a;
+        v.Mat.SetFloat(AshId, a);
+        bool bare = a > 0.45f;
+        if (bare == v.Bare || !v.Pc || v.Pc.cosmetics == null) return;
+        v.Bare = bare;
+        v.Pc.cosmetics.SetBodyCosmeticsVisible(!bare);
+        v.Pc.cosmetics.SetPetVisible(!bare);
     }
 
     // 引っ張られた・押し返した時の揺れ (強さ 0〜1 を足す)
@@ -243,6 +268,12 @@ internal static partial class Overgrowth
 
     private static void Remove(Vine v)
     {
+        // 消した着せ替えを戻す (ベントの中などで本編が隠している人は、出る時に本編が出す)
+        if (v.Bare && v.Pc && v.Pc.cosmetics != null && (v.Pc.Visible || v.Pc.Data is { IsDead: true }))
+        {
+            v.Pc.cosmetics.SetBodyCosmeticsVisible(true);
+            v.Pc.cosmetics.SetPetVisible(true);
+        }
         if (v.Go) Object.Destroy(v.Go);
         if (v.Mat) Object.Destroy(v.Mat);
         Live.Remove(v);
@@ -321,6 +352,7 @@ internal static partial class Overgrowth
             if (!on) continue;
             // 材質へ書くのは値が変わった時だけ
             if (FxMath.Abs(t - v.SentGrow) > 0.0008f) { v.SentGrow = t; v.Mat.SetFloat(GrowId, t); }
+            TickAsh(v, dt);
             if (dry != v.SentDry) { v.SentDry = dry; v.Mat.SetFloat(DryId, dry); }
             if (FxMath.Abs(skin - v.SentSkin) > 0.01f) { v.SentSkin = skin; v.Mat.SetFloat(SkinId, skin); }
         }

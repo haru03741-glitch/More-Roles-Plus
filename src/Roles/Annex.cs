@@ -175,7 +175,7 @@ internal static class Annex
         (_, v) => Raise(v.kind, v.doors));
 
     private static readonly RemoteCall<byte> ShutCall = new("Annex.Shut", Route.HostToAll,
-        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => Shut(true, v != 0));
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => { Shut(true, v == 1); if (v == 2) ReturnNow(); });
 
     internal static bool HostOpen(byte kind, List<Door> doors)
     {
@@ -192,6 +192,20 @@ internal static class Annex
         if (!AmongUsClient.Instance.AmHost || !_open) return;
         ShutCall.Send((byte)(instant ? 1 : 0));
         Shut(true, instant);
+    }
+
+    // 中の人をすぐ元の所へ戻し、幕だけは閉じる動きで片付ける (中の人の画面は使い手が覆っている時)
+    internal static void HostShutReturning()
+    {
+        if (!AmongUsClient.Instance.AmHost || !_open) return;
+        ShutCall.Send(2);
+        Shut(true, false);
+        ReturnNow();
+    }
+
+    private static void ReturnNow()
+    {
+        if (_phase == Phase.Closing && !_returned) BringBack(_venue);
     }
 
     // 少し待ってから閉じる (中で起きた事を見せ終えてから)。待つ間に会議・別の道で閉じればそのまま

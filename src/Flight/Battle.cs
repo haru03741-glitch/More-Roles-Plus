@@ -63,7 +63,7 @@ internal static class Battle
     internal static bool LocalIsAbyss => Active && PlayerControl.LocalPlayer && PlayerControl.LocalPlayer.PlayerId == AbyssId;
     internal static bool LocalSeated => Active && PlayerControl.LocalPlayer && PlayerControl.LocalPlayer.PlayerId == SeatPid;
     // 化物を操っている間は 3D から自分で出られない (抜け殻を見つけられるか・倒されるか・時間切れまで)
-    internal static bool LocksLeave => LocalIsAbyss;
+    internal static bool LocksLeave => LocalIsAbyss || RiteFilm.HoldsArena;
     internal static float Left => Active ? Mathf.Max(0f, (float)(_endsAt - FlightWire.Mono())) : 0f;
 
     internal static float MaxHp(int model) => model == 0 ? HullMax : MonsterMax;
@@ -500,6 +500,7 @@ internal static class Battle
     private static void OnStart(byte abyss, float sec)
     {
         if (Active || !ShipStatus.Instance) return;
+        RiteFilm.Stop(); // 前の映像がまだ残っていれば (遅れている端末) 打ち切って揃える
         // 練習戦の最中に本番の戦いが始まったら、練習戦を先に片付ける
         if (Spar.On) Spar.Stop();
         EndLinger(false);
@@ -570,13 +571,13 @@ internal static class Battle
     // 化物の遺影: 真ん中の大きな写真 = 儀式で木になった人・小さい写真 = 生贄にされた人。戦いの途中で戻った人の写真もそのまま残る
     private static readonly System.Collections.Generic.List<(byte id, Vector2 at)> MournSites = new();
     private static readonly System.Collections.Generic.List<byte> MournIds = new();
-    private static void ShowMourned(byte abyss)
+    internal static void ShowMourned(byte abyss, bool pin = false)
     {
         Captive.Sites(abyss, MournSites);
         MournIds.Clear();
         MournIds.Add(abyss);
         for (int i = MournSites.Count - 1; i >= 0; i--) MournIds.Add(MournSites[i].id);
-        MournPhotos.Show(MournIds);
+        MournPhotos.Show(MournIds, pin);
     }
 
     private static void OnEnd(EndReason why, byte who)
@@ -671,13 +672,9 @@ internal static class Battle
         if (Arena.Active) Arena.Exit();
         // 入り直し: 前の入りで書き換えた値を先に戻す (戦いの値を「入る前の値」として控えない)
         if (_inArena) { RestoreArena(); _inArena = false; }
-        _savedStage = Arena.Stage; _savedModel = Arena.LocalModel; _savedTeam = Arena.LocalTeam;
-        int ai = FlightParams.Find("arena");
-        _savedArena = FlightParams.Values[ai];
-        FlightParams.Values[ai] = ArenaRadius;
-        int bi = FlightParams.Find("boltLife");
-        _savedBoltLife = FlightParams.Values[bi];
-        FlightParams.Values[bi] = BoltLife;
+        SaveArena();
+        FlightParams.Values[FlightParams.Find("arena")] = ArenaRadius;
+        FlightParams.Values[FlightParams.Find("boltLife")] = BoltLife;
         Arena.Stage = TownStage;
         Arena.LocalModel = model;
         Arena.LocalTeam = team;
@@ -705,7 +702,8 @@ internal static class Battle
 
     // 宇宙の幕の奥に、根を張った化物を置いて入る (化物の側から見た映像の場面。映像の表の花の芯の位置と揃える)
     private static readonly Vector3 GateNestPos = new(0f, 150f, 6200f);
-    internal static string EnterGateNest()
+    // nest = 化物を置く (船の側の映像は、幕の奥に何も置かない)
+    internal static string EnterGateNest(bool nest = true)
     {
         if (Active) return "battle active";
         if (Arena.Active) Arena.Exit();
@@ -715,7 +713,7 @@ internal static class Battle
         Arena.MonsterAnchored = true;
         Arena.TargetAt = GateNestPos;
         string r;
-        try { r = Arena.Enter(1); }
+        try { r = Arena.Enter(nest ? 1 : 0); }
         catch (System.Exception e) { Plugin.Logger.LogError($"battle gate nest: {e}"); Arena.Exit(); r = e.GetType().Name; }
         Arena.TargetAt = null;
         return r;
@@ -743,6 +741,33 @@ internal static class Battle
         Arena.TargetAt = null;
         if (r != "ok") return r;
         return $"ok razed={FlightCity.Raze(NestPos.x, NestPos.z, NestRadius)}";
+    }
+
+    // 儀式が成った後の映像の場面に入る (戦いとは別・自分は船の役)。gate = 宇宙の幕の場面 (nest = その奥に化物を置く)・偽 = 夜の街の巣
+    private static bool _inFilm;
+    internal static string EnterFilm(bool gate, bool nest)
+    {
+        if (Active) return "battle active";
+        if (!_inFilm) SaveArena();
+        _inFilm = true;
+        if (gate) return EnterGateNest(nest);
+        string r = DebugNest(0);
+        return r.StartsWith("ok") ? "ok" : r;
+    }
+
+    internal static void LeaveFilm()
+    {
+        if (!_inFilm) return;
+        _inFilm = false;
+        if (Arena.Active) Arena.Exit();
+        RestoreArena();
+    }
+
+    private static void SaveArena()
+    {
+        _savedStage = Arena.Stage; _savedModel = Arena.LocalModel; _savedTeam = Arena.LocalTeam;
+        _savedArena = FlightParams.Values[FlightParams.Find("arena")];
+        _savedBoltLife = FlightParams.Values[FlightParams.Find("boltLife")];
     }
 
     private static void LeaveArena()

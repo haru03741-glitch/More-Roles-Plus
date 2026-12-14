@@ -298,6 +298,22 @@ internal static class FlightCommands
                         reply("OK flight mourn " + MournPhotos.Stat());
                         return;
                     }
+                case "film":
+                    {
+                        // film [stat] | start <深淵の番号> [full|brief] (ホスト・儀式を通さずに映像を始める) | vote (自分が飛ばすを押す) | seen <番号> (見た記録を書き換える)
+                        string op = args.Length > 1 ? args[1] : "stat";
+                        if (op == "start" && args.Length > 2 && byte.TryParse(args[2], out byte who))
+                        {
+                            var p = Roles.PortKit.ById(who);
+                            string no = p ? RiteFilm.HostBegin(p, p.GetTruePosition(), args.Length > 3 ? (args[3] == "brief" ? 1 : 0) : -1) : "no player";
+                            reply(no == null ? "OK flight film start" : "ERR flight film " + no);
+                            return;
+                        }
+                        if (op == "vote") RiteFilm.TestVote();
+                        if (op == "seen" && args.Length > 2 && int.TryParse(args[2], out int sv)) Plugin.RiteFilmSeen.Value = sv;
+                        reply("OK flight film " + RiteFilm.Stat());
+                        return;
+                    }
                 case "cine":
                     {
                         // 確かめ用: cine load <軌道の表のファイル> | play [秒] | seek <秒> (止めてその時刻を見せる) | pause (止める・続ける) | stop | stat

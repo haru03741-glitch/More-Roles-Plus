@@ -18,6 +18,7 @@ internal static class FlightCineChain
     // 0 = 流していない / 1 = 1 本目 / 2 = 暗いコマを出した (次のフレームで入れ替える) / 3 = 2 本目 (頭は明け・終わりは暗く) / 4 = 暗いコマを出した (次のフレームで done)
     private static int _phase;
     private static float _len, _fade, _exposure, _sent;
+    private static float _from2, _end2, _openFor, _openT; // 2 本目を流し始める秒・終える秒 (0 = 終わりまで)・1 本目の頭の明け
     // 戻った先を覆う黒い板 (3D の外なので、3D の露出では暗くできない)
     private static GameObject _veil;
     private static SpriteRenderer _veilR;
@@ -27,7 +28,8 @@ internal static class FlightCineChain
     internal static bool On => _phase != 0;
 
     // first を今の場面で流し、終わったら swap で場面を入れ替えて second を流す。done は second が終わって暗くなった後に 1 回 (無ければ暗くせずに操作へ返す)
-    internal static bool Start(byte[] first, byte[] second, Func<bool> swap, Action done = null)
+    // firstEnd / secondFrom / secondEnd = 表の途中で切る・途中から流す (0 = 頭から終わりまで)。fadeIn = 1 本目の頭を暗い所から明ける秒
+    internal static bool Start(byte[] first, byte[] second, Func<bool> swap, Action done = null, float firstEnd = 0f, float secondFrom = 0f, float secondEnd = 0f, float fadeIn = 0f)
     {
         Stop();
         if (!Arena.Active || !FlightCine.Load(first)) return false;
@@ -35,9 +37,14 @@ internal static class FlightCineChain
         _second = second;
         _swap = swap;
         _done = done;
-        _len = FlightCine.Length;
+        _len = firstEnd > 0f ? Math.Min(firstEnd, FlightCine.Length) : FlightCine.Length;
+        _from2 = secondFrom;
+        _end2 = secondEnd;
+        _openFor = fadeIn;
+        _openT = 0f;
         _exposure = _sent = FlightPost.Exposure;
         _phase = 1;
+        if (fadeIn > 0f) Dim(0f);
         return true;
     }
 
@@ -108,7 +115,13 @@ internal static class FlightCineChain
             float t = FlightCine.On ? FlightCine.Ctl(-1, 0f) : -1f;
             float left = t < 0f ? 0f : _len - t;
             // 最後のコマの手前で暗くし切る (流れ終わると操作のカメラへ戻るので、その前に)
-            if (left > 0.04f) { Dim(Math.Clamp(left / FadeOut, 0f, 1f)); return; }
+            if (left > 0.04f)
+            {
+                if (_openT < _openFor) _openT += Math.Min(Time.unscaledDeltaTime, 0.05f);
+                float lit = _openFor > 0f ? Math.Clamp(_openT / _openFor, 0f, 1f) : 1f;
+                Dim(Math.Min(lit, Math.Clamp(left / FadeOut, 0f, 1f)));
+                return;
+            }
             Dim(0f);
             _phase = 2;
             return;
@@ -122,9 +135,9 @@ internal static class FlightCineChain
             bool ok = false;
             try { ok = swap != null && swap(); }
             catch (Exception e) { Plugin.Logger.LogError($"flight cine chain: {e}"); }
-            if (!ok || !Arena.Active || !FlightCine.Load(second) || FlightCine.Ctl(1, 0f) < 0f) { Stop(); return; }
+            if (!ok || !Arena.Active || !FlightCine.Load(second) || FlightCine.Ctl(1, _from2) < 0f) { Stop(); return; }
             _fade = 0f;
-            _len = FlightCine.Length;
+            _len = _end2 > 0f ? Math.Min(_end2, FlightCine.Length) : FlightCine.Length;
             _phase = 3;
             return;
         }

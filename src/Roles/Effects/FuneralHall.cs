@@ -15,7 +15,8 @@ internal static class FuneralHall
 {
     internal const byte Kind = 1;          // 空間の種類 = Kind + 設えの番号
     internal const int Styles = 2;
-    private static readonly string[] StyleName = { "wa", "modern" };
+    private static readonly string[] StyleNames = { "wa", "modern" };
+    internal static string StyleName => StyleNames[_style];   // 最後に開いた会場の設え
 
     // スケルドの北の外。部屋の絵から 24 より離し (歩ける所の地図・損傷の地図の範囲の外)、
     // 本編の位置の同期が運べる範囲 (縦横とも ±50) には収める。範囲の外に置くと、他の人の画面でその人が範囲の端に張り付く
@@ -127,8 +128,8 @@ internal static class FuneralHall
         ButtonIcons.Load("abyss_hall_portrait", Ppu, FxMath.V2(0.5f, PortraitPivotY));
     }
 
-    private static Sprite Art(int style, string part) => ButtonIcons.Load($"abyss_hall_{StyleName[style]}_{part}", Ppu, FxMath.V2(BasePivotX, BasePivotY));
-    private static Sprite GlowSprite(int style) => ButtonIcons.Load($"abyss_hall_{StyleName[style]}_glow", Ppu / 4f, FxMath.V2(BasePivotX, BasePivotY));
+    private static Sprite Art(int style, string part) => ButtonIcons.Load($"abyss_hall_{StyleNames[style]}_{part}", Ppu, FxMath.V2(BasePivotX, BasePivotY));
+    private static Sprite GlowSprite(int style) => ButtonIcons.Load($"abyss_hall_{StyleNames[style]}_glow", Ppu / 4f, FxMath.V2(BasePivotX, BasePivotY));
     private static Sprite RedSprite() => ButtonIcons.Load("abyss_hall_red", Ppu, FxMath.V2(RedPivotX, RedPivotY));
     private static Sprite VeilSprite(string art, float pivotX, float pivotY) => ButtonIcons.Load(art, Ppu, FxMath.V2(pivotX, pivotY));
 
@@ -485,7 +486,7 @@ internal static class FuneralHall
     private static Sprite[] MeltSprites(int style)
     {
         if (Melts[style] != null) return Melts[style];
-        var sheet = ButtonIcons.Load($"abyss_hall_{StyleName[style]}_melt", Ppu / 2f, new Vector2(0.5f, 0.5f));
+        var sheet = ButtonIcons.Load($"abyss_hall_{StyleNames[style]}_melt", Ppu / 2f, new Vector2(0.5f, 0.5f));
         if (!sheet) return null;
         var tex = sheet.texture;
         int w = tex.width / MeltCols, h = tex.height / MeltRows;

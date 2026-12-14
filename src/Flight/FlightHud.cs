@@ -118,6 +118,23 @@ internal static class FlightHud
         if (_mid) _mid.SetActive(on);
     }
 
+    // 3D の間の画面の右下に出す 1 行 (映像を飛ばす案内など)。使い手が壊す
+    internal static TextMeshPro Caption(string name)
+    {
+        var hud = Vanilla.Hud;
+        var src = hud && hud.TaskPanel ? hud.TaskPanel.taskText : null;
+        if (!src) return null;
+        var root = FxRoot.NewHud(name, 5);
+        if (!root) return null;
+        var cam = hud.UICamera;
+        float h = cam ? cam.orthographicSize : 3f, w = h * (cam ? cam.aspect : 1.78f);
+        root.transform.localPosition = new Vector3(w - 3.2f, -h + 0.28f, -520f);
+        var t = Label(src, root.transform, Vector3.zero, 6f, 0.4f, 1.5f, TextAlignmentOptions.Right);
+        t.color = new Color(1f, 1f, 1f, 0.75f);
+        t.sortingOrder = 32600; // 全画面の絵 (32000) より手前
+        return t;
+    }
+
     private static bool Build()
     {
         var hud = Vanilla.Hud;
