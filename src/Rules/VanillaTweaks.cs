@@ -91,6 +91,13 @@ public static class VanillaTweaks
         Roles.Events<Roles.BeforeMurderEvent>.Subscribe(e => { if (Shielded(e.Target)) e.Cancel("shield"); },
             Lifespan.Forever, owner: "VanillaTweaks.Shield");
 
+    // 別の部屋へ移った: 接続の番号は部屋ごとに振り直されるので、残すと別の人に盾が付く
+    internal static void ForgetRoom()
+    {
+        _nextShieldClient = -1;
+        _recorded = false;
+    }
+
     // ホスト: 船ができた (試合の始め)
     internal static void OnShipStart()
     {

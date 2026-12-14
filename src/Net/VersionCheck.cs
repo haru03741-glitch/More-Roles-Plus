@@ -253,6 +253,20 @@ internal static class VersionCheck
         VersionBanner.Clear();
         _helloSentFor = System.IntPtr.Zero;
         HostChange.Clear();
+        // 試合からロビーへ戻った時もここを通る。同じ部屋なら残す
+        int room = AmongUsClient.Instance.GameId;
+        if (room != _room) ForgetRoom();
+        _room = room;
+    }
+
+    private static int _room;
+
+    // 別の部屋へ移った: 人や接続の番号で覚えている物を捨てる (番号は部屋ごとに振り直される)。
+    // LAN の部屋はどれも同じ番号で、入った時だけでは見分けられないので、部屋を抜けた時にも呼ぶ
+    public static void ForgetRoom()
+    {
+        Roles.Spectate.ForgetRoom();
+        Rules.VanillaTweaks.ForgetRoom();
     }
 
     public static void ForgetClient(int clientId) { Seen.Remove(clientId); SeenVersion.Remove(clientId); SeenAbi.Remove(clientId); SeenMods.Remove(clientId); JoinedAt.Remove(clientId); }
@@ -325,6 +339,12 @@ internal static class BlockStartPatch
         if (Vanilla.Chat is { } chat) chat.AddChat(PlayerControl.LocalPlayer, msg, false);
         return false;
     }
+}
+
+[HarmonyPatch(typeof(AmongUsClient), nameof(AmongUsClient.ExitGame))]
+internal static class ForgetRoomOnExitPatch
+{
+    public static void Prefix() => VersionCheck.ForgetRoom();
 }
 
 [HarmonyPatch(typeof(AmongUsClient), "OnGameJoined")]

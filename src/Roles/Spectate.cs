@@ -96,6 +96,9 @@ internal static class Spectate
         Plugin.Logger.LogInfo($"spectate: {sender.Data?.PlayerName} {(v ? "on" : "off")}");
     }
 
+    // 別の部屋へ移った: 番号は部屋ごとに振り直されるので、残すと別の人が観戦になる
+    public static void ForgetRoom() => Wants.Clear();
+
     public static void OnLeft(PlayerControl p)
     {
         if (p) Wants.Remove(p.PlayerId);
