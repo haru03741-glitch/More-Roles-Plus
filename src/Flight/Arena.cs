@@ -1284,6 +1284,11 @@ internal static unsafe class Arena
         else _mvInit = false;
         var cp = new Vector3(_camOut[0], _camOut[1], _camOut[2]);
         var cq = new Quaternion(_camOut[3], _camOut[4], _camOut[5], _camOut[6]);
+        if (BattleSeat.Tug(out float tugBack, out float tugRoll, out float tugPitch))
+        {
+            cp -= cq * Vector3.forward * tugBack;
+            cq *= Quaternion.Euler(tugPitch, 0f, tugRoll);
+        }
         _camT.localPosition = cp;
         _camT.localRotation = cq;
         _skyT.localPosition = cp;

@@ -13,7 +13,7 @@ namespace MoreRolesPlus.Roles;
 // 見た目は全員の端末で同じ式から描く (体の絵・着せ替え・名札を回して持ち上げる)。体を動かすのは持ち主の端末だけで、位置は本編の同期で届く
 internal static partial class DuelTumble
 {
-    private enum Mode : byte { None, Recoil, Launch, Roll, Trip }
+    private enum Mode : byte { None, Recoil, Launch, Roll, Trip, Drag }
 
     // 吹っ飛び: 空中・跳ね・滑り・起き上がり (秒)
     private const float Air = 0.45f, Bounce = 0.2f, Slide = 0.35f, Rise = 0.3f;
@@ -28,6 +28,10 @@ internal static partial class DuelTumble
     // 転ぶ (設計台の脚に払われた): 押された向きへ横倒し・少し跳ねて落ち着き・寝たまま・起き上がる。倒れてから起き上がりの前まで動けない
     private const float TripFall = 0.16f, TripSettle = 0.06f, TripLie = 0.45f, TripRise = 0.3f, TripRiseHop = 0.08f;
     private const float TripLen = TripFall + TripSettle + TripLie + TripRise;
+    // 引きずり下ろされる: 反った体のまま引かれる向きへ背中から落ち、床を滑り、寝たまま・起き上がる
+    private const float DragFall = 0.22f, DragSlide = 0.5f, DragLie = 0.3f, DragRise = 0.32f;
+    private const float DragLean = 32f, DragHop = 0.1f, DragFallSpeed = 3.4f, DragSlideSpeed = 3.6f;
+    private const float DragLen = DragFall + DragSlide + DragLie + DragRise;
 
     private sealed class State
     {
@@ -98,6 +102,19 @@ internal static partial class DuelTumble
     {
         var s = Begin(id, 255, Mode.Trip, dx, dy);
         if (s != null) Trips++;
+    }
+
+    // 掴まれていた所から (dirX, 0) の向きへ引きずり下ろされる (全員の端末・音は呼ぶ側)。offX/offY = 体をずらして見せていた分 (世界の単位・床に着くまでに消える)
+    internal static void Drag(byte id, float dirX, float offX = 0f, float offY = 0f)
+    {
+        var s = Begin(id, 255, Mode.Drag, dirX, 0f);
+        if (s == null) return;
+        Trips++;
+        s.Thrown = true;
+        s.OffX = offX / s.Scale;
+        s.OffY = offY / s.Scale;
+        try { s.Pc.MyPhysics.Animations.PlayIdleAnimation(); }
+        catch (Exception e) { Plugin.Logger.LogWarning($"tumble idle: {e.Message}"); }
     }
 
     // 自分の体を押し出した側が呼ぶ: 押した向き (from → to) へ自分が転び、全員に知らせる
@@ -244,7 +261,7 @@ internal static partial class DuelTumble
     // ---- 毎フレーム ----
 
     // 吹っ飛んでいる (歩きのアニメと向きの変更・攻撃と回避を止める)
-    internal static bool Busy(byte id) => _live > 0 && States[id] is { Mode: Mode.Launch };
+    internal static bool Busy(byte id) => _live > 0 && States[id] is { Mode: Mode.Launch or Mode.Drag };
 
     // 体の絵を動かしている (のけぞり・吹っ飛び・転がり・転倒のどれか)。他の演出はこの間は体に触らない
     internal static bool Posing(byte id) => _live > 0 && States[id] is { } s && s.Mode != Mode.None;
@@ -253,7 +270,7 @@ internal static partial class DuelTumble
 
     // 放られたダミーは、飛ばす本人の端末が無いのでホストが体を動かす
     internal static bool HostMoves(PlayerControl pc) =>
-        _live > 0 && States[pc.PlayerId] is { Mode: Mode.Launch, Thrown: true } && pc.isDummy && AmongUsClient.Instance.AmHost;
+        _live > 0 && States[pc.PlayerId] is { Mode: Mode.Launch or Mode.Drag, Thrown: true } && pc.isDummy && AmongUsClient.Instance.AmHost;
 
     private static float LaunchLen(State s) => Air + (s.Tech ? TechRise : Bounce + Slide + Rise);
 
@@ -274,6 +291,12 @@ internal static partial class DuelTumble
         {
             if (t >= TripFall + TripSettle + TripLie) return false;
             sp = 0f; // 倒れている間はその場から動けない
+        }
+        else if (s.Mode == Mode.Drag)
+        {
+            if (t < DragFall) sp = DragFallSpeed;
+            else if (t < DragFall + DragSlide) sp = DragSlideSpeed * (1f - (t - DragFall) / DragSlide);
+            else sp = 0f;
         }
         else if (t < Air) sp = AirSpeed0 + (AirSpeed1 - AirSpeed0) * (t / Air);
         else if (s.Tech) sp = 0f;
@@ -296,7 +319,7 @@ internal static partial class DuelTumble
             if (s == null || s.Mode == Mode.None) continue;
             var pc = s.Pc;
             float t = now - s.T0;
-            float len = s.Mode == Mode.Recoil ? RecoilTime : s.Mode == Mode.Roll ? RollTime : s.Mode == Mode.Trip ? TripLen : LaunchLen(s);
+            float len = s.Mode == Mode.Recoil ? RecoilTime : s.Mode == Mode.Roll ? RollTime : s.Mode == Mode.Trip ? TripLen : s.Mode == Mode.Drag ? DragLen : LaunchLen(s);
             if (stop || t >= len || !pc || pc.Data == null || pc.Data.IsDead || pc.inVent)
             {
                 End(s);
@@ -305,6 +328,7 @@ internal static partial class DuelTumble
             if (s.Mode == Mode.Recoil) PoseRecoil(s, t);
             else if (s.Mode == Mode.Roll) PoseRoll(s, t);
             else if (s.Mode == Mode.Trip) PoseTrip(s, t);
+            else if (s.Mode == Mode.Drag) PoseDrag(s, t);
             else
             {
                 if (!s.Tech && !s.TechSpent && t >= Air - BotTechLead) BotTech(s);
@@ -359,6 +383,45 @@ internal static partial class DuelTumble
         else
         {
             float k = (t - TripFall - TripSettle - TripLie) / TripRise;
+            float e = 1f - (1f - k) * (1f - k);
+            ang = Lying * (1f - e);
+            h = TripRiseHop * FxMath.Sin(FxMath.PI * k);
+        }
+        Pose(s, s.Spin * ang, h);
+    }
+
+    private static void PoseDrag(State s, float t)
+    {
+        float ang, h = 0f;
+        if (t < DragFall)
+        {
+            // 反っていた角度から、重さで速くなりながら背中で落ちる
+            float k = t / DragFall;
+            ang = DragLean + (Lying - DragLean) * k * k;
+            h = DragHop * FxMath.Sin(FxMath.PI * k);
+        }
+        else if (t < DragFall + DragSlide)
+        {
+            float k = (t - DragFall) / DragSlide;
+            if (!s.Landed)
+            {
+                s.Landed = true;
+                Dust(s, 5, 0.8f);
+            }
+            // 床で少し弾み、擦れて揺れながら止まる
+            ang = Lying - 8f * FxMath.Sin(k * 11f) * (1f - k) * (1f - k);
+            h = k < 0.2f ? 0.04f * FxMath.Sin(FxMath.PI * k * 5f) : 0f;
+            float now = Time.time;
+            if (k < 0.7f && now >= s.NextDust)
+            {
+                s.NextDust = now + DustEvery;
+                Dust(s, 1, 0.5f);
+            }
+        }
+        else if (t < DragFall + DragSlide + DragLie) ang = Lying;
+        else
+        {
+            float k = (t - DragFall - DragSlide - DragLie) / DragRise;
             float e = 1f - (1f - k) * (1f - k);
             ang = Lying * (1f - e);
             h = TripRiseHop * FxMath.Sin(FxMath.PI * k);
@@ -485,7 +548,7 @@ internal static partial class DuelTumble
         float ox = s.Px - off.x, oy = s.Py - off.y + lift, nx = 0f, ny = 0f;
         if (s.OffX != 0f || s.OffY != 0f)
         {
-            float left = FxMath.Clamp01(1f - (Time.time - s.T0) / Air);
+            float left = FxMath.Clamp01(1f - (Time.time - s.T0) / (s.Mode == Mode.Drag ? DragFall : Air));
             nx = s.OffX * left;
             ny = s.OffY * left;
             ox += nx;

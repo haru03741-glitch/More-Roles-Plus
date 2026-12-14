@@ -7,10 +7,11 @@ namespace MoreRolesPlus.Fx;
 // 引く人 = 踵を突いて反り返り、力む → 緩んで足を踏み替える、を繰り返す (CrewFlip の rootpull)。
 // 引かれる人 = 背中の側から引かれて膝が浮き、進みにつれて反り返りながら殻の外へ出てくる (rootpeeled)。殻 (Overgrowth) はその場に残る。
 // 手は引かれる人の体の上に置くので、体がどれだけ出てきても掴んだ所から離れない。体と殻の間には根が伸びて 1 本ずつ切れる (TautRoots)。
+// 根の無い所で立っている人を引く時は Rig.Seat (立ち姿 → 前へ踏ん張って抗う → 反り返って踵を引きずる・seatpulled)。
 // 使い手は掴んでいる人と進み (0〜1) を渡すだけ。見た目だけをずらし、人の本当の位置は動かさない。役職から切り離した部品
 internal static class PullFree
 {
-    internal const string PullClip = "rootpull", PeeledClip = "rootpeeled";
+    internal const string PullClip = "rootpull";
 
     private const float Ppu = 100f;
     private const float Beat = 0.95f;         // 力んで緩むまでの 1 回の長さ (引き続けている時)
@@ -21,16 +22,43 @@ internal static class PullFree
     private const float StepFor = 0.13f;      // 足を踏み替える速さ
     private const float MaxShift = 2.6f;      // 本当の位置からずらして見せる上限 (これより遠い人は引く側に入れない)
 
-    // 引かれる人の絵ごとの値 (絵の px・引かれる人の原点から・x は引く人から見て奥が +・y は下が +)
-    private static readonly float[] FistX = { -36f, -38f, -42f, -46f, -66f, -76f, -88f, -98f };
-    private static readonly float[] FistY = { 24f, 22f, 15f, 10f, 8f, 14f, 20f, 26f };
-    private static readonly float[] OverX = { -4f, -8f, -14f, -22f, -79f, -95f, -115f, -135f };
-    private static readonly float[] OverY = { -8f, -12f, -20f, -27f, -44f, -39f, -32f, -22f };
-    // 体の前の面 (根が付いている所) の真ん中と、そこに沿う向き
-    private static readonly float[] FrontX = { 52f, 48f, 42f, 34f, 34f, 32f, 28f, 22f };
-    private static readonly float[] FrontY = { 40f, 38f, 34f, 30f, 34f, 38f, 42f, 46f };
-    // 次の絵へ移る進み
-    private static readonly float[] Steps = { 0.04f, 0.13f, 0.25f, 0.38f, 0.53f, 0.69f, 0.85f };
+    // 引かれる人の姿の組。絵ごとの値は絵の px・引かれる人の原点から・x は引く人から見て奥が +・y は下が +
+    internal sealed class Rig
+    {
+        public string Clip;                   // 引かれる人の連番
+        public bool Roots;                    // 根の殻から引き出す (殻と根を出す)。無ければ立っている人を引く
+        public float[] FistX, FistY, OverX, OverY;
+        public float[] FrontX, FrontY;        // 体の前の面 (根が付いている所) の真ん中と、そこに沿う向き
+        public float[] Steps;                 // 次の絵へ移る進み
+        public float Slide;                   // 進みきった時に体が引き出されている距離 (px)
+        public string[] Strain;               // 力むたびの音 (順に鳴らす)
+        public float StrainVol, PitchLo, PitchHi;
+
+        internal static readonly Rig Shell = new()
+        {
+            Clip = "rootpeeled", Roots = true, Slide = 50f,
+            FistX = new[] { -36f, -38f, -42f, -46f, -66f, -76f, -88f, -98f },
+            FistY = new[] { 24f, 22f, 15f, 10f, 8f, 14f, 20f, 26f },
+            OverX = new[] { -4f, -8f, -14f, -22f, -79f, -95f, -115f, -135f },
+            OverY = new[] { -8f, -12f, -20f, -27f, -44f, -39f, -32f, -22f },
+            FrontX = new[] { 52f, 48f, 42f, 34f, 34f, 32f, 28f, 22f },
+            FrontY = new[] { 40f, 38f, 34f, 30f, 34f, 38f, 42f, 46f },
+            Steps = new[] { 0.04f, 0.13f, 0.25f, 0.38f, 0.53f, 0.69f, 0.85f },
+            Strain = new[] { "funeral_cloth" }, StrainVol = 0.3f, PitchLo = 0.72f, PitchHi = 0.85f,
+        };
+
+        internal static readonly Rig Seat = new()
+        {
+            Clip = "seatpulled", Slide = 74f,
+            FistX = new[] { -60f, -56f, -60f, -70f, -78f, -86f, -98f, -112f },
+            FistY = new[] { 2f, 0f, 0f, -4f, 0f, 2f, 6f, 12f },
+            OverX = new[] { -44f, -14f, -24f, -60f, -76f, -93f, -110f, -132f },
+            OverY = new[] { -70f, -58f, -58f, -58f, -62f, -56f, -48f, -40f },
+            Steps = new[] { 0.004f, 0.045f, 0.17f, 0.32f, 0.5f, 0.68f, 0.85f },
+            Strain = new[] { "seat_strain_1", "seat_strain_2" }, StrainVol = 0.55f, PitchLo = 0.94f, PitchHi = 1.06f,
+        };
+    }
+
     // 引く人の絵ごとの、掴んだ所から体の原点までの間 (px)
     private static readonly float[] Reach = { -96f, -90f, -92f, -94f, -96f, -97f, -99f, -100f, -104f };
 
@@ -61,11 +89,14 @@ internal static class PullFree
     {
         public PlayerControl Pc;
         public byte Id;
+        public Rig R;
         public readonly List<Grip> Grips = new();
         public float Side = 1f;               // 引く人から見た引かれる人の向き (+1 = 引く人が左)
         public bool WasLeft;                  // 掴まれる前の向き
         public float Peel, Shown, Drive, Phase, LastGain, Start, Back = -1f;
         public bool Turned, Breathed;
+        public float Now;                     // 今の力み (0〜1)
+        public int Strains;                   // 力んだ音を鳴らした回数
         public string RestClip;
         public int RestFrom;
         public float Z;                       // 引かれる人の奥行き
@@ -91,8 +122,8 @@ internal static class PullFree
         return null;
     }
 
-    // 掴んでいる人 (mask = 番号の印) と進みを渡す。mask が 0 になったら手を離し、体は根に引き戻されて restClip の姿 (restFrom のコマから) に戻る
-    internal static void Set(PlayerControl pc, uint mask, float peel, string restClip, int restFrom)
+    // 掴んでいる人 (mask = 番号の印) と進みを渡す。mask が 0 になったら手を離し、体は引き戻されて restClip の姿 (restFrom のコマから・null = 本編の姿) に戻る
+    internal static void Set(PlayerControl pc, uint mask, float peel, string restClip, int restFrom, Rig rig = null)
     {
         if (!pc || MeetingHud.Instance || Roles.RewindPlayback.Active) return;
         if (!ReferenceEquals(_match, Roles.RoleState.Match)) { ClearAll(); _match = Roles.RoleState.Match; }
@@ -104,7 +135,7 @@ internal static class PullFree
         }
         if (h == null)
         {
-            h = Begin(pc, mask, restClip, restFrom);
+            h = Begin(pc, mask, restClip, restFrom, rig ?? Rig.Shell);
             if (h == null) return;
         }
         if (h.Back >= 0f) { h.Back = -1f; h.Start = Time.time; }
@@ -121,6 +152,18 @@ internal static class PullFree
         }
     }
 
+    // 今の力み (0〜1・引く向き side と進み peel も)。掴まれていなければ false。引かれている本人の画面を揺らす時に読む
+    internal static bool Effort(byte id, out float e, out float side, out float peel)
+    {
+        e = side = peel = 0f;
+        var h = Find(id);
+        if (h == null || h.Back >= 0f) return false;
+        e = h.Now;
+        side = h.Side;
+        peel = h.Shown;
+        return true;
+    }
+
     // 自分の端末の連打を、進みが届く前に力みへ映す
     internal static void Kick(byte id)
     {
@@ -134,20 +177,31 @@ internal static class PullFree
         return false;
     }
 
-    private static Hold Begin(PlayerControl pc, uint mask, string restClip, int restFrom)
+    private static Hold Begin(PlayerControl pc, uint mask, string restClip, int restFrom, Rig rig)
     {
         // うずくまった姿でいる時だけ始める (まだ姿勢を取っていない時は次の回に)
         if (CrewFlip.ClipOf(pc.PlayerId) != restClip) return null;
         var first = Roles.PortKit.ById((byte)System.Numerics.BitOperations.TrailingZeroCount(mask));
         if (!first) return null;
-        var h = new Hold { Pc = pc, Id = pc.PlayerId, Start = Time.time, LastGain = Time.time, RestClip = restClip, RestFrom = restFrom };
+        var h = new Hold { Pc = pc, Id = pc.PlayerId, R = rig, Start = Time.time, LastGain = Time.time, RestClip = restClip, RestFrom = restFrom };
         h.Side = first.transform.position.x <= pc.transform.position.x ? 1f : -1f;
         h.WasLeft = pc.cosmetics && pc.cosmetics.FlipX;
-        Overgrowth.Pin(h.Id, true);
-        if (!CrewFlip.Play(pc, PeeledClip)) { Overgrowth.Pin(h.Id, false); return null; }
+        Pin(h, true);
+        if (!CrewFlip.Play(pc, rig.Clip)) { Pin(h, false); return null; }
         CrewFlip.Pose(h.Id, 0);
         Live.Add(h);
         return h;
+    }
+
+    // 殻をその場に止める (殻の無い引き方では何もしない)
+    private static void Pin(Hold h, bool on)
+    {
+        if (h.R.Roots) Overgrowth.Pin(h.Id, on, on ? h.Sx : 0f, on ? h.Sy : 0f);
+    }
+
+    private static void Tug(Hold h, float k)
+    {
+        if (h.R.Roots) Overgrowth.Tug(h.Id, k);
     }
 
     private static void LetGo(Hold h)
@@ -184,8 +238,8 @@ internal static class PullFree
         if (h == null) return;
         Live.Remove(h);
         foreach (var g in h.Grips) Free(g, true);
-        TautRoots.Drop(id);
-        if (CrewFlip.ClipOf(id) == PeeledClip) CrewFlip.Stop(id);
+        if (h.R.Roots) TautRoots.Drop(id);
+        if (CrewFlip.ClipOf(id) == h.R.Clip) CrewFlip.Stop(id);
         // 引く向きへねじ向けていた体を、掴まれる前の向きへ戻す
         if (h.Turned && h.Pc && h.Pc.cosmetics)
         {
@@ -193,7 +247,7 @@ internal static class PullFree
             var body = h.Pc.cosmetics.currentBodySprite != null ? h.Pc.cosmetics.currentBodySprite.BodySprite : null;
             if (body) body.flipX = h.WasLeft;
         }
-        Overgrowth.Pin(id, false);
+        Pin(h, false);
     }
 
     // 剥がれた: 根が全部切れ、引いていた人はその勢いのまま後ろへ放る。返り値 = 体が飛ぶ横の向き (掴まれていなければ 0)。
@@ -206,7 +260,7 @@ internal static class PullFree
         Live.Remove(h);
         sx = h.Sx;
         sy = h.Sy;
-        TautRoots.SnapAll(id);
+        if (h.R.Roots) TautRoots.SnapAll(id);
         foreach (var g in h.Grips)
         {
             if (!g.Fist || CrewFlip.ClipOf(g.Id) != PullClip) { Free(g, true); continue; }
@@ -221,7 +275,7 @@ internal static class PullFree
             if (g.OverBack) g.OverBack.position = FxMath.V3(o.x, o.y, o.z + 0.0001f);
             Tossers.Add(g);
         }
-        if (CrewFlip.ClipOf(id) == PeeledClip) CrewFlip.Stop(id);
+        if (CrewFlip.ClipOf(id) == h.R.Clip) CrewFlip.Stop(id);
         return -h.Side;
     }
 
@@ -242,7 +296,7 @@ internal static class PullFree
         {
             var h = Live[i];
             // ほかの演出・死・ベントなどで姿勢が終わった
-            if (!h.Pc || CrewFlip.ClipOf(h.Id) != PeeledClip || !CrewFlip.Rest(h.Id, out var rest, out float k)) { Drop(h.Id); continue; }
+            if (!h.Pc || CrewFlip.ClipOf(h.Id) != h.R.Clip || !CrewFlip.Rest(h.Id, out var rest, out float k)) { Drop(h.Id); continue; }
             Tick(h, rest, k, now, dt);
         }
         for (int i = Tossers.Count - 1; i >= 0; i--)
@@ -251,7 +305,7 @@ internal static class PullFree
 
     private static void Tick(Hold h, Vector3 rest, float k, float now, float dt)
     {
-        Overgrowth.Pin(h.Id, true, h.Sx, h.Sy); // 掴んだ後に付いた殻もその場に止める (止めてあれば何もしない)
+        Pin(h, true); // 掴んだ後に付いた殻もその場に止める (止めてあれば何もしない)
         float px = k / Ppu;                   // 絵の 1 px が世界の何単位か
         h.Z = rest.z;
         if (h.Back >= 0f)
@@ -280,17 +334,19 @@ internal static class PullFree
         else if (p < 0.86f) e = 1f;
         else { float u = (p - 0.86f) / 0.14f; e = 1f - 0.88f * u * u; }
         e *= 0.35f + 0.65f * h.Drive;
+        h.Now = e;
         if (!h.Breathed && p > 0.3f && h.Drive > 0.5f)
         {
             h.Breathed = true;
-            Hearing.At("funeral_cloth", h.Pc, 6f, 0.3f, pitch: FxMath.Range(0.72f, 0.85f));
-            Overgrowth.Tug(h.Id, 0.35f);
+            var rig = h.R;
+            Hearing.At(rig.Strain[h.Strains++ % rig.Strain.Length], h.Pc, 6f, rig.StrainVol, pitch: FxMath.Range(rig.PitchLo, rig.PitchHi));
+            Tug(h, 0.35f);
         }
         if (!h.Turned && now - h.Start >= TurnAt)
         {
             h.Turned = true;
             CrewFlip.Face(h.Id, h.Side < 0f);
-            Overgrowth.Tug(h.Id, 0.6f);
+            Tug(h, 0.6f);
         }
         int f = Body(h, rest, px, h.Shown, e, now);
         for (int i = 0; i < h.Grips.Count; i++) Pull(h, h.Grips[i], i, rest, px, k, f, e, now, dt);
@@ -302,23 +358,27 @@ internal static class PullFree
     private static int Body(Hold h, Vector3 rest, float px, float peel, float e, float now)
     {
         float u = peel * 0.96f + 0.06f * e;
+        var r = h.R;
         int f = 0;
-        while (f < Steps.Length && u >= Steps[f]) f++;
+        while (f < r.Steps.Length && u >= r.Steps[f]) f++;
+        // 立っている人は、掴まれたと気付いた後は緩んでいる間も踏ん張ったまま
+        if (!r.Roots && f == 0 && h.Back < 0f && now - h.Start > 0.18f) f = 1;
         float quiver = e > 0.8f ? (e - 0.8f) * 5f : 0f;
-        _sx = -h.Side * (50f * peel + (4f + 7f * peel) * e + 0.7f * quiver * FxMath.Sin(now * 83f)) * px;
+        _sx = -h.Side * (r.Slide * peel + (4f + 7f * peel) * e + 0.7f * quiver * FxMath.Sin(now * 83f)) * px;
         _sy = (1.5f * e * peel + 0.5f * quiver * FxMath.Sin(now * 61f + 1f)) * px;
         CrewFlip.Pose(h.Id, f);
         CrewFlip.Shift(h.Id, _sx, _sy, 0f);
         h.Sx = _sx;
         h.Sy = _sy;
+        if (!r.Roots) return f;
         // 体の前の面と殻の間に残る根: 体が出てくるほど伸びて、進むと 1 本ずつ切れる
         for (int i = 0; i < TautRoots.Count; i++)
         {
             float s = (i - (TautRoots.Count - 1) * 0.5f) / ((TautRoots.Count - 1) * 0.5f);
             Ends[i * 4] = rest.x + h.Side * (60f + 12f * (i % 2) - 10f * s) * px;
             Ends[i * 4 + 1] = rest.y - (52f + 26f * s) * px;
-            Ends[i * 4 + 2] = rest.x + _sx + h.Side * (FrontX[f] + 10f * s) * px;
-            Ends[i * 4 + 3] = rest.y + _sy - (FrontY[f] + 24f * s) * px;
+            Ends[i * 4 + 2] = rest.x + _sx + h.Side * (r.FrontX[f] + 10f * s) * px;
+            Ends[i * 4 + 3] = rest.y + _sy - (r.FrontY[f] + 24f * s) * px;
         }
         int cut = TautRoots.Set(h.Id, h.Pc.gameObject.layer, Ends, 0.4f + 0.6f * e, peel * 0.98f, 34f * px, h.Z - 0.0005f, h.Pc.Visible);
         if (cut > 0 && h.Pc.Visible)
@@ -359,8 +419,8 @@ internal static class PullFree
         // 掴む所 (拳・肩に掛ける手。体の絵の原点から見た世界の位置)
         float bx = front != null ? front.DrawnX : rest.x + _sx, by = front != null ? rest.y : rest.y + _sy;
         float lean = front != null ? HeadX[front.Frame] : 0f;
-        float fistX = front != null ? BackFistX + 0.4f * lean : FistX[f], fistY = front != null ? BackFistY : FistY[f];
-        float overX = front != null ? BackOverX + 0.8f * lean : OverX[f], overY = front != null ? BackOverY : OverY[f];
+        float fistX = front != null ? BackFistX + 0.4f * lean : h.R.FistX[f], fistY = front != null ? BackFistY : h.R.FistY[f];
+        float overX = front != null ? BackOverX + 0.8f * lean : h.R.OverX[f], overY = front != null ? BackOverY : h.R.OverY[f];
         float gripX = bx + h.Side * fistX * px;
         if (float.IsNaN(g.Foot)) { g.Foot = me.x; g.FootTo = float.NaN; }
         if (float.IsNaN(g.FootTo)) g.FootTo = gripX - h.Side * 94f * px;
@@ -492,10 +552,10 @@ internal static class PullFree
     private static void Settle(Hold h)
     {
         Live.Remove(h);
-        TautRoots.Drop(h.Id);
+        if (h.R.Roots) TautRoots.Drop(h.Id);
         CrewFlip.Stop(h.Id);
-        Overgrowth.Pin(h.Id, false);
-        if (h.Pc && CrewFlip.Play(h.Pc, h.RestClip, from: h.RestFrom)) CrewFlip.Face(h.Id, h.WasLeft);
+        Pin(h, false);
+        if (h.Pc && h.RestClip != null && CrewFlip.Play(h.Pc, h.RestClip, from: h.RestFrom)) CrewFlip.Face(h.Id, h.WasLeft);
     }
 
     internal static string Describe()

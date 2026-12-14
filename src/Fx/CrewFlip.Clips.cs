@@ -7,7 +7,6 @@ internal static partial class CrewFlip
 {
     private static readonly Clip[] Clips =
     {
-        // 足元が傾く: 前へよろけて戻し、もう一度よろけてから、しゃがんで踏ん張る (3 秒)
         Clip.Vanilla("brace", "Seeker_Transform", new ushort[] { 1, 48, 49, 50, 164, 165, 166, 167 }, -0.05f, -0.05f, -1,
             new byte[] { 0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 2, 2, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 6, 6, 7, 7, 6, 6, 7, 7, 6, 6, 7, 7, 6, 6, 7, 7, 6, 6, 7, 7, 6, 6, 7, 7, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1, 0 },
             new float[] { 0.0f, -0.054f, 0.145f, 0.386f, 0.48f, 0.502f, 0.457f, 0.481f },
@@ -86,6 +85,10 @@ internal static partial class CrewFlip
             new byte[] { 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8 },
             ax: new float[] { 0.262f, -0.221f, -0.343f, -0.499f, -0.684f, -0.737f, -0.864f, -0.914f, -1.092f },
             ay: new float[] { -0.104f, 0.112f, 0.115f, 0.112f, 0.095f, 0.087f, 0.066f, 0.053f, 0.006f }),
+        Clip.Own("seatpulled", 320, 290, 8, 1, 170f, 245f, 0,
+            new byte[] { 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7 },
+            ax: new float[] { -0.085f, 0.262f, 0.138f, -0.221f, -0.399f, -0.579f, -0.747f, -0.947f },
+            ay: new float[] { -0.006f, -0.104f, -0.044f, 0.115f, 0.117f, 0.115f, 0.094f, 0.054f }),
         Clip.Vanilla("seizure", "killNeck_victim", new ushort[] { 1, 10, 18, 20, 21, 27, 29, 31, 32, 34, 35 }, -0.005f, 0.36f, 46,
             new byte[] { 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 6, 6, 5, 5, 6, 6, 5, 5, 6, 6, 5, 5, 6, 6, 5, 5, 6, 6, 7, 7, 7, 8, 8, 9, 9, 10 },
             new float[] { 0.0f, -0.029f, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN },
