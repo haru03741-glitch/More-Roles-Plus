@@ -286,7 +286,7 @@ internal static partial class WaterSim
     private static void Enqueue(in ResolvedDamage r)
     {
         if (r.Kind == DamageKind.Flood) { AddInflow(r); return; }
-        if (r.Kind.IsFire() || r.Kind == DamageKind.Water) return; // 放水の口は WaterLeak から AddLeak で入る
+        if (r.Kind.IsFire() || r.Kind is DamageKind.Water or DamageKind.Strain) return; // 放水の口は WaterLeak から AddLeak で入る
         // 動き出す前: 升の土台があれば壊れた所をその場で作り直す (動き出してからと同じ範囲・水が無いので衝撃は無し)
         bool shapes = r.Kind.Shapes() || r.Kind == DamageKind.Wall;
         if (!_running && !(_based && shapes)) return;

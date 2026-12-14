@@ -296,6 +296,7 @@ internal static unsafe class Arena
     internal static string Enter(int targets)
     {
         if (Active) return "already";
+        OuterCity.Stop(); // 街は 1 つしか持てない
         if (!FlightNative.Ready()) return "native not ready";
         if (!MrpBundle.FlightReady || !MrpBundle.FlightMaterials[0]) return "materials not loaded";
         var skeld = ModelBank.Get(0);
@@ -716,6 +717,12 @@ internal static unsafe class Arena
         _cityStage = city;
         BossLook();
         _skyR.sharedMaterial = MrpBundle.FlightMaterials[city ? 6 : 2];
+        StageLight(city);
+    }
+
+    // 場所ごとの光の値 (シェーダ全体の値)
+    internal static void StageLight(bool city)
+    {
         if (city)
         {
             Shader.SetGlobalVector("_MrpFltLight", new Vector4(0.3f, 0.6f, -0.45f, 1f));
@@ -739,7 +746,7 @@ internal static unsafe class Arena
     private static bool _retWide; // 照準を化物の遠い照準の大きさにしている
     private static int _bossK = -1; // 化物の船の番号 (前のフレーム)
 
-    private static Mesh SkyMesh()
+    internal static Mesh SkyMesh()
     {
         if (_skyMesh) return _skyMesh;
         const int lat = 16, lon = 32;
@@ -1504,6 +1511,18 @@ internal static unsafe class Arena
 
     private static int _hullSounds, _passSounds; // 船体に当たった音・すれ違いの音を鳴らした数 (確かめ用)
     private static int _bldSounds, _otherShots; // _otherShots = 他の船の砲声を鳴らした数 (確かめ用)
+
+    // 自分の船の速さと向き (場面の座標)
+    internal static bool LocalMotion(out Vector3 v, out Quaternion q)
+    {
+        v = default; q = default;
+        if (!Active || _world == IntPtr.Zero) return false;
+        float* o = stackalloc float[10];
+        FlightNative.Get(_world, _local, o);
+        v = new Vector3(o[3], o[4], o[5]);
+        q = new Quaternion(o[6], o[7], o[8], o[9]);
+        return true;
+    }
 
     // 自分の船の前の向き (確かめ用)
     internal static Vector3 LocalShipForward

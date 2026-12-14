@@ -125,7 +125,7 @@ internal static class BattleSeat
         var pc = PortKit.ById((byte)seat);
         if (!pc) { DropPose(); return; }
         _shown = _mask != 0 ? seat : -1;
-        PullFree.Set(pc, _mask, Progress, null, 0, PullFree.Rig.Seat);
+        PullFree.Set(pc, _mask, Progress, PilotChair.Clip, 0, PullFree.Rig.Seat, ShipMotion.Nose, PilotChair.OffX, PilotChair.OffY);
         PullFree.Kick(pc.PlayerId); // 掴んでいる間はずっと力を入れている
     }
 

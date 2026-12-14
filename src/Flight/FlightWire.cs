@@ -190,6 +190,8 @@ internal static class FlightWire
         public bool SeqInit;
         public int Slot = -1, Model, Team;
         public int Window, WindowAt, Got;
+        public Vector3 V;                   // 最後に届いた速さと向き (3D の外の端末が船の動きを知る)
+        public Quaternion Q;
         public Vector3 P;                   // 最後に届いた位置 (ホストが当たりの確かめに使う)
         public float Hp = -1, HpMax;        // ホストだけが持つ耐久 (-1 = まだ)
         public double DeadAt = -1;          // ホスト: 落ちた時刻 (少し後に満タンへ戻す)
@@ -271,7 +273,7 @@ internal static class FlightWire
             }
         }
         pl.Life = life; pl.Model = model; pl.Team = team;
-        pl.LastRecv = now; pl.P = p;
+        pl.LastRecv = now; pl.P = p; pl.V = v; pl.Q = q;
 
         // 前の状態からの斉射を、前の状態とこの状態の間に等しく並べる (見た目の連射の間を保つ)
         int k = (seq - pl.Seq) & 0xFF;
@@ -490,6 +492,25 @@ internal static class FlightWire
         var pl = Pilots[pid];
         p = pl?.P ?? Vector3.zero;
         return pl != null && Mono() - pl.LastRecv < 1.5;
+    }
+
+    // 遠くの操縦者の最後の動き (時刻は相手の時計)。途切れていれば false。3D の外の端末でも使える
+    internal static bool PilotMotion(int pid, out float t, out Vector3 v, out Quaternion q, out double recv)
+    {
+        var pl = pid is >= 0 and < 256 ? Pilots[pid] : null;
+        t = 0f; v = default; q = default; recv = 0;
+        if (pl == null || Mono() - pl.LastRecv > 1.5) return false;
+        t = pl.LastT; v = pl.V; q = pl.Q; recv = pl.LastRecv;
+        return true;
+    }
+
+    internal static bool PilotPos(int pid, out Vector3 p, out Quaternion q)
+    {
+        var pl = pid is >= 0 and < 256 ? Pilots[pid] : null;
+        p = default; q = default;
+        if (pl == null || Mono() - pl.LastRecv > 1.5) return false;
+        p = pl.P; q = pl.Q;
+        return true;
     }
 
     // 化物の口が開いている / 閉じている とみなす顎の値。開いた側は開き始めから数える

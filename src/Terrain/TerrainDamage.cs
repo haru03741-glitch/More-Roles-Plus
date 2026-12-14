@@ -35,7 +35,7 @@ internal static class TerrainDamage
         if (e.Kind == DamageKind.Wall) return TrickWall.TryResolve(e, out r, out why);
         if (e.Kind == DamageKind.Plate) return IronPlate.TryResolve(e, out r, out why);
         if (e.Kind == DamageKind.Crumble) return BreakableProps.TryResolveCrumble(e, out r, out why);
-        if (e.Kind == DamageKind.Explosion || e.Kind == DamageKind.Push || e.Kind == DamageKind.Water || e.Kind == DamageKind.Flood || e.Kind.IsFire())
+        if (e.Kind == DamageKind.Explosion || e.Kind == DamageKind.Push || e.Kind == DamageKind.Water || e.Kind == DamageKind.Flood || e.Kind == DamageKind.Strain || e.Kind.IsFire())
         {
             r = new ResolvedDamage(e.Kind, TerrainWire.Q(e.Position), Vector2.zero, TerrainWire.QNormal(e.Direction),
                 TerrainWire.QForce(e.Force), TerrainWire.QSize(e.Size), 0, e.Seed);
@@ -141,10 +141,11 @@ internal static class TerrainDamage
         return r.Kind switch
         {
             DamageKind.Explosion => Explode(r, profile, given, ref landings),
-            DamageKind.Blunt or DamageKind.Burn or DamageKind.Gunfire => Strike(r, profile, given, ref landings),
+            DamageKind.Blunt or DamageKind.Burn or DamageKind.Gunfire or DamageKind.Buckle => Strike(r, profile, given, ref landings),
             DamageKind.Push => "push", // 地形は変えない (水と小物は TerrainSync の受け手が押す)
             DamageKind.Ignite => "ignite", // 地形は変えない (火は TerrainSync の受け手が入れる)
             DamageKind.Spill => "spill",
+            DamageKind.Strain => StrainCracks.Place(r),
             DamageKind.Water => "water", // 地形は変えない (水は WaterLeak の受け手が出す)
             DamageKind.Flood => "flood", // 地形は変えない (水は WaterSim の受け手が入れる)
             DamageKind.Wall => TrickWall.Place(r, ref landings),

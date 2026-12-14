@@ -17,6 +17,8 @@ public enum DamageKind : byte
     Rewind = 11,   // 時戻し: 刻み Tick に、水・火・減圧・物を Seed 刻み前の記録へ戻し、その後に壊した壁を取り消す (ホストだけが出す)
     Gunfire = 12,  // 銃弾 (機関銃など): 同じ所に撃ち込み続けた壁 1 枚に耐久ダメージ。叩く手も一撃の音も無く、抜けると弾の向きへ破片が飛ぶ
     Plate = 13,    // 鉄板 (依頼だけ): 起点の近くの瓦礫 1 つを使い、いちばん近い壁の穴に鉄板を立てる。ホストが決めると仕掛け壁 (Wall) になる
+    Strain = 14,   // ひずみ: 壁は壊さない。起点から向きの先へ床の上を長さ Size のひびが走る (Force = 太さ・船が力を受けてひしむ時にホストだけが出す)
+    Buckle = 15,   // 座屈: ひしんだ壁 1 枚に耐久ダメージ。叩く手は無く、壁の中から割れる (ホストだけが出す)
 }
 
 internal static class DamageKinds
@@ -24,7 +26,7 @@ internal static class DamageKinds
     // 地形 (壁) を変える種類か。押し・点火・油は水と火と小物だけに効く
     public static bool Shapes(this DamageKind k) => k == DamageKind.Explosion || k == DamageKind.Crumble || k.IsStrike();
     // 壁 1 枚の耐久を削る種類か (叩いた面の向きと残りの耐久を持つ)
-    public static bool IsStrike(this DamageKind k) => k == DamageKind.Blunt || k == DamageKind.Burn || k == DamageKind.Gunfire;
+    public static bool IsStrike(this DamageKind k) => k == DamageKind.Blunt || k == DamageKind.Burn || k == DamageKind.Gunfire || k == DamageKind.Buckle;
     public static bool IsFire(this DamageKind k) => k == DamageKind.Ignite || k == DamageKind.Spill;
 }
 
@@ -164,11 +166,26 @@ internal sealed class DamageProfile
         ForceLength = 1.6f,
     };
 
+    // 座屈: 床を走ってきたひびが壁まで届いた所。振りの強さは無い。抜けると広めに崩れる
+    public static readonly DamageProfile Buckle = new()
+    {
+        WallDamage = 1,
+        StrongDamage = 2,
+        StrongForce = 0.8f,
+        Scorch = false,
+        BreachLength = 1.35f,
+        BreachDepth = 1.1f,
+        Reach = 1.2f,
+        MaxSlantDeg = 50f,
+        ForceLength = 1.4f,
+    };
+
     public static DamageProfile Of(DamageKind kind) => kind switch
     {
         DamageKind.Explosion => Explosion,
         DamageKind.Burn => Burn,
         DamageKind.Gunfire => Gunfire,
+        DamageKind.Buckle => Buckle,
         _ => Blunt,
     };
 }

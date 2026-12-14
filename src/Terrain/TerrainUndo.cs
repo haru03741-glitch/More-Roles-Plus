@@ -115,7 +115,7 @@ internal static class TerrainUndo
     {
         _cur = null;
         // 壁を変える件と、壁に口を開けて水を噴く放水 (口は件ごとに外す)
-        if (!TerrainRewind.On || !(r.Kind.Shapes() || r.Kind == DamageKind.Wall || r.Kind == DamageKind.Water)) return;
+        if (!TerrainRewind.On || !(r.Kind.Shapes() || r.Kind is DamageKind.Wall or DamageKind.Water or DamageKind.Strain)) return;
         CheckShip();
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         int tick = GameClock.Expand(r.Tick);
@@ -124,7 +124,7 @@ internal static class TerrainUndo
         SolidMap.Ensure();
         DamageMap.Ready();
         WaterSim.EnsureIdle(); // 作業スレッドが地図を読んでいる間に写さない
-        foreach (var t in Tracks) Sync(t);
+        if (r.Kind != DamageKind.Strain) foreach (var t in Tracks) Sync(t); // 床のひびは配列を変えない
         _cur = new Entry { Seq = seq, Tick = tick, R = r, DigestBefore = TerrainDigest.Running, Scorch = DamageMap.ScorchMark };
         LastBeginMs = Ms(t0);
     }
@@ -138,7 +138,8 @@ internal static class TerrainUndo
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         WaterSim.EnsureIdle();
         int runs = 0, bytes = 0;
-        for (int i = 0; i < Tracks.Length; i++) Diff(i, e, ref runs, ref bytes);
+        if (e.R.Kind != DamageKind.Strain)
+            for (int i = 0; i < Tracks.Length; i++) Diff(i, e, ref runs, ref bytes);
         e.Far = MathF.Ceiling(BreakableProps.LastBrokenFar * 64f) / 64f; // 格子に切り上げる (水の升の範囲が端末の末尾の差で割れないように)
         Entries.Add(e);
         LastRuns = runs; LastBytes = bytes;

@@ -1110,6 +1110,15 @@ internal static class DamageMap
         });
     }
 
+    // 床の物 (走るひび) を置く奥行きと、影・ステンシルの掛かり方の元になる材質 (地図が無ければ null)
+    internal static Material DecalMaterial => _decalMat;
+    internal static bool Usable => MrpBundle.Ready && EnsureMap();
+    internal static float FloorZ(float x, float y)
+    {
+        RoomZRange(FxMath.V2(x, y), out float near, out _);
+        return near - 0.0015f * ZScale(near);
+    }
+
     // ひびは部屋の絵のすぐ手前に、部屋と同じマテリアルで貼る (穴の中は損傷マスクで自動的に抜ける・影も効く)。
     // reach = ひびの絵の半径 (世界単位)
     private static void SpawnCracks(Vector2 c, float reach, float angleDeg, bool impact)

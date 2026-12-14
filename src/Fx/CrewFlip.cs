@@ -632,6 +632,7 @@ internal static class CrewFlipLatePatch
     public static void Postfix()
     {
         PullFree.LateTick();
+        Flight.PilotChair.LateTick();
         CrewFlip.LateTick();
         Overgrowth.LateTick();
         DrownFx.LateTick();

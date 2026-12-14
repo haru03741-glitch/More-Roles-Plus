@@ -398,8 +398,19 @@ internal static class Battle
     private static void OnDent(PlayerControl sender, (short x, short y, short z, sbyte ax, sbyte ay, sbyte az, ushort vol10) m)
     {
         if (!Active || !sender || sender.PlayerId != SeatPid || m.vol10 == 0) return;
+        JoltDent(m.ax / 127f, m.ay / 127f, m.az / 127f);
         Arena.RemoteDent(sender.PlayerId, new UnityEngine.Vector3(m.x / 100f, m.y / 100f, m.z / 100f),
             new UnityEngine.Vector3(m.ax / 127f, m.ay / 127f, m.az / 127f), m.vol10 / 10f);
+    }
+
+    // ビルにぶつかった: 1 回の衝突で何面も届くので、間を空けて 1 回の衝撃にする
+    private static double _dentJoltAt;
+    private static void JoltDent(float ax, float ay, float az)
+    {
+        double now = FlightWire.Mono();
+        if (now < _dentJoltAt) return;
+        _dentJoltAt = now + 0.35;
+        ShipMotion.JoltShip(ax, ay, az, 0.7f);
     }
 
     private static void OnCrack(PlayerControl sender, (float x, float y, float z, sbyte nx, sbyte ny, sbyte nz, ushort imp10, ushort bld, ushort seed) m)
@@ -417,6 +428,7 @@ internal static class Battle
         bool bite = (v & 0x80) != 0;
         var lp = PlayerControl.LocalPlayer;
         bool mine = Active && lp && lp.PlayerId == pid && Arena.Active && Arena.LocalModel == 0;
+        if (Active) ShipMotion.Struck(pid, AbyssId, bite ? 1f : 0.75f);
         if (!Active || !Arena.Active) return;
         if (LocalIsAbyss) Monster.HitConfirm(bite ? 1f : 0.6f);
         // 噛まれた船は引き寄せを切って弾き飛ばす (引き寄せは毎フレーム押す速さを入れ直すので、残すと押し出しが消える)
@@ -444,6 +456,7 @@ internal static class Battle
         }
         if (model != 0 || pid != SeatPid) return;
         HullHp = hp;
+        HullStress.Hit(sector, dmg);
         if (sector >= 0 && sector < SectorDmg.Length)
         {
             SectorDmg[sector] += dmg;
@@ -459,13 +472,18 @@ internal static class Battle
         SystemTypes.Comms, SystemTypes.Electrical, SystemTypes.MedBay, SystemTypes.Security, SystemTypes.UpperEngine, SystemTypes.LowerEngine, SystemTypes.Reactor,
     };
 
-    private static void BlastRoom(int sector)
+    internal static PlainShipRoom RoomOfSector(int sector)
     {
         var ship = ShipStatus.Instance;
-        if (!ship || sector >= RoomOf.Length) return;
+        if (!ship || sector < 0 || sector >= RoomOf.Length) return null;
         var want = RoomOf[sector];
-        PlainShipRoom room = null;
-        foreach (var r in ship.AllRooms) if (r && r.RoomId == want && r.roomArea) { room = r; break; }
+        foreach (var r in ship.AllRooms) if (r && r.RoomId == want && r.roomArea) return r;
+        return null;
+    }
+
+    private static void BlastRoom(int sector)
+    {
+        var room = RoomOfSector(sector);
         if (!room) return;
         var b = room.roomArea.bounds;
         Vector2 at = b.center;
@@ -559,6 +577,10 @@ internal static class Battle
         CrashSent = CrashTaken = CrashRefused = 0;
         BattleMeeting.OnBattleStart();
         BattleSeat.Reset();
+        HullStress.Reset();
+        ShipMotion.Reset();
+        Fx.MrpBundle.WantHull();
+        Terrain.SolidMap.Ensure(); // ひびの道筋と落ちる欠片が歩ける所の地図を見る
         _drainAt = FlightWire.Mono() + DrainGrace;
         Plugin.Logger.LogInfo($"battle: start abyss={abyss} sec={sec}");
         _alarmAt = 0;
@@ -577,11 +599,14 @@ internal static class Battle
         if (!Active) return;
         int was = SeatPid;
         SeatPid = pid;
+        PilotChair.Sit(pid);
         var lp = PlayerControl.LocalPlayer;
         if (!lp) return;
         if (pid == lp.PlayerId && was != pid)
         {
             MoveSpeed.Add(HuskKey, 0f, 9999f);
+            // 体の本当の位置は椅子の手前の床 (立った時にそのまま歩ける所)
+            Teleport.Self(PilotChair.Floor + new Vector2(0f, BodyLift));
             EnterArena(0, 0);
         }
         else if (was == lp.PlayerId && pid != was)
@@ -628,6 +653,7 @@ internal static class Battle
         bool wasSeat = lp && lp.PlayerId == SeatPid;
         SeatPid = -1;
         BattleSeat.Reset();
+        PilotChair.Leave();
         _readoutLife?.Release();
         _readoutLife = null;
         _readout = null;
@@ -879,6 +905,7 @@ internal static class Battle
         if (SeatPid >= 0 && !PortKit.Alive(PortKit.ById((byte)SeatPid))) HostSeat(-1);
         if (now >= _endsAt) { HostEnd(EndReason.Timeout); return; }
         BattleSeat.HostTick();
+        HullStress.HostTick(now);
         HostDrain(now);
     }
 
@@ -893,6 +920,7 @@ internal static class Battle
         if (now < _drainAt) return;
         _drainAt = now + 1.0;
         HullHp = Mathf.Max(0f, HullHp - HullMax * EmptyDrain);
+        HullStress.Hit(-1, HullMax * EmptyDrain);
         HullCall.Send((ushort)Mathf.RoundToInt(HullHp * 10f));
         if (HullHp <= 0f) HostEnd(EndReason.HullDestroyed);
     }
@@ -925,6 +953,7 @@ internal static class Battle
         Fx.MrpBundle.WantBossSkin(2, false);
         SeatPid = -1;
         BattleSeat.Reset();
+        PilotChair.Leave();
         AbyssId = 255;
         _readoutLife?.Release();
         _readoutLife = null;
@@ -983,7 +1012,7 @@ internal static class Battle
 
     // 確認用
     internal static string Stat() =>
-        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} {BattleMeeting.Stat()} {BattleSeat.Stat()} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} rite(refused)={RitesRefused} {Monster.Stat()} {Rites.Stat()}";
+        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} {BattleMeeting.Stat()} {BattleSeat.Stat()} {PilotChair.Stat()} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} rite(refused)={RitesRefused} {Monster.Stat()} {Rites.Stat()}";
 
     // 確かめ用: 自分の端末から頼む (0 = 席・1 = 立つ・2 = 触る)
     internal static void DebugAsk(byte kind)

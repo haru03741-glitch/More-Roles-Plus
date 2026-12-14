@@ -10,8 +10,8 @@ internal static class TerrainWire
 {
     public const byte OpRequest = 1; // 客 → ホスト: [op][件数] + 依頼 × 件数
     // ホスト → 全員: [op][最初の連番 u16][件数] + 結果 × 件数。結果の末尾に瓦礫を足した時に 2 → 3、壊した人を足した時に 3 → 5、
-    // 試合の刻みを足した時に 5 → 8 へ (古い版と混ざった時に、黙ってずれて読まず「知らない op」として捨てるため)
-    public const byte OpBatch = 8;
+    // 試合の刻みを足した時に 5 → 8、耐久を持つ種類 (座屈) を足した時に 8 → 12 へ (古い版と混ざった時に、黙ってずれて読まず「知らない op」として捨てるため)
+    public const byte OpBatch = 12;
     public const byte OpDigest = 4; // 客 → ホスト: [op][適用し終えた連番 u16][地形の指紋 u32]
     public const byte OpResend = 5; // 客 → ホスト: [op][次に欲しい連番 u16] 欠番をもう一度送ってもらう (返事は OpBatch)
     public const byte OpPlace = 6;  // 客 → ホスト: [op][位置 4B][半径 1B] 爆弾を置く依頼

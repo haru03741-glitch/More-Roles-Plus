@@ -138,7 +138,7 @@ internal static class FlightPost
         return scene;
     }
 
-    private static RenderTexture MakeRt(string name, int w, int h, GraphicsFormat fmt, GraphicsFormat depth, int msaa)
+    internal static RenderTexture MakeRt(string name, int w, int h, GraphicsFormat fmt, GraphicsFormat depth, int msaa)
     {
         var d = new RenderTextureDescriptor(w, h, fmt, depth) { msaaSamples = msaa };
         var rt = new RenderTexture(d) { name = name, hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };

@@ -129,6 +129,30 @@ internal static class MrpBundle
         }
         catch (Exception e) { Plugin.Logger.LogError($"bundle overgrow: {e}"); _overgrowFailed = true; }
     }
+    // 船がひしむ時の絵: 0 = 床を走るひび・1 = 天井から落ちる物・2 = 船の外に映す街。使う出来事が始まる時に読む
+    public static readonly Material[] HullMaterials = new Material[3];
+    private static readonly string[] HullMatPaths = { "assets/generated/hullcrack.mat", "assets/generated/hulldust.mat", "assets/generated/outercity.mat" };
+    private static bool _hullWanted, _hullFailed;
+    private static AssetBundleRequest _hullReq;
+
+    public static void WantHull() => _hullWanted = true;
+
+    private static void TickHull()
+    {
+        try
+        {
+            int i = !HullMaterials[0] ? 0 : !HullMaterials[1] ? 1 : 2;
+            _hullReq ??= _bundle.LoadAssetAsync(HullMatPaths[i], Il2CppInterop.Runtime.Il2CppType.Of<Material>());
+            if (!_hullReq.isDone) return;
+            var mat = _hullReq.asset ? _hullReq.asset.TryCast<Material>() : null;
+            _hullReq = null;
+            if (!mat) { Plugin.Logger.LogError($"bundle asset not found: {HullMatPaths[i]}"); _hullFailed = true; return; }
+            mat.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            HullMaterials[i] = mat;
+            Plugin.Logger.LogInfo($"bundle {mat.name}: shader={mat.shader.name} supported={mat.shader.isSupported}");
+        }
+        catch (Exception e) { Plugin.Logger.LogError($"bundle hull: {e}"); _hullFailed = true; }
+    }
     // 必殺技の演出: 0 = 生の画面を板に貼る・1 = 事前に描いたコマ・2 = 被害者の白の閃き
     public static readonly Material[] KatanaMaterials = new Material[4];
     public static Material UiFireMaterial { get; private set; }
@@ -255,6 +279,7 @@ internal static class MrpBundle
             else if (_flightNext < FlightMatPaths.Length && !_flightFailed) TickFlight();
             if (_clipsLeft > 0) TickClips();
             if (_overgrowWanted && !_overgrowFailed && !OvergrowMaterials[2]) TickOvergrow();
+            if (_hullWanted && !_hullFailed && !HullMaterials[2]) TickHull();
             if (_bossSkinWanted && !_bossSkinLoaded && !_bossSkinFailed && FlightMaterials[0]) TickBossSkin();
             return;
         }

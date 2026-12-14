@@ -276,7 +276,7 @@ internal static partial class PropSim
 
     private static void Enqueue(in ResolvedDamage r)
     {
-        if (r.Kind.IsFire() || r.Kind == DamageKind.Water || r.Kind == DamageKind.Flood || !Ensure()) return;
+        if (r.Kind.IsFire() || r.Kind is DamageKind.Water or DamageKind.Flood or DamageKind.Strain || !Ensure()) return; // 床のひびは物を押さない
         int tick = GameClock.Expand(r.Tick);
         if (!_running) { _running = true; Auth.Step = Disp.Step = Math.Min(tick, GameClock.Now - Delay); }
         var p = new Pending { Tick = tick, Seed = r.Seed, Cx = ToU(r.Position.x - _org.x), Cy = ToU(r.Position.y - _org.y) };

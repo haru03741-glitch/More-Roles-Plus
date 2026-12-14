@@ -161,6 +161,19 @@ internal static class FlightCommands
                         reply("OK flight net " + FlightWire.Stat());
                         return;
                     }
+                case "hull":
+                    {
+                        // hull: 船内の揺れとひずみの状態 / hull hit <区画 (-1 = 任せる)> <量> (ホスト) / hull jolt <dx> <dy> <強さ> / hull push <x> <y> / hull scale <倍率>
+                        string op = args.Length > 1 ? args[1] : "stat";
+                        float H(int i, float d) => args.Length > i && float.TryParse(args[i], NumberStyles.Float, CultureInfo.InvariantCulture, out float v) ? v : d;
+                        if (op == "hit") HullStress.Hit((int)H(2, -1f), H(3, 20f));
+                        else if (op == "jolt") ShipMotion.Jolt(H(2, 1f), H(3, 0f), H(4, 0.8f));
+                        else if (op == "push") ShipMotion.DebugPush(H(2, 0f), H(3, 1f));
+                        else if (op == "scale") HullStress.Scale = H(2, 1f);
+                        else if (op == "outer") { OuterCity.Enabled = H(2, 1f) > 0.5f; if (!OuterCity.Enabled) OuterCity.Stop(); }
+                        reply($"OK flight hull {OuterCity.Stat()} {ShipSway.Stat()} {HullStress.Stat()} {Terrain.StrainCracks.Stat()}");
+                        return;
+                    }
                 case "battle":
                     {
                         // battle start [PlayerId] (ホスト・省略は自分) | sit | stand | touch | open | bite | tongue | end | set <dur|stun|hull|monster|reach|blast|mouth|eye|spit|bite|bitereach|bitewait|tongue|tonguewait|pull> <値> | stat

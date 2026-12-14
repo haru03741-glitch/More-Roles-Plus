@@ -7,7 +7,7 @@ namespace MoreRolesPlus.Fx;
 // 引く人 = 踵を突いて反り返り、力む → 緩んで足を踏み替える、を繰り返す (CrewFlip の rootpull)。
 // 引かれる人 = 背中の側から引かれて膝が浮き、進みにつれて反り返りながら殻の外へ出てくる (rootpeeled)。殻 (Overgrowth) はその場に残る。
 // 手は引かれる人の体の上に置くので、体がどれだけ出てきても掴んだ所から離れない。体と殻の間には根が伸びて 1 本ずつ切れる (TautRoots)。
-// 根の無い所で立っている人を引く時は Rig.Seat (立ち姿 → 前へ踏ん張って抗う → 反り返って踵を引きずる・seatpulled)。
+// 椅子に座っている人を引く時は Rig.Seat (座ったまま踏ん張る → 尻が浮く → 椅子から床へ落ち、反り返って踵を引きずる・seatpulled)。
 // 使い手は掴んでいる人と進み (0〜1) を渡すだけ。見た目だけをずらし、人の本当の位置は動かさない。役職から切り離した部品
 internal static class PullFree
 {
@@ -31,6 +31,7 @@ internal static class PullFree
         public float[] FrontX, FrontY;        // 体の前の面 (根が付いている所) の真ん中と、そこに沿う向き
         public float[] Steps;                 // 次の絵へ移る進み
         public float Slide;                   // 進みきった時に体が引き出されている距離 (px)
+        public float DropFrom, DropTo;        // 椅子の高さから床へ落ちる進み (椅子の無い引き方では 0)
         public string[] Strain;               // 力むたびの音 (順に鳴らす)
         public float StrainVol, PitchLo, PitchHi;
 
@@ -49,12 +50,12 @@ internal static class PullFree
 
         internal static readonly Rig Seat = new()
         {
-            Clip = "seatpulled", Slide = 74f,
-            FistX = new[] { -60f, -56f, -60f, -70f, -78f, -86f, -98f, -112f },
-            FistY = new[] { 2f, 0f, 0f, -4f, 0f, 2f, 6f, 12f },
-            OverX = new[] { -44f, -14f, -24f, -60f, -76f, -93f, -110f, -132f },
-            OverY = new[] { -70f, -58f, -58f, -58f, -62f, -56f, -48f, -40f },
-            Steps = new[] { 0.004f, 0.045f, 0.17f, 0.32f, 0.5f, 0.68f, 0.85f },
+            Clip = "seatpulled", Slide = 78f, DropFrom = 0.34f, DropTo = 0.52f,
+            FistX = new[] { -62f, -66f, -74f, -84f, -78f, -86f, -98f, -112f },
+            FistY = new[] { 12f, 14f, 20f, 28f, 0f, 2f, 6f, 12f },
+            OverX = new[] { -34f, -44f, -62f, -74f, -76f, -93f, -110f, -132f },
+            OverY = new[] { -46f, -44f, -36f, -24f, -62f, -56f, -48f, -40f },
+            Steps = new[] { 0.03f, 0.12f, 0.26f, 0.43f, 0.56f, 0.7f, 0.85f },
             Strain = new[] { "seat_strain_1", "seat_strain_2" }, StrainVol = 0.55f, PitchLo = 0.94f, PitchHi = 1.06f,
         };
     }
@@ -101,6 +102,7 @@ internal static class PullFree
         public int RestFrom;
         public float Z;                       // 引かれる人の奥行き
         public float Sx, Sy;                  // 体を今ずらして見せている分
+        public float OffX, OffY, Up;          // 始めのずれ (椅子の上) と、今残っている高さ
     }
 
     // 放った後の引いた人 (引かれた人は吹っ飛びへ渡っている)
@@ -122,8 +124,10 @@ internal static class PullFree
         return null;
     }
 
-    // 掴んでいる人 (mask = 番号の印) と進みを渡す。mask が 0 になったら手を離し、体は引き戻されて restClip の姿 (restFrom のコマから・null = 本編の姿) に戻る
-    internal static void Set(PlayerControl pc, uint mask, float peel, string restClip, int restFrom, Rig rig = null)
+    // 掴んでいる人 (mask = 番号の印) と進みを渡す。side = 引く向きを決めておく時 (+1 = 引く人が左)・offX/offY = 始めに体をずらして見せている分 (椅子の上など)。
+    // mask が 0 になったら手を離し、体は引き戻されて restClip の姿 (restFrom のコマから・null = 本編の姿) に戻る
+    internal static void Set(PlayerControl pc, uint mask, float peel, string restClip, int restFrom, Rig rig = null,
+        float side = 0f, float offX = 0f, float offY = 0f)
     {
         if (!pc || MeetingHud.Instance || Roles.RewindPlayback.Active) return;
         if (!ReferenceEquals(_match, Roles.RoleState.Match)) { ClearAll(); _match = Roles.RoleState.Match; }
@@ -137,6 +141,9 @@ internal static class PullFree
         {
             h = Begin(pc, mask, restClip, restFrom, rig ?? Rig.Shell);
             if (h == null) return;
+            if (side != 0f) h.Side = side;
+            h.OffX = offX;
+            h.OffY = offY;
         }
         if (h.Back >= 0f) { h.Back = -1f; h.Start = Time.time; }
         if (peel > h.Peel + 0.002f) h.LastGain = Time.time;
@@ -361,11 +368,17 @@ internal static class PullFree
         var r = h.R;
         int f = 0;
         while (f < r.Steps.Length && u >= r.Steps[f]) f++;
-        // 立っている人は、掴まれたと気付いた後は緩んでいる間も踏ん張ったまま
-        if (!r.Roots && f == 0 && h.Back < 0f && now - h.Start > 0.18f) f = 1;
         float quiver = e > 0.8f ? (e - 0.8f) * 5f : 0f;
         _sx = -h.Side * (r.Slide * peel + (4f + 7f * peel) * e + 0.7f * quiver * FxMath.Sin(now * 83f)) * px;
         _sy = (1.5f * e * peel + 0.5f * quiver * FxMath.Sin(now * 61f + 1f)) * px;
+        if (r.DropTo > 0f)
+        {
+            // 椅子の上のずれは、尻が浮いて椅子を離れる所で重さに任せて床まで落ちる
+            float d = FxMath.Clamp01((u - r.DropFrom) / (r.DropTo - r.DropFrom));
+            h.Up = h.OffY * (1f - d * d);
+            _sx += h.OffX * (1f - d);
+            _sy += h.Up;
+        }
         CrewFlip.Pose(h.Id, f);
         CrewFlip.Shift(h.Id, _sx, _sy, 0f);
         h.Sx = _sx;
@@ -430,7 +443,7 @@ internal static class PullFree
         float gap = (g.Foot - gripX) * h.Side / px, want = Reach[n];
         if (age > 0.4f && FxMath.Abs(gap - want) > 16f) g.Foot = gripX + h.Side * (want + (gap > want ? 16f : -16f)) * px;
         float shake = beatE > 0.6f ? 0.6f * FxMath.Sin(now * 71f + slot * 2f) * px : 0f;
-        float sx = g.Foot + shake - me.x, sy = rest.y + dy * px - 0.01f - me.y;
+        float sx = g.Foot + shake - me.x, sy = rest.y + dy * px - 0.01f + 0.5f * h.Up - me.y;
         if (FxMath.Abs(sx) > MaxShift || FxMath.Abs(sy) > MaxShift) { if (CrewFlip.ClipOf(g.Id) == PullClip) CrewFlip.Shift(g.Id, 0f, 0f, 0f); Free(g, false); return; }
         // 奥行き: 後ろへ連なる人ほど手前 (前の人の背中に手が掛かって見えるように)
         float z = h.Z - 0.0012f - slot * 0.0004f;
@@ -521,6 +534,17 @@ internal static class PullFree
         g.Mul = g.Fist.localScale.x;
         g.Shown = true;
         return true;
+    }
+
+    // その人の色の握った拳 (物を握っている手。置く所は使い手が毎フレーム決める)
+    internal static Transform NewFist(string name, PlayerControl pc)
+    {
+        _hands ??= LoadHands();
+        var mat = FxHands.PlayerMat();
+        if (_hands == null || !mat || pc.Data == null) return null;
+        int color = pc.CurrentOutfit != null ? pc.CurrentOutfit.ColorId : pc.Data.DefaultOutfit.ColorId;
+        if (color < 0 || color >= Palette.PlayerColors.Length) color = 0;
+        return NewHand(name, _hands[0], mat, color, pc.gameObject.layer);
     }
 
     private static Transform NewHand(string name, Sprite sprite, Material mat, int color, int layer)

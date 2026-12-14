@@ -92,7 +92,7 @@ internal static class BreakNoise
         var lp = PlayerControl.LocalPlayer;
         if (!r.Kind.Shapes() || !lp || !ShipStatus.Instance || MeetingHud.Instance) return;
         // 銃弾で削れただけの所は、弾ごとの着弾の音 (GunSound) が鳴っているので重ねない
-        if (r.Kind == DamageKind.Gunfire && r.Hp > 0) return;
+        if (r.Kind is DamageKind.Gunfire or DamageKind.Buckle && r.Hp > 0) return; // 座屈は床のひびの音が鳴っている
         long now = Environment.TickCount64;
         while (Recent.Count > 0 && now - Recent.Peek() > BurstWindowMs) Recent.Dequeue();
         if (Recent.Count >= BurstLimit) { Dropped++; return; }

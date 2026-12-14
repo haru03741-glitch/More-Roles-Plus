@@ -111,6 +111,24 @@ public static class TerrainApi
         return ok ? TerrainResult.Done(res) : TerrainResult.Fail(res);
     }
 
+    // 船がひしんで床にひびが走る (at から dir の向きへ長さ length・force 0..1 = 太さ。ホストと一人の時だけ)
+    public static TerrainResult WorldStrain(Vector2 at, Vector2 dir, float length, float force)
+    {
+        if (TerrainSync.IsGuest()) return TerrainResult.Fail("host only");
+        if (dir.sqrMagnitude < 1e-6f) return TerrainResult.Fail("no direction");
+        string res = TerrainSync.RequestAs(new DamageEvent(DamageKind.Strain, at, dir.normalized, Math.Clamp(length, 0.3f, 7.9f), Math.Clamp(force, 0f, 1f), Seed()), World, out bool ok);
+        return ok ? TerrainResult.Done(res) : TerrainResult.Fail(res);
+    }
+
+    // ひしんだ壁が割れる (from から dir の向きの壁の耐久を削る。ホストと一人の時だけ)
+    public static TerrainResult WorldBuckle(Vector2 from, Vector2 dir, float force = 0.5f)
+    {
+        if (TerrainSync.IsGuest()) return TerrainResult.Fail("host only");
+        if (dir.sqrMagnitude < 1e-6f) return TerrainResult.Fail("no direction");
+        string res = TerrainSync.RequestAs(new DamageEvent(DamageKind.Buckle, from, dir.normalized, 0f, Math.Clamp(force, 0f, 1f), Seed()), World, out bool ok);
+        return ok ? TerrainResult.Done(res) : TerrainResult.Fail(res);
+    }
+
     // 押し (ロケットの反動・衝撃波など): 壁は壊さず、pos から dir の向きへ length までの扇形の水と小物を押す。
     // force 0..1 = 強さ。pos は自分から MaxBlastDistance 以内
     public static TerrainResult Push(Vector2 pos, Vector2 dir, float length, float force = 1f)

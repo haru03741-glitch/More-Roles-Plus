@@ -406,6 +406,38 @@ internal static unsafe class FlightCity
         return p;
     }
 
+    // 焼いた街の形を裏の作業で先に組む (組む間は画面を止めない)。できた物は次の Build が使う。戻り値 = もう使える
+    private static System.Threading.Tasks.Task<IntPtr> _prep;
+    internal static bool Prepare()
+    {
+        if (!Ready()) return true; // 作れない時は Build が理由を出す
+        _prep ??= System.Threading.Tasks.Task.Run(() =>
+        {
+            byte[] data = LoadRealData();
+            if (data == null) return IntPtr.Zero;
+            fixed (byte* dp = data) return _createReal(dp, data.Length, Ground);
+        });
+        return _prep.IsCompleted;
+    }
+
+    // 先に組んだ街を受け取る (組んでいる途中なら終わりを待つ)。無ければ 0
+    private static IntPtr TakePrepared()
+    {
+        var t = _prep;
+        _prep = null;
+        if (t == null) return IntPtr.Zero;
+        try { return t.GetAwaiter().GetResult(); }
+        catch (Exception e) { Plugin.Logger.LogError($"flight city prepare: {e.Message}"); return IntPtr.Zero; }
+    }
+
+    // 組んだまま使わなかった街を捨てる (まだ組んでいる途中なら、次の Build が使うので残す)
+    internal static void DropPrepared()
+    {
+        if (_prep is not { IsCompleted: true }) return;
+        var c = TakePrepared();
+        if (c != IntPtr.Zero) _destroy(c);
+    }
+
     // 場面の root の子に街を作る。layer = 3D の場面の層
     internal static bool Build(Transform root, int layer, uint seed, IntPtr world, bool real = false)
     {
@@ -413,13 +445,19 @@ internal static unsafe class FlightCity
         if (!Ready() || !MrpBundle.FlightMaterials[4] || !MrpBundle.FlightMaterials[5]) return false;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         IntPtr c;
-        if (real)
+        IntPtr ready = TakePrepared(); // 使わない時も、組んでいる途中の物を残さない
+        if (real && ready != IntPtr.Zero) c = ready;
+        else if (real)
         {
             byte[] data = LoadRealData();
             if (data == null) { Plugin.Logger.LogError("flight city: real city data missing"); return false; }
             fixed (byte* dp = data) c = _createReal(dp, data.Length, Ground);
         }
-        else c = _create(seed, Ground);
+        else
+        {
+            if (ready != IntPtr.Zero) _destroy(ready);
+            c = _create(seed, Ground);
+        }
         if (c == IntPtr.Zero) return false;
         double nativeMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         int n = _count(c), verts = 0, chunks = 0;
@@ -531,7 +569,7 @@ internal static unsafe class FlightCity
         {
             ApplyDark(0f);
             // 映像の間は、時々の警報を始めない (停電とサイレンが台本と関係なく入る)
-            if (!FlightCine.On) _nextAlarm -= dt;
+            if (!FlightCine.On && !OuterCity.On) _nextAlarm -= dt;
             if (_nextAlarm <= 0f) StartAlarm(20f);
             return;
         }

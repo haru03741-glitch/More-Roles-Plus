@@ -127,6 +127,7 @@ internal static class RiteFilm
         if (hud && hud.MatchInfoButton && MapBehaviour.Instance && MapBehaviour.Instance.IsOpen) MapBehaviour.Instance.Close();
         Battle.ShowMourned(abyss, pin: true);
         MrpBundle.WantBossSkin(4, true);
+        MrpBundle.WantHull(); // 映像の後の戦いで使う絵を先に読む
         if (_mine)
         {
             _cutPlayed = RiteCut.Play(FuneralHall.StyleName, lp.Data.DefaultOutfit.ColorId);

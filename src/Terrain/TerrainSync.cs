@@ -431,6 +431,7 @@ internal static class TerrainSync
         var data = sender.Data;
         if (data == null || data.IsDead || data.Disconnected) return "not alive";
         if (e.Kind == DamageKind.Burn) return "world only"; // 焼け落ちはホストの火の計算だけが決める
+        if (e.Kind is DamageKind.Strain or DamageKind.Buckle) return "world only"; // 船のひずみはホストが数える
         if (e.Kind == DamageKind.Crumble) return "world only"; // 時間切れの壁を崩すのはホストだけ
         if (e.Kind == DamageKind.Plate) return "world only"; // 鉄板はホストが穴と瓦礫を確かめて頼む
         if (Roles.Annex.Covers(e.Position.x, e.Position.y)) return "annex"; // マップの外の別の空間は壊れない

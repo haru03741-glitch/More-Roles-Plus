@@ -174,6 +174,25 @@ public static class MrpBundleBuilder
         AssetDatabase.CreateAsset(tree, treePath);
         Tag(treePath);
 
+        // 船の床を走るひびと、揺さぶられた天井から落ちる物
+        foreach (var (shaderName, matName) in new[] { ("HullCrack", "hullcrack"), ("HullDust", "hulldust"), ("OuterCity", "outercity") })
+        {
+            Shader sh = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/" + shaderName + ".shader");
+            if (sh == null)
+            {
+                Debug.LogError("MrpBundleBuilder: " + shaderName + " shader not found");
+                EditorApplication.Exit(2);
+                return;
+            }
+            string path = Folder + "/" + matName + ".mat";
+            AssetDatabase.DeleteAsset(path);
+            var m = new Material(sh) { name = matName };
+            m.SetTexture("_Noise", noise);
+            if (matName == "hullcrack") m.SetTexture("_Cells", cells);
+            AssetDatabase.CreateAsset(m, path);
+            Tag(path);
+        }
+
         foreach (string name in new[] { "KatanaPlate", "KatanaFrame", "KatanaFlash", "KatanaAttire" })
         {
             Shader sh = AssetDatabase.LoadAssetAtPath<Shader>($"Assets/Shaders/{name}.shader");
