@@ -129,7 +129,8 @@ internal static class Battle
     // 席の人 → 全員: 自分の船が壁で潰れた面 (形の座標の接触点 ×100・押し込む向き ×127・その面の合計の体積 ×10)。
     // 3D の中の他の人 (化物の人) の画面に同じ潰れを出す (深さは同じ船の形から各自が解く)。合計を送るので、届く順や重なりで形は変わらない
     private static readonly RemoteCall<(short x, short y, short z, sbyte ax, sbyte ay, sbyte az, ushort vol10)> DentCall = new("Battle.Dent", Route.Anyone,
-        (w, m) => { w.Write(m.x); w.Write(m.y); w.Write(m.z); w.Write(m.ax); w.Write(m.ay); w.Write(m.az); w.Write(m.vol10); },
+        // Hazel に short の書き手は無い (int の 4 バイトになる)。読み手の ReadInt16 と合わせて 2 バイトで書く
+        (w, m) => { w.Write((ushort)m.x); w.Write((ushort)m.y); w.Write((ushort)m.z); w.Write(m.ax); w.Write(m.ay); w.Write(m.az); w.Write(m.vol10); },
         r => (r.ReadInt16(), r.ReadInt16(), r.ReadInt16(), r.ReadSByte(), r.ReadSByte(), r.ReadSByte(), r.ReadUInt16()),
         (s, m) => OnDent(s, m), Delivery.Queued, perSecond: 6);
     // 席の人 → 全員: ぶつけた壁のひび (場面の位置・壁の法線 ×127・壁に垂直な速さ ×10・棟・模様の種)
