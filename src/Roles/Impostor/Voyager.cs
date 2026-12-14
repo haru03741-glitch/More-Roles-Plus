@@ -28,6 +28,7 @@ public sealed class Voyager : RoleBase
     private bool _left;     // 自分の端末: 離脱で終えた
     // 入れ替えた人と、入れ替える前の姿 (本編の変身・カモフラージュ中ならその姿に戻す)
     private readonly List<(PlayerControl P, PlayerOutfitType Type, NetworkedPlayerInfo.PlayerOutfit Was)> _swapped = new();
+    private int _swapCamo; // 入れ替えた時に掛かっていたカモフラージュの番号
 
     public override void OnAssigned()
     {
@@ -106,6 +107,7 @@ public sealed class Voyager : RoleBase
     private void SwapLooks()
     {
         Tint(true);
+        _swapCamo = Camouflager.Serial;
         var pool = new List<PlayerControl>();
         foreach (var p in PlayerControl.AllPlayerControls)
             if (PortKit.Alive(p) && !p.AmOwner && p.Data != null) pool.Add(p);
@@ -140,8 +142,13 @@ public sealed class Voyager : RoleBase
             {
                 // 潜伏の間に別の物 (変身の解除など) が姿を戻した人はそのまま
                 if (p.CurrentOutfitType != PlayerOutfitType.Shapeshifted) continue;
-                if (type == PlayerOutfitType.Default || was == null) p.RawSetOutfit(p.Data.DefaultOutfit, PlayerOutfitType.Default);
-                else p.RawSetOutfit(was, type);
+                // 潜っている間に掛かったカモフラージュはそのまま
+                bool covered = Camouflager.Covers(p);
+                if (covered && _swapCamo != Camouflager.Serial) continue;
+                // 入れ替える前の姿へ戻すのは、その姿を決めた物 (前からのカモフラージュ・キノコの混乱) がまだ続いている時だけ
+                bool still = type == PlayerOutfitType.MushroomMixup ? PortKit.MixupActive : covered && type == PlayerOutfitType.Shapeshifted;
+                if (still && was != null) p.RawSetOutfit(was, type);
+                else PortKit.ShowRealLook(p);
             }
             catch (System.Exception e) { Plugin.Logger.LogWarning($"voyager restore: {e.Message}"); }
         }

@@ -350,6 +350,29 @@ public static class PortKit
         ApplyMorph(lp, id);
     }
 
+    // その人が今見えているはずの姿へ戻す (本編の変身中なら変身先・そうでなければ自分)。
+    // 姿を替える物が重なると、掛ける前に控えた姿はもう古いことがあるので、戻す時に今の変身先から決める
+    internal static void ShowRealLook(PlayerControl p)
+    {
+        if (p.Data == null) return;
+        int to = p.shapeshiftTargetPlayerId;
+        var t = to >= 0 && to != p.PlayerId ? ById((byte)to) : null;
+        if (t && t.Data != null) p.RawSetOutfit(t.Data.DefaultOutfit, PlayerOutfitType.Shapeshifted);
+        else p.RawSetOutfit(p.Data.DefaultOutfit, PlayerOutfitType.Default);
+    }
+
+    // Fungle のキノコの混乱で、今みんなの姿が入れ替わっているか。終わる時は本編が、混乱の姿のままの人だけを元へ戻す
+    internal static bool MixupActive
+    {
+        get
+        {
+            var ship = ShipStatus.Instance;
+            if (!ship || !ship.Systems.ContainsKey(SystemTypes.MushroomMixupSabotage)) return false;
+            var mix = ship.Systems[SystemTypes.MushroomMixupSabotage].TryCast<MushroomMixupSabotageSystem>();
+            return mix != null && mix.IsActive;
+        }
+    }
+
     private static readonly RemoteCall<byte> MorphCall = new("PortKit.Morph", Route.Anyone,
         (w, id) => w.Write(id), r => r.ReadByte(), (sender, id) => ApplyMorph(sender, id));
 
