@@ -18,7 +18,15 @@ internal static class Battle
     internal static float DurationSec = 150f;   // 戦いの制限時間
     internal static float StunSec = 10f;       // 体へ戻った後の動けない秒
     internal static float HullMax = 480f;      // スケルドの船体の耐久 (席を替わっても続く)
-    internal static float MonsterMax = 1250f;  // 化物の耐久 (スケルドの間近の連射は毎秒約 57。間近で胴を撃ち続けて約 22 秒)
+    internal static float MonsterBase = 1250f; // 化物の耐久の基準 (スケルドの間近の連射は毎秒約 57。間近で胴を撃ち続けて約 22 秒)
+    // 化物の耐久は、戦いが始まった時のクルーのタスクの進みで決まる (進み 0 で基準の TaskNone 倍・全部済みで TaskAll 倍)。戦いの間に終えたタスクも同じ割合で削る
+    internal static float TaskNone = 1.3f, TaskAll = 0.7f;
+    private static float _monsterFull;
+    internal static float MonsterMax => Active && _monsterFull > 0f ? _monsterFull : MonsterBase;
+    // 棺 (明かされた生贄の場) が残っている間に耐久が尽きると、1 度だけ最終形態で立ち直る。棺が残っている間は、口を閉じた花に傷が通りにくい
+    internal static float FinalHp = 0.33f, FinalSec = 30f, FinalArmor = 0.5f;
+    internal static bool Final { get; private set; }
+    internal static float KillGraceMax = 25f;  // 始まりに入れ直すキルの待ち時間の上限 (設定の待ち時間がこれより短ければ、その秒数)
     internal static float TouchReach = 1f;     // 抜け殻に触れる距離
     internal static float EmptyDrain = 0.01f;  // 席が空いている間に 1 秒で減る船体 (上限に対する割合)
     internal static float BlastEvery = 48f;    // 同じ区画にこれだけ当たるたびに、2D のその部屋が壊れる
@@ -78,6 +86,7 @@ internal static class Battle
         {
             if (Spar.On) return Spar.Stage;
             if (!Active || MonsterMax <= 0f) return 0;
+            if (Final) return 2;
             float f = MonsterHp / MonsterMax;
             return f > 0.66f ? 0 : (f > 0.33f ? 1 : 2);
         }
@@ -91,9 +100,15 @@ internal static class Battle
     }
 
     // ---- 電文 ----
-    private static readonly RemoteCall<(byte abyss, float x, float y, float sec)> StartCall = new("Battle.Start", Route.HostToAll,
-        (w, m) => { w.Write(m.abyss); w.Write(m.x); w.Write(m.y); w.Write(m.sec); },
-        r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()), (_, m) => OnStart(m.abyss, m.sec));
+    private static readonly RemoteCall<(byte abyss, float x, float y, float sec, float full)> StartCall = new("Battle.Start", Route.HostToAll,
+        (w, m) => { w.Write(m.abyss); w.Write(m.x); w.Write(m.y); w.Write(m.sec); w.Write(m.full); },
+        r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()), (_, m) => OnStart(m.abyss, m.sec, m.full));
+    // 化物が最終形態で立ち直った (耐久は HpCall で届く)
+    private static readonly RemoteCall<float> FinalCall = new("Battle.Final", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadSingle(), (_, v) => OnFinal(v));
+    // 席の人の腕前: 直近 GunWindow 秒に化物へ与えた傷 (耐久に対する %)・今当たったか
+    private static readonly RemoteCall<(byte pct, bool hit)> GunCall = new("Battle.Gun", Route.HostToAll,
+        (w, m) => { w.Write(m.pct); w.Write(m.hit); }, r => (r.ReadByte(), r.ReadBoolean()), (_, m) => OnGun(m.pct, m.hit));
     private static readonly RemoteCall<byte> SeatCall = new("Battle.Seat", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnSeat(v == 255 ? -1 : v));
     private static readonly RemoteCall<(byte reason, byte who)> EndCall = new("Battle.End", Route.HostToAll,
@@ -149,8 +164,10 @@ internal static class Battle
         if (ship.Type != ShipStatus.MapType.Ship) return "skeld only";
         if (!PortKit.Alive(abyss)) return "not alive";
         Vector2 at = husk ?? abyss.GetTruePosition();
-        StartCall.Send((abyss.PlayerId, at.x, at.y, DurationSec));
-        OnStart(abyss.PlayerId, DurationSec);
+        float done = TaskShare(), full = MonsterBase * (TaskNone + (TaskAll - TaskNone) * done);
+        Plugin.Logger.LogInfo($"battle: tasks {done:0.00} -> monster {full:0}");
+        StartCall.Send((abyss.PlayerId, at.x, at.y, DurationSec, full));
+        OnStart(abyss.PlayerId, DurationSec, full);
         return null;
     }
 
@@ -192,14 +209,120 @@ internal static class Battle
         if (why is EndReason.Timeout or EndReason.HullDestroyed) GameEnd.WinTeamBySabotage(Team.Impostor);
     }
 
-    // ホスト: 2D の側から化物を傷つける (生贄の場が断たれた)。frac = 耐久の上限に対する割合。化物は怯む
-    internal static void HostSever(float frac)
+    // ホスト: 生贄の場が断たれた。化物は怯む
+    internal static void HostSever()
     {
         var c = AmongUsClient.Instance;
         if (!Active || !c || !c.AmHost || MonsterHp <= 0) return;
         FlinchCall.Send(AbyssId);
         OnFlinch(AbyssId);
-        FlightWire.HostDebugHurtMonster(AbyssId, MonsterMax * frac);
+    }
+
+    // ホスト: 2D の側から化物の耐久を削る (とどめは刺さない = 落とすのは席の人)
+    private static void HostChip(float dmg)
+    {
+        dmg = System.Math.Min(dmg, MonsterHp - 1f);
+        if (dmg > 0f && !FlightWire.HostHurtMonster(AbyssId, dmg)) FlightWire.HostSetHp(AbyssId, MonsterHp - dmg);
+    }
+
+    // ---- タスク ----
+
+    // クルーのタスクの進み (0..1)。タスクの無い試合は半分として扱う
+    private static float TaskShare()
+    {
+        var gd = GameData.Instance;
+        return !gd || gd.TotalTasks <= 0 ? 0.5f : Mathf.Clamp01((float)gd.CompletedTasks / gd.TotalTasks);
+    }
+
+    private static int _tasksDone;
+
+    // 戦いの間にタスクを 1 つ終えた (全員の端末で呼ばれる・決めるのはホスト)。数は全員が持つ (ホストが替わった時に、前の分をまとめて数えない)
+    internal static void OnTask(PlayerControl p)
+    {
+        var c = AmongUsClient.Instance;
+        var gd = GameData.Instance;
+        if (!Active || !gd) return;
+        int n = gd.CompletedTasks - _tasksDone;
+        _tasksDone = gd.CompletedTasks;
+        if (n <= 0 || gd.TotalTasks <= 0 || !c || !c.AmHost) return;
+        HostChip(MonsterBase * (TaskNone - TaskAll) * n / gd.TotalTasks);
+        BattleStations.HostTask(p);
+    }
+
+    // ---- 最終形態 ----
+
+    // ホスト: 化物の耐久が尽きる一撃 (FlightWire.ApplyHost から)。立ち直るなら、張り直す耐久を返す
+    internal static bool HostRevive(int pid, int model, out float hp)
+    {
+        hp = 0f;
+        if (!Active || Final || model != 1 || pid != AbyssId || Captive.ShownBy(AbyssId) == 0) return false;
+        hp = MonsterMax * FinalHp;
+        FinalCall.Send(FinalSec);
+        OnFinal(FinalSec);
+        return true;
+    }
+
+    private static void OnFinal(float sec)
+    {
+        if (!Active || Final) return;
+        Final = true;
+        _endsAt += Mathf.Clamp(sec, 0f, 120f);
+        Plugin.Logger.LogInfo($"battle: final left={Left:0}");
+        PortKit.Notice(new Text("Battle.Final"));
+    }
+
+    // ---- 席の人の腕前 (全員が見られる) ----
+
+    internal const int GunWindow = 20;
+    private static readonly float[] GunSec = new float[GunWindow]; // ホスト: 1 秒ごとの与えた傷
+    private static int _gunAt;
+    private static double _gunTick;
+    private static bool _gunHit;
+    private static float _gunHitAt = -1f;
+    internal static int GunPct { get; private set; }
+    internal static float GunAgo => _gunHitAt < 0f ? -1f : Time.time - _gunHitAt; // 最後に当ててからの秒 (負 = まだ当てていない)
+
+    private static void ClearGun()
+    {
+        System.Array.Clear(GunSec, 0, GunWindow);
+        _gunHit = false;
+        _gunHitAt = -1f;
+        GunPct = 0;
+    }
+
+    private static void OnGun(byte pct, bool hit)
+    {
+        if (!Active) return;
+        GunPct = pct;
+        if (hit) _gunHitAt = Time.time;
+    }
+
+    // ホスト: 1 秒ごとに数え、変わった時だけ配る
+    private static void HostGun(double now)
+    {
+        if (now < _gunTick) return;
+        _gunTick = now + 1.0;
+        float sum = 0f;
+        for (int i = 0; i < GunWindow; i++) sum += GunSec[i];
+        byte pct = (byte)Mathf.Clamp(Mathf.RoundToInt(sum / Mathf.Max(MonsterMax, 1f) * 100f), 0, 255);
+        bool hit = _gunHit;
+        _gunHit = false;
+        _gunAt = (_gunAt + 1) % GunWindow;
+        GunSec[_gunAt] = 0f;
+        if (!hit && pct == GunPct) return;
+        GunCall.Send((pct, hit));
+        OnGun(pct, hit);
+    }
+
+    // 自分の端末: 戦いが始まった瞬間に倒されないよう、キルの待ち時間を入れ直す (今の待ちの方が長ければそのまま)
+    private static void RestartKillWait()
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (!PortKit.Alive(lp) || lp.PlayerId == AbyssId || !GameManager.Instance || GameManager.Instance.LogicOptions == null) return;
+        float sec = Mathf.Min(GameManager.Instance.LogicOptions.GetKillCooldown(), KillGraceMax);
+        if (lp.killTimer >= sec) return;
+        if (PortKit.IsImpostor(lp)) lp.SetKillTimer(sec);
+        else KillAbility.HoldFor(sec);
     }
 
     // ホスト: 化物の弱点の倍率 (FlightWire.OnHit で申告を確かめた後)。開けば口の中・閉じれば目が弱い
@@ -211,7 +334,8 @@ internal static class Battle
         if (!Active) return dmg;
         if (model == 0 && shooter == AbyssId) return dmg * SpitMul;
         if (model != 1 || pid != AbyssId) return dmg;
-        dmg *= RangeMul(dist);
+        dmg *= RangeMul(dist) * BattleStations.GunMul;
+        if (Final && Captive.ShownBy(AbyssId) > 0 && !FlightWire.PilotJawWithin(pid, true, 1.0)) dmg *= FinalArmor;
         if (sector is >= 0 and < 3) MonsterSectorDmg[sector] += dmg;
         // 口か目かは撃った人の画面の顎で決めて送られる (届いた時のホストの顎で決めると、短い噛みつきの間の当たりが閉じた後に届く)。
         // ホストは直前にその形だったかだけを確かめる
@@ -445,12 +569,13 @@ internal static class Battle
     }
 
     // ホスト: 撃った人の報告で耐久を減らした後 (FlightWire.OnHit から)
-    internal static void HostDamaged(int pid, int model, float hp, float dmg, int sector)
+    internal static void HostDamaged(int pid, int model, float hp, float dmg, int sector, bool shot)
     {
         if (!Active) return;
         if (pid == AbyssId && model == 1)
         {
             MonsterHp = hp;
+            if (shot) { GunSec[_gunAt] += dmg; _gunHit = true; }
             if (hp <= 0) HostEnd(EndReason.MonsterDown);
             return;
         }
@@ -546,7 +671,7 @@ internal static class Battle
     private const float BodyLift = 0.3636f; // 体の根は足元よりこれだけ上
 
     // ---- 全員 ----
-    private static void OnStart(byte abyss, float sec)
+    private static void OnStart(byte abyss, float sec, float full)
     {
         if (Active || !ShipStatus.Instance) return;
         RiteFilm.Stop(); // 前の映像がまだ残っていれば (遅れている端末) 打ち切って揃える
@@ -560,7 +685,14 @@ internal static class Battle
         _endsAt = FlightWire.Mono() + Mathf.Clamp(sec, 5f, 600f);
         _shipGen = Terrain.GameClock.ShipGen;
         HullHp = HullMax;
+        _monsterFull = Mathf.Clamp(full, 1f, 1e5f);
         MonsterHp = MonsterMax;
+        Final = false;
+        _tasksDone = GameData.Instance ? GameData.Instance.CompletedTasks : 0;
+        ClearGun();
+        BattleStations.Reset();
+        CabinView.Reset();
+        RestartKillWait();
         System.Array.Clear(SectorDmg, 0, SectorDmg.Length);
         Blasts = 0;
         LastEnd = "-";
@@ -599,6 +731,7 @@ internal static class Battle
         if (!Active) return;
         int was = SeatPid;
         SeatPid = pid;
+        ClearGun();
         PilotChair.Sit(pid);
         var lp = PlayerControl.LocalPlayer;
         if (!lp) return;
@@ -645,6 +778,8 @@ internal static class Battle
         if (!Active) return;
         Active = false;
         byte endedAbyss = AbyssId;
+        Final = false;
+        CabinView.Reset();
         Fx.MrpBundle.WantBossSkin(2, false);
         LastEnd = why.ToString();
         Plugin.Logger.LogInfo($"battle: end {why} who={who}");
@@ -841,6 +976,7 @@ internal static class Battle
 
     private static void RestoreArena()
     {
+        BattleStations.RestoreSpeed();
         Arena.Stage = _savedStage; Arena.LocalModel = _savedModel; Arena.LocalTeam = _savedTeam;
         FlightParams.Values[FlightParams.Find("arena")] = _savedArena;
         FlightParams.Values[FlightParams.Find("boltLife")] = _savedBoltLife;
@@ -860,7 +996,7 @@ internal static class Battle
 
     private static double _checkAt;
     private static Lifespan _readoutLife;
-    private static HudReadout _readout;
+    private static HudReadout _readout, _stationsOut, _gunOut;
     private static int _shownSec = -1, _shownHull = -1, _shownMonster = -1;
     private static bool _shownOn;
 
@@ -887,12 +1023,15 @@ internal static class Battle
         if (_inArena && LocalSeated && !PortKit.Alive(lp)) LeaveArena();
 
         if (_inArena) CitySync.Tick();
+        CabinView.Draw();
         double now = FlightWire.Mono();
         if (_inArena) TickCrash(now);
         if (now >= _checkAt)
         {
             _checkAt = now + 0.1;
             TickAlarm(now);
+            BattleStations.Tick(now);
+            CabinView.Scan();
             TickReadout();
             BattleSeat.TickLocal();
             if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostTick(now);
@@ -907,6 +1046,7 @@ internal static class Battle
         BattleSeat.HostTick();
         HullStress.HostTick(now);
         HostDrain(now);
+        HostGun(now);
     }
 
     // ホスト: 誰も操縦していない船は傷み続ける (席を空けておくのが得にならないように)
@@ -925,19 +1065,34 @@ internal static class Battle
         if (HullHp <= 0f) HostEnd(EndReason.HullDestroyed);
     }
 
+    // 操縦の腕前の 1 行: 誰が操縦しているか・最後に当てた時刻・直近に与えた傷
+    private static string GunLine()
+    {
+        var pilot = SeatPid < 0 ? null : PortKit.ById((byte)SeatPid);
+        if (!pilot || pilot.Data == null) return new Text("Battle.Meeting.SeatEmpty").ToString();
+        string name = pilot.Data.PlayerName;
+        float ago = GunAgo;
+        return ago < 0f ? new Text("Battle.Gun.None").With("name", name).ToString()
+            : new Text("Battle.Gun.Line").With("name", name).With("ago", Mathf.FloorToInt(ago)).With("sec", GunWindow).With("n", GunPct).ToString();
+    }
+
     private static void TickReadout()
     {
         if (!Vanilla.Hud) return;
-        if (_readout == null)
+        if (_readout == null || _readoutLife == null || _readoutLife.IsDead)
         {
             _readoutLife = RoleState.Match.Child();
             _readout = new HudReadout(_readoutLife, null, new Color(1f, 0.25f, 0.2f));
+            _stationsOut = new HudReadout(_readoutLife, null, new Color(0.45f, 0.95f, 0.75f));
+            _gunOut = new HudReadout(_readoutLife, null, new Color(0.95f, 0.8f, 0.4f));
             _shownSec = -1;
         }
         int sec = Mathf.CeilToInt(Left);
         int hull = Mathf.CeilToInt(HullHp / HullMax * 100f), monster = Mathf.CeilToInt(MonsterHp / MonsterMax * 100f);
         // 3D の間は 3D の画面 (FlightHud) が同じ物を出すので、2D の札は隠す
         bool show = !Arena.Active;
+        _stationsOut.Set(show, show ? BattleStations.Line() : null);
+        _gunOut.Set(show, show ? GunLine() : null);
         if (sec == _shownSec && hull == _shownHull && monster == _shownMonster && show == _shownOn) return;
         _shownSec = sec; _shownHull = hull; _shownMonster = monster; _shownOn = show;
         _readout.Set(show, new Text("Battle.Readout").With("sec", sec).With("hull", hull).With("monster", monster), Left / Mathf.Max(DurationSec, 1f));
@@ -950,6 +1105,8 @@ internal static class Battle
         if (!Active && !_inArena) return;
         bool wasMine = LocalIsAbyss || LocalSeated;
         Active = false;
+        Final = false;
+        CabinView.Reset();
         Fx.MrpBundle.WantBossSkin(2, false);
         SeatPid = -1;
         BattleSeat.Reset();
@@ -1012,7 +1169,7 @@ internal static class Battle
 
     // 確認用
     internal static string Stat() =>
-        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} {BattleMeeting.Stat()} {BattleSeat.Stat()} {PilotChair.Stat()} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} rite(refused)={RitesRefused} {Monster.Stat()} {Rites.Stat()}";
+        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} {BattleMeeting.Stat()} {BattleSeat.Stat()} {PilotChair.Stat()} final={Final} gun={GunPct}/{GunAgo:0} {BattleStations.Stat()} {CabinView.Stat()} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} rite(refused)={RitesRefused} {Monster.Stat()} {Rites.Stat()}";
 
     // 確かめ用: 自分の端末から頼む (0 = 席・1 = 立つ・2 = 触る)
     internal static void DebugAsk(byte kind)

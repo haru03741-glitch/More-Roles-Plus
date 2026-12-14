@@ -17,10 +17,13 @@ internal static class FlightHud
     private const float HintSec = 20f, GoalSec = 6f, ViewSec = 2f;
     private static float _hintAt;
     private static bool _gripHint;
+    private static float _stationsAt;
     private const float TopW = 5.2f, TopH = 0.15f, LowW = 3.6f, LowH = 0.11f;
     private static readonly Color AbyssCol = new(0.86f, 0.22f, 0.32f), HullCol = new(0.45f, 0.95f, 0.75f), Rim = new(1f, 1f, 1f, 0.35f);
 
     private static GameObject _top, _low, _mid, _topBar;
+    private static TextMeshPro _stations;
+    private static string _stationsShown;
     private static TextMeshPro _timer, _goal, _topLabel, _topPct, _lowLabel, _lowPct, _hint, _view;
     private static SpriteRenderer _topFill, _lowFill;
     private static Sprite _white;
@@ -73,6 +76,16 @@ internal static class FlightHud
         }
         if (abyss) SetBar(_topFill, _topPct, TopW, TopH, hull, ref _topK);
         SetBar(_lowFill, _lowPct, LowW, LowH, abyss ? mon : hull, ref _lowK);
+
+        // 船の受け持ちの調子 (本番の戦いの席の人だけ)
+        bool st = !abyss && Battle.Active && !CabinView.Back;
+        if (_stations.gameObject.activeSelf != st) _stations.gameObject.SetActive(st);
+        if (st && Time.time >= _stationsAt)
+        {
+            _stationsAt = Time.time + 0.2f;
+            string line = BattleStations.Line();
+            if (line != _stationsShown) { _stationsShown = line; _stations.text = line; }
+        }
 
         float t = Time.time - _enteredAt;
         SetAlpha(_goal, Fade(t, GoalSec));
@@ -170,6 +183,8 @@ internal static class FlightHud
         _lowFill = BarSet(_low.transform, 0f, LowW, LowH);
         _lowLabel = Label(src, _low.transform, new Vector3(-LowW / 2f - 0.5f, 0f, 0f), 1f, 0.28f, 1.1f, TextAlignmentOptions.Right);
         _lowPct = Label(src, _low.transform, new Vector3(LowW / 2f + 0.42f, 0f, 0f), 0.8f, 0.28f, 1.1f, TextAlignmentOptions.Left);
+        _stations = Label(src, _low.transform, new Vector3(0f, 0.22f, 0f), 6f, 0.28f, 1.15f, TextAlignmentOptions.Center);
+        _stationsShown = null;
         _hint = Label(src, _low.transform, new Vector3(0f, 0.5f, 0f), 9f, 0.32f, 1.4f, TextAlignmentOptions.Center);
 
         _mid = Root("MrpFlightHudMid", AspectPosition.EdgeAlignments.Center, new Vector3(0f, 0f, -20f));

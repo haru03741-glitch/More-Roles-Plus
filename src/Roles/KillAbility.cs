@@ -161,6 +161,13 @@ internal static class KillAbility
 
     private static float Cooldown() => GameManager.Instance.LogicOptions.GetKillCooldown();
 
+    // 自分のキル役の待ち時間を seconds 秒から数え直す (今の待ちの方が長ければそのまま)
+    internal static void HoldFor(float seconds)
+    {
+        var lp = _local?.Player;
+        if (lp && lp.killTimer < seconds) ResetTimer(lp, seconds);
+    }
+
     private static void ResetTimer(PlayerControl lp, float seconds)
     {
         _max = Math.Max(seconds, 0.01f);

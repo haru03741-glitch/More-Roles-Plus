@@ -422,22 +422,25 @@ internal static class FlightWire
         // 化物の弱点 (口の中・目) の倍率は申告を確かめた後に掛ける
         dmg = Battle.HostScale(h.target, target.Model, h.sector == 255 ? -1 : h.sector, dmg, sender.PlayerId, (sp - target.P).magnitude);
         HitsTaken += h.count;
-        ApplyHost(h.target, target, dmg, h.sector == 255 ? -1 : h.sector);
+        ApplyHost(h.target, target, dmg, h.sector == 255 ? -1 : h.sector, true);
     }
 
-    private static void ApplyHost(byte pid, Pilot target, float dmg, int sector)
+    private static void ApplyHost(byte pid, Pilot target, float dmg, int sector, bool shot = false)
     {
         double now = Mono();
+        if (target.Model == 0 && Battle.Active) dmg *= BattleStations.HullMul;
         target.Hp = Math.Max(0, target.Hp - dmg);
+        // 最終形態で立ち直る時は、尽きた耐久を配らずに張り直した値を配る
+        if (target.Hp <= 0 && Battle.HostRevive(pid, target.Model, out float back)) target.Hp = back;
         if (target.Hp <= 0) target.DeadAt = now;
         ushort hp10 = (ushort)MathF.Round(target.Hp * 10f);
         HpCall.Send((pid, hp10, target.Life));
         OnHp(PlayerControl.LocalPlayer, (pid, hp10, target.Life));
-        Battle.HostDamaged(pid, target.Model, target.Hp, dmg, sector);
+        Battle.HostDamaged(pid, target.Model, target.Hp, dmg, sector, shot);
     }
 
-    // ホスト・確かめ用: 化物の耐久を撃たれた時と同じ道で減らす (段を変えて大技を確かめる)
-    internal static bool HostDebugHurtMonster(byte pid, float dmg)
+    // ホスト: 化物の耐久を撃たれた時と同じ道で減らす (タスク・生贄の場・確かめ用)
+    internal static bool HostHurtMonster(byte pid, float dmg)
     {
         var c = AmongUsClient.Instance;
         if (!c || !c.AmHost) return false;
@@ -459,6 +462,16 @@ internal static class FlightWire
         if (target.Hp <= 0) return false;
         ApplyHost(pid, target, dmg, -1);
         return true;
+    }
+
+    // ホスト: 操縦者の状態が届いていない間 (通信の途切れ・3D の出入り) に、耐久だけを決めて配る
+    internal static void HostSetHp(byte pid, float hp)
+    {
+        var target = PlayerControl.LocalPlayer && pid == PlayerControl.LocalPlayer.PlayerId ? HostSelf : Pilots[pid];
+        if (target != null && target.Hp >= 0) target.Hp = hp;
+        var m = (pid, (ushort)MathF.Round(hp * 10f), target?.Life ?? (byte)0);
+        HpCall.Send(m);
+        OnHp(PlayerControl.LocalPlayer, m);
     }
 
     // ホスト: 化物の技 (舌・噛みつき) の傷を席の船へ。申告の確かめは Battle がする。傷を入れたら true

@@ -36,6 +36,12 @@ internal static class FlightPost
     // 光の筋の元 (化物の光)。毎フレーム Arena が入れる。w = 0 なら筋を出さない
     internal static Vector4 SunWorld;
 
+    // 仕上げの絵を画面へ出すかどうか (切っている間は、下で描かれている 2D の場面が見える)
+    internal static void Present(bool on)
+    {
+        if (_out && _out.enabled != on) _out.enabled = on;
+    }
+
     internal static void Begin(Camera cam)
     {
         End();

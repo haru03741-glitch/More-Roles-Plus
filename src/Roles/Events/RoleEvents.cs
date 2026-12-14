@@ -276,6 +276,7 @@ internal static class TaskCompletedEventPatch
     public static void Postfix(PlayerControl __instance, [HarmonyArgument(0)] uint idx)
     {
         if (!RoleState.Any || !__instance) return;
+        Flight.Battle.OnTask(__instance);
         Events<TaskCompletedEvent>.Run(new TaskCompletedEvent { Player = __instance, TaskId = idx });
     }
 }

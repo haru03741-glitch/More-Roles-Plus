@@ -51,10 +51,11 @@ public static class GameRules
             hud.ReportButton.gameObject.SetActive(true);
     }
 
-    // タスクで勝つのを止めているか (ホストの終わりの判定で見る)。サドンデスではいつも止める
+    // タスクで勝つのを止めているか (ホストの終わりの判定で見る)。サドンデスではいつも止める。
+    // 化物との戦いの間は、タスクは化物を弱らせる物になる (全部済んでいれば、化物を落とした後の判定で勝つ)
     internal static bool TaskWinBlocked()
     {
-        if (SuddenDeath.Active) return true;
+        if (SuddenDeath.Active || Flight.Battle.Active || Flight.RiteFilm.On) return true;
         switch (TaskWin.Value)
         {
             case 1: return true;

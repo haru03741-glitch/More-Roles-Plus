@@ -1206,6 +1206,7 @@ internal static unsafe class Arena
         if (!_hudHidden) HideHud(true);
         var input = FlightInput.Read(out bool leave);
         if (leave && !Battle.LocksLeave) { Exit(); return; }
+        CabinView.Steer(ref input);
         if (MonsterRooted && LocalModel == 1) AimToRate(ref input);
         Monster.TickLocal(_world, _local, LocalModel, ref input, Time.deltaTime);
         FlightCity.SlideToNative(_world, Time.deltaTime);
@@ -1296,6 +1297,9 @@ internal static unsafe class Arena
             cp -= cq * Vector3.forward * tugBack;
             cq *= Quaternion.Euler(tugPitch, 0f, tugRoll);
         }
+        // 振り返る: 首を横へ振ってから 3D のカメラを止めると、下で描かれている 2D の船内が見える
+        if (CabinView.Yaw > 0f) cq *= Quaternion.Euler(0f, CabinView.Yaw, 0f);
+        if (_cam.enabled == CabinView.Back) { _cam.enabled = !CabinView.Back; FlightPost.Present(_cam.enabled); }
         _camT.localPosition = cp;
         _camT.localRotation = cq;
         _skyT.localPosition = cp;

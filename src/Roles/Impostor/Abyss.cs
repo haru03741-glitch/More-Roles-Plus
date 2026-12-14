@@ -37,7 +37,6 @@ public sealed class Abyss : RoleBase
     public static readonly FloatOpt PullSeconds = new("Abyss.PullSeconds", 2.5f, 1f, 10f, 0.5f, "s");
     public static readonly FloatOpt PeelStun = new("Abyss.PeelStun", 5f, 0f, 15f, 0.5f, "s");
     public static readonly FloatOpt CutSeconds = new("Abyss.CutSeconds", 12f, 4f, 30f, 1f, "s");
-    public static readonly IntOpt CutDamage = new("Abyss.CutDamage", 20, 5, 50);
 
     // この人数以下で始まった試合は「少人数の時の生贄の数」を使う
     private const int SmallRoom = 7;
@@ -762,7 +761,7 @@ public sealed class Abyss : RoleBase
 
     // ---- 場を断つ (化物との戦いの間) ----
     // インポスター以外の人が生贄の場のそばで【断つ】を押して留まると、その場が断たれる:
-    // 化物の耐久が減って怯み、その場の人がその場で戻る。何人かでやると人数分だけ速い
+    // 化物が怯み、その場の人がその場で戻り、その部屋の船の受け持ちが直る。場が残っていると化物は最終形態で立ち直る。2 人までは人数分だけ速い
 
     private static byte _localCutting = 255;                       // 自分が断っている場 (囚われた人の番号・255 = していない)
     private static Lifespan _cutLife;
@@ -771,6 +770,8 @@ public sealed class Abyss : RoleBase
     private static readonly Dictionary<byte, float> CutProgress = new();   // 場 → 進み (秒・全員の端末で同じ)
     private static readonly Dictionary<byte, byte> Cutters = new();        // ホスト: 断っている人 → 場
     private static readonly List<byte> CutBuf = new();
+    private const int CutHandsMax = 2;                                     // 1 つの場を同時に速くできる人数
+    private static readonly Dictionary<byte, int> CutHands = new();
     private static float _cutSendT;
 
     private static readonly RemoteCall<(byte site, bool on)> CutAsk = new("Abyss.CutAsk", Route.ToHost,
@@ -812,10 +813,14 @@ public sealed class Abyss : RoleBase
     {
         if (Cutters.Count == 0) return;
         CutBuf.Clear();
+        CutHands.Clear();
         foreach (var kv in Cutters)
         {
             var p = PortKit.ById(kv.Key);
             if (!CanCut(p) || !Captive.TrySite(kv.Value, out var at) || !Near(p, at, PeelLeave)) { CutBuf.Add(kv.Key); continue; }
+            CutHands.TryGetValue(kv.Value, out int hands);
+            CutHands[kv.Value] = ++hands;
+            if (hands > CutHandsMax) continue;
             CutProgress.TryGetValue(kv.Value, out float t);
             CutProgress[kv.Value] = t + Dt;
         }
@@ -827,12 +832,9 @@ public sealed class Abyss : RoleBase
         {
             CutProgress.Remove(site);
             Plugin.Logger.LogInfo($"[Abyss] site cut {site}");
-            Flight.Battle.HostSever(CutDamage / 100f);
+            Flight.Battle.HostSever();
             Captive.HostFree(site);
         }
-        // 場を全部断たれた化物は落ちる
-        if (CutBuf.Count > 0 && Flight.Battle.Active && Captive.CountBy(Flight.Battle.AbyssId) == 0)
-            Flight.Battle.HostEnd(Flight.Battle.EndReason.MonsterDown);
         if (CutBuf.Count > 0)
         {
             var gone = new List<byte>();

@@ -204,11 +204,15 @@ internal static class FlightCommands
                         else if (op == "attack" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float asec)) Monster.PressAttack(asec);
                         // 化物の耐久を減らす (ホスト・段を変える): mhurt <量>
                         else if (op == "mhurt" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float mh))
-                        { if (!FlightWire.HostDebugHurtMonster((byte)Battle.AbyssId, mh)) { reply("ERR flight battle mhurt"); return; } }
+                        { if (!FlightWire.HostHurtMonster((byte)Battle.AbyssId, mh)) { reply("ERR flight battle mhurt"); return; } }
                         // 大技を 1 回: rite <1 根の葬列 | 2 鯨幕 | 3 納棺 | 4 葬列> (待ちを無視)
                         else if (op == "rite" && args.Length > 2 && int.TryParse(args[2], out int rk) && rk is >= 1 and <= 4) Rites.Force = rk;
                         // 花の弾幕を 1 回: bloom <1 散華 | 2 彼岸花 | 3 白菊の献花> (待ちを無視)
                         else if (op == "bloom" && args.Length > 2 && int.TryParse(args[2], out int bk) && bk is >= 1 and <= 3) Bloom.Force = bk;
+                        // 受け持ちを強くする (ホスト): station <0 砲 | 1 足 | 2 盾>
+                        else if (op == "station" && args.Length > 2 && int.TryParse(args[2], out int stk)) BattleStations.DebugBoost(stk);
+                        // 席の人の画面: 振り返る秒 lookback <秒>
+                        else if (op == "lookback" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float lbs)) CabinView.ForcedT = lbs;
                         else if (op == "end") Battle.HostEnd(Battle.EndReason.Aborted);
                         else if (op == "set" && args.Length > 3 && float.TryParse(args[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float bv))
                         {
@@ -222,7 +226,10 @@ internal static class FlightCommands
                                 case "meetings": BattleMeeting.Max = (int)bv; break;
                                 case "stun": Battle.StunSec = bv; break;
                                 case "hull": Battle.HullMax = bv; break;
-                                case "monster": Battle.MonsterMax = bv; break;
+                                case "monster": Battle.MonsterBase = bv; break;
+                                case "grace": Battle.KillGraceMax = bv; break;
+                                case "boostsec": BattleStations.BoostSec = bv; break;
+                                case "finalsec": Battle.FinalSec = bv; break;
                                 case "reach": Battle.TouchReach = bv; break;
                                 case "blast": Battle.BlastEvery = bv; break;
                                 case "mouth": Battle.MouthMul = bv; break;
