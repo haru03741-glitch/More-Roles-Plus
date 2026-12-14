@@ -222,7 +222,7 @@ Shader "MRP/FlightCity"
                 // 帯のずれと升の上下: 描く位置だけを動かす (模様は元の位置 o.wp で描くので、動いても壁や路面の柄が滑らない)
                 float3 slide = SlideOffset(v.vertex.xz);
                 wp += QuakeOffset(o.wp, pos.y - _MrpCity.y) + slide;
-                if (_MrpFltMelt.w > 0.0) wp += MeltSink(o.wp.xz, pos.y - _MrpCity.y);
+                if (_MrpFltMelt.w != 0.0) wp += MeltSink(o.wp.xz, pos.y - _MrpCity.y);
                 o.pos = UnityWorldToClipPos(wp);
                 o.rel = o.wp + slide - _WorldSpaceCameraPos;
                 o.n = float4(normalize(mul((float3x3)unity_ObjectToWorld, nrm)), mat);

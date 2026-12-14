@@ -23,8 +23,8 @@ namespace MoreRolesPlus.Flight;
 //   種類 15 = 雨の値 (降り方 0..1・雨音の大きさ 0..1・1 なら切り替える)。値の間は時刻で補う。値の無い表は雨を決めない
 //   種類 16 = 幕が液から固まる (固まり始めるまでの秒・布になり切るまでの秒・垂れ始める高さ・布の明るさ (0 = そのまま))。この時刻から垂れ始め、それまで幕は見えない
 //   種類 17 = 真ん中の遺影の頭が振れる (大きさ)
-//   種類 18 = 化物の体 (後ろへ退いた距離・高さのずれ・向きのずれ (度)・反り・光の強さ 0..1 で負なら描かない・1 なら切り替える)。値の間は時刻で補う
-//   種類 19 = 空間が溶けて無くなる (巣から溶け始めが届いた半径・溶け切るまでの幅・空の抜け 0..1・幕の流れ落ち 0..1・1 なら切り替える)。値の間は時刻で補う
+//   種類 18 = 化物の体 (後ろへ退いた距離・高さのずれ・向きのずれ (度)・反り・光の強さ 0..1 で負なら描かない・1 なら切り替える・口の開き 0..1 (花が全開になる))。値の間は時刻で補う
+//   種類 19 = 空間が溶けて無くなる (巣から溶け始めが届いた半径・溶け切るまでの幅 (負 = 外から巣へ向かって溶け、半径より内側の島が残る)・空の抜け 0..1・幕の流れ落ち (1 で巣の高さまで・それより大きいとさらに下まで)・1 なら切り替える)。値の間は時刻で補う
 //   種類 14 = 化物が吠える (技の番号: 戦いで技が出た時と同じ衝撃波・突風・雲の放電を出す)。途中から流す時は出さない
 internal static class FlightCine
 {
@@ -65,14 +65,14 @@ internal static class FlightCine
     private struct RainKey { public float T, K, Snd; public bool Cut; }
     private static RainKey[] _rain = Array.Empty<RainKey>();
     private static int _rainAt;
-    // 化物の体と、溶けていく空間の値 (時刻の順)。どちらも 5 つの値と、切り替えの印
-    private struct Key5 { public float T, A, B, C, D, E; public bool Cut; }
+    // 化物の体と、溶けていく空間の値 (時刻の順)。5 つか 6 つの値と、切り替えの印
+    private struct Key5 { public float T, A, B, C, D, E, F; public bool Cut; }
     private static Key5[] _body = Array.Empty<Key5>(), _melt = Array.Empty<Key5>();
     private static int _bodyAt, _meltAt;
     // 化物の体を動かしている間の値 (Arena が描く位置へ足す)
     internal static bool BodyOn { get; private set; }
     internal static bool BodyGone => BodyLight < 0f;
-    internal static float BodyBack, BodyUp, BodyYaw, BodyRear, BodyLight = 1f;
+    internal static float BodyBack, BodyUp, BodyYaw, BodyRear, BodyJaw, BodyLight = 1f;
     // 幕が液から固まる (垂れ始める時刻・固まり始めるまでの秒・布になり切るまでの秒・垂れ始める高さ)。高さ 0 = 初めから布
     private static float _pourT, _pourSet, _pourEnd, _pourTop, _pourDim = 1f;
     // 画面の演出 (時刻の順)。時刻だけで値が決まるので、途中から流しても止めても同じ絵になる
@@ -154,8 +154,8 @@ internal static class FlightCine
             if (acts[i].Kind == 13) burn.Add(new BurnKey { T = acts[i].T, Y = acts[i].A, R = Math.Max(acts[i].B, 0f), Band = Math.Max(acts[i].C, 0f), Cut = acts[i].D > 0.5f });
             if (acts[i].Kind == 16) { _pourT = acts[i].T; _pourSet = Math.Max(acts[i].A, 0f); _pourEnd = Math.Max(acts[i].B, 0f); _pourTop = Math.Max(acts[i].C, 0f); _pourDim = acts[i].D > 0f ? Math.Min(acts[i].D, 1f) : 1f; }
             if (acts[i].Kind == 15) rain.Add(new RainKey { T = acts[i].T, K = Math.Clamp(acts[i].A, 0f, 1f), Snd = Math.Clamp(acts[i].B, 0f, 1f), Cut = acts[i].C > 0.5f });
-            if (acts[i].Kind == 18) body.Add(new Key5 { T = acts[i].T, A = acts[i].A, B = acts[i].B, C = acts[i].C, D = acts[i].D, E = acts[i].E, Cut = acts[i].F > 0.5f });
-            if (acts[i].Kind == 19) melt.Add(new Key5 { T = acts[i].T, A = Math.Max(acts[i].A, 0f), B = Math.Max(acts[i].B, 1f), C = Math.Clamp(acts[i].C, 0f, 1f), D = Math.Clamp(acts[i].D, 0f, 1f), Cut = acts[i].E > 0.5f });
+            if (acts[i].Kind == 18) body.Add(new Key5 { T = acts[i].T, A = acts[i].A, B = acts[i].B, C = acts[i].C, D = acts[i].D, E = acts[i].E, F = Math.Clamp(acts[i].G, 0f, 1f), Cut = acts[i].F > 0.5f });
+            if (acts[i].Kind == 19) melt.Add(new Key5 { T = acts[i].T, A = acts[i].A, B = acts[i].B < 0f ? Math.Min(acts[i].B, -1f) : Math.Max(acts[i].B, 1f), C = Math.Clamp(acts[i].C, 0f, 1f), D = Math.Clamp(acts[i].D, 0f, 12f), Cut = acts[i].E > 0.5f });
         }
         _burn = burn.ToArray();
         _rain = rain.ToArray();
@@ -449,7 +449,7 @@ internal static class FlightCine
         if (at + 1 >= n || k[at + 1].Cut) return true;
         ref Key5 b = ref k[at + 1];
         float u = b.T > v.T ? (t - v.T) / (b.T - v.T) : 1f;
-        v.A += (b.A - v.A) * u; v.B += (b.B - v.B) * u; v.C += (b.C - v.C) * u; v.D += (b.D - v.D) * u; v.E += (b.E - v.E) * u;
+        v.A += (b.A - v.A) * u; v.B += (b.B - v.B) * u; v.C += (b.C - v.C) * u; v.D += (b.D - v.D) * u; v.E += (b.E - v.E) * u; v.F += (b.F - v.F) * u;
         return true;
     }
 
@@ -457,7 +457,7 @@ internal static class FlightCine
     {
         BodyOn = At(_body, ref _bodyAt, t, out Key5 v);
         if (!BodyOn) return;
-        BodyBack = v.A; BodyUp = v.B; BodyYaw = v.C; BodyRear = v.D; BodyLight = v.E;
+        BodyBack = v.A; BodyUp = v.B; BodyYaw = v.C; BodyRear = v.D; BodyLight = v.E; BodyJaw = v.F;
     }
 
     private static void PoseMelt(float t)
@@ -471,6 +471,7 @@ internal static class FlightCine
     {
         BodyOn = false;
         BodyLight = 1f;
+        BodyJaw = 0f;
         FlightCity.Melt(0f, 0f, 0f, 0f, 0f);
     }
 

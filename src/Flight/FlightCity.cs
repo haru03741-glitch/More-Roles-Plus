@@ -706,14 +706,15 @@ internal static unsafe class FlightCity
         if (Active) ApplyDark(_dark);
     }
 
-    // 空間が溶けて無くなる (映像の間だけ・見た目だけ): radius = 巣から溶け始めが届いた所・band = 溶け切るまでの幅 (0 = 溶けていない)・
+    // 空間が溶けて無くなる (映像の間だけ・見た目だけ): radius = 巣から溶け始めが届いた所・band = 溶け切るまでの幅 (0 = 溶けていない・
+    // 負 = 外から巣へ向かって溶ける。radius より外が溶けていて、巣のまわりの島が残る)・
     // sky = 空の抜け 0..1・cloth = 幕の流れ落ち 0..1・clock = 流れの時計 (秒)
     private static Vector4 _meltV, _melt2V;
     private static float _meltSky;
     private static readonly int _meltId = Shader.PropertyToID("_MrpFltMelt"), _melt2Id = Shader.PropertyToID("_MrpFltMelt2");
     internal static void Melt(float radius, float band, float sky, float cloth, float clock)
     {
-        if (radius <= 0f) radius = band = 0f;
+        if (band >= 0f && radius <= 0f) radius = band = 0f;
         if (radius == _meltV.z && band == _meltV.w && sky == _melt2V.x && cloth == _melt2V.y && (clock == _melt2V.w || band == 0f)) return;
         _meltV.x = Battle.NestPos.x + Arena.OriginPos.x; _meltV.y = Battle.NestPos.z; _meltV.z = radius; _meltV.w = band;
         _melt2V.x = sky; _melt2V.y = cloth; _melt2V.z = Ground; _melt2V.w = clock;

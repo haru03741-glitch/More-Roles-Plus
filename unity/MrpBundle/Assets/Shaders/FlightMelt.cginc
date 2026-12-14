@@ -2,7 +2,8 @@
 // 黒い液になって落ち、その後ろの宇宙が見えてくる。空は丸天井に描いた絵が天頂から流れ落ちるように抜ける。
 // 式は世界の位置 (空は向き) と溶けの進みだけで決まるので、どのシェーダで描いた物も同じ所から同じ時に溶ける
 
-float4 _MrpFltMelt;  // xy = 溶け始める所の世界の xz・z = 溶け始めが届いた半径・w = 溶け始めてから溶け切るまでの幅 (0 = 溶けていない)
+float4 _MrpFltMelt;  // xy = 溶け始める所の世界の xz・z = 溶け始めが届いた半径・w = 溶け始めてから溶け切るまでの幅 (0 = 溶けていない・
+                     // 負 = 外から中心へ向かって溶ける。z より外が溶けていて、真ん中の島が残る)
 float4 _MrpFltMelt2; // x = 空の抜け 0..1・y = 幕の流れ落ち 0..1・z = 地面の高さ・w = 溶けの時計 (秒)
 
 float MeltHash(float2 p)
@@ -21,7 +22,7 @@ float MeltNoise(float2 p)
 // その場所の溶け具合 0..1
 float MeltAt(float2 xz)
 {
-    if (_MrpFltMelt.w <= 0.0) return 0.0;
+    if (_MrpFltMelt.w == 0.0) return 0.0;
     float d = length(xz - _MrpFltMelt.xy);
     return saturate((_MrpFltMelt.z - d) / _MrpFltMelt.w);
 }
@@ -87,6 +88,14 @@ float3 MeltSpace(float3 d, sampler2D noise)
     return c + (MeltStar(d, 90.0) + MeltStar(d.zxy, 37.0) * 1.3) * lerp(float3(0.7, 0.8, 1.0), float3(1.0, 0.9, 0.75), n1);
 }
 
+// 外から溶ける時の空の裾: 地面が先に無くなった地平の下へ、空の絵が滴になって垂れ下がる長さ (d.y の差)
+float MeltHem(float3 d)
+{
+    float2 h = d.xz / max(length(d.xz), 1e-3);
+    float b = MeltNoise(h * 15.0 + 40.0), c = MeltNoise(h * 52.0 + 90.0);
+    return saturate(_MrpFltMelt2.x * 3.0) * (0.012 + 0.05 * b + 0.42 * b * c * c);
+}
+
 // 空: 向き d の絵が天頂から流れ落ちる。run = 絵を下へ流す量 (d.y の差)。返す値が負の所は宇宙
 float MeltSky(float3 d, out float run, out float edge)
 {
@@ -97,7 +106,8 @@ float MeltSky(float3 d, out float run, out float edge)
     // 方角ごとの筋 (円の上の点で読むので、一周して継ぎ目が出ない)
     float a = MeltNoise(h * 4.0 + 20.0), b = MeltNoise(h * 15.0 + 40.0), c = MeltNoise(h * 52.0 + 90.0);
     float col = a * 0.45 + b * 0.35 + c * 0.2;
-    run = s * s * (0.15 + 0.9 * col);
+    // 地平に残った夕暮れの帯は、縁が届くまで流れずに残る (空は上から無くなる)
+    run = s * s * (0.15 + 0.9 * col) * smoothstep(0.0, 0.3, d.y);
     // 抜けた縁の高さ: 天頂 (1) から始まり、筋ごとに遅れて垂れ下がる
     float line_ = 1.08 - 2.4 * s * (0.62 + 0.38 * a) + (0.28 * s + 0.05) * (b - 0.5) - 0.55 * s * pow(c, 3.0);
     // 先の丸い滴: 筋の真ん中ほど長く残る

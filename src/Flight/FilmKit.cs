@@ -102,6 +102,19 @@ internal static class FilmKit
         _voters = solo ? (byte)1 : (byte)CountPeople(null);
         _voted = false;
         _onAll = onAll;
+        ClearNotices();
+    }
+
+    // 直前まで出ていた知らせの字を片付ける (HUD を隠しても左下に残り、映像の頭に重なる)
+    private static void ClearNotices()
+    {
+        var hud = Vanilla.Hud;
+        if (!hud || !hud.Notifier) return;
+        var list = hud.Notifier.activeMessages;
+        if (list == null) return;
+        // 壊れた時に本編が一覧から自分で外す
+        for (int i = list.Count - 1; i >= 0; i--)
+            if (list[i]) UnityEngine.Object.Destroy(list[i].gameObject);
     }
 
     internal static void VoteEnd()

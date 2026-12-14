@@ -112,10 +112,11 @@ Shader "MRP/FlightNight"
                 float mRun, mEdge, mOpen = MeltSky(d, mRun, mEdge);
                 // 地平より下は、視線の先の地面が溶けて抜けていれば、その穴の向こうの宇宙
                 bool hole = mOpen < 0.0;
-                if (!hole && _MrpFltMelt.w > 0.0 && d.y < -0.001)
+                if (!hole && _MrpFltMelt.w != 0.0 && d.y < -0.001)
                 {
                     float far_ = (_WorldSpaceCameraPos.y - _MrpFltMelt2.z) / -d.y;
                     hole = MeltAt(_WorldSpaceCameraPos.xz + d.xz * far_) > 0.45;
+                    if (hole && _MrpFltMelt.w < 0.0) hole = -d.y > MeltHem(d);
                 }
                 if (hole) return fixed4(MeltSpace(d, _Noise), 1);
                 if (mRun > 0.0) { d.y += mRun; d = normalize(d); }
@@ -191,7 +192,7 @@ Shader "MRP/FlightNight"
                 if (_MrpFltMelt2.x > 0.0)
                 {
                     // 流れる絵は筋ごとに黒い液へ沈み、縁は厚みの照りが細く光る
-                    float ink = saturate(_MrpFltMelt2.x * 1.9 - 0.25) * (0.55 + 0.45 * saturate(mRun * 1.4));
+                    float ink = saturate(_MrpFltMelt2.x * 1.9 - 0.25) * (0.55 + 0.45 * saturate(mRun * 1.4)) * smoothstep(0.02, 0.3, d.y);
                     c = lerp(c, float3(0.0045, 0.0035, 0.006), ink);
                     c += float3(0.10, 0.11, 0.17) * (mEdge * mEdge * 0.7);
                 }

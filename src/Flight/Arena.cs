@@ -1276,6 +1276,7 @@ internal static unsafe class Arena
         if (_dummyBeamT >= 0f) DummyBeam(Time.deltaTime);
         // 化物の大技の反り (どの画面でも大技の経過時間から)。化物の番号は前のフレームの描く所で見つけた物
         if (_bossK >= 0) FlightNative.Aux(_world, _bossK, FlightNative.AuxRear, FlightCine.BodyOn ? FlightCine.BodyRear : Rites.BodyRear);
+        if (_bossK >= 0 && FlightCine.BodyOn) FlightNative.Aux(_world, _bossK, FlightNative.AuxHatch, FlightCine.BodyJaw);
         Bloom.Tick(_world);
         FlightNative.Frame(&a);
         if (_partPtr != null) Shader.SetGlobalVectorArray(_partsId, _partArr);
