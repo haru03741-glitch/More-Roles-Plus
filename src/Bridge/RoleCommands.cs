@@ -750,8 +750,29 @@ internal static class RoleCommands
             if (a.Length >= 3 && a[0] == "peel" && byte.TryParse(a[1], out byte aid) && byte.TryParse(a[2], out byte pid))
                 Roles.Impostor.Abyss.HostTestPeel(aid, pid, a.Length >= 4 && float.TryParse(a[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float rate) ? rate : 7f);
             else if (a.Length >= 3 && a[0] == "cut" && byte.TryParse(a[1], out byte cid) && byte.TryParse(a[2], out byte sid))
-                Roles.Impostor.Abyss.HostTestCut(cid, sid);
+                CasketWork.HostBot(cid, sid);
             reply($"OK abyss {Roles.Impostor.Abyss.Describe()}");
+        });
+
+        TestBridge.Register("casket", "[open <場の人> | root <番号> <秒> | drag <番号> <x> <y> <秒> [持つ秒] | nail <番号> [秒] | hold <秒> | auto [手順の間の秒] | tap [場の人] | shake | close] 棺の作業の窓: 開く・根を引く (短い秒ほどちぎれる)・根の先を窓のその位置まで動かして離す・釘 (秒なしは帯の芯で離す)・蓋を押さえる・中から叩く", (args, reply) =>
+        {
+            var a = args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+            float N(int k, float def) => a.Length > k && float.TryParse(a[k], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : def;
+            bool ok = true;
+            if (a.Length > 0)
+                switch (a[0])
+                {
+                    case "open": ok = UI.CasketWindow.Show((byte)N(1, 255f)); if (ok) CasketWork.Send((byte)N(1, 255f), CasketWork.Op.Join); break;
+                    case "root": ok = UI.CasketWindow.TestRoot((int)N(1, -1f), N(2, 2.6f)); break;
+                    case "drag": ok = UI.CasketWindow.TestDrag((int)N(1, -1f), N(2, 0f), N(3, 0f), N(4, 1.5f), N(5, 0.5f)); break;
+                    case "nail": ok = UI.CasketWindow.TestNail((int)N(1, -1f), N(2, 0f)); break;
+                    case "hold": ok = UI.CasketWindow.TestHold(N(1, 9f)); break;
+                    case "auto": ok = UI.CasketWindow.TestAuto(N(1, 0.4f)); break;
+                    case "tap": CasketWork.DebugTap((byte)N(1, PlayerControl.LocalPlayer.PlayerId)); break;
+                    case "shake": ok = CasketWork.HostShake(out _); break;
+                    case "close": UI.CasketWindow.Close(); break;
+                }
+            reply($"{(ok ? "OK" : "ERR")} casket {CasketWork.Describe()}");
         });
 
         TestBridge.Register("tug", "[毎秒の連打] 綱引きの画面が出ている間、自分の端末で毎秒この回数だけ押したことにする (0 で止める・引数なしで今の状態)", (args, reply) =>

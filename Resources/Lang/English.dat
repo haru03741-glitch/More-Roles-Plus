@@ -2557,8 +2557,17 @@ RiteFilm.SkipTouch: Tap to skip ({n}/{max})
 RiteFilm.Skipping: Skips when everyone agrees ({n}/{max})
 Abyss.Peeled: You were torn away. No rite until the next meeting ends
 Abyss.PeeledBy: The one performing the rite was {name}
-Abyss.Cut: Sever
-Abyss.CutSeconds: Time to Sever a Sacrifice Site
+Casket.Open: Open Coffin
+Casket.Tap: Knock from Inside
+Casket.Full: Two people are already opening this coffin
+Casket.Shaken: The ship lurched and you lost your grip on the coffin
+Casket.Hint.Root: Pull a root slowly by its tip. Too fast and it snaps loudly
+Casket.Hint.Nail: Hold on a nail and release when the needle is inside the band
+Casket.Hint.Locked: Remove both roots on this side before pulling the nails
+Casket.Hint.Wait: Your side is done. Waiting for the other side
+Casket.Hint.Lid: Keep pushing to slide the lid off
+Casket.Mate.Left: You have the left side · {name} has the right
+Casket.Mate.Right: You have the right side · {name} has the left
 Captive.Missing: Missing
 Captive.Taken: You have been taken. You return when your captor falls
 Captive.Freed: You are free

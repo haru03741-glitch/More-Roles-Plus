@@ -36,10 +36,12 @@ internal static class CoffinArt
     {
         internal GameObject Go;
         internal SpriteRenderer Body;
-        internal int Frame;
+        internal int Frame, Stage;
     }
 
-    private static Sprite[] _seq, _site;
+    private static Sprite[] _seq;
+    // 生贄の場の絵 (開ける作業の進みごと): 0 = 根に抱かれたまま・1 = 根が 1 本外れた・2 = 根が全部外れた・3 = 蓋がずれた
+    private static readonly Sprite[][] _site = new Sprite[4][];
     private static readonly Dictionary<byte, Site> Sites = new();
     private static int _siteTick;
 
@@ -66,11 +68,19 @@ internal static class CoffinArt
         return _seq = list;
     }
 
-    private static Sprite[] SiteFramesOf()
+    private static Sprite SiteSheet(int stage) => stage switch
     {
-        if (_site != null && _site[0]) return _site;
-        var tex = ButtonIcons.Load("abyss_coffin_site", Ppu, FxMath.V2(0.5f, 0.5f)).texture;
-        return _site = Cut(tex, SiteCols, SiteRows, SiteFrames, FxMath.V2(SitePivotX, SitePivotY), new Sprite[SiteFrames], 0);
+        1 => ButtonIcons.Load("abyss_coffin_site_b", Ppu, FxMath.V2(0.5f, 0.5f)),
+        2 => ButtonIcons.Load("abyss_coffin_site_c", Ppu, FxMath.V2(0.5f, 0.5f)),
+        3 => ButtonIcons.Load("abyss_coffin_site_d", Ppu, FxMath.V2(0.5f, 0.5f)),
+        _ => ButtonIcons.Load("abyss_coffin_site", Ppu, FxMath.V2(0.5f, 0.5f)),
+    };
+
+    private static Sprite[] SiteFramesOf(int stage = 0)
+    {
+        if (_site[stage] != null && _site[stage][0]) return _site[stage];
+        var tex = SiteSheet(stage).texture;
+        return _site[stage] = Cut(tex, SiteCols, SiteRows, SiteFrames, FxMath.V2(SitePivotX, SitePivotY), new Sprite[SiteFrames], 0);
     }
 
     private static float Depth(Vector2 at) => (at.y + BodyLift) / 1000f;
@@ -148,12 +158,19 @@ internal static class CoffinArt
         if (Sites.Count == 0 || (_siteTick += ticks) < SiteTicks) return;
         _siteTick = 0;
         if (RewindPlayback.Active) return;
-        var frames = SiteFramesOf();
         foreach (var s in Sites.Values)
         {
             s.Frame = (s.Frame + 1) % SiteFrames;
-            if (s.Body) s.Body.sprite = frames[s.Frame];
+            if (s.Body) s.Body.sprite = SiteFramesOf(s.Stage)[s.Frame];
         }
+    }
+
+    // 開ける作業の進みを外から見える姿にする
+    internal static void SetStage(byte id, int stage)
+    {
+        if (!Sites.TryGetValue(id, out var s) || s.Stage == stage) return;
+        s.Stage = stage;
+        if (s.Body) s.Body.sprite = SiteFramesOf(stage)[s.Frame];
     }
 
     internal static void HideSite(byte id)

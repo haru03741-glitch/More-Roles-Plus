@@ -2557,8 +2557,17 @@ RiteFilm.SkipTouch: 画面に触れて飛ばす ({n}/{max})
 RiteFilm.Skipping: 全員が押すと飛ばす ({n}/{max})
 Abyss.Peeled: 引き剥がされた。次の会議が終わるまで儀式はできない
 Abyss.PeeledBy: 儀式をしていたのは {name} だった
-Abyss.Cut: 断つ
-Abyss.CutSeconds: 生贄の場を断つのにかかる時間
+Casket.Open: 棺を開ける
+Casket.Tap: 中から叩く
+Casket.Full: この棺は 2 人が開けている
+Casket.Shaken: 船が揺れて棺から手が離れた
+Casket.Hint.Root: 根の先を掴んでゆっくり引く。速いとちぎれて大きな音が出る
+Casket.Hint.Nail: 釘を押し続けて、針が帯に入った所で離す
+Casket.Hint.Locked: この側の根を 2 本ともほどくまで釘は抜けない
+Casket.Hint.Wait: こちらの側は済んだ。もう 1 人を待つ
+Casket.Hint.Lid: 蓋を押し続けてずらす
+Casket.Mate.Left: あなたは左側・{name} が右側
+Casket.Mate.Right: あなたは右側・{name} が左側
 Captive.Missing: 行方不明
 Captive.Taken: 囚われた。囚えた者が倒れれば戻れる
 Captive.Freed: 解き放たれた

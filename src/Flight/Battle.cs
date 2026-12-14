@@ -391,8 +391,9 @@ internal static class Battle
         else
         {
             _hostBiteAt = now;
-            // 噛まれた所の部屋が大きく裂ける
-            BlastRoom(Random.Range(0, RoomOf.Length));
+            // 噛まれた所の部屋が大きく裂ける。棺を開けている人がいれば、その部屋が揺れて手が離れる (部屋の壊れる所は棺から離す)
+            if (CasketWork.HostShake(out var casket)) BlastRoom(SectorAt(casket), casket);
+            else BlastRoom(Random.Range(0, RoomOf.Length));
         }
     }
 
@@ -606,7 +607,18 @@ internal static class Battle
         return null;
     }
 
-    private static void BlastRoom(int sector)
+    // その所の区画 (部屋の外なら -1)
+    private static int SectorAt(Vector2 at)
+    {
+        for (int i = 0; i < RoomOf.Length; i++)
+        {
+            var r = RoomOfSector(i);
+            if (r && r.roomArea.OverlapPoint(at)) return i;
+        }
+        return -1;
+    }
+
+    private static void BlastRoom(int sector, Vector2? away = null)
     {
         var room = RoomOfSector(sector);
         if (!room) return;
@@ -615,8 +627,11 @@ internal static class Battle
         for (int i = 0; i < 8; i++)
         {
             var p = new Vector2(Random.Range(b.min.x, b.max.x), Random.Range(b.min.y, b.max.y));
-            if (room.roomArea.OverlapPoint(p)) { at = p; break; }
+            if (!room.roomArea.OverlapPoint(p) || (away is { } a && (p - a).sqrMagnitude < 6.5f)) continue;
+            at = p;
+            break;
         }
+        if (away is { } keep && (at - keep).sqrMagnitude < 6.5f) return; // 部屋が狭くて離せない時は壊さない (揺れだけ)
         var res = Terrain.TerrainApi.WorldBlast(at, BlastRadius);
         if (!res.Ok) { Plugin.Logger.LogInfo($"battle: room blast refused ({res.Why})"); return; }
         Terrain.TerrainApi.WorldIgnite(at, 0.5f, 0.6f);
