@@ -152,7 +152,7 @@ internal static class DuelShade
         var body = c.currentBodySprite != null ? c.currentBodySprite.BodySprite : null;
         if (body) body.color = FxMath.Rgba(1f, 1f, 1f, body.color.a);
         // ベントの中などで本編が隠している人と、化け物の姿の最中の人の着せ替えは出さない (それぞれ終わる時に戻る)
-        if (pc.Visible && !ImpostorMaw.HidesCosmetics(id)) c.SetBodyCosmeticsVisible(true);
+        if (pc.Visible && !Fx.CosmeticsHold.Others(id, Fx.CosmeticsHold.By.Shade)) c.SetBodyCosmeticsVisible(true);
         if (name && c.nameText) c.nameText.gameObject.SetActive(true);
         if (colorName && c.colorBlindText) c.colorBlindText.gameObject.SetActive(true);
         if (pet) c.SetPetVisible(true);

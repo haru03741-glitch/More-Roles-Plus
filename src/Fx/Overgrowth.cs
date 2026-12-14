@@ -104,7 +104,7 @@ internal static partial class Overgrowth
         bool bare = a > 0.45f;
         if (bare == v.Bare || !v.Pc || v.Pc.cosmetics == null) return;
         v.Bare = bare;
-        v.Pc.cosmetics.SetBodyCosmeticsVisible(!bare);
+        if (bare || !CosmeticsHold.Others(v.Id, CosmeticsHold.By.Vine)) v.Pc.cosmetics.SetBodyCosmeticsVisible(!bare);
         v.Pc.cosmetics.SetPetVisible(!bare);
     }
 
@@ -156,6 +156,12 @@ internal static partial class Overgrowth
     }
 
     // 体に付いている重ね絵 (引き抜かれた後の殻は含めない)
+    internal static bool HidesCosmetics(byte id)
+    {
+        for (int i = 0; i < Live.Count; i++) if (Live[i].Id == id && Live[i].Bare) return true;
+        return false;
+    }
+
     private static Vine Find(byte id)
     {
         for (int i = 0; i < Live.Count; i++) if (Live[i].Id == id && !Live[i].Torn) return Live[i];
@@ -274,7 +280,7 @@ internal static partial class Overgrowth
         // 消した着せ替えを戻す (ベントの中などで本編が隠している人は、出る時に本編が出す)
         if (v.Bare && v.Pc && v.Pc.cosmetics != null && (v.Pc.Visible || v.Pc.Data is { IsDead: true }))
         {
-            v.Pc.cosmetics.SetBodyCosmeticsVisible(true);
+            if (!CosmeticsHold.Others(v.Id, CosmeticsHold.By.Vine)) v.Pc.cosmetics.SetBodyCosmeticsVisible(true);
             v.Pc.cosmetics.SetPetVisible(true);
         }
         Fell(v);

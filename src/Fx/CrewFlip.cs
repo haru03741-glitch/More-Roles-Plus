@@ -82,6 +82,12 @@ internal static partial class CrewFlip
     }
 
     // 流している連番の名前 (流していなければ null)
+    internal static bool HidesCosmetics(byte id)
+    {
+        for (int i = 0; i < Live.Count; i++) if (Live[i].Id == id && Live[i].CosHidden) return true;
+        return false;
+    }
+
     internal static string ClipOf(byte id)
     {
         for (int i = 0; i < Live.Count; i++) if (Live[i].Id == id) return Live[i].C.Name;
@@ -397,7 +403,7 @@ internal static partial class CrewFlip
             // 倒れる流し方では、消す前に今の場所から帽子とバイザーを落とす
             if (hide && s.Fallen) FallenCorpse.ShedCosmetics(s.Pc, true, false);
             s.CosHidden = hide;
-            s.Pc.cosmetics.SetBodyCosmeticsVisible(!hide);
+            if (hide || !CosmeticsHold.Others(s.Id, CosmeticsHold.By.Flip)) s.Pc.cosmetics.SetBodyCosmeticsVisible(!hide);
         }
         if (hide || !s.Cos) return;
         float tx = (s.Flip ? -ax : ax) * s.K, ty = (c.Ay[f] + s.Lift) * s.K;
@@ -479,7 +485,7 @@ internal static partial class CrewFlip
         // ベントの中などで本編が隠している人と、別の演出が着せ替えを隠している人は出さない (それぞれ終わる時に戻る)
         bool show = s.Pc.Visible;
         if (s.SkinHidden && s.Skin) s.Skin.enabled = show;
-        if (s.CosHidden && show && !Roles.ImpostorMaw.HidesCosmetics(s.Id) && !Roles.DuelShade.On(s.Id)) s.Pc.cosmetics.SetBodyCosmeticsVisible(true);
+        if (s.CosHidden && show && !CosmeticsHold.Others(s.Id, CosmeticsHold.By.Flip)) s.Pc.cosmetics.SetBodyCosmeticsVisible(true);
     }
 
     private static Clip Find(string name)

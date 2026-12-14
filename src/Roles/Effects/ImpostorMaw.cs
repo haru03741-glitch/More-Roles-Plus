@@ -361,7 +361,7 @@ internal static unsafe class ImpostorMaw
         if (m.BodyHidden && m.Body && show) m.Body.enabled = true;
         m.BodyHidden = false;
         // 影の人の着せ替えは影が戻す時に出す (ここで出すと一瞬だけ正体が見える)
-        if (m.CosHidden && show && m.Pc.cosmetics != null && !DuelShade.On(m.Pc.PlayerId)) m.Pc.cosmetics.SetBodyCosmeticsVisible(true);
+        if (m.CosHidden && show && m.Pc.cosmetics != null && !Fx.CosmeticsHold.Others(m.Pc.PlayerId, Fx.CosmeticsHold.By.Maw)) m.Pc.cosmetics.SetBodyCosmeticsVisible(true);
         m.CosHidden = false;
     }
 

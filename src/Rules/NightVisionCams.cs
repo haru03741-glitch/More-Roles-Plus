@@ -165,6 +165,8 @@ internal static class NightVisionCams
         }
     }
 
+    internal static bool HidesCosmetics(byte id) => HiddenCosmetics.Count > 0 && HiddenCosmetics.Contains(id) || PendingCosmetics.Count > 0 && PendingCosmetics.Contains(id);
+
     // 帽子・バイザー・服を戻す。見えていない人 (ベントの中など) は見えるようになってから戻す
     private static void RestoreCosmetics()
     {
@@ -172,7 +174,7 @@ internal static class NightVisionCams
         foreach (var p in PlayerControl.AllPlayerControls)
         {
             if (!p || !PendingCosmetics.Contains(p.PlayerId) || p.cosmetics == null) continue;
-            if (!p.Visible) continue;
+            if (!p.Visible || Fx.CosmeticsHold.Others(p.PlayerId, Fx.CosmeticsHold.By.Night)) continue;
             p.cosmetics.SetBodyCosmeticsVisible(true);
             PendingCosmetics.Remove(p.PlayerId);
         }
