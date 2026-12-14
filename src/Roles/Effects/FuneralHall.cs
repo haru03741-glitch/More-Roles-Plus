@@ -562,12 +562,21 @@ internal static class FuneralHall
     private static (float red, float lamp, float melt, float drain, bool black) _lit3;
     private static float _drain; // 儀式が成った後、灯りと花の赤が木へ吸われた分 (0〜1)
 
+    // 人と物に重ねている、儀式の会場の灯りの色
+    internal static Color Wash => Tint[RiteRoom] ? Tint[RiteRoom].color : default;
+
     // 会場の灯りを沈め、祭壇の彼岸花の赤を抜く。1 でも祭壇の奥の赤い逆光は少し残す (木の形が見えるように)
     internal static void SetDrain(float t)
     {
         t = FxMath.Clamp01(t);
         if (FxMath.Abs(t - _drain) < 0.004f && t != 0f && t != 1f || t == _drain) return;
         _drain = t;
+        // 花と遺影は影の板より手前に出してある。木はその上まで伸びるので、木の後ろへ下げる (この間は会場の全体が見えていて、影に隠れない)
+        if (t > 0f && _red && _red.sortingOrder != 0)
+        {
+            _red.sortingOrder = 0;
+            foreach (var p in Portraits) if (p) p.sortingOrder = 0;
+        }
         if (_red) _red.color = FxMath.Rgba(1f - 0.6f * t, 1f - 0.6f * t, 1f - 0.6f * t, _redA * _redMul * (1f - 0.75f * t));
         Light();
     }
@@ -583,7 +592,7 @@ internal static class FuneralHall
         _lit3 = now;
         // 溶け始めたら赤い全景を引き、溶ける絵の側を赤く染めて引き継ぐ
         float keep = 1f - FxMath.Clamp01(_meltShown / 0.12f);
-        float dim = 1f - 0.45f * _drain;
+        float dim = 1f - 0.3f * _drain;
         if (_rage) _rage.color = FxMath.Rgba(dim, dim, dim, _redness * keep);
         for (int i = 0; i < _roomN; i++)
         {

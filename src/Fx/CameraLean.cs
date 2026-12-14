@@ -12,6 +12,7 @@ internal static class CameraLean
     private static Camera _cam;
     private static Vector2 _baseOffset;
     private static float _baseSize, _setSize, _x, _y, _size, _from, _len;
+    private static float _x0, _y0, _size0, _k0;      // 狙いを替えた時に居た所 (そこから滑らかに移る)
     private static bool _on;
     private static readonly List<AspectPosition> Pinned = new();
     private static int _shipGen;
@@ -31,6 +32,8 @@ internal static class CameraLean
         _from = Time.time;
         _len = FxMath.Max(0.01f, seconds);
         _shipGen = Terrain.GameClock.ShipGen;
+        _x0 = _y0 = _k0 = 0f;
+        _size0 = 1f;
         _on = true;
         if (_size == 1f) return;
         foreach (var a in Object.FindObjectsOfType<AspectPosition>())
@@ -39,6 +42,27 @@ internal static class CameraLean
             a.enabled = false;
             Pinned.Add(a);
         }
+    }
+
+    // 寄せている途中で狙いを替える。zoom は元の広さに対する比 (1 より大きければ引く)
+    internal static void Aim(float x, float y, float zoom, float seconds)
+    {
+        if (!_on) return;
+        float k = Ease();
+        _x0 = _x0 * (1f - k) + _x * k;
+        _y0 = _y0 * (1f - k) + _y * k;
+        _size0 += (_size - _size0) * k;
+        _k0 += (1f - _k0) * k;
+        if (_size != 1f) _size = zoom; // 広さに触らない人はそのまま
+        _x = x; _y = y;
+        _from = Time.time;
+        _len = FxMath.Max(0.01f, seconds);
+    }
+
+    private static float Ease()
+    {
+        float k = FxMath.Clamp01((Time.time - _from) / _len);
+        return k * k * (3f - 2f * k);
     }
 
     internal static void Stop()
@@ -61,13 +85,14 @@ internal static class CameraLean
         if (!_on) return;
         var lp = PlayerControl.LocalPlayer;
         if (!_follow || !lp || MeetingHud.Instance || _shipGen != Terrain.GameClock.ShipGen || (_size != 1f && Zoom.Zoomed)) { Stop(); return; }
-        float k = FxMath.Clamp01((Time.time - _from) / _len);
-        k = k * k * (3f - 2f * k);
+        float k = Ease();
         var p = lp.transform.position;
-        _follow.Offset = FxMath.V2(_baseOffset.x + (_x - p.x) * k, _baseOffset.y + (_y - p.y) * k);
+        // x0・y0 は「狙い × 効き」で持つ: 効きの残り (k0) の分だけ自分の位置を引く
+        float hold = _k0 + (1f - _k0) * k;
+        _follow.Offset = FxMath.V2(_baseOffset.x + _x0 * (1f - k) + _x * k - p.x * hold, _baseOffset.y + _y0 * (1f - k) + _y * k - p.y * hold);
         if (_cam && _size != 1f)
         {
-            _setSize = _baseSize * (1f + (_size - 1f) * k);
+            _setSize = _baseSize * (_size0 + (_size - _size0) * k);
             _cam.orthographicSize = _setSize;
         }
     }

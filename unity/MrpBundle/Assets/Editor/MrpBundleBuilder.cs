@@ -169,7 +169,7 @@ public static class MrpBundleBuilder
         string treePath = Folder + "/overgrowtree.mat";
         AssetDatabase.DeleteAsset(treePath);
         var tree = new Material(treeShader) { name = "overgrowtree" };
-        tree.SetTexture("_TreeTex", GrowMap("Assets/Textures/overgrow_tree.png", true, true));
+        tree.SetTexture("_TreeTex", GrowMap("Assets/Textures/overgrow_tree.png", true, true, 4096));
         tree.SetTexture("_TreeTime", GrowMap("Assets/Textures/overgrow_tree_time.png", false, false));
         AssetDatabase.CreateAsset(tree, treePath);
         Tag(treePath);
@@ -430,7 +430,7 @@ public static class MrpBundleBuilder
     }
 
     // 呑まれる絵の層と、現れる時刻・流れのずれ。packed = 圧縮してよい (時刻とずれは値がそのまま形になるので圧縮しない)
-    private static Texture2D GrowMap(string path, bool mips, bool packed)
+    private static Texture2D GrowMap(string path, bool mips, bool packed, int size = 2048)
     {
         var importer = (TextureImporter)AssetImporter.GetAtPath(path);
         if (importer == null)
@@ -447,9 +447,9 @@ public static class MrpBundleBuilder
         importer.wrapMode = TextureWrapMode.Clamp;
         importer.filterMode = mips ? FilterMode.Trilinear : FilterMode.Bilinear;
         importer.npotScale = TextureImporterNPOTScale.None;
-        importer.maxTextureSize = 2048;
-        importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Standalone", overridden = true, maxTextureSize = 2048, format = packed ? TextureImporterFormat.BC7 : TextureImporterFormat.RGBA32 });
-        importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 2048, format = packed ? TextureImporterFormat.ASTC_4x4 : TextureImporterFormat.RGBA32 });
+        importer.maxTextureSize = size;
+        importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Standalone", overridden = true, maxTextureSize = size, format = packed ? TextureImporterFormat.BC7 : TextureImporterFormat.RGBA32 });
+        importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = size, format = packed ? TextureImporterFormat.ASTC_4x4 : TextureImporterFormat.RGBA32 });
         importer.SaveAndReimport();
         return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
     }

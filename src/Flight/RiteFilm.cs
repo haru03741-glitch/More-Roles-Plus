@@ -28,7 +28,7 @@ internal static class RiteFilm
     private const float VoteAfter = 2f;
     private const float LurchSec = 5.1f;        // 船の揺れの長さ。3D に入る時刻までの残りは、揺れ出す前の静けさ
     // 会場の中の人の時間割 (深淵の絵と同じ時計): 顔が塞がる 0〜 → 会場が揺れ出す → 幹がねじり上がる
-    private const float HallLurch = 1.7f, TreeFrom = 2.1f, TreeSec = 2.5f, HallMelt = 1.0f;
+    private const float HallLurch = 1.2f, TreeFrom = 1.7f, TreeSec = 3.1f, HallMelt = 0.95f;
 
     private static float CutSec => CutLen + Gap;                            // 深淵が 3D に入る時刻
     private static float ShipSec => CutSec + AbyssFirst - ShipFirst;        // ほかの人が 3D に入る時刻 (どちらも同じ時刻に 2 本目へ移る)
@@ -36,7 +36,7 @@ internal static class RiteFilm
 
     internal static bool On { get; private set; }
     internal static byte AbyssId { get; private set; } = 255;
-    private static bool _brief, _mine, _entered, _cutPlayed, _left, _voted, _melting, _inHall;
+    private static bool _brief, _mine, _entered, _cutPlayed, _left, _voted, _melting, _inHall, _pulled;
     private static double _start, _end;
     private static Vector2 _husk;
     private static int _shipGen;
@@ -138,7 +138,8 @@ internal static class RiteFilm
         {
             // 影に隠れた祭壇の前まで見せ、木へ寄る。深淵の絵と違って、マップの上の出来事として見せる
             Arena.HoldHud(true);
-            CameraLean.Begin(FuneralHall.RiteX, FuneralHall.RiteY + 1.0f, 0.62f, 3.4f);
+            CameraLean.Begin(FuneralHall.RiteX, FuneralHall.RiteY + 0.2f, 0.7f, 1.7f);
+            _pulled = false;
             Hearing.Self("abyss_tree", 0.95f);
         }
         else ShipLurch.Begin(ShipSec + 0.3f, LurchSec - ShipSec);
@@ -230,9 +231,11 @@ internal static class RiteFilm
         if (_inHall)
         {
             Annex.SightMul = 1f + 2f * FxMath.Clamp01(t / 1.2f);
-            if (!ShipLurch.On && t >= HallLurch && t < ShipSec) ShipLurch.Begin(ShipSec - t + 0.3f, 0f, 0.3f);
+            if (!ShipLurch.On && t >= HallLurch && t < ShipSec) ShipLurch.Begin(ShipSec - t + 0.3f, 0f, 0.3f, 2.2f);
+            // 顔が塞がる所まで寄った後、木に押されるように引いて見上げる
+            if (!_pulled && t >= TreeFrom + 0.15f) { _pulled = true; CameraLean.Aim(FuneralHall.RiteX, FuneralHall.RiteY + 2.1f, 1.06f, TreeSec * 0.85f); }
             float k = FxMath.Clamp01((t - TreeFrom) / TreeSec);
-            Overgrowth.Rise(AbyssId, k * (0.45f + 0.55f * k)); // 裾はゆっくり、幹から上は一気に
+            Overgrowth.Rise(AbyssId, k * (0.45f + 0.55f * k), FuneralHall.Wash); // 裾はゆっくり、幹から上は一気に
             FuneralHall.SetDrain((t - TreeFrom) / (TreeSec * 0.9f));
         }
         float melt = _inHall ? HallMelt : 1.2f;
