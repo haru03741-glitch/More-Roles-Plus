@@ -205,8 +205,16 @@ public sealed class Abyss : RoleBase
         });
         Overgrowth.Prepare();
         FuneralHall.Register();
-        FuneralHall.Venue.Opened = OnHallOpened;
-        FuneralHall.Venue.Closed = OnHallClosed;
+        FuneralHall.OnOpenClose(OnHallOpened, OnHallClosed);
+        // 会場の設えを決めて、全員に絵を先に読ませる (役職が全員へ配り終わってから)
+        if (AmongUsClient.Instance.AmHost)
+            PortKit.After(2f, () =>
+            {
+                if (All.Count == 0) return;
+                _hallStyle = (byte)System.Random.Shared.Next(FuneralHall.Styles);
+                StyleCall.Send(_hallStyle);
+                FuneralHall.Prepare(_hallStyle);
+            });
         All.Add(this);
         Lifespan.OnRelease(() =>
         {
@@ -244,6 +252,11 @@ public sealed class Abyss : RoleBase
     }
 
     // ---- 葬式会場 ----
+
+    private static byte _hallStyle; // ホスト: この試合の会場の設え
+    private static readonly RemoteCall<byte> StyleCall = new("Abyss.HallStyle", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => FuneralHall.Prepare(v));
+    internal static void HostTestStyle(byte style) { _hallStyle = style; StyleCall.Send(style); FuneralHall.Prepare(style); }
 
     private static readonly List<int> RoomBuf = new();
     private static readonly List<Annex.Door> DoorAll = new();
@@ -289,7 +302,7 @@ public sealed class Abyss : RoleBase
         Captive.Sites(PlayerId, SiteBuf);
         foreach (var (_, at) in SiteBuf) AddRoom(at, FuneralHall.EmptyRoom);
         long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
-        if (!Annex.HostOpen(FuneralHall.Kind, DoorAll)) Plugin.Logger.LogWarning($"[Abyss] hall not opened (doors={DoorAll.Count})");
+        if (!Annex.HostOpen((byte)(FuneralHall.Kind + _hallStyle), DoorAll)) Plugin.Logger.LogWarning($"[Abyss] hall not opened (doors={DoorAll.Count})");
         double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         Plugin.Logger.LogInfo($"[Abyss] hall rooms={RoomBuf.Count} find={(t1 - t0) * ms:F1}ms open={(System.Diagnostics.Stopwatch.GetTimestamp() - t1) * ms:F1}ms");
     }

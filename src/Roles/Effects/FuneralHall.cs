@@ -8,10 +8,14 @@ namespace MoreRolesPlus.Roles;
 // 姿なき深淵の儀式の場 = 葬式会場 (マップの外の別の空間) と、儀式の部屋の入り口に掛かる鯨幕。
 // 会場は 9 × 6.5 の小さな部屋で、口は 4 方向 (南の正面・西・東・北の脇)。奥 (北) の壁に花祭壇、その前に棺があり、棺の前で深淵が儀式をする。
 // 囮の入り口は、同じ形で誰もいない 2 つ目の会場 (離れた所) へつながる。そちらには遺影・煙・読経・咲き変わる花が無い。
+// 設えは 2 つ (和室 = 畳と座布団・現代の斎場 = タイルカーペットと椅子)。口・祭壇・供花の位置は同じで、試合ごとにホストが選ぶ。
+// 灯りは 2 枚の絵を持ち、始めは暗い灯り (蝋燭 / 切れかけの蛍光灯)。儀式の半分で全部の灯りが落ち、祭壇の奥から赤い逆光が点く。
 // 絵 (立体で描いた絵・Resources/Icons/abyss_hall_*.png・abyss_veil_*.png) の原点は会場の中心
 internal static class FuneralHall
 {
-    internal const byte Kind = 1;
+    internal const byte Kind = 1;          // 空間の種類 = Kind + 設えの番号
+    internal const int Styles = 2;
+    private static readonly string[] StyleName = { "wa", "modern" };
 
     // スケルドの北の外。部屋の絵から 24 より離し (歩ける所の地図・損傷の地図の範囲の外)、
     // 本編の位置の同期が運べる範囲 (縦横とも ±50) には収める。範囲の外に置くと、他の人の画面でその人が範囲の端に張り付く
@@ -26,13 +30,24 @@ internal static class FuneralHall
     private const float AltarL = -3.4f, AltarR = 1.4f, AltarB = 2.6f;
     private const float CoffinL = -1.85f, CoffinR = -0.15f, CoffinB = 2.0f;
     private const float CenserL = -1.45f, CenserR = -0.55f, CenserB = 1.8f; // 棺の前の焼香台
-    // 床に立つ物 (供花・行灯・受付の机): 中心と半分の幅・奥行き
-    private static readonly float[] Stands =
+    // 床に立つ物 (設えごと): 中心・当たりの半分の幅と奥行き・絵の半分の幅・足元より下と上の絵の長さ。
+    // 絵は全景にも描いてあり、同じ所を切り出した物を人と同じ奥行きの順に重ねて、後ろへ回った人を隠す
+    private readonly record struct Prop(float X, float Y, float W, float H, float ArtW, float Down, float Up);
+    private static readonly Prop[][] Props = { Furnish(false), Furnish(true) };
+
+    private static Prop[] Furnish(bool modern)
     {
-        -4.05f, 1.95f, 0.16f, 0.12f, 4.08f, 2.7f, 0.16f, 0.12f, 4.08f, 1.15f, 0.16f, 0.12f, 1.9f, 2.35f, 0.16f, 0.12f,
-        -4.05f, 3.05f, 0.14f, 0.1f, 1.85f, 3.05f, 0.14f, 0.1f, -4.05f, -2.5f, 0.14f, 0.1f, 4.05f, -2.5f, 0.14f, 0.1f,
-        3.05f, -2.375f, 0.6f, 0.175f,
-    };
+        var list = new List<Prop>();
+        foreach (var (x, y) in new[] { (-4.05f, 1.95f), (4.08f, 2.7f), (4.08f, 1.15f), (1.9f, 2.35f) }) list.Add(new Prop(x, y, 0.16f, 0.12f, 0.33f, 0.13f, 1.2f));
+        list.Add(new Prop(3.05f, -2.375f, 0.6f, 0.175f, 0.66f, 0.24f, 0.75f));
+        if (!modern)
+            foreach (var (x, y) in new[] { (-4.05f, 3.05f), (1.85f, 3.05f), (-4.05f, -2.5f), (4.05f, -2.5f) }) list.Add(new Prop(x, y, 0.14f, 0.1f, 0.19f, 0.12f, 1.05f));
+        else
+            foreach (float x in new[] { -3.15f, -2.4f, 0.4f, 1.15f, 1.9f })
+                foreach (float y in new[] { -1.9f, -0.9f, 0.1f })
+                    if (x < 1.5f || y < -0.5f) list.Add(new Prop(x, y, 0.21f, 0.13f, 0.27f, 0.17f, 0.64f));
+        return list.ToArray();
+    }
     private const int ShipLayer = 9, ShadowLayer = 10;
     private const float BodyLift = 0.3636f;
 
@@ -58,6 +73,8 @@ internal static class FuneralHall
     internal const float RiteX = Cx + SouthX, RiteY = Cy + 1.25f;
 
     private static Annex.Venue _venue;
+    private static readonly Annex.Venue[] Venues = new Annex.Venue[Styles];
+    private static int _style;
     private static SpriteRenderer _red;
     private static int _bloomStep = -1;
     private static float _redA, _redMul = 1f;     // 祭壇の彼岸花の濃さ (儀式の進み) と、会場が溶ける間に薄める分
@@ -65,37 +82,59 @@ internal static class FuneralHall
     internal static void Register()
     {
         if (_venue != null) return;
-        _venue = new Annex.Venue
+        for (int i = 0; i < Styles; i++)
+        {
+            int style = i;
+            Venues[i] = NewVenue((root, doors) => Build(root, doors, style));
+            Annex.Register((byte)(Kind + i), Venues[i]);
+        }
+        _venue = Venues[0];
+    }
+
+    private static Annex.Venue NewVenue(System.Action<Transform, List<Annex.Door>> build)
+    {
+        var venue = new Annex.Venue
         {
             X = Cx, Y = Cy + 0.25f, HalfW = 4.5f + Stub + 0.5f, HalfH = 3.25f + Stub + 0.5f,
-            Vision = 0.75f, Build = Build, View = View, HoldsCritical = true,
+            Vision = 0.75f, Build = build, View = View, HoldsCritical = true,
             OpenSeconds = OpenSeconds, CloseSeconds = CloseSeconds, CloseReturn = CloseReturn,
             Reveal = Reveal, Frame = Frame, Passed = Passed, Cut = true,
         };
-        _venue.Rooms = new Vector2[] { default, new Vector2(EmptyDx, 0f) };
-        _venue.Mouths[0] = new Annex.Door { X = Cx + SouthX, Y = Cy + B, Half = MouthHalf, Dir = 0 };
-        _venue.Mouths[1] = new Annex.Door { X = Cx + L, Y = Cy + SideY, Half = MouthHalf, Dir = 1 };
-        _venue.Mouths[2] = new Annex.Door { X = Cx + NorthX, Y = Cy + T, Half = MouthHalf, Dir = 2 };
-        _venue.Mouths[3] = new Annex.Door { X = Cx + R, Y = Cy + SideY, Half = MouthHalf, Dir = 3 };
-        Annex.Register(Kind, _venue);
-        // 絵は儀式が始まった瞬間ではなく、役職が付いた試合の始めに読んでおく (始まった時に読むと 40ms ほど止まる)
-        MeltSprites();
-        BaseSprite(); GlowSprite(); RedSprite();
+        venue.Rooms = new Vector2[] { default, new Vector2(EmptyDx, 0f) };
+        venue.Mouths[0] = new Annex.Door { X = Cx + SouthX, Y = Cy + B, Half = MouthHalf, Dir = 0 };
+        venue.Mouths[1] = new Annex.Door { X = Cx + L, Y = Cy + SideY, Half = MouthHalf, Dir = 1 };
+        venue.Mouths[2] = new Annex.Door { X = Cx + NorthX, Y = Cy + T, Half = MouthHalf, Dir = 2 };
+        venue.Mouths[3] = new Annex.Door { X = Cx + R, Y = Cy + SideY, Half = MouthHalf, Dir = 3 };
+        return venue;
+    }
+
+    // 開いた時と閉じた時に呼ぶ物 (どの設えでも同じ)
+    internal static void OnOpenClose(System.Action opened, System.Action closed)
+    {
+        foreach (var v in Venues) { v.Opened = opened; v.Closed = closed; }
+    }
+
+    // 絵は儀式が始まった瞬間ではなく、試合の始めに設えが決まった時に読んでおく (始まった時に読むと 40ms ほど止まる)
+    internal static void Prepare(int style)
+    {
+        if (style < 0 || style >= Styles) return;
+        Register();
+        MeltSprites(style);
+        Art(style, "a"); Art(style, "b"); PropSprites(style, false); PropSprites(style, true); GlowSprite(style); RedSprite();
         _creep ??= ButtonIcons.Frames("abyss_rite_creep", CreepFrames, Ppu);
         for (int k = 0; k < FrontWidth.Length; k++) VeilSprite($"abyss_veil_f{k}", FrontPivotX[k], FrontPivotY[k]);
         for (int k = 0; k < SideLength.Length; k++) VeilSprite($"abyss_veil_s{k}", SidePivotX[k], SidePivotY[k]);
         ButtonIcons.Load("abyss_hall_portrait", Ppu, FxMath.V2(0.5f, PortraitPivotY));
     }
 
-    private static Sprite BaseSprite() => ButtonIcons.Load("abyss_hall_base", Ppu, FxMath.V2(BasePivotX, BasePivotY));
-    private static Sprite GlowSprite() => ButtonIcons.Load("abyss_hall_glow", Ppu / 4f, FxMath.V2(BasePivotX, BasePivotY));
+    private static Sprite Art(int style, string part) => ButtonIcons.Load($"abyss_hall_{StyleName[style]}_{part}", Ppu, FxMath.V2(BasePivotX, BasePivotY));
+    private static Sprite GlowSprite(int style) => ButtonIcons.Load($"abyss_hall_{StyleName[style]}_glow", Ppu / 4f, FxMath.V2(BasePivotX, BasePivotY));
     private static Sprite RedSprite() => ButtonIcons.Load("abyss_hall_red", Ppu, FxMath.V2(RedPivotX, RedPivotY));
     private static Sprite VeilSprite(string art, float pivotX, float pivotY) => ButtonIcons.Load(art, Ppu, FxMath.V2(pivotX, pivotY));
 
-    internal static Annex.Venue Venue => _venue;
-
-    private static void Build(Transform root, List<Annex.Door> doors)
+    private static void Build(Transform root, List<Annex.Door> doors, int style)
     {
+        _style = style;
         Veils.Clear();
         _lit = -1f;
         _hallRoot = root;
@@ -136,9 +175,9 @@ internal static class FuneralHall
             Edge(go, ring, dx);
             if (layer != ShipLayer) continue;
             Edge(go, altar, dx);
-            for (int i = 0; i < Stands.Length; i += 4)
+            foreach (var p in Props[_style])
             {
-                float x = Stands[i], y = Stands[i + 1], w = Stands[i + 2], h = Stands[i + 3];
+                float x = p.X, y = p.Y, w = p.W, h = p.H;
                 Edge(go, new[] { x - w, y - h, x + w, y - h, x + w, y + h, x - w, y + h, x - w, y - h }, dx);
             }
         }
@@ -435,7 +474,7 @@ internal static class FuneralHall
     // 全景を Blender で溶かして描いた 20 コマ (高い所から柔らかくなって垂れ落ち、床で広がって溜まる・流れている所は濡れて照る)。
     // 全景の描画物の絵を差し替えるので、影の板が落ちる材質 (部屋の絵の材質) のまま流れる。開く時は逆に流す (液が立ち上がって固まる)
     private const int MeltFrames = 20, MeltCols = 5, MeltRows = 4;
-    private static Sprite[] _melt;
+    private static readonly Sprite[][] Melts = new Sprite[Styles][];
     // 会場ごとの絵 (0 = 儀式の会場・1 = 誰もいない会場)
     private static int _roomN = 1;
     private static readonly SpriteRenderer[] BaseA = new SpriteRenderer[2], BaseB = new SpriteRenderer[2], Glow = new SpriteRenderer[2], Shroud = new SpriteRenderer[2];
@@ -443,10 +482,10 @@ internal static class FuneralHall
     private static float _meltShown = -1f, _glowMul = 1f;
     private static readonly List<SpriteRenderer> Portraits = new();
 
-    private static Sprite[] MeltSprites()
+    private static Sprite[] MeltSprites(int style)
     {
-        if (_melt != null) return _melt;
-        var sheet = ButtonIcons.Load("abyss_hall_melt", Ppu / 2f, new Vector2(0.5f, 0.5f));
+        if (Melts[style] != null) return Melts[style];
+        var sheet = ButtonIcons.Load($"abyss_hall_{StyleName[style]}_melt", Ppu / 2f, new Vector2(0.5f, 0.5f));
         if (!sheet) return null;
         var tex = sheet.texture;
         int w = tex.width / MeltCols, h = tex.height / MeltRows;
@@ -457,7 +496,7 @@ internal static class FuneralHall
             list[i] = Sprite.Create(tex, new Rect(cx * w, cy * h, w, h), new Vector2(BasePivotX, BasePivotY), Ppu / 2f, 0, SpriteMeshType.FullRect);
             list[i].hideFlags = HideFlags.HideAndDontSave;
         }
-        return _melt = list;
+        return Melts[style] = list;
     }
 
     // melt = 0 固まった会場 〜 1 溶けきった溜まり
@@ -465,7 +504,7 @@ internal static class FuneralHall
     {
         if (melt == _meltShown || !BaseA[0]) return;
         _meltShown = melt;
-        var fr = MeltSprites();
+        var fr = MeltSprites(_style);
         // 行灯の光は灯りが溶けて沈むのに合わせて消える
         _glowMul = 1f - FxMath.Clamp01((melt - 0.45f) / 0.5f);
         for (int i = 0; i < _roomN; i++)
@@ -487,8 +526,8 @@ internal static class FuneralHall
                 b.color = FxMath.Rgba(1f, 1f, 1f, FxMath.Clamp01(f - k));
                 if (!b.enabled) b.enabled = true;
             }
-            if (Glow[i]) Glow[i].color = FxMath.Rgba(1f, 1f, 1f, 0.93f * _glowMul * GlowOf(i));
         }
+        Light();
         // 細かい飾り (祭壇の彼岸花の重ね・棺のまわりの根・遺影・煙) は、溶けた絵が描いているので溶け始めに引く
         bool deco = melt < 0.12f;
         // 根の飾りは次の SetBloom で付け直させる (固まりきった後に出す)
@@ -499,12 +538,100 @@ internal static class FuneralHall
         if (_creepA && !deco) _creepA.enabled = false;
         if (_creepB && !deco) _creepB.enabled = false;
         foreach (var p in Portraits) if (p && p.enabled != deco) p.enabled = deco;
+        foreach (var (p, _, _) in Standing) if (p && p.enabled != deco) p.enabled = deco;
     }
 
     private static float Ease(float t)
     {
         t = FxMath.Clamp01(t);
         return t * t * (3f - 2f * t);
+    }
+
+    // ---- 灯り ----
+    // 始めの灯りの全景の上に、赤い逆光の全景を重ねる (儀式の半分で灯りが落ちてから)。人は、部屋の灯りの色へ少し染める。
+    // 始めの灯りは揺らぐ (和室 = 蝋燭の火・斎場 = 切れかけの蛍光灯)。誰もいない会場は赤くならない
+    private static readonly SpriteRenderer[] Tint = new SpriteRenderer[2];
+    private static readonly List<(SpriteRenderer sr, int room, bool red)> Standing = new(); // red = 赤い逆光の側の絵
+    private static SpriteRenderer _rage;       // 赤い逆光の全景 (儀式の会場だけ)
+    private static float _redness, _lamp = 1f; // 赤さ (0〜1)・始めの灯りの明るさ
+    private const float OutAt = 0.5f, OutSeconds = 0.8f; // 灯りが落ちる儀式の進みと、赤い灯りが点くまでの秒
+    private static float _outFrom = -10f;      // 灯りが落ちた時刻
+    private static bool _outDone;
+    private static bool _blackout;             // 灯りが落ちている間
+    private static (float red, float lamp, float melt, bool black) _lit3;
+
+    // 赤さ: 灯りが落ちるまでは奥がわずかに赤いだけ。点いた時は一気に、その後は終わりへ向けて濃くなる
+    private static float RednessAt(float p) => p < OutAt ? 0.1f * Ease(p / OutAt) : 0.72f + 0.28f * Ease((p - OutAt) / 0.4f);
+    private const float RedR = 0.95f, RedG = 0.2f, RedB = 0.16f; // 溶けた絵を、赤い逆光の絵に合わせる色
+
+    private static void Light()
+    {
+        var now = (_redness, _lamp, _meltShown, _blackout);
+        if (now == _lit3) return;
+        _lit3 = now;
+        // 溶け始めたら赤い全景を引き、溶ける絵の側を赤く染めて引き継ぐ
+        float keep = 1f - FxMath.Clamp01(_meltShown / 0.12f);
+        if (_rage) _rage.color = FxMath.Rgba(1f, 1f, 1f, _redness * keep);
+        for (int i = 0; i < _roomN; i++)
+        {
+            bool black = _blackout && i == RiteRoom;
+            float red = i == RiteRoom ? _redness : 0f, lamp = black ? 0.04f : _lamp + (1f - _lamp) * red;
+            float soak = red * (1f - keep);
+            if (BaseA[i]) BaseA[i].color = Soaked(soak, lamp, 1f);
+            if (BaseB[i]) BaseB[i].color = Soaked(soak, lamp, BaseB[i].color.a);
+            if (Glow[i]) Glow[i].color = FxMath.Rgba(1f, 1f, 1f, 0.93f * _glowMul * lamp * GlowOf(i));
+            if (Tint[i])
+            {
+                bool wa = _style == 0;
+                float r = wa ? 0.05f : 0.02f, g = wa ? 0.015f : 0.045f, b = wa ? 0f : 0.03f, a = wa ? 0.16f : 0.14f;
+                if (black) { Tint[i].color = FxMath.Rgba(0f, 0f, 0f, 0.72f); continue; }
+                Tint[i].color = FxMath.Rgba(r + (0.45f - r) * red, g * (1f - red), b * (1f - red), (a + (0.2f - a) * red) * (1f - FxMath.Clamp01(_meltShown)));
+            }
+        }
+        foreach (var (p, room, red) in Standing)
+            if (p) p.color = red ? FxMath.Rgba(1f, 1f, 1f, _redness) : Soaked(0f, room != RiteRoom ? _lamp : _blackout ? 0.04f : _lamp + (1f - _lamp) * _redness, 1f);
+    }
+
+    private static Color Soaked(float red, float lamp, float a) =>
+        FxMath.Rgba(lamp * (1f + (RedR - 1f) * red), lamp * (1f + (RedG - 1f) * red), lamp * (1f + (RedB - 1f) * red), a);
+
+    private static readonly Sprite[][] PropCut = new Sprite[Styles * 2][];
+
+    private static Sprite[] PropSprites(int style, bool red)
+    {
+        int key = style * 2 + (red ? 1 : 0);
+        if (PropCut[key] != null) return PropCut[key];
+        var tex = Art(style, red ? "props_b" : "props_a").texture;
+        float cx = tex.width * BasePivotX, cy = tex.height * BasePivotY;
+        var list = new Sprite[Props[style].Length];
+        for (int i = 0; i < list.Length; i++)
+        {
+            var p = Props[style][i];
+            var rect = new Rect(cx + (p.X - p.ArtW) * Ppu, cy + (p.Y - p.Down) * Ppu, p.ArtW * 2f * Ppu, (p.Down + p.Up) * Ppu);
+            list[i] = Sprite.Create(tex, rect, new Vector2(0.5f, p.Down / (p.Down + p.Up)), Ppu, 0, SpriteMeshType.FullRect);
+            list[i].hideFlags = HideFlags.HideAndDontSave;
+        }
+        return PropCut[key] = list;
+    }
+
+    // 立っている物: 全景と同じ所を切り出し、足元の高さで人と前後させる
+    private static void Furniture(Transform root, int room, Material roomMat)
+    {
+        for (int side = 0; side < (room == RiteRoom ? 2 : 1); side++)
+        {
+            var cut = PropSprites(_style, side == 1);
+            for (int i = 0; i < cut.Length; i++)
+            {
+                var p = Props[_style][i];
+                var go = FxRoot.New("MrpAnnexHallProp", ShipLayer, root);
+                go.transform.position = FxMath.V3(Cx + _venue.Rooms[room].x + p.X, Cy + p.Y, (Cy + p.Y + BodyLift) / 1000f - side * 0.00002f);
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = cut[i];
+                if (roomMat) sr.sharedMaterial = roomMat;
+                sr.enabled = false;
+                Standing.Add((sr, room, side == 1));
+            }
+        }
     }
 
     private static float GlowOf(int room) => room == RiteRoom ? 1f : EmptyGlow;
@@ -733,7 +860,7 @@ internal static class FuneralHall
         var baseGo = FxRoot.New("MrpAnnexHallBackground", ShipLayer, root);
         baseGo.transform.position = FxMath.V3(x, Cy, FloorZ);
         var bs = baseGo.AddComponent<SpriteRenderer>();
-        bs.sprite = BaseSprite();
+        bs.sprite = Art(_style, "a");
         if (roomMat) bs.sharedMaterial = roomMat;
         BaseA[room] = bs;
         _baseSprite = bs.sprite;
@@ -748,9 +875,19 @@ internal static class FuneralHall
         var glowGo = FxRoot.New("MrpAnnexHallGlow", 0, root);
         glowGo.transform.position = FxMath.V3(x, Cy, GlowZ);
         var glow = Glow[room] = glowGo.AddComponent<SpriteRenderer>();
-        glow.sprite = GlowSprite();
+        glow.sprite = GlowSprite(_style);
         glow.sortingOrder = GlowOrder;
         glow.color = FxMath.Rgba(1f, 1f, 1f, GlowOf(room));
+        Furniture(root, room, roomMat);
+
+        // 人と物を部屋の灯りの色へ染める板 (灯りのにじみより奥)
+        var tintGo = FxRoot.New("MrpAnnexHallTint", 0, root);
+        tintGo.transform.position = FxMath.V3(x, Cy, GlowZ + 0.1f);
+        var tint = Tint[room] = tintGo.AddComponent<SpriteRenderer>();
+        tint.sprite = Dark();
+        tint.sortingOrder = GlowOrder - 4;
+        tint.color = FxMath.Rgba(0f, 0f, 0f, 0f);
+        tintGo.transform.localScale = dark.transform.localScale;
 
         // 灯りが落ちた時の闇 (開く時と閉じる時に、会場ごと暗がりから出て暗がりへ消える)
         var shroudGo = FxRoot.New("MrpAnnexHallShroud", 0, root);
@@ -765,9 +902,14 @@ internal static class FuneralHall
     private static void HallArt(Transform root)
     {
         var roomMat = RoomMaterial();
+        Standing.Clear();
+        _redness = 0f;
+        _lamp = 1f;
+        _blackout = _outDone = false;
+        _lit3 = (-1f, 0f, 0f, false);
         for (int i = 0; i < BaseA.Length; i++)
         {
-            BaseA[i] = BaseB[i] = Glow[i] = Shroud[i] = null;
+            BaseA[i] = BaseB[i] = Glow[i] = Shroud[i] = Tint[i] = null;
             if (i < _roomN) RoomArt(root, i, roomMat);
         }
         _meltShown = -1f;
@@ -775,7 +917,14 @@ internal static class FuneralHall
         _redA = 0f;
         _redMul = 1f;
         Portraits.Clear();
-        MeltSprites();
+
+        // 祭壇の奥からの赤い逆光で照らした全景: 儀式が進むほど濃くなる
+        var rageGo = FxRoot.New("MrpAnnexHallRage", ShipLayer, root);
+        rageGo.transform.position = FxMath.V3(Cx, Cy, FloorZ - 0.002f);
+        _rage = rageGo.AddComponent<SpriteRenderer>();
+        _rage.sprite = Art(_style, "b");
+        if (roomMat) _rage.sharedMaterial = roomMat;
+        _rage.color = FxMath.Rgba(1f, 1f, 1f, 0f);
 
         // 祭壇の彼岸花: 儀式が進むほど濃くなる
         var redGo = FxRoot.New("MrpAnnexHallRed", 0, root);
@@ -802,8 +951,30 @@ internal static class FuneralHall
         int room = Annex.LocalRoom;
         if (room < 0 || room >= _roomN || ++_flickTick < 3 || !Glow[room]) return;
         _flickTick = 0;
-        float k = 0.93f + 0.045f * FxMath.Sin(now * 7.3f) + 0.025f * FxMath.Sin(now * 17.9f + 1.3f);
-        Glow[room].color = FxMath.Rgba(1f, 1f, 1f, k * _glowMul * GlowOf(room));
+        if (_style == 0) _lamp = 0.9f + 0.07f * FxMath.Sin(now * 7.3f) + 0.03f * FxMath.Sin(now * 17.9f + 1.3f);
+        else
+        {
+            // 蛍光灯: 7 秒ほどの周期で、1 秒あまり不規則にまたたく。ほかの間は点いたまま
+            float beat = now - 6.7f * (float)System.Math.Floor(now / 6.7f);
+            _lamp = beat < 1.3f && Hash((int)(now * 14f), 3.1f) < 0.45f ? 0.3f : 1f;
+        }
+        if (room == RiteRoom) Blackout(now);
+        Light();
+    }
+
+    // 儀式の半分を越えたら灯りを落とし、少しの暗闇の後に赤い灯りを点ける
+    private static void Blackout(float now)
+    {
+        if (!_outDone && _riteP >= OutAt && now - _riteSeen < 0.5f)
+        {
+            _outDone = true;
+            // 半分を過ぎてから入ってきた人には、もう点いている赤い灯りを見せる
+            if (_riteP < OutAt + 0.06f) _outFrom = now;
+        }
+        _blackout = now - _outFrom < OutSeconds;
+        _redness = _blackout ? 0f : RednessAt(_riteP);
+        if (_red) _red.enabled = !_blackout;
+        foreach (var p in Portraits) if (p && _meltShown < 0.12f) p.enabled = !_blackout;
     }
 
     private static SpriteRenderer Creep(Transform root, float lift)
@@ -826,6 +997,9 @@ internal static class FuneralHall
         if (step == _bloomStep || !Annex.Open) return;
         _bloomStep = step;
         _redA = step / 40f;
+        if (_blackout && Time.time - _outFrom >= OutSeconds) _blackout = false; // 暗闇の途中で会場を出た人
+        if (!_blackout) _redness = RednessAt(t);
+        Light();
         if (_red) _red.color = FxMath.Rgba(1f, 1f, 1f, _redA * _redMul);
         if (_creep == null || !_creepA || !_creepB) return;
         // 段の間は、次の段の絵を上へ重ねて濃くしていく

@@ -760,7 +760,7 @@ internal static class RoleCommands
             reply($"OK tug open={UI.TugHud.Open} rate={UI.TugHud.TestRate}");
         });
 
-        TestBridge.Register("annex", "[doors | open | shut | place] 別の空間の状態 / doors = 全部の部屋の入り口を割り出して並べる / open = 自分のいる部屋に幕を掛けて会場を開く / shut = 閉じる / place = 自分を祭壇の前へ", (args, reply) =>
+        TestBridge.Register("annex", "[doors | open | shut | place | style <0|1>] 別の空間の状態 / style = 葬儀の会場の設え (0 = 和室・1 = 現代の斎場) / doors = 全部の部屋の入り口を割り出して並べる / open = 自分のいる部屋に幕を掛けて会場を開く / shut = 閉じる / place = 自分を祭壇の前へ", (args, reply) =>
         {
             if (args.Trim() == "doors")
             {
@@ -775,6 +775,12 @@ internal static class RoleCommands
                     foreach (var d in list) sb.Append($" [{d.X:F2},{d.Y:F2} dir={d.Dir} w={d.Half * 2f:F2}]");
                 }
                 reply($"OK annex doors{sb}");
+                return;
+            }
+            if (args.StartsWith("style ") && byte.TryParse(args[6..].Trim(), out byte hallStyle))
+            {
+                Roles.Impostor.Abyss.HostTestStyle(hallStyle);
+                reply($"OK annex style {hallStyle}");
                 return;
             }
             if (args.Trim() == "open")
