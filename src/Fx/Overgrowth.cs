@@ -42,6 +42,7 @@ internal static partial class Overgrowth
         public bool Left;
         public Sprite Drawn;                                // 体の絵に今見えている姿と向き (引かれている間は、重ね絵の元のうずくまった姿と違う)
         public bool DrawnLeft;
+        public Tree Tree;                                   // 木になって伸びた幹と枝 (Overgrowth.Tree)
     }
 
     private static readonly List<Vine> Live = new();
@@ -77,6 +78,7 @@ internal static partial class Overgrowth
         if (v.WitherLen > 0f) return FxMath.Max(0f, v.WitherStart + v.WitherLen - Time.time);
         float from = v.Shown < 0f ? v.Target : v.Shown;
         if (from <= 0.01f) { Remove(v); return 0f; }
+        Fell(v);
         v.Ash = 0f;
         v.WitherFrom = from;
         v.WitherStart = Time.time;
@@ -85,7 +87,7 @@ internal static partial class Overgrowth
     }
 
     // 呑まれきった体から色と顔を消し、ただの木にする (誰だったか分からなくなる)。着せ替えも根の下へ消える。goal = 1 で消えきる
-    private const float AshPerSecond = 0.65f;
+    private const float AshPerSecond = 0.42f;
     internal static void Ashen(byte id, float goal)
     {
         var v = Find(id);
@@ -169,6 +171,7 @@ internal static partial class Overgrowth
 
     private static void Tear(Vine v)
     {
+        Fell(v);
         if (!v.Go) return;
         var root = Roles.FxRoot.Get();
         if (root) v.T.SetParent(root, true);
@@ -274,6 +277,7 @@ internal static partial class Overgrowth
             v.Pc.cosmetics.SetBodyCosmeticsVisible(true);
             v.Pc.cosmetics.SetPetVisible(true);
         }
+        Fell(v);
         if (v.Go) Object.Destroy(v.Go);
         if (v.Mat) Object.Destroy(v.Mat);
         Live.Remove(v);
@@ -349,6 +353,7 @@ internal static partial class Overgrowth
                 v.Shake = 0f;
                 v.T.localPosition = FxMath.V3(0f, 0f, FrontZ);
             }
+            if (v.Tree != null) TickTree(v, on);
             if (!on) continue;
             // 材質へ書くのは値が変わった時だけ
             if (FxMath.Abs(t - v.SentGrow) > 0.0008f) { v.SentGrow = t; v.Mat.SetFloat(GrowId, t); }

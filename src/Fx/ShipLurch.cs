@@ -9,7 +9,7 @@ internal static class ShipLurch
     private const float MaxTilt = 2.6f;       // 傾きの大きさ (度)
     private const float BlackZ = -60f;        // HUD の字より奥・世界より手前
 
-    private static float _from, _len;
+    private static float _from, _len, _gloom = 1f;
     private static bool _on, _tilted, _shake;
     private static FollowerCamera _follow;
     private static GameObject _dark;
@@ -20,8 +20,8 @@ internal static class ShipLurch
 
     internal static bool On => _on;
 
-    // skip = 揺れ始めからこの秒を過ぎた所から始める (seconds は残りの長さ)
-    internal static void Begin(float seconds, float skip = 0f)
+    // skip = 揺れ始めからこの秒を過ぎた所から始める (seconds は残りの長さ・負なら、その秒だけ静かに待ってから揺れ始める)。gloom = 灯りの落ち方 (1 = 大きくちらつく)
+    internal static void Begin(float seconds, float skip = 0f, float gloom = 1f)
     {
         Stop();
         var hud = Vanilla.Hud;
@@ -30,6 +30,7 @@ internal static class ShipLurch
         _from = Time.time - skip;
         _len = seconds + skip;
         _cue = 0;
+        _gloom = gloom;
         _shake = AmongUs.Data.DataManager.Settings.Gameplay.ScreenShake; // 画面の揺れを切っている人には傾けない
         _shipGen = Terrain.GameClock.ShipGen;
         _dark = Roles.FxRoot.NewHud("MrpShipLurchDark");
@@ -89,7 +90,7 @@ internal static class ShipLurch
             float n = FxMath.Sin(t * 31f) * FxMath.Sin(t * 13.7f + 2f) + 0.4f * FxMath.Sin(t * 57f);
             float a = n > 0.35f ? 0.55f * f : 0.12f * f;
             a = FxMath.Max(a, 0.5f * FxMath.Clamp01((t - _len + 1f) / 1f));
-            _darkSr.color = FxMath.Rgba(0f, 0f, 0f, a);
+            _darkSr.color = FxMath.Rgba(0f, 0f, 0f, a * _gloom);
         }
         Cues(t);
     }

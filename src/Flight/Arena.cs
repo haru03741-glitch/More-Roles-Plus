@@ -1108,6 +1108,12 @@ internal static unsafe class Arena
         MonsterViewShownAt = Time.time;
     }
 
+    // 3D に入る前から HUD を隠しておく (映像の頭)。3D に入ればそのまま引き継ぎ、出る時に戻る。入らずに終わる時は偽で戻す
+    internal static void HoldHud(bool hide)
+    {
+        if (!Active) HideHud(hide);
+    }
+
     private static void HideHud(bool hide)
     {
         var hud = Vanilla.Hud;
@@ -2356,6 +2362,6 @@ internal static class FlightHudReshowPatch
 {
     public static void Postfix(bool isActive)
     {
-        if (isActive && Arena.Active) Arena.HudReshown();
+        if (isActive && (Arena.Active || RiteFilm.On)) Arena.HudReshown(); // 映像の頭 (3D に入る前) も隠している
     }
 }

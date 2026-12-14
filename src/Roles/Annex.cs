@@ -93,7 +93,8 @@ internal static class Annex
     internal static bool LocalInside => _localIn;
     internal static int LocalRoom => _localIn ? _localRoom : -1; // 自分がいる部屋 (Venue.Rooms の添字・外なら -1)
     internal const int MaxDoors = 32;
-    internal static float LocalVision => _localIn && _venue != null ? _venue.Vision : 1f;
+    internal static float LocalVision => _localIn && _venue != null ? _venue.Vision * SightMul : 1f;
+    internal static float SightMul = 1f; // 中の人に空間の全体を見せる間だけ、使い手が広げる
     internal static IReadOnlyList<Door> OpenDoors => Doors;
     internal static bool IsInside(byte id) => Inside.ContainsKey(id);
     internal static bool HoldsCritical => _open && _venue.HoldsCritical;
@@ -233,6 +234,7 @@ internal static class Annex
         _open = true;
         _shutAt = -1f;
         _everOpened = true;
+        SightMul = 1f;
         _localIn = false;
         _localRoom = 0;
         _returned = false;

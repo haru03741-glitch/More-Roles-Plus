@@ -482,7 +482,7 @@ public sealed class Abyss : RoleBase
             OnRiteDone(id);
             // 儀式が成った: 映像を流し、終わったら深淵は化物になる (体は抜け殻としてその場に残る)。映像を始められなければすぐ戦いへ
             string no = Flight.RiteFilm.HostBegin(sender, a._riteAt);
-            if (no == null) { PortKit.After(FilmHallSeconds, Annex.HostShutReturning); return; }
+            if (no == null) { PortKit.After(Flight.RiteFilm.HallShutAt, Annex.HostShutReturning); return; }
             Plugin.Logger.LogWarning($"[Abyss] film refused: {no}");
             Annex.HostShut();
             no = Flight.Battle.HostStart(sender, a._riteAt);
@@ -494,9 +494,6 @@ public sealed class Abyss : RoleBase
 
     // 儀式が成った (全員の端末で)。化物になる流れはここへつなぐ
     public static event System.Action<byte> OnRiteCompleted;
-
-    // 会場の中の人に、深淵が木になる所を見せてから閉じる秒
-    private const float FilmHallSeconds = 2f;
 
     // 映像が終わった (全員の端末で)。会議を止めていた分は戦いが引き継ぐ
     internal static void FilmEnded()

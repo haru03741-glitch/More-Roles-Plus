@@ -562,7 +562,7 @@ internal static class TimeRewind
         long now = Environment.TickCount64;
         // 回数と待ち時間を数えるのは、戻すと決まった時だけ
         // 宇宙の化物との戦いの間は戻さない (抜け殻・席の人の体と戦いの状態が食い違う)
-        if (now - _hostLastGo < MinGapMs || _playing || MeetingHud.Instance || Flight.Battle.Active || _count == 0 || !rw.HostAllows()) return;
+        if (now - _hostLastGo < MinGapMs || _playing || MeetingHud.Instance || Flight.Battle.Active || Flight.RiteFilm.On || _count == 0 || !rw.HostAllows()) return;
         _hostLastGo = now;
         float max = Crew.Rewinder.Seconds;
         float back = seconds == 0 ? max : Math.Clamp(seconds, Crew.Rewinder.MinSeconds, max);

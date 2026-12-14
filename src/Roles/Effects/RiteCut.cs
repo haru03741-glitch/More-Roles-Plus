@@ -35,6 +35,8 @@ internal static unsafe class RiteCut
     private static GameObject _root;
     private static Texture2D _tex;
     private static Sprite _sprite;
+    private static SpriteRenderer _sr;
+    private static float _lit = 1f;
     private static long _start;
     private static bool _on;
     private static int _missed;
@@ -95,6 +97,7 @@ internal static unsafe class RiteCut
         if (_sprite) UnityEngine.Object.Destroy(_sprite);
         if (_tex) UnityEngine.Object.Destroy(_tex);
         _root = null;
+        _sr = null;
         _sprite = null;
         _tex = null;
         Plugin.Logger.LogInfo($"[RiteCut] stop shown={_shown}/{_n} missed={_missed}");
@@ -119,6 +122,15 @@ internal static unsafe class RiteCut
         if (!_root.activeSelf) _root.SetActive(true);
     }
 
+    // 絵の明るさ (0 = 真っ暗)
+    internal static void SetLight(float k)
+    {
+        k = FxMath.Clamp01(k);
+        if (!_on || k == _lit || !_sr) return;
+        _lit = k;
+        _sr.color = FxMath.Rgba(k, k, k, 1f);
+    }
+
     private static void Build(HudManager hud)
     {
         _root = FxRoot.NewHud("MrpRiteCut");
@@ -127,7 +139,8 @@ internal static unsafe class RiteCut
         _tex = new Texture2D(_w, _h, TextureFormat.RGB24, false) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
         // 全画面の板は四角のまま (既定だと絵の画素から輪郭の網を作り、主スレッドが止まる)
         _sprite = Sprite.Create(_tex, new Rect(0, 0, _w, _h), FxMath.V2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
-        var sr = _root.AddComponent<SpriteRenderer>();
+        var sr = _sr = _root.AddComponent<SpriteRenderer>();
+        _lit = 1f;
         sr.sprite = _sprite;
         sr.sortingOrder = Order;
         float sh = hud.UICamera.orthographicSize * 2f, sw = sh * hud.UICamera.aspect;

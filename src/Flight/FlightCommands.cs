@@ -300,7 +300,7 @@ internal static class FlightCommands
                     }
                 case "film":
                     {
-                        // film [stat] | start <深淵の番号> [full|brief] (ホスト・儀式を通さずに映像を始める) | vote (自分が飛ばすを押す) | seen <番号> (見た記録を書き換える)
+                        // film [stat] | start <深淵の番号> [full|brief] (ホスト・儀式を通さずに映像を始める) | vote (自分が飛ばすを押す) | seen <番号> (見た記録を書き換える) | gap <秒> (木になる絵と花の間の暗い間・全員の端末で同じにする)
                         string op = args.Length > 1 ? args[1] : "stat";
                         if (op == "start" && args.Length > 2 && byte.TryParse(args[2], out byte who))
                         {
@@ -311,6 +311,7 @@ internal static class FlightCommands
                         }
                         if (op == "vote") RiteFilm.TestVote();
                         if (op == "seen" && args.Length > 2 && int.TryParse(args[2], out int sv)) Plugin.RiteFilmSeen.Value = sv;
+                        if (op == "gap" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float gap)) RiteFilm.Gap = Math.Clamp(gap, 0f, 6f);
                         reply("OK flight film " + RiteFilm.Stat());
                         return;
                     }

@@ -240,6 +240,7 @@ public class Ticker : MonoBehaviour
     private void LateUpdate()
     {
         long t = Bridge.Perf.Begin();
+        Fx.CameraLean.Tick();
         Fx.ShipLurch.Tick(); // 本編のカメラが人に付いた後
         Terrain.TerrainWarm.LateTick(); // 船が出たフレームだけ準備をまとめて (読み込みの止まりに重ねる)
         t = Bridge.Perf.Lane(25, t);

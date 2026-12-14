@@ -10,20 +10,29 @@ using UnityEngine;
 namespace MoreRolesPlus.Flight;
 
 // 儀式が成ってから化物との戦いが始まるまでの映像。全員に全画面で流し、その間は誰も動けず、会議もキルも起きない。
-//   深淵: 会場の中で木になって床の下へ落ちる絵 (RiteCut) → 化物の側から見た船との追いかけ合い → 街での咆哮
+//   深淵: 会場の中で木になって床の下へ落ちる絵 (RiteCut) → 真っ暗で音の無い間 → 化物の側から見た船との追いかけ合い → 街での咆哮
+//   会場の中の人: 目の前で、同じ時刻に同じ木になるのをマップの上で見る (Overgrowth.Rise) → 宇宙 → …
 //   ほかの人: 船が大きく揺れる (2D) → 液が固まって幕になる宇宙 → 船の側から見た追いかけ合い → 街での咆哮
 // どちらも同じ時刻に終わる。まだ見ていない人が 1 人でもいれば全部、全員が見ていれば短い版。全部流す時も、全員が押せば飛ばせる。
 // 3D の場面は戦いとは別に入る (船の位置や傷の電文は送らない)。戦いはホストが映像の後に始める (ホストが替わっていれば新しいホスト)
 internal static class RiteFilm
 {
-    private const byte Version = 1;             // 映像を作り直したら上げる (見た人にも、もう一度全部流す)
-    private const float ShipSec = 4.2f;         // 船の中の揺れ → 3D へ
-    private const float CutSec = 7.4f;          // 深淵の絵 → 3D へ
+    private const byte Version = 2;             // 映像を作り直したら上げる (見た人にも、もう一度全部流す)
+    private const float CutLen = 7.58f;         // 深淵の絵の長さ
+    private const float CutFade = 0.4f;         // 絵の終わりを暗くする秒
+    private const float CutOpen = 1f;           // 暗い間の後、花が暗がりから現れる秒
+    internal static float Gap = 2f;             // 深淵の絵が終わってから、花が映り始めるまでの真っ暗な間
     private const float ShipFirst = 50.87f, AbyssFirst = 47.67f, SecondLen = 20.33f; // 3D の 1 本目 (船の側・化物の側) と 2 本目の長さ
     private const float BriefGate = 5.8f, BriefEye = 2.6f, RoarFrom = 14.9f, RoarLen = 2.4f; // 短い版: 1 本目の頭 (船の側・化物の側) と、2 本目の咆哮の所
     private const float Margin = 1.6f;          // 場面の読み込みの遅れと、3D から戻って明けるまで
     private const float VoteAfter = 2f;
-    private const float HallSec = 2f;           // 会場の中の人に、木になる所を見せておく秒
+    private const float LurchSec = 5.1f;        // 船の揺れの長さ。3D に入る時刻までの残りは、揺れ出す前の静けさ
+    // 会場の中の人の時間割 (深淵の絵と同じ時計): 顔が塞がる 0〜 → 会場が揺れ出す → 幹がねじり上がる
+    private const float HallLurch = 1.7f, TreeFrom = 2.1f, TreeSec = 2.5f, HallMelt = 1.0f;
+
+    private static float CutSec => CutLen + Gap;                            // 深淵が 3D に入る時刻
+    private static float ShipSec => CutSec + AbyssFirst - ShipFirst;        // ほかの人が 3D に入る時刻 (どちらも同じ時刻に 2 本目へ移る)
+    internal static float HallShutAt => ShipSec + 0.4f;                     // 会場を閉じる時刻 (中の人の画面が 3D に覆われてから)
 
     internal static bool On { get; private set; }
     internal static byte AbyssId { get; private set; } = 255;
@@ -110,9 +119,10 @@ internal static class RiteFilm
         _shipGen = Terrain.GameClock.ShipGen;
         _start = FlightWire.Mono();
         _end = _start + (brief ? BriefLen : FullLen) + Margin;
-        _inHall = !_mine && Annex.LocalInside;
+        _inHall = !_mine && Annex.LocalRoom == FuneralHall.RiteRoom;
         if (Arena.Active) Arena.Exit();
         if (Minigame.Instance) Minigame.Instance.Close();
+        if (Vanilla.Chat is { } chat && chat.IsOpenOrOpening) chat.ForceClosed();
         var hud = Vanilla.Hud;
         if (hud && hud.MatchInfoButton && MapBehaviour.Instance && MapBehaviour.Instance.IsOpen) MapBehaviour.Instance.Close();
         Battle.ShowMourned(abyss, pin: true);
@@ -122,8 +132,16 @@ internal static class RiteFilm
             _cutPlayed = RiteCut.Play(FuneralHall.StyleName, lp.Data.DefaultOutfit.ColorId);
             if (_cutPlayed) Hearing.Self("abyss_cut", 1f);
             else Black(1f);
+            Arena.HoldHud(true); // 絵が覆っている間に隠しておく
         }
-        else if (!_inHall) ShipLurch.Begin(ShipSec + 0.3f);
+        else if (_inHall)
+        {
+            // 影に隠れた祭壇の前まで見せ、木へ寄る。深淵の絵と違って、マップの上の出来事として見せる
+            Arena.HoldHud(true);
+            CameraLean.Begin(FuneralHall.RiteX, FuneralHall.RiteY + 1.0f, 0.62f, 3.4f);
+            Hearing.Self("abyss_tree", 0.95f);
+        }
+        else ShipLurch.Begin(ShipSec + 0.3f, LurchSec - ShipSec);
         Plugin.Logger.LogInfo($"[RiteFilm] begin abyss={abyss} brief={brief} mine={_mine} hall={_inHall}");
     }
 
@@ -136,6 +154,9 @@ internal static class RiteFilm
         LeaveStage();
         RiteCut.Stop();
         ShipLurch.Stop();
+        LeaveHall();
+        Arena.HoldHud(false); // 3D に入らずに終わった時
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) Annex.HostShutReturning(); // 会場を閉じる時刻より前に終わった時
         if (!_entered && _melting) ScreenMelt.Stop(); // 3D へ入る前に打ち切られた: 溶けて暗いまま残さない
         Black(0f);
         HideSkip();
@@ -144,6 +165,17 @@ internal static class RiteFilm
         AbyssId = 255;
         Roles.Impostor.Abyss.FilmEnded();
         Plugin.Logger.LogInfo("[RiteFilm] end");
+    }
+
+    // 会場の中の人に見せていた物を片付ける
+    private static void LeaveHall()
+    {
+        if (!_inHall) return;
+        _inHall = false;
+        CameraLean.Stop();
+        Annex.SightMul = 1f;
+        FuneralHall.SetDrain(0f);
+        Overgrowth.Rise(AbyssId, 0f);
     }
 
     private static void LeaveStage()
@@ -169,7 +201,7 @@ internal static class RiteFilm
         }
         else if (now >= _end + 4.0) { Stop(); return; } // 戦いの始まりが届かない (切れた・捨てられた) 時に、止まったまま残さない
         // ホストが替わった・遅れた: 会場が開いたままなら閉じる
-        if (host && t > HallSec + 0.5f && Annex.Open) Annex.HostShutReturning();
+        if (host && t > HallShutAt + 0.5f && Annex.Open) Annex.HostShutReturning();
         RiteCut.Tick();
         // 2 本目の場面へ入れ替えられなかった: 3D に取り残さず、暗くして船へ戻る
         if (_entered && !_left && !FlightCineChain.On)
@@ -186,22 +218,29 @@ internal static class RiteFilm
     {
         if (_mine)
         {
+            // 床の下へ落ちきった所で暗くなり、音も絵も無い間を置いてから花を映す
+            if (RiteCut.On)
+            {
+                RiteCut.SetLight((CutLen - t) / CutFade);
+                if (t >= CutLen) { Black(1f); RiteCut.Stop(); }
+            }
             if (t >= CutSec) EnterStage();
             return;
         }
         if (_inHall)
         {
-            // 会場の中の人: 目の前で木になるのを見せ、灯りが落ちた隙に元の部屋へ戻す
-            if (t < HallSec) { if (t > HallSec - 0.2f) Black((t - HallSec + 0.2f) / 0.2f); return; }
-            if (Annex.LocalInside && t < HallSec + 0.6f) { Black(1f); return; }
-            _inHall = false;
-            ShipLurch.Begin(ShipSec - t + 0.3f, 1.2f);
+            Annex.SightMul = 1f + 2f * FxMath.Clamp01(t / 1.2f);
+            if (!ShipLurch.On && t >= HallLurch && t < ShipSec) ShipLurch.Begin(ShipSec - t + 0.3f, 0f, 0.3f);
+            float k = FxMath.Clamp01((t - TreeFrom) / TreeSec);
+            Overgrowth.Rise(AbyssId, k * (0.45f + 0.55f * k)); // 裾はゆっくり、幹から上は一気に
+            FuneralHall.SetDrain((t - TreeFrom) / (TreeSec * 0.9f));
         }
-        if (t < ShipSec - 1.2f) { Black(FxMath.Max(0f, 1f - (t - HallSec) / 0.35f) * (_blackA > 0f ? 1f : 0f)); return; }
+        float melt = _inHall ? HallMelt : 1.2f;
+        if (t < ShipSec - melt) return;
         // 画面が溶けて暗くなってから 3D へ
         if (!_melting)
         {
-            if (ScreenMelt.Available && !ScreenMelt.Captured && t < ShipSec - 0.9f) { ScreenMelt.Request(); return; }
+            if (ScreenMelt.Available && !ScreenMelt.Captured && t < ShipSec - melt + 0.3f) { ScreenMelt.Request(); return; }
             _melting = true;
             if (!ScreenMelt.Play(ShipSec - t - 0.05f)) Plugin.Logger.LogInfo("[RiteFilm] no melt");
         }
@@ -214,6 +253,7 @@ internal static class RiteFilm
         _entered = true;
         ShipLurch.Stop();
         ScreenMelt.Stop();
+        LeaveHall();
         string who = _mine ? "abyss" : "ship";
         byte[] first = Table($"rite_{who}_1"), second = Table($"rite_{who}_2");
         string r = first == null || second == null ? "no table" : Battle.EnterFilm(true, _mine);
@@ -221,7 +261,7 @@ internal static class RiteFilm
         {
             float end1 = _brief ? (_mine ? BriefEye : BriefGate) : 0f;
             bool ok = FlightCineChain.Start(first, second, () => Battle.EnterFilm(false, true) == "ok", () => Back(true),
-                firstEnd: end1, secondFrom: _brief ? RoarFrom : 0f, secondEnd: _brief ? RoarFrom + RoarLen : 0f, fadeIn: _mine ? 0f : 0.5f);
+                firstEnd: end1, secondFrom: _brief ? RoarFrom : 0f, secondEnd: _brief ? RoarFrom + RoarLen : 0f, fadeIn: _mine ? CutOpen : 0.5f);
             if (ok)
             {
                 RiteCut.Stop();
@@ -273,14 +313,16 @@ internal static class RiteFilm
     }
 
     // ---- 飛ばす ----
+    private static bool Watching => _entered || _mine || _inHall; // 船の中が見えている間は本編のボタンと重なるので出さない
+
     private static void TickVote()
     {
-        if (!_voted && !_left && (_entered || _mine) && Pressed())
+        if (!_voted && !_left && Watching && Pressed())
         {
             _voted = true;
             VoteAsk.Send(0);
         }
-        if (_left || (!_entered && !_mine)) { HideSkip(); return; } // 船の中が見えている間は本編のボタンと重なるので出さない
+        if (_left || !Watching) { HideSkip(); return; }
         // 人数か自分の押した印が変わった時だけ作り直す
         int key = _votes | _voters << 8 | (_voted ? 1 << 16 : 0);
         if (key == _skipKey && _skipText) return;
@@ -323,6 +365,8 @@ internal static class RiteFilm
         RiteCut.Stop();
         ShipLurch.Stop();
         ScreenMelt.Stop();
+        LeaveHall();
+        if (AmongUsClient.Instance.AmHost) Annex.HostShutReturning();
         HideSkip();
         Black(1f);
         _end = FlightWire.Mono() + 0.6;
@@ -374,5 +418,5 @@ internal static class RiteFilm
         _blackSr.color = FxMath.Rgba(0f, 0f, 0f, a);
     }
 
-    internal static string Stat() => $"on={On} abyss={AbyssId} brief={_brief} mine={_mine} entered={_entered} left={_left} t={(On ? FlightWire.Mono() - _start : 0):0.0}/{(On ? _end - _start : 0):0.0} hall={_inHall} votes={_votes}/{_voters} seen={Plugin.RiteFilmSeen.Value} heard={Seen.Count} cut={RiteCut.On} lurch={ShipLurch.On}";
+    internal static string Stat() => $"on={On} abyss={AbyssId} brief={_brief} mine={_mine} entered={_entered} left={_left} t={(On ? FlightWire.Mono() - _start : 0):0.0}/{(On ? _end - _start : 0):0.0} hall={_inHall} votes={_votes}/{_voters} seen={Plugin.RiteFilmSeen.Value} gap={Gap:0.0} heard={Seen.Count} cut={RiteCut.On} lurch={ShipLurch.On}";
 }

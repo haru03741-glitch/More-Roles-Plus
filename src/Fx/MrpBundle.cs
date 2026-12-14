@@ -21,7 +21,7 @@ internal static class MrpBundle
     private const string PlayerGradMatPath = "assets/generated/playergrad.mat";
     private const string RiftWarpMatPath = "assets/generated/riftwarp.mat";
     private const string MapMeltMatPath = "assets/generated/mapmelt.mat";
-    private static readonly string[] OvergrowMatPaths = { "assets/generated/overgrow.mat", "assets/generated/overgrowmelt.mat" };
+    private static readonly string[] OvergrowMatPaths = { "assets/generated/overgrow.mat", "assets/generated/overgrowmelt.mat", "assets/generated/overgrowtree.mat" };
     private const string UiFireMatPath = "assets/generated/uifire.mat";
     private const string UiBarMatPath = "assets/generated/uibar.mat";
     private const string NovaBeamMatPath = "assets/generated/novabeam.mat";
@@ -106,8 +106,8 @@ internal static class MrpBundle
     // 別の空間へ移る時の画面の切り替え (MRP/MapMelt)
     public static Material MapMeltMaterial { get; private set; }
 
-    // 体が根と花に呑まれる (0 = 育ち・1 = 途中で倒れてヘドロへ崩れる)。使う役職が出た時に読む
-    public static readonly Material[] OvergrowMaterials = new Material[2];
+    // 体が根と花に呑まれる (0 = 育ち・1 = 途中で倒れてヘドロへ崩れる・2 = 太い根がねじり上がって木になる)。使う役職が出た時に読む
+    public static readonly Material[] OvergrowMaterials = new Material[3];
     private static bool _overgrowWanted, _overgrowFailed;
     private static AssetBundleRequest _overgrowReq;
 
@@ -117,7 +117,7 @@ internal static class MrpBundle
     {
         try
         {
-            int i = OvergrowMaterials[0] ? 1 : 0;
+            int i = !OvergrowMaterials[0] ? 0 : !OvergrowMaterials[1] ? 1 : 2;
             _overgrowReq ??= _bundle.LoadAssetAsync(OvergrowMatPaths[i], Il2CppInterop.Runtime.Il2CppType.Of<Material>());
             if (!_overgrowReq.isDone) return;
             var mat = _overgrowReq.asset ? _overgrowReq.asset.TryCast<Material>() : null;
@@ -254,7 +254,7 @@ internal static class MrpBundle
             else if (!OrbitMaterial && !_orbitFailed) TickOrbit();
             else if (_flightNext < FlightMatPaths.Length && !_flightFailed) TickFlight();
             if (_clipsLeft > 0) TickClips();
-            if (_overgrowWanted && !_overgrowFailed && !OvergrowMaterials[1]) TickOvergrow();
+            if (_overgrowWanted && !_overgrowFailed && !OvergrowMaterials[2]) TickOvergrow();
             if (_bossSkinWanted && !_bossSkinLoaded && !_bossSkinFailed && FlightMaterials[0]) TickBossSkin();
             return;
         }

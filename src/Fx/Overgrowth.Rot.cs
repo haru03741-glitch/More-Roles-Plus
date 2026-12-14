@@ -112,6 +112,7 @@ internal static partial class Overgrowth
     {
         var root = Roles.FxRoot.Get();
         if (!v.Go || !v.Sr.enabled || !root) { Remove(v); return; }
+        Fell(v);
         v.T.SetParent(root, true);
         v.Torn = v.Veil = true;
         v.TornAt = Time.time;

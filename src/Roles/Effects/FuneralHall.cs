@@ -559,7 +559,18 @@ internal static class FuneralHall
     private static float _outFrom = -10f;      // 灯りが落ちた時刻
     private static bool _outDone;
     private static bool _blackout;             // 灯りが落ちている間
-    private static (float red, float lamp, float melt, bool black) _lit3;
+    private static (float red, float lamp, float melt, float drain, bool black) _lit3;
+    private static float _drain; // 儀式が成った後、灯りと花の赤が木へ吸われた分 (0〜1)
+
+    // 会場の灯りを沈め、祭壇の彼岸花の赤を抜く。1 でも祭壇の奥の赤い逆光は少し残す (木の形が見えるように)
+    internal static void SetDrain(float t)
+    {
+        t = FxMath.Clamp01(t);
+        if (FxMath.Abs(t - _drain) < 0.004f && t != 0f && t != 1f || t == _drain) return;
+        _drain = t;
+        if (_red) _red.color = FxMath.Rgba(1f - 0.6f * t, 1f - 0.6f * t, 1f - 0.6f * t, _redA * _redMul * (1f - 0.75f * t));
+        Light();
+    }
 
     // 赤さ: 灯りが落ちるまでは奥がわずかに赤いだけ。点いた時は一気に、その後は終わりへ向けて濃くなる
     private static float RednessAt(float p) => p < OutAt ? 0.1f * Ease(p / OutAt) : 0.72f + 0.28f * Ease((p - OutAt) / 0.4f);
@@ -567,20 +578,22 @@ internal static class FuneralHall
 
     private static void Light()
     {
-        var now = (_redness, _lamp, _meltShown, _blackout);
+        var now = (_redness, _lamp, _meltShown, _drain, _blackout);
         if (now == _lit3) return;
         _lit3 = now;
         // 溶け始めたら赤い全景を引き、溶ける絵の側を赤く染めて引き継ぐ
         float keep = 1f - FxMath.Clamp01(_meltShown / 0.12f);
-        if (_rage) _rage.color = FxMath.Rgba(1f, 1f, 1f, _redness * keep);
+        float dim = 1f - 0.45f * _drain;
+        if (_rage) _rage.color = FxMath.Rgba(dim, dim, dim, _redness * keep);
         for (int i = 0; i < _roomN; i++)
         {
             bool black = _blackout && i == RiteRoom;
+            float spent = i == RiteRoom ? _drain : 0f;
             float red = i == RiteRoom ? _redness : 0f, lamp = black ? 0.04f : _lamp + (1f - _lamp) * red;
             float soak = red * (1f - keep);
             if (BaseA[i]) BaseA[i].color = Soaked(soak, lamp, 1f);
             if (BaseB[i]) BaseB[i].color = Soaked(soak, lamp, BaseB[i].color.a);
-            if (Glow[i]) Glow[i].color = FxMath.Rgba(1f, 1f, 1f, 0.93f * _glowMul * lamp * GlowOf(i));
+            if (Glow[i]) Glow[i].color = FxMath.Rgba(1f, 1f, 1f, 0.93f * _glowMul * lamp * GlowOf(i) * (1f - 0.7f * spent));
             if (Tint[i])
             {
                 bool wa = _style == 0;
@@ -590,7 +603,7 @@ internal static class FuneralHall
             }
         }
         foreach (var (p, room, red) in Standing)
-            if (p) p.color = red ? FxMath.Rgba(1f, 1f, 1f, _redness) : Soaked(0f, room != RiteRoom ? _lamp : _blackout ? 0.04f : _lamp + (1f - _lamp) * _redness, 1f);
+            if (p) p.color = red ? FxMath.Rgba(dim, dim, dim, _redness) : Soaked(0f, room != RiteRoom ? _lamp : _blackout ? 0.04f : _lamp + (1f - _lamp) * _redness, 1f);
     }
 
     private static Color Soaked(float red, float lamp, float a) =>
@@ -907,7 +920,8 @@ internal static class FuneralHall
         _redness = 0f;
         _lamp = 1f;
         _blackout = _outDone = false;
-        _lit3 = (-1f, 0f, 0f, false);
+        _lit3 = (-1f, 0f, 0f, 0f, false);
+        _drain = 0f;
         for (int i = 0; i < BaseA.Length; i++)
         {
             BaseA[i] = BaseB[i] = Glow[i] = Shroud[i] = Tint[i] = null;
