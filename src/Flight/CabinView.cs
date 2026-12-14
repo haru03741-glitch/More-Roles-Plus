@@ -6,14 +6,14 @@ using Object = UnityEngine.Object;
 namespace MoreRolesPlus.Flight;
 
 // 席の人が背後に気付くための 2 つ:
-//   人影 = 席のそばに人がいる間、操縦席のガラスにその人の影が映る (動きと左右は本物のまま・色と着せ替えと名前は出さない)
+//   人影 = 席の後ろに見通しのある人が、操縦席のガラスに鏡のように映る (位置・遠近・歩く動きは本物のまま・色と着せ替えと名前は出さない)
 //   振り返る = S か中ボタンを押している間、船内 (2D) が見える。視界の影も停電も本編のまま。その間は撃てず、舵も離れて船はまっすぐ飛ぶ
 // 2D の場面は 3D のカメラの下で描かれ続けているので、振り返る時は 3D のカメラを止めるだけでよい
 internal static class CabinView
 {
-    internal static float Reach = 3.2f;        // 人影が映り始める距離
-    private const float Full = 1.1f;           // 一番濃く映る距離
-    private const float MaxAlpha = 0.42f;
+    internal static float Reach = 7f;          // 映る距離 (通路の奥から歩いてくる姿が小さく見える)
+    private const float NearAlpha = 0.46f, FarAlpha = 0.2f;
+    private const int Max = 5;                 // 同時に映る人数
     private const float TurnSec = 0.16f;       // 首を回す秒 (3D のカメラを横へ振ってから切り替える)
     private const float TurnDeg = 78f;
 
@@ -45,103 +45,157 @@ internal static class CabinView
     {
         _turn = 0f;
         ForcedT = 0f;
-        _who = -1;
-        _alpha = 0f;
-        if (_shadow) Object.Destroy(_shadow);
-        _shadow = null;
-        _sr = null;
+        for (int i = 0; i < Max; i++)
+        {
+            if (Figures[i].Go) Object.Destroy(Figures[i].Go);
+            Figures[i] = new Figure();
+        }
+        _shown = 0;
         if (_mat) Object.Destroy(_mat);
         _mat = null;
     }
 
     // ---- ガラスに映る人影 ----
 
-    private static GameObject _shadow;
-    private static SpriteRenderer _sr;
+    private sealed class Figure
+    {
+        public int Pid = -1;
+        public GameObject Go;
+        public SpriteRenderer Sr;
+        public System.IntPtr Frame;            // 今の絵 (替わった時だけ書く)
+        public float Alpha, Want, Foot;        // 濃さ・目標の濃さ・絵の足元までの高さ
+        public int AlphaK = -1;
+        public bool Flip;
+        public Vector2 At;                     // 最後に見えた所 (見えなくなったら、そこで薄れる)
+    }
+
+    // 鏡の形: 席から後ろへ Glass だけ奥に鏡があるとして、後ろの距離で割って小さくする。映る場所は照準に重ならない左下寄り
+    private const float Glass = 1.15f, SizeK = 2.05f, SideK = 1.5f, FloorK = 2.0f, Horizon = -0.95f, CenterX = -3.1f;
+
+    private static readonly Figure[] Figures = { new(), new(), new(), new(), new() };
     private static Material _mat;
-    private static int _who = -1;              // 映っている人
-    private static float _alpha, _want, _x;
-    private static int _alphaK = -1;            // 色に書いた濃さ (0.01 刻み)
-    private static Sprite _frame;
+    private static int _shown;                 // 映っている人数 (0 なら毎フレームの仕事をしない)
     private static readonly int BodyCol = Shader.PropertyToID("_BodyColor"), BackCol = Shader.PropertyToID("_BackColor"), VisorCol = Shader.PropertyToID("_VisorColor");
 
-    // 0.1 秒ごと: 席に一番近い人を選ぶ
+    // 0.1 秒ごと: 席から見通せる人を選ぶ
     internal static void Scan()
     {
-        _want = 0f;
+        foreach (var f in Figures) f.Want = 0f;
         if (!Can) return;
         var lp = PlayerControl.LocalPlayer;
         Vector2 me = lp.GetTruePosition();
-        float best = Reach;
-        int who = -1;
+        float nose = ShipMotion.Nose;
         foreach (var p in PlayerControl.AllPlayerControls)
         {
-            if (!p || p.PlayerId == lp.PlayerId || !PortKit.Alive(p) || p.inVent || RewindVanilla.IsInvisible(p.PlayerId)) continue;
+            if (!p || p.PlayerId == lp.PlayerId || !PortKit.Alive(p) || p.inVent || !p.Visible || RewindVanilla.IsInvisible(p.PlayerId)) continue;
             Vector2 at = p.GetTruePosition();
-            float d = Vector2.Distance(me, at);
-            if (d >= best || PhysicsHelpers.AnythingBetween(me, at, Constants.ShipAndObjectsMask, false)) continue;
-            best = d;
-            who = p.PlayerId;
+            float back = (me.x - at.x) * nose, d = Vector2.Distance(me, at);
+            // 席より前 (操縦盤の側) の人は映らない
+            if (d > Reach || back < -0.7f || PhysicsHelpers.AnythingBetween(me, at, Constants.ShipAndObjectsMask, false)) continue;
+            var f = Slot(p.PlayerId);
+            if (f == null) continue;
+            f.Want = FarAlpha + (NearAlpha - FarAlpha) * (1f - Mathf.Clamp01((d - 1f) / (Reach - 1f)));
+            if (_shown == 0) _shown = 1;
         }
-        if (who < 0) return;
-        // 濃く映っている人から別の人へは、薄れてから替わる
-        if (who != _who && _alpha > 0.02f) return;
-        _who = who;
-        _want = MaxAlpha * (1f - Mathf.Clamp01((best - Full) / (Reach - Full)));
+    }
+
+    private static Figure Slot(int pid)
+    {
+        Figure free = null;
+        foreach (var f in Figures)
+        {
+            if (f.Pid == pid) return f;
+            if (f.Pid < 0) free ??= f;
+        }
+        if (free != null) free.Pid = pid;
+        return free;
     }
 
     // 毎フレーム (Battle.Tick から)
     internal static void Draw()
     {
+        if (_shown == 0) return;
         bool on = Can && !Back;
-        if (!on && _alpha <= 0f) return;
-        _alpha = FxMath.MoveTowards(_alpha, on ? _want : 0f, Time.deltaTime * (on ? 0.9f : 6f));
-        if (_alpha <= 0.004f)
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp) return;
+        Vector2 me = lp.GetTruePosition();
+        float dt = Time.deltaTime, nose = ShipMotion.Nose;
+        int n = 0;
+        foreach (var f in Figures)
         {
-            _alpha = 0f;
-            if (_shadow && _shadow.activeSelf) _shadow.SetActive(false);
-            return;
+            if (f.Pid < 0) continue;
+            f.Alpha = FxMath.MoveTowards(f.Alpha, on ? f.Want : 0f, dt * (on ? 1.2f : 6f));
+            if (f.Alpha <= 0f && f.Want <= 0f)
+            {
+                f.Pid = -1;
+                if (f.Go && f.Go.activeSelf) f.Go.SetActive(false);
+                continue;
+            }
+            n++;
+            Place(f, me, nose);
         }
-        var p = _who >= 0 ? PortKit.ById((byte)_who) : null;
-        var cos = p ? p.cosmetics : null;
-        var body = cos && cos.currentBodySprite != null ? cos.currentBodySprite.BodySprite : null;
-        if (!body || !body.sprite) { _want = 0f; return; }
-        if (!_shadow && !Build(body)) { _want = 0f; return; }
-        if (!_shadow.activeSelf) _shadow.SetActive(true);
-        var frame = body.sprite;
-        if (_frame is null || _frame.Pointer != frame.Pointer) { _frame = frame; _sr.sprite = frame; }
-        Vector2 me = PlayerControl.LocalPlayer.GetTruePosition(), at = p.GetTruePosition();
-        // 船首を向いて座っているので、マップの上側にいる人は左・下側にいる人は右のガラスに映る (反転したマップでは逆)。照準に重ならないよう真ん中は空ける
-        float up = Mathf.Clamp((at.y - me.y) / 1.5f, -1f, 1f) * ShipMotion.Nose;
-        float to = up > 0f ? -(2.1f + 0.9f * up) : 2.1f - 0.9f * up;
-        _x = _alpha < 0.03f ? to : Mathf.Lerp(_x, to, 1f - Mathf.Exp(-6f * Time.deltaTime));
-        float near = _alpha / MaxAlpha;
-        float size = 1.15f + 0.75f * near;
-        _shadow.transform.localPosition = new Vector3(_x, -1.75f + 0.25f * near, -60f);
-        _shadow.transform.localScale = new Vector3(body.flipX ? -size : size, size, 1f);
-        int k = (int)(_alpha * 100f);
-        if (k == _alphaK) return;
-        _alphaK = k;
-        var c = new Color(0.62f, 0.5f, 0.5f, _alpha);
-        _mat.SetColor(BodyCol, c);
-        _mat.SetColor(BackCol, new Color(0.34f, 0.26f, 0.28f, _alpha));
-        _mat.SetColor(VisorCol, new Color(0.9f, 0.72f, 0.7f, _alpha));
-        _sr.color = new Color(1f, 1f, 1f, _alpha);
+        _shown = n;
     }
 
-    private static bool Build(SpriteRenderer body)
+    private static void Place(Figure f, Vector2 me, float nose)
     {
-        _shadow = FxRoot.NewHud("MrpCabinShadow", 5);
-        if (!_shadow || !body.sharedMaterial) return false;
-        _mat = new Material(body.sharedMaterial) { name = "MrpCabinShadow", hideFlags = HideFlags.HideAndDontSave };
-        _mat.SetFloat(Shader.PropertyToID("_Outline"), 0f); // 本編がキルの相手に付ける縁を写さない
-        _frame = null;
-        _alphaK = -1;
-        _sr = _shadow.AddComponent<SpriteRenderer>();
-        _sr.sharedMaterial = _mat;
-        _sr.sortingOrder = 31000;
+        var p = PortKit.ById((byte)f.Pid);
+        var cos = p ? p.cosmetics : null;
+        var body = cos && cos.currentBodySprite != null ? cos.currentBodySprite.BodySprite : null;
+        // 姿を消している・薄れている人は映らない
+        if (!body || !body.enabled || body.color.a < 0.5f) { f.Want = 0f; f.Alpha = FxMath.Min(f.Alpha, 0.01f); if (!f.Go) return; }
+        if (!body) return;
+        var sp = Menu.MrpBodySkin.Plain(body.sprite); // 装甲の形で誰か分からないように
+        if (!sp || (!f.Go && !Build(f, body))) { f.Want = 0f; return; }
+        if (!f.Go.activeSelf) f.Go.SetActive(true);
+        if (f.Frame != sp.Pointer)
+        {
+            f.Frame = sp.Pointer;
+            f.Sr.sprite = sp;
+            f.Foot = sp.bounds.min.y;
+        }
+        if (f.Want > 0f) f.At = p.GetTruePosition();
+        // 後ろへの距離と、船首を向いた時の左への距離
+        float back = FxMath.Max(0f, (me.x - f.At.x) * nose), left = (f.At.y - me.y) * nose;
+        float k = 1f / (Glass + back), size = SizeK * k;
+        float x = CenterX - left * SideK * k, y = Horizon - FloorK * k - f.Foot * size;
+        // 鏡なので、船首へ向かって歩いてくる人はこちらを向いて見える。左右の向きは、席から見た横の動きに合わせる
+        bool flip = body.flipX;
+        f.Go.transform.localPosition = FxMath.V3(x, y, -60f + back * 0.1f);
+        f.Go.transform.localScale = FxMath.V3(flip ? -size : size, size, 1f);
+        int a = (int)(f.Alpha * 100f);
+        if (a == f.AlphaK) return;
+        f.AlphaK = a;
+        f.Sr.color = FxMath.Rgba(1f, 1f, 1f, f.Alpha);
+    }
+
+    private static bool Build(Figure f, SpriteRenderer body)
+    {
+        var mat = FxHands.PlayerMat(); // 着せ替えの材質 (光る縁など) を写さない
+        if (!mat) mat = body.sharedMaterial;
+        if (!mat) return false;
+        if (!_mat)
+        {
+            _mat = new Material(mat) { name = "MrpCabinShadow", hideFlags = HideFlags.HideAndDontSave };
+            _mat.SetFloat(Shader.PropertyToID("_Outline"), 0f); // 本編がキルの相手に付ける縁を写さない
+            _mat.SetColor(BodyCol, FxMath.Rgba(0.62f, 0.5f, 0.5f, 1f));
+            _mat.SetColor(BackCol, FxMath.Rgba(0.34f, 0.26f, 0.28f, 1f));
+            _mat.SetColor(VisorCol, FxMath.Rgba(0.9f, 0.72f, 0.7f, 1f));
+        }
+        f.Go = FxRoot.NewHud("MrpCabinShadow", 5);
+        if (!f.Go) return false;
+        f.Frame = System.IntPtr.Zero;
+        f.AlphaK = -1;
+        f.Sr = f.Go.AddComponent<SpriteRenderer>();
+        f.Sr.sharedMaterial = _mat;
+        f.Sr.sortingOrder = 31000;
         return true;
     }
 
-    internal static string Stat() => $"cabin(turn={_turn:0.00} who={_who} a={_alpha:0.00}/{_want:0.00})";
+    internal static string Stat()
+    {
+        var sb = new System.Text.StringBuilder($"cabin(turn={_turn:0.00} n={_shown}");
+        foreach (var f in Figures) if (f.Pid >= 0) sb.Append($" {f.Pid}:{f.Alpha:0.00}/{f.Want:0.00}");
+        return sb.Append(')').ToString();
+    }
 }

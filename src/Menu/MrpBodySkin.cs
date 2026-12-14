@@ -471,6 +471,12 @@ internal static partial class MrpBodySkin
         return $"armortune scale={ArmorScale} y={ArmorY}";
     }
 
+    // 全身の絵 → 元の本編のコマ
+    private static readonly Dictionary<IntPtr, Sprite> PlainOf = new();
+
+    // 着せ替えの形が出ない本編のコマ (誰だか分からない影や、別の人の体の絵に使う)
+    internal static Sprite Plain(Sprite sp) => sp && PlainOf.TryGetValue(sp.Pointer, out var v) && v ? v : sp;
+
     // ── 入室の光 ──
     // 本編は入室の座った姿の上に、体の形の白い光 (SpawnGlow の連番) を別の描画物で重ねて薄めていく。
     // 装甲を着ている間は、その描画物の絵を同じコマの装甲の絵にし、白い影絵で描く (濃さは本編のコマの濃さを色の不透明度へ)
@@ -619,8 +625,9 @@ internal static partial class MrpBodySkin
                 Forget();
                 got = Lookup(sp.name ?? "");
             }
-            if (Of.Count > 512) Of.Clear();
+            if (Of.Count > 512) { Of.Clear(); PlainOf.Clear(); }
             Of[ptr] = got;
+            if (!ReferenceEquals(got, null) && got) PlainOf[got.Pointer] = sp;
             return got;
         }
 
@@ -641,6 +648,7 @@ internal static partial class MrpBodySkin
             _byName = null;
             Self.Clear();
             Of.Clear();
+            PlainOf.Clear();
             GlowOf.Clear();
         }
 
