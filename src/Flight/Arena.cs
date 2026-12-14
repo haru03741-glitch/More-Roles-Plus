@@ -1111,7 +1111,12 @@ internal static unsafe class Arena
     private static void HideHud(bool hide)
     {
         var hud = Vanilla.Hud;
-        if (!hud) return;
+        if (!hud)
+        {
+            // 3D の途中で試合が終わった・部屋を出た: HUD ごと消えている。印を残すと、次の試合の HUD を隠さなくなる
+            if (!hide) { _hudHidden = false; HiddenExtra.Clear(); }
+            return;
+        }
         if (hide && !_hudHidden)
         {
             // 本編の SetHudActive(bool) は自分の役職を読む。試合が始まった直後は役職がまだ無く、本編の中で落ちる
@@ -1129,6 +1134,8 @@ internal static unsafe class Arena
             HideExtra(hud.SettingsButton ? hud.SettingsButton.transform.parent : null, hud);
             HideExtra(hud.Chat ? hud.Chat.chatButton ? hud.Chat.chatButton.transform : null : null, hud);
             HideExtra(hud.transform.Find("Friends List Button"), hud);
+            // 右下の段も段ごと隠す (ベントの中では、本編が「使用」を毎回出し直す)
+            HideExtra(hud.UseButton ? hud.UseButton.transform.parent : null, hud);
             _hudHidden = true;
             FlightHijack.HudHidden();
         }
