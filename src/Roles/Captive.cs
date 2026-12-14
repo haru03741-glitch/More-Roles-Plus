@@ -63,6 +63,23 @@ public static class Captive
     public static event System.Action<byte, Vector2> OnSiteShown; // (囚われた人, 場所)
     public static event System.Action<byte, Vector2> OnFreed;     // (囚われた人, 戻った場所)
 
+    // 戻る人が立つ所 (囚われた場所 → 立つ所・ホストが決めて配る)。場所を絵にする物が、絵から出てくる所を返す
+    public static System.Func<Vector2, Vector2> StepOut;
+    // 戻った人が出てくる演出の長さ (秒)。この間は本人は動けず、誰にも倒されない
+    public const float RiseSec = CoffinRide.FreeAt;
+    private static readonly Dictionary<byte, float> Rising = new();
+    public static bool IsRising(byte id) => Rising.Count > 0 && Rising.TryGetValue(id, out float t) && Time.time < t;
+    public static bool AnyRising
+    {
+        get
+        {
+            foreach (var t in Rising.Values) if (Time.time < t) return true;
+            return false;
+        }
+    }
+    // 演出なしで戻したか (時戻し・蘇生の命令)。OnFreed を受ける側が見る
+    public static bool Quiet { get; private set; }
+
     // 明かされた場所 (id = 囚われた人)
     public static bool TrySite(byte id, out Vector2 at)
     {
@@ -108,6 +125,7 @@ public static class Captive
         {
             Taken.Clear();
             FreeLater.Clear();
+            Rising.Clear();
             LocalHeld = false;
             LocalStill = false;
             _match = null;
@@ -115,6 +133,7 @@ public static class Captive
         RoleFrame.AddExtraMark(life, seen => MeetingHud.Instance && Is(seen.PlayerId) ? MissingMark() : null);
         Events<MeetingStartEvent>.Subscribe(_ => MarkPlates(), life, owner: "Captive.Plates");
         Events<MeetingEndEvent>.Subscribe(_ => HostShowSites(), life, owner: "Captive.Sites");
+        Events<BeforeMurderEvent>.Subscribe(e => { if (!e.Canceled && e.Target && IsRising(e.Target.PlayerId)) e.Cancel("rising"); }, life, owner: "Captive.Rising");
     }
 
     private static string MissingMark() => $" <size=70%><color=#B8B0C8>{new Text("Captive.Missing")}</color></size>";
@@ -216,8 +235,12 @@ public static class Captive
     {
         if (!AmHost || !Taken.TryGetValue(id, out var e)) return;
         Vector2 at = e.HasAt ? e.At : Fallback(id);
+        if (e.Shown && StepOut != null) at = StepOut(at);
         FreeCall.Send((id, at.x, at.y));
         OnFree(id, at);
+        // ダミーには自分で立ち位置を決める端末が無い
+        var p = PortKit.ById(id);
+        if (p && p.isDummy) p.NetTransform.RpcSnapTo(new Vector2(at.x, at.y + 0.3636f));
     }
 
     // 会議・追放の最中に戻すと名札や票と生死が食い違うので、歩けるようになってから戻す分 (囚えた人の番号)
@@ -250,9 +273,12 @@ public static class Captive
         {
             if (p.AmOwner) LocalHeld = false;
             Dev.DevCommands.ReviveLocal(id);
+            bool rise = !MeetingHud.Instance;
+            if (rise) Rising[id] = Time.time + RiseSec;
             if (p.AmOwner)
             {
                 Teleport.Self(at);
+                if (rise) HoldLocalStill(RiseSec);
                 PortKit.Notice(new Text("Captive.Freed").ToString());
             }
         }
@@ -268,8 +294,10 @@ public static class Captive
         var p = PortKit.ById(id);
         if (p && p.AmOwner) LocalHeld = false;
         Plugin.Logger.LogInfo($"[Captive] forget {id}");
+        Quiet = true;
         try { OnFreed?.Invoke(id, e.At); }
         catch (System.Exception ex) { Plugin.Logger.LogError($"Captive.OnFreed: {ex}"); }
+        finally { Quiet = false; }
     }
 
     // 囚えた人が部屋を抜けた: その人が囚えた全員を戻す。囚われの人が抜けた分は記録を残す (場所は残る)

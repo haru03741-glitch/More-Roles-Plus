@@ -2483,7 +2483,7 @@ Battle.Meeting.NoExile: 誰も追放されなかった
 Battle.Meeting.Rush: 操縦席が空いた。誰かが座るまで船は傷み続ける
 Spar.WonHull: スケルドを落とした
 Spar.WonTime: 時間切れ。船は化物を止められなかった
-Spar.Lost: 化物が倒された
+Spar.Lost: 化物は退けられた
 Spar.Final: 化物は倒れない。街が目を覚ます
 Spar.PilotHull: スケルドが落とされた
 Battle.Hud.Monster: 化物

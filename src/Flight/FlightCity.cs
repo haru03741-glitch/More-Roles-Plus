@@ -658,19 +658,19 @@ internal static unsafe class FlightCity
 
     // 街全体の暗さ (空と霞・壁の照り返し・縁の光) を、警報の停電と化物の吸い込みの暗い方で書く (変わった時だけ)。
     // 警報は非常の電気が残る暗さ、化物は街じゅうの電気を吸い尽くすので空の照り返しまでほぼ落とす
-    // 化物の力の天気 (MonsterWeather が書く): 夕暮れの色・霧雨・倒した後の晴れ間 (0..1)。街の霞の色と霞む距離を動かす
+    // 化物の力の天気 (MonsterWeather が書く): 夕暮れの色・霧雨 (0..1)。街の霞の色と霞む距離を動かす
     // (霞の色は空・壁の照り返し・映り込み・霧の全部が読むので、ここで変えれば街全体が同じ空の下になる)
-    private static float _wDusk, _wRain, _wClear;
+    private static float _wDusk, _wRain;
     // 映像の雨: 霞む距離はカットごとの霧の値に任せ、霞の色だけを冷たい灰へ寄せる
     private static bool _wRainCine;
     internal static float FogDist = 520f;
     private static bool _wDirty;
 
-    internal static void Weather(float dusk, float rain, float clear, bool cine = false)
+    internal static void Weather(float dusk, float rain, bool cine = false)
     {
-        if (cine == _wRainCine && Math.Abs(dusk - _wDusk) <= 0.004f && Math.Abs(rain - _wRain) <= 0.004f && Math.Abs(clear - _wClear) <= 0.004f
-            && (dusk == 0f) == (_wDusk == 0f) && (rain == 0f) == (_wRain == 0f) && (clear == 0f) == (_wClear == 0f)) return;
-        _wDusk = dusk; _wRain = rain; _wClear = clear; _wRainCine = cine;
+        if (cine == _wRainCine && Math.Abs(dusk - _wDusk) <= 0.004f && Math.Abs(rain - _wRain) <= 0.004f
+            && (dusk == 0f) == (_wDusk == 0f) && (rain == 0f) == (_wRain == 0f)) return;
+        _wDusk = dusk; _wRain = rain; _wRainCine = cine;
         _wDirty = true;
         if (Active) ApplyDark(_dark);
     }
@@ -706,6 +706,26 @@ internal static unsafe class FlightCity
         if (Active) ApplyDark(_dark);
     }
 
+    // 空間が溶けて無くなる (映像の間だけ・見た目だけ): radius = 巣から溶け始めが届いた所・band = 溶け切るまでの幅 (0 = 溶けていない)・
+    // sky = 空の抜け 0..1・cloth = 幕の流れ落ち 0..1・clock = 流れの時計 (秒)
+    private static Vector4 _meltV, _melt2V;
+    private static float _meltSky;
+    private static readonly int _meltId = Shader.PropertyToID("_MrpFltMelt"), _melt2Id = Shader.PropertyToID("_MrpFltMelt2");
+    internal static void Melt(float radius, float band, float sky, float cloth, float clock)
+    {
+        if (radius <= 0f) radius = band = 0f;
+        if (radius == _meltV.z && band == _meltV.w && sky == _melt2V.x && cloth == _melt2V.y && (clock == _melt2V.w || band == 0f)) return;
+        _meltV.x = Battle.NestPos.x + Arena.OriginPos.x; _meltV.y = Battle.NestPos.z; _meltV.z = radius; _meltV.w = band;
+        _melt2V.x = sky; _melt2V.y = cloth; _melt2V.z = Ground; _melt2V.w = clock;
+        Shader.SetGlobalVector(_meltId, _meltV);
+        Shader.SetGlobalVector(_melt2Id, _melt2V);
+        // 街の照り返しの霞も、空が抜けるのに合わせて宇宙の暗さへ
+        if (sky == _meltSky) return;
+        _meltSky = sky;
+        _wDirty = true;
+        if (Active) ApplyDark(_dark);
+    }
+
     private static void ApplyDark(float alarm)
     {
         float m = MonsterDark;
@@ -719,13 +739,11 @@ internal static unsafe class FlightCity
         _cityV.x = dark; _cityV.y = Ground; _cityV.z = 1f; _cityV.w = _carLost;
         Shader.SetGlobalVector(_cityId, _cityV);
         float k = Math.Min(1f - 0.45f * alarm, 1f - 0.95f * m);
-        // 夕暮れ = 赤い霞が少し琥珀へ・霧雨 = 色が灰へ沈み遠くが早く霞む・晴れ間 = 冷えて遠くまで見える (停電の暗さはその上に掛ける)
+        // 夕暮れ = 赤い霞が少し琥珀へ・霧雨 = 色が灰へ沈み遠くが早く霞む (停電の暗さはその上に掛ける)
         float sr = Sky.x, sg = Sky.y, sb = Sky.z, sd = Sky.w;
         sr += (0.07f - sr) * _wDusk; sg += (0.02f - sg) * _wDusk; sb += (0.013f - sb) * _wDusk;
         sr += (0.055f - sr) * _wRain * 0.5f; sg += (0.024f - sg) * _wRain * 0.5f; sb += (0.024f - sb) * _wRain * 0.5f;
         if (!_wRainCine) sd += (3600f - sd) * _wRain;
-        sr += (0.055f - sr) * _wClear; sg += (0.012f - sg) * _wClear; sb += (0.022f - sb) * _wClear;
-        sd += (6500f - sd) * _wClear;
         sr += (0.17f - sr) * _wFog; sg += (0.12f - sg) * _wFog; sb += (0.11f - sb) * _wFog;
         sd += (_wFogDist - sd) * _wFog;
         if (_wRainCine)
@@ -734,6 +752,7 @@ internal static unsafe class FlightCity
             float kr = _wRain * 0.85f;
             sr += (0.082f - sr) * kr; sg += (0.098f - sg) * kr; sb += (0.125f - sb) * kr;
         }
+        if (_meltSky > 0f) { float mk = 1f - 0.97f * Math.Min(_meltSky * 1.6f, 1f); sr *= mk; sg *= mk; sb *= mk; }
         _skyV.x = sr * k; _skyV.y = sg * k; _skyV.z = sb * k; _skyV.w = sd;
         Shader.SetGlobalVector(_skyId, _skyV);
         // 縁の光と塵は 0.02 刻みで変わった時だけ (シムへ値を渡し直すのは重い)

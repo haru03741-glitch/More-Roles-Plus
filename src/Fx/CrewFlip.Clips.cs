@@ -53,6 +53,10 @@ internal static partial class CrewFlip
             new byte[] { 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 5 },
             new float[] { 0.0f, -0.25f, -0.635f, -0.861f, float.NaN, float.NaN },
             new float[] { 0.0f, 0.229f, 0.653f, 0.447f, float.NaN, float.NaN }, mirror: true, offx: new float[] { -1.145f, -0.875f, -0.025f, 0.29f, 1.015f, 1.075f }),
+        Clip.Own("entomb", 320, 290, 8, 2, 170f, 245f, 30,
+            new byte[] { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 3, 3, 3, 4, 5, 6, 6, 7, 7, 7, 7, 6, 8, 8, 8, 8, 9, 9, 10, 10, 11, 11, 10, 10 },
+            ax: new float[] { 0.0f, 0.141f, 0.317f, 0.262f, -0.126f, -0.418f, -0.505f, -0.542f, 0.107f, -0.141f, -0.098f, -0.002f },
+            ay: new float[] { -0.0f, -0.02f, -0.062f, -0.054f, 0.003f, 0.163f, 0.164f, 0.157f, -0.02f, 0.005f, 0.005f, -0.009f }),
         Clip.Vanilla("floatcarried", "killalien_victim", new ushort[] { 22, 23 }, 0.225f, -0.055f, 4,
             new byte[] { 0, 0, 0, 0, 1, 1, 1, 1 },
             new float[] { -0.377f, -0.024f },
@@ -97,5 +101,9 @@ internal static partial class CrewFlip
             new byte[] { 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 6, 6, 5, 5, 6, 6, 5, 5, 6, 6, 5, 5, 6, 6, 5, 5, 6, 6, 7, 7, 7, 8, 8, 9, 9, 10 },
             new float[] { 0.0f, -0.029f, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN },
             new float[] { 0.0f, 0.087f, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN }),
+        Clip.Vanilla("unearth", "Seeker_Transform", new ushort[] { 1, 48, 49, 50, 51, 53, 55, 137, 138, 162, 163, 164, 165, 166, 167, 183 }, -0.05f, -0.05f, -1,
+            new byte[] { 7, 7, 7, 8, 8, 8, 7, 7, 8, 8, 8, 9, 9, 10, 10, 4, 4, 4, 5, 5, 6, 6, 6, 11, 11, 11, 12, 12, 12, 13, 13, 13, 14, 14, 14, 13, 13, 13, 12, 12, 15, 15, 15, 3, 3, 2, 2, 1, 1, 0, 0 },
+            new float[] { 0.0f, -0.054f, 0.145f, 0.386f, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, 0.48f, 0.502f, 0.457f, 0.481f, 0.378f },
+            new float[] { 0.0f, -0.001f, -0.064f, -0.166f, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, -0.639f, -0.669f, -0.59f, -0.624f, -0.397f }),
     };
 }

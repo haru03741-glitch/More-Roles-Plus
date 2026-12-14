@@ -27,6 +27,7 @@ Shader "MRP/FlightLamp"
             #include "FlightLight.cginc"
             #include "FlightQuake.cginc"
             #include "FlightFog.cginc"
+            #include "FlightMelt.cginc"
             #include "FlightSlide.cginc"
 
             float Hash12(float2 p)
@@ -45,7 +46,7 @@ Shader "MRP/FlightLamp"
                 float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
                 wp += QuakeOffset(wp, wp.y - _MrpCity.y);
                 // 帯のずれと升の上下は描く位置だけに足す (点滅の種と停電の前線は元の位置で決める)
-                float3 wq = wp + SlideOffset(v.vertex.xz);
+                float3 wq = wp + SlideOffset(v.vertex.xz) + MeltSink(wp.xz, wp.y - _MrpCity.y);
                 float dist = distance(_WorldSpaceCameraPos, wq);
                 // 芯は少なくとも約 2 画素 (縦の視野 62° の 1080 画素で 1 画素 ≒ 距離 × 0.0011)
                 float core = max(v.uv.x, dist * 0.0024);
@@ -83,6 +84,7 @@ Shader "MRP/FlightLamp"
                 o.k = on * (1.0 - fog * 0.8) * (1.0 - mist * 0.85) * _MrpCity.z * saturate(v.uv.x / core * 1.6 + 0.25);
                 // 地面に溜まる霧の向こうの灯は、霧に散って弱まる
                 o.k *= 1.0 - 0.75 * LowFog(_WorldSpaceCameraPos, wp, _MrpCity.y);
+                o.k *= saturate(1.0 - 2.0 * MeltAt(wp.xz)); // 溶け始めた所から灯が消える
                 return o;
             }
 

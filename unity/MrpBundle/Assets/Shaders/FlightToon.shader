@@ -39,6 +39,7 @@ Shader "MRP/FlightToon"
         _Cloth ("Cloth sway", Vector) = (0, 1, 1, 1)
         _ClothBurn ("Cloth burn", Vector) = (0, 0, 0, 0)
         _ClothPour ("Cloth pour", Vector) = (0, 0, 0, 0)
+        _ClothDim ("Cloth brightness", Float) = 1
     }
 
     CGINCLUDE
@@ -67,11 +68,13 @@ Shader "MRP/FlightToon"
             float4 _MrpFltAmb;     // rgb = 場所の光の色 (宇宙 = 白・夜の街 = 赤みの暗さ) を掛ける
             float4 _MrpFltLights[8]; // 一瞬だけ照らす光 4 つ = (位置・届く距離) (色 × 明るさ・0)
             float4 _MrpFltCharge;  // 化物の光の柱の溜め (x = 溜まり 0..1・y = 柱の伸び 0..1)
+            float _ClothDim;       // 布の明るさ (1 = そのまま)
             float _Shield;   // シールドの光 (0 = 消えている・1 = 点いている)。材質 11 の光る強さに掛ける
             float4 _MrpFltScars[32]; // 撃たれた跡 (船ごとに 4 つ = 形の座標の位置 xyz・w = 半径の整数部 + 熱 0..0.99)
             float _ScarBase;         // この船の跡の始まり (-1 = 跡を描かない)
             #include "FlightLight.cginc"
             #include "FlightFog.cginc"
+            #include "FlightMelt.cginc"
             float4 _MrpCity;       // y = 街の地面の高さ
             float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             sampler2D _BossTex;    // 化物の肌の地図: rgb = 色・a = 厚み (0 薄い..1 厚い)
@@ -1152,6 +1155,8 @@ Shader "MRP/FlightToon"
                 // 幕のひだ: 縞の境の谷は陰り、手前へ出た山は明るい (形の z = ひだの出。平らに塗ると、どれだけ寄っても板に見える)。
                 // ひだを作っていない遠くの縞 (合わせ目から 88 縞より先) は平均の明るさのまま
                 if (_Cloth.x > 0 && abs(lp.x) < 14960.0) c *= 0.7 + 0.42 * smoothstep(0.0, 1.0, saturate(-lp.z / 38.0));
+                // 夜の街に下りる幕: 街の明かりは足元だけを照らし、上は闇に沈む
+                if (_Cloth.x > 0 && _ClothDim < 1.0) c *= _ClothDim * (0.55 + 0.75 * exp(-max(lp.y, 0.0) / 420.0));
                 // 液から固まっていく幕: 垂れた所だけを描く。濡れている間は厚みの傾きで光り、固まった所から布のひだへ変わる
                 if (_ClothPour.w > 0)
                 {
@@ -1189,6 +1194,19 @@ Shader "MRP/FlightToon"
                     c = lerp(c, float3(1.0, 0.36, 0.08) * (1.0 + 1.6 * _MrpFltHdr), ember);
                     glow = max(glow, ember);
                 }
+                // 役目を終えた幕が上から流れ落ちる: 染めの黒が白い縞へ伝い、垂れた筋を残しながら消える
+                if (_Cloth.x > 0 && _MrpFltMelt2.y > 0)
+                {
+                    float ms = _MrpFltMelt2.y, mu = lp.x + (unity_ObjectToWorld[0][0] > 0.0 ? 0.0 : 5000.0);
+                    float m1 = MeltNoise(float2(mu * 0.0045, 2.0)), m2 = MeltNoise(float2(mu * 0.019, 5.0)), m3 = MeltNoise(float2(mu * 0.07 + 0.3 * sin(lp.y * 0.012), 9.0));
+                    float top = 3600.0 - 5200.0 * ms * (0.6 + 0.4 * m1) - 700.0 * (m2 - 0.5) * saturate(ms * 4.0) - 1500.0 * ms * m3 * m3 * m3;
+                    float left = top - lp.y;
+                    clip(left);
+                    float dye = smoothstep(0.0, 0.25, ms * 1.9 - 0.25 - (m2 * 0.6 + MeltNoise(float2(mu * 0.05, (lp.y + ms * 2600.0) * 0.0016)) * 0.4));
+                    c = lerp(c, float3(0.006, 0.005, 0.008), dye * 0.94);
+                    float rimL = 1.0 - saturate(left / (26.0 + 60.0 * m3));
+                    c += float3(0.13, 0.14, 0.2) * rimL * rimL;
+                }
                 // 奥行きの霞
                 float d = distance(_WorldSpaceCameraPos, i.wp);
                 float fog = saturate(d / max(_MrpFltSky.a, 1.0));
@@ -1225,6 +1243,7 @@ Shader "MRP/FlightToon"
             float4 _MrpFltVeil;
             float4 _MrpCity;
             #include "FlightFog.cginc"
+            #include "FlightMelt.cginc"
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 smooth : TEXCOORD1; float2 uv : TEXCOORD2; float4 c0 : TEXCOORD3; float4 c1 : TEXCOORD4; float4 c2 : TEXCOORD5; };
             struct v2f { float4 pos : SV_POSITION; float4 fog : TEXCOORD0; float3 lp : TEXCOORD1; };
@@ -1263,7 +1282,7 @@ Shader "MRP/FlightToon"
             fixed4 frag(v2f i) : SV_Target
             {
                 // 液の間の幕は縁取りを描かない (垂れていない所に縁だけが残る)
-                if (_ClothPour.w > 0) discard;
+                if (_ClothPour.w > 0 || (_Cloth.x > 0 && _MrpFltMelt2.y > 0)) discard;
                 // 焼け落ちた所とほつれる縁には縁取りを残さない (縦に長い 1 枚の面も、焼けた所だけが消える)
                 if (_ClothBurn.z > 0) clip(length(float2(i.lp.x, i.lp.y - _ClothBurn.x)) - _ClothBurn.y - _ClothBurn.z * 1.8);
                 float3 c = lerp(lerp(_OutlineColor.rgb, _MrpFltSky.rgb, i.fog.x * i.fog.x * 0.7), LowFogColor(_MrpFltSky.rgb, 1.0), i.fog.w);

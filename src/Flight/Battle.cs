@@ -72,7 +72,7 @@ internal static class Battle
     internal static bool LocalIsAbyss => Active && PlayerControl.LocalPlayer && PlayerControl.LocalPlayer.PlayerId == AbyssId;
     internal static bool LocalSeated => Active && PlayerControl.LocalPlayer && PlayerControl.LocalPlayer.PlayerId == SeatPid;
     // 化物を操っている間は 3D から自分で出られない (抜け殻を見つけられるか・倒されるか・時間切れまで)
-    internal static bool LocksLeave => LocalIsAbyss || RiteFilm.HoldsArena;
+    internal static bool LocksLeave => LocalIsAbyss || FilmKit.HoldsArena || RetreatFilm.On;
     internal static float Left => Active ? Mathf.Max(0f, (float)(_endsAt - FlightWire.Mono())) : 0f;
 
     internal static float MaxHp(int model) => model == 0 ? HullMax : MonsterMax;
@@ -204,6 +204,8 @@ internal static class Battle
     {
         var c = AmongUsClient.Instance;
         if (!Active || !c || !c.AmHost) return;
+        // 化物を退けた時は、後の映像を短い版にするか (全員が見たことがあるか) を一緒に配る
+        if (why == EndReason.MonsterDown) who = RetreatFilm.HostBrief ? 1 : 0;
         EndCall.Send(((byte)why, (byte)who));
         OnEnd(why, (byte)who);
         if (why is EndReason.Timeout or EndReason.HullDestroyed) GameEnd.WinTeamBySabotage(Team.Impostor);
@@ -692,7 +694,7 @@ internal static class Battle
         RiteFilm.Stop(); // 前の映像がまだ残っていれば (遅れている端末) 打ち切って揃える
         // 練習戦の最中に本番の戦いが始まったら、練習戦を先に片付ける
         if (Spar.On) Spar.Stop();
-        EndLinger(false);
+        RetreatFilm.Stop();
         Active = true;
         Fx.MrpBundle.WantBossSkin(2, true);
         AbyssId = abyss;
@@ -707,6 +709,7 @@ internal static class Battle
         ClearGun();
         BattleStations.Reset();
         CabinView.Reset();
+        RetreatFilm.ReportSeen();
         RestartKillWait();
         System.Array.Clear(SectorDmg, 0, SectorDmg.Length);
         Blasts = 0;
@@ -801,72 +804,49 @@ internal static class Battle
         var lp = PlayerControl.LocalPlayer;
         bool wasAbyss = lp && lp.PlayerId == AbyssId;
         bool wasSeat = lp && lp.PlayerId == SeatPid;
-        // 落とした直後の会議まで、誰も倒されないようにする
-        bool talk = why == EndReason.MonsterDown && BattleAftermath.Wanted;
-        if (talk) { BattleAftermath.Plan(SeatPid, LingerSec); RestartKillWait(true); }
+        int pilot = SeatPid;
         SeatPid = -1;
         BattleSeat.Reset();
         PilotChair.Leave();
         _readoutLife?.Release();
         _readoutLife = null;
         _readout = null;
-        // 化物を倒した時は、席の人と化物の人が少しの間 3D に残り、雲が裂けて晴れていく空を見てから 2D へ戻る
-        bool linger = (wasAbyss || wasSeat) && why == EndReason.MonsterDown && _inArena && Arena.Active;
-        if (linger)
-        {
-            _lingerUntil = FlightWire.Mono() + LingerSec;
-            _lingerAbyss = wasAbyss;
-            MonsterWeather.OnDown();
-        }
-        else if (wasAbyss || wasSeat)
-        {
-            MoveSpeed.Remove(HuskKey);
-            LeaveArena();
-        }
+        // 化物を退けた時は、全員に化物が退いていく映像を流す (3D にいた人はそのまま続けて見る)
+        bool film = why == EndReason.MonsterDown && RetreatFilm.Begin(endedAbyss, who == 1);
+        // 映像と、囚われの人が棺から出てくるのを見終えたら会議を開く。それまで誰も倒されないようにする
+        bool talk = why == EndReason.MonsterDown && BattleAftermath.Wanted;
+        if (talk) { BattleAftermath.Plan(pilot, film ? RetreatFilm.Total(who == 1) : 0); RestartKillWait(true); }
+        if (!film && (wasAbyss || wasSeat)) LeaveForFilm();
         Monster.Reset();
         Rites.Reset();
-        if (wasAbyss && !linger && why is EndReason.MonsterDown or EndReason.Touched) MoveSpeed.Add(StunKey, 0f, StunSec);
+        if (wasAbyss && !film && why is EndReason.MonsterDown or EndReason.Touched) MoveSpeed.Add(StunKey, 0f, StunSec);
         if (lp && who == lp.PlayerId && why == EndReason.Touched)
         {
             var abyss = PortKit.ById(AbyssId);
             string name = abyss && abyss.Data != null ? abyss.Data.PlayerName : "?";
             PortKit.Notice(new Text("Battle.TouchedYou").With("name", name));
         }
-        else if (why is EndReason.MonsterDown or EndReason.Touched) PortKit.Notice(new Text(why == EndReason.Touched ? "Battle.Severed" : talk ? "Battle.RepelledMeeting" : "Battle.Repelled"));
-        if (!linger) Rules.GameRules.ShowReport();
+        else if (!film && why is EndReason.MonsterDown or EndReason.Touched) PortKit.Notice(new Text(why == EndReason.Touched ? "Battle.Severed" : talk ? "Battle.RepelledMeeting" : "Battle.Repelled"));
+        if (!film) Rules.GameRules.ShowReport();
         try { Ended?.Invoke(why, endedAbyss); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Battle.Ended: {e}"); }
     }
 
-    private const double LingerSec = 6.5;
-    private static double _lingerUntil = -1;
-    private static bool _lingerAbyss;
-
-    // 化物を倒した後に 3D に残っている間 (戦いはもう終わっている)
-    internal static bool Lingering => _lingerUntil >= 0;
-
-    // 倒した後に 3D に残っている間 (Tick から・戦いはもう終わっている)。時間・会議・自分で出た・船が替わったで 2D へ戻る
-    private static void TickLinger()
+    // 戦いの 3D を出る (動けない印を外す)。化物が退く映像は、同じ街に入り直して流す
+    internal static void LeaveForFilm()
     {
-        if (_lingerUntil < 0) return;
-        var lp = PlayerControl.LocalPlayer;
-        bool gone = !ShipStatus.Instance || _shipGen != Terrain.GameClock.ShipGen || !lp;
-        // 残っている間に 2D の体が倒された
-        if (!gone && !PortKit.Alive(lp)) { EndLinger(false); return; }
-        if (!gone && FlightWire.Mono() < _lingerUntil && !MeetingHud.Instance && Arena.Active) return;
-        EndLinger(!gone);
-    }
-
-    private static void EndLinger(bool show)
-    {
-        if (_lingerUntil < 0) return;
-        _lingerUntil = -1;
         MoveSpeed.Remove(HuskKey);
         LeaveArena();
-        // 気絶は試合が続いている時だけ (試合の終わり・次の戦いの始まりへ持ち越さない)
-        if (_lingerAbyss && show) MoveSpeed.Add(StunKey, 0f, StunSec);
-        _lingerAbyss = false;
-        if (show) Rules.GameRules.ShowReport();
+    }
+
+    // 化物が退く映像が終わった (全員の端末で)
+    internal static void AfterRetreat(byte abyss)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (lp && lp.PlayerId == abyss && PortKit.Alive(lp)) MoveSpeed.Add(StunKey, 0f, StunSec);
+        PortKit.Notice(new Text(BattleAftermath.Planned ? "Battle.RepelledMeeting" : "Battle.Repelled"));
+        RestartKillWait(true);
+        Rules.GameRules.ShowReport();
     }
 
     // 全員: 1 秒ごとに原子炉と同じ赤い点滅と警報音 (本編の点滅は原子炉が止まっていると続かないので自分で回す)。
@@ -1021,7 +1001,7 @@ internal static class Battle
     // 毎フレーム (Plugin の Update から)
     internal static void Tick()
     {
-        if (!Active) { TickLinger(); return; }
+        if (!Active) return;
         var lp = PlayerControl.LocalPlayer;
         // 船が替わった (試合の終わり・ロビー) は配る物なしで片付ける
         if (!ShipStatus.Instance || _shipGen != Terrain.GameClock.ShipGen || !lp) { Reset(); return; }
@@ -1119,7 +1099,6 @@ internal static class Battle
     // 船が替わった・試合を抜けた: 配る物なしで手元を片付ける
     internal static void Reset()
     {
-        if (_lingerUntil >= 0) { EndLinger(false); return; }
         if (!Active && !_inArena) return;
         bool wasMine = LocalIsAbyss || LocalSeated;
         Active = false;

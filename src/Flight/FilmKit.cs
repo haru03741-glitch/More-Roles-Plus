@@ -1,0 +1,171 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using MoreRolesPlus.Fx;
+using MoreRolesPlus.Net;
+using MoreRolesPlus.Roles;
+using TMPro;
+using UnityEngine;
+
+namespace MoreRolesPlus.Flight;
+
+// 全員に全画面で流す映像 (儀式が成った後・化物が退いた後) の共通の部品: 今流しているか・画面を覆う黒・全員で押して飛ばす・表の読み込み。
+// 同時に流れる映像は 1 つだけ
+internal static class FilmKit
+{
+    // 全員が見ている間 (誰も動けず、倒されず、会議も終わりの判定も起きない)
+    internal static bool On => RiteFilm.On || RetreatFilm.On;
+    // 3D の中にいるのが映像のためか (自分からは出られない・位置の電文を送らない)
+    internal static bool HoldsArena => RiteFilm.HoldsArena || RetreatFilm.HoldsArena;
+
+    // ---- 画面を覆う黒 (0 = 片付ける) ----
+    private static GameObject _black;
+    private static SpriteRenderer _blackSr;
+    private static Sprite _white;
+    private static float _blackA = -1f;
+
+    internal static void Black(float a)
+    {
+        a = FxMath.Clamp01(a);
+        if (a == _blackA && (a <= 0f || _blackSr)) return;
+        _blackA = a;
+        if (a <= 0f)
+        {
+            if (_black) UnityEngine.Object.Destroy(_black);
+            _black = null;
+            _blackSr = null;
+            return;
+        }
+        if (!_black)
+        {
+            var hud = Vanilla.Hud;
+            _black = FxRoot.NewHud("MrpFilmBlack");
+            if (!_black) return;
+            _black.transform.localPosition = FxMath.V3(0f, 0f, -400f);
+            _blackSr = _black.AddComponent<SpriteRenderer>();
+            if (!_white) _white = FxSprites.Rect(4, 4, (_, _) => 1f, "MrpFilmWhite");
+            _blackSr.sprite = _white;
+            _blackSr.sortingOrder = 31000;
+            float h = hud.UICamera ? hud.UICamera.orthographicSize * 2f : 6f, aspect = hud.UICamera ? hud.UICamera.aspect : 1.78f;
+            var b = _white.bounds.size;
+            _black.transform.localScale = FxMath.V3((h * aspect + 1f) / b.x, (h + 1f) / b.y, 1f);
+        }
+        _blackSr.color = FxMath.Rgba(0f, 0f, 0f, a);
+    }
+
+    // ---- 表 ----
+    internal static byte[] Table(string name)
+    {
+        using Stream s = typeof(FilmKit).Assembly.GetManifestResourceStream($"MoreRolesPlus.Resources.Cinema.{name}.mrpa");
+        if (s == null) return null;
+        var d = new byte[s.Length];
+        for (int n = 0; n < d.Length;)
+        {
+            int k = s.Read(d, n, d.Length - n);
+            if (k <= 0) return null;
+            n += k;
+        }
+        return d;
+    }
+
+    // ---- 人数 (ダミーと切断した人は数えない・死んだ人と囚われの人は数える) ----
+    internal static bool Counts(PlayerControl p) => p && !p.isDummy && p.Data != null && !p.Data.Disconnected;
+
+    internal static int CountPeople(HashSet<byte> among)
+    {
+        int n = 0;
+        foreach (var p in PlayerControl.AllPlayerControls) if (Counts(p) && (among == null || among.Contains(p.PlayerId))) n++;
+        return n;
+    }
+
+    // ---- 飛ばす: 全員が押したら、全員の端末で onAll を呼ぶ ----
+    private static readonly RemoteCall<byte> VoteAsk = new("Film.Vote", Route.ToHost,
+        (w, v) => w.Write(v), r => r.ReadByte(), (s, _) => HostVote(s), perSecond: 2);
+    // 飛ばすと決めた人数 (n / 全員)。揃ったら cut = 全員が映像を終える
+    private static readonly RemoteCall<(byte n, byte all, bool cut)> VoteCall = new("Film.Votes", Route.HostToAll,
+        (w, m) => { w.Write(m.n); w.Write(m.all); w.Write(m.cut); }, r => (r.ReadByte(), r.ReadByte(), r.ReadBoolean()), (_, m) => OnVotes(m.n, m.all, m.cut));
+    private static readonly HashSet<byte> Votes = new();
+    private static byte _votes, _voters;
+    private static bool _voted, _solo;
+    private static Action _onAll;
+    private static TextMeshPro _skipText;
+    private static int _skipKey = -1;
+
+    internal static string VoteStat => $"votes={_votes}/{_voters}";
+
+    // solo = 自分の端末だけで流している (練習戦)。1 人で飛ばせる
+    internal static void VoteBegin(Action onAll, bool solo = false)
+    {
+        _solo = solo;
+        Votes.Clear();
+        _votes = 0;
+        _voters = solo ? (byte)1 : (byte)CountPeople(null);
+        _voted = false;
+        _onAll = onAll;
+    }
+
+    internal static void VoteEnd()
+    {
+        _onAll = null;
+        HideSkip();
+    }
+
+    // 毎フレーム。watching = 映像を見ている (船の中が見えている間は本編のボタンと重なるので出さない)
+    internal static void VoteTick(bool watching)
+    {
+        if (_onAll == null) return;
+        if (!watching) { HideSkip(); return; }
+        if (!_voted && Pressed())
+        {
+            if (_solo) { var go = _onAll; VoteEnd(); go(); return; }
+            _voted = true;
+            VoteAsk.Send(0);
+        }
+        // 人数か自分の押した印が変わった時だけ作り直す
+        int key = _votes | _voters << 8 | (_voted ? 1 << 16 : 0);
+        if (key == _skipKey && _skipText) return;
+        _skipKey = key;
+        if (!_skipText) _skipText = FlightHud.Caption("MrpFilmSkip");
+        if (_skipText) _skipText.text = new Text(_voted ? "RiteFilm.Skipping" : OperatingSystem.IsAndroid() ? "RiteFilm.SkipTouch" : "RiteFilm.Skip").With("n", _votes).With("max", _voters).ToString();
+    }
+
+    private static bool Pressed()
+    {
+        var chat = Vanilla.Chat;
+        if ((chat && chat.IsOpenOrOpening) || UI.TextField.Typing) return false;
+        if (!OperatingSystem.IsAndroid()) return Input.GetKeyDown(KeyCode.Space);
+        for (int i = 0; i < Input.touchCount; i++) if (Input.GetTouch(i).phase == TouchPhase.Began) return true;
+        return false;
+    }
+
+    internal static void TestVote() => VoteAsk.Send(0);
+
+    private static void HostVote(PlayerControl s)
+    {
+        if (!On || _onAll == null || _solo || !Counts(s)) return;
+        Votes.Add(s.PlayerId);
+        int all = CountPeople(null), n = CountPeople(Votes);
+        bool cut = n >= all;
+        VoteCall.Send(((byte)n, (byte)all, cut));
+        OnVotes((byte)n, (byte)all, cut);
+    }
+
+    private static void OnVotes(byte n, byte all, bool cut)
+    {
+        if (!On || _onAll == null || _solo) return;
+        _votes = n;
+        _voters = all;
+        if (!cut) return;
+        var go = _onAll;
+        VoteEnd();
+        go();
+    }
+
+    private static void HideSkip()
+    {
+        if (_skipKey < 0) return;
+        _skipKey = -1;
+        if (_skipText) UnityEngine.Object.Destroy(_skipText.transform.parent.gameObject);
+        _skipText = null;
+    }
+}

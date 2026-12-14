@@ -48,6 +48,21 @@ internal static class FlightCineChain
         return true;
     }
 
+    // 1 本だけ流す: 暗い所から明け、終わりで暗くなってから done を 1 回呼ぶ
+    internal static bool One(byte[] table, Action done)
+    {
+        Stop();
+        if (!Arena.Active || !FlightCine.Load(table)) return false;
+        if (FlightCine.Ctl(1, 0f) < 0f) { FlightCine.Ctl(0, 0f); return false; }
+        _done = done;
+        _len = FlightCine.Length;
+        _fade = 0f;
+        _exposure = _sent = FlightPost.Exposure;
+        _phase = 3;
+        Dim(0f);
+        return true;
+    }
+
     internal static void Stop()
     {
         if (_phase == 0) return;
@@ -143,7 +158,7 @@ internal static class FlightCineChain
         }
         if (_phase == 3)
         {
-            _fade += Time.unscaledDeltaTime;
+            _fade += Math.Min(Time.unscaledDeltaTime, 0.05f);
             float open = Math.Clamp(_fade / FadeIn, 0f, 1f);
             if (_done == null)
             {

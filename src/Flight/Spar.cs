@@ -586,6 +586,8 @@ internal static unsafe class Spar
         _endShownAt = FlightWire.Mono();
         LastResult = $"{why} t={_endShownAt - _startAt:0.0} hull={HullHp:0} monster={MonsterHp:0}";
         Plugin.Logger.LogInfo($"spar: end {LastResult} | {Stat()}");
+        // 化物は倒れず、本番と同じ退く映像へ続く (3D を出るので練習戦もここで片付く)
+        if (why == "monster down" && RetreatFilm.Practice()) return;
         PortKit.Notice(new Text(why == "monster down" ? "Spar.Lost" : why == "timeout" ? "Spar.WonTime" : Pilot ? "Spar.PilotHull" : "Spar.WonHull"));
         if (why == "monster down") { MonsterHp = 0f; ShowMonsterHp(); }
         else if (Pilot && why == "hull destroyed") Arena.SparLocalHp(0f);

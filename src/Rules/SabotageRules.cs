@@ -176,7 +176,7 @@ internal static class SabotageRulesUpdatePatch
             Plugin.Logger.LogInfo($"sabotage rules: refused from dead {player.PlayerId}");
             return false;
         }
-        bool hold = Roles.Annex.HoldsCritical || Flight.RiteFilm.On || Flight.Battle.Active;
+        bool hold = Roles.Annex.HoldsCritical || Flight.FilmKit.On || Flight.Battle.Active;
         if (!SabotageRules.Disable && !hold) return true;
         var r = MessageReader.Get(msgReader);
         var t = (SystemTypes)r.ReadByte();

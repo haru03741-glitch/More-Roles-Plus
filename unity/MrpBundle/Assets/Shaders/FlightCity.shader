@@ -43,6 +43,7 @@ Shader "MRP/FlightCity"
             #include "FlightLight.cginc"
             #include "FlightQuake.cginc"
             #include "FlightFog.cginc"
+            #include "FlightMelt.cginc"
             #include "FlightSlide.cginc"
 
             // k = 崩れ (崩れ始めた時刻 (0 = 立っている)・棟の中心 x・z・棟の高さ)
@@ -221,6 +222,7 @@ Shader "MRP/FlightCity"
                 // 帯のずれと升の上下: 描く位置だけを動かす (模様は元の位置 o.wp で描くので、動いても壁や路面の柄が滑らない)
                 float3 slide = SlideOffset(v.vertex.xz);
                 wp += QuakeOffset(o.wp, pos.y - _MrpCity.y) + slide;
+                if (_MrpFltMelt.w > 0.0) wp += MeltSink(o.wp.xz, pos.y - _MrpCity.y);
                 o.pos = UnityWorldToClipPos(wp);
                 o.rel = o.wp + slide - _WorldSpaceCameraPos;
                 o.n = float4(normalize(mul((float3x3)unity_ObjectToWorld, nrm)), mat);
@@ -1249,6 +1251,14 @@ Shader "MRP/FlightCity"
                 float litRatio = i.col.b;
                 float dist = length(i.rel); // 帯ごとにずれた分を含む (模様は元の位置 i.wp のまま)
                 float3 c;
+                // 街が溶ける間: 流れ落ちた所は描かず、残りは模様を筋に沿って下へ流す
+                float melt = MeltAt(i.wp.xz), mBlack = 0.0, mEdge = 0.0;
+                if (melt > 0.0)
+                {
+                    float mRun;
+                    clip(MeltSurface(i.wp, n, melt, mRun, mBlack, mEdge));
+                    i.uv.y += mRun;
+                }
                 float albedo = 0.35;
                 // 船がぶつかった壁のひび (崩れ始めた棟には描かない)
                 float cl = 0.0, cc = 0.0, cz = 0.0, rb = 0.0;
@@ -1359,9 +1369,11 @@ Shader "MRP/FlightCity"
                 UNITY_BRANCH
                 if (_MrpSeamOpen > 0.0) c += SeamGlow(mul(unity_WorldToObject, float4(i.wp, 1.0)).xz) * (1.0 - i.ruin.x);
                 // 霞: 遠いほど赤黒い霞へ。地面の近くは街の明かりを受けて少し明るい霧が這う
-                float fog = 1.0 - exp(-dist / max(_MrpFltSky.a, 1.0));
+                // 流れる絵の具のように、残った窓の灯が濡れて滲む
+                if (melt > 0.0) c = lerp(c * (1.0 + 1.6 * melt) + float3(0.004, 0.003, 0.006) * melt, MeltInk(n, -normalize(i.rel), mEdge), mBlack);
+                float fog = (1.0 - exp(-dist / max(_MrpFltSky.a, 1.0))) * (1.0 - mBlack * 0.9);
                 // 霧は地面から 320 より上ではほぼ 0 なので計算しない (ビルの上の方の画素の分を省く)
-                if (i.wp.y - _MrpCity.y < 320.0) c =lerp(c, _MrpFltSky.rgb * 1.35, GroundMist(i.wp, dist));
+                if (i.wp.y - _MrpCity.y < 320.0) c =lerp(c, _MrpFltSky.rgb * 1.35, GroundMist(i.wp, dist) * (1.0 - melt));
                 c = lerp(c, _MrpFltSky.rgb, fog);
                 if (_MrpFltLowFog.x > 0.0) c = lerp(c, LowFogColor(_MrpFltSky.rgb, max(_MrpCity.x, MonsterShade(i.wp.xz))), LowFog(_WorldSpaceCameraPos, i.wp, _MrpCity.y));
                 c += BossScatter(i.wp);

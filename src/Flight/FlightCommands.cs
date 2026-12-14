@@ -293,7 +293,6 @@ internal static class FlightCommands
                         // weather abyss <0..3> = 技の出来事 / weather rite <cue> <種類> = 大技の出来事
                         string w = args.Length > 1 ? args[1] : "";
                         if (w == "auto") MonsterWeather.ForceStage = -1;
-                        else if (w == "down") MonsterWeather.OnDown();
                         else if (w == "abyss" && args.Length > 2 && int.TryParse(args[2], out int ak)) MonsterWeather.OnAbyss(ak);
                         else if (w == "rite" && args.Length > 3 && int.TryParse(args[2], out int rc) && int.TryParse(args[3], out int rk)) MonsterWeather.OnRite(rc, rk);
                         else if (w.Length > 0 && int.TryParse(w, NumberStyles.Integer, CultureInfo.InvariantCulture, out int st)) MonsterWeather.ForceStage = Math.Clamp(st, 0, 2);
@@ -338,10 +337,10 @@ internal static class FlightCommands
                             reply(no == null ? "OK flight film start" : "ERR flight film " + no);
                             return;
                         }
-                        if (op == "vote") RiteFilm.TestVote();
-                        if (op == "seen" && args.Length > 2 && int.TryParse(args[2], out int sv)) Plugin.RiteFilmSeen.Value = sv;
+                        if (op == "vote") FilmKit.TestVote();
+                        if (op == "seen" && args.Length > 2 && int.TryParse(args[2], out int sv)) Plugin.RiteFilmSeen.Value = Plugin.RetreatFilmSeen.Value = sv;
                         if (op == "gap" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float gap)) RiteFilm.Gap = Math.Clamp(gap, 0f, 6f);
-                        reply("OK flight film " + RiteFilm.Stat());
+                        reply("OK flight film " + RiteFilm.Stat() + " | retreat " + RetreatFilm.Stat());
                         return;
                     }
                 case "cine":

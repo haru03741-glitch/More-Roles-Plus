@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using MoreRolesPlus.Fx;
 using MoreRolesPlus.Net;
 using MoreRolesPlus.Roles;
-using TMPro;
 using UnityEngine;
 
 namespace MoreRolesPlus.Flight;
@@ -36,20 +34,12 @@ internal static class RiteFilm
 
     internal static bool On { get; private set; }
     internal static byte AbyssId { get; private set; } = 255;
-    private static bool _brief, _mine, _entered, _cutPlayed, _left, _voted, _melting, _inHall, _pulled;
+    private static bool _brief, _mine, _entered, _cutPlayed, _left, _melting, _inHall, _pulled;
     private static double _start, _end;
     private static Vector2 _husk;
     private static int _shipGen;
 
-    private static GameObject _black;
-    private static SpriteRenderer _blackSr;
-    private static Sprite _white;
-    private static float _blackA = -1f;
-
-    private static byte _votes, _voters;
-    private static TextMeshPro _skipText;
     private static readonly HashSet<byte> Seen = new();
-    private static readonly HashSet<byte> Votes = new();
 
     private static float FullLen => ShipSec + ShipFirst + SecondLen;
     private static float BriefLen => ShipSec + BriefGate + RoarLen;
@@ -63,28 +53,14 @@ internal static class RiteFilm
     private static readonly RemoteCall<(byte abyss, bool brief, float x, float y)> BeginCall = new("RiteFilm.Begin", Route.HostToAll,
         (w, m) => { w.Write(m.abyss); w.Write(m.brief); w.Write(m.x); w.Write(m.y); },
         r => (r.ReadByte(), r.ReadBoolean(), r.ReadSingle(), r.ReadSingle()), (_, m) => Begin(m.abyss, m.brief, new Vector2(m.x, m.y)));
-    private static readonly RemoteCall<byte> VoteAsk = new("RiteFilm.Vote", Route.ToHost,
-        (w, v) => w.Write(v), r => r.ReadByte(), (s, _) => HostVote(s), perSecond: 2);
-    // 飛ばすと決めた人数 (n / 全員)。揃ったら cut = 全員が映像を終える
-    private static readonly RemoteCall<(byte n, byte all, bool cut)> VoteCall = new("RiteFilm.Votes", Route.HostToAll,
-        (w, m) => { w.Write(m.n); w.Write(m.all); w.Write(m.cut); }, r => (r.ReadByte(), r.ReadByte(), r.ReadBoolean()), (_, m) => OnVotes(m.n, m.all, m.cut));
     private static readonly RemoteCall<byte> AbortCall = new("RiteFilm.Abort", Route.HostToAll, (w, v) => w.Write(v), r => r.ReadByte(), (_, _) => Stop());
 
     // ---- 見た記録 ----
     // 儀式が始まった時に、自分が最後まで見たことのある映像の番号をホストへ届ける (届いていない人は見ていないと数える)
     internal static void ReportSeen()
     {
-        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) { Seen.Clear(); Votes.Clear(); }
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) Seen.Clear();
         SeenAsk.Send((byte)Math.Clamp(Plugin.RiteFilmSeen.Value, 0, 255));
-    }
-
-    private static bool Counts(PlayerControl p) => p && !p.isDummy && p.Data != null && !p.Data.Disconnected;
-
-    private static int CountPeople(HashSet<byte> among)
-    {
-        int n = 0;
-        foreach (var p in PlayerControl.AllPlayerControls) if (Counts(p) && (among == null || among.Contains(p.PlayerId))) n++;
-        return n;
     }
 
     // ---- 始める (ホスト) ----
@@ -95,8 +71,7 @@ internal static class RiteFilm
         if (!c || !c.AmHost) return "not host";
         if (On || Battle.Active) return "already";
         if (!ShipStatus.Instance || ShipStatus.Instance.Type != ShipStatus.MapType.Ship || MeetingHud.Instance || !PortKit.Alive(abyss)) return "no game";
-        bool brief = force >= 0 ? force == 1 : CountPeople(Seen) >= CountPeople(null);
-        Votes.Clear();
+        bool brief = force >= 0 ? force == 1 : FilmKit.CountPeople(Seen) >= FilmKit.CountPeople(null);
         BeginCall.Send((abyss.PlayerId, brief, husk.x, husk.y));
         Begin(abyss.PlayerId, brief, husk);
         return null;
@@ -113,10 +88,9 @@ internal static class RiteFilm
         _brief = brief;
         _husk = husk;
         _mine = lp.PlayerId == abyss;
-        _entered = _cutPlayed = _left = _voted = _melting = false;
-        _votes = 0;
-        _voters = (byte)CountPeople(null);
+        _entered = _cutPlayed = _left = _melting = false;
         _shipGen = Terrain.GameClock.ShipGen;
+        FilmKit.VoteBegin(Skip);
         _start = FlightWire.Mono();
         _end = _start + (brief ? BriefLen : FullLen) + Margin;
         _inHall = !_mine && Annex.LocalRoom == FuneralHall.RiteRoom;
@@ -161,7 +135,7 @@ internal static class RiteFilm
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) Annex.HostShutReturning(); // 会場を閉じる時刻より前に終わった時
         if (!_entered && _melting) ScreenMelt.Stop(); // 3D へ入る前に打ち切られた: 溶けて暗いまま残さない
         Black(0f);
-        HideSkip();
+        FilmKit.VoteEnd();
         MrpBundle.WantBossSkin(4, false);
         if (!Battle.Active) MournPhotos.Clear();
         AbyssId = 255;
@@ -212,7 +186,7 @@ internal static class RiteFilm
             Back(false);
         }
         if (!_entered) Before(t);
-        if (t > VoteAfter) TickVote();
+        if (t > VoteAfter) FilmKit.VoteTick(!_left && Watching);
     }
 
     // 3D へ入るまで
@@ -259,7 +233,7 @@ internal static class RiteFilm
         ScreenMelt.Stop();
         LeaveHall();
         string who = _mine ? "abyss" : "ship";
-        byte[] first = Table($"rite_{who}_1"), second = Table($"rite_{who}_2");
+        byte[] first = FilmKit.Table($"rite_{who}_1"), second = FilmKit.Table($"rite_{who}_2");
         string r = first == null || second == null ? "no table" : Battle.EnterFilm(true, _mine);
         if (r == "ok")
         {
@@ -289,20 +263,6 @@ internal static class RiteFilm
         if (whole && On && !_brief && Plugin.RiteFilmSeen.Value < Version) Plugin.RiteFilmSeen.Value = Version;
     }
 
-    private static byte[] Table(string name)
-    {
-        using Stream s = typeof(RiteFilm).Assembly.GetManifestResourceStream($"MoreRolesPlus.Resources.Cinema.{name}.mrpa");
-        if (s == null) return null;
-        var d = new byte[s.Length];
-        for (int n = 0; n < d.Length;)
-        {
-            int k = s.Read(d, n, d.Length - n);
-            if (k <= 0) return null;
-            n += k;
-        }
-        return d;
-    }
-
     // ホスト: 映像が終わった → 戦いを始める
     private static void HostFinish(PlayerControl abyss)
     {
@@ -316,52 +276,11 @@ internal static class RiteFilm
         Stop();
     }
 
-    // ---- 飛ばす ----
     private static bool Watching => _entered || _mine || _inHall; // 船の中が見えている間は本編のボタンと重なるので出さない
 
-    private static void TickVote()
+    // 全員が飛ばした: 暗くして 2D へ戻り、すぐ戦いへ (見た記録は付けない)
+    private static void Skip()
     {
-        if (!_voted && !_left && Watching && Pressed())
-        {
-            _voted = true;
-            VoteAsk.Send(0);
-        }
-        if (_left || !Watching) { HideSkip(); return; }
-        // 人数か自分の押した印が変わった時だけ作り直す
-        int key = _votes | _voters << 8 | (_voted ? 1 << 16 : 0);
-        if (key == _skipKey && _skipText) return;
-        _skipKey = key;
-        ShowSkip(new Text(_voted ? "RiteFilm.Skipping" : OperatingSystem.IsAndroid() ? "RiteFilm.SkipTouch" : "RiteFilm.Skip").With("n", _votes).With("max", _voters).ToString());
-    }
-
-    private static bool Pressed()
-    {
-        var chat = Vanilla.Chat;
-        if ((chat && chat.IsOpenOrOpening) || UI.TextField.Typing) return false;
-        if (!OperatingSystem.IsAndroid()) return Input.GetKeyDown(KeyCode.Space);
-        for (int i = 0; i < Input.touchCount; i++) if (Input.GetTouch(i).phase == TouchPhase.Began) return true;
-        return false;
-    }
-
-    internal static void TestVote() => VoteAsk.Send(0);
-
-    private static void HostVote(PlayerControl s)
-    {
-        if (!On || !Counts(s)) return;
-        Votes.Add(s.PlayerId);
-        int all = CountPeople(null), n = CountPeople(Votes);
-        bool cut = n >= all;
-        VoteCall.Send(((byte)n, (byte)all, cut));
-        OnVotes((byte)n, (byte)all, cut);
-    }
-
-    private static void OnVotes(byte n, byte all, bool cut)
-    {
-        if (!On) return;
-        _votes = n;
-        _voters = all;
-        if (!cut) return;
-        // 全員が飛ばした: 暗くして 2D へ戻り、すぐ戦いへ (見た記録は付けない)
         Plugin.Logger.LogInfo("[RiteFilm] skipped by all");
         FlightCineChain.Stop();
         _entered = true;
@@ -371,56 +290,11 @@ internal static class RiteFilm
         ScreenMelt.Stop();
         LeaveHall();
         if (AmongUsClient.Instance.AmHost) Annex.HostShutReturning();
-        HideSkip();
         Black(1f);
         _end = FlightWire.Mono() + 0.6;
     }
 
-    private static int _skipKey = -1;
+    private static void Black(float a) => FilmKit.Black(a);
 
-    private static void HideSkip()
-    {
-        if (_skipKey < 0) return;
-        _skipKey = -1;
-        if (_skipText) UnityEngine.Object.Destroy(_skipText.transform.parent.gameObject);
-        _skipText = null;
-    }
-
-    private static void ShowSkip(string s)
-    {
-        if (!_skipText) _skipText = FlightHud.Caption("MrpFilmSkip");
-        if (_skipText) _skipText.text = s;
-    }
-
-    // 画面を覆う黒 (0 = 片付ける)
-    private static void Black(float a)
-    {
-        a = FxMath.Clamp01(a);
-        if (a == _blackA && (a <= 0f || _blackSr)) return;
-        _blackA = a;
-        if (a <= 0f)
-        {
-            if (_black) UnityEngine.Object.Destroy(_black);
-            _black = null;
-            _blackSr = null;
-            return;
-        }
-        if (!_black)
-        {
-            var hud = Vanilla.Hud;
-            _black = FxRoot.NewHud("MrpFilmBlack");
-            if (!_black) return;
-            _black.transform.localPosition = FxMath.V3(0f, 0f, -400f);
-            _blackSr = _black.AddComponent<SpriteRenderer>();
-            if (!_white) _white = FxSprites.Rect(4, 4, (_, _) => 1f, "MrpFilmWhite");
-            _blackSr.sprite = _white;
-            _blackSr.sortingOrder = 31000;
-            float h = hud.UICamera ? hud.UICamera.orthographicSize * 2f : 6f, aspect = hud.UICamera ? hud.UICamera.aspect : 1.78f;
-            var b = _white.bounds.size;
-            _black.transform.localScale = FxMath.V3((h * aspect + 1f) / b.x, (h + 1f) / b.y, 1f);
-        }
-        _blackSr.color = FxMath.Rgba(0f, 0f, 0f, a);
-    }
-
-    internal static string Stat() => $"on={On} abyss={AbyssId} brief={_brief} mine={_mine} entered={_entered} left={_left} t={(On ? FlightWire.Mono() - _start : 0):0.0}/{(On ? _end - _start : 0):0.0} hall={_inHall} votes={_votes}/{_voters} seen={Plugin.RiteFilmSeen.Value} gap={Gap:0.0} heard={Seen.Count} cut={RiteCut.On} lurch={ShipLurch.On}";
+    internal static string Stat() => $"on={On} abyss={AbyssId} brief={_brief} mine={_mine} entered={_entered} left={_left} t={(On ? FlightWire.Mono() - _start : 0):0.0}/{(On ? _end - _start : 0):0.0} hall={_inHall} {FilmKit.VoteStat} seen={Plugin.RiteFilmSeen.Value} gap={Gap:0.0} heard={Seen.Count} cut={RiteCut.On} lurch={ShipLurch.On}";
 }

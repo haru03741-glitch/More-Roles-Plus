@@ -22,6 +22,7 @@ Shader "MRP/FlightCarGlow"
             #include "FlightCarCommon.cginc"
             #include "FlightQuake.cginc"
             #include "FlightFog.cginc"
+            #include "FlightMelt.cginc"
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 d : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; float2 q : TEXCOORD0; float3 col : TEXCOORD1; };
@@ -58,7 +59,7 @@ Shader "MRP/FlightCarGlow"
                 // 芯は少なくとも約 2 画素。広げた分だけ暗くする (地面の Dot と同じ考え)
                 float r = tail > 0.5 ? 0.16 : 0.2;
                 float core = max(r, dist * 0.0024);
-                float4 vp = mul(UNITY_MATRIX_V, float4(wp + QuakeOffset(center, p.y), 1.0));
+                float4 vp = mul(UNITY_MATRIX_V, float4(wp + QuakeOffset(center, p.y) + MeltSink(center.xz, p.y), 1.0));
                 // 板は車の面の少し手前に出して、車体に半分埋もれないように
                 vp.xyz += mul((float3x3)UNITY_MATRIX_V, toCam) * 0.12;
                 vp.xy += v.normal.xy * core * 3.0;
@@ -67,7 +68,7 @@ Shader "MRP/FlightCarGlow"
                 float fog = 1.0 - exp(-dist / max(_MrpFltSky.a * 1.8, 1.0));
                 float mist = CarMist(wp, dist);
                 float flatK = saturate((CAR_FAR_R - dist) / CAR_FLAT);
-                o.col = col * aim * (r * r) / (core * core) * (1.0 - fog * 0.8) * (1.0 - mist * 0.85) * _MrpCity.z * flatK * 0.55 * (1.0 - 0.8 * LowFog(_WorldSpaceCameraPos, wp, _MrpCity.y));
+                o.col = col * aim * (r * r) / (core * core) * (1.0 - fog * 0.8) * (1.0 - mist * 0.85) * _MrpCity.z * flatK * 0.55 * (1.0 - 0.8 * LowFog(_WorldSpaceCameraPos, wp, _MrpCity.y)) * saturate(1.0 - 2.2 * MeltAt(center.xz));
                 return o;
             }
 

@@ -36,7 +36,7 @@ internal static class ShipSway
         Terrain.StrainCracks.SetLoad(0f, 0f, 0f);
     }
 
-    private static bool Shown => Battle.Active && !Arena.Active && !MeetingHud.Instance && !ShipLurch.On && !RiteFilm.On && !Roles.RewindPlayback.Active;
+    private static bool Shown => Battle.Active && !Arena.Active && !MeetingHud.Instance && !ShipLurch.On && !FilmKit.On && !Roles.RewindPlayback.Active;
 
     // 毎フレーム (本編のカメラが人に付いた後)
     internal static void LateTick()

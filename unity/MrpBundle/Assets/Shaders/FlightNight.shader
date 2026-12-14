@@ -27,6 +27,7 @@ Shader "MRP/FlightNight"
             float4 _MrpCity;
             #include "FlightLight.cginc"
             #include "FlightFog.cginc"
+            #include "FlightMelt.cginc"
 
             struct appdata { float4 vertex : POSITION; };
             struct v2f { float4 pos : SV_POSITION; float3 dir : TEXCOORD0; };
@@ -50,10 +51,9 @@ Shader "MRP/FlightNight"
             // z = 殻の強さ。揺らぎは空気の屈折で向きがずれるだけなので、見えるのは化物の光の霞と雲がゆらぐこと
             float4 _MrpFltHaze;
             // 化物の力の天気 (MonsterWeather): x = 巣の上の雲の渦 (0..1)・y = ありえない夕暮れの色 (0..1)・z = 霧雨 (0..1)・
-            // w = 倒した後の晴れ間 (0..1)。_MrpFltWx2: xy = 巣の世界の xz・z = 渦の回った量 (秒)・w = 雲の中の放電の光 (0..1)
+            // _MrpFltWx2: xy = 巣の世界の xz・z = 渦の回った量 (秒)・w = 雲の中の放電の光 (0..1)
             float4 _MrpFltWx;
             float4 _MrpFltWx2;
-            float4 _MrpFltLight;
 
             // 雲の高さの面へ視線を落とし、巣を中心に回る渦の雲の濃さを読む。内側ほど速く回るので、回った量をそのまま使うと
             // 模様が糸のように巻き込まれていく。半周期ずれた 2 枚を入れ替えながら混ぜ、各々は半周期より多くは回さない
@@ -108,15 +108,26 @@ Shader "MRP/FlightNight"
                     d = normalize(d + float3(n1, n2 * 0.6 + abs(n1) * up * 0.5, n2) * (0.012 * hz) + side * (sh * ring * 0.012));
                     shimmer = hz * (0.55 * n1 + 0.45 * n2) + ring * (0.8 - 0.5 * sh);
                 }
+                // 空が流れ落ちる間: 抜けた所は宇宙、残りは絵を筋に沿って下へ流す
+                float mRun, mEdge, mOpen = MeltSky(d, mRun, mEdge);
+                // 地平より下は、視線の先の地面が溶けて抜けていれば、その穴の向こうの宇宙
+                bool hole = mOpen < 0.0;
+                if (!hole && _MrpFltMelt.w > 0.0 && d.y < -0.001)
+                {
+                    float far_ = (_WorldSpaceCameraPos.y - _MrpFltMelt2.z) / -d.y;
+                    hole = MeltAt(_WorldSpaceCameraPos.xz + d.xz * far_) > 0.45;
+                }
+                if (hole) return fixed4(MeltSpace(d, _Noise), 1);
+                if (mRun > 0.0) { d.y += mRun; d = normalize(d); }
                 float e = d.y;
                 float3 fogC = _MrpFltSky.rgb;
                 float3 c = float3(0.004, 0.0015, 0.003);
                 // 地平の赤いにじみ (街の明かりが低い空気を照らす)
                 c += fogC * exp(-max(e + 0.02, 0.0) * 9.0) * 1.05;
-                bool wx = _MrpFltWx.x + _MrpFltWx.y + _MrpFltWx.w + _MrpFltWx2.w > 0.0;
+                bool wx = _MrpFltWx.x + _MrpFltWx.y + _MrpFltWx2.w > 0.0;
                 // ありえない夕暮れ: 太陽の無い夕暮れの光が雲の下の地平に細く残る (街の霞の色は C# が同じ向きへずらす)
                 if (wx && _MrpFltWx.y > 0.0)
-                    c += float3(0.11, 0.045, 0.012) * (_MrpFltWx.y * exp(-max(e, 0.0) * 22.0) * (1.0 - _MrpFltWx.w) * (1.0 - _MrpCity.x * 0.8));
+                    c += float3(0.11, 0.045, 0.012) * (_MrpFltWx.y * exp(-max(e, 0.0) * 22.0) * (1.0 - _MrpCity.x * 0.8));
                 // 下から照らされた薄い雲 (地平に近いほど明るい)
                 if (e > 0.0)
                 {
@@ -133,17 +144,13 @@ Shader "MRP/FlightNight"
                         float det;
                         float vn = VortexCloud(q, r, det);
                         float vx = _MrpFltWx.x;
-                        // 渦が強いほど空を厚く覆う。裏返りでは巣の真上に目が開く。倒すと巣から外へ雲が裂けていく
-                        float eo = smoothstep(0.6, 1.0, vx) * (1.0 - _MrpFltWx.w);
+                        // 渦が強いほど空を厚く覆う。裏返りでは巣の真上に目が開く
+                        float eo = smoothstep(0.6, 1.0, vx);
                         float cov = smoothstep(0.5 - 0.2 * vx, 0.62 - 0.1 * vx, vn);
                         // 目のまわりは厚い雲の壁 (渦の内側の縁に雲が積み上がる)
                         float band = smoothstep(900.0, 1400.0, r) * (1.0 - smoothstep(1700.0, 3000.0, r));
                         cov = max(cov, band * eo * (0.75 + 0.25 * det));
                         cov *= 1.0 - eo * (1.0 - smoothstep(800.0, 1300.0, r * (0.8 + 0.4 * det)));
-                        // 晴れ間: 巣から外へ裂け目が広がる (縁は雲の筋でいびつに)
-                        float clearR = _MrpFltWx.w * 14000.0;
-                        float rr = r * (0.85 + 0.3 * det);
-                        cov *= 1.0 - (1.0 - smoothstep(clearR - 2200.0, clearR - 300.0, rr)) * step(0.001, _MrpFltWx.w);
                         cov *= 1.0 - exp(-e * 25.0);
                         // 厚い所は芯が暗く、薄い所と筋は下の街の光を通す
                         float core = smoothstep(0.48 - 0.06 * vx, 0.78 - 0.06 * vx, vn);
@@ -158,10 +165,7 @@ Shader "MRP/FlightNight"
                         // 目の壁: 真下の化物の光と夕暮れの光で内側の縁が照らされる
                         float wall = eo * band * (0.45 + 0.55 * det) * (1.0 - smoothstep(1000.0, 1900.0, r * (0.85 + 0.3 * det))) + eo * band * 0.25;
                         col += (_MrpFltBossCol.rgb * 0.5 + float3(0.34, 0.15, 0.04) * (0.7 * _MrpFltWx.y)) * wall;
-                        // 残った雲は上から月の光を受け、裂け目の縁ほど強く銀に光る
-                        float lining = _MrpFltWx.w * smoothstep(clearR - 2600.0, clearR - 300.0, rr) * (1.0 - smoothstep(clearR, clearR + 5000.0, rr));
-                        col += float3(0.30, 0.34, 0.44) * (lining * (1.0 - 0.6 * core) * (0.6 + 0.8 * det)) + float3(0.045, 0.055, 0.08) * (_MrpFltWx.w * (1.0 - core));
-                        float k = saturate(vx * 1.4 + _MrpFltWx2.w + _MrpFltWx.w * 1.5) * cov;
+                        float k = saturate(vx * 1.4 + _MrpFltWx2.w) * cov;
                         c = c * (1.0 - k * 0.92) + col * k;
                         // 目の中は雲の上の高い空: 暗く、ありえない夕暮れの光がかすかに残る
                         c += float3(0.09, 0.04, 0.022) * (_MrpFltWx.y * eo * (1.0 - smoothstep(200.0, 1500.0, r)) * (1.0 - cov));
@@ -176,17 +180,7 @@ Shader "MRP/FlightNight"
                     float h = hash(float3(floor(g), 3.0));
                     float2 pos = float2(hash(float3(floor(g), 9.0)), hash(float3(floor(g), 21.0)));
                     float s = step(0.86, h) * saturate(1.0 - length(frac(g) - pos) / 0.07);
-                    c += s * (0.35 + 0.5 * _MrpFltWx.w) * smoothstep(0.08, 0.35, e) * (1.0 - cloud);
-                    // 晴れ間の月夜: 光の向き (_MrpFltLight) に月があり、月の光が空気に散って空全体が青く明るむ (月が画面の外でも分かる)
-                    if (_MrpFltWx.w > 0.0)
-                    {
-                        float3 md = normalize(_MrpFltLight.xyz);
-                        float mc = dot(d, md);
-                        float disk = smoothstep(0.99985, 0.99992, mc);
-                        float halo = exp((mc - 1.0) * 90.0) * 0.25 + exp((mc - 1.0) * 9.0) * 0.07 + exp((mc - 1.0) * 1.6) * 0.05;
-                        float3 night = float3(0.03, 0.048, 0.1) * (0.55 + 0.45 * exp(-e * 2.0));
-                        c += (float3(0.85, 0.88, 0.95) * (disk * 1.6 + halo) + night) * _MrpFltWx.w * (1.0 - cloud * 0.85);
-                    }
+                    c += s * 0.35 * smoothstep(0.08, 0.35, e) * (1.0 - cloud);
                 }
                 else c = lerp(c, fogC, saturate(-e * 20.0));
                 // 地面に溜まる霧は地平の近くの空も霞ませる (街の物に掛かる霧と同じ式を、視線の先まで)
@@ -194,6 +188,13 @@ Shader "MRP/FlightNight"
                 // 化物の光が霞と低い雲に散る (視線は空の果てまで)
                 // 揺らいだ空気を通る光は明るさがまたたく (熱の揺らぎ) / 殻の縁で集まって明るむ (屈折の縁)
                 c += BossScatter(_WorldSpaceCameraPos + d * 20000.0) * max(1.0 + shimmer * 0.9, 0.2);
+                if (_MrpFltMelt2.x > 0.0)
+                {
+                    // 流れる絵は筋ごとに黒い液へ沈み、縁は厚みの照りが細く光る
+                    float ink = saturate(_MrpFltMelt2.x * 1.9 - 0.25) * (0.55 + 0.45 * saturate(mRun * 1.4));
+                    c = lerp(c, float3(0.0045, 0.0035, 0.006), ink);
+                    c += float3(0.10, 0.11, 0.17) * (mEdge * mEdge * 0.7);
+                }
                 return fixed4(c, 1);
             }
             ENDCG

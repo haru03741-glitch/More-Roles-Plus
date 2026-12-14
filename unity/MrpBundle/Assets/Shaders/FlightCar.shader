@@ -23,6 +23,7 @@ Shader "MRP/FlightCar"
             #include "FlightLight.cginc"
             #include "FlightQuake.cginc"
             #include "FlightFog.cginc"
+            #include "FlightMelt.cginc"
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 d : TEXCOORD0; float4 n2 : TEXCOORD1; };
             struct v2f
@@ -99,7 +100,7 @@ Shader "MRP/FlightCar"
                 CarSignals(car, center, blink);
                 float metal;
                 o.paint = float4(Paint(car.tone, car.cell, ln.hash, taxi, metal), taxi);
-                o.pos = mul(UNITY_MATRIX_VP, float4(wp + QuakeOffset(center, p.y), 1.0));
+                o.pos = mul(UNITY_MATRIX_VP, float4(wp + QuakeOffset(center, p.y) + MeltSink(center.xz, p.y), 1.0));
                 // 粗い形は 2 を足して渡す (切り替えの帯で網点を互いに補う)
                 o.wp = float4(wp, lod < 0.5 ? fade : fade + 2.0);
                 o.n = float4(wn, part);

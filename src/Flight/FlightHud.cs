@@ -39,13 +39,11 @@ internal static class FlightHud
         {
             if (_shown) Show(false);
             _enteredAt = -1f;
-            // 化物を倒した後に 3D に残っている間は、空になった棒のまま保つ
-            bool linger = Arena.Active && Battle.Lingering;
-            FlightHijack.Tick(linger, linger, linger ? Time.time : 0f);
+            FlightHijack.Tick(false, 0f);
             return;
         }
         bool abyss = (Spar.On && !Spar.Pilot) || Battle.LocalIsAbyss;
-        FlightHijack.Tick(!abyss, false, Time.time);
+        FlightHijack.Tick(!abyss, Time.time);
         if (!_top && !Build()) return;
         if (!_shown || abyss != _asAbyss)
         {

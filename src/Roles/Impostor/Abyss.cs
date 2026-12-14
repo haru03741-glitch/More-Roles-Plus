@@ -153,10 +153,10 @@ public sealed class Abyss : RoleBase
             OnUsed = (user, t) =>
             {
                 // 納棺: 棺が立ち上がって蓋が閉じるまで、受ける人はその場から動けない
-                if (t.AmOwner) Captive.HoldLocalStill(CoffinArt.ShutAt + 0.3f);
-                if (!MeetingHud.Instance) CoffinArt.Entomb(t.GetTruePosition());
+                if (t.AmOwner) Captive.HoldLocalStill(CoffinRide.ShutAt + 0.3f);
+                CoffinRide.Entomb(t);
                 if (!AmongUsClient.Instance.AmHost) return;
-                PortKit.After(CoffinArt.ShutAt, () =>
+                PortKit.After(CoffinRide.ShutAt, () =>
                 {
                     if (!PortKit.Alive(user) || !PortKit.Alive(t) || _rite || Gathered >= GatherMax) return;
                     // 守り (身代わりなど) は普通のキルと同じく通す
@@ -379,16 +379,32 @@ public sealed class Abyss : RoleBase
 
     private static void OnBattleEnded(Flight.Battle.EndReason why, byte abyss)
     {
+        // 化物を退けた時は、退く映像の後に戻す (Retreated)
+        if (Flight.RetreatFilm.On) return;
         if (RoleState.Of(PortKit.ById(abyss)) is Abyss husk) husk.Unroot();
         if (why is not (Flight.Battle.EndReason.MonsterDown or Flight.Battle.EndReason.AbyssGone)) return;
-        if (why == Flight.Battle.EndReason.MonsterDown && RoleState.Of(PortKit.ById(abyss)) is Abyss a)
+        Free(abyss, why == Flight.Battle.EndReason.MonsterDown);
+    }
+
+    // 化物が退く映像が終わった (全員の端末で)
+    internal static void Retreated(byte abyss)
+    {
+        if (RoleState.Match is not { IsDead: false }) return;
+        if (RoleState.Of(PortKit.ById(abyss)) is Abyss husk) husk.Unroot();
+        Flight.Battle.AfterRetreat(abyss);
+        Free(abyss, true);
+    }
+
+    // 生贄が戻る。spend = 化物を退けられて、生贄の力を使い切った
+    private static void Free(byte abyss, bool spend)
+    {
+        if (spend && RoleState.Of(PortKit.ById(abyss)) is Abyss a)
         {
             a._spent = true;
             // 隠していた本編のキルボタンを戻す
             var hud = Vanilla.Hud;
             if (a.IsLocal && PortKit.Alive(a.Player) && hud && hud.KillButton) hud.KillButton.gameObject.SetActive(true);
         }
-        // 化物が倒れたら生贄は戻る
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) Captive.HostFreeBy(abyss);
     }
 
@@ -965,7 +981,7 @@ public sealed class Abyss : RoleBase
     private float _kneelUntil;     // 枯れ終わるまで姿勢を保つ (Time.time)
     private bool _unrooting;       // 枯れ始めた (立ち上がるまで)
 
-    private bool Husk => (Flight.Battle.Active && Flight.Battle.AbyssId == PlayerId) || (Flight.RiteFilm.On && Flight.RiteFilm.AbyssId == PlayerId);
+    private bool Husk => (Flight.Battle.Active && Flight.Battle.AbyssId == PlayerId) || (Flight.RiteFilm.On && Flight.RiteFilm.AbyssId == PlayerId) || Flight.RetreatFilm.Of(PlayerId);
 
     private void Kneel()
     {
@@ -1019,12 +1035,14 @@ public sealed class Abyss : RoleBase
         if (ReferenceEquals(_artMatch, RoleState.Match)) return;
         _artMatch = RoleState.Match;
         Captive.OnSiteShown += ShowSite;
-        Captive.OnFreed += HideSite;
+        Captive.OnFreed += FreeSite;
+        Captive.StepOut = CoffinRide.ExitSpot;
         Flight.Battle.Ended += OnBattleEnded;
         RoleState.Match.OnRelease(() =>
         {
             Captive.OnSiteShown -= ShowSite;
-            Captive.OnFreed -= HideSite;
+            Captive.OnFreed -= FreeSite;
+            Captive.StepOut = null;
             Flight.Battle.Ended -= OnBattleEnded;
             _mapMatch = null;
             CoffinArt.Clear();
@@ -1040,9 +1058,11 @@ public sealed class Abyss : RoleBase
         CoffinArt.ShowSite(id, at, bloom);
     }
 
-    private static void HideSite(byte id, Vector2 at)
+    private static void FreeSite(byte id, Vector2 at)
     {
-        CoffinArt.HideSite(id);
+        Flight.RetreatFilm.Stop(); // 映像の終わりが少し遅れている端末でも、出てくる所を見せる
+        if (Captive.Quiet || MeetingHud.Instance) { CoffinArt.HideSite(id); CoffinRide.Stop(id); }
+        else CoffinArt.Release(id, at);
         CasketWork.Forget(id);
     }
 
@@ -1060,6 +1080,8 @@ public sealed class Abyss : RoleBase
         _check = 0;
         if (All.Count > 0 && All[0] == this) CoffinArt.Tick(CheckEvery);
         if (_rite && AmongUsClient.Instance.AmHost) HostPeelTick();
+        // 化物を退けた後に囚われが残っている (戻す前にホストが抜けた)
+        if (_spent && !Flight.FilmKit.On && AmongUsClient.Instance.AmHost && Gathered > 0 && !MeetingHud.Instance && !ExileController.Instance) Captive.HostFreeBy(PlayerId);
         if (_rite) WarnTick();
         if (_rite || Husk || _handover) MaskName(true);
         else if (_hidName || _hidColor) MaskName(false);
@@ -1101,7 +1123,7 @@ public sealed class Abyss : RoleBase
     [HostOnly]
     private void OnBeforeMurder(BeforeMurderEvent e)
     {
-        if (!e.Canceled && Flight.RiteFilm.On) { e.Cancel("rite film"); return; }
+        if (!e.Canceled && Flight.FilmKit.On) { e.Cancel("film"); return; }
         if (e.Canceled || !e.Killer || e.Killer.PlayerId != PlayerId || e.Target.PlayerId == PlayerId) return;
         if (!_spent && UchuKit.AbilityKill != PlayerId) e.Cancel("abyss has no normal kill");
     }

@@ -21,8 +21,10 @@ namespace MoreRolesPlus.Flight;
 //   種類 12 = 地面を叩いた一撃 (カメラの突き上げの強さ)。途中から流す時は出さない
 //   種類 13 = 幕が焼け落ちていく値 (焼け始めの高さ・焼け落ちた半径・ほつれる縁の幅・1 なら切り替える)。値の間は時刻で補う
 //   種類 15 = 雨の値 (降り方 0..1・雨音の大きさ 0..1・1 なら切り替える)。値の間は時刻で補う。値の無い表は雨を決めない
-//   種類 16 = 幕が液から固まる (固まり始めるまでの秒・布になり切るまでの秒・垂れ始める高さ)。この時刻から垂れ始め、それまで幕は見えない
+//   種類 16 = 幕が液から固まる (固まり始めるまでの秒・布になり切るまでの秒・垂れ始める高さ・布の明るさ (0 = そのまま))。この時刻から垂れ始め、それまで幕は見えない
 //   種類 17 = 真ん中の遺影の頭が振れる (大きさ)
+//   種類 18 = 化物の体 (後ろへ退いた距離・高さのずれ・向きのずれ (度)・反り・光の強さ 0..1 で負なら描かない・1 なら切り替える)。値の間は時刻で補う
+//   種類 19 = 空間が溶けて無くなる (巣から溶け始めが届いた半径・溶け切るまでの幅・空の抜け 0..1・幕の流れ落ち 0..1・1 なら切り替える)。値の間は時刻で補う
 //   種類 14 = 化物が吠える (技の番号: 戦いで技が出た時と同じ衝撃波・突風・雲の放電を出す)。途中から流す時は出さない
 internal static class FlightCine
 {
@@ -63,8 +65,16 @@ internal static class FlightCine
     private struct RainKey { public float T, K, Snd; public bool Cut; }
     private static RainKey[] _rain = Array.Empty<RainKey>();
     private static int _rainAt;
+    // 化物の体と、溶けていく空間の値 (時刻の順)。どちらも 5 つの値と、切り替えの印
+    private struct Key5 { public float T, A, B, C, D, E; public bool Cut; }
+    private static Key5[] _body = Array.Empty<Key5>(), _melt = Array.Empty<Key5>();
+    private static int _bodyAt, _meltAt;
+    // 化物の体を動かしている間の値 (Arena が描く位置へ足す)
+    internal static bool BodyOn { get; private set; }
+    internal static bool BodyGone => BodyLight < 0f;
+    internal static float BodyBack, BodyUp, BodyYaw, BodyRear, BodyLight = 1f;
     // 幕が液から固まる (垂れ始める時刻・固まり始めるまでの秒・布になり切るまでの秒・垂れ始める高さ)。高さ 0 = 初めから布
-    private static float _pourT, _pourSet, _pourEnd, _pourTop;
+    private static float _pourT, _pourSet, _pourEnd, _pourTop, _pourDim = 1f;
     // 画面の演出 (時刻の順)。時刻だけで値が決まるので、途中から流しても止めても同じ絵になる
     private struct FxKey { public float T, Peak, Up, Hold, Down; public int Ch; }
     private static FxKey[] _fx = Array.Empty<FxKey>();
@@ -88,6 +98,7 @@ internal static class FlightCine
         _quake = Array.Empty<QuakeKey>();
         _burn = Array.Empty<BurnKey>();
         _rain = Array.Empty<RainKey>();
+        _body = _melt = Array.Empty<Key5>();
         _pourTop = 0f;
         _data = null;
         if (!Arena.CineLoad(data)) return false;
@@ -126,6 +137,8 @@ internal static class FlightCine
         var quake = new System.Collections.Generic.List<QuakeKey>();
         var burn = new System.Collections.Generic.List<BurnKey>();
         var rain = new System.Collections.Generic.List<RainKey>();
+        var body = new System.Collections.Generic.List<Key5>();
+        var melt = new System.Collections.Generic.List<Key5>();
         float last = float.NegativeInfinity;
         for (int i = 0; i < n; i++)
         {
@@ -139,11 +152,15 @@ internal static class FlightCine
             if (acts[i].Kind == 5) fog.Add(new FogKey { T = acts[i].T, K = acts[i].A, Start = acts[i].B, Range = acts[i].C, Dist = acts[i].D, Cut = acts[i].E > 0.5f, Low = Math.Clamp(acts[i].F, 0f, 2f), LowH = Math.Max(acts[i].G, 1f) });
             if (acts[i].Kind == 11) quake.Add(new QuakeKey { T = acts[i].T, Tremor = Math.Clamp(acts[i].A, 0f, 12f), RingR = Math.Max(acts[i].B, 0f), RingA = Math.Clamp(acts[i].C, 0f, 30f), Cam = Math.Clamp(acts[i].D, 0f, 3f), Cut = acts[i].E > 0.5f });
             if (acts[i].Kind == 13) burn.Add(new BurnKey { T = acts[i].T, Y = acts[i].A, R = Math.Max(acts[i].B, 0f), Band = Math.Max(acts[i].C, 0f), Cut = acts[i].D > 0.5f });
-            if (acts[i].Kind == 16) { _pourT = acts[i].T; _pourSet = Math.Max(acts[i].A, 0f); _pourEnd = Math.Max(acts[i].B, 0f); _pourTop = Math.Max(acts[i].C, 0f); }
+            if (acts[i].Kind == 16) { _pourT = acts[i].T; _pourSet = Math.Max(acts[i].A, 0f); _pourEnd = Math.Max(acts[i].B, 0f); _pourTop = Math.Max(acts[i].C, 0f); _pourDim = acts[i].D > 0f ? Math.Min(acts[i].D, 1f) : 1f; }
             if (acts[i].Kind == 15) rain.Add(new RainKey { T = acts[i].T, K = Math.Clamp(acts[i].A, 0f, 1f), Snd = Math.Clamp(acts[i].B, 0f, 1f), Cut = acts[i].C > 0.5f });
+            if (acts[i].Kind == 18) body.Add(new Key5 { T = acts[i].T, A = acts[i].A, B = acts[i].B, C = acts[i].C, D = acts[i].D, E = acts[i].E, Cut = acts[i].F > 0.5f });
+            if (acts[i].Kind == 19) melt.Add(new Key5 { T = acts[i].T, A = Math.Max(acts[i].A, 0f), B = Math.Max(acts[i].B, 1f), C = Math.Clamp(acts[i].C, 0f, 1f), D = Math.Clamp(acts[i].D, 0f, 1f), Cut = acts[i].E > 0.5f });
         }
         _burn = burn.ToArray();
         _rain = rain.ToArray();
+        _body = body.ToArray();
+        _melt = melt.ToArray();
         _quake = quake.ToArray();
         _fog = fog.ToArray();
         _fx = fx.ToArray();
@@ -299,6 +316,7 @@ internal static class FlightCine
         Arena.CineClothPour(0f, 0f, 0f);
         MonsterWeather.CineRain(-1f);
         FlightSound.CineRain = 0f;
+        EndBodyAndMelt();
         for (int s = 1; s < FlightNative.MaxShips; s++) Remove(s, false);
         for (int i = 0; i < _props.Length; i++) { Arena.CinePropHide(i); _props[i].Sent = false; }
         for (int c = 0; c < _curves.Length; c++) HideCurve(c);
@@ -418,6 +436,44 @@ internal static class FlightCine
         FlightSound.CineRain = snd;
     }
 
+    // 5 つの値を時刻 t へ (霧と同じ補い方)。最初の値より前なら偽
+    private static bool At(Key5[] k, ref int at, float t, out Key5 v)
+    {
+        v = default;
+        int n = k.Length;
+        if (n == 0) return false;
+        if (at >= n || k[at].T > t) at = 0;
+        while (at + 1 < n && k[at + 1].T <= t) at++;
+        v = k[at];
+        if (v.T > t) return false;
+        if (at + 1 >= n || k[at + 1].Cut) return true;
+        ref Key5 b = ref k[at + 1];
+        float u = b.T > v.T ? (t - v.T) / (b.T - v.T) : 1f;
+        v.A += (b.A - v.A) * u; v.B += (b.B - v.B) * u; v.C += (b.C - v.C) * u; v.D += (b.D - v.D) * u; v.E += (b.E - v.E) * u;
+        return true;
+    }
+
+    private static void PoseBody(float t)
+    {
+        BodyOn = At(_body, ref _bodyAt, t, out Key5 v);
+        if (!BodyOn) return;
+        BodyBack = v.A; BodyUp = v.B; BodyYaw = v.C; BodyRear = v.D; BodyLight = v.E;
+    }
+
+    private static void PoseMelt(float t)
+    {
+        if (_melt.Length == 0) return;
+        if (At(_melt, ref _meltAt, t, out Key5 v)) FlightCity.Melt(v.A, v.B, v.C, v.D, t);
+        else FlightCity.Melt(0f, 0f, 0f, 0f, 0f);
+    }
+
+    private static void EndBodyAndMelt()
+    {
+        BodyOn = false;
+        BodyLight = 1f;
+        FlightCity.Melt(0f, 0f, 0f, 0f, 0f);
+    }
+
     // 画面の演出を時刻 t の値へ (立ち上がり → 保つ → 消える)
     private static void PoseFx(float t)
     {
@@ -485,6 +541,8 @@ internal static class FlightCine
         PoseQuake(t);
         PoseBurn(t);
         PoseRain(t);
+        PoseBody(t);
+        PoseMelt(t);
         float f = Math.Clamp(t * _rate, 0f, _frames - 1);
         PoseJet(f);
         PoseCurves(f);
@@ -511,8 +569,8 @@ internal static class FlightCine
         // 幕の材質は初めて幕を置いた時にできるので、置いた後に書く (先に書くと、最初の 1 コマだけ出来上がった幕が見える)
         if (_pourTop > 0f)
         {
-            if (t < _pourT + _pourEnd) Arena.CineClothPour(Math.Max(t - _pourT, 0f), _pourSet, _pourTop);
-            else Arena.CineClothPour(0f, 0f, 0f);
+            if (t < _pourT + _pourEnd) Arena.CineClothPour(Math.Max(t - _pourT, 0f), _pourSet, _pourTop, _pourDim);
+            else Arena.CineClothPour(0f, 0f, 0f, _pourDim);
         }
     }
 
@@ -529,6 +587,7 @@ internal static class FlightCine
         _quakeAt = 0;
         _burnAt = 0;
         _rainAt = 0;
+        _bodyAt = _meltAt = 0;
         _frontOn = false;
         if (_fog.Length > 0) FlightCity.Fog(0f);
         MonsterQuake.CineOff();
@@ -537,6 +596,7 @@ internal static class FlightCine
         Arena.CineClothPour(0f, 0f, 0f);
         MonsterWeather.CineRain(-1f);
         FlightSound.CineRain = 0f;
+        EndBodyAndMelt();
         Arena.CineHideAim = false;
         Arena.CinePropForget();
         for (int i = 0; i < _props.Length; i++) _props[i].Sent = false;

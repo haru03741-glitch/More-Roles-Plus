@@ -2483,7 +2483,7 @@ Battle.Meeting.NoExile: No one was ejected
 Battle.Meeting.Rush: The helm is empty. The ship keeps breaking up until someone takes it
 Spar.WonHull: The Skeld went down
 Spar.WonTime: Time is up. The ship could not stop the monster
-Spar.Lost: The monster was brought down
+Spar.Lost: The monster was driven off
 Spar.Final: The monster will not fall. The city awakens
 Spar.PilotHull: The Skeld was brought down
 Battle.Hud.Monster: Monster

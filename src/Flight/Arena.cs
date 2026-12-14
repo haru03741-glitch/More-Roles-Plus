@@ -80,6 +80,7 @@ internal static unsafe class Arena
         _clothMat.SetVector(_clothId, GateCloth);
         _clothBurn = default;
         _clothPour = default;
+        _clothDim = 1f;
         return _clothMat;
     }
     // 幕が焼け落ちていく: 焼け始めの高さ (形の縦)・焼け落ちた半径・ほつれる縁の幅 (0 = 焼けていない)
@@ -95,9 +96,12 @@ internal static unsafe class Arena
     }
     // 幕が液から固まっていく: 垂れ始めてからの秒・固まり始める秒・垂れ始める高さ (形の縦)。高さ 0 = 液ではない (普段の布)
     private static Vector4 _clothPour;
-    internal static void CineClothPour(float t, float set, float top)
+    private static float _clothDim = 1f;
+    private static readonly int _clothDimId = Shader.PropertyToID("_ClothDim");
+    internal static void CineClothPour(float t, float set, float top, float dim = 1f)
     {
         if (!_clothMat) return;
+        if (dim != _clothDim) { _clothDim = dim; _clothMat.SetFloat(_clothDimId, dim); }
         var v = top > 0f ? new Vector4(t, set, top, 1f) : default;
         if (v == _clothPour) return;
         _clothPour = v;
@@ -204,6 +208,25 @@ internal static unsafe class Arena
             if (BeamOwner[i] >= 0 && _world != IntPtr.Zero) FlightNative.FreeBeam(_world, i, null, null, 0f, 0f);
             BeamOwner[i] = -1;
         }
+    }
+
+    // 映像: 化物の描く姿だけを動かす (シムの中の体は巣に根を張ったまま)。退く向き = 場面の奥 (+z)
+    private static void CineBody(float* o, int k)
+    {
+        // 霧か幕の向こうへ退ききった後は描かない
+        if (FlightCine.BodyGone)
+        {
+            // 体の出していた花粉や煙も、ここで絶える
+            if (o[7] > 0.5f) FlightNative.Despawn(_world, k);
+            o[7] = 0f;
+            return;
+        }
+        o[1] += FlightCine.BodyUp;
+        o[2] += FlightCine.BodyBack;
+        // 世界の縦の軸で回す: (0, s, 0, c) × 今の向き
+        float h = FlightCine.BodyYaw * (MathF.PI / 360f), s = MathF.Sin(h), c = MathF.Cos(h);
+        float x = o[3], y = o[4], z = o[5], w = o[6];
+        o[3] = c * x + s * z; o[4] = c * y + s * w; o[5] = c * z - s * x; o[6] = c * w - s * y;
     }
 
     // 映像の弾 (見た目だけ・傷は付けない)。owner < 0 = 自分の船
@@ -1252,7 +1275,7 @@ internal static unsafe class Arena
         };
         if (_dummyBeamT >= 0f) DummyBeam(Time.deltaTime);
         // 化物の大技の反り (どの画面でも大技の経過時間から)。化物の番号は前のフレームの描く所で見つけた物
-        if (_bossK >= 0) FlightNative.Aux(_world, _bossK, FlightNative.AuxRear, Rites.BodyRear);
+        if (_bossK >= 0) FlightNative.Aux(_world, _bossK, FlightNative.AuxRear, FlightCine.BodyOn ? FlightCine.BodyRear : Rites.BodyRear);
         Bloom.Tick(_world);
         FlightNative.Frame(&a);
         if (_partPtr != null) Shader.SetGlobalVectorArray(_partsId, _partArr);
@@ -1282,6 +1305,7 @@ internal static unsafe class Arena
             // 船の物は 3D の場面を出る時にまとめて壊して表も空にするので、間は null の比較で足りる (Unity の生存確認は毎フレームの interop)
             if (t is null) continue;
             float* o = _shipOut + k * 8;
+            if (FlightCine.BodyOn && ShipModel[k] == 1) CineBody(o, k);
             bool vis = o[7] > 0.5f;
             if (t.gameObject.activeSelf != vis) t.gameObject.SetActive(vis);
             if (!vis) continue;
@@ -1348,6 +1372,7 @@ internal static unsafe class Arena
             sag[4] = MonsterFx.Charge; sag[5] = MonsterFx.FlashR; sag[6] = MonsterFx.Flash; sag[7] = MonsterQuake.Camera;
             FlightNative.Sag(_world, sag);
             boss.w *= MonsterFx.Light;
+            if (FlightCine.BodyOn) boss.w *= FlightCine.BodyLight;
             // 映像の霧に沈んでいる間は、化物の光も霧の向こう (光で居場所が見えない)
             if (bossK >= 0)
             {
@@ -1487,7 +1512,7 @@ internal static unsafe class Arena
 
         HandleEvents(a.EvN);
         // 練習戦は手元だけ (自分の船の状態を配らない)
-        if (_respawnAt < 0 && !Spar.On && !RiteFilm.HoldsArena && FlightWire.SendDue)
+        if (_respawnAt < 0 && !Spar.On && !FilmKit.HoldsArena && FlightWire.SendDue)
         {
             float* so = stackalloc float[10];
             FlightNative.Get(_world, _local, so);
@@ -1585,7 +1610,8 @@ internal static unsafe class Arena
     // 遠くの操縦者 pid の船を出す (同じ形で既にあれば出し直す)。番号を返す (空きが無ければ -1)
     internal static int RemoteSlot(int pid, int model, int team, Vector3 p, Quaternion q)
     {
-        if (!Active || _world == IntPtr.Zero) return -1;
+        // 映像の場面に、まだ前の 3D にいる人の船や化物を混ぜない
+        if (!Active || _world == IntPtr.Zero || FilmKit.HoldsArena) return -1;
         float* pp = stackalloc float[3] { p.x, p.y, p.z };
         float* qq = stackalloc float[4] { q.x, q.y, q.z, q.w };
         for (int k = 0; k < SlotPid.Length; k++)
@@ -1734,12 +1760,14 @@ internal static unsafe class Arena
         if (hp > 0) return;
         Sink(_local);
         // 化物との戦いでは落ちたら戦いが終わる (出し直さない)
-        if (!Battle.Fighting && !Battle.Lingering) _respawnAt = FlightWire.Mono() + FlightWire.RespawnSec;
+        if (!Battle.Fighting && !RetreatFilm.On) _respawnAt = FlightWire.Mono() + FlightWire.RespawnSec;
     }
 
     // 落ちた船の真ん中で爆発させてから消す (閃光の陰で消えるので途切れが見えない)
     private static void Sink(int slot)
     {
+        // 化物は力尽きても倒れない (そのまま退く映像へ続く・練習戦では動きを止めて残る)
+        if (ShipModel[slot] == 1 && (Battle.Fighting || RetreatFilm.On)) return;
         float* so = _shipOut + slot * 8;
         FlightNative.Wreck(_world, slot);
         FlightNative.Explode(_world, so, ShipModel[slot] == 0 ? 1.2f : 2.0f);
@@ -1933,8 +1961,8 @@ internal static unsafe class Arena
                 // 撃った船 (e.A) から当たった所への向きと当たった高さで、高い棟の折れる高さと倒れる向きが決まる
                 // (戦いの間に他人の弾の出来事では何も作らない)
                 bool mineBld = (e.C & 0x10000) != 0 || ((e.C & 0x20000) != 0 && e.A == _local);
-                // 倒した後に残っている間も戦いの街のまま (同期しない削りを作らない)
-                if ((!Battle.Active && !Battle.Lingering) || mineBld)
+                // 退けた後の映像の間も戦いの街のまま (同期しない削りを作らない)
+                if ((!Battle.Active && !RetreatFilm.On) || mineBld)
                 {
                     float* so = _shipOut + Math.Clamp(e.A, 0, FlightNative.MaxShips - 1) * 8;
                     var hit = new Vector3(e.X, e.Y, e.Z);
@@ -2398,6 +2426,6 @@ internal static class FlightHudReshowPatch
 {
     public static void Postfix(bool isActive)
     {
-        if (isActive && (Arena.Active || RiteFilm.On)) Arena.HudReshown(); // 映像の頭 (3D に入る前) も隠している
+        if (isActive && (Arena.Active || FilmKit.On)) Arena.HudReshown(); // 映像の頭 (3D に入る前) も隠している
     }
 }
