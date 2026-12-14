@@ -22,7 +22,7 @@ public sealed class Vulture : RoleBase
     public static readonly BoolOpt ShowArrows = new("Vulture.ShowArrows", true);
 
     private int _eaten;
-    private float _winAt; // ホスト: この時刻に勝ちを確定する (0 = 未定)
+    private float _winAt; // この時刻にホストが勝ちを確定する (0 = 未定・待つ間にホストが替わってもよいよう全員の端末で持つ)
     private BodyArrows _arrows;
 
     public override bool? CanVent => Vent ? true : null;
@@ -88,6 +88,6 @@ public sealed class Vulture : RoleBase
             }
         v._eaten++;
         if (v.IsLocal) StatusEffects.ShowUntil("Vulture", new Text("Vulture.Count").With("n", v._eaten).With("max", RequiredBodies.Value), v.Color, Text.Raw(""));
-        if (v._eaten >= RequiredBodies && AmongUsClient.Instance.AmHost && v._winAt <= 0f) v._winAt = Time.time + BodyConsume.DevourSeconds;
+        if (v._eaten >= RequiredBodies && v._winAt <= 0f) v._winAt = Time.time + BodyConsume.DevourSeconds;
     }
 }

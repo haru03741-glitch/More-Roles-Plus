@@ -261,7 +261,8 @@ public sealed class Abyss : RoleBase
     private static readonly List<Annex.Door> DoorAll = new();
     private static readonly List<Annex.Door> DoorBuf = new();
     private static readonly List<Annex.Door> DoorTry = new();
-    private Vector2 _riteAt; // ホスト: 儀式を始めた所 (深淵は会場へ移るので、成った時の抜け殻はここに残す)
+    // 使うのはホストだけだが、儀式の間にホストが替わってもよいよう全員の端末で持つ
+    private Vector2 _riteAt; // 儀式を始めた所 (深淵は会場へ移るので、成った時の抜け殻はここに残す)
 
     // その場のある部屋の入り口を DoorBuf へ。部屋の外の場なら、いちばん近い入り口を持つ部屋。戻り = 部屋の見分け (無ければ 0)
     private static int DoorsFor(Vector2 at)
@@ -293,7 +294,6 @@ public sealed class Abyss : RoleBase
     // 同じ部屋に場が重なっていれば、その分だけ幕の部屋は減る
     private void HostOpenHall()
     {
-        _riteAt = Player.GetTruePosition();
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         DoorAll.Clear();
         RoomBuf.Clear();
@@ -444,6 +444,7 @@ public sealed class Abyss : RoleBase
             float len = RiteSeconds;
             a._riteEnds = Time.time + len;
             a._hostRiteStart = Time.time;
+            a._riteAt = p.GetTruePosition(); // 会場へ移る前の所
             Hearing.Self("rite_orin", 0.8f);
             PortKit.Notice(new Text("Abyss.RiteAlarm").With("s", (int)len).ToString());
             Flight.RiteFilm.ReportSeen();
@@ -469,7 +470,7 @@ public sealed class Abyss : RoleBase
     // 会場を閉じる。殺されて止まった時は、体がヘドロへ崩れるのを見せてから
     private void ShutHall()
     {
-        if (Overgrowth.Claims(PlayerId) && !PortKit.Alive(Player)) Annex.HostShutAfter(RotView);
+        if (Overgrowth.Claims(PlayerId) && !PortKit.Alive(Player)) Annex.ShutAfter(RotView);
         else Annex.HostShut();
     }
 
@@ -1082,6 +1083,10 @@ public sealed class Abyss : RoleBase
         if (_rite && AmongUsClient.Instance.AmHost) HostPeelTick();
         // 化物を退けた後に囚われが残っている (戻す前にホストが抜けた)
         if (_spent && !Flight.FilmKit.On && AmongUsClient.Instance.AmHost && Gathered > 0 && !MeetingHud.Instance && !ExileController.Instance) Captive.HostFreeBy(PlayerId);
+        // 会議の中で倒れた深淵の囚われは会議の後に戻すが、その前にホストが抜けると予定ごと消える。いつもの戻しより後に見る
+        bool stuck = AmongUsClient.Instance.AmHost && Gathered > 0 && !_rite && !Flight.Battle.Active && !Flight.FilmKit.On && !MeetingHud.Instance && !ExileController.Instance && Captive.TrueGhost(Player);
+        _stuckFor = stuck ? _stuckFor + Dt : 0f;
+        if (_stuckFor >= StuckWait) { _stuckFor = 0f; Captive.HostFreeBy(PlayerId); }
         if (_rite) WarnTick();
         if (_rite || Husk || _handover) MaskName(true);
         else if (_hidName || _hidColor) MaskName(false);
@@ -1105,6 +1110,9 @@ public sealed class Abyss : RoleBase
             if (Flight.Battle.Active && AmongUsClient.Instance.AmHost) CasketWork.HostTick(Dt);
         }
     }
+
+    private const float StuckWait = 5f;
+    private float _stuckFor; // 倒れた後も囚われが残っている秒
 
     private bool NearSite()
     {

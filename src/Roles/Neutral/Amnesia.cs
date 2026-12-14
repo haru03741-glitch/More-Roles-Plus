@@ -25,19 +25,15 @@ public sealed class Amnesia : RoleBase
     public override bool? CanVent => Vent;
 
     private BodyArrows _arrows;
-    private byte _reported = 255; // ホスト: 通報した死体
+    private byte _reported = 255; // この会議で自分が通報した死体 (会議の間にホストが替わってもよいよう全員の端末で持つ)
 
     public override void OnFixedUpdate()
     {
         if (IsLocal) (_arrows ??= new BodyArrows(Lifespan, new Color32(79, 110, 115, 255))).Update(ShowArrows && PortKit.Alive(Player));
     }
 
-    [HostOnly]
-    private void OnMeetingCalled(MeetingCalledEvent e)
-    {
-        if (e.IsEmergency || !e.Reporter || e.Reporter.PlayerId != PlayerId) return;
-        _reported = e.Body.PlayerId;
-    }
+    private void OnMeetingCalled(MeetingCalledEvent e) =>
+        _reported = !e.IsEmergency && e.Reporter && e.Reporter.PlayerId == PlayerId ? e.Body.PlayerId : (byte)255;
 
     [HostOnly]
     private void OnMeetingStart(MeetingStartEvent e)

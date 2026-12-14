@@ -181,7 +181,10 @@ internal static class CutDoors
     // ホスト: 戻す時刻の来た扉を戻す (毎フレーム・サムライが死んでも回す)
     internal static void HostTick()
     {
-        if (RestoreAt.Count == 0 || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
+        if (Broken.Count == 0 || Restore.Value != 1 || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
+        // ホストが替わった: 前のホストの戻す時刻は届いていないので、壊れている扉をここから数え直す
+        if (RestoreAt.Count < Broken.Count)
+            foreach (int i in Broken) RestoreAt.TryAdd(i, Time.time + RestoreSeconds.Value);
         float now = Time.time;
         Due.Clear();
         foreach (var kv in RestoreAt)

@@ -209,12 +209,13 @@ internal static class Annex
         if (_phase == Phase.Closing && !_returned) BringBack(_venue);
     }
 
-    // 少し待ってから閉じる (中で起きた事を見せ終えてから)。待つ間に会議・別の道で閉じればそのまま
+    // 少し待ってから閉じる (中で起きた事を見せ終えてから)。待つ間に会議・別の道で閉じればそのまま。
+    // 閉じるのはホストだが、待つ間にホストが抜けても新しいホストが閉じられるよう、時刻は全員の端末で持つ
     private static float _shutAt = -1f;
 
-    internal static void HostShutAfter(float seconds)
+    internal static void ShutAfter(float seconds)
     {
-        if (!AmongUsClient.Instance.AmHost || !_open) return;
+        if (!_open) return;
         if (_shutAt < 0f) _shutAt = Time.time + seconds;
     }
 
