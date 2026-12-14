@@ -110,9 +110,9 @@ internal static class TerrainWire
     public static int ReadResolved(byte[] b, int o, out ResolvedDamage r)
     {
         r = default;
-        if (o + 14 > b.Length) return -1;
+        if (o + 15 > b.Length) return -1;
         var kind = (DamageKind)b[o];
-        if (kind.IsStrike() && o + 17 > b.Length) return -1;
+        if (kind.IsStrike() && o + 18 > b.Length) return -1;
         o++;
         byte actor = b[o++];
         ushort tick = ReadU16(b, ref o);
