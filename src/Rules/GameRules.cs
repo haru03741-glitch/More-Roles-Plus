@@ -35,8 +35,21 @@ public static class GameRules
     // 本編の終わりの判定の代わりに MRP の判定で見る必要があるルールが入っているか
     internal static bool EndRuleOn => TaskWin.Value != 0 || NoCountWin || NoSabotageWin;
 
-    // 会議が無いか (設定か、サドンデスの間か、宇宙の化物との戦いの間)
-    internal static bool MeetingsOff => NoMeetings || SuddenDeath.Active || Flight.Battle.Active;
+    // 会議が無いか (設定か、サドンデスの間か、深淵の儀式の間か、化物との戦いの間)
+    internal static bool MeetingsOff => NoMeetings || SuddenDeath.Active || Roles.Impostor.Abyss.RiteOn || Flight.Battle.Active;
+
+    // 会議を止めていた間に隠した通報のボタンを戻す (生きていて会議ありの試合なら)
+    internal static void ShowReport()
+    {
+        var lp = PlayerControl.LocalPlayer;
+        var hud = Vanilla.Hud;
+        if (!ShipStatus.Instance || MeetingsOff || MeetingHud.Instance) return;
+        // 止まる直前に押した通報はホストが捨てている。手元の「通報済み」の印だけが残らないように外す
+        foreach (var body in UnityEngine.Object.FindObjectsOfType<DeadBody>())
+            if (body && body.Reported && !Roles.PortKit.Dissolved(body)) body.Reported = false;
+        if (hud && hud.ReportButton && lp && lp.Data != null && !lp.Data.IsDead && !Flight.Arena.Active)
+            hud.ReportButton.gameObject.SetActive(true);
+    }
 
     // タスクで勝つのを止めているか (ホストの終わりの判定で見る)。サドンデスではいつも止める
     internal static bool TaskWinBlocked()
@@ -124,14 +137,24 @@ internal static class NoMeetingsButtonPatch
 {
     public static void Postfix(EmergencyMinigame __instance)
     {
-        if (GameRules.MeetingsOff && ShipStatus.Instance) __instance.Close();
+        if (!GameRules.MeetingsOff || !ShipStatus.Instance) return;
+        __instance.Close();
+        if (Roles.Impostor.Abyss.RiteOn) Roles.PortKit.Notice(new Text("Abyss.NoMeeting").ToString());
     }
 }
 
 [HarmonyPatch(typeof(PlayerControl), nameof(PlayerControl.CmdReportDeadBody))]
 internal static class NoMeetingsReportPatch
 {
-    public static bool Prefix() => !(GameRules.MeetingsOff && ShipStatus.Instance);
+    public static bool Prefix(NetworkedPlayerInfo __0)
+    {
+        if (!GameRules.MeetingsOff || !ShipStatus.Instance) return true;
+        // 本編は死体を押した時に、送る前から「通報済み」の印を付ける。止めた分は外して、会議が戻った後に通報できるようにする
+        if (__0 != null)
+            foreach (var body in UnityEngine.Object.FindObjectsOfType<DeadBody>())
+                if (body && body.ParentId == __0.PlayerId) body.Reported = false;
+        return false;
+    }
 }
 
 [HarmonyPatch(typeof(PlayerControl), nameof(PlayerControl.ReportDeadBody))]

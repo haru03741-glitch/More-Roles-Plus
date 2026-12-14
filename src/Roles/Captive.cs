@@ -74,11 +74,12 @@ public static class Captive
             if (kv.Value.Shown && (by == 255 || kv.Value.By == by)) into.Add((kv.Key, kv.Value.At));
     }
 
-    // by が囚えた人の場所が全部明かされている
-    public static bool AllShownBy(byte by)
+    // by が囚えた人のうち、場所が明かされている人数
+    public static int ShownBy(byte by)
     {
-        foreach (var e in Taken.Values) if (e.By == by && !e.Shown) return false;
-        return true;
+        int n = 0;
+        foreach (var e in Taken.Values) if (e.By == by && e.Shown) n++;
+        return n;
     }
 
     private static bool AmHost => AmongUsClient.Instance && AmongUsClient.Instance.AmHost;
@@ -159,9 +160,9 @@ public static class Captive
         catch (System.Exception e) { Plugin.Logger.LogError($"Captive.OnTaken: {e}"); }
     }
 
-    // ---- 場所を明かす (会議が終わるたびに、まだの分を) ----
+    // ---- 場所を明かす (会議が終わるたびに、まだの分を。役職が早く明かすこともできる) ----
 
-    private static void HostShowSites()
+    internal static void HostShowSites()
     {
         if (!AmHost) return;
         if (FreeLater.Count > 0)

@@ -2502,8 +2502,9 @@ Abyss.Sacrifice.Help: Takes a nearby player as a sacrifice. They vanish without 
 Abyss.Sacrifice.Short: Take a nearby player as a sacrifice
 Abyss.Needed: Sacrifices to gather
 Abyss.NeededSmall: Sacrifices with 7 or fewer players
+Abyss.Extra: Extra Sacrifices Allowed
 Abyss.CooldownMul: Sacrifice cooldown (kill cooldown multiplier)
-Abyss.MeetingCount: Sacrifices {n}/{max}
+Abyss.MeetingCount: Sacrifices: {n} (rite needs {max})
 Abyss.Rite: Rite
 Abyss.RiteCancel: Stop
 Abyss.Peel: Tear Away
@@ -2513,15 +2514,20 @@ Abyss.TugPull: Mash click or Space to tear away
 Abyss.TugPullTouch: Mash the screen to tear away
 Abyss.TugResist: Mash click or Space to take root
 Abyss.TugResistTouch: Mash the screen to take root
-Abyss.Rite.Help: Once enough sacrifices are gathered and every sacrifice site has been revealed, you can begin the rite on a sacrifice site. When it begins, the Abyss moves to the funeral hall, and black-and-white curtains hang over the entrances of the room where the rite began. Anyone who walks through a curtain enters the funeral hall. The rite cannot begin while a reactor or oxygen sabotage is active. You cannot move during the rite, and everyone is told the time left. The rite completes if it runs to the end. Killers can stop it by killing the Abyss. Anyone else can press Tear Away next to the Abyss to grab the roots, then keep mashing to pull. The Abyss can mash to take root and pull back. More people pulling is stronger, and the roots grow stronger as the rite nears its end. If you stop pressing, the roots grow back. After being torn away, the rite cannot be started until the next meeting ends.
+Abyss.TugCount: {n} / {max} people
+Abyss.TugShort: {n} / {max} people - {left} more needed
+Abyss.Rite.Help: Once enough sacrifice sites have been revealed, you can begin the rite on a sacrifice site. When it begins, the Abyss moves to the funeral hall, and black-and-white curtains hang over the entrances of every room with a sacrifice site. Only the curtains of the room where the rite began lead to the Abyss. The others lead to an empty funeral hall. The rite cannot begin while a reactor or oxygen sabotage is active. You cannot move during the rite, and everyone is told the time left. Emergency meetings and reports are disabled until the rite ends. The rite completes if it runs to the end. Killers can stop it by killing the Abyss. Anyone else can press Tear Away next to the Abyss to grab the roots, then keep mashing to pull. The number of people needed depends on how many are alive when the rite begins. Each sacrifice beyond the required number adds one more. With too few people, the roots only come partway loose. The Abyss can mash to take root and pull back. The roots grow stronger as the rite nears its end, and they grow back if you stop pressing. After being torn away or stopping the rite yourself, you cannot start it again until the next meeting ends.
 Abyss.Rite.Short: Begin the rite on a sacrifice site
 Abyss.RiteSeconds: Rite Duration
-Abyss.PeelSeconds: Time for One Person to Tear Away
+Abyss.PullShare: People Needed to Tear Away (Share of Living Players)
+Abyss.PullSeconds: Time to Tear Away with Enough People
 Abyss.PeelStun: Stun After Being Torn Away
 Abyss.RiteAlarm: A rite has begun. {s}s left
 Abyss.RiteLeft: Rite: {s}s left
 Abyss.RiteStopped: The rite has stopped
 Abyss.RiteDone: The rite is complete
+Abyss.NoMeeting: Meetings are disabled during the rite
+Abyss.Quit: You stopped the rite. No rite until the next meeting ends
 Abyss.Peeled: You were torn away. No rite until the next meeting ends
 Abyss.PeeledBy: The one performing the rite was {name}
 Abyss.Cut: Sever

@@ -16,7 +16,8 @@ internal static class TugHud
     private static GameObject _root;
     private static Transform _rootTf;
     private static SpriteRenderer _mine, _theirs, _glow, _core;
-    private static TextMeshPro _text;
+    private static TextMeshPro _text, _note;
+    private static string _noteShown;
     private static float _y, _shown = 0.5f, _goal = 0.5f, _keepUntil, _pressT = -10f, _openT;
     private static bool _on;
     private static object _match;       // 開いた試合 (試合が替わったら閉じて戻す)
@@ -30,12 +31,12 @@ internal static class TugHud
 
     internal static bool Open => _on;
 
-    // 開いておく (毎 tick 呼ぶ)。mine = 自分の側の割合 (0〜1)・label = 連打を促す字のキー
-    internal static void Keep(float mine, string label)
+    // 開いておく (毎 tick 呼ぶ)。mine = 自分の側の割合 (0〜1)・label = 連打を促す字のキー・note = 棒の下の 1 行 (人数など・無ければ出さない)
+    internal static void Keep(float mine, string label, string note = null)
     {
         _keepUntil = Time.time + KeepFor;
         _goal = FxMath.Clamp01(mine);
-        if (_on) return;
+        if (_on) { Note(note); return; }
         _match = Roles.RoleState.Match;
         if (!Build()) return;
         _on = true;
@@ -44,8 +45,17 @@ internal static class TugHud
         _shown = _goal;
         _root.SetActive(true);
         _text.text = new Text(OperatingSystem.IsAndroid() ? label + "Touch" : label).ToString();
+        Note(note);
         ZoomIn();
         Hearing.Self("rite_roots_burst", 0.25f, 0.7f);
+    }
+
+    private static void Note(string note)
+    {
+        note ??= "";
+        if (!_note || note == _noteShown) return;
+        _noteShown = note;
+        _note.text = note;
     }
 
     // 前に読んでから押された数
@@ -139,6 +149,12 @@ internal static class TugHud
         _text.fontStyle = FontStyles.Bold | FontStyles.Italic;
         _text.outlineWidth = 0.28f;
         _text.outlineColor = FxMath.Rgba32(25, 10, 10, 255);
+        _note = TextFrom(src, "Note", 0f, _y - 0.42f, 1.7f, layer, 10f);
+        _note.fontStyle = FontStyles.Bold;
+        _note.outlineWidth = 0.25f;
+        _note.outlineColor = FxMath.Rgba32(25, 10, 10, 255);
+        _note.text = "";
+        _noteShown = "";
         _root.SetActive(false);
         return true;
     }

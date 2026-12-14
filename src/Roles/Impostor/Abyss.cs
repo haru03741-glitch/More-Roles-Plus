@@ -10,9 +10,11 @@ namespace MoreRolesPlus.Roles.Impostor;
 // 姿なき深淵 (インポスター): 普通のキルができない代わりに、近くの人を「生贄」にして囚える。
 // 生贄にされた人は死体を残さずに消え、会議では行方不明として並ぶ。場所は次の会議の後に全員へ明かされる。
 // 深淵が追放されるか倒されると、生贄にされた人は囚われた場所へ生きて戻る。
-// 生贄が揃い、場所が全部明かされたら、生贄の場の上で儀式を始められる。儀式の間は動けず、全員に残り時間が知らされる。
-// 止め方 = 深淵を倒す・追放する / キル役でない人がそばで【引き剥がす】を押して根を掴み、連打で引く (綱引き)。
-// 深淵は【根を張る】の連打で引き返せる。何人かで引くと強く、体が植物に近づくほど (儀式の終わりに近いほど) 根が強い
+// 要る数の生贄の場所が明かされたら、生贄の場の上で儀式を始められる。儀式の間は動けず、全員に残り時間が知らされ、会議は開けない。
+// 儀式を始めると、生贄の場がある部屋の全部に幕が掛かる。始めた部屋の幕だけが儀式の会場へつながり、ほかは誰もいない会場へつながる。
+// 止め方 = 深淵を倒す / キル役でない人がそばで【引き剥がす】を押して根を掴み、連打で引く (綱引き)。
+// 剥がすのに要る人数は、儀式を始めた時に引ける人の数で決まり、要る数より多く集めた生贄 1 人につき 1 人増える。足りない間は目盛りが途中で止まる。
+// 深淵は【根を張る】の連打で引き返せる。体が植物に近づくほど (儀式の終わりに近いほど) 根が強い
 public sealed class Abyss : RoleBase
 {
     public override Team BaseTeam => Team.Impostor;
@@ -28,9 +30,11 @@ public sealed class Abyss : RoleBase
 
     public static readonly IntOpt Needed = new("Abyss.Needed", 3, 1, 6);
     public static readonly IntOpt NeededSmall = new("Abyss.NeededSmall", 2, 1, 6);
+    public static readonly IntOpt Extra = new("Abyss.Extra", 2, 0, 3);
     public static readonly FloatOpt CooldownMul = new("Abyss.CooldownMul", 1.3f, 1f, 3f, 0.1f, "x");
     public static readonly FloatOpt RiteSeconds = new("Abyss.RiteSeconds", 20f, 10f, 60f, 2.5f, "s");
-    public static readonly FloatOpt PeelSeconds = new("Abyss.PeelSeconds", 4f, 1f, 15f, 0.5f, "s");
+    public static readonly IntOpt PullShare = new("Abyss.PullShare", 35, 15, 70, 5, "%");
+    public static readonly FloatOpt PullSeconds = new("Abyss.PullSeconds", 2.5f, 1f, 10f, 0.5f, "s");
     public static readonly FloatOpt PeelStun = new("Abyss.PeelStun", 5f, 0f, 15f, 0.5f, "s");
     public static readonly FloatOpt CutSeconds = new("Abyss.CutSeconds", 12f, 4f, 30f, 1f, "s");
     public static readonly IntOpt CutDamage = new("Abyss.CutDamage", 20, 5, 50);
@@ -44,14 +48,17 @@ public sealed class Abyss : RoleBase
     private const float PeelLeave = 1.9f;   // これより離れた人は引き剥がしから外れる
     private static readonly float Dt = Time.fixedDeltaTime * CheckEvery; // ホストが引き剥がしを進める刻み (CheckEvery 回に 1 度)
     private const float PeelSendEvery = 0.25f;
-    // 綱引き (値は仮・人で遊んで決める)
-    private const float MashRate = 7f;      // 【引き剥がす秒】の基準にする連打の速さ (回/秒)
-    private const float ResistShare = 0.45f; // 深淵の 1 回の引き返し = 1 人の 1 回の引きのこれだけ
+    // 綱引き。要る人数がちょうど揃って全員が MashRate で引くと、抵抗も根の重さも無い時に PullSeconds で剥がれる
+    private const float MashRate = 7f;      // 基準にする連打の速さ (回/秒)
+    private const float ResistShare = 0.28f; // 深淵が MashRate で引き返した時に打ち消す分 (要る人数が揃った引きを 1 として)
+    private const int MinPullers = 2;       // 引ける人が 2 人以上いる時に、剥がすのに要る最少の人数
     private const float RootGrip = 0.8f;    // 儀式の終わりに、引く力がこの分だけ割られる (1 + RootGrip 倍の重さ)
     private const float Regrow = 0.3f;      // 誰も引いていない時に根が戻る速さ (目盛り/秒)
     private const float PullQuiet = 0.4f;   // これだけ引きが途絶えたら根が戻り始める
     private const float TapRate = 15f;      // 1 人が 1 秒に数えてもらえる連打の上限 (連射の道具と、端末による差を均す)
     private const float TapBurst = 6f;
+    private const float IdleSendEvery = 1f; // 誰も掴んでいない間に、要る人数を配り直す間隔
+    private const int SiteMax = 5;          // 上乗せを入れて集められる生贄の上限 (遺影の並ぶ数と、場を断つ傷の合計に合わせる)
     private const float LetGoAfter = 1.6f;  // 自分の端末: これだけ押さなかったら手を離す
 
     private static readonly List<Abyss> All = new();
@@ -63,10 +70,11 @@ public sealed class Abyss : RoleBase
     // 儀式 (全員の端末で同じ)
     private bool _rite;
     private float _riteEnds;       // Time.time
-    private bool _riteBlocked;     // 引き剥がされた後、次の会議が終わるまで儀式はできない
+    private bool _riteBlocked;     // 引き剥がされた・自分でやめた後、次の会議が終わるまで儀式はできない
     private float _peel;           // 綱引きの目盛り (0 = 根付いている・1 = 剥がれる)
     private int _peelCount;
     private uint _peelMask;        // 掴んでいる人 (全員の端末で同じ・体の姿勢と根の束を出す)
+    private int _need;             // 剥がすのに要る人数 (ホストが決めて配る・0 = まだ届いていない)
     private bool _cancelled;
     private int _warned;           // 残り時間の知らせを出した段
 
@@ -78,6 +86,7 @@ public sealed class Abyss : RoleBase
     // ホスト
     private readonly HashSet<byte> _peelers = new();
     private float _hostRiteStart, _peelSendT;
+    private int _needBase;         // 始めた時に決めた要る人数
     private float _hostPull, _hostResist, _lastPullAt;   // この刻みに届いた引き・引き返しの回数
     private static readonly Dictionary<byte, (float tokens, float at)> TapBudget = new();
 
@@ -91,6 +100,27 @@ public sealed class Abyss : RoleBase
     private static float _localTapSent, _localLastTap;
 
     public bool InRite => _rite;
+
+    // 誰かの儀式の間と、儀式が成ってから戦いが始まるまで (全員の端末で同じ)。会議を止める判定から毎 tick 読まれる
+    public static bool RiteOn { get; private set; }
+    private static bool _handover;             // 儀式が成り、戦いの始まりが届くのを待っている
+    private const float HandoverSeconds = 3f;
+
+    private static void RefreshRiteOn()
+    {
+        bool on = _handover;
+        foreach (var a in All) if (a._rite) { on = true; break; }
+        if (RiteOn == on) return;
+        RiteOn = on;
+        // 止めていた通報のボタンを戻す (戦いが始まっていれば、戦いが会議を止め続けるので戻らない)
+        if (!on && !RoleState.Match.IsDead) Rules.GameRules.ShowReport();
+    }
+
+    private static void HoldForBattle()
+    {
+        _handover = true;
+        PortKit.After(HandoverSeconds, () => { _handover = false; RefreshRiteOn(); });
+    }
 
     // 自分の端末: 儀式・引き剥がし・引き剥がされた後で動けない
     internal static bool LocalBound
@@ -110,6 +140,7 @@ public sealed class Abyss : RoleBase
     // 集める生贄の数 (試合の始めの人数で決まる・全員の端末で同じ)
     public int NeededNow => _needed;
     public int Gathered => Captive.CountBy(PlayerId);
+    private int GatherMax => System.Math.Max(_needed, System.Math.Min(_needed + Extra, SiteMax));
 
     public override void OnAssigned()
     {
@@ -120,7 +151,7 @@ public sealed class Abyss : RoleBase
             Target = AbilityTarget.Player,
             Cooldown = () => KillCooldown() * CooldownMul,
             CanTarget = (_, t) => !PortKit.IsImpostor(t),
-            Usable = () => !_spent && Gathered < _needed,
+            Usable = () => !_spent && !_rite && Gathered < GatherMax,
             OnUsed = (user, t) =>
             {
                 // 納棺: 棺が立ち上がって蓋が閉じるまで、受ける人はその場から動けない
@@ -129,7 +160,7 @@ public sealed class Abyss : RoleBase
                 if (!AmongUsClient.Instance.AmHost) return;
                 PortKit.After(CoffinArt.ShutAt, () =>
                 {
-                    if (!PortKit.Alive(user) || !PortKit.Alive(t)) return;
+                    if (!PortKit.Alive(user) || !PortKit.Alive(t) || _rite || Gathered >= GatherMax) return;
                     // 守り (身代わりなど) は普通のキルと同じく通す
                     string no;
                     UchuKit.AbilityKill = PlayerId;
@@ -166,7 +197,9 @@ public sealed class Abyss : RoleBase
                 else
                 {
                     RiteCall.SendAs(Player, false);
+                    Quit(Player);
                     SetRite(Player, false);
+                    if (_cancelled) PortKit.Notice(new Text("Abyss.Quit").ToString());
                 }
             },
         });
@@ -178,6 +211,8 @@ public sealed class Abyss : RoleBase
         Lifespan.OnRelease(() =>
         {
             All.Remove(this);
+            if (All.Count == 0) _handover = false;
+            RefreshRiteOn();
             // 儀式の最中に役職が外れた時も、会場に人を残さない
             if (_rite) ShutHall();
             PullFree.Drop(PlayerId);
@@ -194,8 +229,8 @@ public sealed class Abyss : RoleBase
     // 生贄の場の上にいるか。本人の端末は 8 tick ごとに調べた値、ホストが動かすボットは押した時に調べる
     private bool AtSite => IsLocal ? _nearSite : NearSite();
 
-    // 生贄が揃い、場所が全部明かされていて、引き剥がされた後の待ちでない
-    private bool CanStartRite() => !_spent && !_riteBlocked && !Flight.Battle.Active && OnSkeld && Gathered >= _needed && Captive.AllShownBy(PlayerId)
+    // 要る数の生贄の場所が明かされていて、引き剥がされた・やめた後の待ちでない (まだ明かされていない上乗せの分は、待っても待たなくてもよい)
+    private bool CanStartRite() => !_spent && !_riteBlocked && !Flight.Battle.Active && OnSkeld && Captive.ShownBy(PlayerId) >= _needed
         && !Annex.Busy && !CriticalSabotage();
 
     // 時間切れで負けるサボタージュ (原子炉・酸素) が鳴っているか。儀式の部屋には幕が掛かって直しに入れなくなるので、その間は始めさせない
@@ -210,36 +245,68 @@ public sealed class Abyss : RoleBase
 
     // ---- 葬式会場 ----
 
+    private static readonly List<int> RoomBuf = new();
+    private static readonly List<Annex.Door> DoorAll = new();
     private static readonly List<Annex.Door> DoorBuf = new();
     private static readonly List<Annex.Door> DoorTry = new();
     private Vector2 _riteAt; // ホスト: 儀式を始めた所 (深淵は会場へ移るので、成った時の抜け殻はここに残す)
 
-    // ホスト: 儀式を始めた場のある部屋の入り口に幕を掛け、会場を開く。部屋の外の場なら、いちばん近い入り口を持つ部屋
+    // その場のある部屋の入り口を DoorBuf へ。部屋の外の場なら、いちばん近い入り口を持つ部屋。戻り = 部屋の見分け (無ければ 0)
+    private static int DoorsFor(Vector2 at)
+    {
+        DoorBuf.Clear();
+        var room = Terrain.TerrainDamage.RoomAt(at);
+        if (room) Annex.FindDoors(room, DoorBuf);
+        if (DoorBuf.Count > 0) return room.GetInstanceID();
+        int id = 0;
+        float best = float.MaxValue;
+        foreach (var r in ShipStatus.Instance.AllRooms)
+        {
+            if (!r || !r.roomArea) continue;
+            Annex.FindDoors(r, DoorTry);
+            foreach (var d in DoorTry)
+            {
+                float dx = d.X - at.x, dy = d.Y - at.y, q = dx * dx + dy * dy;
+                if (q >= best) continue;
+                best = q;
+                id = r.GetInstanceID();
+                DoorBuf.Clear();
+                DoorBuf.AddRange(DoorTry);
+            }
+        }
+        return id;
+    }
+
+    // ホスト: 生贄の場がある部屋の全部の入り口に幕を掛け、会場を開く。儀式を始めた部屋だけが儀式の会場へ、ほかは誰もいない会場へつながる。
+    // 同じ部屋に場が重なっていれば、その分だけ幕の部屋は減る
     private void HostOpenHall()
     {
         _riteAt = Player.GetTruePosition();
-        var ship = ShipStatus.Instance;
-        DoorBuf.Clear();
-        var room = Terrain.TerrainDamage.RoomAt(_riteAt);
-        if (room) Annex.FindDoors(room, DoorBuf);
-        if (DoorBuf.Count == 0)
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        DoorAll.Clear();
+        RoomBuf.Clear();
+        AddRoom(_riteAt, FuneralHall.RiteRoom);
+        Captive.Sites(PlayerId, SiteBuf);
+        foreach (var (_, at) in SiteBuf) AddRoom(at, FuneralHall.EmptyRoom);
+        long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (!Annex.HostOpen(FuneralHall.Kind, DoorAll)) Plugin.Logger.LogWarning($"[Abyss] hall not opened (doors={DoorAll.Count})");
+        double ms = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        Plugin.Logger.LogInfo($"[Abyss] hall rooms={RoomBuf.Count} find={(t1 - t0) * ms:F1}ms open={(System.Diagnostics.Stopwatch.GetTimestamp() - t1) * ms:F1}ms");
+    }
+
+    private static void AddRoom(Vector2 at, int hall)
+    {
+        int id = DoorsFor(at);
+        if (id == 0 || RoomBuf.Contains(id) || DoorAll.Count + DoorBuf.Count > Annex.MaxDoors) return;
+        byte group = (byte)RoomBuf.Count;
+        RoomBuf.Add(id);
+        foreach (var door in DoorBuf)
         {
-            float best = float.MaxValue;
-            foreach (var r in ship.AllRooms)
-            {
-                if (!r || !r.roomArea) continue;
-                Annex.FindDoors(r, DoorTry);
-                foreach (var d in DoorTry)
-                {
-                    float dx = d.X - _riteAt.x, dy = d.Y - _riteAt.y, q = dx * dx + dy * dy;
-                    if (q >= best) continue;
-                    best = q;
-                    DoorBuf.Clear();
-                    DoorBuf.AddRange(DoorTry);
-                }
-            }
+            var d = door;
+            d.Room = (byte)hall;
+            d.Group = group;
+            DoorAll.Add(d);
         }
-        if (!Annex.HostOpen(FuneralHall.Kind, DoorBuf)) Plugin.Logger.LogWarning($"[Abyss] hall not opened (doors={DoorBuf.Count})");
     }
 
     // 会場が開いた (全員の端末で): 儀式をしている本人は祭壇の前へ移る
@@ -316,7 +383,13 @@ public sealed class Abyss : RoleBase
     // ---- 儀式の始まりと終わり ----
 
     private static readonly RemoteCall<bool> RiteCall = new("Abyss.Rite", Route.Anyone,
-        (w, on) => w.Write(on), r => r.ReadBoolean(), (sender, on) => SetRite(sender, on));
+        (w, on) => w.Write(on), r => r.ReadBoolean(), (sender, on) => { if (!on) Quit(sender); SetRite(sender, on); });
+
+    // 本人がやめた (全員の端末で): 次の会議が終わるまで始め直せない。儀式の間は会議を開けないので、始めてはやめるのを繰り返させない
+    private static void Quit(PlayerControl p)
+    {
+        if (RoleState.Of(p) is Abyss a && a._rite) a._riteBlocked = true;
+    }
 
     private static void SetRite(PlayerControl p, bool on)
     {
@@ -329,7 +402,9 @@ public sealed class Abyss : RoleBase
             return;
         }
         a._rite = on;
+        RefreshRiteOn();
         a._peel = 0f;
+        a._need = a._needBase = 0;
         a._hostPull = a._hostResist = a._lastPullAt = 0f;
         if (on) { TestPull.Clear(); _testResist = 0f; }
         a._peelCount = 0;
@@ -343,7 +418,11 @@ public sealed class Abyss : RoleBase
             a._hostRiteStart = Time.time;
             Hearing.Self("rite_orin", 0.8f);
             PortKit.Notice(new Text("Abyss.RiteAlarm").With("s", (int)len).ToString());
-            if (AmongUsClient.Instance.AmHost) a.HostOpenHall();
+            if (AmongUsClient.Instance.AmHost)
+            {
+                a.HostDecideNeed();
+                a.HostOpenHall();
+            }
         }
         else
         {
@@ -382,6 +461,8 @@ public sealed class Abyss : RoleBase
             if (RoleState.Of(sender) is not Abyss a || a.PlayerId != id || !a._rite || !PortKit.Alive(sender)) return;
             // 客の時計との差を見込んでも、始めてから短すぎる完遂は通さない (儀式は止める)
             if (Time.time - a._hostRiteStart < RiteSeconds - 1.5f) { a.HostHalt(); return; }
+            // まだ明かしていない上乗せの生贄の場も明かす (戦いの間に断てるように)
+            Captive.HostShowSites();
             DoneCall.Send(id);
             OnRiteDone(id);
             // 儀式が成った: 深淵は化物になり、体は抜け殻としてその場に残る
@@ -399,6 +480,7 @@ public sealed class Abyss : RoleBase
     {
         if (RoleState.Of(PortKit.ById(id)) is not Abyss a || !a._rite) return;
         a._rite = false;
+        HoldForBattle();
         a.SetPullers(0);
         // 呑まれた姿のまま抜け殻になる (戦いの始まりが届くまで姿勢を保つ)
         a._kneelUntil = Time.time + 3f;
@@ -452,15 +534,42 @@ public sealed class Abyss : RoleBase
         return use;
     }
 
-    // 進みと人数 (ホスト → 全員・引き剥がしている間だけ)
-    // 目盛りと掴んでいる人 (ホスト → 全員・引き剥がしている間だけ)
-    private static readonly RemoteCall<(byte abyss, float peel, uint mask)> PeelCall = new("Abyss.Peel", Route.HostToAll,
-        (w, m) => { w.Write(m.abyss); w.Write(m.peel); w.Write(m.mask); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadUInt32()),
-        (_, m) => OnPeel(m.abyss, m.peel, m.mask), Delivery.Queued);
+    // ---- 剥がすのに要る人数 ----
 
-    private static void OnPeel(byte id, float peel, uint mask)
+    // 引ける人 (生きていて、キル役でない人) の数
+    private static int CountPullers()
+    {
+        int n = 0;
+        var all = PlayerControl.AllPlayerControls;
+        for (int i = 0; i < all.Count; i++) if (CanPeel(all[i])) n++;
+        return n;
+    }
+
+    // ホスト: 引ける人の PullShare% (切り上げ・2 人以上いるなら最少 2)。要る数より多く明かされている生贄 1 人につき 1 人増える
+    private void HostDecideNeed()
+    {
+        int pullers = CountPullers();
+        int share = (pullers * PullShare + 99) / 100;
+        _needBase = System.Math.Max(MinPullers, share) + System.Math.Max(0, Captive.ShownBy(PlayerId) - _needed);
+        Plugin.Logger.LogInfo($"[Abyss] need {_needBase} (pullers={pullers} shown={Captive.ShownBy(PlayerId)}/{_needed})");
+    }
+
+    // 今要る人数。引ける人より多くはしない (儀式の間に倒されて減っても、残った全員で剥がせる)
+    private int HostNeed()
+    {
+        if (_needBase == 0) _needBase = _need; // 儀式の途中でホストになった: 前のホストが配った数を引き継ぐ
+        return System.Math.Max(1, System.Math.Min(_needBase, CountPullers()));
+    }
+
+    // 目盛りと掴んでいる人と要る人数 (ホスト → 全員)
+    private static readonly RemoteCall<(byte abyss, float peel, uint mask, byte need)> PeelCall = new("Abyss.Peel", Route.HostToAll,
+        (w, m) => { w.Write(m.abyss); w.Write(m.peel); w.Write(m.mask); w.Write(m.need); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadUInt32(), r.ReadByte()),
+        (_, m) => OnPeel(m.abyss, m.peel, m.mask, m.need), Delivery.Queued);
+
+    private static void OnPeel(byte id, float peel, uint mask, byte need)
     {
         if (RoleState.Of(PortKit.ById(id)) is not Abyss a || !a._rite) return;
+        a._need = need;
         // 引かれて目盛りが進んだ時は根が大きく揺れ、引き返した時は小さく揺れる
         float d = peel - a._peel;
         if (d > 0.005f) Overgrowth.Tug(id, FxMath.Min(0.6f, d * 6f));
@@ -504,6 +613,7 @@ public sealed class Abyss : RoleBase
         var p = PortKit.ById(id);
         if (RoleState.Of(p) is not Abyss a || !a._rite) return;
         a._rite = false;
+        RefreshRiteOn();
         a._peelers.Clear();
         a._riteBlocked = true;
         StopLocalPeel(id);
@@ -764,7 +874,7 @@ public sealed class Abyss : RoleBase
     {
         var sb = new System.Text.StringBuilder();
         foreach (var a in All)
-            sb.Append($"[{a.PlayerId} spent={a._spent} n={a.Gathered}/{a._needed} shown={Captive.AllShownBy(a.PlayerId)} rite={a._rite} left={(a._rite ? a._riteEnds - Time.time : 0f):F1} peel={a._peel:F2}x{a._peelCount} peelers={a._peelers.Count} grow={a.RiteProgress:F2} vine={Overgrowth.Has(a.PlayerId)} blocked={a._riteBlocked} near={a._nearSite}] ");
+            sb.Append($"[{a.PlayerId} spent={a._spent} n={a.Gathered}/{a._needed} shown={Captive.ShownBy(a.PlayerId)} rite={a._rite} left={(a._rite ? a._riteEnds - Time.time : 0f):F1} peel={a._peel:F2}x{a._peelCount}/{a._need} on={RiteOn} max={a.GatherMax} peelers={a._peelers.Count} grow={a.RiteProgress:F2} vine={Overgrowth.Has(a.PlayerId)} blocked={a._riteBlocked} near={a._nearSite}] ");
         foreach (var kv in CutProgress) sb.Append($"cut[{kv.Key}]={kv.Value:F1} ");
         sb.Append($"pull={PullFree.Describe()} ");
         return sb.Append($"cutters={Cutters.Count} localPeel={_localPeeling} localCut={_localCutting} bound={LocalBound}").ToString();
@@ -800,15 +910,23 @@ public sealed class Abyss : RoleBase
         });
         foreach (var kv in TestPull) if (_peelers.Contains(kv.Key)) _hostPull += kv.Value * Dt;
         if (_testResist > 0f && _peelers.Count > 0) _hostResist += _testResist * Dt;
-        float per = 1f / (FxMath.Max(PeelSeconds, 0.5f) * MashRate);
+        int need = HostNeed();
+        float per = 1f / (FxMath.Max(PullSeconds, 0.5f) * MashRate);
         float grip = 1f + RootGrip * RiteProgress;
-        float d = _hostPull * per / grip - _hostResist * per * ResistShare;
+        float d = _hostPull * per / (need * grip) - _hostResist * per * ResistShare;
         float now = Time.time;
         if (_hostPull > 0f) _lastPullAt = now;
         _hostPull = _hostResist = 0f;
         if (now - _lastPullAt > PullQuiet) d -= Regrow * Dt;
         float was = _peel;
         float next = FxMath.Clamp01(_peel + d);
+        // 人数が足りない間は、掴んでいる人の割合までしか進まない (手が減って越えている分は根が戻る)
+        int hands = _peelers.Count;
+        if (hands < need)
+        {
+            float cap = hands / (float)need;
+            if (next > cap) next = FxMath.Max(cap, FxMath.Min(next, was - Regrow * Dt));
+        }
         if (next >= 1f)
         {
             uint mask = 0;
@@ -819,12 +937,12 @@ public sealed class Abyss : RoleBase
         }
         uint pm = 0;
         foreach (byte pid in _peelers) pm |= 1u << pid;
-        bool countChanged = pm != _peelMask;
+        bool changed = pm != _peelMask || need != _need;
         _peelSendT -= Dt;
-        if (!countChanged && (_peelSendT > 0f || (next == was && next == 0f))) { _peel = next; return; }
-        _peelSendT = PeelSendEvery;
-        PeelCall.Send((PlayerId, next, pm));
-        OnPeel(PlayerId, next, pm);
+        if (!changed && _peelSendT > 0f) { _peel = next; return; }
+        _peelSendT = pm == 0 && next == 0f ? IdleSendEvery : PeelSendEvery;
+        PeelCall.Send((PlayerId, next, pm, (byte)need));
+        OnPeel(PlayerId, next, pm, (byte)need);
     }
 
     // キル役でない人の端末: 儀式中の深淵のそばに【引き剥がす】を出す。押すと根を掴み、続けて押すたびに引く。
@@ -873,10 +991,10 @@ public sealed class Abyss : RoleBase
             _peelLabelHolding = holding;
             _peelButton.SetLabel(new Text(holding ? "Abyss.PeelPull" : "Abyss.Peel").ToString());
         }
-        _peelButton.ShowGauge(near._peel, 1f, near._peelCount > 0 ? near._peelCount.ToString() : null);
+        _peelButton.ShowGauge(near._peel, 1f, near.HandsLabel());
         if (!holding) return;
         // 掴んでいる間: カメラが寄り、画面のどこを押しても引く
-        UI.TugHud.Keep(near._peel, "Abyss.TugPull");
+        UI.TugHud.Keep(near._peel, "Abyss.TugPull", near.TugNote(true));
         for (int n = UI.TugHud.TakePresses(); n > 0; n--)
         {
             Tap(near.PlayerId);
@@ -903,6 +1021,32 @@ public sealed class Abyss : RoleBase
         Teleport.Self(FxMath.V2(to.x + root.x - m.x, to.y + root.y - m.y));
     }
 
+    // ボタンに出す「掴んでいる人数/要る人数」。変わった時だけ作り直す
+    private int _handsKey = -1;
+    private string _hands;
+
+    private string HandsLabel()
+    {
+        int key = _peelCount | _need << 8;
+        if (key == _handsKey) return _hands;
+        _handsKey = key;
+        return _hands = _need > 0 ? $"{_peelCount}/{_need}" : null;
+    }
+
+    // 綱引きの棒の下の 1 行: 掴んでいる人数と、足りない人数。人数か要る数が変わった時だけ作り直す
+    private int _noteKey = -1;
+    private string _note;
+
+    private string TugNote(bool pulling)
+    {
+        if (_need == 0) return null;
+        int key = _peelCount | _need << 8 | (pulling ? 1 << 16 : 0);
+        if (key == _noteKey) return _note;
+        _noteKey = key;
+        return _note = new Text(pulling && _peelCount < _need ? "Abyss.TugShort" : "Abyss.TugCount")
+            .With("n", _peelCount).With("max", _need).With("left", _need - _peelCount).ToString();
+    }
+
     // 深淵本人の端末: 引かれている間だけ、カメラが寄って画面のどこを押しても根を張って引き返す
     private void TickResistButton()
     {
@@ -912,7 +1056,7 @@ public sealed class Abyss : RoleBase
             return;
         }
         _resistOwner = PlayerId;
-        UI.TugHud.Keep(1f - _peel, "Abyss.TugResist");
+        UI.TugHud.Keep(1f - _peel, "Abyss.TugResist", TugNote(false));
         for (int n = UI.TugHud.TakePresses(); n > 0; n--) Tap(PlayerId);
         FlushTaps();
     }
@@ -1025,6 +1169,8 @@ public sealed class Abyss : RoleBase
             RiteCall.SendAs(Player, false);
             SetRite(Player, false);
         }
+        // 終わりの知らせが届かないままの他の人の端末も、会議を止めたままにしない
+        else if (_rite && Time.time > _riteEnds + 6f) SetRite(Player, false);
         if (IsLocal) _nearSite = !_rite && CanStartRite() && NearSite();
         if (IsLocal) TickResistButton();
         if (All.Count > 0 && All[0] == this)
@@ -1064,7 +1210,7 @@ public sealed class Abyss : RoleBase
         PortKit.Notice(new Text("Abyss.MeetingCount").With("n", n).With("max", _needed).ToString());
     }
 
-    // 引き剥がされた後の待ちは、次の会議が終わるまで
+    // 引き剥がされた・やめた後の待ちは、次の会議が終わるまで
     private void OnMeetingEnd(MeetingEndEvent e)
     {
         _riteBlocked = false;

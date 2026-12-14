@@ -12,7 +12,7 @@ namespace MoreRolesPlus.Roles;
 //     自分の体とカメラを同じだけずらすので、歩きは止まらず画面も切り替わらない。
 //   - 空間の口を内から外へ越えると、入った入り口の外へ戻る。閉じる時は中の全員を入った入り口の内側へ戻す。
 // 位置は各自の端末が自分で動かす (Teleport)。誰がどの入り口から入ったかだけを全員へ配る。
-// 空間の形と絵は使い手が Venue で渡す。開けるのは同時に 1 つ
+// 空間の形と絵は使い手が Venue で渡す。開けるのは同時に 1 種類で、同じ形の部屋をいくつか並べて、入り口ごとに別の部屋へつなげる
 internal static class Annex
 {
     // 向き: その口を越えて入る時に歩く向き。0 = 北 (+y)・1 = 東 (+x)・2 = 南・3 = 西
@@ -20,6 +20,8 @@ internal static class Annex
     {
         public float X, Y, Half;
         public byte Dir;
+        public byte Room;   // つながる先の部屋 (Venue.Rooms の添字)
+        public byte Group;  // どの部屋の入り口か (中から出る時、同じ組の入り口へだけ出す)
     }
 
     internal sealed class Venue
@@ -27,6 +29,8 @@ internal static class Annex
         public float X, Y;                       // 空間の中心
         public float HalfW, HalfH;               // 外枠 (幽霊がここを出たら戻す・損傷を断る範囲)
         public readonly Door[] Mouths = new Door[4]; // 向きごとの口 (Dir = 添字)
+        // 同じ形の部屋を並べる時の、1 つ目からのずれ (1 つ目は 0,0)。どの入り口がどの部屋へつながるかは Door.Room
+        public Vector2[] Rooms = { default };
         public float Vision = 1f;                // 中にいる間の視界の倍率
         public System.Action<Transform, List<Door>> Build; // 空間の絵と当たり判定・入り口の幕を root の下へ作る
         public System.Action Opened;             // 開いた時 (全員の端末で・絵ができた後)
@@ -63,7 +67,7 @@ internal static class Annex
     private static readonly Dictionary<byte, Venue> Kinds = new();
     private static readonly List<Door> Doors = new();
     private static readonly Dictionary<byte, byte> Inside = new(); // 中にいる人 → 入った入り口
-    private static readonly float[] Prev = new float[32];
+    private static readonly float[] Prev = new float[MaxDoors];
     private static readonly float[] PrevMouth = new float[4];
 
     private static Venue _venue;
@@ -76,6 +80,7 @@ internal static class Annex
     private static float _phaseT;
     private static bool _returned, _frameFailed;
     private static byte _localDoor;
+    private static int _localRoom;
     private static float _backX, _backY;
     private static int _stranded;
     private static bool _placePending;
@@ -86,6 +91,8 @@ internal static class Annex
     // 絵がまだ残っている (閉じている途中も含む)。次を開けるのは片付いた後
     internal static bool Busy => _phase != Phase.None;
     internal static bool LocalInside => _localIn;
+    internal static int LocalRoom => _localIn ? _localRoom : -1; // 自分がいる部屋 (Venue.Rooms の添字・外なら -1)
+    internal const int MaxDoors = 32;
     internal static float LocalVision => _localIn && _venue != null ? _venue.Vision : 1f;
     internal static IReadOnlyList<Door> OpenDoors => Doors;
     internal static bool IsInside(byte id) => Inside.ContainsKey(id);
@@ -95,16 +102,44 @@ internal static class Annex
     internal static void Register(byte kind, Venue venue) => Kinds[kind] = venue;
 
     // その点が開いている空間の中か (損傷の依頼を断る・置く能力を止める)
-    internal static bool Covers(float x, float y) =>
-        _phase != Phase.None && FxMath.Abs(x - _venue.X) <= _venue.HalfW && FxMath.Abs(y - _venue.Y) <= _venue.HalfH;
+    internal static bool Covers(float x, float y) => _phase != Phase.None && InAnyRoom(_venue, x, y, 0f);
+
+    private static bool InRoom(Venue v, int room, float x, float y, float margin)
+    {
+        var o = v.Rooms[room];
+        return FxMath.Abs(x - v.X - o.x) <= v.HalfW + margin && FxMath.Abs(y - v.Y - o.y) <= v.HalfH + margin;
+    }
+
+    private static bool InAnyRoom(Venue v, float x, float y, float margin)
+    {
+        for (int i = 0; i < v.Rooms.Length; i++) if (InRoom(v, i, x, y, margin)) return true;
+        return false;
+    }
+
+    // 部屋 room の、向き dir の口
+    internal static Door Mouth(Venue v, int room, int dir)
+    {
+        var m = v.Mouths[dir];
+        var o = v.Rooms[room];
+        m.X += o.x; m.Y += o.y;
+        m.Room = (byte)room;
+        return m;
+    }
 
     internal static string Describe()
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append($"open={_open} phase={_phase} localIn={_localIn} door={_localDoor} passes={Passes} doors={Doors.Count} pending={_placePending} melt[{ScreenMelt.Describe()}]");
-        foreach (var d in Doors) sb.Append($" [{d.X:F2},{d.Y:F2} dir={d.Dir} half={d.Half:F2}]");
+        sb.Append($"open={_open} phase={_phase} localIn={_localIn} room={LocalRoom} door={_localDoor} passes={Passes} doors={Doors.Count} pending={_placePending} melt[{ScreenMelt.Describe()}]");
+        foreach (var d in Doors) sb.Append($" [{d.X:F2},{d.Y:F2} dir={d.Dir} half={d.Half:F2} room={d.Room} group={d.Group}]");
         foreach (var kv in Inside) sb.Append($" in:{kv.Key}@{kv.Value}");
         return sb.ToString();
+    }
+
+    private static string DescribeRooms()
+    {
+        var n = new int[_venue.Rooms.Length];
+        foreach (var d in Doors) n[d.Room]++;
+        return $"rooms={string.Join("/", n)}";
     }
 
     private static void Ensure()
@@ -127,14 +162,14 @@ internal static class Annex
         {
             w.Write(v.kind);
             w.Write((byte)v.doors.Length);
-            foreach (var d in v.doors) { w.Write(d.X); w.Write(d.Y); w.Write(d.Half); w.Write(d.Dir); }
+            foreach (var d in v.doors) { w.Write(d.X); w.Write(d.Y); w.Write(d.Half); w.Write(d.Dir); w.Write(d.Room); w.Write(d.Group); }
         },
         r =>
         {
             byte kind = r.ReadByte();
             int n = r.ReadByte();
             var doors = new Door[n];
-            for (int i = 0; i < n; i++) doors[i] = new Door { X = r.ReadSingle(), Y = r.ReadSingle(), Half = r.ReadSingle(), Dir = r.ReadByte() };
+            for (int i = 0; i < n; i++) doors[i] = new Door { X = r.ReadSingle(), Y = r.ReadSingle(), Half = r.ReadSingle(), Dir = r.ReadByte(), Room = r.ReadByte(), Group = r.ReadByte() };
             return (kind, doors);
         },
         (_, v) => Raise(v.kind, v.doors));
@@ -174,7 +209,7 @@ internal static class Annex
         FuneralHall.Register();
         if (!Kinds.TryGetValue(kind, out var venue) || !ShipStatus.Instance || doors.Length > Prev.Length) return;
         foreach (var d in doors)
-            if (d.Dir > 3 || !float.IsFinite(d.X) || !float.IsFinite(d.Y) || !(d.Half > 0f && d.Half < 20f)) return;
+            if (d.Dir > 3 || d.Room >= venue.Rooms.Length || !float.IsFinite(d.X) || !float.IsFinite(d.Y) || !(d.Half > 0f && d.Half < 20f)) return;
         Shut(true, true);
         Ensure();
         _venue = venue;
@@ -185,6 +220,7 @@ internal static class Annex
         _shutAt = -1f;
         _everOpened = true;
         _localIn = false;
+        _localRoom = 0;
         _returned = false;
         _frameFailed = false;
         _placePending = false;
@@ -197,7 +233,7 @@ internal static class Annex
         var lp = PlayerControl.LocalPlayer;
         Vector2 foot = lp ? lp.GetTruePosition() : default;
         for (int i = 0; i < Doors.Count; i++) Prev[i] = Depth(Doors[i], foot.x, foot.y);
-        Plugin.Logger.LogInfo($"[Annex] open kind={kind} doors={Doors.Count}");
+        Plugin.Logger.LogInfo($"[Annex] open kind={kind} doors={Doors.Count} {DescribeRooms()}");
         try { venue.Opened?.Invoke(); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Annex.Opened: {e}"); }
     }
@@ -362,14 +398,14 @@ internal static class Annex
         }
         var v = _venue;
         // 幽霊は壁を抜けるので、外枠を出たら戻す
-        if (FxMath.Abs(foot.x - v.X) > v.HalfW || FxMath.Abs(foot.y - v.Y) > v.HalfH)
+        if (!InRoom(v, _localRoom, foot.x, foot.y, 0f))
         {
             if (Remote.HasBudget()) Return(true);
             return;
         }
         for (int k = 0; k < 4; k++)
         {
-            var m = v.Mouths[k];
+            var m = Mouth(v, _localRoom, k);
             float now = Depth(m, foot.x, foot.y), was = PrevMouth[k];
             if (was >= 0f && now < 0f && now > -CrossReach && FxMath.Abs(Along(m, foot.x, foot.y)) <= m.Half + EdgeInset)
             {
@@ -424,15 +460,16 @@ internal static class Annex
     private static void Enter(byte index, in Door d, Vector2 foot, float depth)
     {
         _lastPass = Time.time;
-        var m = _venue.Mouths[d.Dir];
+        var m = Mouth(_venue, d.Room, d.Dir);
         float along = FxMath.Clamp(Along(d, foot.x, foot.y), -(m.Half - EdgeInset), m.Half - EdgeInset);
         Point(m, along, depth, out float tx, out float ty);
         _backX = foot.x; _backY = foot.y;
         _localIn = true;
         _localDoor = index;
+        _localRoom = d.Room;
         Shift(foot, tx, ty);
         Cut();
-        for (int k = 0; k < 4; k++) PrevMouth[k] = Depth(_venue.Mouths[k], tx, ty);
+        for (int k = 0; k < 4; k++) PrevMouth[k] = Depth(Mouth(_venue, _localRoom, k), tx, ty);
         Announce(index, true);
         Passes++;
     }
@@ -440,11 +477,13 @@ internal static class Annex
     private static void Leave(int mouth, in Door m, Vector2 foot, float depth)
     {
         // 同じ向きの入り口へ出る。入った入り口がその向きならそこ、無ければ入った入り口
+        // 別の組の入り口 (離れた部屋) へは出さない
         int index = -1;
+        byte group = _localDoor < Doors.Count ? Doors[_localDoor].Group : (byte)0;
         if (_localDoor < Doors.Count && Doors[_localDoor].Dir == mouth) index = _localDoor;
         else
             for (int i = 0; i < Doors.Count; i++)
-                if (Doors[i].Dir == mouth) { index = i; break; }
+                if (Doors[i].Dir == mouth && Doors[i].Group == group && Doors[i].Room == _localRoom) { index = i; break; }
         if (index < 0 && _localDoor < Doors.Count) index = _localDoor;
         if (index < 0) { Return(true); return; }
         _lastPass = Time.time;
@@ -488,10 +527,11 @@ internal static class Annex
         _backX = foot.x; _backY = foot.y;
         _localIn = true;
         _localDoor = OwnerDoor;
+        _localRoom = 0;
         Shift(foot, x, y);
         SnapCamera();
         Cut();
-        for (int k = 0; k < 4; k++) PrevMouth[k] = Depth(_venue.Mouths[k], x, y);
+        for (int k = 0; k < 4; k++) PrevMouth[k] = Depth(Mouth(_venue, 0, k), x, y);
         Announce(OwnerDoor, true);
     }
 
@@ -555,7 +595,7 @@ internal static class Annex
         var lp = PlayerControl.LocalPlayer;
         if (_venue == null || !lp || !ShipStatus.Instance || MeetingHud.Instance || RewindPlayback.Active) return;
         Vector2 foot = lp.GetTruePosition();
-        if (FxMath.Abs(foot.x - _venue.X) > _venue.HalfW + 4f || FxMath.Abs(foot.y - _venue.Y) > _venue.HalfH + 4f) return;
+        if (!InAnyRoom(_venue, foot.x, foot.y, 4f)) return;
         if (!Remote.HasBudget()) return;
         Shift(foot, _backX, _backY);
         SnapCamera();
@@ -569,7 +609,7 @@ internal static class Annex
         {
             if (!body) continue;
             var p = body.transform.position;
-            if (FxMath.Abs(p.x - v.X) > v.HalfW || FxMath.Abs(p.y - v.Y) > v.HalfH) continue;
+            if (!InAnyRoom(v, p.x, p.y, 0f)) continue;
             byte id = body.ParentId;
             var d = Inside.TryGetValue(id, out byte door) && door < Doors.Count ? Doors[door] : Doors[0];
             float spread = FxMath.Clamp(((id % 5) - 2) * 0.3f, -(d.Half - EdgeInset), d.Half - EdgeInset);

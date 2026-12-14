@@ -617,7 +617,7 @@ internal static class Battle
             PortKit.Notice(new Text("Battle.TouchedYou").With("name", name));
         }
         else if (why is EndReason.MonsterDown or EndReason.Touched) PortKit.Notice(new Text(why == EndReason.Touched ? "Battle.Severed" : "Battle.Repelled"));
-        if (!linger) ShowReport();
+        if (!linger) Rules.GameRules.ShowReport();
         try { Ended?.Invoke(why, endedAbyss); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Battle.Ended: {e}"); }
     }
@@ -650,16 +650,7 @@ internal static class Battle
         // 気絶は試合が続いている時だけ (試合の終わり・次の戦いの始まりへ持ち越さない)
         if (_lingerAbyss && show) MoveSpeed.Add(StunKey, 0f, StunSec);
         _lingerAbyss = false;
-        if (show) ShowReport();
-    }
-
-    private static void ShowReport()
-    {
-        var lp = PlayerControl.LocalPlayer;
-        // 会議を止めていた間に隠した通報のボタンを戻す (生きていて会議ありの試合なら)
-        var hud = Vanilla.Hud;
-        if (hud && hud.ReportButton && lp && lp.Data != null && !lp.Data.IsDead && !Rules.GameRules.MeetingsOff && !Arena.Active)
-            hud.ReportButton.gameObject.SetActive(true);
+        if (show) Rules.GameRules.ShowReport();
     }
 
     // 全員: 1 秒ごとに原子炉と同じ赤い点滅と警報音 (本編の点滅は原子炉が止まっていると続かないので自分で回す)。
