@@ -2455,6 +2455,8 @@ Battle.Touch: 触る
 Battle.TouchedYou: 抜け殻は {name} だった
 Battle.Severed: 化物とのつながりが切れた
 Battle.Repelled: 化物を退けた
+Battle.RepelledMeeting: 化物を退けた。まもなく会議が始まる
+Battle.NoCritical: 化物との戦いの間は、原子炉と酸素のサボタージュを起こせない
 Battle.Seat.Pull: 引き下ろす
 Battle.Seat.PullCount: 引き下ろす {n}/{max}
 Battle.Seat.Pulled: {name} が操縦席から引き下ろされた

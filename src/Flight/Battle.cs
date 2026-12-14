@@ -315,10 +315,10 @@ internal static class Battle
     }
 
     // 自分の端末: 戦いが始まった瞬間に倒されないよう、キルの待ち時間を入れ直す (今の待ちの方が長ければそのまま)
-    private static void RestartKillWait()
+    private static void RestartKillWait(bool abyssToo = false)
     {
         var lp = PlayerControl.LocalPlayer;
-        if (!PortKit.Alive(lp) || lp.PlayerId == AbyssId || !GameManager.Instance || GameManager.Instance.LogicOptions == null) return;
+        if (!PortKit.Alive(lp) || (!abyssToo && lp.PlayerId == AbyssId) || !GameManager.Instance || GameManager.Instance.LogicOptions == null) return;
         float sec = Mathf.Min(GameManager.Instance.LogicOptions.GetKillCooldown(), KillGraceMax);
         if (lp.killTimer >= sec) return;
         if (PortKit.IsImpostor(lp)) lp.SetKillTimer(sec);
@@ -801,6 +801,9 @@ internal static class Battle
         var lp = PlayerControl.LocalPlayer;
         bool wasAbyss = lp && lp.PlayerId == AbyssId;
         bool wasSeat = lp && lp.PlayerId == SeatPid;
+        // 落とした直後の会議まで、誰も倒されないようにする
+        bool talk = why == EndReason.MonsterDown && BattleAftermath.Wanted;
+        if (talk) { BattleAftermath.Plan(SeatPid, LingerSec); RestartKillWait(true); }
         SeatPid = -1;
         BattleSeat.Reset();
         PilotChair.Leave();
@@ -829,7 +832,7 @@ internal static class Battle
             string name = abyss && abyss.Data != null ? abyss.Data.PlayerName : "?";
             PortKit.Notice(new Text("Battle.TouchedYou").With("name", name));
         }
-        else if (why is EndReason.MonsterDown or EndReason.Touched) PortKit.Notice(new Text(why == EndReason.Touched ? "Battle.Severed" : "Battle.Repelled"));
+        else if (why is EndReason.MonsterDown or EndReason.Touched) PortKit.Notice(new Text(why == EndReason.Touched ? "Battle.Severed" : talk ? "Battle.RepelledMeeting" : "Battle.Repelled"));
         if (!linger) Rules.GameRules.ShowReport();
         try { Ended?.Invoke(why, endedAbyss); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Battle.Ended: {e}"); }
@@ -1184,7 +1187,7 @@ internal static class Battle
 
     // 確認用
     internal static string Stat() =>
-        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} {BattleMeeting.Stat()} {BattleSeat.Stat()} {PilotChair.Stat()} final={Final} gun={GunPct}/{GunAgo:0} {BattleStations.Stat()} {CabinView.Stat()} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} rite(refused)={RitesRefused} {Monster.Stat()} {Rites.Stat()}";
+        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} {BattleMeeting.Stat()} after={BattleAftermath.Last} {BattleSeat.Stat()} {PilotChair.Stat()} final={Final} gun={GunPct}/{GunAgo:0} {BattleStations.Stat()} {CabinView.Stat()} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} rite(refused)={RitesRefused} {Monster.Stat()} {Rites.Stat()}";
 
     // 確かめ用: 自分の端末から頼む (0 = 席・1 = 立つ・2 = 触る)
     internal static void DebugAsk(byte kind)

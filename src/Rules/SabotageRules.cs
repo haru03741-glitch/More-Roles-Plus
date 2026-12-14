@@ -176,15 +176,15 @@ internal static class SabotageRulesUpdatePatch
             Plugin.Logger.LogInfo($"sabotage rules: refused from dead {player.PlayerId}");
             return false;
         }
-        bool hold = Roles.Annex.HoldsCritical || Flight.RiteFilm.On;
+        bool hold = Roles.Annex.HoldsCritical || Flight.RiteFilm.On || Flight.Battle.Active;
         if (!SabotageRules.Disable && !hold) return true;
         var r = MessageReader.Get(msgReader);
         var t = (SystemTypes)r.ReadByte();
         r.Recycle();
-        // 幕の掛かった部屋へは直しに入れないので、その間は時間切れで負けるサボタージュを起こさせない
+        // 幕の掛かった部屋へは直しに入れない・化物との戦いは船体の残りで勝ち負けが決まるので、その間は時間切れで負けるサボタージュを起こさせない
         if (hold && t is SystemTypes.Reactor or SystemTypes.LifeSupp or SystemTypes.Laboratory or SystemTypes.HeliSabotage)
         {
-            Plugin.Logger.LogInfo($"sabotage rules: {t} refused during the rite");
+            Plugin.Logger.LogInfo($"sabotage rules: {t} refused during the rite or the battle");
             return false;
         }
         if (!SabotageRules.Disable || !SabotageRules.IsOff(t)) return true;
@@ -231,7 +231,15 @@ internal static class SabotageRulesDoorsPatch
 internal static class SabotageRulesMapRoomPatch
 {
     [HarmonyPatch(nameof(MapRoom.SabotageReactor)), HarmonyPrefix]
-    public static bool Reactor() => !SabotageRules.IsOff(MapRules.MapId == 4 ? SystemTypes.HeliSabotage : SystemTypes.Reactor);
+    public static bool Reactor() => !InBattle() && !SabotageRules.IsOff(MapRules.MapId == 4 ? SystemTypes.HeliSabotage : SystemTypes.Reactor);
+
+    // 化物との戦いの間に押しても起きないことを、押した人へ知らせる
+    private static bool InBattle()
+    {
+        if (!Flight.Battle.Active) return false;
+        Roles.PortKit.Notice(new Text("Battle.NoCritical"));
+        return true;
+    }
 
     [HarmonyPatch(nameof(MapRoom.SabotageHeli)), HarmonyPrefix]
     public static bool Heli() => !SabotageRules.IsOff(SystemTypes.HeliSabotage);
@@ -240,7 +248,7 @@ internal static class SabotageRulesMapRoomPatch
     public static bool Seismic() => !SabotageRules.IsOff(SystemTypes.Laboratory);
 
     [HarmonyPatch(nameof(MapRoom.SabotageOxygen)), HarmonyPrefix]
-    public static bool Oxygen() => !SabotageRules.IsOff(SystemTypes.LifeSupp);
+    public static bool Oxygen() => !InBattle() && !SabotageRules.IsOff(SystemTypes.LifeSupp);
 
     [HarmonyPatch(nameof(MapRoom.SabotageComms)), HarmonyPrefix]
     public static bool Comms() => !SabotageRules.IsOff(SystemTypes.Comms);

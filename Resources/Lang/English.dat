@@ -2455,6 +2455,8 @@ Battle.Touch: Touch
 Battle.TouchedYou: The husk was {name}
 Battle.Severed: The link to the monster is cut
 Battle.Repelled: The monster was driven off
+Battle.RepelledMeeting: The monster was driven off. A meeting is about to begin
+Battle.NoCritical: Reactor and oxygen cannot be sabotaged while the monster is here
 Battle.Seat.Pull: Pull off
 Battle.Seat.PullCount: Pull off {n}/{max}
 Battle.Seat.Pulled: {name} was pulled off the helm
