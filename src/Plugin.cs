@@ -56,6 +56,7 @@ public class Plugin : BasePlugin
         Menu.CustomColors.Bind(Config);
         Menu.MrpCosmetics.Bind(Config);
         Menu.ModUpdate.Bind(Config);
+        Menu.LaunchFilm.Bind(Config);
         try { Menu.CustomColors.ExtendPalette(); }
         catch (System.Exception e) { Log.LogError($"colors: palette not extended: {e.Message}"); }
         Options.PresetLabel.Bind(Config);
@@ -125,6 +126,7 @@ public class Ticker : MonoBehaviour
         Roles.UchuKit.FrameTick();
         Roles.ArchitectDrone.FrameAll();
         Roles.StatusEffects.Tick();
+        Menu.LaunchFilm.Tick();
         Menu.Keybinds.Tick();
         Menu.KeyNav.Tick();
         Menu.BotPanel.Tick();

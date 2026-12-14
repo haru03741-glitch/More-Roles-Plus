@@ -226,6 +226,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-native.ps1 -Skip
   スケルドの格納庫の音。SoftDistortionFX・Oilcan03・nate_asdfg (鉄の床と格子を歩く足音)、DanJFilms・Autobot8299 (油圧の扉)、kyles・Nox_Sound (留め金と鉄の当たり)、brunoboselli (蒸気)、Robo9418 (金属のきしみ)、blaukreuz・gis_sweden・kyles (船の機関室と変圧器の唸り)、phonoflora (綱と船のきしみ)、ThabzMalik (窓のシャッター)、j0rd4nkzf (吹き上げる風) の録音を切り出して重ねています
 * **[Poly Haven](https://polyhaven.com/) と [ambientCG](https://ambientcg.com/) の写真測量の材質 (CC0)**  
   3D の艦隊戦で崩れたビルの瓦礫と塊の表面。Poly Haven の「concrete_debris」と ambientCG の「Concrete044D」の色・法線・粗さ・くぼみ・高さの地図を、それぞれ 2 枚に詰め直して使っています
+* **[Freesound](https://freesound.org/) の録音 (CC0)**  
+  サムライと姿なき深淵の映像の効果音。サムライの刀の音 (上の項目の録音) に、Qat (刀を納める音)、funkymuskrat・chungkury・kibibu・d00121058 (刃と刃がぶつかる音)、KVV_Audio・Hano_van_Dalen (刃が擦れる音)、Robo9418・craigsmith (爆発と落ちる瓦礫・布が裂ける音・金属のきしみ)、Joshua_van_Zyl (布が裂ける音)、hnhnh (炎) の録音を切り出して重ねています
+* **[Versilian Studios](https://versilian-studios.com/) の楽器の録音 (CC0)・MuseScore_General (MIT)・GeneralUser GS**  
+  サムライと姿なき深淵の映像の曲で鳴る楽器の音。弦・金管・オルガン・ピアノ・打楽器は「VSCO 2: Community Edition」と「Versilian Community Sample Library」、三味線・尺八・箏・合唱・太鼓は MuseScore_General、ドラムとギターは S. Christian Collins さんの GeneralUser GS です。曲は自作です
 
 ※ライセンスの全文および各著作権通知の詳細は [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) をご覧ください。
 

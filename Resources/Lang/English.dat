@@ -1940,6 +1940,9 @@ ClientOptions.CatGhost: Ghost / spectate
 ClientOptions.CatVoice: Voice chat
 ClientOptions.CatOther: Other
 ClientOptions.VoicePanel: Voice chat details
+ClientOptions.LaunchFilm: Special role trailer
+LaunchFilm.Skip: Press Space to skip
+LaunchFilm.SkipTouch: Tap twice to skip
 ClientOptions.OpenButton: Open
 ClientOptions.CatRecord: Record
 ClientOptions.Record: Recording

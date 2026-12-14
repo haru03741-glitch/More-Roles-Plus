@@ -110,6 +110,7 @@ internal static class ClientOptions
         Flight.FlightQuality.Bind(cfg);
         // その他
         Items.Add(new Item { Key = "RoleDictionary", Cat = Cat.Other, Label = new Text("RoleDictionary.Open"), Click = RoleDictionary.Open });
+        Items.Add(new Item { Key = "LaunchFilm", Cat = Cat.Other, Label = new Text("ClientOptions.LaunchFilm"), Click = LaunchFilm.Replay, Visible = () => LaunchFilm.CanReplay });
         Items.Add(new Item { Key = "JoinLists", Cat = Cat.Other, Label = new Text("JoinPanel.Open"), Click = JoinListPanel.Open, Visible = () => JoinListPanel.CanOpen });
         // 軽くする (PC だけ)
         Boot.Lightweight.SaveCpu = Add(Cat.Other, "SaveCpuInBackground", true, new Text("ClientOptions.SaveCpuInBackground"), null);

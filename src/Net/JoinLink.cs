@@ -117,6 +117,8 @@ internal static class JoinLink
         _next = 0f;
     }
 
+    internal static bool Waiting => _pending != null; // 入る部屋が決まっていて、ログインを待っている
+
     public static void Tick()
     {
         float now = Time.realtimeSinceStartup;
