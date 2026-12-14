@@ -53,6 +53,7 @@ internal static class MeetingAbilities
             {
                 if (!pva || (pva.AmDead && !a.MeetingAnyLife)) continue;
                 byte id = pva.PlayerId.Value;
+                if (Flight.BattleMeeting.Absent(id)) continue;
                 var target = GameData.Instance.GetPlayerById(id)?.Object;
                 if (!target || (id == lp.PlayerId) != a.MeetingSelf || (a.CanTarget != null && !a.CanTarget(lp, target))) continue;
                 if (!a.MeetingSelf && (a.GuessLike || a.Role is IGuesser) && GuessKit.Blocked(lp, target)) continue;

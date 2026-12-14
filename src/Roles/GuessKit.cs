@@ -130,6 +130,7 @@ internal static class GuessKit
     // 撃ってはいけない相手か (IGuessBlock)
     internal static bool Blocked(PlayerControl guesser, PlayerControl target)
     {
+        if (target && Flight.BattleMeeting.Absent(target.PlayerId)) return true; // 会議に出ていない (3D で戦っている)
         foreach (var r in RoleState.All)
             if (r is IGuessBlock b && b.BlocksGuess(guesser, target)) return true;
         return false;

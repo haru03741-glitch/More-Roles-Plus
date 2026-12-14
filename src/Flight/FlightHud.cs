@@ -31,7 +31,7 @@ internal static class FlightHud
     // 毎フレーム (Arena.Tick の後)。戦いの 3D に入っていなければ隠す
     internal static void Tick()
     {
-        bool fight = Arena.Active && (Spar.On || Battle.LocalIsAbyss || Battle.LocalSeated) && !MeetingHud.Instance;
+        bool fight = Arena.Active && (Spar.On ? !MeetingHud.Instance : BattleMeeting.Keeps3D);
         if (!fight)
         {
             if (_shown) Show(false);
@@ -118,6 +118,21 @@ internal static class FlightHud
         if (_mid) _mid.SetActive(on);
     }
 
+    // 3D の間の画面の上 (残り時間の下) に出す 1 行。使い手が親ごと壊す
+    internal static TextMeshPro TopCaption(string name)
+    {
+        var hud = Vanilla.Hud;
+        var src = hud && hud.TaskPanel ? hud.TaskPanel.taskText : null;
+        if (!src) return null;
+        var root = FxRoot.NewHud(name, 5);
+        if (!root) return null;
+        var cam = hud.UICamera;
+        root.transform.localPosition = new Vector3(0f, (cam ? cam.orthographicSize : 3f) - 1.05f, -520f);
+        var t = Label(src, root.transform, Vector3.zero, 8f, 0.4f, 2f, TextAlignmentOptions.Center);
+        t.sortingOrder = 32600;
+        return t;
+    }
+
     // 3D の間の画面の右下に出す 1 行 (映像を飛ばす案内など)。使い手が壊す
     internal static TextMeshPro Caption(string name)
     {
@@ -197,7 +212,7 @@ internal static class FlightHud
     }
 
     // 本編のタスクの字を写して字だけにする (HudReadout と同じ作り)
-    private static TextMeshPro Label(TextMeshPro src, Transform parent, Vector3 pos, float w, float h, float size, TextAlignmentOptions align)
+    internal static TextMeshPro Label(TextMeshPro src, Transform parent, Vector3 pos, float w, float h, float size, TextAlignmentOptions align)
     {
         var go = Object.Instantiate(src.gameObject, parent);
         go.name = "Text";

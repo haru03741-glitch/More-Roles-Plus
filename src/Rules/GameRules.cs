@@ -35,8 +35,8 @@ public static class GameRules
     // 本編の終わりの判定の代わりに MRP の判定で見る必要があるルールが入っているか
     internal static bool EndRuleOn => TaskWin.Value != 0 || NoCountWin || NoSabotageWin;
 
-    // 会議が無いか (設定か、サドンデスの間か、深淵の儀式の間か、化物との戦いの間)
-    internal static bool MeetingsOff => NoMeetings || SuddenDeath.Active || Roles.Impostor.Abyss.RiteOn || Flight.RiteFilm.On || Flight.Battle.Active;
+    // 会議が無いか (設定か、サドンデスの間か、深淵の儀式の間か、化物との戦いで会議を使い切った後)
+    internal static bool MeetingsOff => NoMeetings || SuddenDeath.Active || Roles.Impostor.Abyss.RiteOn || Flight.RiteFilm.On || (Flight.Battle.Active && !Flight.BattleMeeting.Allowed);
 
     // 会議を止めていた間に隠した通報のボタンを戻す (生きていて会議ありの試合なら)
     internal static void ShowReport()

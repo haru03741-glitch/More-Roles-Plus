@@ -2455,6 +2455,23 @@ Battle.Touch: Touch
 Battle.TouchedYou: The husk was {name}
 Battle.Severed: The link to the monster is cut
 Battle.Repelled: The monster was driven off
+Battle.Seat.Pull: Pull off
+Battle.Seat.PullCount: Pull off {n}/{max}
+Battle.Seat.Pulled: {name} was pulled off the helm
+Battle.Seat.PulledYou: You were pulled off the helm. You can't sit for {sec}s
+Battle.Seat.OnYou: Someone is pulling you off the helm ({n}/{max})
+Battle.Seat.Idle: You left the helm because there was no input
+Battle.Meeting.Flying: At the helm
+Battle.Meeting.NoAnswer: No answer
+Battle.Meeting.Ship: {sec}s left · Hull {hull}% · Monster {monster}%
+Battle.Meeting.Dealt: {n}% dealt during this meeting (last hit {ago}s ago)
+Battle.Meeting.NoHit: No hits during this meeting
+Battle.Meeting.SeatEmpty: The helm is empty
+Battle.Meeting.OnYou: Meeting aboard   {n} votes on you
+Battle.Meeting.Aboard: Meeting aboard
+Battle.Meeting.Exiled: {name} was ejected
+Battle.Meeting.NoExile: No one was ejected
+Battle.Meeting.Rush: The helm is empty. The ship keeps breaking up until someone takes it
 Spar.WonHull: The Skeld went down
 Spar.WonTime: Time is up. The ship could not stop the monster
 Spar.Lost: The monster was brought down

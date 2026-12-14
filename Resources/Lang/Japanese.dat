@@ -2455,6 +2455,23 @@ Battle.Touch: 触る
 Battle.TouchedYou: 抜け殻は {name} だった
 Battle.Severed: 化物とのつながりが切れた
 Battle.Repelled: 化物を退けた
+Battle.Seat.Pull: 引き下ろす
+Battle.Seat.PullCount: 引き下ろす {n}/{max}
+Battle.Seat.Pulled: {name} が操縦席から引き下ろされた
+Battle.Seat.PulledYou: 操縦席から引き下ろされた。{sec} 秒は座れない
+Battle.Seat.OnYou: 席から引き下ろされそうになっている ({n}/{max})
+Battle.Seat.Idle: 操作がないので席を立った
+Battle.Meeting.Flying: 操縦中
+Battle.Meeting.NoAnswer: 応答なし
+Battle.Meeting.Ship: 残り {sec} 秒・船体 {hull}%・化物 {monster}%
+Battle.Meeting.Dealt: 会議中に与えた傷 {n}% ({ago} 秒前に命中)
+Battle.Meeting.NoHit: 会議中の命中なし
+Battle.Meeting.SeatEmpty: 操縦席は空席
+Battle.Meeting.OnYou: 船内で会議中　あなたに {n} 票
+Battle.Meeting.Aboard: 船内で会議中
+Battle.Meeting.Exiled: {name} は追放された
+Battle.Meeting.NoExile: 誰も追放されなかった
+Battle.Meeting.Rush: 操縦席が空いた。誰かが座るまで船は傷み続ける
 Spar.WonHull: スケルドを落とした
 Spar.WonTime: 時間切れ。船は化物を止められなかった
 Spar.Lost: 化物が倒された

@@ -112,7 +112,7 @@ public sealed class Abyss : RoleBase
         foreach (var a in All) if (a._rite) { on = true; break; }
         if (RiteOn == on) return;
         RiteOn = on;
-        // 止めていた通報のボタンを戻す (戦いが始まっていれば、戦いが会議を止め続けるので戻らない)
+        // 止めていた通報のボタンを戻す (戦いが始まっていれば、会議を開ける間だけ戻る)
         if (!on && !RoleState.Match.IsDead) Rules.GameRules.ShowReport();
     }
 

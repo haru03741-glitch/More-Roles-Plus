@@ -172,7 +172,11 @@ internal static class FlightCommands
                             reply(why == null ? "OK flight battle " + Battle.Stat() : "ERR flight battle " + why);
                             return;
                         }
-                        if (op == "sit" || op == "stand" || op == "touch") Battle.DebugAsk(op == "sit" ? (byte)0 : op == "stand" ? (byte)1 : (byte)2);
+                        // pull = 自分が席の人を掴む/離す・pull <番号> <0|1> = その人に掴ませる・seat <番号> = その人を席に着かせる (ホスト)
+                        if (op == "pull" && args.Length > 3 && byte.TryParse(args[2], out byte pullBy)) BattleSeat.DebugPull(pullBy, args[3] == "1");
+                        else if (op == "pull") BattleSeat.Toggle();
+                        else if (op == "seat" && args.Length > 2 && int.TryParse(args[2], out int seatBy)) Battle.DebugSeat(seatBy);
+                        else if (op == "sit" || op == "stand" || op == "touch") Battle.DebugAsk(op == "sit" ? (byte)0 : op == "stand" ? (byte)1 : (byte)2);
                         // 化物の技を押す: open (口を開いたまま) | bite (閉じて噛む) | tongue (舌を 1 回)
                         else if (op == "open") Monster.ForceHold = true;
                         else if (op == "bite") Monster.ForceHold = false;
@@ -198,6 +202,11 @@ internal static class FlightCommands
                             switch (args[2])
                             {
                                 case "dur": Battle.DurationSec = bv; break;
+                                case "idle": BattleSeat.IdleSec = bv; break;
+                                case "pullneed": BattleSeat.Need = (int)bv; break;
+                                case "drain": Battle.EmptyDrain = bv; break;
+                                case "votesec": BattleMeeting.VoteSec = bv; break;
+                                case "meetings": BattleMeeting.Max = (int)bv; break;
                                 case "stun": Battle.StunSec = bv; break;
                                 case "hull": Battle.HullMax = bv; break;
                                 case "monster": Battle.MonsterMax = bv; break;

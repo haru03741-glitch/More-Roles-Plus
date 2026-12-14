@@ -337,6 +337,9 @@ internal static class MeetingEndWatch
 
     public static void Reset() => _active = false;
 
+    // 追放の演出を出さずに会議を閉じた時 (演出から読めないので、追放された人を渡す)
+    internal static void NoteExiled(NetworkedPlayerInfo exiled) { if (_active) _exiled = exiled; }
+
     public static void Tick()
     {
         if (!_active) return;

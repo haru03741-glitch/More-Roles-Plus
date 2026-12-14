@@ -41,8 +41,12 @@ internal static class RulesHooks
         if (++_quiet < QuietTicks) return;
         _meeting = false;
         if (!ShipStatus.Instance) return;
-        Run("random spawn", RandomSpawn.AfterMeeting);
-        Run("select spawn", SelectSpawn.AfterMeeting);
+        // 化物との戦いの間の会議は、自分で全員を元の所へ戻す
+        if (!Flight.Battle.Active)
+        {
+            Run("random spawn", RandomSpawn.AfterMeeting);
+            Run("select spawn", SelectSpawn.AfterMeeting);
+        }
         Run("map gimmicks", MapGimmicks.AfterMeeting);
     }
 

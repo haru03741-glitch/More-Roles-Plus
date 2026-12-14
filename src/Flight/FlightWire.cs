@@ -263,8 +263,9 @@ internal static class FlightWire
             {
                 bool keep = pl.Hp > 0 && pl.Model == model && pl.Life != life;
                 pl.HpMax = Arena.MaxHp(model);
-                // 化物との戦いでは、船体と化物の耐久は乗る人が替わっても続く
-                if (!keep) pl.Hp = Battle.SeedHp(model, pl.HpMax);
+                // 化物との戦いでは、船体と化物の耐久は乗る人が替わっても続く。席を離れていた間に減った分も入るように、
+                // 前に乗っていた人が戻った時もその人の前の値でなく戦いの値から始める
+                if (!keep || Battle.Active) pl.Hp = Battle.SeedHp(model, pl.HpMax);
                 pl.DeadAt = -1;
                 if ((keep || Battle.Active) && pl.Hp < pl.HpMax && pid != LoopPid) HpCall.Send(((byte)pid, (ushort)MathF.Round(pl.Hp * 10f), life));
             }

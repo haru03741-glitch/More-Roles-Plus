@@ -48,7 +48,8 @@ internal static class VoteTally
         }
         var after = new List<Vote>(before);
         bool weighted = ApplyWeights(after);
-        if (!weighted && !Events<VoteTallyEvent>.Any)
+        bool battle = Flight.BattleMeeting.On;
+        if (!weighted && !battle && !Events<VoteTallyEvent>.Any)
         {
             Last = $"vanilla votes={Join(before)}";
             return false;
@@ -59,6 +60,7 @@ internal static class VoteTally
             // 受け手が足した票のうち、いない人の票・数えない先 (252 など)・死んだ人への票は捨てる
             after.RemoveAll(v => !Valid(v));
         }
+        if (battle) after.RemoveAll(v => Flight.BattleMeeting.DropsVote(v.Voter, v.Target));
         if (Same(before, after))
         {
             Last = $"unchanged votes={Join(before)}";

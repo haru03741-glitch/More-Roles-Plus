@@ -1028,6 +1028,14 @@ internal static unsafe class Arena
 
     internal static void HudReshown() => _hudHidden = false;
 
+    // 本編が HUD を出し直したのと同じフレームで隠し直す
+    internal static void RehideHud()
+    {
+        if (!Active) return;
+        _hudHidden = false;
+        HideHud(true);
+    }
+
     // 化物の人の画面の見え方 (V で切り替え): 0 = 砲台 (冠の上の後ろから、狙う先の街と船を見る)・1 = 目 (柱頭の目から見る)。
     // C++ のカメラを元に、ここで置き直す。切り替えは少しの間で滑らかに移る
     internal static int MonsterView;
@@ -1187,7 +1195,7 @@ internal static unsafe class Arena
     internal static void Tick()
     {
         if (!Active) return;
-        if (MeetingHud.Instance || !ShipStatus.Instance || !PlayerControl.LocalPlayer || _world == IntPtr.Zero) { Exit(); return; }
+        if ((MeetingHud.Instance && !BattleMeeting.Keeps3D) || !ShipStatus.Instance || !PlayerControl.LocalPlayer || _world == IntPtr.Zero) { Exit(); return; }
         if (!_hudHidden) HideHud(true);
         var input = FlightInput.Read(out bool leave);
         if (leave && !Battle.LocksLeave) { Exit(); return; }

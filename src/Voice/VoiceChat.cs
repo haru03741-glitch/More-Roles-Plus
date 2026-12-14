@@ -186,6 +186,8 @@ internal static class VoiceRules
         bool deadSpeaker = Dead(speaker), deadListener = Dead(listener);
         if (deadSpeaker && !deadListener) return 0f;   // 死んだ人の声は生きている人に届かない
         if (deadSpeaker && Roles.Captive.Is(listener.PlayerId) != Roles.Captive.Is(speaker.PlayerId)) return 0f; // 囚われの人は戻るので、幽霊の声と分ける
+        // 化物との戦いで 3D にいる人は会議に出ていない
+        if (Flight.BattleMeeting.Absent(listener.PlayerId) || Flight.BattleMeeting.Absent(speaker.PlayerId)) return 0f;
         if (InMeeting || deadSpeaker) return 1f;
         // ベントの中の人は話せない・聞こえない (設定で切った時)
         if (!VoiceChat.InVent && (listener.inVent || speaker.inVent)) return 0f;

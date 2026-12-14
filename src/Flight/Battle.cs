@@ -5,7 +5,7 @@ using UnityEngine;
 namespace MoreRolesPlus.Flight;
 
 // 化物との戦い: 3D の艦隊戦を試合の中の出来事にする芯 (呼ぶ役職からは HostStart を呼ぶだけ)。
-// 呼んだ人の体はその場に抜け殻で残り、本人は 3D で化物 (形 1・チーム 1) を操る。戦場は夜の街のど真ん中で、化物はそこに根を張って向きだけを回す。全員に警報が鳴り、制限時間の間は会議を呼べない。
+// 呼んだ人の体はその場に抜け殻で残り、本人は 3D で化物 (形 1・チーム 1) を操る。戦場は夜の街のど真ん中で、化物はそこに根を張って向きだけを回す。全員に警報が鳴る。制限時間の間の会議は戦いを止めない (BattleMeeting)。
 // クルーは航行の部屋の席に着いて 3D でスケルドを操る / 抜け殻を探して触る。終わり方:
 //   化物の耐久 0・抜け殻に触る → 呼んだ人は体へ戻って少しの間動けない (触った人にだけ呼んだ人が分かる)
 //   時間切れ・スケルドの船体の耐久 0 → インポスターの勝ち
@@ -15,11 +15,12 @@ internal static class Battle
     internal enum EndReason : byte { MonsterDown, Touched, Timeout, HullDestroyed, AbyssGone, Aborted }
 
     // 値 (確かめ用に flight battle set で替える)
-    internal static float DurationSec = 90f;   // 戦いの制限時間
+    internal static float DurationSec = 150f;   // 戦いの制限時間
     internal static float StunSec = 10f;       // 体へ戻った後の動けない秒
     internal static float HullMax = 480f;      // スケルドの船体の耐久 (席を替わっても続く)
     internal static float MonsterMax = 1250f;  // 化物の耐久 (スケルドの間近の連射は毎秒約 57。間近で胴を撃ち続けて約 22 秒)
     internal static float TouchReach = 1f;     // 抜け殻に触れる距離
+    internal static float EmptyDrain = 0.01f;  // 席が空いている間に 1 秒で減る船体 (上限に対する割合)
     internal static float BlastEvery = 48f;    // 同じ区画にこれだけ当たるたびに、2D のその部屋が壊れる
     internal static float MouthMul = 2.5f;     // 開いた口の中に当たった時の倍率
     internal static float EyeMul = 1.5f;       // 閉じた顔の目に当たった時の倍率 (怯ませる)
@@ -158,7 +159,7 @@ internal static class Battle
         if (!Active || !sender) return;
         switch (kind)
         {
-            case 0: if (CanSit(sender)) HostSeat(sender.PlayerId); break;
+            case 0: if (CanSit(sender) && !BattleSeat.Banned(sender.PlayerId)) HostSeat(sender.PlayerId); break;
             case 1: if (SeatPid == sender.PlayerId) HostSeat(-1); break;
             case 2:
                 if (!CanTouch(sender)) break;
@@ -168,6 +169,13 @@ internal static class Battle
             case 3: if (sender.PlayerId == AbyssId) HostEnd(EndReason.Aborted); break;
         }
     }
+
+    // 確かめ用 (ホスト): その人を席に着かせる
+    internal static void DebugSeat(int pid) { if (Active) HostSeat(pid); }
+    // ホスト: 席の人を降ろす
+    internal static void HostVacate() { if (Active && SeatPid >= 0) HostSeat(-1); }
+    // 自分の端末: 席を立つ
+    internal static void AskStand() { if (AmongUsClient.Instance.AmHost) HostAsk(PlayerControl.LocalPlayer, 1); else AskCall.Send(1); }
 
     private static void HostSeat(int pid)
     {
@@ -496,6 +504,29 @@ internal static class Battle
         return _nav && _nav.roomArea.OverlapPoint(at);
     }
 
+    // 航行の部屋の中の、体が立てる所 (席の人を追放した後の始まりの位置)。
+    // 部屋の範囲は船の外の宙まで含むので、席の人がいた所 from から壁を挟まずに届く所だけを選ぶ
+    internal static bool SeatRoomSpot(Vector2 from, out Vector2 root)
+    {
+        root = default;
+        var ship = ShipStatus.Instance;
+        if (!ship) return false;
+        InNav(default);
+        if (!_nav) return false;
+        var b = _nav.roomArea.bounds;
+        for (int i = 0; i < 40; i++)
+        {
+            var at = new Vector2(Random.Range(b.min.x, b.max.x), Random.Range(b.min.y, b.max.y));
+            if (!_nav.roomArea.OverlapPoint(at) || !Roles.Impostor.Pusher.CanStand(at)
+                || PhysicsHelpers.AnythingBetween(from, at, Constants.ShipAndObjectsMask, false)) continue;
+            root = at + new Vector2(0f, BodyLift);
+            return true;
+        }
+        root = from + new Vector2(0f, BodyLift);
+        return InNav(from);
+    }
+    private const float BodyLift = 0.3636f; // 体の根は足元よりこれだけ上
+
     // ---- 全員 ----
     private static void OnStart(byte abyss, float sec)
     {
@@ -526,6 +557,9 @@ internal static class Battle
         ShowMourned(abyss);
         _crashDmg = 0f; _crashSector = 255; _crashWindow = 0f;
         CrashSent = CrashTaken = CrashRefused = 0;
+        BattleMeeting.OnBattleStart();
+        BattleSeat.Reset();
+        _drainAt = FlightWire.Mono() + DrainGrace;
         Plugin.Logger.LogInfo($"battle: start abyss={abyss} sec={sec}");
         _alarmAt = 0;
         PortKit.Notice(new Text("Battle.Started"));
@@ -535,6 +569,7 @@ internal static class Battle
             MoveSpeed.Add(HuskKey, 0f, 9999f);
             EnterArena(1, 1);
         }
+        else Rules.GameRules.ShowReport();
     }
 
     private static void OnSeat(int pid)
@@ -592,6 +627,7 @@ internal static class Battle
         bool wasAbyss = lp && lp.PlayerId == AbyssId;
         bool wasSeat = lp && lp.PlayerId == SeatPid;
         SeatPid = -1;
+        BattleSeat.Reset();
         _readoutLife?.Release();
         _readoutLife = null;
         _readout = null;
@@ -832,16 +868,33 @@ internal static class Battle
             _checkAt = now + 0.1;
             TickAlarm(now);
             TickReadout();
+            BattleSeat.TickLocal();
             if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostTick(now);
         }
     }
 
     private static void HostTick(double now)
     {
-        if (MeetingHud.Instance) { HostEnd(EndReason.Aborted); return; }
         if (!PortKit.Alive(PortKit.ById(AbyssId))) { HostEnd(EndReason.AbyssGone); return; }
         if (SeatPid >= 0 && !PortKit.Alive(PortKit.ById((byte)SeatPid))) HostSeat(-1);
-        if (now >= _endsAt) HostEnd(EndReason.Timeout);
+        if (now >= _endsAt) { HostEnd(EndReason.Timeout); return; }
+        BattleSeat.HostTick();
+        HostDrain(now);
+    }
+
+    // ホスト: 誰も操縦していない船は傷み続ける (席を空けておくのが得にならないように)
+    private static double _drainAt;
+    private const double DrainGrace = 10.0; // 始まってから航行の部屋へ走る間
+    private static readonly RemoteCall<ushort> HullCall = new("Battle.Hull", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadUInt16(), (_, v) => { if (Active) HullHp = v / 10f; });
+    private static void HostDrain(double now)
+    {
+        if (SeatPid >= 0) { _drainAt = now + 1.0; return; }
+        if (now < _drainAt) return;
+        _drainAt = now + 1.0;
+        HullHp = Mathf.Max(0f, HullHp - HullMax * EmptyDrain);
+        HullCall.Send((ushort)Mathf.RoundToInt(HullHp * 10f));
+        if (HullHp <= 0f) HostEnd(EndReason.HullDestroyed);
     }
 
     private static void TickReadout()
@@ -871,6 +924,7 @@ internal static class Battle
         Active = false;
         Fx.MrpBundle.WantBossSkin(2, false);
         SeatPid = -1;
+        BattleSeat.Reset();
         AbyssId = 255;
         _readoutLife?.Release();
         _readoutLife = null;
@@ -882,7 +936,7 @@ internal static class Battle
     private static Lifespan _buttonLife;
     private static ModButton _button;
     private static int _buttonCheck;
-    private static int _buttonKind = -1; // 0 = 席・2 = 触る
+    private static int _buttonKind = -1; // 0 = 席・2 = 触る・3 = 席の人を引き下ろす
 
     internal static void TickButton()
     {
@@ -890,7 +944,8 @@ internal static class Battle
         if (++_buttonCheck < 6) return;
         _buttonCheck = 0;
         int kind = Active ? WantButton() : -1;
-        if (kind != _buttonKind || (kind >= 0 && (_buttonLife == null || _buttonLife.IsDead)))
+        bool fresh = kind != _buttonKind || (kind >= 0 && (_buttonLife == null || _buttonLife.IsDead));
+        if (fresh)
         {
             _buttonLife?.Release();
             _buttonLife = null;
@@ -899,13 +954,15 @@ internal static class Battle
             if (kind < 0 || !Vanilla.Hud) { _buttonKind = -1; return; }
             byte k = (byte)kind;
             _buttonLife = RoleState.Match.Child();
-            _button = ModButton.Create(_buttonLife, ButtonIcons.Get("rescue_pull"), new Text(kind == 0 ? "Battle.Sit" : "Battle.Touch"), 0f, () =>
+            _button = ModButton.Create(_buttonLife, ButtonIcons.Get("rescue_pull"), new Text(kind == 0 ? "Battle.Sit" : kind == 3 ? "Battle.Seat.Pull" : "Battle.Touch"), 0f, () =>
             {
                 if (!Active) return false;
+                if (k == 3) { BattleSeat.Toggle(); return false; }
                 if (AmongUsClient.Instance.AmHost) HostAsk(PlayerControl.LocalPlayer, k); else AskCall.Send(k);
                 return true;
             });
         }
+        if (kind == 3 && _button != null) BattleSeat.Dress(_button, fresh);
     }
 
     private static int WantButton()
@@ -920,12 +977,13 @@ internal static class Battle
             if (husk && Vector2.Distance(me, husk.GetTruePosition()) <= NearHusk) return 2;
         }
         if (SeatPid < 0 && InNav(me)) return 0;
+        if (BattleSeat.LocalNear) return 3;
         return -1;
     }
 
     // 確認用
     internal static string Stat() =>
-        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} rite(refused)={RitesRefused} {Monster.Stat()} {Rites.Stat()}";
+        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} {BattleMeeting.Stat()} {BattleSeat.Stat()} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} rite(refused)={RitesRefused} {Monster.Stat()} {Rites.Stat()}";
 
     // 確かめ用: 自分の端末から頼む (0 = 席・1 = 立つ・2 = 触る)
     internal static void DebugAsk(byte kind)
