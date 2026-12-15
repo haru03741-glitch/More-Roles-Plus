@@ -2574,3 +2574,10 @@ Captive.Missing: Missing
 Captive.Taken: You have been taken. You return when your captor falls
 Captive.Freed: You are free
 Captive.Header: You are being held. You return when your captor falls. You can still do tasks.
+Kin.Offer: Inside the coffin, the monster offers you a deal. Accept and you become its kin, winning with the Impostors. No one will know you accepted.
+Kin.OfferLine: The monster's deal: {sec}s left (no answer means refusal)
+Kin.Accept: Accept
+Kin.Decline: Refuse
+Kin.Bound: You are now the monster's kin. You win if the Impostors win. Even out of the coffin, no one knows.
+Kin.Refused: You refused the deal
+Kin.Line: Kin: you win if the Impostors win

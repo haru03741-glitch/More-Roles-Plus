@@ -195,7 +195,8 @@ public static class PortKit
     public static bool IsImpostor(PlayerControl p) => p && p.Data != null && p.Data.Role && p.Data.Role.IsImpostor;
 
     // インポスター陣営と勝つクルーの役職 (マッドメイトなど)
-    public static bool IsMad(PlayerControl p) => RoleState.Of(p)?.WinsWithTeam == Team.Impostor;
+    // 戦いの間に化物の取引に応じた眷属も入れる (知っているのはホストと本人だけ)
+    public static bool IsMad(PlayerControl p) => RoleState.Of(p)?.WinsWithTeam == Team.Impostor || p && Flight.BattleKin.Is(p.PlayerId);
 
     public static bool IsNeutral(PlayerControl p) => RoleState.Of(p)?.Team == Team.Neutral;
 

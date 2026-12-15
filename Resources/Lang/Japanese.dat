@@ -2574,3 +2574,10 @@ Captive.Missing: 行方不明
 Captive.Taken: 囚われた。囚えた者が倒れれば戻れる
 Captive.Freed: 解き放たれた
 Captive.Header: 囚われている。囚えた者が倒れれば戻れる。タスクは進められる。
+Kin.Offer: 棺の中に化物から取引が届いた。応じると化物の眷属になり、インポスターと一緒に勝つ。応じたことは誰にも知られない。
+Kin.OfferLine: 化物の取引 あと {sec} 秒 (答えなければ拒む)
+Kin.Accept: 応じる
+Kin.Decline: 拒む
+Kin.Bound: 化物の眷属になった。インポスターが勝てば勝ち。棺から出ても、誰にも知られていない。
+Kin.Refused: 取引を拒んだ
+Kin.Line: 眷属: インポスターが勝てば勝ち

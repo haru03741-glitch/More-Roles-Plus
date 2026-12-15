@@ -213,6 +213,17 @@ internal static class FlightCommands
                         else if (op == "station" && args.Length > 2 && int.TryParse(args[2], out int stk)) BattleStations.DebugBoost(stk);
                         // 席の人の画面: 振り返る秒 lookback <秒>
                         else if (op == "lookback" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float lbs)) CabinView.ForcedT = lbs;
+                        // 眷属の取引: kin [offer <番号> | yes <番号> | no <番号> | accept | decline] (offer/yes/no はホスト・yes/no はダミーの答え・accept/decline は自分のボタン)
+                        else if (op == "kin")
+                        {
+                            string ko = args.Length > 2 ? args[2] : "";
+                            var kp = args.Length > 3 && byte.TryParse(args[3], out byte kid) ? Roles.PortKit.ById(kid) : null;
+                            if (ko == "offer" && kp) BattleKin.HostOfferTo(kp);
+                            else if (ko is "yes" or "no" && kp) BattleKin.DebugAnswer(kp, ko == "yes");
+                            else if (ko is "accept" or "decline") BattleKin.DebugPress(ko == "accept");
+                            reply("OK flight battle kin " + BattleKin.Stat());
+                            return;
+                        }
                         else if (op == "end") Battle.HostEnd(Battle.EndReason.Aborted);
                         else if (op == "set" && args.Length > 3 && float.TryParse(args[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float bv))
                         {

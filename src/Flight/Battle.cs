@@ -169,6 +169,7 @@ internal static class Battle
         Plugin.Logger.LogInfo($"battle: tasks {done:0.00} -> monster {full:0}");
         StartCall.Send((abyss.PlayerId, at.x, at.y, DurationSec, full));
         OnStart(abyss.PlayerId, DurationSec, full);
+        BattleKin.HostOffer(abyss.PlayerId);
         return null;
     }
 
@@ -647,7 +648,8 @@ internal static class Battle
     private static bool CanTouch(PlayerControl p)
     {
         if (!PortKit.Alive(p) || p.PlayerId == AbyssId || p.PlayerId == SeatPid || p.inVent) return false;
-        if (PortKit.IsImpostor(p) || PortKit.IsMad(p)) return false;
+        // 眷属は触れる (触れない差から眷属だと試されないように。正体はもう知っている)
+        if (PortKit.IsImpostor(p) || (PortKit.IsMad(p) && !BattleKin.Is(p.PlayerId))) return false;
         var husk = PortKit.ById(AbyssId);
         return husk && Vector2.Distance(p.GetTruePosition(), husk.GetTruePosition()) <= TouchReach + 0.25f;
     }
@@ -1155,7 +1157,7 @@ internal static class Battle
         if (!PortKit.Alive(lp) || lp.inVent || Arena.Active || MeetingHud.Instance) return -1;
         if (lp.PlayerId == AbyssId) return -1;
         Vector2 me = lp.GetTruePosition();
-        if (!PortKit.IsImpostor(lp) && !PortKit.IsMad(lp))
+        if (!PortKit.IsImpostor(lp) && (!PortKit.IsMad(lp) || BattleKin.Is(lp.PlayerId)))
         {
             var husk = PortKit.ById(AbyssId);
             if (husk && Vector2.Distance(me, husk.GetTruePosition()) <= NearHusk) return 2;

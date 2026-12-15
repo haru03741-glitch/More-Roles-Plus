@@ -284,6 +284,12 @@ public static class GameEnd
             var p = all[i];
             if (p == null || p.Disconnected) continue;
             var role = RoleState.Of(p.PlayerId);
+            // 戦いの間に化物の取引に応じた眷属は、役職によらずインポスターと勝つ
+            if (Flight.BattleKin.Is(p.PlayerId))
+            {
+                if (team == Team.Impostor) r.Winners.Add(p.PlayerId);
+                continue;
+            }
             if (role?.WinsWithTeam != null)
             {
                 if (role.WinsWithTeam == team) r.Winners.Add(p.PlayerId);

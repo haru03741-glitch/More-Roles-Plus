@@ -27,6 +27,7 @@ internal static class HostChange
         if (Vanilla.Hud is { } hud && hud.Notifier) hud.Notifier.AddDisconnectMessage(new Text("HostChange.NewHost").With("name", name));
         AfkGuard.OnHostChanged();
         Flight.FlightWire.OnHostChanged();
+        Flight.BattleKin.OnHostChanged();
         Duel.OnHostChanged();
         Spectate.OnHostChanged();
         RoleAssigner.OnHostChanged();
