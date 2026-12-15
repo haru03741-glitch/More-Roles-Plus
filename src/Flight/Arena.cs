@@ -211,6 +211,7 @@ internal static unsafe class Arena
     }
 
     // 映像: 化物の描く姿だけを動かす (シムの中の体は巣に根を張ったまま)。退く向き = 場面の奥 (+z)
+    private static bool _trunkHid;
     private static void CineBody(float* o, int k)
     {
         // 霧か幕の向こうへ退ききった後は描かない
@@ -227,6 +228,7 @@ internal static unsafe class Arena
         float h = FlightCine.BodyYaw * (MathF.PI / 360f), s = MathF.Sin(h), c = MathF.Cos(h);
         float x = o[3], y = o[4], z = o[5], w = o[6];
         o[3] = c * x + s * z; o[4] = c * y + s * w; o[5] = c * z - s * x; o[6] = c * w - s * y;
+        FlightCine.BodyDrawn(o[0], o[1], o[2], o[3], o[4], o[5], o[6]);
     }
 
     // 映像の弾 (見た目だけ・傷は付けない)。owner < 0 = 自分の船
@@ -1277,8 +1279,15 @@ internal static unsafe class Arena
         // 化物の大技の反り (どの画面でも大技の経過時間から)。化物の番号は前のフレームの描く所で見つけた物
         if (_bossK >= 0) FlightNative.Aux(_world, _bossK, FlightNative.AuxRear, FlightCine.BodyOn ? FlightCine.BodyRear : Rites.BodyRear);
         if (_bossK >= 0 && FlightCine.BodyOn) FlightNative.Aux(_world, _bossK, FlightNative.AuxHatch, FlightCine.BodyJaw);
+        // 映像が体に付けた幹を出している間は、模型の幹と地を這う根を隠す (出し終えた次のフレームに戻す)
+        if (_bossK >= 0 && (FlightCine.TrunkOut || _trunkHid))
+        {
+            FlightNative.Aux(_world, _bossK, FlightNative.AuxTrunk, FlightCine.TrunkOut ? 1f : 0f);
+            _trunkHid = FlightCine.TrunkOut;
+        }
         Bloom.Tick(_world);
         FlightNative.Frame(&a);
+        FlightCine.PoseBodyNow();
         if (_partPtr != null) Shader.SetGlobalVectorArray(_partsId, _partArr);
         if (_lightPtr != null)
         {

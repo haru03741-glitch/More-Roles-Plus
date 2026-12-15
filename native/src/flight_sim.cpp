@@ -873,6 +873,7 @@ void PartXfs(const World* w, const Ship& s, Xf* out)
             x.t = pv - pv * v;
         }
         else x.t = ax * (v * (m.drawK > 0 ? m.drawK : 1.0f));
+        if ((pt.mode & PmTrunk) && s.aux[AxTrunk] > 0.5f) { x.s = 0.0f; x.t = pv; } // 軸の点へ縮めて隠す
         int pa = pt.parent;
         if (pa >= 0 && pa < i)
         {

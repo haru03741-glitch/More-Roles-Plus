@@ -118,13 +118,15 @@ struct Marker { int32_t kind, id; float p[3]; float d[3]; };
 // 砲台の向き (横・縦)・砲身ごとの撃った揺れ (0..1)・ゴミの口の開き (0..1) は船の中の出来事 (本編の船のタスク) から C# が決める (Ship.aux)
 enum Signal { SgPitch, SgYaw, SgRoll, SgBank, SgBoost, SgBrake, SgFire, SgDodge, SgOne, SgAimYaw, SgAimPitch, SgShotA, SgShotB, SgHatch, SgCount };
 // Ship.aux の並び (mrp_flt_aux の which)
-enum Aux { AxAimYaw, AxAimPitch, AxHatch, AxRear, AuxCount }; // AxRear = 根を張った化物の体を反らす角度 (度・大技の構え)
+enum Aux { AxAimYaw, AxAimPitch, AxHatch, AxRear, AxTrunk, AuxCount }; // AxRear = 根を張った化物の体を反らす角度 (度・大技の構え)・AxTrunk = 1 で幹の印の部品を隠す
 // 動き方: 軸の周りに回す (度)・軸の点を中心に大きさを変える (0..1)・軸の向きへずらす
 enum PartMode { PmRotate = 0, PmScale = 1, PmSlide = 2 };
 // 動き方の上の桁: 4 = 強い流れの中ではためく (化物の花びら・Ship.flutter の度で細かく揺れる)・
 // 4..23 ビット = 揺れ (PartXfs)・24..31 ビット = ばねで追う時の減衰比 × 100 (0 = ばねを使わず resp の速さで寄るだけ。
 // ばねの部品は resp が固有の角振動数 (rad/秒) になり、目標が跳ぶと行き過ぎてから揺れて収まる = 重い肉の揺り返し)
 const int PmFlutter = 4;
+// 8 = 根を張った化物の幹と地を這う根 (体の下で縦を保つ部品)。映像で体が地面を離れる間は隠し、映像が体に付けて動かす幹に任せる (Ship.aux[AxTrunk])
+const int PmTrunk = 8;
 
 // 動く部品 (Blender の書き出しから)。値 = 信号の重み付きの和を lo..hi に切り、resp の速さで追う (0 = すぐ)。
 // spin は値に足す一定の回り (度/秒・回り続けるアンテナなど)。parent は先に並ぶ部品の番号 (-1 = 船体) で、親の動きに乗る

@@ -43,8 +43,15 @@ internal static class FlightCine
     private static Prop[] _props = Array.Empty<Prop>();
     private static byte[] _data;
     // 根の芯 (出ているコマだけを持つ)。節の置き物は TrackProps 番から、1 本に CurveSegs 個まで
-    private struct Curve { public int Start, Frames, Points, At; public float Radius; public bool Shown; }
+    // Body = 化物の体に付ける幹 (表の 'MRPB'): A = 付け根・D = 付け根から出る向き (描く姿の手元の軸 = 右・上・前・場面の単位)
+    private struct Curve { public int Start, Frames, Points, At; public float Radius, Ax, Ay, Az, Dx, Dy, Dz; public bool Shown, Body; }
     private static Curve[] _curves = Array.Empty<Curve>();
+    private static readonly float[] _pts = new float[(CurveSegs + 1) * 3];
+    // このフレームに描いた化物の位置と向き (Arena が体を置いた時に入れ、幹を置いたら使い終える)
+    private static bool _drawn;
+    private static float _dpx, _dpy, _dpz, _dqx, _dqy, _dqz, _dqw;
+    // 体に付ける幹を出している (化物の模型の幹を隠す)
+    internal static bool TrunkOut { get; private set; }
     private const int TrackProps = 12, CurveSegs = 21, MaxCurves = 8;
     private static int _frames;
     private static float _rate;
@@ -191,6 +198,19 @@ internal static class FlightCine
                 at += 16 + size;
             }
             _curves = cs.ToArray();
+            // 体に付ける幹: 本ごとに付け根と出る向き (体の手元の軸)
+            if (at + 8 <= d.Length && BitConverter.ToUInt32(d, (int)at) == 0x4250524Du)
+            {
+                int bn = BitConverter.ToInt32(d, (int)at + 4);
+                at += 8;
+                for (int i = 0; i < bn && i < _curves.Length && at + 24 <= d.Length; i++, at += 24)
+                {
+                    ref Curve c = ref _curves[i];
+                    c.Body = true;
+                    c.Ax = BitConverter.ToSingle(d, (int)at); c.Ay = BitConverter.ToSingle(d, (int)at + 4); c.Az = BitConverter.ToSingle(d, (int)at + 8);
+                    c.Dx = BitConverter.ToSingle(d, (int)at + 12); c.Dy = BitConverter.ToSingle(d, (int)at + 16); c.Dz = BitConverter.ToSingle(d, (int)at + 20);
+                }
+            }
         }
         return acts;
     }
@@ -333,6 +353,8 @@ internal static class FlightCine
         for (int s = 1; s < FlightNative.MaxShips; s++) Remove(s, false);
         for (int i = 0; i < _props.Length; i++) { Arena.CinePropHide(i); _props[i].Sent = false; }
         for (int c = 0; c < _curves.Length; c++) HideCurve(c);
+        TrunkOut = false;
+        _drawn = false;
     }
 
     private static void HideCurve(int c)
@@ -346,6 +368,8 @@ internal static class FlightCine
     private static void PoseCurves(float f)
     {
         byte[] d = _data;
+        bool trunk = false;
+        float[] pt = _pts;
         for (int c = 0; c < _curves.Length; c++)
         {
             ref Curve cv = ref _curves[c];
@@ -355,12 +379,22 @@ internal static class FlightCine
             int i0 = Math.Min((int)lf, Math.Max(cv.Frames - 2, 0));
             float u = cv.Frames > 1 ? lf - i0 : 0f;
             int a = cv.At + i0 * cv.Points * 12, b = cv.Frames > 1 ? a + cv.Points * 12 : a;
-            float P(int k, int ax) { float x = BitConverter.ToSingle(d, a + (k * 3 + ax) * 4); return x + (BitConverter.ToSingle(d, b + (k * 3 + ax) * 4) - x) * u; }
-            float x0 = P(0, 0), y0 = P(0, 1), z0 = P(0, 2);
-            float tx = P(cv.Points - 1, 0), ty = P(cv.Points - 1, 1), tz = P(cv.Points - 1, 2);
+            for (int k = 0; k < cv.Points * 3; k++)
+            {
+                float x = BitConverter.ToSingle(d, a + k * 4);
+                pt[k] = x + (BitConverter.ToSingle(d, b + k * 4) - x) * u;
+            }
+            if (cv.Body)
+            {
+                trunk = true;
+                if (_drawn) Attach(ref cv, pt);
+            }
+            float x0 = pt[0], y0 = pt[1], z0 = pt[2];
+            int last = (cv.Points - 1) * 3;
+            float tx = pt[last], ty = pt[last + 1], tz = pt[last + 2];
             for (int k = 0; k < cv.Points - 1; k++)
             {
-                float x1 = P(k + 1, 0), y1 = P(k + 1, 1), z1 = P(k + 1, 2);
+                float x1 = pt[k * 3 + 3], y1 = pt[k * 3 + 4], z1 = pt[k * 3 + 5];
                 float dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
                 float len = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
                 int h = TrackProps + c * CurveSegs + k;
@@ -381,6 +415,54 @@ internal static class FlightCine
                 x0 = x1; y0 = y1; z0 = z1;
             }
         }
+        TrunkOut = trunk;
+        _drawn = false;
+    }
+
+    // 体に付ける幹の付け根を、このフレームに描いた化物の体へ合わせる。台本は体の動きを式で真似て幹を計算しているが、
+    // 描く姿には揺れ・震え・ばねの反りが足され、体の値も描く時の物と台本の時刻とで少しずれる。
+    // 付け根と次の点は体に固定し (体が回れば根元も一緒に回る)、そのずれを先へ 4 点かけて抜く
+    private static void Attach(ref Curve cv, float[] pt)
+    {
+        Rot(cv.Ax, cv.Ay, cv.Az, out float ax, out float ay, out float az);
+        ax += _dpx; ay += _dpy; az += _dpz;
+        float ex = ax - pt[0], ey = ay - pt[1], ez = az - pt[2];
+        float sx = pt[3] - pt[0], sy = pt[4] - pt[1], sz = pt[5] - pt[2];
+        float seg = MathF.Sqrt(sx * sx + sy * sy + sz * sz);
+        Rot(cv.Dx, cv.Dy, cv.Dz, out float dx, out float dy, out float dz);
+        pt[0] = ax; pt[1] = ay; pt[2] = az;
+        pt[3] = ax + dx * seg; pt[4] = ay + dy * seg; pt[5] = az + dz * seg;
+        for (int k = 2; k < cv.Points && k < 6; k++)
+        {
+            float w = 1f - (k - 1) * 0.25f;
+            w *= w;
+            pt[k * 3] += ex * w; pt[k * 3 + 1] += ey * w; pt[k * 3 + 2] += ez * w;
+        }
+    }
+
+    // 描いた化物の向きで、体の手元の向き (x, y, z) を回す
+    private static void Rot(float x, float y, float z, out float ox, out float oy, out float oz)
+    {
+        float tx = 2f * (_dqy * z - _dqz * y), ty = 2f * (_dqz * x - _dqx * z), tz = 2f * (_dqx * y - _dqy * x);
+        ox = x + _dqw * tx + (_dqy * tz - _dqz * ty);
+        oy = y + _dqw * ty + (_dqz * tx - _dqx * tz);
+        oz = z + _dqw * tz + (_dqx * ty - _dqy * tx);
+    }
+
+    // Arena が化物の描く姿を決めた (幹の付け根をここへ合わせる)
+    internal static void BodyDrawn(float px, float py, float pz, float qx, float qy, float qz, float qw)
+    {
+        _dpx = px; _dpy = py; _dpz = pz; _dqx = qx; _dqy = qy; _dqz = qz; _dqw = qw;
+        _drawn = true;
+    }
+
+    // 体の値をこのフレームの映像の時刻へ (C++ が時刻を進めた後・化物を置く前に呼ぶ。前のフレームの値のままだと、
+    // 速く飛ぶ間は体が幹より 1 コマ遅れて描かれる)
+    internal static void PoseBodyNow()
+    {
+        if (!On || _body.Length == 0) return;
+        float t = Arena.CineCtl(-1, 0f);
+        if (t >= 0f) PoseBody(t);
     }
 
     // 霧を時刻 t の値へ (次の値が切り替えの印つきなら、そこまで今の値のまま)
@@ -639,5 +721,7 @@ internal static class FlightCine
         Arena.CinePropForget();
         for (int i = 0; i < _props.Length; i++) _props[i].Sent = false;
         for (int c = 0; c < _curves.Length; c++) _curves[c].Shown = false;
+        TrunkOut = false;
+        _drawn = false;
     }
 }
