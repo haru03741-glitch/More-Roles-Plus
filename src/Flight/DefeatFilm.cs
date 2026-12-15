@@ -17,7 +17,7 @@ internal static class DefeatFilm
     private const byte Version = 1;              // 映像を作り直したら上げる (見た人にも、もう一度全部流す)
     private const float CoverSec = 0.35f;        // 3D にいた人の画面が暗くなるまで
     private const float FullShip = 7.0f, BriefShip = 2.6f;   // 船の中の長さ
-    private const float FullOut = 4.0f, BriefOut = 2.2f;     // 船の外の長さ (表が無い時も同じだけ暗いまま待つ)
+    private const float FullOut = 4.9f, BriefOut = 2.9f;     // 船の外の長さ (表の長さ + 終わりの暗転・表が終われば、そこから暗転だけを残す)
     private const float CutSec = 0.3f;           // 船の中から外へ移る暗転
     private const float FullDark = 2.0f, BriefDark = 1.0f;   // 弾けた後の暗転 (勝利画面の前)
     private const float ClaimWait = 1.5f;        // ホストが替わった時、与した人の名乗り直しが届くのを待つ

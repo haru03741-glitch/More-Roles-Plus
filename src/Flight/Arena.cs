@@ -484,6 +484,20 @@ internal static unsafe class Arena
         _holdOn = on; _holdP = p; _holdYaw = yaw; _holdPitch = pitch;
     }
 
+    // 映像: 見ている人の船が内側から弾ける (大きな破片が燃えながら散り、爆発の火の玉と煙・船の形と噴射は消える)。場面を出る時に船ごと片付く
+    internal static bool CineBurstLocal(float power)
+    {
+        if (!Active || _world == IntPtr.Zero || ShipT[_local] is null) return false;
+        float* so = _shipOut + _local * 8;
+        FlightNative.Wreck(_world, _local);
+        FlightNative.Explode(_world, so, power);
+        FlightSound.Boom(power, 0f, so[0], so[1], so[2]);
+        // 噴射の炎と光も消す (戦いで自分の船が落ちた時と同じく、船を場面から外す)
+        FlightNative.Despawn(_world, _local);
+        ShipT[_local].gameObject.SetActive(false);
+        return true;
+    }
+
     internal static bool DebugExplode()
     {
         if (!Active || _world == IntPtr.Zero) return false;

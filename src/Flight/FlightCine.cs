@@ -29,6 +29,7 @@ namespace MoreRolesPlus.Flight;
 //   種類 21 = 電波塔が折れて倒れる (曲がった角 (ラジアン)・折れ目より上の溶け 0..1・下の溶け 0..1・倒れる向き (度・+x から +z へ)・折れ目の高さ)。値の間は時刻で補う。
 //            戦いの間に塔がもう倒れていれば、倒れた姿のまま溶けの値だけを使い、枠の欄が 21 の出来事 (塔に当たる音や破片) は起こさない
 //   種類 14 = 化物が吠える (技の番号: 戦いで技が出た時と同じ衝撃波・突風・雲の放電を出す)。途中から流す時は出さない
+//   種類 22 = 見ている人の船が内側から弾ける (爆発の大きさ)。船の形は消え、燃える破片と火の玉が残る
 internal static class FlightCine
 {
     private struct Act { public float T; public int Kind, Slot; public float A, B, C, D, E, F, G; }
@@ -327,6 +328,7 @@ internal static class FlightCine
             else if (a.Kind == 12) MonsterQuake.Kick(Math.Clamp(a.A, 0f, 3f));
             else if (a.Kind == 14) MonsterFx.CineRoar((int)a.A);
             else if (a.Kind == 17) MournPhotos.Sway(Math.Clamp(a.A, 0f, 2f));
+            else if (a.Kind == 22) Arena.CineBurstLocal(Math.Clamp(a.A, 0.2f, 4f));
         }
     }
 
