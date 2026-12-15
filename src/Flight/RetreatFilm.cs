@@ -13,7 +13,7 @@ namespace MoreRolesPlus.Flight;
 // まだ見ていない人が 1 人でもいれば全部、全員が見ていれば短い版。終わると船の中へ戻り、囚われの人が棺から出てくる (ホストが戻す)
 internal static class RetreatFilm
 {
-    private const byte Version = 7;             // 映像を作り直したら上げる (見た人にも、もう一度全部流す)
+    private const byte Version = 8;             // 映像を作り直したら上げる (見た人にも、もう一度全部流す)
     private const float FullLen = 30.63f, BriefLen = 12.07f; // 表の長さ (全部・短い版)
     private const float CoverSec = 0.35f;       // 船の中の人の画面が暗くなるまで (3D にいた人もこの時刻に場面を替える)
     private const float Margin = 1.4f;          // 場面の読み込みの遅れと、3D から戻って明けるまで

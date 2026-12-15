@@ -652,10 +652,10 @@ internal static class FlightSound
     }
 
     // 映像の台本が時刻で鳴らす音 (1 幕が開く / 2 幕が閉じる / 3 光の柱の前触れ / 4 光の柱 / 5 根が機体を叩く / 6 根が船を掴む /
-    // 7 敵機がカメラの脇を抜ける / 8 船がカメラの脇を抜ける / 9 吹き抜ける風 / 10 すぐ脇を抜ける物の風切り /
+    // 7 敵機がカメラの脇を抜ける / 8 船がカメラの脇を抜ける / 9 船の機動 (横転・宙返り・幕を駆け上がる・引きずり込まれる) / 10 すぐ脇を抜ける物の風切り /
     // 11 根が路面を割って這う / 12 根が路面を叩く / 13 遠くの地鳴り / 14 噴射を鳴らす大きさ (0 = 鳴らさない) / 15 噴射の出力の上乗せ /
     // 16 幕が焼け落ちる / 17 化物が現れる (咆哮) / 18 鳴っている音を一度に止める (静けさを作る))
-    private static int _lashNext, _passNext, _gustNext, _whipNext, _slamNext;
+    private static int _lashNext, _passNext, _gustNext, _whipNext, _slamNext, _heaveNext;
     internal static void Cue(int id, float vol)
     {
         if (!Ensure()) return;
@@ -677,7 +677,7 @@ internal static class FlightSound
             6 => "noise_flt_root_grab",
             7 => (_passNext = (_passNext + 1) % 3) switch { 0 => "noise_flt_pass_1", 1 => "noise_flt_pass_2", _ => "noise_flt_pass_3" },
             8 => "noise_flt_shippass",
-            9 => (_gustNext ^= 1) == 1 ? "noise_flt_gust_1" : "noise_flt_gust_2",
+            9 => (_gustNext ^= 1) == 1 ? "flight_bank_1" : "flight_bank_2",
             10 => (_whipNext ^= 1) == 1 ? "noise_flt_whip_1" : "noise_flt_whip_2",
             11 => "noise_flt_root_crawl",
             12 => (_slamNext ^= 1) == 1 ? "noise_flt_root_slam_1" : "noise_flt_root_slam_2",
@@ -691,10 +691,14 @@ internal static class FlightSound
         if (id == 18) { _shot.Stop(); return; }
         if (id == 20) { Drain(); return; }
         // 21 遠くのおりん・22 根が街を放して引いていく・24 街が流れ落ちて無くなる・25 振り返る低い唸り・26 閉じた幕が流れ落ちる・27 電波塔が倒れる・
-        // 28 化物が根を引き抜いて地面を離れる・29 化物が空の奥へ飛び去る (化物が退く映像)
-        if (id is 21 or 22 or 24 or 25 or 26 or 27 or 28 or 29)
+        // 28 化物が根を引き抜いて地面を離れる・29 化物が空の奥へ飛び去る・30 宙の化物が花びらで空気を掻く一押し・31 振り切った花びらが空気を薙ぐ (化物が退く映像)
+        if (id is >= 21 and <= 31 and not 23)
         {
-            var far = Hearing.Clip(id switch { 21 => "retreat_call", 22 => "retreat_leave", 24 => "retreat_melt", 25 => "retreat_look", 26 => "retreat_fall", 27 => "retreat_tower", 28 => "retreat_lift", _ => "retreat_launch" });
+            var far = Hearing.Clip(id switch
+            {
+                21 => "retreat_call", 22 => "retreat_leave", 24 => "retreat_melt", 25 => "retreat_look", 26 => "retreat_fall", 27 => "retreat_tower",
+                28 => "retreat_lift", 29 => "retreat_launch", 30 => (_heaveNext ^= 1) == 1 ? "retreat_heave_1" : "retreat_heave_2", _ => "retreat_sweep",
+            });
             if (far) _shot.PlayOneShot(far, vol);
             // 飛び去る音は映像の山場なので、咆哮と同じく 2 枚重ねて倍の大きさにする (1 枚の上限では昇る間の轟きと並んでしまう)
             if (far && id == 29) _shot.PlayOneShot(far, vol);
@@ -703,7 +707,7 @@ internal static class FlightSound
         if (id == 14) { if (CineEngine >= 0f) CineEngine = vol; return; }
         if (id == 15) { CineBoost = System.Math.Clamp(vol, 0f, 1f); return; }
         if (name == null) return;
-        var c = MrpBundle.Clip(name);
+        var c = Hearing.Clip(name);
         // 噴射が鳴っている間は、船が脇を抜ける時の轟きを鳴り続ける噴射が距離と速さで自分で出す。重ねるのは風を切る分だけ
         bool jetPass = id == 8 && CineEngine > 0f;
         if (c) _shot.PlayOneShot(c, jetPass ? 0.45f * vol : vol);
