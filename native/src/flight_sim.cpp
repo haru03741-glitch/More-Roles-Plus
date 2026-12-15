@@ -5975,9 +5975,9 @@ MRP_API void mrp_flt_frame(FrameArgs* a)
         cpo = center + rot(rq, v3(0, 0, -fabsf(w->view[2])));
         cq = qlook(center - cpo, rot(sq, v3(0, 1, 0)));
     }
-    if (w->cineCam)
+    if (w->cineCam && w->view[2] == 0)
     {
-        // 映像: 表のカメラをそのまま使い、追うカメラの台も同じ所へ置く (終わった時にそこから追い始める)
+        // 映像: 表のカメラをそのまま使い (確かめ用の視点を決めている間は、そちらから外の姿を見る)、追うカメラの台も同じ所へ置く (終わった時にそこから追い始める)
         cpo = ld(w->cineCamP); cq = ldq(w->cineCamQ);
         w->camFov = w->cineFov;
         st(w->camP, cpo); stq(w->camQ, cq);
