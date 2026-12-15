@@ -79,6 +79,9 @@ internal static class DefeatFilm
         if (Vanilla.Chat is { } chat && chat.IsOpenOrOpening) chat.ForceClosed();
         if (MapBehaviour.Instance && MapBehaviour.Instance.IsOpen) MapBehaviour.Instance.Close();
         if (!_fromArena) Arena.HoldHud(true);
+        // 外の場面の化物は戦いの時の姿 (肌と遺影) のまま出す。戦いの終わりで手放した肌を、映像の間は持っておく
+        if (abyss != 255) Battle.ShowMourned(abyss, pin: true);
+        MrpBundle.WantBossSkin(16, true);
         FilmKit.VoteBegin(Skip, solo: solo);
         Plugin.Logger.LogInfo($"[DefeatFilm] begin abyss={abyss} brief={brief} arena={_fromArena} solo={solo}");
         return true;
@@ -96,6 +99,8 @@ internal static class DefeatFilm
         Arena.HoldHud(false);
         FilmKit.Black(0f);
         FilmKit.VoteEnd();
+        MrpBundle.WantBossSkin(16, false);
+        MournPhotos.Clear();
         _abyss = 255;
         Plugin.Logger.LogInfo("[DefeatFilm] end");
     }
