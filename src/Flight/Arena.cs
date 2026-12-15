@@ -1279,11 +1279,13 @@ internal static unsafe class Arena
         // 化物の大技の反り (どの画面でも大技の経過時間から)。化物の番号は前のフレームの描く所で見つけた物
         if (_bossK >= 0) FlightNative.Aux(_world, _bossK, FlightNative.AuxRear, FlightCine.BodyOn ? FlightCine.BodyRear : Rites.BodyRear);
         if (_bossK >= 0 && FlightCine.BodyOn) FlightNative.Aux(_world, _bossK, FlightNative.AuxHatch, FlightCine.BodyJaw);
-        // 映像が体に付けた幹を出している間は、模型の幹と地を這う根を隠す (出し終えた次のフレームに戻す)
-        if (_bossK >= 0 && (FlightCine.TrunkOut || _trunkHid))
+        // 映像が体に付けた幹を出している間は、模型の幹と地を這う根を隠す。C++ がこの刻みで進める時刻で決める
+        // (前のフレームに置いた幹で決めると、出し始めのコマに両方の幹が写る)
+        if (_bossK >= 0)
         {
-            FlightNative.Aux(_world, _bossK, FlightNative.AuxTrunk, FlightCine.TrunkOut ? 1f : 0f);
-            _trunkHid = FlightCine.TrunkOut;
+            bool trunk = FlightCine.TrunkAt(CineCtl(-1, 0f) + a.Dt);
+            if (trunk || _trunkHid) FlightNative.Aux(_world, _bossK, FlightNative.AuxTrunk, trunk ? 1f : 0f);
+            _trunkHid = trunk;
         }
         Bloom.Tick(_world);
         FlightNative.Frame(&a);

@@ -50,8 +50,6 @@ internal static class FlightCine
     // このフレームに描いた化物の位置と向き (Arena が体を置いた時に入れ、幹を置いたら使い終える)
     private static bool _drawn;
     private static float _dpx, _dpy, _dpz, _dqx, _dqy, _dqz, _dqw;
-    // 体に付ける幹を出している (化物の模型の幹を隠す)
-    internal static bool TrunkOut { get; private set; }
     private const int TrackProps = 12, CurveSegs = 21, MaxCurves = 8;
     private static int _frames;
     private static float _rate;
@@ -353,7 +351,6 @@ internal static class FlightCine
         for (int s = 1; s < FlightNative.MaxShips; s++) Remove(s, false);
         for (int i = 0; i < _props.Length; i++) { Arena.CinePropHide(i); _props[i].Sent = false; }
         for (int c = 0; c < _curves.Length; c++) HideCurve(c);
-        TrunkOut = false;
         _drawn = false;
     }
 
@@ -368,7 +365,6 @@ internal static class FlightCine
     private static void PoseCurves(float f)
     {
         byte[] d = _data;
-        bool trunk = false;
         float[] pt = _pts;
         for (int c = 0; c < _curves.Length; c++)
         {
@@ -384,11 +380,7 @@ internal static class FlightCine
                 float x = BitConverter.ToSingle(d, a + k * 4);
                 pt[k] = x + (BitConverter.ToSingle(d, b + k * 4) - x) * u;
             }
-            if (cv.Body)
-            {
-                trunk = true;
-                if (_drawn) Attach(ref cv, pt);
-            }
+            if (cv.Body && _drawn) Attach(ref cv, pt);
             float x0 = pt[0], y0 = pt[1], z0 = pt[2];
             int last = (cv.Points - 1) * 3;
             float tx = pt[last], ty = pt[last + 1], tz = pt[last + 2];
@@ -415,8 +407,17 @@ internal static class FlightCine
                 x0 = x1; y0 = y1; z0 = z1;
             }
         }
-        TrunkOut = trunk;
         _drawn = false;
+    }
+
+    // 時刻 t に体に付ける幹を出しているか (化物の模型の幹を隠す)
+    internal static bool TrunkAt(float t)
+    {
+        if (!On || t < 0f) return false;
+        float f = Math.Min(t, Length) * _rate;
+        for (int c = 0; c < _curves.Length; c++)
+            if (_curves[c].Body && f >= _curves[c].Start && f <= _curves[c].Start + _curves[c].Frames - 1) return true;
+        return false;
     }
 
     // 体に付ける幹の付け根を、このフレームに描いた化物の体へ合わせる。台本は体の動きを式で真似て幹を計算しているが、
@@ -721,7 +722,6 @@ internal static class FlightCine
         Arena.CinePropForget();
         for (int i = 0; i < _props.Length; i++) _props[i].Sent = false;
         for (int c = 0; c < _curves.Length; c++) _curves[c].Shown = false;
-        TrunkOut = false;
         _drawn = false;
     }
 }
