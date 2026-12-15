@@ -1972,22 +1972,28 @@ internal static unsafe class Arena
                 // 一人で飛ぶ時はその場で削る
                 // 撃った船 (e.A) から当たった所への向きと当たった高さで、高い棟の折れる高さと倒れる向きが決まる
                 // (戦いの間に他人の弾の出来事では何も作らない)
-                bool mineBld = (e.C & 0x10000) != 0 || ((e.C & 0x20000) != 0 && e.A == _local);
+                // 崩れた塊が隣の棟を打った削り (0x80000) は塊の動きが画面ごとに違うので、席の人 (いなければ化物の人) の画面だけが送る
+                bool debris = (e.C & 0x80000) != 0;
+                bool mineBld = (e.C & 0x10000) != 0 || ((e.C & 0x20000) != 0 && e.A == _local)
+                    || (debris && (Battle.LocalSeated || (Battle.SeatPid < 0 && Battle.LocalIsAbyss)));
                 // 退けた後の映像の間も戦いの街のまま (同期しない削りを作らない)
                 if ((!Battle.Active && !RetreatFilm.On) || mineBld)
                 {
+                    // 光の柱は当てていた秒で届く (削る速さは棟の大きさで決まる)
+                    float dmg = (e.C & 0x40000) != 0 ? e.F * FlightCity.BeamRate(e.B) : e.F;
                     float* so = _shipOut + Math.Clamp(e.A, 0, FlightNative.MaxShips - 1) * 8;
                     var hit = new Vector3(e.X, e.Y, e.Z);
-                    var from = new Vector3(so[0], so[1], so[2]);
+                    // 塊の打ちには撃った所が無い (倒れる向きは棟の真ん中から決まる)
+                    var from = debris ? hit : new Vector3(so[0], so[1], so[2]);
                     if (Battle.Active)
                     {
                         FlightCity.HitCode(e.B, hit, from, out byte hh, out byte hd);
-                        CitySync.Note(e.B, e.F, hh, hd);
+                        CitySync.Note(e.B, dmg, hh, hd);
                     }
-                    else FlightCity.Damage(e.B, e.F, hit, from);
+                    else FlightCity.Damage(e.B, dmg, hit, from);
                 }
                 // 船がぶつかった削れ (0x20000) は擦れ/衝突の音が鳴るので、弾の当たりだけ鳴らす (1 フレームに 2 つまで)
-                if ((e.C & 0x20000) != 0 || _bldSounds >= 2) continue;
+                if ((e.C & 0xA0000) != 0 || _bldSounds >= 2) continue;
                 float* lo = _shipOut + _local * 8;
                 float dx = e.X - lo[0], dy = e.Y - lo[1], dz = e.Z - lo[2];
                 float d = (float)System.Math.Sqrt(dx * dx + dy * dy + dz * dz);

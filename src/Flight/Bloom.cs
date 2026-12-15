@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using UnityEngine;
 
 namespace MoreRolesPlus.Flight;
 
@@ -10,6 +11,8 @@ namespace MoreRolesPlus.Flight;
 // 花びらと筋の位置は「種類・種・始まりの値・始まってからの秒」だけの閉じた式で決まる (物理を回さない)。
 // 描く値と当たりの値を同じ式から出すので、見えている物と当たりがずれない。描くのは C++ (FlightNative.Petals / Rays)。
 // 傷は軽い: 遠くに居座る船を動かす役で、重い一撃は柱と噛みつきが持つ
+// 花びらと筋は棟で止まる: 放った時に 1 本ずつ通り道を街の当たりで引いて止まる所を控え、式はそこより先へ進まない
+// (花びらは壁に貼り付いてずり落ち、筋はそこで切れる)。棟に届いた時にその棟を少し削る (棟の陰に入れば防げるが、盾は削れていく)
 internal static unsafe class Bloom
 {
     internal const int Sange = 1, Higan = 2, Kiku = 3;
@@ -36,9 +39,19 @@ internal static unsafe class Bloom
     private const int KikuHeads = 3, KikuPetals = 56;
     private const float KikuStep = 0.4f, KikuFly = 1.4f, KikuArc = 140f, KikuShell = 300f, KikuOpen = 0.9f, KikuAfter = 3.4f, KikuHeadR = 26f;
 
+    // 棟で止まる所 (放った時に引く・弾の枠ごと)。並び: 散華 = 花びら i / 彼岸花 = 筋 k×12+j・花びら 64+k×20+j・芯 200+3k /
+    // 白菊 = 頭の止まる割合 k・殻の花びら 4+k×56+j・落ちる所 200+3k・元の落ちる所 210+3k
+    private const int ClipN = 256, ClipAt = 200, ClipRaw = 210;
+    private static readonly float[][] _stop = { new float[ClipN], new float[ClipN], new float[ClipN] };
+    private static readonly int[][] _stopBld = { new int[ClipN], new int[ClipN], new int[ClipN] };
+    // 棟を削る量: 散華の花びら 1 枚・彼岸花の筋 1 本・白菊の殻の花びら 1 枚・白菊の頭が当たった時
+    internal static float SangeBldDmg = 0.4f, HiganBldDmg = 6f, KikuBldDmg = 0.4f, KikuHeadBldDmg = 20f;
+    private const float StuckLife = 1.4f;   // 壁に貼り付いた花びらがずり落ちて消えるまで
+
     private struct Volley
     {
-        public int Kind, Hits, Mask;
+        public int Kind, Hits, Mask, Slot;
+        public float PrevT;                      // 前のフレームの経過 (棟に届いた瞬間を拾う)
         public uint Seed;
         public double At, HitAt;
         public float Ox, Oy, Oz, Tx, Ty, Tz;     // 出どころ (化物の顔)・狙い
@@ -128,6 +141,7 @@ internal static unsafe class Bloom
         }
         ref Volley v = ref _v[slot];
         v = default;
+        v.Slot = slot;
         v.Kind = kind;
         v.At = now;
         v.HitAt = -1e9;
@@ -167,6 +181,7 @@ internal static unsafe class Bloom
             Higan => HiganStep * (HiganBlooms - 1) + HiganBud + HiganAfter,
             _ => KikuStep * (KikuHeads - 1) + KikuFly + KikuAfter,
         };
+        Clip(world, ref v);
         _ready = now + Wait * WaitK[Math.Clamp(Battle.MonsterStage, 0, 2)];
         _castAt = now;
         Casts++;
@@ -203,6 +218,7 @@ internal static unsafe class Bloom
                 Higan => FillHigan(ref v, t, ref pn, ref rn, foe, sx, sy, sz),
                 _ => FillKiku(ref v, t, ref pn, ref rn, foe, sx, sy, sz),
             };
+            v.PrevT = t;
             if (dmg > 0f && now - v.HitAt >= HitGap)
             {
                 v.HitAt = now;
@@ -218,6 +234,132 @@ internal static unsafe class Bloom
     }
 
     private static float DmgK(int st) => st <= 0 ? 1f : (st == 1 ? 1.2f : 1.4f);
+
+    // ---- 棟で止まる ----
+    // a から向き d へ len の線 (太さ r) が棟に当たるまでの長さ (当たらなければ float.MaxValue)・棟 (壊れない物は -1)
+    private static float SegLen(IntPtr world, float ax, float ay, float az, float dx, float dy, float dz, float len, float r, out int bld)
+    {
+        float* a = stackalloc float[3];
+        float* b = stackalloc float[3];
+        a[0] = ax; a[1] = ay; a[2] = az;
+        b[0] = ax + dx * len; b[1] = ay + dy * len; b[2] = az + dz * len;
+        int k = -1;
+        float t = FlightNative.Seg(world, a, b, r, &k);
+        bld = t >= 0f ? k : -1;
+        return t >= 0f ? t * len : float.MaxValue;
+    }
+
+    // 放った時に 1 回: 花びらと筋の通り道を引いて止まる所を控える
+    private static void Clip(IntPtr world, ref Volley v)
+    {
+        float[] st = _stop[v.Slot];
+        int[] sb = _stopBld[v.Slot];
+        for (int i = 0; i < ClipN; i++) { st[i] = float.MaxValue; sb[i] = -1; }
+        if (world == IntPtr.Zero || !FlightCity.Active) { ClipCenters(ref v, null); return; }
+        if (v.Kind == Sange)
+        {
+            for (int i = 0; i < SangeN; i++)
+            {
+                SangeLane(v, i, out float sx, out float sy, out float sz, out float dx, out float dy, out float dz, out float L, out _, out _);
+                st[i] = SegLen(world, sx, sy, sz, dx, dy, dz, L + SangePast, 5f, out sb[i]);
+            }
+            return;
+        }
+        ClipCenters(ref v, world);
+        if (v.Kind == Higan)
+        {
+            for (int k = 0; k < HiganBlooms; k++)
+            {
+                HiganCenter(v, k, out float cx, out float cy, out float cz);
+                for (int j = 0; j < HiganRays; j++)
+                {
+                    Fib(j, HiganRays, v.Seed, k, out float nx, out float ny, out float nz);
+                    st[k * HiganRays + j] = SegLen(world, cx, cy, cz, nx, ny, nz, HiganLen, HiganR * 0.5f, out sb[k * HiganRays + j]);
+                }
+                for (int j = 0; j < HiganPetals; j++)
+                {
+                    Fib(j, HiganPetals, v.Seed ^ 0x51ed27u, k, out float nx, out float ny, out float nz);
+                    st[64 + k * HiganPetals + j] = SegLen(world, cx, cy, cz, nx, ny, nz, 190f, 3f, out _) - 4f;
+                }
+            }
+            return;
+        }
+        for (int k = 0; k < KikuHeads; k++)
+        {
+            KikuLand(v, k, out float lx, out float ly, out float lz);
+            // 殻は開いた時の向きのまま広がる (開いた後は全体を回さない)
+            float turn = 1.7f * KikuFly * st[k];
+            float ct = MathF.Cos(turn), sn = MathF.Sin(turn);
+            for (int j = 0; j < KikuPetals; j++)
+            {
+                Fib(j, KikuPetals, v.Seed ^ 0x2c1b3c6du, k, out float nx, out float ny, out float nz);
+                float qx = nx * ct + nz * sn, qz = -nx * sn + nz * ct;
+                int i = 4 + k * KikuPetals + j;
+                st[i] = SegLen(world, lx, ly, lz, qx, ny, qz, KikuShell + KikuHeadR, 3f, out sb[i]) - 4f;
+            }
+        }
+    }
+
+    // 彼岸花の芯と白菊の落ちる所を決めて控える。芯は狙いから見て棟の中に入るなら手前へ・白菊の頭は弧の途中で棟に当たればそこで開く
+    private static void ClipCenters(ref Volley v, IntPtr? world)
+    {
+        float[] st = _stop[v.Slot];
+        int[] sb = _stopBld[v.Slot];
+        bool city = world.HasValue && world.Value != IntPtr.Zero;
+        if (v.Kind == Higan)
+            for (int k = 0; k < HiganBlooms; k++)
+            {
+                HiganCenterRaw(v, k, out float x, out float y, out float z);
+                if (city && k > 0)
+                {
+                    float dx = x - v.Tx, dy = y - v.Ty, dz = z - v.Tz, d = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+                    if (d > 1f)
+                    {
+                        float hit = SegLen(world.Value, v.Tx, v.Ty, v.Tz, dx / d, dy / d, dz / d, d, 8f, out _);
+                        if (hit < d) { float keep = Math.Max(0f, hit - 30f) / d; x = v.Tx + dx * keep; y = v.Ty + dy * keep; z = v.Tz + dz * keep; }
+                    }
+                }
+                st[ClipAt + 3 * k] = x; st[ClipAt + 3 * k + 1] = y; st[ClipAt + 3 * k + 2] = z;
+            }
+        else if (v.Kind == Kiku)
+            for (int k = 0; k < KikuHeads; k++)
+            {
+                KikuLandRaw(v, k, out float lx, out float ly, out float lz);
+                st[ClipRaw + 3 * k] = lx; st[ClipRaw + 3 * k + 1] = ly; st[ClipRaw + 3 * k + 2] = lz;
+                float eHit = 1f;
+                if (city)
+                {
+                    const int Steps = 12;
+                    KikuArcAt(v, lx, ly, lz, 0f, out float px, out float py, out float pz);
+                    for (int s = 1; s <= Steps && eHit >= 1f; s++)
+                    {
+                        float e1 = s / (float)Steps;
+                        KikuArcAt(v, lx, ly, lz, e1, out float qx, out float qy, out float qz);
+                        float dx = qx - px, dy = qy - py, dz = qz - pz, d = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+                        if (d > 1e-3f)
+                        {
+                            float hit = SegLen(world.Value, px, py, pz, dx / d, dy / d, dz / d, d, KikuHeadR * 0.5f, out sb[k]);
+                            if (hit < d) eHit = Math.Max(0.05f, (s - 1 + Math.Max(0f, hit - 6f) / d) / Steps);
+                        }
+                        px = qx; py = qy; pz = qz;
+                    }
+                }
+                if (eHit >= 1f) sb[k] = -1;
+                st[k] = eHit;
+                KikuArcAt(v, lx, ly, lz, eHit, out float hx, out float hy, out float hz);
+                st[ClipAt + 3 * k] = hx; st[ClipAt + 3 * k + 1] = hy; st[ClipAt + 3 * k + 2] = hz;
+            }
+    }
+
+    // 棟 bld を削る (花びらや筋が届いた所 x y z)。戦いの間はホストへ送る
+    private static void Chip(int bld, float dmg, float x, float y, float z, in Volley v)
+    {
+        if (bld < 0 || dmg <= 0f || !FlightCity.Active || FlightCity.Down(bld)) return;
+        var hit = new Vector3(x, y, z);
+        var from = new Vector3(v.Ox, v.Oy, v.Oz);
+        if (Battle.Active) { FlightCity.HitCode(bld, hit, from, out byte hh, out byte hd); CitySync.Note(bld, dmg, hh, hd); }
+        else FlightCity.Damage(bld, dmg, hit, from);
+    }
 
     // ---- 散華 ----
     // 花びら i の出どころ・行き先・出る時刻・速さ
@@ -259,6 +401,24 @@ internal static unsafe class Bloom
             else
             {
                 float run = sp * (t - tau);
+                float stop = _stop[v.Slot][i];
+                if (run >= stop)
+                {
+                    int sb = _stopBld[v.Slot][i];
+                    // 先に棟が崩れていれば、その先へ抜ける
+                    if (sb >= 0 && FlightCity.Down(sb) && v.PrevT < tau + stop / sp) { _stop[v.Slot][i] = float.MaxValue; stop = float.MaxValue; }
+                    else
+                    {
+                        // 壁に貼り付いてずり落ちながら消える (船には当たらない)
+                        float tStick = tau + stop / sp, since = t - tStick;
+                        if (since >= StuckLife) continue;
+                        float back = stop - 3f;
+                        x = sx + dx * back; y = sy + dy * back - 16f * since * since; z = sz + dz * back;
+                        if (v.PrevT < tStick) Chip(sb, SangeBldDmg, x, y, z, v);
+                        PutPetalSpin(ref pn, x, y, z, v.Seed, i, ph + 0.4f * since, SangeSize * 0.8f * (1f - since / StuckLife), 1.15f, 0.55f, 0.25f, 0);
+                        continue;
+                    }
+                }
                 float left = L + SangePast - run;
                 if (left <= 0f) continue;
                 float w = ph + (2.4f + 1.6f * U(v.Seed, i, 9)) * (t - tau), amp = 9f * Math.Min(1f, run / 150f);
@@ -293,7 +453,14 @@ internal static unsafe class Bloom
     }
 
     // ---- 彼岸花 ----
+    // 芯 k の所 (放った時に棟の外へ寄せて控えた値)
     private static void HiganCenter(in Volley v, int k, out float x, out float y, out float z)
+    {
+        float[] st = _stop[v.Slot];
+        x = st[ClipAt + 3 * k]; y = st[ClipAt + 3 * k + 1]; z = st[ClipAt + 3 * k + 2];
+    }
+
+    private static void HiganCenterRaw(in Volley v, int k, out float x, out float y, out float z)
     {
         x = v.Tx; y = v.Ty; z = v.Tz;
         if (k > 0)
@@ -327,12 +494,24 @@ internal static unsafe class Bloom
                 for (int j = 0; j < HiganRays && rn < MaxRays; j++)
                 {
                     Fib(j, HiganRays, v.Seed, k, out float nx, out float ny, out float nz);
-                    PutRay(ref rn, cx, cy, cz, nx, ny, nz, len, rad, bright, 0);
-                    if (hot && foe && dmg <= 0f && (v.Mask & (1 << k)) == 0 && SegDist2(fx, fy, fz, cx, cy, cz, nx, ny, nz, len) < hr * hr)
+                    // 棟に当たった筋はそこで切れる
+                    float lj = Math.Min(len, _stop[v.Slot][k * HiganRays + j]);
+                    PutRay(ref rn, cx, cy, cz, nx, ny, nz, lj, rad, bright, 0);
+                    if (hot && foe && dmg <= 0f && (v.Mask & (1 << k)) == 0 && SegDist2(fx, fy, fz, cx, cy, cz, nx, ny, nz, lj) < hr * hr)
                     {
                         dmg = HiganDmg;
                         v.Mask |= 1 << k;
                     }
+                }
+            // 弾けた瞬間: 棟で止まった筋がその棟を削る
+            if (burst >= 0f && v.PrevT - k * HiganStep - HiganBud < 0f)
+                for (int j = 0; j < HiganRays; j++)
+                {
+                    int i = k * HiganRays + j, sb = _stopBld[v.Slot][i];
+                    if (sb < 0) continue;
+                    Fib(j, HiganRays, v.Seed, k, out float nx, out float ny, out float nz);
+                    float c = _stop[v.Slot][i];
+                    Chip(sb, HiganBldDmg, cx + nx * c, cy + ny * c, cz + nz * c, v);
                 }
             // 花びら: 蕾の間は芯に細く固まり、弾けると蕊の向きへ反り返って散り、落ちながら消える
             float life = HiganAfter;
@@ -348,6 +527,7 @@ internal static unsafe class Bloom
                     drop = 9f * burst * burst;
                     size = 13f * Math.Min(1f, (life - burst) / 0.5f);
                 }
+                dist = Math.Min(dist, Math.Max(0f, _stop[v.Slot][64 + k * HiganPetals + j]));
                 float ph = Pi2 * U(v.Seed, k * 32 + j, 24);
                 if (burst < 0f) PutPetalDir(ref pn, cx + nx * dist, cy + ny * dist, cz + nz * dist, nx, ny, nz, ph, size, 0.55f, 0.9f, 0.5f, 2);
                 else PutPetalSpin(ref pn, cx + nx * dist, cy + ny * dist - drop, cz + nz * dist, v.Seed, k * 32 + j, ph + 2.2f * burst, size, 0.55f, 0.9f, 0.35f, 2);
@@ -357,7 +537,14 @@ internal static unsafe class Bloom
     }
 
     // ---- 白菊の献花 ----
+    // 頭 k が開く所 (放った時に、弧の途中で棟に当たればそこへ縮めて控えた値)
     private static void KikuLand(in Volley v, int k, out float x, out float y, out float z)
+    {
+        float[] st = _stop[v.Slot];
+        x = st[ClipAt + 3 * k]; y = st[ClipAt + 3 * k + 1]; z = st[ClipAt + 3 * k + 2];
+    }
+
+    private static void KikuLandRaw(in Volley v, int k, out float x, out float y, out float z)
     {
         float az = Pi2 * U(v.Seed, k, 30), r = k == 0 ? 0f : 150f + 90f * U(v.Seed, k, 31);
         x = v.Tx + MathF.Cos(az) * r; z = v.Tz + MathF.Sin(az) * r; y = v.Ty + (U(v.Seed, k, 32) * 2f - 1f) * 60f;
@@ -365,24 +552,33 @@ internal static unsafe class Bloom
         if (y < floor) y = floor;
     }
 
+    // 弧の上の所 (e = 飛んだ割合 0..1・出だしが速く、落ちる所へ緩む)。lx ly lz = 元の落ちる所
+    private static void KikuArcAt(in Volley v, float lx, float ly, float lz, float e, out float x, out float y, out float z)
+    {
+        float u = 1f - (1f - e) * (1f - e), arc = KikuArc * 4f * e * (1f - e);
+        x = v.Ox + (lx - v.Ox) * u; y = v.Oy + 40f + (ly - v.Oy - 40f) * u + arc; z = v.Oz + (lz - v.Oz) * u;
+    }
+
     private static float FillKiku(ref Volley v, float t, ref int pn, ref int rn, bool foe, float fx, float fy, float fz)
     {
         float dmg = 0f;
+        float[] st = _stop[v.Slot];
+        int[] sb = _stopBld[v.Slot];
         for (int k = 0; k < KikuHeads; k++)
         {
             float tk = t - k * KikuStep;
             if (tk < 0f) continue;
             KikuLand(v, k, out float lx, out float ly, out float lz);
-            float open = tk - KikuFly;
+            // 弧の途中で棟に当たった頭は、そこまでの時間で開く
+            float flyT = KikuFly * st[k];
+            float open = tk - flyT, openPrev = v.PrevT - k * KikuStep - flyT;
             if (open >= KikuAfter) continue;
             float hx, hy, hz, shell = 0f, drop = 0f, size = 12f;
             if (open < 0f)
             {
-                // 弧を描いて飛ぶ (出だしが速く、落ちる所へ緩む)
-                float e = tk / KikuFly, u = 1f - (1f - e) * (1f - e), arc = KikuArc * 4f * e * (1f - e);
-                hx = v.Ox + (lx - v.Ox) * u; hy = v.Oy + 40f + (ly - v.Oy - 40f) * u + arc; hz = v.Oz + (lz - v.Oz) * u;
+                KikuArcAt(v, st[ClipRaw + 3 * k], st[ClipRaw + 3 * k + 1], st[ClipRaw + 3 * k + 2], tk / KikuFly, out hx, out hy, out hz);
                 // 落ちる所に細い筋が立つ (予告)
-                if (rn < MaxRays) PutRay(ref rn, lx, ly - 260f, lz, 0f, 1f, 0f, 520f, 4f, 0.12f + 0.16f * e, 1);
+                if (rn < MaxRays) PutRay(ref rn, lx, ly - 260f, lz, 0f, 1f, 0f, 520f, 4f, 0.12f + 0.16f * (tk / flyT), 1);
                 if (foe && dmg <= 0f && (v.Mask & (1 << k)) == 0)
                 {
                     float ex = hx - fx, ey = hy - fy, ez = hz - fz, r = KikuHeadR + ShipR;
@@ -392,28 +588,41 @@ internal static unsafe class Bloom
             else
             {
                 hx = lx; hy = ly; hz = lz;
+                if (openPrev < 0f) Chip(sb[k], KikuHeadBldDmg, lx, ly, lz, v);
                 shell = KikuShell * (1f - MathF.Exp(-3.2f * open));
                 drop = 7f * open * open;
                 size = 12f * Math.Min(1f, (KikuAfter - open) / 0.6f);
                 if (foe && dmg <= 0f && open < KikuOpen && (v.Mask & (1 << k)) == 0)
                 {
                     float ex = hx - fx, ey = hy - fy, ez = hz - fz, d = MathF.Sqrt(ex * ex + ey * ey + ez * ez);
-                    if (MathF.Abs(d - shell) < ShipR + 14f) { dmg = KikuDmg; v.Mask |= 1 << k; }
+                    // 開いた所との間に棟があれば殻は届かない
+                    if (MathF.Abs(d - shell) < ShipR + 14f && (d < 1f || !Blocked(hx, hy, hz, ex, ey, ez, d)))
+                    { dmg = KikuDmg; v.Mask |= 1 << k; }
                 }
             }
-            float turn = 1.7f * tk;
-            float ct = MathF.Cos(turn), st = MathF.Sin(turn);
+            // 花は飛ぶ間ゆっくり回り、開いた時の向きのまま殻が広がる
+            float turn = 1.7f * Math.Min(tk, flyT);
+            float ct = MathF.Cos(turn), sn = MathF.Sin(turn);
+            float shellPrev = openPrev > 0f ? KikuShell * (1f - MathF.Exp(-3.2f * openPrev)) : 0f;
             for (int j = 0; j < KikuPetals && pn < MaxPetals; j++)
             {
                 Fib(j, KikuPetals, v.Seed ^ 0x2c1b3c6du, k, out float nx, out float ny, out float nz);
-                // 花は飛ぶ間ゆっくり回る
-                float qx = nx * ct + nz * st, qz = -nx * st + nz * ct;
+                float qx = nx * ct + nz * sn, qz = -nx * sn + nz * ct;
                 nx = qx; nz = qz;
                 float ph = Pi2 * U(v.Seed, k * 64 + j, 33);
                 if (open < 0f) PutPetalDir(ref pn, hx + nx * KikuHeadR * 0.6f, hy + ny * KikuHeadR * 0.6f, hz + nz * KikuHeadR * 0.6f, nx, ny, nz, ph, size, 0.85f, 0.6f, 0.5f, 1);
                 else
                 {
-                    float rr = KikuHeadR * 0.6f + shell * (0.86f + 0.14f * U(v.Seed, k * 64 + j, 34));
+                    float f = 0.86f + 0.14f * U(v.Seed, k * 64 + j, 34);
+                    float rr = KikuHeadR * 0.6f + shell * f;
+                    // 棟に届いた花びらはそこで止まり、届いた瞬間にその棟を削る
+                    int i = 4 + k * KikuPetals + j;
+                    float lim = Math.Max(0f, st[i]);
+                    if (rr >= lim)
+                    {
+                        if (KikuHeadR * 0.6f + shellPrev * f < lim) Chip(sb[i], KikuBldDmg, hx + nx * lim, hy + ny * lim, hz + nz * lim, v);
+                        rr = lim;
+                    }
                     // 殻が開いている間は危ない物として明るく、開き切ったら光を落として漂う
                     float glow = open < KikuOpen ? 0.5f : Math.Max(0.12f, 0.5f - (open - KikuOpen) * 0.6f);
                     PutPetalSpin(ref pn, hx + nx * rr, hy + ny * rr - drop, hz + nz * rr, v.Seed, k * 64 + j, ph + 1.8f * open, size, 0.85f, 0.6f, glow, 1);
@@ -421,6 +630,13 @@ internal static unsafe class Bloom
             }
         }
         return dmg;
+    }
+
+    // 点 (x y z) から向き (dx dy dz)/d へ d 進む間に棟があるか
+    private static bool Blocked(float x, float y, float z, float dx, float dy, float dz, float d)
+    {
+        IntPtr w = FlightCity.WorldPtr;
+        return w != IntPtr.Zero && FlightCity.Active && SegLen(w, x, y, z, -dx / d, -dy / d, -dz / d, d, 2f, out _) < d;
     }
 
     // ---- 相手の船 (練習戦の自動の船) が避ける向き ----

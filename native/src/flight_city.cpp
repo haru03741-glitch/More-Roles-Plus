@@ -2719,7 +2719,8 @@ MRP_API int32_t mrp_flt_city_shatter(void* p, flt::World* w, int32_t k, float hf
     if (Hb < 6) return 0;
     int si = -1;
     for (int i = 0; i < flt::MaxShatters; i++) if (!w->shatter[i].alive) { si = i; break; }
-    if (si < 0) return 0;
+    // -1 = 枠が足りない (崩れ終わった塊を瓦礫へ移せば割れるかもしれない)・0 = この棟は割らない
+    if (si < 0) return -1;
     // 層の厚さ (余裕の小さい端末は厚く = 塊が少ない)
     float ds = flt::DebrisDetail(w);
     float layerH = Hb / 20.0f; layerH = layerH < 10 ? 10 : (layerH > 18 ? 18 : layerH);
@@ -2738,7 +2739,8 @@ MRP_API int32_t mrp_flt_city_shatter(void* p, flt::World* w, int32_t k, float hf
         parts[pn++] = { i, nx, ny, nz, total };
         total += nx * ny * nz;
     }
-    if (pn == 0 || w->chunkN + total > flt::ChunkCap(w)) return 0;
+    if (pn == 0) return 0;
+    if (w->chunkN + total > flt::ChunkCap(w)) return -1;
     const Mesh& m = c->mesh[b.mesh];
     uint8_t col[4] = { 0, 0, 0, 0 };
     if (b.v1 > b.v0) memcpy(col, m.v[b.v0].c, 4);

@@ -1460,7 +1460,6 @@ static bool AbyssTip(World* w, const Ship& s, V3& pos, V3& dir)
 float CitySeg(const CityCol* c, V3 a, V3 b, float r, int* hitBox, V3* nOut);
 void FxHit(World* w, V3 p, V3 boltV);
 void FxExplode(World* w, V3 p, float sc, int ship = 0, V3 vel = { 0, 0, 0 });
-const float AbyssBurnDps = 600.0f; // 光の柱が当たっている棟を削る速さ (毎秒・蕾の 1 本で中くらいの棟が燃え、開花の 1 本で大きな棟も崩れる)
 
 // 光の柱がビルの壁を抉る所 (0.08 秒ごと): 熱で赤く焼けた外壁の塊が壁から剥がれて重力で落ちながら冷め、
 // 割れた窓のガラスが光って降り、砕けた粉が壁に沿って噴き出す。K = 化物の大きさの倍率 (棟は幅 40〜100 なので、
@@ -1511,6 +1510,8 @@ static void FxGougeBurst(World* w, V3 p, V3 n, float K, bool fire = true)
 
 // 焼け跡に火元を置く (近くに火元があれば置かない)。焼け跡の火は 18 秒でくすぶって消える (棟が燃え始めたかはホストが決めて
 // 本物の火元を置くので、焼け跡は見た目だけ)。空きが無ければ一番古い焼け跡を使い、燃えている棟の火元は押し出さない
+void AddCrack(World* w, V3 p, V3 n, float impact, int bld, int32_t seed);
+
 static void AbyssScorch(World* w, V3 p, V3 n, int bld)
 {
     int k = -1;
@@ -1818,7 +1819,8 @@ void StepAbyss(World* w, Ship& s, int idx, float dt)
                         else FxGouge(w, hp, n, td, K);
                         FxBeamImpact(w, hp, n, td, K, ground);
                     }
-                    if (bld >= 0 && !s.remote) Emit(w, EvBuilding, idx, bld, 0x10000, hp, AbyssBurnDps * s.abyssBurn);
+                    // 削る量は棟の大きさで決まるので、当てていた秒だけを送る (C# が棟ごとの速さを掛ける)
+                    if (bld >= 0 && !s.remote) Emit(w, EvBuilding, idx, bld, 0x50000, hp, s.abyssBurn);
                     s.abyssBurn = 0;
                 }
                 if (s.abyssBlast <= 0)
@@ -1833,6 +1835,8 @@ void StepAbyss(World* w, Ship& s, int idx, float dt)
                         // 薙いだ跡が燃え残る (路面の焼け跡も 18 秒くすぶる)
                         AbyssScorch(w, hp + n * 4.0f, n, bld);
                         if (ground) Emit(w, EvGround, idx, 0, 1, hp, 0);
+                        // 棟の壁は当てた所からひびが走り、当て続けるほど広がる (柱が棟で止まっている間に削れていくのが見える)
+                        else if (bld >= 0) AddCrack(w, hp, n, rr(w, 40.0f, 70.0f), bld, (int32_t)(rnd(w) * 65535.0f));
                     }
                 }
             }
@@ -3854,6 +3858,12 @@ void DebrisPair(World* w, int ai, int bi)
     }
 }
 
+// 塊が隣の棟を削る: 打った速さがこれより上の時だけ (載っているだけでは削らない)・削る量 (棟の耐久と同じ体積の目盛り × 速さ/10)・1 刻みの出来事の数
+const float DebrisBldSpeed = 3.0f, DebrisBldDmg = 6.0f;
+// 欠けた側へ倒れ込む横の速さ (欠けた所から落ちた高さの速さに掛ける)
+const float DebrisLean = 0.22f;
+const int DebrisBldEvMax = 8; // 出来事の枠 (128) を船の傷などと取り合うので少なめに
+
 // 地面と隣のビル (崩れた棟の箱と消えた箱は除く)
 void DebrisWorld(World* w, int ai)
 {
@@ -3867,6 +3877,7 @@ void DebrisWorld(World* w, int ai)
         if (pen > 0) { float v = DebrisImpulse(a, nullptr, cs[i], v3(0, 1, 0), pen); if (v > hit) { hit = v; hp = cs[i]; } }
     }
     const CityCol* c = w->city;
+    int nbBld = -1; float nbHit = 0; V3 nbP = hp;
     if (c)
     {
         float R = len(ld(a.h));
@@ -3893,9 +3904,17 @@ void DebrisWorld(World* w, int ai)
                             V3 n = v3(bx.rc * nn[0] - bx.rs * nn[2], nn[1], bx.rs * nn[0] + bx.rc * nn[2]);
                             float v = DebrisImpulse(a, nullptr, cs[q], n, pen[m]);
                             if (v > hit) { hit = v; hp = cs[q]; }
+                            if (bx.bld >= 0 && v > nbHit) { nbHit = v; nbBld = bx.bld; nbP = cs[q]; }
                         }
                     }
                 }
+    }
+    // 隣の棟を打った塊はその棟を削る (重さ × 打った速さ・崩れが隣へ広がる)。出来事は 1 刻みに決まった数まで
+    if (nbBld >= 0 && nbHit > DebrisBldSpeed && w->debrisBldEv < DebrisBldEvMax)
+    {
+        float vol = 8 * a.h[0] * a.h[1] * a.h[2];
+        Emit(w, EvBuilding, -1, nbBld, 0x80000, nbP, DebrisBldDmg * vol / 6000.0f * nbHit / 10.0f);
+        w->debrisBldEv++;
     }
     // 地面を打った塊: 粉が噴き、大きく打てば音の出来事
     if (hit > 5.0f)
@@ -3917,6 +3936,7 @@ void DebrisWorld(World* w, int ai)
 void StepDebris(World* w, float dt)
 {
     if (w->chunkN == 0) return;
+    w->debrisBldEv = 0;
     // 30 Hz で回す (60 Hz の刻みを 2 つ溜めて 1 回)
     w->debrisAcc += dt;
     if (w->debrisAcc < Step * 1.5f) return;
@@ -3989,6 +4009,15 @@ void StepDebris(World* w, float dt)
             MarkChunks(w, i, i + 1);
             // 外れる時の小さな揺れ (割れて離れる時のずれ)
             st(c.w, v3(rr(w, -0.15f, 0.15f), rr(w, -0.1f, 0.1f), rr(w, -0.15f, 0.15f)));
+            // 撃たれて欠けた側 (撃った人の側) へ倒れ込む: 欠けた所より上の塊ほど、支えを失った側への横の速さを持って外れる
+            // (木を切る時の受け口と同じ向き・崩れた塊が隣の棟へかかる)
+            const Shatter& sh = w->shatter[c.shatter];
+            float up = c.p[1] - sh.hit[1];
+            if (sh.bld == c.bld && up > 0)
+            {
+                float vh = DebrisLean * sqrtf(2.0f * Gravity * up) * rr(w, 0.7f, 1.15f);
+                st(c.v, v3(-sh.dir[0] * vh + rr(w, -0.15f, 0.15f) * vh, 0, -sh.dir[1] * vh + rr(w, -0.15f, 0.15f) * vh));
+            }
         }
     }
     // 角を控える: 新しい塊と動く塊だけ (動かない塊の角は変わらない・割った塊は割った時に控え直す・動く塊は動いた後にも控え直す)
@@ -4215,6 +4244,63 @@ static void StepAnchored(World* w, Ship& s, int idx, const Input& in, float dt)
     StepGuns(w, s, idx, in, p, q, v, rot(q, v3(0, 0, 1)), dt);
 }
 
+// 落ちてくる塊が船に当たる: 船は押されて傷み、塊は跳ね返る。塊の動きは画面ごとに違うので、自分の画面の自分の船だけで当てる
+// (傷は衝突と同じ出来事で、戦いの間は席の人が送る)
+const float DebrisShipDmg = 14.0f;  // 塊 (26×26×14 ほど) が船へ 15 m/s で当たった時の傷
+const float DebrisShipGap = 0.2f;   // 続けて傷むまでの間
+static float g_debrisShipT[MaxShips];
+
+static void DebrisShip(World* w, Ship& s, int idx, V3& p, Q4 q, V3 v, float dt)
+{
+    if (g_debrisShipT[idx] > 0) g_debrisShipT[idx] -= dt;
+    if (w->chunkN == 0 || s.anchored) return;
+    const Model& m = w->model[s.model];
+    float R = m.bound;
+    for (int i = 0; i < w->chunkN; i++)
+    {
+        Chunk& c = w->chunk[i];
+        if (c.state != 1) continue;
+        V3 cp = ld(c.p);
+        float cr = len(ld(c.h));
+        V3 dc = p - cp;
+        if (dot(dc, dc) > (R + cr) * (R + cr)) continue;
+        // 船の球ごとに塊の箱の一番近い所を測り、一番深い所を取る
+        Q4 cq = ldq(c.q), ci = { -cq.x, -cq.y, -cq.z, cq.w };
+        float deep = 0; V3 n = v3(0, 1, 0), hp = cp; int sec = 0xFF;
+        for (int j = 0; j < m.sphN; j++)
+        {
+            V3 sc = p + rot(q, ld(m.sph[j].c));
+            V3 l = rot(ci, sc - cp);
+            V3 cl = v3(clampf(l.x, -c.h[0], c.h[0]), clampf(l.y, -c.h[1], c.h[1]), clampf(l.z, -c.h[2], c.h[2]));
+            V3 d = l - cl;
+            float dl = len(d), r = m.sph[j].r;
+            if (dl >= r) continue;
+            V3 nl = dl > 1e-3f ? d * (1.0f / dl) : norm(l, v3(0, 1, 0));
+            float pen = r - dl;
+            if (pen > deep) { deep = pen; n = rot(cq, nl); hp = cp + rot(cq, cl); sec = m.sph[j].sector >= 0 && m.sph[j].sector < 0xFF ? m.sph[j].sector : 0xFF; }
+        }
+        if (deep <= 0) continue;
+        // n = 塊から船へ。重なりは船の側を押し出す
+        p = p + n * deep;
+        float approach = dot(ld(c.v) - v, n);
+        if (approach <= 1.0f) continue;
+        // 塊は船で跳ね返る (少しだけ)
+        st(c.v, ld(c.v) - n * (approach * 1.2f));
+        float vol = 8 * c.h[0] * c.h[1] * c.h[2];
+        float mk = clampf(vol / 9500.0f, 0.3f, 2.5f), sk = clampf(approach / 15.0f, 0.2f, 2.0f);
+        // 重い塊ほど船を押す (操作を奪いすぎないよう 30 まで)
+        st(s.bumpV, ld(s.bumpV) + n * fminf(approach * 0.35f * mk, 30.0f));
+        if (g_debrisShipT[idx] > 0) continue;
+        g_debrisShipT[idx] = DebrisShipGap;
+        float k = clampf(mk * sk * 0.5f, 0, 1);
+        Jolt(s, v3(rnd(w) - 0.5f, rnd(w) - 0.5f, (rnd(w) - 0.5f) * 2.0f) * (5.0f * k));
+        w->shake += w->prm[PShakeHurt] * (0.5f + 1.5f * k);
+        FxScrape(w, hp, n, v, 0.5f + k);
+        Emit(w, EvHit, -1, idx, sec, hp, DebrisShipDmg * mk * sk);
+        Emit(w, EvScrape, idx, 0, 1, hp, k);
+    }
+}
+
 void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
 {
     if (s.anchored) { StepAnchored(w, s, idx, in, dt); return; }
@@ -4404,6 +4490,7 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
     }
     p = p + v * dt;
     if (w->city) CityShip(w, s, idx, p, q, dt);
+    DebrisShip(w, s, idx, p, q, v, dt);
     // 下限 (街の地面のすぐ上) を抜けない
     if (P[PFloorY] > -1e5f && p.y < P[PFloorY]) p.y = P[PFloorY];
     st(s.p, p); st(s.v, v); stq(s.q, q);
@@ -4552,7 +4639,8 @@ void StepBolts(World* w, int local, float dt)
                 FxHit(w, hp, ld(b.v));
                 if (b.size > 1.5f) FxExplode(w, hp, 0.35f);
                 int bld = w->city->box[cb].bld;
-                if (bld >= 0 && b.kind == 0) Emit(w, EvBuilding, b.owner, bld, b.mine ? 0x10000 : 0, hp, b.dmg);
+                // 普段の弾は棟を少しだけ削る (撃ち合いで自分の盾がすぐ消えない)・溜め撃ちはそのまま
+                if (bld >= 0 && b.kind == 0) Emit(w, EvBuilding, b.owner, bld, b.mine ? 0x10000 : 0, hp, b.dmg * (b.size > 1.5f ? 1.0f : w->prm[PBoltBldMul]));
                 b.alive = 0;
                 continue;
             }
@@ -5008,64 +5096,147 @@ MRP_API void mrp_flt_ruin(World* w, const float* c, float hx, float hz, float H,
 // 外に面した壁は窓の壁 (uv = 割れた時の向きで測った壁に沿った長さ・地面からの高さ × 窓の縦の倍率)・屋上は屋上・
 // 割れ目と底は焼けた瓦礫の色 (崩れ k.x = -2)。窓は建っている塊と落ちている塊で点き (k.x = -0.5)、止まると消える (-1.2)。
 // 変わった塊の範囲 [*lo, 戻り値) だけを書く (残りの頂点は前に書いた物のまま)。変わった塊が無いフレームは -1 を返す
-MRP_API int32_t mrp_flt_debris_verts(World* w, uint8_t* out, int32_t cap, int32_t* lo)
+// 塊 1 つの頂点 (面 6 × 角 4・街と同じ 44 バイト)
+struct DebrisCV { float p[3]; int8_t n[4]; uint8_t c[4]; float uv[2]; float k[4]; };
+static_assert(sizeof(DebrisCV) == 44, "city vertex");
+static void ChunkVerts(const Chunk& c, DebrisCV* v)
 {
-    if (!w || !w->chunkDirty) return -1;
-    w->chunkDirty = 0;
-    int i0 = w->dirtyLo < 0 ? 0 : w->dirtyLo, i1 = w->dirtyHi;
-    w->dirtyLo = MaxChunks; w->dirtyHi = 0;
-    struct CV { float p[3]; int8_t n[4]; uint8_t c[4]; float uv[2]; float k[4]; };
-    static_assert(sizeof(CV) == 44, "city vertex");
-    CV* o = (CV*)out;
-    int n = w->chunkN < cap ? w->chunkN : cap;
-    if (i1 > n) i1 = n;
-    if (i0 >= i1) return -1;
-    *lo = i0;
+    if (c.state == 3) { memset(v, 0, sizeof(DebrisCV) * 24); return; }
     // 面ごとの法線と 2 本の接線 (cross(t1, t2) = n で、角を (-,-) (+,-) (+,+) (-,+) の順に並べると表が外を向く)
     static const float F[6][9] = {
         { -1, 0, 0, 0, 0, 1, 0, 1, 0 }, { 1, 0, 0, 0, 1, 0, 0, 0, 1 },
         { 0, -1, 0, 1, 0, 0, 0, 0, 1 }, { 0, 1, 0, 0, 0, 1, 1, 0, 0 },
         { 0, 0, -1, 0, 1, 0, 1, 0, 0 }, { 0, 0, 1, 1, 0, 0, 0, 1, 0 } };
     static const float S[4][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, 1 } };
-    for (int i = i0; i < i1; i++)
+    Q4 q = ldq(c.q);
+    V3 p = ld(c.p);
+    for (int f = 0; f < 6; f++)
     {
-        const Chunk& c = w->chunk[i];
-        CV* v = o + i * 24;
-        if (c.state == 3) { memset(v, 0, sizeof(CV) * 24); continue; }
-        Q4 q = ldq(c.q);
-        V3 p = ld(c.p);
-        for (int f = 0; f < 6; f++)
+        V3 nl = v3(F[f][0], F[f][1], F[f][2]), t1 = v3(F[f][3], F[f][4], F[f][5]), t2 = v3(F[f][6], F[f][7], F[f][8]);
+        V3 hn = v3(nl.x * c.h[0], nl.y * c.h[1], nl.z * c.h[2]);
+        V3 h1 = v3(t1.x * c.h[0], t1.y * c.h[1], t1.z * c.h[2]), h2 = v3(t2.x * c.h[0], t2.y * c.h[1], t2.z * c.h[2]);
+        V3 nw = rot(q, nl);
+        bool outside = (c.faces >> f) & 1;
+        bool wall = outside && f != 2 && f != 3, roof = outside && f == 3;
+        int mat = wall ? 0 : 1;
+        for (int k = 0; k < 4; k++)
         {
-            V3 nl = v3(F[f][0], F[f][1], F[f][2]), t1 = v3(F[f][3], F[f][4], F[f][5]), t2 = v3(F[f][6], F[f][7], F[f][8]);
-            V3 hn = v3(nl.x * c.h[0], nl.y * c.h[1], nl.z * c.h[2]);
-            V3 h1 = v3(t1.x * c.h[0], t1.y * c.h[1], t1.z * c.h[2]), h2 = v3(t2.x * c.h[0], t2.y * c.h[1], t2.z * c.h[2]);
-            V3 nw = rot(q, nl);
-            bool outside = (c.faces >> f) & 1;
-            bool wall = outside && f != 2 && f != 3, roof = outside && f == 3;
-            int mat = wall ? 0 : 1;
-            for (int k = 0; k < 4; k++)
+            V3 lc = hn + h1 * S[k][0] + h2 * S[k][1];
+            V3 wp = p + rot(q, lc);
+            // 割れた時の姿勢での角 (窓の並びが塊どうしでつながるように、uv はここから測る)
+            V3 c0 = v3(c.p0[0] + c.rc * lc.x - c.rs * lc.z, c.p0[1] + lc.y, c.p0[2] + c.rs * lc.x + c.rc * lc.z);
+            DebrisCV& x = v[f * 4 + k];
+            x.p[0] = wp.x; x.p[1] = wp.y; x.p[2] = wp.z;
+            x.n[0] = (int8_t)(nw.x * 127); x.n[1] = (int8_t)(nw.y * 127); x.n[2] = (int8_t)(nw.z * 127); x.n[3] = (int8_t)mat;
+            memcpy(x.c, c.col, 4);
+            if (wall)
             {
-                V3 lc = hn + h1 * S[k][0] + h2 * S[k][1];
-                V3 wp = p + rot(q, lc);
-                // 割れた時の姿勢での角 (窓の並びが塊どうしでつながるように、uv はここから測る)
-                V3 c0 = v3(c.p0[0] + c.rc * lc.x - c.rs * lc.z, c.p0[1] + lc.y, c.p0[2] + c.rs * lc.x + c.rc * lc.z);
-                CV& x = v[f * 4 + k];
-                x.p[0] = wp.x; x.p[1] = wp.y; x.p[2] = wp.z;
-                x.n[0] = (int8_t)(nw.x * 127); x.n[1] = (int8_t)(nw.y * 127); x.n[2] = (int8_t)(nw.z * 127); x.n[3] = (int8_t)mat;
-                memcpy(x.c, c.col, 4);
-                if (wall)
-                {
-                    // 壁に沿った向き: 塊の x の面は z の軸に沿う・z の面は x の軸に沿う
-                    float along = (f < 2) ? (-c.rs * c0.x + c.rc * c0.z) : (c.rc * c0.x + c.rs * c0.z);
-                    x.uv[0] = along; x.uv[1] = (c0.y - c.ground) * c.vs;
-                }
-                else { x.uv[0] = c0.x; x.uv[1] = c0.z; }
-                // 建っている塊と落ちている塊の窓は点いたまま (割れる前の棟と見た目がつながり、夜の空に塊が見える)・止まった瓦礫は消える
-                x.k[0] = (wall || roof) ? (c.state == 2 ? -1.2f : -0.5f) : -2.0f; x.k[1] = x.k[2] = x.k[3] = 0;
+                // 壁に沿った向き: 塊の x の面は z の軸に沿う・z の面は x の軸に沿う
+                float along = (f < 2) ? (-c.rs * c0.x + c.rc * c0.z) : (c.rc * c0.x + c.rs * c0.z);
+                x.uv[0] = along; x.uv[1] = (c0.y - c.ground) * c.vs;
             }
+            else { x.uv[0] = c0.x; x.uv[1] = c0.z; }
+            // 建っている塊と落ちている塊の窓は点いたまま (割れる前の棟と見た目がつながり、夜の空に塊が見える)・止まった瓦礫は消える
+            x.k[0] = (wall || roof) ? (c.state == 2 ? -1.2f : -0.5f) : -2.0f; x.k[1] = x.k[2] = x.k[3] = 0;
         }
     }
+}
+
+MRP_API int32_t mrp_flt_debris_verts(World* w, uint8_t* out, int32_t cap, int32_t* lo)
+{
+    if (!w || !w->chunkDirty) return -1;
+    w->chunkDirty = 0;
+    int i0 = w->dirtyLo < 0 ? 0 : w->dirtyLo, i1 = w->dirtyHi;
+    w->dirtyLo = MaxChunks; w->dirtyHi = 0;
+    DebrisCV* o = (DebrisCV*)out;
+    int n = w->chunkN < cap ? w->chunkN : cap;
+    // 瓦礫へ移して詰めた後は、空いた後ろの枠も消す (範囲は前の数まで)
+    if (i1 > cap) i1 = cap;
+    if (i0 >= i1) return -1;
+    *lo = i0;
+    for (int i = i0; i < i1; i++)
+    {
+        if (i >= n) { memset(o + i * 24, 0, sizeof(DebrisCV) * 24); continue; }
+        ChunkVerts(w->chunk[i], o + i * 24);
+    }
     return i1;
+}
+
+// 崩れ終わった棟の塊を、動かない瓦礫の網目へ移して枠を空ける。棟のどの塊も落ちていない (止まった・建ったまま・地面の下へ消えた)
+// 棟だけを丸ごと移す。out に移した塊の頂点 (24 ずつ) を書いて、移した数を返す (cap に収まる棟だけ)。
+// freed = 空いた枠の数 (地面の下へ消えた塊も含む)。
+// 残った塊は順を保ったまま前へ詰める (下の塊・隣の塊・崩れの範囲の番号を付け替える)。
+// 移した塊は後から落ちてくる塊を受け止めない (地面と切り株の高さで止まる)
+MRP_API int32_t mrp_flt_debris_bake(World* w, uint8_t* out, int32_t cap, int32_t* freed)
+{
+    if (freed) *freed = 0;
+    if (!w || w->chunkN == 0) return 0;
+    int n = w->chunkN;
+    static uint8_t busy[65536];
+    static int32_t remap[MaxChunks + 1];
+    // 落ちている途中の塊がある棟・まだ崩れている棟は移さない
+    for (int i = 0; i < n; i++)
+    {
+        const Chunk& c = w->chunk[i];
+        if (c.bld < 0 || c.bld > 65535) continue;
+        busy[c.bld] = 0;
+    }
+    for (int s = 0; s < MaxShatters; s++)
+        if (w->shatter[s].alive && w->shatter[s].bld >= 0 && w->shatter[s].bld <= 65535) busy[w->shatter[s].bld] = 1;
+    for (int i = 0; i < n; i++)
+    {
+        const Chunk& c = w->chunk[i];
+        if (c.bld < 0 || c.bld > 65535) continue;
+        bool loose = c.state == 1 || (c.state == 0 && c.below >= 0 && w->chunk[c.below].state != 0);
+        if (loose) busy[c.bld] = 1;
+    }
+    // 移す棟を cap に収まる所まで選ぶ (busy = 2 は移す)
+    int take = 0;
+    DebrisCV* o = (DebrisCV*)out;
+    for (int i = 0; i < n; i++)
+    {
+        const Chunk& c = w->chunk[i];
+        if (c.bld < 0 || c.bld > 65535 || busy[c.bld] != 0) continue;
+        int cnt = 0;
+        for (int j = i; j < n; j++) if (w->chunk[j].bld == c.bld && w->chunk[j].state != 3) cnt++;
+        if (take + cnt > cap) { busy[c.bld] = 1; continue; }
+        busy[c.bld] = 2;
+        for (int j = i; j < n; j++)
+            if (w->chunk[j].bld == c.bld && w->chunk[j].state != 3) ChunkVerts(w->chunk[j], o + (take++) * 24);
+    }
+    // 詰める
+    int m = 0;
+    for (int i = 0; i < n; i++)
+    {
+        const Chunk& c = w->chunk[i];
+        bool gone = c.bld >= 0 && c.bld <= 65535 && busy[c.bld] == 2;
+        remap[i] = gone ? -1 : m;
+        if (!gone) m++;
+    }
+    if (m == n) return 0;
+    for (int i = 0, k = 0; i < n; i++)
+    {
+        if (remap[i] < 0) continue;
+        if (k != i) w->chunk[k] = w->chunk[i];
+        Chunk& c = w->chunk[k++];
+        if (c.below >= 0) c.below = remap[c.below];
+        for (int q = 0; q < 4; q++) if (c.nb[q] >= 0) c.nb[q] = remap[c.nb[q]];
+    }
+    // 崩れの範囲の番号: 前にある残った塊の数
+    for (int s = 0; s < MaxShatters; s++)
+    {
+        Shatter& sh = w->shatter[s];
+        int c0 = 0, c1 = 0;
+        for (int i = 0; i < n; i++) { if (remap[i] < 0) continue; if (i < sh.c0) c0++; if (i < sh.c1) c1++; }
+        sh.c0 = c0; sh.c1 = c1;
+    }
+    if (freed) *freed = n - m;
+    w->chunkN = m;
+    w->cornerN = 0;
+    w->chunkDirty = 1;
+    w->dirtyLo = 0;
+    w->dirtyHi = n;
+    return take;
 }
 
 // 確かめ用: 最後の刻みの塊の物理の ms・動く塊・使った塊・建ったままの塊

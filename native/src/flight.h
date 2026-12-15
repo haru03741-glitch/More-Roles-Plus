@@ -51,6 +51,7 @@ enum Param
     PCamTilt, PShakeK, PMist,
     PAnchorAim, PAnchorAimResp, PAnchorCam,
     PStrikeLaunch, PStrikeSpin, PStrikeStop, PStrikeStagger, PStrikeCrash, PStrikeCam,
+    PBoltBldMul,
     ParamCount
 };
 
@@ -62,7 +63,7 @@ enum MarkerKind { MkMuzzle = 1, MkEngine = 2, MkSector = 3, MkTurret = 4, MkHatc
 // EvFire の c = 1 は溜め撃ち・EvGraze = 回避の最中に敵の弾がすぐ横を抜けた (溜めが満ちる)
 // EvIgnite = 加速の点火 (a = 船)
 // EvWhiz = 他の船の弾が聞く所のすぐ脇を抜けた (a = 撃った船・xyz = 一番近づいた点・f = その距離)。弾ごとに 1 回
-// EvBuilding = 弾や船がビルに当たった (a = 当てた船 (-1 = 船の外の弾)・b = 棟の番号・c = 0x10000 自分の弾・0x20000 船がぶつかった・f = 削った量)
+// EvBuilding = 弾や船がビルに当たった (a = 当てた船 (-1 = 船の外の弾)・b = 棟の番号・c = 0x10000 自分の弾・0x20000 船がぶつかった・0x40000 化物の光の柱 (f = 当てていた秒)・0x80000 崩れた塊が隣の棟を打った (a = -1)・f = 削った量)
 // EvScrape = 自分の船がビルを擦った/ぶつかった (a = 船・c = 1 正面からぶつかった・f = 強さ 0..1)
 // EvAbyss = 根を張った化物の技の瞬間 (a = 船・c = 0 溜め始め・1 柱が出た・2 噛んだ・3 傷んで段が上がった)。音を鳴らす合図 (どの画面でも同じ値から出る)
 enum EventKind { EvFire = 1, EvHit = 2, EvBoltEnd = 3, EvDodge = 4, EvUTurn = 5, EvGraze = 6, EvIgnite = 7, EvBuilding = 8, EvScrape = 9, EvGround = 10, EvAbyss = 11, EvDent = 12, EvCrack = 13, EvRubble = 14, EvCine = 15, EvBoom = 16, EvWhiz = 17 };
@@ -262,7 +263,7 @@ struct Chunk
     uint8_t faces, pad[3];               // 外に面した面のビット (-x +x -y +y -z +z の順に 1 2 4 8 16 32)
 };
 // 塊に割れた棟 1 つ (撃たれた所・倒れる向き・層の高さ・塊の範囲)
-const int MaxShatters = 8;
+const int MaxShatters = 32; // 1 棟が落ち着くまで 40 秒ほどかかるので、柱で続けて崩しても足りる数
 struct Shatter { float hit[3], dir[2], layerH, age, c[2]; int32_t bld, c0, c1, alive, started, splitLeft; }; // splitLeft = まだ割ってよい回数
 // 撃たれて燃えている車 (ビルの火元とは別の枠・古い物から火が収まって焦げた殻だけになる)
 const int MaxCarFires = 12;
@@ -322,6 +323,7 @@ struct World
     Shatter shatter[MaxShatters];
     float rubbleT;                  // 塊が落ちた音の出来事の間隔
     int32_t splitN;                 // この刻みに割った塊の数 (上限で間引く)
+    int32_t debrisBldEv;            // この刻みに塊が隣の棟を削った出来事の数 (上限で間引く)
     float debrisMs;                 // 確かめ用: 最後の刻みの塊の物理の時間
     float debrisAcc;                // 塊の物理は 30 Hz で回す (刻みを溜める)
     int32_t dirtyLo, dirtyHi;       // このフレームに頂点を書き直す塊の範囲 [lo, hi) (変わった塊だけを上げる)

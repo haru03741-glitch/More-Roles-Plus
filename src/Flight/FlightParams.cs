@@ -41,6 +41,8 @@ internal static class FlightParams
         // 化物の技で吹き飛ばされる: 押し出す速さ (強さ 1 あたり・動く距離 = これ / 5)・機体が回る速さ (rad/秒)・当たった瞬間に震えて止まる秒・
         // 舵が効きにくい秒 (強さ 1 あたり・横転で立て直せる)・吹き飛ばされている間のビルの傷の割合・カメラの揺り戻しと傾きの倍率
         ("strikeLaunch", 560f), ("strikeSpin", 11f), ("strikeStop", 0.09f), ("strikeStagger", 0.6f), ("strikeCrash", 0.35f), ("strikeCam", 1f),
+        // 船の普段の弾がビルを削る割合 (溜め撃ちは 1 のまま)
+        ("boltBldMul", 0.25f),
     };
 
     internal static readonly float[] Values = MakeValues();

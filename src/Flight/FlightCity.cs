@@ -37,6 +37,7 @@ internal static unsafe class FlightCity
     private static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int> _debrisVerts;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, float> _debrisTop;
     private static delegate* unmanaged[Cdecl]<IntPtr, float*, void> _debrisStat;
+    private static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int> _debrisBake;
     private static delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, float*, void> _ruin;
     private static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, int, void> _burn;
     private static int _state;
@@ -94,6 +95,7 @@ internal static unsafe class FlightCity
             _debrisVerts = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int>)Need("mrp_flt_debris_verts");
             _debrisTop = (delegate* unmanaged[Cdecl]<IntPtr, int, float>)Need("mrp_flt_debris_top");
             _debrisStat = (delegate* unmanaged[Cdecl]<IntPtr, float*, void>)Need("mrp_flt_debris_stat");
+            _debrisBake = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int>)Need("mrp_flt_debris_bake");
             _ruin = (delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, float*, void>)Need("mrp_flt_ruin");
             _burn = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, int, void>)Need("mrp_flt_burn");
             _state = 1;
@@ -1061,7 +1063,10 @@ internal static unsafe class FlightCity
         byte hc = _hitH[k];
         float hf = hc == 0 ? -1f : (hc - 1) / 254f;
         int dir16 = hc == 0 ? -1 : ((_hitDir[k] + 8) >> 4) & 15;
-        if (_shatter(_city, _world, k, hf, dir16) <= 0) return false;
+        // 塊の枠が足りなければ (-1)、崩れ終わった棟の塊を瓦礫の網目へ移して空けてからもう一度 (何棟目でも塊で崩れる)
+        int r = _shatter(_city, _world, k, hf, dir16);
+        if (r < 0 && BakeDebris() > 0) r = _shatter(_city, _world, k, hf, dir16);
+        if (r <= 0) return false;
         EnsureDebrisMesh();
         Rewrite(k, true);
         Shattered.Add((k, 1e9f));
@@ -1100,14 +1105,7 @@ internal static unsafe class FlightCity
         attrs[4] = new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.Float32, 4, 0);
         mesh.SetVertexBufferParamsFromArray(DebrisCap * 24, attrs);
         mesh.InternalSetVertexBufferData(0, (IntPtr)_debrisBuf, 0, 0, DebrisCap * 24, Stride, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
-        var idx = new int[DebrisCap * 36];
-        for (int i = 0; i < DebrisCap * 6; i++)
-        {
-            int v = i * 4, t = i * 6;
-            idx[t] = v; idx[t + 1] = v + 1; idx[t + 2] = v + 2;
-            idx[t + 3] = v; idx[t + 4] = v + 2; idx[t + 5] = v + 3;
-        }
-        mesh.triangles = idx;
+        mesh.triangles = DebrisIndices(DebrisCap);
         // 塊は街のどこにでも落ちるので、街全体を囲う範囲 (毎フレーム計り直さない)
         mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 12000f);
         Meshes.Add(mesh);
@@ -1134,15 +1132,87 @@ internal static unsafe class FlightCity
         _debrisCutT -= dt;
         if (_debrisCutT > 0f || Shattered.Count == 0) return;
         _debrisCutT = 0.25f;
+        FlattenShattered();
+    }
+
+    private static void FlattenShattered()
+    {
         for (int i = Shattered.Count - 1; i >= 0; i--)
         {
             var (k, cut) = Shattered[i];
             float top = _debrisTop(_world, k);
+            // 瓦礫の網目へ移した棟 (塊が無い) は、移す前に下げた高さのまま
+            if (top > 1e8f) { Shattered.RemoveAt(i); continue; }
             if (top >= cut - 0.5f) continue;
             // 建った塊が無くなれば瓦礫の高さ (0 = 地面からの決まった高さ)
             _flatten(_city, k, top > _box[k * 6 + 1] + 1f ? top : 0f);
             if (top <= _box[k * 6 + 1] + 1f) Shattered.RemoveAt(i); else Shattered[i] = (k, top);
         }
+    }
+
+    // ---- 瓦礫の網目 ----
+    // 崩れ終わった棟の塊を移す動かない網目。1 枚に RubbleCap 個の塊まで (16 ビットの添字に収まる)・足りなければ次の 1 枚
+    private const int RubbleCap = 2048;
+    private static Mesh _rubbleMesh;
+    private static int _rubbleUsed;
+    private static byte* _bakeBuf;
+
+    // 空いた枠の数を返す
+    private static int BakeDebris()
+    {
+        if (_world == IntPtr.Zero || !_root) return 0;
+        // 移す前に、切り株の当たりを今の高さへ
+        FlattenShattered();
+        if (_bakeBuf == null) _bakeBuf = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)(RubbleCap * 24 * Stride));
+        // 一番大きな棟でも入るだけ空いていなければ、新しい 1 枚にする
+        if (!_rubbleMesh || RubbleCap - _rubbleUsed < 400) NewRubbleMesh();
+        int freed = 0;
+        int n = _debrisBake(_world, _bakeBuf, RubbleCap - _rubbleUsed, &freed);
+        if (n <= 0) return freed;
+        _rubbleMesh.InternalSetVertexBufferData(0, (IntPtr)_bakeBuf, 0, _rubbleUsed * 24, n * 24, Stride,
+            MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers | MeshUpdateFlags.DontResetBoneBounds);
+        _rubbleUsed += n;
+        return freed;
+    }
+
+    private static void NewRubbleMesh()
+    {
+        // 初めの中身は全部 0 (描かれない)
+        new Span<byte>(_bakeBuf, RubbleCap * 24 * Stride).Clear();
+        var mesh = new Mesh { name = "MrpFlightRubble" };
+        var attrs = new Il2CppStructArray<VertexAttributeDescriptor>((long)5);
+        attrs[0] = new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0);
+        attrs[1] = new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.SNorm8, 4, 0);
+        attrs[2] = new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4, 0);
+        attrs[3] = new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2, 0);
+        attrs[4] = new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.Float32, 4, 0);
+        mesh.SetVertexBufferParamsFromArray(RubbleCap * 24, attrs);
+        mesh.InternalSetVertexBufferData(0, (IntPtr)_bakeBuf, 0, 0, RubbleCap * 24, Stride, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
+        mesh.triangles = DebrisIndices(RubbleCap);
+        mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 12000f);
+        Meshes.Add(mesh);
+        _rubbleMesh = mesh;
+        _rubbleUsed = 0;
+        var go = new GameObject("MrpFlightRubble") { layer = _layer };
+        go.transform.SetParent(_root, false);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = MrpBundle.FlightMaterials[4];
+        mr.shadowCastingMode = ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+    }
+
+    // 塊 n 個分の三角 (塊ごとに 6 面 × 2 枚)
+    private static int[] DebrisIndices(int n)
+    {
+        var idx = new int[n * 36];
+        for (int i = 0; i < n * 6; i++)
+        {
+            int v = i * 4, t = i * 6;
+            idx[t] = v; idx[t + 1] = v + 1; idx[t + 2] = v + 2;
+            idx[t + 3] = v; idx[t + 4] = v + 2; idx[t + 5] = v + 3;
+        }
+        return idx;
     }
 
     // 倒れた塊が落ちる筋 (軸から向きの方へ上の塊の長さ) にかかる道の車も止める
@@ -1190,6 +1260,13 @@ internal static unsafe class FlightCity
     }
 
     internal static float HpMax(int k) => k >= 0 && k < _hpMax.Length ? _hpMax[k] : 0f;
+    // 棟 k が崩れた (崩れ始めも含む)
+    internal static bool Down(int k) => k >= 0 && k < _bstate.Length && _bstate[k] == 2;
+
+    // 化物の光の柱が棟を削る速さ (毎秒)。柱は棟で少し止まる: 中くらいの棟 (耐久 60) は【BeamBase】で約 1.5 秒持ち、
+    // 大きな棟もどれも【BeamSlowest】秒で崩れる (大きさに比例させると一番大きな棟が 25 秒も柱を止める)
+    private const float BeamBase = 40f, BeamSlowest = 8f;
+    internal static float BeamRate(int k) => Math.Max(BeamBase, HpMax(k) / BeamSlowest);
 
     // ホストが決めた棟の状態 (1 燃える・2 崩れる) を当てる。animate = その場で燃え始め/崩れ始める (土煙と音)・
     // false = 後から入った人の街へ、もうそうなっている姿で
@@ -1298,6 +1375,9 @@ internal static unsafe class FlightCity
         _propX = _propZ = 1e9f;
         _debrisMesh = null;
         if (_debrisBuf != null) { System.Runtime.InteropServices.NativeMemory.Free(_debrisBuf); _debrisBuf = null; }
+        _rubbleMesh = null;
+        _rubbleUsed = 0;
+        if (_bakeBuf != null) { System.Runtime.InteropServices.NativeMemory.Free(_bakeBuf); _bakeBuf = null; }
         Shattered.Clear();
         FlightCarMesh.Clear();
         if (Active)
