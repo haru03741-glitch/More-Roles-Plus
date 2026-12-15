@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Flight;
 
-// 3D の艦隊戦で自分の船が出す音: エンジンの噴射 (出力で高さと大きさが変わる)・加速の点火・姿勢制御の噴射のガス・主砲。
+// 3D の艦隊戦で自分の船が出す音: エンジンの噴射 (出力で高さと大きさが変わる)・加速の点火・船を回す間の機体の轟き (姿勢制御)・主砲。
 // 本編の効果音の音量設定に従うよう効果音のミキサーへ流す。値が変わった時だけ書く (AudioSource の設定は interop)
 internal static class FlightSound
 {
@@ -19,7 +19,7 @@ internal static class FlightSound
         var sm = SoundManager.Instance;
         if (!sm) return false;
         var e = MrpBundle.Clip("noise_flt_engine_loop");
-        var r = MrpBundle.Clip("noise_flt_rcs_loop");
+        var r = Hearing.Clip("flight_turn_loop");
         if (!e || !r) return false;
         _sm = sm;
         _host = new GameObject("MrpFlightSound");
