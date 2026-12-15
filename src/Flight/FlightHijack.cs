@@ -8,6 +8,7 @@ using Object = UnityEngine.Object;
 namespace MoreRolesPlus.Flight;
 
 // 化物と戦う席の人の画面: 本編のタスクの棒とタスクの一覧を、化物に乗っ取られた形にする。
+// 席に着かず 2D にいる人も、戦いの間はタスクの棒だけを同じ形にする (一覧は本物のタスクのまま = 終えると化物が弱る)。
 //   棒 = 本編の棒と同じ場所・同じ枠に、化物の耐久ぶんのヘドロが詰まる (削ると右から引く)。初めは本編の棒の上を左から這って埋める。
 //   一覧 = 1 行ずつ、持っていたタスクの場所を残して中身が「化物を退けろ」に書き換わる。
 // 本編の部品は書き換えずに、同じ場所へ自前の棒を重ねて本編の方を隠す (タスクの棒の設定や通信妨害で本編の棒が出ていない時も同じに出る)。
@@ -23,6 +24,10 @@ internal static class FlightHijack
     private static TextMeshPro _title;
     private static HudManager _hud;
     private static Collider2D _colBack, _colTab;
+    internal const int Off = 0, Seat = 1, BarOnly = 2;
+    private static int _mode;
+    private static float _visAt;
+    private static bool _vis = true;
     private static bool _on, _vTrackerWas, _vTitleWas, _trackerHidden, _titleSwapped, _colBackWas, _colTabWas;
     private static float _t0, _disp, _lag, _pulse, _hold, _sent = -1f;
     private static readonly string[] Raw = new string[MaxLines], Place = new string[MaxLines];
@@ -36,20 +41,27 @@ internal static class FlightHijack
     // 3D が HUD を隠し直した後: 本編は一覧の欄ごと隠すので、乗っ取っている間は出し直す
     internal static void HudHidden()
     {
-        if (_on && _hud && _hud.TaskPanel) _hud.TaskPanel.gameObject.SetActive(true);
+        if (_on && _mode == Seat && _hud && _hud.TaskPanel) _hud.TaskPanel.gameObject.SetActive(true);
     }
 
-    // 毎フレーム (FlightHud.Tick から)。seat = 化物と戦う席の人として 3D に入っている
-    internal static void Tick(bool seat, float now)
+    // 毎フレーム (FlightHud.Tick から)。mode = Seat (化物と戦う席の人として 3D に入っている) / BarOnly (戦いの間に 2D にいる) / Off
+    internal static void Tick(int mode, float now)
     {
-        if (!seat)
+        if (_on && mode != _mode) End();
+        if (mode == Off) return;
+        if (!_on && !Begin(mode, now)) return;
+        if (_mode == BarOnly)
         {
-            if (_on) End();
-            return;
+            // 本編の棒の欄が隠れている間 (会議・HUD を隠す場面) は一緒に隠す (0.1 秒ごとに見る)
+            if (now >= _visAt)
+            {
+                _visAt = now + 0.1f;
+                bool vis = _hud.TaskStuff && _hud.TaskStuff.activeInHierarchy;
+                if (vis != _vis) { _vis = vis; _root.SetActive(vis); }
+            }
         }
-        if (!_on && !Begin(now)) return;
         // 本編がタスクの一覧を書き直さないように、書き直しの間隔の時計を止めておく
-        _hud.taskDirtyTimer = 0f;
+        else _hud.taskDirtyTimer = 0f;
 
         float t = now - _t0, dt = Time.deltaTime;
         float hp = DebugHp >= 0f ? DebugHp : Battle.MonsterMax > 0f ? FxMath.Clamp01((Spar.On ? Spar.MonsterHp : Battle.MonsterHp) / Battle.MonsterMax) : 0f;
@@ -90,6 +102,7 @@ internal static class FlightHijack
             if (_vTitle) _vTitle.SetActive(false);
             _title.gameObject.SetActive(true);
         }
+        if (_mode != Seat) return;
         int want = t < LinesAt ? 0 : System.Math.Min(_lineN, 1 + (int)((t - LinesAt) / LineEvery));
         if (want != _lineShown)
         {
@@ -98,7 +111,7 @@ internal static class FlightHijack
         }
     }
 
-    private static bool Begin(float now)
+    private static bool Begin(int mode, float now)
     {
         var hud = Vanilla.Hud;
         var mat = MrpBundle.FlightMaterials[11];
@@ -106,6 +119,7 @@ internal static class FlightHijack
         if (!_root && !Build(hud, mat)) return false;
         _hud = hud;
         _on = true;
+        _mode = mode;
         _t0 = now;
         _disp = _lag = _pulse = _hold = 0f;
         _sent = -1f;
@@ -115,6 +129,9 @@ internal static class FlightHijack
         _title.text = new Text("Battle.Hijack.Title");
         _title.gameObject.SetActive(false);
         _root.SetActive(true);
+        _vis = true;
+        _visAt = 0f;
+        if (mode != Seat) return true;
 
         var panel = hud.TaskPanel;
         Capture(panel.taskText.text);
@@ -135,6 +152,7 @@ internal static class FlightHijack
     private static void End()
     {
         _on = false;
+        _mode = Off;
         Shader.SetGlobalVector(SludgeId, Vector4.zero);
         if (_root) _root.SetActive(false);
         if (_vTracker && _trackerHidden) _vTracker.SetActive(_vTrackerWas);

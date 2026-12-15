@@ -39,11 +39,13 @@ internal static class FlightHud
         {
             if (_shown) Show(false);
             _enteredAt = -1f;
-            FlightHijack.Tick(false, 0f);
+            // 戦いの間に 2D にいる人 (化物の本人と、映像の間は除く) は、タスクの棒だけを乗っ取られた形に
+            bool bar = Battle.Active && !Battle.LocalIsAbyss && !Arena.Active && !FilmKit.On;
+            FlightHijack.Tick(bar ? FlightHijack.BarOnly : FlightHijack.Off, Time.time);
             return;
         }
         bool abyss = (Spar.On && !Spar.Pilot) || Battle.LocalIsAbyss;
-        FlightHijack.Tick(!abyss, Time.time);
+        FlightHijack.Tick(abyss ? FlightHijack.Off : FlightHijack.Seat, Time.time);
         if (!_top && !Build()) return;
         if (!_shown || abyss != _asAbyss)
         {
