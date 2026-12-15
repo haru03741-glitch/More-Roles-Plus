@@ -44,6 +44,7 @@ Shader "MRP/FlightCity"
             #include "FlightQuake.cginc"
             #include "FlightFog.cginc"
             #include "FlightMelt.cginc"
+            #include "FlightTower.cginc"
             #include "FlightSlide.cginc"
 
             // k = 崩れ (崩れ始めた時刻 (0 = 立っている)・棟の中心 x・z・棟の高さ)
@@ -222,14 +223,17 @@ Shader "MRP/FlightCity"
                 // 帯のずれと升の上下: 描く位置だけを動かす (模様は元の位置 o.wp で描くので、動いても壁や路面の柄が滑らない)
                 float3 slide = SlideOffset(v.vertex.xz);
                 wp += QuakeOffset(o.wp, pos.y - _MrpCity.y) + slide;
-                if (_MrpFltMelt.w != 0.0) wp += MeltSink(o.wp.xz, pos.y - _MrpCity.y);
+                if (InTower(o.wp, _MrpCity.y)) wp += TowerOffset(o.wp, _MrpCity.y, nrm);
+                else if (_MrpFltMelt.w != 0.0) wp += MeltSink(o.wp.xz, pos.y - _MrpCity.y);
                 o.pos = UnityWorldToClipPos(wp);
-                o.rel = o.wp + slide - _WorldSpaceCameraPos;
+                o.rel = (_MrpTowerAt.w > 0.5 ? wp : o.wp + slide) - _WorldSpaceCameraPos;
                 o.n = float4(normalize(mul((float3x3)unity_ObjectToWorld, nrm)), mat);
                 o.wcls = wcls;
                 o.col = v.color;
                 o.uv = v.uv;
                 o.power = Power(o.wp.xz, v.color.r * 255.0) * (1.0 - ruin.x);
+                // 倒れる塔は、足元の投光器の光から外れていく
+                if (InTower(o.wp, _MrpCity.y) && o.wp.y - _MrpCity.y > _MrpTowerAt.z) o.power *= 1.0 - 0.6 * saturate(_MrpTower.z);
                 return o;
             }
 
@@ -1253,6 +1257,7 @@ Shader "MRP/FlightCity"
                 float3 c;
                 // 街が溶ける間: 流れ落ちた所は描かず、残りは模様を筋に沿って下へ流す
                 float melt = MeltAt(i.wp.xz), mBlack = 0.0, mEdge = 0.0;
+                if (InTower(i.wp, _MrpCity.y)) melt = max(melt, TowerMelt(i.wp.y - _MrpCity.y));
                 if (melt > 0.0)
                 {
                     float mRun;

@@ -530,6 +530,39 @@ float ApplyPart(float part, inout float4 pos, inout float3 n1, inout float3 n2)
     return t.w;
 }
 
+// 化物の花のしなり。部品が動いた後の花の空間ごと曲げるので、重なった花びらや上に付いた遺影も一緒に動き、互いに刺さらない。
+// 付け根の輪 (半径 48) から先へ一定の曲がりで反らす。先の角 (ラジアン) = 全体の反り x (正 = 背の側へ・負 = 顔の側へ)
+// + 左右の差 y (形の右が顔の側へ・左が背の側へ) + 上下の差 z。w = 花を一周しながら先へ走る波の大きさ。
+// 幹の通る真下と、花より後ろの飾りは曲げない
+float4 _MrpBloom;
+#define BLOOM_R0 48.0
+#define BLOOM_L 175.0
+void BloomBend(inout float3 pos, inout float3 n1, inout float3 n2)
+{
+    if (_Mirage <= 0 || dot(abs(_MrpBloom), 1.0) < 1e-4) return;
+    float r = length(pos.xy);
+    float s = r - BLOOM_R0;
+    if (s <= 0.0 || s > 420.0) return;
+    float2 d = pos.xy / r;
+    float w = smoothstep(-0.92, -0.35, d.y) * smoothstep(-150.0, -60.0, pos.z);
+    if (w <= 0.0) return;
+    float th = atan2(d.y, d.x), t = _Time.y;
+    float f = (_MrpBloom.x * (1.0 + 0.20 * sin(2.0 * th + t * 0.9) + 0.14 * sin(3.0 * th - t * 1.3)) - _MrpBloom.y * d.x - _MrpBloom.z * d.y)
+        + _MrpBloom.w * sin(3.0 * th - t * 5.2) + 0.45 * _MrpBloom.w * sin(5.0 * th + t * 8.1 - s * 0.02);
+    f = clamp(f * w, -1.05, 2.0);
+    if (abs(f) < 1e-3) return;
+    float k = f / BLOOM_L, a = k * min(s, BLOOM_L);
+    float sa, ca;
+    sincos(a, sa, ca);
+    float over = max(s - BLOOM_L, 0.0);
+    float rr = BLOOM_R0 + sa / k + over * ca + pos.z * sa;
+    float zz = -(1.0 - ca) / k - over * sa + pos.z * ca;
+    pos = float3(d * rr, zz);
+    float a1 = dot(n1.xy, d), a2 = dot(n2.xy, d);
+    n1 = float3(n1.xy + d * (a1 * ca + n1.z * sa - a1), n1.z * ca - a1 * sa);
+    n2 = float3(n2.xy + d * (a2 * ca + n2.z * sa - a2), n2.z * ca - a2 * sa);
+}
+
 // 壁で潰れた面 (潰れる船 2 隻 × 6 個 × 2 = (接触点 xyz・横に効く半径) (船体へ押し込む向き xyz・潰れた深さ))。_DentBase = この船の始まり (-1 = 潰れ無し)。
 // 壁は平らなので、接触点から押し込む向きに深さ d の面より外へ出ている船体を面まで押し戻す (潰れた所は壁と同じ平らな面になり、
 // 輪郭は船体の形で決まる)。押し戻した量に比例して板が座屈したしわと、横へはみ出す分を足す

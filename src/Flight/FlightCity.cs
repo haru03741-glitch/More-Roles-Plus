@@ -381,9 +381,16 @@ internal static unsafe class FlightCity
         any |= idle;
         if (any == _slideWide) return;
         _slideWide = any;
-        var grow = new Vector3(MaxSlide * 2f, MaxLift * 2f, MaxSlide * 2f);
+        ApplyBounds();
+    }
+
+    // 網目の描く範囲: 帯が動いている間は帯のずれの分、倒れた塔の網目は倒れた先まで広げる (両方を 1 か所で決める)
+    private static void ApplyBounds()
+    {
+        var grow = _slideWide ? new Vector3(MaxSlide * 2f, MaxLift * 2f, MaxSlide * 2f) : Vector3.zero;
+        var fallen = new Vector3(2800f, 200f, 2800f);
         foreach (var (mesh, rest) in SlideMeshes)
-            if (mesh) mesh.bounds = any ? new Bounds(rest.center, rest.size + grow) : rest;
+            if (mesh) mesh.bounds = new Bounds(rest.center, rest.size + grow + (_towerMesh && mesh == _towerMesh ? fallen : Vector3.zero));
     }
 
     internal static string SlideInfo()
@@ -725,6 +732,65 @@ internal static unsafe class FlightCity
         _meltSky = sky;
         _wDirty = true;
         if (Active) ApplyDark(_dark);
+    }
+
+    // 電波塔が折れて倒れる (描く形だけ・当たりの箱は立ったまま)。戦いの間に倒れた塔は TowerDown が持ち、
+    // 映像は塔に当たる音や破片を飛ばして、倒れたままの塔を溶かす
+    private const float TowerRestAngle = 1.62f, TowerRestDir = -48f, TowerHinge = 168f;
+    private static Vector4 _twAt, _twV, _tw2;
+    private static Mesh _towerMesh;
+    private static readonly int _twAtId = Shader.PropertyToID("_MrpTowerAt"), _twId = Shader.PropertyToID("_MrpTower"), _tw2Id = Shader.PropertyToID("_MrpTower2");
+    internal static bool TowerDown { get; private set; }
+
+    internal static void SetTowerDown(bool down)
+    {
+        TowerDown = down;
+        TowerReset();
+    }
+
+    // dir = 倒れる向き (度・+x から +z へ)・hinge = 折れ目の高さ (地面から)
+    internal static void TowerFall(float angle, float meltTop, float meltLow, float dir, float hinge)
+    {
+        if (!Active) return;
+        if (TowerDown) PoseTower(TowerRestAngle, meltTop, meltLow, TowerRestDir, TowerHinge, true);
+        else PoseTower(angle, meltTop, meltLow, dir, hinge, true);
+    }
+
+    internal static void TowerReset()
+    {
+        if (TowerDown && Active) PoseTower(TowerRestAngle, 0f, 0f, TowerRestDir, TowerHinge, true);
+        else PoseTower(0f, 0f, 0f, 0f, 1f, false);
+    }
+
+    private static void PoseTower(float angle, float meltTop, float meltLow, float dir, float hinge, bool on)
+    {
+        bool was = _twAt.w > 0f;
+        if (!on && !was) return;
+        if (on == was && angle == _twV.z && meltTop == _twV.w && meltLow == _tw2.x && hinge == _twAt.z) return;
+        if (!was)
+        {
+            // 場面の根は倒れている間に動かないので、足元の位置は倒れ始めにだけ読む
+            Vector3 o = _root ? _root.position : Vector3.zero;
+            _twAt.x = o.x + TowerX; _twAt.y = o.z + TowerZ;
+        }
+        float r = dir * (MathF.PI / 180f);
+        _twAt.z = hinge;
+        _twV.x = MathF.Cos(r); _twV.y = MathF.Sin(r); _twV.z = angle; _twV.w = meltTop;
+        _tw2.x = meltLow;
+        _twAt.w = on ? 1f : 0f;
+        Shader.SetGlobalVector(_twAtId, _twAt);
+        Shader.SetGlobalVector(_twId, _twV);
+        Shader.SetGlobalVector(_tw2Id, _tw2);
+        if (was == on) return;
+        // 倒れた塔は立っていた時の範囲の外へ出るので、塔の網目 (街で一番高い網目) だけ描く範囲を広げる
+        _towerMesh = null;
+        if (on)
+        {
+            float top = float.NegativeInfinity;
+            foreach (var (mesh, rest) in SlideMeshes)
+                if (rest.size.y > top && rest.size.x < 1200f) { top = rest.size.y; _towerMesh = mesh; }
+        }
+        ApplyBounds();
     }
 
     private static void ApplyDark(float alarm)
@@ -1217,6 +1283,7 @@ internal static unsafe class FlightCity
 
     internal static void Clear()
     {
+        SetTowerDown(false);
         if (_city != IntPtr.Zero) _destroy(_city);
         _city = IntPtr.Zero;
         _world = IntPtr.Zero;

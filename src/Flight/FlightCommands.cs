@@ -343,6 +343,13 @@ internal static class FlightCommands
                         reply("OK flight film " + RiteFilm.Stat() + " | retreat " + RetreatFilm.Stat());
                         return;
                     }
+                case "tower":
+                    {
+                        // 確かめ用: tower down | up (戦いの間に電波塔が倒れた事にする・戻す)
+                        if (args.Length > 1) FlightCity.SetTowerDown(args[1] == "down");
+                        reply($"OK flight tower down={FlightCity.TowerDown}");
+                        return;
+                    }
                 case "cine":
                     {
                         // 確かめ用: cine load <軌道の表のファイル> | play [秒] | seek <秒> (止めてその時刻を見せる) | pause (止める・続ける) | stop | stat

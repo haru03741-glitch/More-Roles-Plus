@@ -690,10 +690,10 @@ internal static class FlightSound
         // 鳴り終わっていない音 (地鳴り・根の這う音の尾) を切って、次の音までを無音にする
         if (id == 18) { _shot.Stop(); return; }
         if (id == 20) { Drain(); return; }
-        // 21 遠くのおりん・22 根が街を放して引いていく・24 街が流れ落ちて無くなる・25 振り返る低い唸り・26 閉じた幕が流れ落ちる (化物が退く映像)
-        if (id is 21 or 22 or 24 or 25 or 26)
+        // 21 遠くのおりん・22 根が街を放して引いていく・24 街が流れ落ちて無くなる・25 振り返る低い唸り・26 閉じた幕が流れ落ちる・27 電波塔が倒れる (化物が退く映像)
+        if (id is 21 or 22 or 24 or 25 or 26 or 27)
         {
-            var far = Hearing.Clip(id == 21 ? "retreat_call" : id == 22 ? "retreat_leave" : id == 24 ? "retreat_melt" : id == 25 ? "retreat_look" : "retreat_fall");
+            var far = Hearing.Clip(id == 21 ? "retreat_call" : id == 22 ? "retreat_leave" : id == 24 ? "retreat_melt" : id == 25 ? "retreat_look" : id == 26 ? "retreat_fall" : "retreat_tower");
             if (far) _shot.PlayOneShot(far, vol);
             return;
         }

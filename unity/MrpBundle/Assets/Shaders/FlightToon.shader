@@ -121,6 +121,7 @@ Shader "MRP/FlightToon"
                 ApplyCoffin(v.smooth.w, v.uv, v.normal, v.c0, v.c1, v.c2, v.vertex.xyz, nrm, dummy);
                 if (_Mirage > 0) v.vertex.xyz = MirageWarp(v.vertex.xyz, _Time.y, 2.6 * _Mirage, 0.0);
                 ApplyPart(v.smooth.w, v.vertex, nrm, dummy);
+                BloomBend(v.vertex.xyz, nrm, dummy);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.n = float4(UnityObjectToWorldNormal(nrm), floor(v.normal.w * 127.0 + 0.5));
                 o.wp = mul(unity_ObjectToWorld, v.vertex).xyz;
@@ -1263,6 +1264,7 @@ Shader "MRP/FlightToon"
                 if (_Mirage > 0) v.vertex.xyz = MirageWarp(v.vertex.xyz, _Time.y, 2.6 * _Mirage, 0.0);
                 // 大きさ 0 に縮めた部品 (止まっている噴射の光) に縁取りの点を残さない
                 float ps = ApplyPart(v.smooth.w, v.vertex, sn, dummy);
+                BloomBend(v.vertex.xyz, sn, dummy);
                 float4 clip = UnityObjectToClipPos(v.vertex);
                 float3 nw = UnityObjectToWorldNormal(sn);
                 float2 nc = normalize(mul((float3x3)UNITY_MATRIX_VP, nw).xy + 1e-5);

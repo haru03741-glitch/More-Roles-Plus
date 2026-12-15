@@ -67,6 +67,7 @@ Shader "MRP/FlightMirage"
                 float breath = 0.8 + 0.2 * sin(t * 0.9 + v.vertex.y * 0.02) + 0.15 * sin(t * 2.3 + v.vertex.x * 0.05);
                 v.vertex.xyz += dir * (16.0 * breath * o.w * o.w * _Mirage);
                 ApplyPart(v.smooth.w, v.vertex, sn, dummy);
+                BloomBend(v.vertex.xyz, sn, dummy);
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.gp = ComputeGrabScreenPos(o.pos);
                 o.wn = UnityObjectToWorldNormal(sn);

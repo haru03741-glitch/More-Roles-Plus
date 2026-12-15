@@ -25,6 +25,9 @@ namespace MoreRolesPlus.Flight;
 //   種類 17 = 真ん中の遺影の頭が振れる (大きさ)
 //   種類 18 = 化物の体 (後ろへ退いた距離・高さのずれ・向きのずれ (度)・反り・光の強さ 0..1 で負なら描かない・1 なら切り替える・口の開き 0..1 (花が全開になる))。値の間は時刻で補う
 //   種類 19 = 空間が溶けて無くなる (巣から溶け始めが届いた半径・溶け切るまでの幅 (負 = 外から巣へ向かって溶け、半径より内側の島が残る)・空の抜け 0..1・幕の流れ落ち (1 で巣の高さまで・それより大きいとさらに下まで)・1 なら切り替える)。値の間は時刻で補う
+//   種類 20 = 化物の花のしなり (全体の反り (ラジアン・正 = 背の側へ)・左右の差・上下の差・波の大きさ)。値の間は時刻で補う
+//   種類 21 = 電波塔が折れて倒れる (曲がった角 (ラジアン)・折れ目より上の溶け 0..1・下の溶け 0..1・倒れる向き (度・+x から +z へ)・折れ目の高さ)。値の間は時刻で補う。
+//            戦いの間に塔がもう倒れていれば、倒れた姿のまま溶けの値だけを使い、枠の欄が 21 の出来事 (塔に当たる音や破片) は起こさない
 //   種類 14 = 化物が吠える (技の番号: 戦いで技が出た時と同じ衝撃波・突風・雲の放電を出す)。途中から流す時は出さない
 internal static class FlightCine
 {
@@ -67,8 +70,11 @@ internal static class FlightCine
     private static int _rainAt;
     // 化物の体と、溶けていく空間の値 (時刻の順)。5 つか 6 つの値と、切り替えの印
     private struct Key5 { public float T, A, B, C, D, E, F; public bool Cut; }
-    private static Key5[] _body = Array.Empty<Key5>(), _melt = Array.Empty<Key5>();
-    private static int _bodyAt, _meltAt;
+    private static Key5[] _body = Array.Empty<Key5>(), _melt = Array.Empty<Key5>(), _bloom = Array.Empty<Key5>(), _tower = Array.Empty<Key5>();
+    private static int _bodyAt, _meltAt, _bloomAt, _towerAt;
+    private const int TowerOnly = 21;
+    private static readonly int _bloomId = Shader.PropertyToID("_MrpBloom");
+    private static Vector4 _bloomV;
     // 化物の体を動かしている間の値 (Arena が描く位置へ足す)
     internal static bool BodyOn { get; private set; }
     internal static bool BodyGone => BodyLight < 0f;
@@ -98,7 +104,7 @@ internal static class FlightCine
         _quake = Array.Empty<QuakeKey>();
         _burn = Array.Empty<BurnKey>();
         _rain = Array.Empty<RainKey>();
-        _body = _melt = Array.Empty<Key5>();
+        _body = _melt = _bloom = _tower = Array.Empty<Key5>();
         _pourTop = 0f;
         _data = null;
         if (!Arena.CineLoad(data)) return false;
@@ -139,6 +145,8 @@ internal static class FlightCine
         var rain = new System.Collections.Generic.List<RainKey>();
         var body = new System.Collections.Generic.List<Key5>();
         var melt = new System.Collections.Generic.List<Key5>();
+        var bloom = new System.Collections.Generic.List<Key5>();
+        var tower = new System.Collections.Generic.List<Key5>();
         float last = float.NegativeInfinity;
         for (int i = 0; i < n; i++)
         {
@@ -155,12 +163,16 @@ internal static class FlightCine
             if (acts[i].Kind == 16) { _pourT = acts[i].T; _pourSet = Math.Max(acts[i].A, 0f); _pourEnd = Math.Max(acts[i].B, 0f); _pourTop = Math.Max(acts[i].C, 0f); _pourDim = acts[i].D > 0f ? Math.Min(acts[i].D, 1f) : 1f; }
             if (acts[i].Kind == 15) rain.Add(new RainKey { T = acts[i].T, K = Math.Clamp(acts[i].A, 0f, 1f), Snd = Math.Clamp(acts[i].B, 0f, 1f), Cut = acts[i].C > 0.5f });
             if (acts[i].Kind == 18) body.Add(new Key5 { T = acts[i].T, A = acts[i].A, B = acts[i].B, C = acts[i].C, D = acts[i].D, E = acts[i].E, F = Math.Clamp(acts[i].G, 0f, 1f), Cut = acts[i].F > 0.5f });
+            if (acts[i].Kind == 20) bloom.Add(new Key5 { T = acts[i].T, A = Math.Clamp(acts[i].A, -1.5f, 2f), B = Math.Clamp(acts[i].B, -1.5f, 1.5f), C = Math.Clamp(acts[i].C, -1.5f, 1.5f), D = Math.Clamp(acts[i].D, 0f, 0.5f), Cut = acts[i].F > 0.5f });
+            if (acts[i].Kind == 21) tower.Add(new Key5 { T = acts[i].T, A = Math.Clamp(acts[i].A, 0f, 2.2f), B = Math.Clamp(acts[i].B, 0f, 1f), C = Math.Clamp(acts[i].C, 0f, 1f), D = acts[i].D, E = Math.Max(acts[i].E, 1f) });
             if (acts[i].Kind == 19) melt.Add(new Key5 { T = acts[i].T, A = acts[i].A, B = acts[i].B < 0f ? Math.Min(acts[i].B, -1f) : Math.Max(acts[i].B, 1f), C = Math.Clamp(acts[i].C, 0f, 1f), D = Math.Clamp(acts[i].D, 0f, 12f), Cut = acts[i].E > 0.5f });
         }
         _burn = burn.ToArray();
         _rain = rain.ToArray();
         _body = body.ToArray();
         _melt = melt.ToArray();
+        _bloom = bloom.ToArray();
+        _tower = tower.ToArray();
         _quake = quake.ToArray();
         _fog = fog.ToArray();
         _fx = fx.ToArray();
@@ -279,6 +291,7 @@ internal static class FlightCine
         while (_next < _acts.Length && _acts[_next].T <= t)
         {
             ref Act a = ref _acts[_next++];
+            if (a.Slot == TowerOnly && a.Kind is (8 or 10 or 12) && FlightCity.TowerDown) continue;
             if (a.Kind == 1) Spawn(ref a);
             else if (a.Kind == 2 || a.Kind == 3) Remove(a.Slot, a.Kind == 3);
             else if (a.Kind == 4)
@@ -467,8 +480,30 @@ internal static class FlightCine
         else FlightCity.Melt(0f, 0f, 0f, 0f, 0f);
     }
 
+    private static void PoseBloom(float t)
+    {
+        if (_bloom.Length == 0) return;
+        At(_bloom, ref _bloomAt, t, out Key5 v);
+        Bloom(v.A, v.B, v.C, v.D);
+    }
+    private static void Bloom(float fold, float yaw, float pitch, float wave)
+    {
+        if (fold == _bloomV.x && yaw == _bloomV.y && pitch == _bloomV.z && wave == _bloomV.w) return;
+        _bloomV.x = fold; _bloomV.y = yaw; _bloomV.z = pitch; _bloomV.w = wave;
+        Shader.SetGlobalVector(_bloomId, _bloomV);
+    }
+
+    private static void PoseTower(float t)
+    {
+        if (_tower.Length == 0) return;
+        if (At(_tower, ref _towerAt, t, out Key5 v)) FlightCity.TowerFall(v.A, v.B, v.C, v.D, v.E);
+        else FlightCity.TowerReset();
+    }
+
     private static void EndBodyAndMelt()
     {
+        Bloom(0f, 0f, 0f, 0f);
+        FlightCity.TowerReset();
         BodyOn = false;
         BodyLight = 1f;
         BodyJaw = 0f;
@@ -544,6 +579,8 @@ internal static class FlightCine
         PoseRain(t);
         PoseBody(t);
         PoseMelt(t);
+        PoseBloom(t);
+        PoseTower(t);
         float f = Math.Clamp(t * _rate, 0f, _frames - 1);
         PoseJet(f);
         PoseCurves(f);
@@ -588,7 +625,7 @@ internal static class FlightCine
         _quakeAt = 0;
         _burnAt = 0;
         _rainAt = 0;
-        _bodyAt = _meltAt = 0;
+        _bodyAt = _meltAt = _bloomAt = _towerAt = 0;
         _frontOn = false;
         if (_fog.Length > 0) FlightCity.Fog(0f);
         MonsterQuake.CineOff();
