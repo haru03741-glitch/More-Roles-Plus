@@ -201,9 +201,10 @@ internal static class BattlePledge
             var p = PortKit.ById(id);
             if (PortKit.Alive(p)) PortKit.HostVanish(p, p, PortKit.Harm.Fated);
         }
+        // 棺の中の敵も数える (退けると棺から戻ってくる・ほかの勝ちの判定も囚われを生きている扱いにする)
         int left = 0;
         foreach (var p in PlayerControl.AllPlayerControls)
-            if (PortKit.Alive(p) && p.PlayerId != abyss && !IsAllied(p.PlayerId) && Hostile(p)) left++;
+            if ((PortKit.Alive(p) || (p && Captive.Is(p.PlayerId))) && p.PlayerId != abyss && !IsAllied(p.PlayerId) && Hostile(p)) left++;
         Last = $"repelled taken={taken.Count} left={left}";
         Plugin.Logger.LogInfo($"pledge: {Last}");
         if (left == 0) GameEnd.WinTeamBySabotage(Team.Crew);
