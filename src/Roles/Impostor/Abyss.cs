@@ -448,11 +448,12 @@ public sealed class Abyss : RoleBase
             Hearing.Self("rite_orin", 0.8f);
             PortKit.Notice(new Text("Abyss.RiteAlarm").With("s", (int)len).ToString());
             Flight.RiteFilm.ReportSeen();
-            // 深淵の根が船の装置に絡みつく: 起きていたサボタージュは止まり、儀式の間は新しく起こせない (Rules.SabotageRules)
-            if (SnrKit.SabotageActive(true)) PortKit.Notice(new Text("Abyss.RiteStopsSabotage").ToString());
+            // 深淵の根が船の装置に絡みつく: 起きていたサボタージュは止まり (閉めたドアも開く)、儀式の間は新しく起こせない (Rules.SabotageRules)
+            if (SnrKit.SabotageActive(true) || Rules.DoorOpen.Closed().Length > 0) PortKit.Notice(new Text("Abyss.RiteStopsSabotage").ToString());
             if (AmongUsClient.Instance.AmHost)
             {
                 SnrKit.FixSabotage(false);
+                Rules.DoorOpen.HostOpenAll();
                 a.HostDecideNeed();
                 a.HostOpenHall();
             }

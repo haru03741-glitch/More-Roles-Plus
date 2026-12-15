@@ -487,7 +487,7 @@ public sealed partial class Ubiquitous : RoleBase
             _scanT = -1f;
             if (ids == null || ids.Length == 0) return;
             DoorCall.Send(ids);
-            OpenDoors(ids);
+            Rules.DoorOpen.Open(ids);
             return;
         }
         int n = _scanIds.Length;
@@ -532,40 +532,7 @@ public sealed partial class Ubiquitous : RoleBase
     private static readonly RemoteCall<int[]> DoorCall = new("Ubiquitous.Doors", Route.Anyone,
         (w, ids) => { w.WritePacked(ids.Length); foreach (var i in ids) w.WritePacked(i); },
         r => { var a = new int[r.ReadPackedInt32()]; for (int i = 0; i < a.Length; i++) a[i] = r.ReadPackedInt32(); return a; },
-        (_, ids) => OpenDoors(ids));
-
-    private static void OpenDoors(int[] ids)
-    {
-        var ship = ShipStatus.Instance;
-        var doors = ship ? ship.AllDoors : null;
-        if (doors == null) return;
-        foreach (int i in ids)
-        {
-            if (i < 0 || i >= doors.Length) continue;
-            var d = doors[i];
-            if (!d || d.IsOpen || d.TryCast<AutoCloseDoor>()) continue;
-            var auto = d.TryCast<AutoOpenDoor>();
-            if (auto != null && ship.Systems.TryGetValue(SystemTypes.Doors, out var sys) && sys.TryCast<AutoDoorsSystemType>() is { } autoSys)
-            {
-                // スケルドは同じ部屋のドアをまとめて開ける
-                if (ship.Type == ShipStatus.MapType.Ship)
-                {
-                    bool any = false;
-                    foreach (var other in doors)
-                    {
-                        var od = other ? other.TryCast<AutoOpenDoor>() : null;
-                        if (od == null || od.Room != auto.Room) continue;
-                        autoSys.SetDoor(od, true);
-                        any = true;
-                    }
-                    if (!any) autoSys.SetDoor(auto, true);
-                }
-                else autoSys.SetDoor(auto, true);
-                continue;
-            }
-            d.SetDoorway(true);
-        }
-    }
+        (_, ids) => Rules.DoorOpen.Open(ids));
 
     // ---- 地図 ----
 
