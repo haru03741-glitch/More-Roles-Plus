@@ -151,8 +151,25 @@ internal static class BattleKin
     private static HudReadout _line;
     private static int _check;
 
+    private static UI.OfferWindow.Ask _ask;
+    // 答えるまでの秒は問いのたびに読み直す
+    private static UI.OfferWindow.Ask OfferAsk
+    {
+        get
+        {
+            _ask ??= new UI.OfferWindow.Ask
+            {
+                Plate = "Kin.OfferLine", Body = "Kin.Offer", Yes = "Kin.Accept", No = "Kin.Decline", Answer = Answer,
+                AutoOpen = true, // 棺の中の人は誰にも見られていない
+            };
+            _ask.Total = AnswerSec;
+            return _ask;
+        }
+    }
+
     private static void DropButtons()
     {
+        if (_ask != null) UI.OfferWindow.Drop(_ask);
         _life?.Release();
         _life = null;
         _line = null;
@@ -167,16 +184,7 @@ internal static class BattleKin
         {
             double left = _offerEndsAt - FlightWire.Mono();
             if (left <= 0 || !Battle.Active) { Answer(false); return; }
-            if (_life == null || _life.IsDead)
-            {
-                DropButtons();
-                if (!Vanilla.Hud) return;
-                _life = RoleState.Match.Child();
-                ModButton.Create(_life, ButtonIcons.Get("abyss_sacrifice"), new Text("Kin.Accept"), 0f, () => { Answer(true); return false; }, ghost: true);
-                ModButton.Create(_life, ButtonIcons.Get("rescue_pull"), new Text("Kin.Decline"), 0f, () => { Answer(false); return false; }, ghost: true);
-                _line = new HudReadout(_life, null, new Color(0.75f, 0.2f, 0.25f));
-            }
-            _line?.Set(true, new Text("Kin.OfferLine").With("sec", Mathf.CeilToInt((float)left)), (float)(left / AnswerSec));
+            UI.OfferWindow.Keep(OfferAsk, left);
             return;
         }
         // 眷属: 自分にだけ見える札 (勝ち方の念押し)

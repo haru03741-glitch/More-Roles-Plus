@@ -269,8 +269,25 @@ internal static class BattlePledge
     private static HudReadout _line;
     private static int _check;
 
+    private static UI.OfferWindow.Ask _ask;
+    // 答えるまでの秒は問いのたびに読み直す
+    private static UI.OfferWindow.Ask OfferAsk
+    {
+        get
+        {
+            _ask ??= new UI.OfferWindow.Ask
+            {
+                Plate = "Pledge.OfferLine", Body = "Pledge.Offer", Yes = "Pledge.Side", No = "Pledge.Own", Answer = Answer,
+                AutoOpen = false, // 開いている間は歩けないので、問われた人だと周りに分からないよう本人が開く
+            };
+            _ask.Total = AnswerSec;
+            return _ask;
+        }
+    }
+
     private static void DropButtons()
     {
+        if (_ask != null) UI.OfferWindow.Drop(_ask);
         _life?.Release();
         _life = null;
         _line = null;
@@ -285,17 +302,7 @@ internal static class BattlePledge
         {
             double left = _endsAt - FlightWire.Mono();
             if (left <= 0 || !Battle.Active) { Answer(false); return; }
-            if (_life == null || _life.IsDead)
-            {
-                DropButtons();
-                if (!Vanilla.Hud) return;
-                _life = RoleState.Match.Child();
-                bool ghost = !PortKit.Alive(PlayerControl.LocalPlayer); // 聞くのは生きている人 (窓の途中で死んだら幽霊の HUD に出す)
-                ModButton.Create(_life, ButtonIcons.Get("abyss_sacrifice"), new Text("Pledge.Side"), 0f, () => { Answer(true); return false; }, ghost: ghost);
-                ModButton.Create(_life, ButtonIcons.Get("rescue_pull"), new Text("Pledge.Own"), 0f, () => { Answer(false); return false; }, ghost: ghost);
-                _line = new HudReadout(_life, null, new Color(0.75f, 0.2f, 0.25f));
-            }
-            _line?.Set(true, new Text("Pledge.OfferLine").With("sec", Mathf.CeilToInt((float)left)), (float)(left / AnswerSec));
+            UI.OfferWindow.Keep(OfferAsk, left);
             return;
         }
         // 与した: 自分にだけ見える札 (勝ち方の念押し・戦いの間だけ)

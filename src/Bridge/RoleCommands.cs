@@ -775,6 +775,24 @@ internal static class RoleCommands
             reply($"{(ok ? "OK" : "ERR")} casket {CasketWork.Describe()}");
         });
 
+        TestBridge.Register("offer", "[test kin|pledge [秒] | yes | no | close | reopen | stop] 化物の問いの窓: 戦いの外で窓だけを出す・答えの札を押す・× で閉じる・「答える」で開き直す・試しの問いを消す", (args, reply) =>
+        {
+            var a = args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+            bool ok = true;
+            if (a.Length > 0)
+                switch (a[0])
+                {
+                    case "test":
+                        UI.OfferWindow.TestStart(a.Length > 1 ? a[1] : "kin", a.Length > 2 && float.TryParse(a[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float sec) ? sec : 20f);
+                        break;
+                    case "yes": case "no": ok = UI.OfferWindow.DebugPress(a[0] == "yes"); break;
+                    case "close": UI.OfferWindow.DebugClose(); break;
+                    case "reopen": ok = UI.OfferWindow.DebugReopen(); break;
+                    case "stop": UI.OfferWindow.TestStop(); break;
+                }
+            reply($"{(ok ? "OK" : "ERR")} offer {UI.OfferWindow.Stat()}");
+        });
+
         TestBridge.Register("tug", "[毎秒の連打] 綱引きの画面が出ている間、自分の端末で毎秒この回数だけ押したことにする (0 で止める・引数なしで今の状態)", (args, reply) =>
         {
             if (float.TryParse(args.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float r)) UI.TugHud.TestRate = r;

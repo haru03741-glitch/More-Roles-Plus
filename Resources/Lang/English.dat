@@ -2594,6 +2594,7 @@ Pledge.Bound: You sided with the monster. You win if it wins, and are taken away
 Pledge.BoundBlight: You sided with the monster. You win if it wins, and are taken away with it if it is driven off. Use the sabotage button to set root creep and window sludge.
 Pledge.OwnPath: You chose your own path. You lose if the monster wins. The game goes on after it is driven off.
 Pledge.Line: Sided: you win if the monster wins
+Offer.Open: Answer
 Blight.Cut: Sever Roots
 Blight.Armed: Next time the monster's attack hits the ship, roots will burst into {room}
 Blight.Fired: The roots you set have burst out

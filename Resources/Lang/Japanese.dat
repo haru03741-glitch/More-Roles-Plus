@@ -2594,6 +2594,7 @@ Pledge.Bound: 化物に与した。化物が勝てば勝ち、退けられれば
 Pledge.BoundBlight: 化物に与した。化物が勝てば勝ち、退けられれば一緒に連れて行かれる。サボタージュのボタンから根の侵食と窓のヘドロを仕掛けられる。
 Pledge.OwnPath: 己の道を選んだ。化物が勝てば負け。化物を退けた後も試合は続く。
 Pledge.Line: 与した: 化物が勝てば勝ち
+Offer.Open: 答える
 Blight.Cut: 根を断つ
 Blight.Armed: 次に化物の技が船に当たった時、{room} に根が這い出す
 Blight.Fired: 仕掛けた根が這い出した

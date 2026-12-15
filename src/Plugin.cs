@@ -214,6 +214,7 @@ public class Ticker : MonoBehaviour
         Flight.FlightCineChain.Tick();
         Flight.FlightHud.Tick();
         UI.CasketWindow.Tick();
+        UI.OfferWindow.Tick();
         Flight.FlightWire.Tick();
         Flight.RiteFilm.Tick();
         Flight.RetreatFilm.Tick();
