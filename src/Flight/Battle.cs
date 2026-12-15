@@ -811,6 +811,7 @@ internal static class Battle
         SeatPid = -1;
         BattleSeat.Reset();
         PilotChair.Leave();
+        BattleComms.Reset();
         _readoutLife?.Release();
         _readoutLife = null;
         _readout = null;
@@ -1035,6 +1036,7 @@ internal static class Battle
             CabinView.Scan();
             TickReadout();
             BattleSeat.TickLocal();
+            BattleComms.Tick();
             if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostTick(now);
         }
     }

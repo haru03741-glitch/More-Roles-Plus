@@ -1476,7 +1476,8 @@ internal static unsafe class Arena
                 {
                     float* bo = _shipOut + _bossK * 8;
                     float rx = bo[0] - o[0], ry = bo[1] - o[1], rz = bo[2] - o[2];
-                    SetRetTint(rx * rx + ry * ry + rz * rz > Battle.RangeDim * Battle.RangeDim ? 4 : 0);
+                    // 通信が落ちている間は、この合図 (照準の補助) を出さない
+                    SetRetTint(!BattleComms.Down && rx * rx + ry * ry + rz * rz > Battle.RangeDim * Battle.RangeDim ? 4 : 0);
                 }
                 else SetRetTint(0);
                 // 溜めの輪: 溜まるほど濃く、手前の輪の大きさへ締まる。満ちたら白
@@ -2109,7 +2110,8 @@ internal static unsafe class Arena
             }
     }
 
-    private static float _drainT, _drainClock;
+    private static float _drainT, _drainClock, _commsClock;
+    internal static int CommsBlinks; // 確かめ用: 通信が落ちて照準が途切れた回数
     private static bool _retDark;
 
     // 吸われている間: 照準が不揃いに消えたり点いたりし、終わりに近いほど点いている時間が長い
@@ -2125,9 +2127,19 @@ internal static unsafe class Arena
             if (h < 0f) h += 1f;
             dark = _drainT > 0f && h < 0.25f + 0.45f * Math.Min(_drainT / 1.3f, 1f);
         }
+        // 通信が落ちている間: 照準がときどき途切れる (吸われる時よりまばら)
+        if (!dark && BattleComms.Down)
+        {
+            _commsClock += dt;
+            float slot = MathF.Floor(_commsClock * 9f);
+            float h = (float)((Math.Sin(slot * 78.233) * 43758.5453) % 1.0);
+            if (h < 0f) h += 1f;
+            dark = h < 0.18f;
+        }
         if (CineHideAim) dark = true;
         if (dark == _retDark || _ret1 is null) return;
         _retDark = dark;
+        if (dark && BattleComms.Down) CommsBlinks++;
         _ret1.gameObject.SetActive(!dark);
         _ret2.gameObject.SetActive(!dark);
     }

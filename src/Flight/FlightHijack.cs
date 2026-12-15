@@ -31,6 +31,7 @@ internal static class FlightHijack
 
     // 確かめ用: 棒に出す耐久を決め打ちにする (負 = 本物の値)
     internal static float DebugHp = -1f;
+    internal static float Shown => _disp; // 確かめ用: 棒に出している耐久
 
     // 3D が HUD を隠し直した後: 本編は一覧の欄ごと隠すので、乗っ取っている間は出し直す
     internal static void HudHidden()
@@ -57,6 +58,10 @@ internal static class FlightHijack
             // 這って埋める間: ゆっくり出て、終わりへ向けて遅くなる
             float k = t / CreepSec;
             _disp = _lag = hp * (1f - (1f - k) * (1f - k));
+        }
+        else if (BattleComms.Down)
+        {
+            // 通信が落ちている間は棒を止める (当たったかが分からない・本編の通信のサボタージュがタスクの棒を止めるのと同じ)
         }
         else
         {

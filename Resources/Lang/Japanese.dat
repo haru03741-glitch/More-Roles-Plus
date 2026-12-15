@@ -2456,7 +2456,8 @@ Battle.TouchedYou: 抜け殻は {name} だった
 Battle.Severed: 化物とのつながりが切れた
 Battle.Repelled: 化物を退けた
 Battle.RepelledMeeting: 化物を退けた。まもなく会議が始まる
-Battle.NoCritical: 化物との戦いの間は、原子炉と酸素のサボタージュを起こせない
+Battle.CommsDown: 通信が切れた。照準の補助と化物の耐久の棒が止まっている (通信室で直せる)
+Battle.NoCritical: 化物の根が原子炉と酸素の装置に絡みついていて、動かせない
 Battle.Seat.Pull: 引き下ろす
 Battle.Seat.PullCount: 引き下ろす {n}/{max}
 Battle.Seat.Pulled: {name} が操縦席から引き下ろされた

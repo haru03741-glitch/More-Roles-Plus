@@ -341,11 +341,48 @@ internal static class SabotageRulesRiteOverlayPatch
     // 部屋のサボタージュのボタンの塗りは本編がクールダウンの割合で毎回書くので、その後で全部塗る (ドアは上の CanUseDoors で本編が塗る)
     private static readonly int PercentId = Shader.PropertyToID("_Percent");
 
+    // 化物との戦いの間は、原子炉と酸素の札に化物の根を重ねて押せない塗りにする (根が装置に絡みついて動かせない)
+    private static InfectedOverlay _coverFor;
+    private static readonly System.Collections.Generic.List<(MapRoom room, GameObject cover)> Covers = new();
+    private static bool _coverOn;
+
     [HarmonyPatch("FixedUpdate"), HarmonyPostfix]
     public static void Fill(InfectedOverlay __instance)
     {
-        if (!Roles.Impostor.Abyss.RiteOn || __instance.rooms == null) return;
+        if (__instance.rooms == null) return;
+        bool rite = Roles.Impostor.Abyss.RiteOn, battle = Flight.Battle.Active;
+        if (battle != _coverOn || _coverFor != __instance) SetCovers(__instance, battle);
+        if (!rite && !battle) return;
         foreach (var r in __instance.rooms)
-            if (r && r.special) r.special.material.SetFloat(PercentId, 1f);
+            if (r && r.special && (rite || Critical(r.room))) r.special.material.SetFloat(PercentId, 1f);
+    }
+
+    // スケルドで時間切れで負けるサボタージュの札がある部屋 (原子炉・酸素)
+    private static bool Critical(SystemTypes room) => room is SystemTypes.Reactor or SystemTypes.LifeSupp;
+
+    private static void SetCovers(InfectedOverlay overlay, bool on)
+    {
+        if (_coverFor != overlay)
+        {
+            Covers.Clear();
+            _coverFor = overlay;
+        }
+        if (on && Covers.Count == 0)
+        {
+            var sp = Roles.ButtonIcons.Load("abyss_kin_map_rootcover", 200f, new Vector2(0.5f, 0.5f));
+            foreach (var r in overlay.rooms)
+            {
+                if (!r || !r.special || !Critical(r.room) || !sp) continue;
+                var go = new GameObject("MrpRootCover") { layer = r.special.gameObject.layer };
+                go.transform.SetParent(r.special.transform, false);
+                go.transform.localPosition = new Vector3(0f, 0f, -0.05f);   // 札の絵のすぐ手前
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = sp;
+                sr.sortingOrder = r.special.sortingOrder + 1;
+                Covers.Add((r, go));
+            }
+        }
+        foreach (var c in Covers) if (c.cover) c.cover.SetActive(on);
+        _coverOn = on;
     }
 }
