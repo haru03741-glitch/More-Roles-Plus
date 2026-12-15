@@ -176,6 +176,12 @@ internal static class SabotageRulesUpdatePatch
             Plugin.Logger.LogInfo($"sabotage rules: refused from dead {player.PlayerId}");
             return false;
         }
+        // 儀式の間は根が船の装置に絡みついているので、どのサボタージュも起こさせない
+        if (Roles.Impostor.Abyss.RiteOn)
+        {
+            Plugin.Logger.LogInfo($"sabotage rules: refused during the rite");
+            return false;
+        }
         bool hold = Roles.Annex.HoldsCritical || Flight.FilmKit.On || Flight.Battle.Active;
         if (!SabotageRules.Disable && !hold) return true;
         var r = MessageReader.Get(msgReader);
@@ -223,7 +229,7 @@ internal static class SabotageRulesHeliPatch
 [HarmonyPatch(typeof(ShipStatus), nameof(ShipStatus.CloseDoorsOfType))]
 internal static class SabotageRulesDoorsPatch
 {
-    public static bool Prefix() => !(SabotageRules.Disable && SabotageRules.NoDoors);
+    public static bool Prefix() => !(SabotageRules.Disable && SabotageRules.NoDoors) && !Roles.Impostor.Abyss.RiteOn;
 }
 
 // 各端末: サボタージュの地図のボタンを押しても起こさない (無くした種類)
@@ -231,7 +237,15 @@ internal static class SabotageRulesDoorsPatch
 internal static class SabotageRulesMapRoomPatch
 {
     [HarmonyPatch(nameof(MapRoom.SabotageReactor)), HarmonyPrefix]
-    public static bool Reactor() => !InBattle() && !SabotageRules.IsOff(MapRules.MapId == 4 ? SystemTypes.HeliSabotage : SystemTypes.Reactor);
+    public static bool Reactor() => !InRite() && !InBattle() && !SabotageRules.IsOff(MapRules.MapId == 4 ? SystemTypes.HeliSabotage : SystemTypes.Reactor);
+
+    // 儀式の間に押しても起きないことを、押した人へ知らせる (根が船の装置に絡みついている)
+    private static bool InRite()
+    {
+        if (!Roles.Impostor.Abyss.RiteOn) return false;
+        Roles.PortKit.Notice(new Text("Abyss.RiteNoSabotage"));
+        return true;
+    }
 
     // 化物との戦いの間に押しても起きないことを、押した人へ知らせる
     private static bool InBattle()
@@ -242,25 +256,25 @@ internal static class SabotageRulesMapRoomPatch
     }
 
     [HarmonyPatch(nameof(MapRoom.SabotageHeli)), HarmonyPrefix]
-    public static bool Heli() => !SabotageRules.IsOff(SystemTypes.HeliSabotage);
+    public static bool Heli() => !InRite() && !SabotageRules.IsOff(SystemTypes.HeliSabotage);
 
     [HarmonyPatch(nameof(MapRoom.SabotageSeismic)), HarmonyPrefix]
-    public static bool Seismic() => !SabotageRules.IsOff(SystemTypes.Laboratory);
+    public static bool Seismic() => !InRite() && !SabotageRules.IsOff(SystemTypes.Laboratory);
 
     [HarmonyPatch(nameof(MapRoom.SabotageOxygen)), HarmonyPrefix]
-    public static bool Oxygen() => !InBattle() && !SabotageRules.IsOff(SystemTypes.LifeSupp);
+    public static bool Oxygen() => !InRite() && !InBattle() && !SabotageRules.IsOff(SystemTypes.LifeSupp);
 
     [HarmonyPatch(nameof(MapRoom.SabotageComms)), HarmonyPrefix]
-    public static bool Comms() => !SabotageRules.IsOff(SystemTypes.Comms);
+    public static bool Comms() => !InRite() && !SabotageRules.IsOff(SystemTypes.Comms);
 
     [HarmonyPatch(nameof(MapRoom.SabotageLights)), HarmonyPrefix]
-    public static bool LightsOff() => !SabotageRules.IsOff(SystemTypes.Electrical);
+    public static bool LightsOff() => !InRite() && !SabotageRules.IsOff(SystemTypes.Electrical);
 
     [HarmonyPatch(nameof(MapRoom.SabotageMushroomMixup)), HarmonyPrefix]
-    public static bool Mixup() => !SabotageRules.IsOff(SystemTypes.MushroomMixupSabotage);
+    public static bool Mixup() => !InRite() && !SabotageRules.IsOff(SystemTypes.MushroomMixupSabotage);
 
     [HarmonyPatch(nameof(MapRoom.SabotageDoors)), HarmonyPrefix]
-    public static bool Doors() => !(SabotageRules.Disable && SabotageRules.NoDoors);
+    public static bool Doors() => !InRite() && !(SabotageRules.Disable && SabotageRules.NoDoors);
 }
 
 // サボタージュの地図を開いた時: 無くした種類のボタンを隠す
@@ -311,5 +325,27 @@ internal static class SabotageRulesSwitchPatch
             if ((__instance.ActualSwitches & knob) == (__instance.ExpectedSwitches & knob)) return false;
         }
         return true;
+    }
+}
+
+// 儀式の間は、本編のサボタージュの地図のボタンを全部押せない形 (待ちの塗り) で見せる
+[HarmonyPatch(typeof(InfectedOverlay))]
+internal static class SabotageRulesRiteOverlayPatch
+{
+    [HarmonyPatch(nameof(InfectedOverlay.CanUseSabotage), MethodType.Getter), HarmonyPostfix]
+    public static void Sabotage(ref bool __result) { if (Roles.Impostor.Abyss.RiteOn) __result = false; }
+
+    [HarmonyPatch(nameof(InfectedOverlay.CanUseDoors), MethodType.Getter), HarmonyPostfix]
+    public static void Doors(ref bool __result) { if (Roles.Impostor.Abyss.RiteOn) __result = false; }
+
+    // 部屋のサボタージュのボタンの塗りは本編がクールダウンの割合で毎回書くので、その後で全部塗る (ドアは上の CanUseDoors で本編が塗る)
+    private static readonly int PercentId = Shader.PropertyToID("_Percent");
+
+    [HarmonyPatch("FixedUpdate"), HarmonyPostfix]
+    public static void Fill(InfectedOverlay __instance)
+    {
+        if (!Roles.Impostor.Abyss.RiteOn || __instance.rooms == null) return;
+        foreach (var r in __instance.rooms)
+            if (r && r.special) r.special.material.SetFloat(PercentId, 1f);
     }
 }
