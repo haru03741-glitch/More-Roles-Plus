@@ -193,7 +193,7 @@ internal static class FuneralHall
     }
 
     // 幕: 向こうは見えない (影の層の線)・歩いて通れる。絵は布の網に貼り、人が通ると押されて揺れる
-    private static void Curtain(Transform root, in Annex.Door d, bool inHall)
+    private static void Curtain(Transform root, in Annex.Door d, bool inHall, List<Veil> into = null)
     {
         bool across = (d.Dir & 1) == 0; // 線が左右に伸びる入り口 (北か南へ歩いて越える)
         float half = d.Half + 0.15f;
@@ -230,7 +230,46 @@ internal static class FuneralHall
             art = $"abyss_veil_s{k}"; px = SidePivotX[k]; py = SidePivotY[k];
         }
         Cloth(root, v, art, px, py, inHall);
-        Veils.Add(v);
+        (into ?? Veils).Add(v);
+    }
+
+    // ---- 船の入り口に掛ける幕 (化物が勝った後の映像)。会場の幕とは別に持ち、人に押されて揺れることもない ----
+    private static readonly List<Veil> ShipVeils = new();
+    internal static int ShipVeilCount => ShipVeils.Count;
+
+    // root の下に、入り口ごとの幕を床の溜まり (見えない) の形で作る。root を壊せば幕も消える
+    internal static void BuildShipVeils(Transform root, List<Annex.Door> doors)
+    {
+        ShipVeils.Clear();
+        foreach (var d in doors) Curtain(root, d, false, ShipVeils);
+        foreach (var v in ShipVeils) { v.Melt = -1f; FormShip(v, 0f, 0f, 0f); }
+    }
+
+    internal static void ClearShipVeils() => ShipVeils.Clear();
+    internal static Vector2 ShipVeilAt(int i) => FxMath.V2(ShipVeils[i].X, ShipVeils[i].Y);
+
+    // form = 0 床の溜まり 〜 1 下りきった布 (会場が開く時と同じく、液が立ち上がって固まる)。x, y = 見ている人の足元 (影の線の向き)
+    internal static void FormShipVeil(int i, float form, float x, float y)
+    {
+        if (i >= 0 && i < ShipVeils.Count) FormShip(ShipVeils[i], form, x, y);
+    }
+
+    private static void FormShip(Veil v, float form, float x, float y)
+    {
+        float veil = 1f - Ease(form);
+        byte alpha = (byte)(255f * (1f - FxMath.Clamp01((veil - 0.82f) / 0.18f)));
+        byte wet = (byte)(8f * FxMath.Clamp01(veil * 3f));
+        if (alpha != v.Alpha || wet != v.Wet) { v.Alpha = alpha; v.Wet = wet; Paint(v); if (v.Mesh) v.Mesh.colors32 = v.C; }
+        if (veil != v.Melt)
+        {
+            v.Melt = veil;
+            Shape(v);
+            if (v.Mesh) v.Mesh.vertices = v.V;
+        }
+        bool nearSide = (v.Across ? y : x) < v.At;
+        // 向きが替わったら、今の影の線を付け直す
+        if (nearSide != v.NearOn) { v.NearOn = nearSide; bool on = v.Shade; v.Shade = !on; SetShade(v, on); }
+        SetShade(v, veil < 0.4f);
     }
 
     private const float SideShade = 0.2f;  // 横から見る幕の影の線を、絵の向こう側へずらす幅

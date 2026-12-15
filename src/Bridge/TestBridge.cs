@@ -72,6 +72,7 @@ public static partial class TestBridge
             LobbyCommands.Register();
             RoleCommands.Register();
             Flight.FlightCommands.Register();
+            Flight.DefeatCommands.Register();
             RewindLeak.Register();
             UiCommands.Register();
             DuelCommands.Register();

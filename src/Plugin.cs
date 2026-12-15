@@ -22,7 +22,7 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<bool> PreemptiveGc;
     internal static ConfigEntry<bool> ReuseDelegateTypes;
     internal static ConfigEntry<bool> SleepAccountManager;
-    internal static ConfigEntry<int> RiteFilmSeen, RetreatFilmSeen;
+    internal static ConfigEntry<int> RiteFilmSeen, RetreatFilmSeen, DefeatFilmSeen;
 
     public override void Load()
     {
@@ -50,6 +50,7 @@ public class Plugin : BasePlugin
         PreemptiveGc = Config.Bind("Performance", "PreemptiveGc", true, "試合開始と終了の演出中に GC を先に回して、遊んでいる最中の引っかかりを減らす");
         RiteFilmSeen = Config.Bind("Seen", "RiteFilm", 0, "儀式の映像を最後まで見たか (見た映像の番号)。0 に戻すと、もう一度全部流れる");
         RetreatFilmSeen = Config.Bind("Seen", "RetreatFilm", 0, "化物が退く映像を最後まで見たか (見た映像の番号)。0 に戻すと、もう一度全部流れる");
+        DefeatFilmSeen = Config.Bind("Seen", "DefeatFilm", 0, "化物が勝った後の映像を最後まで見たか (見た映像の番号)。0 に戻すと、もう一度全部流れる");
         Boot.BootClock.Mark("cfg0"); Net.MrpRegion.Bind(Config);
         Menu.ClientOptions.Bind(Config);
         Menu.CustomColors.Bind(Config);
@@ -218,6 +219,7 @@ public class Ticker : MonoBehaviour
         Flight.FlightWire.Tick();
         Flight.RiteFilm.Tick();
         Flight.RetreatFilm.Tick();
+        Flight.DefeatFilm.Tick();
         Flight.Battle.Tick();
         Flight.BattleMeeting.Tick();
         Flight.BattleAftermath.Tick();

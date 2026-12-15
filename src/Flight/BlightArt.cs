@@ -9,11 +9,11 @@ namespace MoreRolesPlus.Flight;
 // 床を這う絵なので、上に立つ人より常に奥へ置く (絵の上端の高さで奥行きを決める)。
 internal static class BlightArt
 {
-    private const string Sheet = "abyss_blight_creep";
-    private const int Frames = 32, Rows = 4;
-    private const float Ppu = 200f;
+    internal const string Sheet = "abyss_blight_creep";
+    internal const int Frames = 32, Rows = 4;
+    internal const float Ppu = 200f;
     // 芯の根元の、絵の中の位置 (左下から割合) と絵の大きさ (単位)。make_creep.py の creep_meta.json
-    private const float PivotX = 0.5307f, PivotY = 0.484f, W = 488f / Ppu, H = 219f / Ppu;
+    internal const float PivotX = 0.5307f, PivotY = 0.484f, W = 488f / Ppu, H = 219f / Ppu;
     private const float GrowSec = 3.2f, WitherSec = 1.6f;
 
     private static Sprite[] _frames;

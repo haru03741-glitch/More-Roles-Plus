@@ -72,7 +72,7 @@ internal static class Battle
     internal static bool LocalIsAbyss => Active && PlayerControl.LocalPlayer && PlayerControl.LocalPlayer.PlayerId == AbyssId;
     internal static bool LocalSeated => Active && PlayerControl.LocalPlayer && PlayerControl.LocalPlayer.PlayerId == SeatPid;
     // 化物を操っている間は 3D から自分で出られない (抜け殻を見つけられるか・倒されるか・時間切れまで)
-    internal static bool LocksLeave => LocalIsAbyss || FilmKit.HoldsArena || RetreatFilm.On;
+    internal static bool LocksLeave => LocalIsAbyss || FilmKit.HoldsArena || RetreatFilm.On || DefeatFilm.On;
     internal static float Left => Active ? Mathf.Max(0f, (float)(_endsAt - FlightWire.Mono())) : 0f;
 
     internal static float MaxHp(int model) => model == 0 ? HullMax : MonsterMax;
@@ -207,11 +207,13 @@ internal static class Battle
         var c = AmongUsClient.Instance;
         if (!Active || !c || !c.AmHost) return;
         // 化物を退けた時は、後の映像を短い版にするか (全員が見たことがあるか) を一緒に配る
+        // 化物が勝った時は、後の映像を流すか・短い版にするかを配る
         if (why == EndReason.MonsterDown) who = RetreatFilm.HostBrief ? 1 : 0;
+        else if (why is EndReason.Timeout or EndReason.HullDestroyed) who = DefeatFilm.HostWho();
         EndCall.Send(((byte)why, (byte)who));
         OnEnd(why, (byte)who);
-        // 化物の勝ち: 与した人も一緒に勝ち、己の道を選んだ人は負け
-        if (why is EndReason.Timeout or EndReason.HullDestroyed) GameEnd.WinBySabotage(BattlePledge.MonsterResult());
+        // 化物の勝ち: 与した人も一緒に勝ち、己の道を選んだ人は負け。映像があれば映像の後に、その時のホストが終える (DefeatFilm)
+        if (why is EndReason.Timeout or EndReason.HullDestroyed && !DefeatFilm.On) GameEnd.WinBySabotage(BattlePledge.MonsterResult());
     }
 
     // ホスト: 生贄の場が断たれた。化物は怯む
@@ -701,6 +703,7 @@ internal static class Battle
         // 練習戦の最中に本番の戦いが始まったら、練習戦を先に片付ける
         if (Spar.On) Spar.Stop();
         RetreatFilm.Stop();
+        DefeatFilm.Stop();
         Active = true;
         Fx.MrpBundle.WantBossSkin(2, true);
         AbyssId = abyss;
@@ -716,6 +719,7 @@ internal static class Battle
         BattleStations.Reset();
         CabinView.Reset();
         RetreatFilm.ReportSeen();
+        DefeatFilm.ReportSeen();
         RestartKillWait();
         System.Array.Clear(SectorDmg, 0, SectorDmg.Length);
         Blasts = 0;
@@ -825,12 +829,14 @@ internal static class Battle
         _readout = null;
         // 化物を退けた時は、全員に化物が退いていく映像を流す (3D にいた人はそのまま続けて見る)
         bool film = why == EndReason.MonsterDown && RetreatFilm.Begin(endedAbyss, who == 1);
+        // 化物が勝った時は、全員に船が葬儀の場になって弾ける映像を流す (3D にいた人は暗転して船の中へ戻ってから)
+        bool lost = why is EndReason.Timeout or EndReason.HullDestroyed && who != DefeatFilm.None && DefeatFilm.Begin(endedAbyss, who == 1);
         // 映像が無ければ今、与した人を連れて行き、己の道の敵がいなければクルーの勝ち (映像があれば映像の後 = AfterRetreat)
         if (why == EndReason.MonsterDown && !film && AmongUsClient.Instance && AmongUsClient.Instance.AmHost) BattlePledge.HostRepelled(endedAbyss);
         // 映像と、囚われの人が棺から出てくるのを見終えたら会議を開く。それまで誰も倒されないようにする
         bool talk = why == EndReason.MonsterDown && BattleAftermath.Wanted;
         if (talk) { BattleAftermath.Plan(pilot, film ? RetreatFilm.Total(who == 1) : 0); RestartKillWait(true); }
-        if (!film && (wasAbyss || wasSeat)) LeaveForFilm();
+        if (!film && !lost && (wasAbyss || wasSeat)) LeaveForFilm();
         Monster.Reset();
         Rites.Reset();
         if (wasAbyss && !film && why is EndReason.MonsterDown or EndReason.Touched) MoveSpeed.Add(StunKey, 0f, StunSec);

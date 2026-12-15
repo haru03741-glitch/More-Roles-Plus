@@ -9,14 +9,14 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Flight;
 
-// 全員に全画面で流す映像 (儀式が成った後・化物が退いた後) の共通の部品: 今流しているか・画面を覆う黒・全員で押して飛ばす・表の読み込み。
+// 全員に全画面で流す映像 (儀式が成った後・化物が退いた後・化物が勝った後) の共通の部品: 今流しているか・画面を覆う黒・全員で押して飛ばす・表の読み込み。
 // 同時に流れる映像は 1 つだけ
 internal static class FilmKit
 {
     // 全員が見ている間 (誰も動けず、倒されず、会議も終わりの判定も起きない)
-    internal static bool On => RiteFilm.On || RetreatFilm.On;
+    internal static bool On => RiteFilm.On || RetreatFilm.On || DefeatFilm.On;
     // 3D の中にいるのが映像のためか (自分からは出られない・位置の電文を送らない)
-    internal static bool HoldsArena => RiteFilm.HoldsArena || RetreatFilm.HoldsArena;
+    internal static bool HoldsArena => RiteFilm.HoldsArena || RetreatFilm.HoldsArena || DefeatFilm.HoldsArena;
 
     // ---- 画面を覆う黒 (0 = 片付ける) ----
     private static GameObject _black;

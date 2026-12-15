@@ -385,8 +385,8 @@ public sealed class Abyss : RoleBase
 
     private static void OnBattleEnded(Flight.Battle.EndReason why, byte abyss)
     {
-        // 化物を退けた時は、退く映像の後に戻す (Retreated)
-        if (Flight.RetreatFilm.On) return;
+        // 化物を退けた時は、退く映像の後に戻す (Retreated)。化物が勝った時は映像の後に試合が終わる
+        if (Flight.RetreatFilm.On || Flight.DefeatFilm.On) return;
         if (RoleState.Of(PortKit.ById(abyss)) is Abyss husk) husk.Unroot();
         if (why is not (Flight.Battle.EndReason.MonsterDown or Flight.Battle.EndReason.AbyssGone)) return;
         Free(abyss, why == Flight.Battle.EndReason.MonsterDown);
@@ -992,7 +992,7 @@ public sealed class Abyss : RoleBase
     private float _kneelUntil;     // 枯れ終わるまで姿勢を保つ (Time.time)
     private bool _unrooting;       // 枯れ始めた (立ち上がるまで)
 
-    private bool Husk => (Flight.Battle.Active && Flight.Battle.AbyssId == PlayerId) || (Flight.RiteFilm.On && Flight.RiteFilm.AbyssId == PlayerId) || Flight.RetreatFilm.Of(PlayerId);
+    private bool Husk => (Flight.Battle.Active && Flight.Battle.AbyssId == PlayerId) || (Flight.RiteFilm.On && Flight.RiteFilm.AbyssId == PlayerId) || Flight.RetreatFilm.Of(PlayerId) || Flight.DefeatFilm.Of(PlayerId);
 
     private void Kneel()
     {
