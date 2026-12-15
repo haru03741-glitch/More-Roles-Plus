@@ -148,6 +148,7 @@ public static class GameEnd
             if (!fresh) return; // 同じ勝ちを満たし続けている
             if (_deferred.Count == 0) _deferredReason = reason;
             _deferred.Add(r);
+            Plugin.Logger.LogInfo($"win deferred: role={r.Role?.Id ?? "-"} winners=[{string.Join(",", r.Winners)}]");
             foreach (var id in r.Winners)
             {
                 if (!DeferredNotified.Add(id)) continue;
@@ -179,6 +180,8 @@ public static class GameEnd
             else if (r.Team == Team.Crew) foreach (var d in kept) r.Winners.UnionWith(d.Winners);
             else
             {
+                // 通そうとした保留が生き残りの条件で消えたら、残った保留で終える
+                if (own && !kept.Contains(r)) { r = kept[0]; reason = _deferredReason; }
                 // 第三陣営・単独の勝ち同士は一緒に勝つ (保留を通す時でも、後から来た勝ちを捨てない)
                 foreach (var d in kept) if (!ReferenceEquals(d, r)) r.Winners.UnionWith(d.Winners);
             }
