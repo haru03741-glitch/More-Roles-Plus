@@ -28,8 +28,14 @@ public sealed class Abyss : RoleBase
     // 儀式と化物への移り変わりが入るまでは、設定と普通の割り当てに出さない
     public override bool MadeByOthers => true;
 
+    // 儀式・化物との戦い・映像はスケルドの船で組んである (ほかのマップでは儀式を始められない)
+    public override byte[] OnlyMaps => new byte[] { 0 };
+
     public static readonly IntOpt Needed = new("Abyss.Needed", 3, 1, 6);
     public static readonly IntOpt NeededSmall = new("Abyss.NeededSmall", 2, 1, 6);
+    // 化物との戦いの化物の強さ (耐久と、技・吐く弾の傷をまとめて掛ける倍率)
+    public static readonly IntOpt Strength = new("Abyss.Strength", 100, 50, 200, 10, "%");
+    internal static float StrengthMul => Strength / 100f;
     public static readonly IntOpt Extra = new("Abyss.Extra", 2, 0, 3);
     public static readonly FloatOpt CooldownMul = new("Abyss.CooldownMul", 1.3f, 1f, 3f, 0.1f, "x");
     public static readonly FloatOpt RiteSeconds = new("Abyss.RiteSeconds", 25f, 10f, 60f, 2.5f, "s");

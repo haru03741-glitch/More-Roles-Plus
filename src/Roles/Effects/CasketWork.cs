@@ -114,7 +114,8 @@ internal static class CasketWork
         }
         var s = Get(site);
         if (op == Op.Leave) { Drop(s, pid); return; }
-        if (!CanWork(p) || !Near(p, at, Leave)) { Drop(s, pid); return; }
+        // 根の侵食の部屋の棺には手が出せない (作業していた人も手が離れる)
+        if (!CanWork(p) || !Near(p, at, Leave) || Flight.BattleBlight.Blocks(at)) { Drop(s, pid); return; }
         if (op == Op.Join)
         {
             if (s.Has(pid)) return;
@@ -198,6 +199,7 @@ internal static class CasketWork
             if (!Captive.TrySite(s.Site, out var at)) { Gone.Add(kv.Key); continue; }
             if (s.A != 255 && !(CanWork(PortKit.ById(s.A)) && Near(PortKit.ById(s.A), at, Leave))) Drop(s, s.A);
             if (s.B != 255 && !(CanWork(PortKit.ById(s.B)) && Near(PortKit.ById(s.B), at, Leave))) Drop(s, s.B);
+            if (Flight.BattleBlight.Blocks(at)) { if (s.A != 255) Drop(s, s.A); if (s.B != 255) Drop(s, s.B); }
             if (MeetingHud.Instance) { s.IdleAt = now; continue; }
             int push = (now < s.PushA ? 1 : 0) + (now < s.PushB ? 1 : 0);
             if (push > 0 && s.Ready)
@@ -349,7 +351,7 @@ internal static class CasketWork
             {
                 Captive.Sites(Flight.Battle.AbyssId, Buf);
                 foreach (var (id, at) in Buf)
-                    if (Near(me, at, CasketWindow.Site == id ? Leave : Reach)) { near = id; kind = 0; break; }
+                    if (Near(me, at, CasketWindow.Site == id ? Leave : Reach) && !Flight.BattleBlight.Blocks(at)) { near = id; kind = 0; break; }
             }
             else if (Captive.LocalHeld && Captive.TrySite(me.PlayerId, out var mine) && Near(me, mine, Reach)) { near = me.PlayerId; kind = 1; }
         }

@@ -287,6 +287,17 @@ public static class Captive
         catch (System.Exception e) { Plugin.Logger.LogError($"Captive.OnFreed: {e}"); }
     }
 
+    // ホストの端末でだけ: 囚われの人を戻さずに、死んだまま記録を外す (化物に与した人が棺ごと連れて行かれる)
+    public static void HostKeep(byte id)
+    {
+        if (!AmHost || !Taken.ContainsKey(id)) return;
+        KeepCall.Send(id);
+        Forget(id);
+    }
+
+    private static readonly RemoteCall<byte> KeepCall = new("Captive.Keep", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => Forget(v));
+
     // 全員の端末で: 囚われの人が別の道で生き返った (時戻し・蘇生の命令)。記録を外し、場を片付けさせる
     internal static void Forget(byte id)
     {

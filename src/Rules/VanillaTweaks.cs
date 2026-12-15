@@ -275,9 +275,12 @@ internal static class HideVentPatch
 [HarmonyPatch(typeof(HudManager), nameof(HudManager.SetHudActive), typeof(PlayerControl), typeof(RoleBehaviour), typeof(bool))]
 internal static class DeadSabotageButtonPatch
 {
-    public static void Postfix(HudManager __instance, PlayerControl localPlayer)
+    public static void Postfix(HudManager __instance, PlayerControl localPlayer, bool isActive)
     {
-        if (VanillaTweaks.BlocksSabotage(localPlayer) && __instance.SabotageButton) __instance.SabotageButton.ToggleVisible(false);
+        if (!__instance.SabotageButton) return;
+        // 化物との戦いの間の眷属 (役職はクルー・棺の中なら死亡扱い) には、本編のボタンで眷属のサボタージュの地図を開かせる
+        if (Flight.KinSabotage.Wants(localPlayer)) __instance.SabotageButton.ToggleVisible(isActive);
+        else if (VanillaTweaks.BlocksSabotage(localPlayer)) __instance.SabotageButton.ToggleVisible(false);
     }
 }
 
@@ -286,7 +289,7 @@ internal static class DeadSabotageMapPatch
 {
     public static bool Prefix(MapBehaviour __instance)
     {
-        if (!VanillaTweaks.BlocksSabotage(PlayerControl.LocalPlayer)) return true;
+        if (!VanillaTweaks.BlocksSabotage(PlayerControl.LocalPlayer) || Flight.KinSabotage.WantsLocal) return true;
         __instance.ShowNormalMap();
         return false;
     }

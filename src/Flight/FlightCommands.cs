@@ -224,7 +224,33 @@ internal static class FlightCommands
                             reply("OK flight battle kin " + BattleKin.Stat());
                             return;
                         }
-                        else if (op == "end") Battle.HostEnd(Battle.EndReason.Aborted);
+                        // 与する/己の道: pledge [side <番号> | yes | no] (side はホスト・ダミーが与する / yes・no は自分の窓のボタン)
+                        else if (op == "pledge")
+                        {
+                            string po = args.Length > 2 ? args[2] : "";
+                            if (po == "side" && args.Length > 3 && byte.TryParse(args[3], out byte pid2)) BattlePledge.DebugSide(Roles.PortKit.ById(pid2));
+                            else if (po is "yes" or "no") BattlePledge.DebugPress(po == "yes");
+                            reply("OK flight battle pledge " + BattlePledge.Stat());
+                            return;
+                        }
+                        // 根の侵食と窓のヘドロ: blight [creep <部屋> | sludge | work <番号> <1 ヘドロ|2 根> 0|1 | toggle <1|2> | map | arm <部屋> | armsludge | hit]
+                        //   (creep/sludge/work/hit はホスト・toggle は自分の拭く/断つボタン・map は本編のサボタージュのボタンを押す・arm/armsludge は開いた地図のボタンを押す)
+                        else if (op == "blight")
+                        {
+                            string bo = args.Length > 2 ? args[2] : "";
+                            if (bo == "creep" && args.Length > 3 && System.Enum.TryParse<SystemTypes>(args[3], true, out var cr)) BattleBlight.HostForce(cr);
+                            else if (bo == "sludge") BattleBlight.HostForceSludge();
+                            else if (bo == "work" && args.Length > 5 && byte.TryParse(args[3], out byte bw) && byte.TryParse(args[4], out byte bk2)) BattleBlight.DebugWork(Roles.PortKit.ById(bw), bk2, args[5] == "1");
+                            else if (bo == "toggle" && args.Length > 3 && byte.TryParse(args[3], out byte tk)) BattleBlight.DebugToggle(tk);
+                            else if (bo == "map") KinSabotage.DebugOpen();
+                            else if (bo == "armsludge") KinSabotage.DebugPress(BattleBlight.Sludge, 255);
+                            else if (bo == "arm" && args.Length > 3 && System.Enum.TryParse<SystemTypes>(args[3], true, out var ar)) KinSabotage.DebugPress(BattleBlight.Creep, (byte)ar);
+                            else if (bo == "hit") BattleBlight.HostOnHit();
+                            reply("OK flight battle " + BattleBlight.Stat() + " " + KinSabotage.Stat() + " " + BattleComms.Stat() + " " + BlightArt.Stat());
+                            return;
+                        }
+                        // 終える (ホスト): end [down | timeout] (省くと打ち切り・down = 化物を退けた・timeout = 時間切れ = 化物の勝ち)
+                        else if (op == "end") Battle.HostEnd(args.Length > 2 && args[2] == "down" ? Battle.EndReason.MonsterDown : args.Length > 2 && args[2] == "timeout" ? Battle.EndReason.Timeout : Battle.EndReason.Aborted);
                         else if (op == "set" && args.Length > 3 && float.TryParse(args[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float bv))
                         {
                             switch (args[2])
@@ -262,6 +288,9 @@ internal static class FlightCommands
                                 case "chargeturn": Monster.ChargeTurnK = bv; break;
                                 case "chargelock": Monster.ChargeLock = bv; break;
                                 case "pull": Monster.PullSpeed = bv; break;
+                                case "blight": BattleBlight.AutoChance = bv; break;
+                                case "blightcd": BattleBlight.Cooldown = bv; break;
+                                case "cutsec": BattleBlight.CutSec = bv; break;
                                 case "camlift": Arena.TurretLift = bv; break;
                                 case "camlook": Arena.TurretLook = bv; break;
                                 case "camback": Arena.TurretBack = bv; break;

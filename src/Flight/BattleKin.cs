@@ -4,7 +4,8 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Flight;
 
-// 眷属: 戦いが始まった時、棺に囚われているクルーの 1 人にだけ化物から取引が届き、応じた人はインポスターと一緒に勝つ側へ移る。
+// 眷属: 戦いが始まった時、棺に囚われているクルーの 1 人にだけ化物から取引が届き、応じた人は化物の側へ移る
+// (化物が勝てば一緒に勝ち、退けられれば化物に与した人と同じく連れて行かれる = BattlePledge)。
 // 役職は替えない (役職の付け直しは深淵の状態ごと作り直すので使わない)。知っているのはホストと本人だけで、
 // 勝ちの判定 (GameEnd.TeamResult・ホスト) と PortKit.IsMad がここを見る。名前・色・タスクの数え方は変えない。
 // 取引は 1 人にだけ出す (全員に出して先着にすると、断られた人がほかの眷属の有無を知る)。試合の終わりまで続く
@@ -83,6 +84,7 @@ internal static class BattleKin
         Plugin.Logger.LogInfo($"kin: {sender.PlayerId} {(yes ? "accepted" : "refused")}");
         if (!yes || KinId != 255 || !Battle.Active || !Captive.Is(sender.PlayerId)) return;
         KinId = sender.PlayerId;
+        BattlePledge.HostRecalc();
         if (sender.AmOwner) OnBound(sender.PlayerId);
         else if (!Dev.Dummy.Owns(sender)) BoundCall.Send(sender.PlayerId, sender.OwnerId);
     }
@@ -92,6 +94,7 @@ internal static class BattleKin
         if (!sender || sender.PlayerId != pid || KinId != 255) return;
         Ensure();
         KinId = pid;
+        BattlePledge.HostRecalc();
         Plugin.Logger.LogInfo($"kin: {pid} claimed after host change");
     }
 

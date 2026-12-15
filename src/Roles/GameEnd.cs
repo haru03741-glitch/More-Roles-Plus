@@ -96,10 +96,19 @@ public static class GameEnd
         End(TeamResult(team), team == Team.Impostor ? GameOverReason.ImpostorsBySabotage : GameOverReason.CrewmatesByTask);
     }
 
+    // ホスト: 中身を決めた結果を、インポスターのサボタージュの勝ちとして今すぐ終える (化物との戦いの化物の勝ち)
+    internal static void WinBySabotage(GameResult r)
+    {
+        if (!AmongUsClient.Instance.AmHost || _pending != null) return;
+        End(r, GameOverReason.ImpostorsBySabotage);
+    }
+
     internal static void Reset()
     {
         _noImpUntil = 0;
         _pending = null;
+        _deferred.Clear();
+        DeferredNotified.Clear();
         _announced = false;
         Last = null;
         LocalWon = LocalNeutral = LocalSpectating = false;
@@ -112,7 +121,10 @@ public static class GameEnd
     internal static bool Abort()
     {
         if (!AmongUsClient.Instance.AmHost || !GameData.Instance || !ShipStatus.Instance || _pending != null) return false;
-        End(new GameResult { Draw = true }, GameOverReason.ImpostorsByKill);
+        _deferred.Clear(); // 廃村は戦いの途中でもすぐ終える
+        DeferredNotified.Clear();
+        _pending = new GameResult { Draw = true };
+        GameManager.Instance.RpcEndGame(GameOverReason.ImpostorsByKill, false);
         return true;
     }
 
@@ -124,8 +136,79 @@ public static class GameEnd
 
     internal static void End(GameResult r, GameOverReason reason)
     {
+        if (!AmongUsClient.Instance.AmHost) return;
+        // 化物との戦い (と前後の映像) の間に満たした単独・第三陣営の勝ちは、戦いを途中で切らずに保留して、戦いが終わってから通す。
+        // 陣営の勝ちは戦いの結末で決まるので保留しない。化物に与した人の勝ちは数えない (勝ち筋を捨てている)
+        if (BattleBusy && r.Team == null)
+        {
+            if (r.Draw) return;
+            r.Winners.RemoveWhere(Flight.BattlePledge.IsAllied);
+            bool fresh = false;
+            foreach (var id in r.Winners) if (!DeferredNotified.Contains(id)) fresh = true;
+            if (!fresh) return; // 同じ勝ちを満たし続けている
+            if (_deferred.Count == 0) _deferredReason = reason;
+            _deferred.Add(r);
+            foreach (var id in r.Winners)
+            {
+                if (!DeferredNotified.Add(id)) continue;
+                // 本人にだけ送る (誰が保留しているかを、ほかの端末に渡さない)
+                var p = PortKit.ById(id);
+                if (p && p.AmOwner) OnDeferred(id);
+                else if (p && !Dev.Dummy.Owns(p)) DeferredCall.Send(id, p.OwnerId);
+            }
+            return;
+        }
+        // 保留した勝ちは「化物を退けること」が条件: 化物の側が勝てば消え、クルーが勝てば一緒に勝ち、
+        // 退けた後も試合が続く時 (Check から) は、その時に保留した勝ちで終える。
+        // 戦いの終わりに勝者の誰も生きていない結果は消える (誰が保留しているかは本人しか知らない = 狩るなら推理で)。
+        // 生きている人がいれば、その結果の死んだ仲間 (第三陣営) も一緒に勝つ
+        if (_deferred.Count > 0)
+        {
+            bool own = false;
+            var kept = new List<GameResult>();
+            foreach (var d in _deferred)
+            {
+                if (ReferenceEquals(d, r)) own = true;
+                d.Winners.RemoveWhere(Flight.BattlePledge.IsAllied);
+                foreach (var id in d.Winners) if (AliveForDeferred(id)) { kept.Add(d); break; }
+            }
+            _deferred.Clear();
+            DeferredNotified.Clear();
+            if (kept.Count == 0) { if (own) return; }
+            else if (r.Draw || r.Team == Team.Impostor) { if (own) return; }
+            else if (r.Team == Team.Crew) foreach (var d in kept) r.Winners.UnionWith(d.Winners);
+            else
+            {
+                // 第三陣営・単独の勝ち同士は一緒に勝つ (保留を通す時でも、後から来た勝ちを捨てない)
+                foreach (var d in kept) if (!ReferenceEquals(d, r)) r.Winners.UnionWith(d.Winners);
+            }
+        }
         _pending = r;
         GameManager.Instance.RpcEndGame(reason, false);
+    }
+
+    // 保留した勝ちを通す時に生きているか (囚われは生きている扱い・棺から戻る)
+    private static bool AliveForDeferred(byte id)
+    {
+        var p = GameData.Instance ? GameData.Instance.GetPlayerById(id) : null;
+        return p != null && !p.Disconnected && (!p.IsDead || Captive.Is(id));
+    }
+
+    // 化物との戦いか、その前後の映像の途中
+    internal static bool BattleBusy => Flight.Battle.Active || Flight.FilmKit.On;
+    // ホスト: 戦いの間に満たして保留している勝ち (満たした順・結果ごとに生き残りを見る)
+    private static readonly List<GameResult> _deferred = new();
+    private static readonly HashSet<byte> DeferredNotified = new(); // 字を出した人 (同じ勝ちを満たし続けても 1 回だけ)
+    private static GameOverReason _deferredReason;
+    internal static bool HasDeferred => _deferred.Count > 0;
+
+    // ホスト → 満たした本人だけ: 勝ち条件を満たしたが、戦いが終わるまで待つ
+    private static readonly RemoteCall<byte> DeferredCall = new("GameEnd.Deferred", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnDeferred(v));
+    private static void OnDeferred(byte pid)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (lp && lp.PlayerId == pid) PortKit.Notice(new Text("GameEnd.DeferredWin"));
     }
 
     // ---- ホスト: 終了判定 (本編の CheckEndCriteria の代わり。第三陣営がいる試合だけ) ----
@@ -137,6 +220,9 @@ public static class GameEnd
         if (_pending != null || now < _nextCheckMs) return;
         _nextCheckMs = now + CheckIntervalMs;
         if (!AmongUsClient.Instance.AmHost || TutorialManager.InstanceExists || !GameData.Instance || !ShipStatus.Instance) return;
+        // 戦いの間は人数・タスク・サボタージュで終えない (戦いが終わった後にもう一度数える)。保留した勝ちは戦いが終わったら通す
+        if (BattleBusy) return;
+        if (_deferred.Count > 0) { End(_deferred[0], _deferredReason); return; }
 
         // 時間切れのサボタージュは止めて片付ける (サボタージュで勝てないルールでも、警報を鳴らしたままにしない)
         if (SabotageExpired() && !Rules.GameRules.NoSabotageWin)
@@ -259,6 +345,7 @@ public static class GameEnd
         var r = new GameResult { Role = Registry.Roles.FirstOrDefault(x => x.Id == faction) ?? Registry.Roles.FirstOrDefault(x => x.Faction == faction) };
         foreach (var role in RoleState.All)
         {
+            if (Flight.BattlePledge.Forfeit(role.PlayerId)) continue; // 化物に与して連れて行かれた
             if (role.Faction == faction || role.WinsWithFaction == faction) r.Winners.Add(role.PlayerId);
         }
         foreach (byte pid in TestKillers) r.Winners.Add(pid);
@@ -283,6 +370,8 @@ public static class GameEnd
         {
             var p = all[i];
             if (p == null || p.Disconnected) continue;
+            // 化物を退けた後: 化物に与した人 (眷属も) は勝ち筋を捨てて連れて行かれた
+            if (Flight.BattlePledge.Forfeit(p.PlayerId)) continue;
             var role = RoleState.Of(p.PlayerId);
             // 戦いの間に化物の取引に応じた眷属は、役職によらずインポスターと勝つ
             if (Flight.BattleKin.Is(p.PlayerId))
@@ -616,7 +705,7 @@ internal static class CheckEndCriteriaPatch
     {
         if (GameEnd.Held) return false;
         // 終わり方を止めるルールの試合も MRP の判定で見る (本編の判定は終わり方ごとに止められない)
-        if (!RoleState.AnyNeutral && !Rules.GameRules.EndRuleOn && !GameEnd.NoImpostorGame() && !Captive.Any) return true;
+        if (!RoleState.AnyNeutral && !Rules.GameRules.EndRuleOn && !GameEnd.NoImpostorGame() && !Captive.Any && !GameEnd.BattleBusy && !GameEnd.HasDeferred) return true;
         GameEnd.Check();
         return false;
     }
@@ -629,7 +718,7 @@ internal static class GameOverDueToDeathPatch
 {
     public static bool Prefix(ref bool __result)
     {
-        bool held = GameEnd.Held || Rules.GameRules.NoCountWin;
+        bool held = GameEnd.Held || Rules.GameRules.NoCountWin || GameEnd.BattleBusy; // 戦いの間は数で終えない (戦いの後に数え直す)
         if (!RoleState.AnyNeutral && !held && !GameEnd.NoImpostorGame() && !Captive.Any) return true;
         __result = !held && GameData.Instance && GameEnd.Decide(out _, out _) != null;
         return false;

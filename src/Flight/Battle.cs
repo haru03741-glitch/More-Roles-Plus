@@ -165,7 +165,7 @@ internal static class Battle
         if (ship.Type != ShipStatus.MapType.Ship) return "skeld only";
         if (!PortKit.Alive(abyss)) return "not alive";
         Vector2 at = husk ?? abyss.GetTruePosition();
-        float done = TaskShare(), full = MonsterBase * (TaskNone + (TaskAll - TaskNone) * done);
+        float done = TaskShare(), full = MonsterBase * (TaskNone + (TaskAll - TaskNone) * done) * Roles.Impostor.Abyss.StrengthMul;
         Plugin.Logger.LogInfo($"battle: tasks {done:0.00} -> monster {full:0}");
         StartCall.Send((abyss.PlayerId, at.x, at.y, DurationSec, full));
         OnStart(abyss.PlayerId, DurationSec, full);
@@ -210,7 +210,8 @@ internal static class Battle
         if (why == EndReason.MonsterDown) who = RetreatFilm.HostBrief ? 1 : 0;
         EndCall.Send(((byte)why, (byte)who));
         OnEnd(why, (byte)who);
-        if (why is EndReason.Timeout or EndReason.HullDestroyed) GameEnd.WinTeamBySabotage(Team.Impostor);
+        // 化物の勝ち: 与した人も一緒に勝ち、己の道を選んだ人は負け
+        if (why is EndReason.Timeout or EndReason.HullDestroyed) GameEnd.WinBySabotage(BattlePledge.MonsterResult());
     }
 
     // ホスト: 生贄の場が断たれた。化物は怯む
@@ -225,7 +226,7 @@ internal static class Battle
     // ホスト: 2D の側から化物の耐久を削る (とどめは刺さない = 落とすのは席の人)
     private static void HostChip(float dmg)
     {
-        dmg = System.Math.Min(dmg, MonsterHp - 1f);
+        dmg = System.Math.Min(dmg / BattlePledge.HpDiv, MonsterHp - 1f);
         if (dmg > 0f && !FlightWire.HostHurtMonster(AbyssId, dmg)) FlightWire.HostSetHp(AbyssId, MonsterHp - dmg);
     }
 
@@ -336,9 +337,9 @@ internal static class Battle
     internal static float HostScale(int pid, int model, int sector, float dmg, int shooter, float dist)
     {
         if (!Active) return dmg;
-        if (model == 0 && shooter == AbyssId) return dmg * SpitMul;
+        if (model == 0 && shooter == AbyssId) return dmg * SpitMul * Roles.Impostor.Abyss.StrengthMul;
         if (model != 1 || pid != AbyssId) return dmg;
-        dmg *= RangeMul(dist) * BattleStations.GunMul;
+        dmg *= RangeMul(dist) * BattleStations.GunMul / BattlePledge.HpDiv; // 与した人の数だけ化物は傷を受けにくい
         if (Final && Captive.ShownBy(AbyssId) > 0 && !FlightWire.PilotJawWithin(pid, true, 1.0)) dmg *= FinalArmor;
         if (sector is >= 0 and < 3) MonsterSectorDmg[sector] += dmg;
         // 口か目かは撃った人の画面の顎で決めて送られる (届いた時のホストの顎で決めると、短い噛みつきの間の当たりが閉じた後に届く)。
@@ -386,11 +387,12 @@ internal static class Battle
         // 技は見えている体 (のけぞり・突き出し込み) から出るので、余裕も形の倍率で広げる
         float reach = Monster.StrikeRange(kind) + StrikeSlack * Mathf.Max(1f, Arena.DrawScale(1));
         if ((mp - sp).sqrMagnitude > reach * reach) { StrikesRefused++; return; }
-        if (!FlightWire.HostStrike((byte)SeatPid, kind == 0 ? Monster.TongueDmgAt(stage) : Monster.BiteDmgAt(stage))) { StrikesRefused++; return; }
+        if (!FlightWire.HostStrike((byte)SeatPid, (kind == 0 ? Monster.TongueDmgAt(stage) : Monster.BiteDmgAt(stage)) * Roles.Impostor.Abyss.StrengthMul)) { StrikesRefused++; return; }
         // 当たった技を全員へ (下の 7 ビット = 席の人・上の 1 ビット = 噛みつき)。受けた船の裂ける様子と押し出しは各自の画面で出す
         byte hit = (byte)(SeatPid | (kind == 1 ? 0x80 : 0));
         GrabCall.Send(hit);
         OnGrab(hit);
+        BattleBlight.HostOnHit();
         if (kind == 0) _hostTongueAt = now;
         else
         {
@@ -460,11 +462,12 @@ internal static class Battle
             if ((sp - _hostRiteTarget).sqrMagnitude > r * r) { RitesRefused++; return; }
         }
         _hostRiteHit = true;
-        if (!FlightWire.HostStrike((byte)SeatPid, Rites.Dmg(kind))) { RitesRefused++; return; }
+        if (!FlightWire.HostStrike((byte)SeatPid, Rites.Dmg(kind) * Roles.Impostor.Abyss.StrengthMul)) { RitesRefused++; return; }
         // 納棺は口へ運ぶ (引き寄せ)・ほかは弾き飛ばす (噛みつきの印)
         byte hit = (byte)(SeatPid | (kind == Rites.Encoffin ? 0 : 0x80));
         GrabCall.Send(hit);
         OnGrab(hit);
+        BattleBlight.HostOnHit();
     }
 
     // 席の船がビルにぶつかった傷 (当たりは席の人の画面で決まる)。溜めて決まった間隔で送る
@@ -655,7 +658,7 @@ internal static class Battle
     }
 
     private static PlainShipRoom _nav;
-    private static bool InNav(Vector2 at)
+    internal static bool InNav(Vector2 at)
     {
         var ship = ShipStatus.Instance;
         if (!ship) return false;
@@ -731,6 +734,9 @@ internal static class Battle
         BattleMeeting.OnBattleStart();
         BattleSeat.Reset();
         HullStress.Reset();
+        BattleBlight.Reset();
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) BattleBlight.HostReset();
+        BattlePledge.OnStart(abyss);
         ShipMotion.Reset();
         Fx.MrpBundle.WantHull();
         Terrain.SolidMap.Ensure(); // ひびの道筋と落ちる欠片が歩ける所の地図を見る
@@ -812,11 +818,15 @@ internal static class Battle
         BattleSeat.Reset();
         PilotChair.Leave();
         BattleComms.Reset();
+        BattleBlight.OnBattleEnd();
+        BattlePledge.OnBattleEnd(why == EndReason.MonsterDown);
         _readoutLife?.Release();
         _readoutLife = null;
         _readout = null;
         // 化物を退けた時は、全員に化物が退いていく映像を流す (3D にいた人はそのまま続けて見る)
         bool film = why == EndReason.MonsterDown && RetreatFilm.Begin(endedAbyss, who == 1);
+        // 映像が無ければ今、与した人を連れて行き、己の道の敵がいなければクルーの勝ち (映像があれば映像の後 = AfterRetreat)
+        if (why == EndReason.MonsterDown && !film && AmongUsClient.Instance && AmongUsClient.Instance.AmHost) BattlePledge.HostRepelled(endedAbyss);
         // 映像と、囚われの人が棺から出てくるのを見終えたら会議を開く。それまで誰も倒されないようにする
         bool talk = why == EndReason.MonsterDown && BattleAftermath.Wanted;
         if (talk) { BattleAftermath.Plan(pilot, film ? RetreatFilm.Total(who == 1) : 0); RestartKillWait(true); }
@@ -846,6 +856,7 @@ internal static class Battle
     // 化物が退く映像が終わった (全員の端末で)
     internal static void AfterRetreat(byte abyss)
     {
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) BattlePledge.HostRepelled(abyss);
         var lp = PlayerControl.LocalPlayer;
         if (lp && lp.PlayerId == abyss && PortKit.Alive(lp)) MoveSpeed.Add(StunKey, 0f, StunSec);
         PortKit.Notice(new Text(BattleAftermath.Planned ? "Battle.RepelledMeeting" : "Battle.Repelled"));
@@ -1005,6 +1016,9 @@ internal static class Battle
     // 毎フレーム (Plugin の Update から)
     internal static void Tick()
     {
+        BlightArt.Tick();   // 戦いの後も枯れる動きを最後まで
+        SludgeArt.Tick();
+        KinSabotage.Frame();
         if (!Active) return;
         var lp = PlayerControl.LocalPlayer;
         // 船が替わった (試合の終わり・ロビー) は配る物なしで片付ける
@@ -1037,6 +1051,7 @@ internal static class Battle
             TickReadout();
             BattleSeat.TickLocal();
             BattleComms.Tick();
+            BattleBlight.TickLocal();
             if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostTick(now);
         }
     }
@@ -1047,6 +1062,7 @@ internal static class Battle
         if (SeatPid >= 0 && !PortKit.Alive(PortKit.ById((byte)SeatPid))) HostSeat(-1);
         if (now >= _endsAt) { HostEnd(EndReason.Timeout); return; }
         BattleSeat.HostTick();
+        BattleBlight.HostTick(now);
         HullStress.HostTick(now);
         HostDrain(now);
         HostGun(now);
@@ -1113,6 +1129,7 @@ internal static class Battle
         SeatPid = -1;
         BattleSeat.Reset();
         PilotChair.Leave();
+        BattleBlight.Reset();
         AbyssId = 255;
         _readoutLife?.Release();
         _readoutLife = null;

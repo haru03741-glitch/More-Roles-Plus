@@ -110,6 +110,12 @@ internal static class BattleStations
                 int k = At(at);
                 if (k >= 0) Down[k] = true;
             }
+            // 根の侵食の部屋も止まる
+            if (BattleBlight.CreepOn)
+            {
+                int k = Of((SystemTypes)BattleBlight.CreepRoom);
+                if (k >= 0) Down[k] = true;
+            }
         }
         if (Battle.LocalSeated && Arena.Active) ApplySpeed();
     }

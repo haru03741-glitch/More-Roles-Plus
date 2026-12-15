@@ -26,11 +26,12 @@ internal static unsafe class Monster
     private static readonly float[] DmgK = { 1f, 1.4f, 1.8f };
     internal static float ChargeLock = 0.45f, ChargeTurnK = 1f; // 溜めの終わりの何秒から狙いが重くなるか・その間の回る速さの倍率 (1 = 重くしない)
     internal static float BeamTurnK = 0.55f; // 柱を吐いている間は向きを変える速さを落とす (大きな柱を薙ぐ重さ・受ける側の画面の遅れと当たりのずれを柱の太さに収める)
-    internal static float TongueWaitAt(int st) => TongueWait * BeamWaitK[Math.Clamp(st, 0, 2)];
+    // 与した人の数だけ待ちが縮む (BattlePledge.WaitMul・ホストと化物の本人だけが 1 以外を持つ)
+    internal static float TongueWaitAt(int st) => TongueWait * BeamWaitK[Math.Clamp(st, 0, 2)] * BattlePledge.WaitMul;
     // 柱を押してから当たりうる時間の幅 (溜めの終わり〜保ちの終わり)。待ちは押した時から数えるので、続けて当てた 2 本の当たりの申告の間隔は
     // 待ちよりこの幅だけ短くなりうる (ホストはこの分を引いて確かめる)
     internal static float BeamHitSpanAt(int st) => TongueOut + MathF.Max(SweepHold, Arena.MonsterRooted ? HoldSec[Math.Clamp(st, 0, 2)] : HoldSec[0]); // 薙ぎ払いは保つ秒を延ばす
-    internal static float BiteWaitAt(int st) => BiteWait * WaitK[Math.Clamp(st, 0, 2)];
+    internal static float BiteWaitAt(int st) => BiteWait * WaitK[Math.Clamp(st, 0, 2)] * BattlePledge.WaitMul;
     internal static float TongueDmgAt(int st) => TongueDmg * DmgK[Math.Clamp(st, 0, 2)];
     internal static float BiteDmgAt(int st) => BiteDmg * DmgK[Math.Clamp(st, 0, 2)];
     // 照準を置く距離 = 今の段の柱の届く所 (体の中心から)

@@ -28,6 +28,8 @@ internal static class HostChange
         AfkGuard.OnHostChanged();
         Flight.FlightWire.OnHostChanged();
         Flight.BattleKin.OnHostChanged();
+        Flight.BattlePledge.OnHostChanged(); // 根とヘドロの仕掛け直しより先に (新しいホストが仕掛けてよい人を知ってから届く)
+        Flight.BattleBlight.OnHostChanged();
         Duel.OnHostChanged();
         Spectate.OnHostChanged();
         RoleAssigner.OnHostChanged();
