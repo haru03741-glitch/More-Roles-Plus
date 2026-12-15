@@ -24,6 +24,7 @@ Shader "MRP/FlightCar"
             #include "FlightQuake.cginc"
             #include "FlightFog.cginc"
             #include "FlightMelt.cginc"
+            #include "FlightSlide.cginc"
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 d : TEXCOORD0; float4 n2 : TEXCOORD1; };
             struct v2f
@@ -94,6 +95,9 @@ Shader "MRP/FlightCar"
                 // 遠くで地面の絵へ渡す前に平たく潰す (地面の絵は同じ距離で濃くなる)
                 p.y *= saturate((CAR_FAR_R - dist) / CAR_FLAT);
                 float2 right = float2(fwd.y, -fwd.x);
+                // 街を掴む技で帯や升が動いた時は、車も載っている路面と一緒に動く (浮いたり埋まったり棟の中へ入ったりしない)
+                float3 slide = SlideOffset(center.xz - _MrpCityOrg.xy);
+                center += slide;
                 float3 wp = center + float3(right.x * p.x + fwd.x * p.z, p.y, right.y * p.x + fwd.y * p.z);
                 float3 wn = float3(right.x * nn.x + fwd.x * nn.z, nn.y, right.y * nn.x + fwd.y * nn.z);
                 float blink;

@@ -132,6 +132,28 @@ float _Rite;
 // 化物の大技 (弔いの儀)。_RiteAct = 狙いの世界の位置 xyz・w = 種類 × 100 + 始まってからの秒 (0 = 無し)。
 // 時間割と寸法は C# の Rites と同じ値 (形は全員の画面で種類・狙い・秒だけから決まる)
 float4 _RiteAct;
+// 鯨幕が棟に掛かるための屋上の高さの地図 (r = 世界の高さ・棟の周りを少しふくらませてなだらかにした物)。
+// Rect = 地図の世界の xz の始まり・1/幅・1/奥行き (z <= 0 = 地図が無い)
+sampler2D _MrpCityTop;
+float4 _MrpCityTopRect;
+// 鯨幕を押す自分の船 (世界の位置・w = 半径・0 で押さない)
+float4 _MrpRiteShip;
+float RoofAt(float2 xz)
+{
+    if (_MrpCityTopRect.z <= 0.0) return -1e5;
+    float2 uv = (xz - _MrpCityTopRect.xy) * _MrpCityTopRect.zw;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return -1e5;
+    return tex2Dlod(_MrpCityTop, float4(uv, 0, 0)).r;
+}
+// 球 (真ん中 c・半径 r) の中へ入った点を外へ押し出す (縁ではそのまま・奥ほど強く押して、布が球のまわりへ寄る)
+float3 PushOut(float3 p, float3 c, float r)
+{
+    float3 d = p - c;
+    float l = length(d);
+    if (l >= r || l < 1e-3) return p;
+    float u = l / r;
+    return c + d * ((r + (l - r) * u * u) / l);
+}
 #define RITE_ROOTS 1.0
 #define RITE_CURTAIN 2.0
 #define RITE_ENCOFFIN 3.0
@@ -453,6 +475,8 @@ void ApplyRiteProp(float pid, float4 c0, float4 c1, inout float3 pos, inout floa
             // 弓なりの曲がりと、突き上がった勢いの震え
             float3 bow = X * (sin(s * 3.1416) * (70.0 + 50.0 * sin(idx * 2.1))) + Z * (sin(s * 6.0 + t * 1.7 + idx) * 24.0 * s);
             wp = A + D * (s * Ld - (1.0 - e) * Ld * 1.05) + bow + X * cs.x + Z * cs.y;
+            // 根の肉はカメラの中へ入らない (カメラのまわりへ寄る)
+            wp = PushOut(wp, _WorldSpaceCameraPos, 40.0);
             float2 a1 = float2(n1.x * ct - n1.z * st, n1.x * st + n1.z * ct), a2 = float2(n2.x * ct - n2.z * st, n2.x * st + n2.z * ct);
             m1 = X * a1.x + D * n1.y + Z * a1.y;
             m2 = X * a2.x + D * n2.y + Z * a2.y;
@@ -478,6 +502,10 @@ void ApplyRiteProp(float pid, float4 c0, float4 c1, inout float3 pos, inout floa
             float wav = (sin(ph) * 22.0 + sin(ph * 2.3 - t * 0.7) * 8.0) * (0.25 + dep) - 40.0 * dep * sin(c * 3.1416);
             float dw = (cos(ph) * 22.0 * 0.011 + cos(ph * 2.3 - t * 0.7) * 8.0 * 0.0253) * (0.25 + dep);
             wp = float3(T.x, top, T.z) + nw * (h + wav + r.z) + aw * a + float3(0, r.y / 1000.0 * Hc, 0);
+            // 布は棟を突き抜けない: 屋上より低い所は屋上に掛かり、縁から垂れ下がる。船とカメラに触れた所は押されてたわむ
+            wp.y = max(wp.y, RoofAt(wp.xz) + 3.0);
+            if (_MrpRiteShip.w > 0.0) wp = PushOut(wp, _MrpRiteShip.xyz, _MrpRiteShip.w);
+            wp = PushOut(wp, _WorldSpaceCameraPos, 32.0);
             float3 nn = normalize(nw - aw * dw);
             // 形の座標の法線 (z = 幕の表裏) を幕の向きへ
             m1 = aw * n1.x + float3(0, 1, 0) * n1.y + nn * n1.z;
@@ -502,6 +530,8 @@ void ApplyRiteProp(float pid, float4 c0, float4 c1, inout float3 pos, inout floa
         float sc = 1.0, lift = 0.0;
         if (pid < RP_FLOWER + 0.5) sc = Smooth01((f - sj - 0.04) * 9.0) * fade;
         else { float u = saturate((f - sj) * RP_SLABS * 0.5); lift = (u - 1.0) * 60.0 - (1.0 - fade) * 70.0; sc = u > 0.0 ? 1.0 : 0.0; }
+        // 棟の下を通る所は、割れた舗装も白菊も出さない (棟の床や壁から生えて突き抜けない)
+        if (RoofAt(at.xz) > g + 6.0) sc = 0.0;
         if (sc > 0.001)
         {
             // 道の向きに回す (形の x = 道の横・z = 道の先)

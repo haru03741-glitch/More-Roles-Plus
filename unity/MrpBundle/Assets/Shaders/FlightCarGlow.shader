@@ -23,6 +23,7 @@ Shader "MRP/FlightCarGlow"
             #include "FlightQuake.cginc"
             #include "FlightFog.cginc"
             #include "FlightMelt.cginc"
+            #include "FlightSlide.cginc"
 
             struct appdata { float4 vertex : POSITION; float4 normal : NORMAL; float4 d : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; float2 q : TEXCOORD0; float3 col : TEXCOORD1; };
@@ -48,6 +49,7 @@ Shader "MRP/FlightCarGlow"
                 float3 p = v.vertex.xyz + v.d.xyz * morph;
                 p.y *= saturate((CAR_FAR_R - dist) / CAR_FLAT);
                 float2 right = float2(fwd.y, -fwd.x);
+                center += SlideOffset(center.xz - _MrpCityOrg.xy); // 車の本体と同じく、動く帯や升と一緒に動く
                 float3 wp = center + float3(right.x * p.x + fwd.x * p.z, p.y, right.y * p.x + fwd.y * p.z);
                 float3 toCam = normalize(_WorldSpaceCameraPos - wp);
                 float tail = v.normal.z > 0.5 ? 1.0 : 0.0;

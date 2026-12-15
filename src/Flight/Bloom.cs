@@ -205,6 +205,9 @@ internal static unsafe class Bloom
         }
         double now = FlightWire.Mono();
         bool foe = Spar.BotState(out float sx, out float sy, out float sz, out _, out _, out _);
+        // 花びらは船を突き抜けず (船の球の外へ寄る)、カメラのすぐ前では小さくなって消える
+        _shOn = foe; _shX = sx; _shY = sy; _shZ = sz;
+        _camOn = Arena.CamXyz(out _camX, out _camY, out _camZ);
         int pn = 0, rn = 0;
         for (int i = 0; i < _v.Length; i++)
         {
@@ -495,7 +498,7 @@ internal static unsafe class Bloom
                 {
                     Fib(j, HiganRays, v.Seed, k, out float nx, out float ny, out float nz);
                     // 棟に当たった筋はそこで切れる
-                    float lj = Math.Min(len, _stop[v.Slot][k * HiganRays + j]);
+                    float lj = RayToShip(cx, cy, cz, nx, ny, nz, Math.Min(len, _stop[v.Slot][k * HiganRays + j]));
                     PutRay(ref rn, cx, cy, cz, nx, ny, nz, lj, rad, bright, 0);
                     if (hot && foe && dmg <= 0f && (v.Mask & (1 << k)) == 0 && SegDist2(fx, fy, fz, cx, cy, cz, nx, ny, nz, lj) < hr * hr)
                     {
@@ -693,9 +696,48 @@ internal static unsafe class Bloom
     }
 
     // ---- 書き込み ----
+    private static bool _shOn, _camOn;
+    private static float _shX, _shY, _shZ, _camX, _camY, _camZ;
+    private const float PetalShipR = ShipR + 10f, PetalCamNear = 8f, PetalCamFade = 30f;
+
+    // 花びら 1 枚の置き場を直す: 船の球に入ったら外へ押し出し、カメラに近いほど小さく (size を返す)
+    private static float PetalPlace(ref float x, ref float y, ref float z, float size)
+    {
+        if (_shOn)
+        {
+            float dx = x - _shX, dy = y - _shY, dz = z - _shZ, d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < PetalShipR * PetalShipR && d2 > 1e-4f)
+            {
+                float k = PetalShipR / MathF.Sqrt(d2);
+                x = _shX + dx * k; y = _shY + dy * k; z = _shZ + dz * k;
+            }
+        }
+        if (_camOn)
+        {
+            float dx = x - _camX, dy = y - _camY, dz = z - _camZ;
+            float d = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+            size *= Math.Clamp((d - PetalCamNear) / PetalCamFade, 0f, 1f);
+        }
+        return size;
+    }
+
+    // 光の筋 (a から向き d) が船の球に入るまでの長さ (入らなければ len)
+    private static float RayToShip(float ax, float ay, float az, float dx, float dy, float dz, float len)
+    {
+        if (!_shOn) return len;
+        float ox = _shX - ax, oy = _shY - ay, oz = _shZ - az;
+        float t = ox * dx + oy * dy + oz * dz;
+        if (t < 0f) return len;
+        float c2 = ox * ox + oy * oy + oz * oz - t * t, r2 = ShipR * ShipR;
+        if (c2 > r2) return len;
+        float hit = t - MathF.Sqrt(r2 - c2);
+        return hit > 0f && hit < len ? hit : len;
+    }
+
     // 回りながら飛ぶ花びら: 番号から決まる軸のまわりに ang だけ回した向き
     private static void PutPetalSpin(ref int pn, float x, float y, float z, uint seed, int i, float ang, float size, float wide, float curl, float glow, int tint)
     {
+        size = PetalPlace(ref x, ref y, ref z, size);
         if (pn >= MaxPetals || size < 0.05f) return;
         float cz = U(seed, i, 40) * 2f - 1f, a = Pi2 * U(seed, i, 41), cr = MathF.Sqrt(Math.Max(0f, 1f - cz * cz));
         float s = MathF.Sin(ang * 0.5f);
@@ -708,6 +750,7 @@ internal static unsafe class Bloom
     // 向きの決まった花びら: 長い軸が n を向き、そのまわりに roll だけ回る (花の中に並ぶ花びら)
     private static void PutPetalDir(ref int pn, float x, float y, float z, float nx, float ny, float nz, float roll, float size, float wide, float curl, float glow, int tint)
     {
+        size = PetalPlace(ref x, ref y, ref z, size);
         if (pn >= MaxPetals || size < 0.05f) return;
         // 板の右 = 上 × n (n が真上・真下なら x 軸)・板の表 = n × 右
         float rx = nz, ry = 0f, rz = -nx, rl = MathF.Sqrt(rx * rx + rz * rz);

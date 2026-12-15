@@ -260,11 +260,12 @@ struct Chunk
     float vs, ground, unsup, still;      // 窓の縦の倍率・地面の高さ・支え無しの秒・止まっている秒
     int32_t state, shatter, below, nb[4], bld;
     uint8_t col[4];                      // 棟の頂点の色 (窓の作り)
-    uint8_t faces, pad[3];               // 外に面した面のビット (-x +x -y +y -z +z の順に 1 2 4 8 16 32)
+    uint8_t faces;                       // 外に面した面のビット (-x +x -y +y -z +z の順に 1 2 4 8 16 32)・64 = 細かい欠片 (色 = col)・128 = 鉄筋
+    uint8_t seed[3];                     // 割れ口の形の種 (外れた塊は内側の面の側を数枚の面で欠いて描く)
 };
 // 塊に割れた棟 1 つ (撃たれた所・倒れる向き・層の高さ・塊の範囲)
 const int MaxShatters = 32; // 1 棟が落ち着くまで 40 秒ほどかかるので、柱で続けて崩しても足りる数
-struct Shatter { float hit[3], dir[2], layerH, age, c[2]; int32_t bld, c0, c1, alive, started, splitLeft; }; // splitLeft = まだ割ってよい回数
+struct Shatter { float hit[3], dir[2], layerH, age, c[2]; int32_t bld, c0, c1, alive, started, splitLeft, bitsLeft; }; // splitLeft = まだ割ってよい回数・bitsLeft = まだまいてよい細かい欠片の数
 // 撃たれて燃えている車 (ビルの火元とは別の枠・古い物から火が収まって焦げた殻だけになる)
 const int MaxCarFires = 12;
 // 化物が電気を吸う時の放電 (前線の屋上から化物へ・溜めの間は冠のまわり) と、前線で弾ける変電設備の閃光

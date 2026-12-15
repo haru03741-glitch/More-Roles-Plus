@@ -1853,6 +1853,15 @@ internal static unsafe class Arena
     }
 
     // 見ている所 (カメラ) からの距離
+    // カメラの場面の位置 (前のフレームの値)
+    internal static bool CamXyz(out float x, out float y, out float z)
+    {
+        x = y = z = 0f;
+        if (_camOut == null) return false;
+        x = _camOut[0]; y = _camOut[1]; z = _camOut[2];
+        return true;
+    }
+
     private static float CamDist(float x, float y, float z)
     {
         float dx = x - _camOut[0], dy = y - _camOut[1], dz = z - _camOut[2];

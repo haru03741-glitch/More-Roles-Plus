@@ -234,9 +234,10 @@ internal static unsafe class Rites
     {
         if (Kind == 0) return;
         float t = Elapsed;
-        if (t >= Total(Kind)) { Kind = 0; Arena.SetRite(0, default, default, 0f); return; }
+        if (t >= Total(Kind)) { Kind = 0; Arena.SetRite(0, default, default, 0f); Push(); return; }
         Push();
         Cues(t);
+        Crush(t);
         if (!_hitSent && Battle.LocalSeated && Arena.LocalModel == 0 && Touches(t))
         {
             _hitSent = true;
@@ -245,7 +246,24 @@ internal static unsafe class Rites
         }
     }
 
-    private static void Push() => Arena.SetRite(Kind, _target, _origin, Elapsed);
+    private static void Push()
+    {
+        Arena.SetRite(Kind, _target, _origin, Elapsed);
+        // 鯨幕の間だけ、幕を押す自分の船の世界の位置を渡す (それ以外は 0 で押さない)
+        bool cur = Kind == Curtain;
+        if (cur || _shipPushed)
+        {
+            if (_shipId == 0) _shipId = Shader.PropertyToID("_MrpRiteShip");
+            Vector4 v;
+            var o = Arena.OriginPos;
+            var sp = Arena.LocalShipPos;
+            v.x = o.x + sp.x; v.y = o.y + sp.y; v.z = o.z + sp.z; v.w = cur && Arena.LocalModel == 0 ? 48f : 0f;
+            Shader.SetGlobalVector(_shipId, v);
+            _shipPushed = cur;
+        }
+    }
+    private static int _shipId;
+    private static bool _shipPushed;
 
     // 音の合図 (始まりは Begin)。1 = 突き上げ / 幕が下りきる / 閉じる / 列が走り出す
     private static void Cues(float t)
@@ -261,6 +279,77 @@ internal static unsafe class Rites
         if (c == _cue) return;
         _cue = c;
         if (c > 0) { FlightSound.Rite(Kind, c, _target, Arena.LocalShipPos); MonsterFx.OnRite(c); }
+    }
+
+    // 硬く重い物 (根・棺) が通った棟を崩す (シェーダの形と同じ式・0.15 秒ごと)。幕は布なので棟を壊さない
+    private static double _crushAt;
+    private static void Crush(float t)
+    {
+        if (!FlightCity.CrushOwner) return;
+        double now = FlightWire.Mono();
+        if (now < _crushAt) return;
+        _crushAt = now + 0.15;
+        float g = FlightCity.Ground;
+        switch (Kind)
+        {
+            case Roots:
+            {
+                if (t < RootCrawl || t > RootCrawl + RootRise + RootHold) return;
+                float e = Math.Min(1f, (t - RootCrawl) / RootRise);
+                e = 1f - (1f - e) * (1f - e);
+                for (int i = 0; i < RootOx.Length; i++)
+                {
+                    float Hf = _target.y - g + RootOver + 40f * Frac(i * 0.37f);
+                    float ax = _target.x + RootOx[i], az = _target.z + RootOz[i];
+                    float dx = -RootOx[i] * 0.65f, dy = Hf, dz = -RootOz[i] * 0.65f;
+                    float Ld = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+                    dx /= Ld; dy /= Ld; dz /= Ld;
+                    float xx = dy, xy = -dx, xl = MathF.Sqrt(xx * xx + xy * xy);
+                    if (xl < 1e-4f) { xx = 1f; xy = 0f; xl = 1f; }
+                    xx /= xl; xy /= xl;
+                    float bowK = 70f + 50f * MathF.Sin(i * 2.1f);
+                    Vector3 prev = default; bool have = false;
+                    for (int j = 0; j <= 5; j++)
+                    {
+                        float sj = j / 5f;
+                        float al = sj * Ld - (1f - e) * Ld * 1.05f;
+                        if (al < 0f) continue;
+                        float bw = MathF.Sin(sj * MathF.PI) * bowK;
+                        var q = V3(ax + dx * al + xx * bw, g + dy * al + xy * bw, az + dz * al);
+                        if (have) FlightCity.CrushCapsule(prev, q, RootR[i] * 1.3f, _origin);
+                        prev = q; have = true;
+                    }
+                }
+                return;
+            }
+            case Encoffin:
+            {
+                float te = CofGather + CofClose;
+                if (t < CofGather * 0.4f || t > te + CofSeal) return;
+                Frame(out float ux, out float uz);
+                float c = Math.Clamp((t - CofGather) / CofClose, 0f, 1f);
+                c = c * c * (3f - 2f * c);
+                float h = CofHalf0 + (CofHalf1 - CofHalf0) * c;
+                const float wall = 46f, half = 132f; // 立った棺の厚みの半分 (38 × 2.2 / 2 + 余裕)・高さの半分 (120 × 2.2 / 2)
+                float ylo = _target.y - half, yhi = _target.y + half;
+                // 四方の壁: 向き u の 2 枚 (a = ±h) と v の 2 枚 (b = ±h)
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    FlightCity.CrushBox(V3(_target.x + ux * h * s, 0f, _target.z + uz * h * s), ux, uz, wall, h + wall, ylo, yhi, _origin);
+                    FlightCity.CrushBox(V3(_target.x - uz * h * s, 0f, _target.z + ux * h * s), ux, uz, h + wall, wall, ylo, yhi, _origin);
+                }
+                // 蓋が下りて封じる時: 閉じた箱の中で蓋の高さを超える棟も押し潰す
+                if (t >= te - 0.2f) FlightCity.CrushBox(V3(_target.x, 0f, _target.z), ux, uz, h, h, _target.y + CofHalfH - 30f, 1e6f, _origin);
+                return;
+            }
+            case Procession:
+            {
+                if (t < ProForm || t > ProForm + ProCharge) return;
+                ProLine(t, out var head, out var tail);
+                FlightCity.CrushCapsule(tail, head, ProWide * 0.5f + 70f, _origin);
+                return;
+            }
+        }
     }
 
     // 席の人の船が儀に触れたか (シェーダの形と同じ式)

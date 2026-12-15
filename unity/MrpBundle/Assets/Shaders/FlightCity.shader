@@ -1074,11 +1074,81 @@ Shader "MRP/FlightCity"
                 return c;
             }
 
-            // 切る線の断面 (材質 7)。街が帯ごとにずれたり升ごとに上下したりした時に見える、建物と地面の切り口。
-            // 建物 (色 g = 壁の作り): uv = (線に沿った長さ・地面からの高さ) を壁と同じ縮尺で持つので、床の板が窓の段にそろう。
-            //   階ごとの床の板と間仕切りの間に、切り開かれた部屋が奥行きごと見える (明かりの点く割合と色は窓と同じ決まり)。
-            // 地面の下 (色 g = 0): uv = (線に沿った世界の長さ・地面からの深さ (負))。舗装・路盤・土の層・岩盤と、杭・埋設管・共同溝。
-            float3 CutFace(v2f i, float fac, float seed, float litRatio, out float alb)
+            // 割れて開いた部屋の内装の色 (塗った壁・羽目板・壁紙)。部屋ごとに 1 つ
+            float3 InteriorPaint(float h)
+            {
+                return h < 0.3 ? float3(0.78, 0.75, 0.69) : h < 0.48 ? float3(0.74, 0.64, 0.52) : h < 0.6 ? float3(0.56, 0.63, 0.53)
+                     : h < 0.72 ? float3(0.53, 0.58, 0.66) : h < 0.82 ? float3(0.75, 0.58, 0.57) : float3(0.47, 0.32, 0.21);
+            }
+
+            // なめらかな値ノイズ (升の角の値を滑らかにつなぐ・升目の四角が見えない)
+            float RubbleNoise(float2 p)
+            {
+                float2 g = floor(p), f = frac(p);
+                float2 u = f * f * (3.0 - 2.0 * f);
+                return lerp(lerp(Hash12(g), Hash12(g + float2(1.0, 0.0)), u.x), lerp(Hash12(g + float2(0.0, 1.0)), Hash12(g + 1.0), u.x), u.y);
+            }
+
+            // 不揃いな多角形の網: 一番近い点と 2 番目に近い点までの距離・一番近い点の升
+            void Voro(float2 p, out float f1, out float f2, out float2 id)
+            {
+                float2 g = floor(p), f = frac(p);
+                f1 = 8.0; f2 = 8.0; id = g;
+                for (int y = -1; y <= 1; y++)
+                    for (int x = -1; x <= 1; x++)
+                    {
+                        float2 o = float2(x, y);
+                        float2 r = o + float2(Hash12(g + o), Hash12(g + o + 17.3)) * 0.85 + 0.075 - f;
+                        float d = dot(r, r);
+                        if (d < f1) { f2 = f1; f1 = d; id = g + o; }
+                        else if (d < f2) f2 = d;
+                    }
+                f1 = sqrt(f1); f2 = sqrt(f2);
+            }
+
+            // 砕けたコンクリートの面 (瓦礫・塊の割れ口)。c = 照らした後の色。
+            // 粉をかぶった灰色が夜の街の赤い照り返しを受けた明るさに、3 つの大きさのなめらかなむら (割れた面の起伏 3 m・
+            // 汚れ 0.8 m・骨材の粒 0.25 m)。1.4 m ほどの不揃いな多角形の縁のところどころに細いひびが走り、
+            // 多角形のいくつかは建物の中身のかけら (塗った漆喰・タイル・木・布・紙) になる。遠くは細かい物から平均へ寄せる
+            float3 RubbleConcrete(float3 c, float3 wp, float3 n, float dist)
+            {
+                float3 an = abs(n);
+                float2 p = an.y > 0.6 ? wp.xz : (an.x > an.z ? wp.zy : wp.xy);
+                float far = saturate(dist / 900.0);
+                float n1 = RubbleNoise(p * 0.33), n2 = RubbleNoise(p * 1.25 + 5.1), n3 = RubbleNoise(p * 4.0 + 9.7);
+                float tone = (0.66 + 0.5 * n1) * lerp(0.8 + 0.4 * n2, 1.0, far) * lerp(0.84 + 0.32 * n3, 1.0, saturate(far * 3.0));
+                float3 light = c * 0.25 + float3(0.12, 0.075, 0.075) * (0.75 + 0.35 * saturate(n.y));
+                float3 dusty = light * tone;
+                if (far > 0.999) return dusty;
+                float f1, f2; float2 id;
+                Voro(p / 1.4, f1, f2, id);
+                float edge = f2 - f1;
+                float crack = (1.0 - smoothstep(0.0, 0.03, edge)) * step(0.72, Hash12(id + 1.9)) * (1.0 - far);
+                float hk = Hash12(id + 4.4);
+                // かけらは多角形の芯だけ・輪郭はむらで崩す (平らな面に貼った模様に見えないように少なく)
+                float frag = step(Hash12(id + 11.3), 0.05) * smoothstep(0.16, 0.26, edge + 0.12 * (n2 - 0.5) + 0.08 * (n3 - 0.5)) * (1.0 - far);
+                float3 alb = hk < 0.3 ? InteriorPaint(Hash12(id + 1.7)) : hk < 0.5 ? float3(0.62, 0.6, 0.56) * (0.8 + 0.3 * Hash12(id + 3.2))
+                           : hk < 0.68 ? float3(0.42, 0.27, 0.16) : hk < 0.86 ? float3(0.42, 0.12, 0.1) * (0.6 + 0.8 * Hash12(id + 7.1)) + float3(0.0, 0.05, 0.12) * step(0.5, Hash12(id + 5.5))
+                           : float3(0.85, 0.83, 0.78);
+                dusty = lerp(dusty, (alb * 0.8 + 0.12) * light * 2.6 * (0.85 + 0.3 * n3), frag);
+                return dusty * (1.0 - 0.55 * crack);
+            }
+
+            // 崩れた時にまかれた細かい欠片と鉄筋 (材質 7 + 壁の種類 3・色 = 頂点の色)。瓦礫と同じ夜の照り返しを受け、粉で少し白っぽい。
+            // 面ごとに少し明るさを変えて (欠片の割れた面の向き)、遠くでは平均へ寄せる
+            float3 RubbleBit(v2f i, float3 n, float dist, out float alb)
+            {
+                float3 light = float3(0.12, 0.075, 0.075) * (0.75 + 0.35 * saturate(n.y)) * 2.6;
+                float far = saturate(dist / 900.0);
+                float face = lerp(0.78 + 0.44 * Hash12(n.xz * 13.1 + n.y * 7.3), 1.0, far); // 平らな面ごとに 1 つの明るさ
+                face *= 0.85 + 0.3 * RubbleNoise(i.wp.xz * 1.7 + i.wp.y);
+                float3 c = lerp(i.col.rgb, float3(0.6, 0.58, 0.55), 0.22) * light * face;
+                alb = 0.3;
+                return c;
+            }
+
+            // open = 割れて外れた塊の割れ口 (電気は切れているが、壁が無くなった部屋に外の明かりと火の照り返しが差し込み、内装と家具が見える)
+            float3 CutFace(v2f i, float fac, float seed, float litRatio, float open, out float alb)
             {
                 float md = MonsterShade(i.wp.xz);
                 float3 amb = float3(0.24, 0.11, 0.12) * min(1.0 - 0.6 * _MrpCity.x, 1.0 - 0.9 * md) * _MrpCity.z;
@@ -1166,6 +1236,7 @@ Shader "MRP/FlightCity"
                 }
                 // 部屋: 点いていれば灯の色で奥まで見え、消えていれば街の明かりが浅く差すだけ
                 float3 room = pane * rv * 0.8 * bright * lit * i.power * _MrpCity.z + amb * 0.22 * rv * (1.0 - lit * i.power);
+                if (open > 0.5) room = InteriorPaint(Hash12(id * 0.71 + seed * 5.3)) * rv * (amb * 1.7 + float3(0.05, 0.02, 0.012) * (0.6 + 0.4 * h));
                 // 天井裏: 暗い隙間に配管の点
                 float pipe = step(0.78, Hash12(float2(floor(q.x * 2.2), id.y + seed)));
                 float3 gap = amb * (0.06 + 0.5 * pipe * (1.0 - far));
@@ -1318,7 +1389,9 @@ Shader "MRP/FlightCity"
                     if (_MrpFltWx.z > 0.0) c = WetGround(c, i.wp, i.uv, max(max(gfw.x, gfw.y), 1e-3), gcls >= 0.0);
                     albedo *= 2.0; // 閃光は近くの強い光なので、暗い路面でも照らされた形が分かる程度に
                 }
-                else if (mat > 6.5) c = CutFace(i, fac, seed, litRatio, albedo);
+                // 塊の割れ口も同じ断面の描き方。割れた棟の部屋は電気が切れて暗く、床版の筋と空洞だけが見える
+                else if (mat > 6.5 && i.wcls > 2.5) c = RubbleBit(i, n, dist, albedo);
+                else if (mat > 6.5) c = CutFace(i, fac, seed, i.ruin.x > 0.5 ? 0.0 : litRatio, i.ruin.x > 0.5 ? 1.0 : 0.0, albedo);
                 else if (mat > 5.5) c = PropColor(i.wp, n, i.col, i.uv, i.power);
                 else
                 {
@@ -1361,14 +1434,24 @@ Shader "MRP/FlightCity"
                     float pw = mat > 2.5 && mat < 3.5 ? 40.0 : (glassy > 0.9 ? 260.0 : 90.0);
                     c += BossSpec(i.wp, n, vd, pw) * glassy * (1.0 - i.ruin.y);
                 }
-                // 崩れた瓦礫は粉をかぶって暗く鈍い色
-                c = lerp(c, c * 0.35 + float3(0.03, 0.022, 0.024), i.ruin.y * (mat < 1.5 ? 1.0 : 0.0));
+                // 崩れた瓦礫は粉をかぶって暗く鈍い色。割れたコンクリートの面には、砕けた骨材の大小のむらと細いひびが出る
+                // (塊の割れ口 = 材質 7 で塊の印 ruin.x を持つ面も同じ)
+                float rubbleK = i.ruin.y * (mat < 1.5 || (mat > 6.5 && i.wcls < 2.5 && i.ruin.x > 0.5) ? 1.0 : 0.0);
+                UNITY_BRANCH
+                if (rubbleK > 0.0) c = lerp(c, RubbleConcrete(c, i.wp, n, dist), rubbleK);
                 // 瓦礫の中でくすぶる火 (崩れ終わってから点き、ゆっくり明滅する)
-                if (i.ruin.y > 0.0 && mat < 1.5)
+                if (i.ruin.y > 0.0 && (mat < 1.5 || (mat > 6.5 && i.wcls < 2.5 && i.ruin.x > 0.5)))
                 {
-                    float2 cell = floor(i.wp.xz / 2.5) + floor(i.wp.y / 2.5) * 17.0;
-                    float hot = step(Hash12(cell), 0.07) * (0.5 + 0.5 * sin(_Time.y * (1.3 + 2.0 * Hash12(cell + 3.1)) + Hash12(cell + 9.2) * 6.3));
-                    c += float3(1.0, 0.3, 0.06) * hot * 0.55 * i.ruin.y * saturate(1.0 - dist / 1500.0);
+                    // 熾火: 面に沿った 1.6 m の升のところどころに、小さな丸い赤い火が残る (中心ほど明るく、縁は暗く冷める)
+                    float3 an = abs(n);
+                    float2 ep = an.y > 0.6 ? i.wp.xz : (an.x > an.z ? i.wp.zy : i.wp.xy);
+                    float2 cell = floor(ep / 1.6);
+                    float2 ctr = (cell + 0.25 + 0.5 * float2(Hash12(cell + 3.7), Hash12(cell + 8.1))) * 1.6;
+                    float er = 0.15 + 0.3 * Hash12(cell + 5.9);
+                    float e2 = dot(ep - ctr, ep - ctr) / (er * er);
+                    float flick = 0.55 + 0.45 * sin(_Time.y * (1.3 + 2.0 * Hash12(cell + 3.1)) + Hash12(cell + 9.2) * 6.3);
+                    float hot = step(Hash12(cell), 0.045) * exp(-e2 * 2.2) * flick;
+                    c += lerp(float3(0.7, 0.08, 0.02), float3(1.0, 0.42, 0.1), saturate(1.0 - e2)) * hot * 0.8 * i.ruin.y * saturate(1.0 - dist / 1200.0);
                 }
                 // 切る線の光 (最終形態の間だけ)
                 UNITY_BRANCH

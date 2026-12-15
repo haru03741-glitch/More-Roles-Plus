@@ -2779,6 +2779,7 @@ MRP_API int32_t mrp_flt_city_shatter(void* p, flt::World* w, int32_t k, float hf
                     ch.vs = b.vs; ch.ground = G;
                     ch.state = 0; ch.shatter = si; ch.bld = k;
                     memcpy(ch.col, col, 4);
+                    { uint32_t hs = H((uint32_t)ci * 2654435761u ^ (uint32_t)k * 40503u); ch.seed[0] = (uint8_t)hs; ch.seed[1] = (uint8_t)(hs >> 8); ch.seed[2] = (uint8_t)(hs >> 16); }
                     ch.faces = (uint8_t)((ix == 0 ? 1 : 0) | (ix == pt.nx - 1 ? 2 : 0) | (iy == 0 ? 4 : 0) | (iy == pt.ny - 1 ? 8 : 0) | (iz == 0 ? 16 : 0) | (iz == pt.nz - 1 ? 32 : 0));
                     // 下の塊: 箱の中は 1 つ下の層・一番下の層は地面 (-1) か、下にある別の箱の塊
                     ch.below = iy > 0 ? ci - pt.nz * pt.nx : -1;
@@ -2819,7 +2820,8 @@ MRP_API int32_t mrp_flt_city_shatter(void* p, flt::World* w, int32_t k, float hf
     int dir = dir16 < 0 ? (int)(H((uint32_t)k * 2654435761u) & 15) : (dir16 & 15);
     float ang = dir * (6.2831853f / 16.0f);
     sh.dir[0] = cosf(ang); sh.dir[1] = sinf(ang);
-    sh.layerH = layerH; sh.bld = k; sh.c0 = base; sh.c1 = base + total; sh.alive = 1; sh.splitLeft = (int)(total * ds); // 割れて増えるのは最初の数まで (余裕の小さい端末は減らす)
+    sh.layerH = layerH; sh.bld = k; sh.c0 = base; sh.c1 = base + total; sh.alive = 1; sh.splitLeft = (int)(total * 2.5f * ds); // 割れて増えるのは最初の数まで (余裕の小さい端末は減らす)
+    sh.bitsLeft = (int)(total * 1.5f * ds);   // 地面を打った塊がまく細かい欠片と鉄筋の数の上限
     // 棟の元の形は隠す (k.w = -0.75 の頂点をシェーダが地面の下へ送る)・障害灯も消す
     for (int32_t i = b.v0; i < b.v1; i++) { V& v = c->mesh[b.mesh].v[i]; v.k[0] = 1; v.k[3] = -0.75f; }
     for (int32_t i = b.l0; i < b.l1; i++) c->lampMesh->v[i].uv[0] = 0;
