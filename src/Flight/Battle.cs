@@ -1094,7 +1094,7 @@ internal static class Battle
         bool show = !Arena.Active;
         _stationsOut.Set(show, show ? BattleStations.Line() : null);
         _gunOut.Set(show, show ? GunLine() : null);
-        if (sec == _shownSec && hull == _shownHull && monster == _shownMonster && show == _shownOn) return;
+        if (sec == _shownSec && hull == _shownHull && monster == _shownMonster && show == _shownOn) { _readout.Keep(show); return; }
         _shownSec = sec; _shownHull = hull; _shownMonster = monster; _shownOn = show;
         _readout.Set(show, new Text("Battle.Readout").With("sec", sec).With("hull", hull).With("monster", monster), Left / Mathf.Max(DurationSec, 1f));
     }

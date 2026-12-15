@@ -33,6 +33,20 @@ public sealed class HudReadout
         life.OnRelease(Destroy);
     }
 
+    // 字とゲージはそのままで、出すか隠すかだけを確かめ直す。HUD の子がまとめて出し直される (写真の画面から戻る・会議の後) と
+    // 隠した札も出てしまうので、字の変わらない間も毎回呼ぶ
+    public void Keep(bool on)
+    {
+        var map = MapBehaviour.Instance;
+        on &= !(map && map.IsOpen) && !ExileController.Instance && !MeetingHud.Instance;
+        if (!_root) return;
+        if (_root.activeSelf == on && _on == on) return;
+        if (on) Ensure();
+        _root.SetActive(on);
+        _on = on;
+        Relayout();
+    }
+
     // on = 出すか・text = 字 (色の札も可)・fill = ゲージ (0〜1、負なら出さない)
     public void Set(bool on, string text = null, float fill = -1f)
     {

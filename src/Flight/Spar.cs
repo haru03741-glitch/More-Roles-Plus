@@ -604,7 +604,7 @@ internal static unsafe class Spar
         }
         int sec = Mathf.CeilToInt(Left);
         int hull = Mathf.CeilToInt(HullHp / Battle.HullMax * 100f), monster = Mathf.CeilToInt(MonsterHp / Battle.MonsterMax * 100f);
-        if (sec == _shownSec && hull == _shownHull && monster == _shownMonster) return;
+        if (sec == _shownSec && hull == _shownHull && monster == _shownMonster) { _readout.Keep(!Arena.Active); return; }
         _shownSec = sec; _shownHull = hull; _shownMonster = monster;
         float span = Duration > 0f ? Duration : Battle.DurationSec;
         // 練習戦は 3D の中だけなので、2D の札は出さない (3D の画面 FlightHud が出す)
