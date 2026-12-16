@@ -19,6 +19,7 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
     public override Text Name => new("Samurai.Name");
     public override string Reading => "さむらい";
     public override Epithet Epithet => Epithet.Wayfinder;
+    public override int MaxCount => 1; // 特別枠は同じ二つ名から 1 試合に 1 人まで
     public override bool AnnounceEpithet => AnnounceSlot;
     public override Text Blurb => new("Samurai.Blurb");
     public override HelpSection[] HelpSections => new HelpSection[]

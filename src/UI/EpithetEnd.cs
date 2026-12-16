@@ -34,7 +34,7 @@ internal static class EpithetEnd
             _roleId = role.Id;
             _epithet = role.Epithet.ToString();
             // 役職が単独で勝った = 修羅の道 (守の道は勝った陣営と一緒に勝つ)
-            _blood = r.Role != null && r.Role.Id == role.Id;
+            _blood = r.Role != null && r.Role.Id == role.Id && EpithetLook.Of(role.Epithet) is { HasBlood: true };
             return;
         }
     }

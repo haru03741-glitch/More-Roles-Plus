@@ -5,4 +5,5 @@ public enum Epithet
 {
     None,
     Wayfinder, // 航路守 (クルー側の二つ名・航法の星が主題)
+    Brigade,   // 蝕星旅団 (インポスター側の二つ名・天体の災いが主題)
 }

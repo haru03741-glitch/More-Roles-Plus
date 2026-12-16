@@ -69,7 +69,9 @@ internal static class EpithetIntro
         // 「あなたのロールは」は印と見出しに重なるので消す
         if (intro.YouAreText) intro.YouAreText.gameObject.SetActive(false);
         _name = Clone(src, tf, "EpithetName", layer);
-        _name.text = "【" + Tr.Get(role.Id + ".Epithet") + "】";
+        string epi = Tr.Get(role.Id + ".Epithet");
+        // 二つ名が役職名と同じなら下の行は出さない (同じ字が 2 つ並ぶ)
+        _name.text = epi == Tr.Get(role.Id + ".Name") ? "" : "【" + epi + "】";
         _name.fontSize = src.fontSize * 1.25f;
         _name.fontStyle = FontStyles.Bold;
         _name.color = Color.white; // 元の字の色 (役職の色) がグラデーションに掛かるので白に

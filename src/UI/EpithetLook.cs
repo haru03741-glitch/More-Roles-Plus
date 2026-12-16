@@ -19,8 +19,10 @@ internal sealed class EpithetLook
     public Epithet Id;
     public Color NameA, NameB;          // 二つ名の字のグラデーション (外の側 → 中央の側)
     public Color BloodA, BloodB;        // 単独で勝った時の字 (持たない二つ名は NameA/B と同じ)
+    public bool HasBlood;               // 単独で勝った時の版 (赤黒い空と欠けた印) を持つか
     public Color Title;                 // 発表の見出し (二つ名の総称) の字
     public string AnnounceHex;          // 全員への知らせの、二つ名の名前の色
+    public string AnnounceKey = "Epithet.Announce"; // 全員への知らせの文
     public float[] Hues;                // 光が巡る 3 色 (r, g, b × 3)
     public bool Hidden;                 // 正体を隠す側: 名札の飾りは役職が見える人の画面だけ
     public SkyMaker Sky;
@@ -44,6 +46,7 @@ internal sealed class EpithetLook
     private static readonly EpithetLook Wayfinder = new()
     {
         Id = Epithet.Wayfinder,
+        HasBlood = true,
         NameA = FxMath.Rgba(0.5f, 0.78f, 1f, 1f),
         NameB = FxMath.Rgba(1f, 0.6f, 0.82f, 1f),
         BloodA = FxMath.Rgba(1f, 0.45f, 0.4f, 1f),
@@ -63,9 +66,33 @@ internal sealed class EpithetLook
         },
     };
 
+    // 蝕星旅団: 皆既の蝕の空・コロナの白金 → 血の紅・役職名の上で蝕の円の縁に一点の光が灯り、おりんが鳴る。
+    // インポスター側なので、名札の飾りは役職が見える人の画面だけ
+    private static readonly EpithetLook Brigade = new()
+    {
+        Id = Epithet.Brigade,
+        NameA = FxMath.Rgba(1f, 0.86f, 0.62f, 1f),
+        NameB = FxMath.Rgba(0.95f, 0.24f, 0.22f, 1f),
+        BloodA = FxMath.Rgba(1f, 0.86f, 0.62f, 1f),
+        BloodB = FxMath.Rgba(0.95f, 0.24f, 0.22f, 1f),
+        Title = FxMath.Rgba(1f, 0.84f, 0.76f, 1f),
+        AnnounceHex = "#ff9a72",
+        AnnounceKey = "Epithet.Announce.Brigade",
+        Hues = new[] { 1f, 0.78f, 0.42f, 0.86f, 0.1f, 0.18f, 0.48f, 0.12f, 0.42f },
+        Hidden = true,
+        Sky = (p, x, y, z, w, h, blood, layer, mh, ma) => EclipseSky.Make(p, x, y, z, w, h, layer, mh, ma).Root,
+        Strike = (p, x, y, z, layer, w, h, sx, sy) =>
+        {
+            EclipseSky.FlareLatest(z);
+            Hearing.Self("rite_orin", 0.8f);
+        },
+        AccentAt = 1.0f,
+    };
+
     internal static EpithetLook Of(Epithet e) => e switch
     {
         Epithet.Wayfinder => Wayfinder,
+        Epithet.Brigade => Brigade,
         _ => null,
     };
 

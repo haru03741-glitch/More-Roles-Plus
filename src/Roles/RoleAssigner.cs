@@ -591,11 +591,11 @@ public static class AssignPlan
     // 配り方で配ってよい役職。幽霊になってから付く役職は本編が配る。MRP の役職を切った時は本編の役職だけ
     private static bool Usable(RoleBase r) => !r.AssignedOnDeath && (r.IsVanilla || RoleSettings.Enabled) && r.AllowedOnMap();
 
-    // 同時に出ない組 (どちらの側に書いてあっても)
+    // 同時に出ない組 (どちらの側に書いてあっても)。特別枠は同じ二つ名から 1 人まで (航路守と旅団の対は出てよい)
     private static bool Conflicts(RoleBase role, List<RoleBase> chosen)
     {
         foreach (var c in chosen)
-            if (FixedPair(role, c) || PickedPair(role, c)) return true;
+            if (FixedPair(role, c) || PickedPair(role, c) || (role.Epithet != Epithet.None && c.Epithet == role.Epithet)) return true;
         return false;
     }
 

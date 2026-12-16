@@ -196,6 +196,8 @@ Samurai.FallKills: Non-Impostors cut before falling to Carnage
 Samurai.CarnageShare: Cuts needed to win on Carnage (share of players alive when you fell)
 Samurai.AnnounceSlot: Tell everyone a Wayfinder is in the match (without saying who)
 Epithet.Announce: A {name} sails with this crew
+Epithet.Brigade: Eclipse Brigade
+Epithet.Announce.Brigade: The {name} lurks aboard this ship
 Samurai.AnnounceFall: Tell everyone when the Samurai falls
 Samurai.SlashRange: Slash Range
 Samurai.CutRestore: Cut Doors and Rifts Return
@@ -2531,6 +2533,8 @@ Abyss.Sacrifice.Short: Take a nearby player as a sacrifice
 Abyss.Needed: Sacrifices to gather
 Abyss.NeededSmall: Sacrifices with 7 or fewer players
 Abyss.Strength: Monster strength
+Abyss.AnnounceSlot: Tell everyone an Eclipse Brigade member is in the match (without saying who)
+Abyss.Epithet: Abyss Invisible
 Abyss.Extra: Extra Sacrifices Allowed
 Abyss.CooldownMul: Sacrifice cooldown (kill cooldown multiplier)
 Abyss.MeetingCount: Sacrifices: {n} (rite needs {max})

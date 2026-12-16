@@ -23,6 +23,8 @@ public sealed class Abyss : RoleBase
     public override string Reading => "すがたなきしんえん";
     public override Text Blurb => new("Abyss.Blurb");
     public override int MaxCount => 1;
+    public override Epithet Epithet => Epithet.Brigade;
+    public override bool AnnounceEpithet => AnnounceSlot;
     public override HelpSection[] HelpSections => new HelpSection[] { new("Abyss.Sacrifice", "abyss_sacrifice"), new("Abyss.Rite", "abyss_sacrifice") };
 
     // 儀式と化物への移り変わりが入るまでは、設定と普通の割り当てに出さない
@@ -35,6 +37,7 @@ public sealed class Abyss : RoleBase
     public static readonly IntOpt NeededSmall = new("Abyss.NeededSmall", 2, 1, 6);
     // 化物との戦いの化物の強さ (耐久と、技・吐く弾の傷をまとめて掛ける倍率)
     public static readonly IntOpt Strength = new("Abyss.Strength", 100, 50, 200, 10, "%");
+    public static readonly BoolOpt AnnounceSlot = new("Abyss.AnnounceSlot", true);
     internal static float StrengthMul => Strength / 100f;
     public static readonly IntOpt Extra = new("Abyss.Extra", 2, 0, 3);
     public static readonly FloatOpt CooldownMul = new("Abyss.CooldownMul", 1.3f, 1f, 3f, 0.1f, "x");
