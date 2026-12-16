@@ -23,6 +23,7 @@ public static class Captive
         public Vector2 At;    // 囚われた場所 (ホストは囚えた時から・客は場所が明かされてから)
         public bool HasAt;
         public bool Shown;    // 場所が全員に明かされた
+        public int DoneAtTake; // 囚われた時に終えていたタスクの数 (囚われの間に終えた分を半分に数える)
     }
 
     private static readonly Dictionary<byte, Entry> Taken = new();
@@ -160,7 +161,7 @@ public static class Captive
         var t = PortKit.ById(id);
         if (!t || t.Data == null || t.Data.IsDead) return;
         Ensure();
-        Taken[id] = new Entry { By = by };
+        Taken[id] = new Entry { By = by, DoneAtTake = TasksDone(t.Data) };
         // 本編の追放の死に方を借りる (死体が出ない)。倒された出来事も追放の出来事も起こさない
         PortKit.Vanishing = id;
         try { t.Exiled(); }
@@ -182,6 +183,38 @@ public static class Captive
         Plugin.Logger.LogInfo($"[Captive] take {id} by {by}");
         try { OnTaken?.Invoke(by, id); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Captive.OnTaken: {e}"); }
+    }
+
+    // ---- タスクの重み: 囚われの間に終えたタスクは半分だけクルーの進みに数える ----
+    // 囚われの人は幽霊と同じに壁を抜けて速くタスクをこなせるので、そのまま数えると生贄にされた方が得になる。
+    // 全員の端末で同じに出る (タスクの完了と囚われは全員へ届く)。戻ると全部を数え直す。
+
+    private static int TasksDone(NetworkedPlayerInfo d)
+    {
+        if (d == null || d.Tasks == null) return 0;
+        int n = 0;
+        for (int i = 0; i < d.Tasks.Count; i++) { var t = d.Tasks[i]; if (t != null && t.Complete) n++; }
+        return n;
+    }
+
+    // 数えないタスクの数 (囚われの人ごとに、囚われの間に終えた分の半分・切り捨て)
+    internal static int TaskDiscount()
+    {
+        if (Taken.Count == 0) return 0;
+        int off = 0;
+        foreach (var kv in Taken)
+        {
+            var d = PortKit.ById(kv.Key)?.Data;
+            if (d == null || d.Disconnected || !d.Role || !d.Role.TasksCountTowardProgress) continue;
+            int since = TasksDone(d) - kv.Value.DoneAtTake;
+            if (since > 1) off += since / 2;
+        }
+        return off;
+    }
+
+    private static void RecountTasks()
+    {
+        if (GameData.Instance) GameData.Instance.RecomputeTaskCounts();
     }
 
     // ---- 場所を明かす (会議が終わるたびに、まだの分を。役職が早く明かすこともできる) ----
@@ -268,6 +301,7 @@ public static class Captive
     private static void OnFree(byte id, Vector2 at)
     {
         if (!Taken.Remove(id)) return;
+        RecountTasks();
         var p = PortKit.ById(id);
         if (p && p.Data != null && !p.Data.Disconnected)
         {
@@ -302,6 +336,7 @@ public static class Captive
     internal static void Forget(byte id)
     {
         if (Taken.Count == 0 || !Taken.Remove(id, out var e)) return;
+        RecountTasks();
         var p = PortKit.ById(id);
         if (p && p.AmOwner) LocalHeld = false;
         Plugin.Logger.LogInfo($"[Captive] forget {id}");

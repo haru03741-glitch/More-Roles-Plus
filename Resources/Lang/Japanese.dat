@@ -2543,7 +2543,8 @@ Abyss.Sacrifice: 生贄
 Abyss.Sacrifice.Help: 近くの人を生贄にします。生贄にされた人は死体を残さずに消え、会議では行方不明として並びます。場所は次の会議の後に全員へ明かされます。納棺師が追放されるか倒されると、生贄にされた人は元の場所へ生きて戻ります。普通のキルはできません。
 Abyss.Sacrifice.Short: 近くの人を生贄として囚える
 Abyss.Needed: 集める生贄の数
-Abyss.NeededSmall: 7 人以下の時の生贄の数
+Abyss.NeededSmall: 9 人以下の時の生贄の数
+Abyss.NeededLarge: 15 人以上の時の生贄の数
 Abyss.Strength: 化物の強さ
 Abyss.AnnounceSlot: 蝕星旅団がいることを試合の始めに全員へ知らせる (誰かは伏せる)
 Abyss.Epithet: 姿なき深淵
@@ -2594,7 +2595,7 @@ Casket.Mate.Right: あなたは右側・{name} が左側
 Captive.Missing: 行方不明
 Captive.Taken: 囚われた。囚えた者が倒れれば戻れる
 Captive.Freed: 解き放たれた
-Captive.Header: 囚われている。囚えた者が倒れれば戻れる。タスクは進められる。
+Captive.Header: 囚われている。囚えた者が倒れれば戻れる。タスクは進められるが、囚われの間は半分しか数えられない。
 Kin.Offer: 棺の中に化物から取引が届いた。応じると化物の眷属になり、化物が勝てば一緒に勝つ。化物が退けられると、一緒に連れて行かれる。応じたことは誰にも知られない。
 Kin.OfferLine: 化物の取引 あと {sec} 秒 (答えなければ拒む)
 Kin.Accept: 応じる

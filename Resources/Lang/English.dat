@@ -2543,7 +2543,8 @@ Abyss.Sacrifice: Sacrifice
 Abyss.Sacrifice.Help: Takes a nearby player as a sacrifice. They vanish without a body and are listed as missing in meetings. The place is revealed to everyone after the next meeting. If the Encoffiner is ejected or killed, the sacrificed players return alive where they were taken. The Encoffiner cannot kill normally.
 Abyss.Sacrifice.Short: Take a nearby player as a sacrifice
 Abyss.Needed: Sacrifices to gather
-Abyss.NeededSmall: Sacrifices with 7 or fewer players
+Abyss.NeededSmall: Sacrifices with 9 or fewer players
+Abyss.NeededLarge: Sacrifices with 15 or more players
 Abyss.Strength: Monster strength
 Abyss.AnnounceSlot: Tell everyone an Eclipse Brigade member is in the match (without saying who)
 Abyss.Epithet: Abyss Invisible
@@ -2594,7 +2595,7 @@ Casket.Mate.Right: You have the right side · {name} has the left
 Captive.Missing: Missing
 Captive.Taken: You have been taken. You return when your captor falls
 Captive.Freed: You are free
-Captive.Header: You are being held. You return when your captor falls. You can still do tasks.
+Captive.Header: You are being held. You return when your captor falls. You can still do tasks, but they count half while you are held.
 Kin.Offer: Inside the coffin, the monster offers you a deal. Accept and you become its kin: you win if the monster wins, and you are taken away with it if it is driven off. No one will know you accepted.
 Kin.OfferLine: The monster's deal: {sec}s left (no answer means refusal)
 Kin.Accept: Accept

@@ -33,6 +33,7 @@ public sealed class Abyss : RoleBase
 
     public static readonly IntOpt Needed = new("Abyss.Needed", 3, 1, 6);
     public static readonly IntOpt NeededSmall = new("Abyss.NeededSmall", 2, 1, 6);
+    public static readonly IntOpt NeededLarge = new("Abyss.NeededLarge", 4, 1, 6);
     // 化物との戦いの化物の強さ (耐久と、技・吐く弾の傷をまとめて掛ける倍率)
     public static readonly IntOpt Strength = new("Abyss.Strength", 100, 50, 200, 10, "%");
     public static readonly BoolOpt AnnounceSlot = new("Abyss.AnnounceSlot", true);
@@ -44,8 +45,10 @@ public sealed class Abyss : RoleBase
     public static readonly FloatOpt PullSeconds = new("Abyss.PullSeconds", 2.5f, 1f, 10f, 0.5f, "s");
     public static readonly FloatOpt PeelStun = new("Abyss.PeelStun", 5f, 0f, 15f, 0.5f, "s");
 
-    // この人数以下で始まった試合は「少人数の時の生贄の数」を使う
-    private const int SmallRoom = 7;
+    // この人数以下で始まった試合は「少人数の時の生贄の数」を、LargeRoom 人以上は「大人数の時の生贄の数」を使う。
+    // 生贄にできる人の数に合わせて、集める数を部屋の大きさで分ける
+    private const int SmallRoom = 9;
+    private const int LargeRoom = 15;
 
     private const float SiteReach = 1.1f;   // 儀式を始められる、生贄の場からの距離
     private const float PeelReach = 1.3f;   // 引き剥がせる、深淵からの距離
@@ -150,7 +153,9 @@ public sealed class Abyss : RoleBase
     public override void OnAssigned()
     {
         int players = GameData.Instance ? GameData.Instance.PlayerCount : 15;
-        _needed = players <= SmallRoom ? System.Math.Min(Needed, NeededSmall) : Needed;
+        _needed = players <= SmallRoom ? System.Math.Min(Needed, NeededSmall)
+            : players >= LargeRoom ? System.Math.Max(Needed, NeededLarge) : Needed;
+        _needed = System.Math.Min(_needed, SiteMax);
         AddAbility(new Ability(new Text("Abyss.Sacrifice"), "abyss_sacrifice")
         {
             Target = AbilityTarget.Player,
