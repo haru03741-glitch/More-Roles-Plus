@@ -657,10 +657,27 @@ void WriteFx(World* w, FrameArgs* a, V3 cam, Q4 camQ, V3 shipV)
                 float dl = len(tc);
                 if (dl > 1e-3f) p = p + tc * (fminf(size * 0.5f, dl * 0.4f) / dl);
             }
-            V3 r = cr * size, u = cu * size;
-            vs[0] = p - r - u; vs[1] = p + r - u; vs[2] = p + r + u; vs[3] = p - r + u;
             float sd = (float)(i & 31) * 2.0f, ux = q.kind == 7 ? -14.0f : -20.0f;
             float uvp[4][2] = { { ux, sd }, { ux + 1.0f, sd }, { ux + 1.0f, sd + 1.0f }, { ux, sd + 1.0f } };
+            if (q.kind == 7 && P[PSmokeLook] > 0.5f)
+            {
+                // 流体シミュレーションを焼いた煙の連番: 寿命の割合でコマを選ぶ (1 つの煙に 32 コマ・次のコマへは 8 段で混ぜる)。
+                // uv.y の 2 ごと = コマ + 32 × 煙の種 (2 つ) + 64 × 向き (16 通り: 45° ずつ回す × 裏返し)・uv.x の 2 ごとの帯 = 混ぜの段。
+                // 煙の塊は枠の 9 割ほどにしか広がらないので、板を少し大きくして前の球と同じ大きさに見せる
+                // 同じ時に出た粒が同じコマで重なると 1 つの丸い塊に見えるので、粒ごとに 0〜6 コマ先から始める
+                uint32_t hs = Hash32((uint32_t)i * 2246822519u + 0x165667b1u);
+                float fr = t * 25.0f + (float)((hs >> 8) & 255) * (6.0f / 255.0f);
+                int f0 = (int)fr;
+                if (f0 > 30) f0 = 30;
+                int mix = (int)((fr - (float)f0) * 8.0f);
+                if (mix > 7) mix = 7;
+                float cell = (float)(f0 + 32 * (int)(hs & 1) + 64 * (int)((hs >> 1) & 15)) * 2.0f, u0 = -24.0f - 2.0f * (float)mix;
+                float uvs[4][2] = { { u0, cell }, { u0 + 1.0f, cell }, { u0 + 1.0f, cell + 1.0f }, { u0, cell + 1.0f } };
+                memcpy(uvp, uvs, sizeof(uvp));
+                size *= 1.25f;
+            }
+            V3 r = cr * size, u = cu * size;
+            vs[0] = p - r - u; vs[1] = p + r - u; vs[2] = p + r + u; vs[3] = p - r + u;
             PutQuad(out, n++, vs, col, uvp);
         }
         else if (q.kind == 2 || q.kind == 3 || q.kind == 5 || q.kind == 6)

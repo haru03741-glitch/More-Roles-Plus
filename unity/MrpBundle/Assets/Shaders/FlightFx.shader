@@ -16,6 +16,8 @@ Shader "MRP/FlightFx"
     Properties
     {
         _Noise ("Noise", 2D) = "gray" {}
+        _SmokeA ("Smoke six-way A (right, top, back, alpha)", 2D) = "black" {}
+        _SmokeB ("Smoke six-way B (left, bottom, front)", 2D) = "black" {}
     }
 
     SubShader
@@ -35,12 +37,15 @@ Shader "MRP/FlightFx"
             #include "UnityCG.cginc"
 
             sampler2D _Noise;
+            sampler2D _SmokeA, _SmokeB; // 流体シミュレーションを焼いた煙の連番 (8 × 8 コマ・2 つの煙 × 32 コマ)
             float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             float4 _MrpCity; // 夜の街 (x = 停電の暗さ 0..1・FlightCity が書く)
             float4 _MrpFltAmb;       // 場所の光の色
             float4 _MrpFltLights[8]; // 一瞬だけ照らす光 4 つ = (位置・届く距離) (色 × 明るさ・0)
             float4 _MrpFltBoss;      // 化物の光の位置・強さ
             float4 _MrpFltBossCol;   // 化物の光の色・届く距離
+            float4 _MrpMatK3;        // y = 周りの光のうち霞の明るい向きから来る割合 (瓦礫の材質と共通)
+            float4 _MrpMatKey;       // xyz = 化物がいない時に霞が明るい向き
 
             struct appdata { float4 vertex : POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; float2 wn : TEXCOORD1; float3 wp : TEXCOORD2; };
@@ -64,6 +69,54 @@ Shader "MRP/FlightFx"
                     l += _MrpFltLights[k * 2 + 1].rgb * (att * att * max(saturate(dot(n, L * rsqrt(d2 + 1e-4)) * (1.0 - wrap) + wrap), through));
                 }
                 return l;
+            }
+
+            // 6 方向の光の地図で煙を照らす時の、光ごとの足し込み: dir = 光の来る向き (単位)・tr/tu/tf = 地図の右・上・手前の世界の向き
+            void SixAdd(inout float3 px, inout float3 nx, inout float3 py, inout float3 ny, inout float3 pz, inout float3 nz, float3 col, float3 dir, float3 tr, float3 tu, float3 tf)
+            {
+                float x = dot(dir, tr), y = dot(dir, tu), z = dot(dir, tf);
+                px += col * max(x, 0.0); nx += col * max(-x, 0.0);
+                py += col * max(y, 0.0); ny += col * max(-y, 0.0);
+                pz += col * max(z, 0.0); nz += col * max(-z, 0.0);
+            }
+
+            // その場の光 (FxLight と同じ光源) を 6 方向の地図 a = (右, 上, 奥, -)・b = (左, 下, 手前, -) で受けた明るさ。
+            // 地図は流体の中の影 (自分の塊に遮られる分) と散乱を焼いてあるので、光に背いた側やこぶの谷が暗くなる
+            float3 SixLight(float3 wp, float4 a, float4 b, float3 tr, float3 tu, float3 tf)
+            {
+                float3 px = 0, nx = 0, py = 0, ny = 0, pz = 0, nz = 0;
+                float3 amb = _MrpFltAmb.rgb * (1.0 - 0.6 * saturate(_MrpCity.x));
+                // 場所の光: 周りから均等に来る分・霞が一番明るい所 (化物のいる方・いなければ焔の明るい方) から低く来る分・上からの空の分。
+                // 瓦礫の材質と同じ向きと割合にする (同じ画面の中で煙と瓦礫の明るい側が揃う)
+                float ks = _MrpMatK3.y;
+                float3 kd = dot(_MrpMatKey.xyz, _MrpMatKey.xyz) > 0.01 ? _MrpMatKey.xyz : float3(0.6, 0.45, -0.66);
+                if (_MrpFltBoss.w > 0.0)
+                {
+                    float3 tb = _MrpFltBoss.xyz - wp;
+                    kd = float3(tb.x, 0.0, tb.z) * rsqrt(max(dot(tb.xz, tb.xz), 1.0));
+                    kd = normalize(kd + float3(0.0, clamp(tb.y * rsqrt(max(dot(tb, tb), 1.0)), 0.25, 0.7), 0.0));
+                }
+                float3 even = amb * (0.34 / 3.0) * (1.0 - ks);
+                px += even; nx += even; py += even; ny += even; pz += even; nz += even;
+                SixAdd(px, nx, py, ny, pz, nz, amb * (0.68 * ks), kd, tr, tu, tf);
+                SixAdd(px, nx, py, ny, pz, nz, amb * 0.2, float3(0, 1, 0), tr, tu, tf);
+                float3 Lb = _MrpFltBoss.xyz - wp;
+                float db = dot(Lb, Lb);
+                float rb = max(_MrpFltBossCol.w, 1.0) * 2.2;
+                SixAdd(px, nx, py, ny, pz, nz, _MrpFltBossCol.rgb * (_MrpFltBoss.w * 0.5 / (1.0 + db / (rb * rb))), Lb * rsqrt(db + 1e-4), tr, tu, tf);
+                float3 inner = 0;
+                [unroll] for (int k = 0; k < 4; k++)
+                {
+                    float3 L = _MrpFltLights[k * 2].xyz - wp;
+                    float r = _MrpFltLights[k * 2].w;
+                    float d2 = dot(L, L);
+                    float att = saturate(1.0 - d2 / (r * r + 1e-3));
+                    float3 c = _MrpFltLights[k * 2 + 1].rgb * (att * att);
+                    SixAdd(px, nx, py, ny, pz, nz, c, L * rsqrt(d2 + 1e-4), tr, tu, tf);
+                    // 塊の中の火 (爆発) は、光に背いた側も内から照らす
+                    inner += c * 0.15;
+                }
+                return px * a.r + nx * b.r + py * a.g + ny * b.g + pz * b.b + nz * a.b + inner;
             }
 
             v2f vert(appdata v)
@@ -137,6 +190,39 @@ Shader "MRP/FlightFx"
                     m = prof * along * (lv > 1.5 && lv < 2.5 ? 0.85 + 0.3 * n1 : flow);
                     // 白い芯は画面の仕上げで強くにじむほど明るく (光の量の重さ)
                     return half4(i.color.rgb * m * (1.0 + _MrpFltHdr * (lv > 1.5 && lv < 2.5 ? 2.4 : 1.0)), 0);
+                }
+                if (i.uv.x < -21.5)
+                {
+                    // 流体シミュレーションを焼いた煙と土煙: mix = 次のコマへ混ぜる段 (0..7)・cell = コマ + 32 × 煙の種 + 64 × 向き。
+                    // 粒ごとに 45° ずつ回して半分は裏返し、地図の右と上の向きも同じだけ回して光を受ける
+                    float mix = floor((-i.uv.x - 23.0) * 0.5);
+                    float cell = floor(i.uv.y * 0.5);
+                    float2 d = float2(i.uv.x + 24.0 + 2.0 * mix, i.uv.y - cell * 2.0) - 0.5;
+                    float f0 = fmod(cell, 32.0), sp = floor(fmod(cell, 64.0) / 32.0), turn = floor(cell / 64.0);
+                    float fx = 1.0 - 2.0 * fmod(turn, 2.0); // -1 = 裏返す
+                    float ang = floor(turn * 0.5) * 0.7853982 + 0.3;
+                    float ca = cos(ang), sa = sin(ang);
+                    float2 tc = float2((ca * d.x + sa * d.y) * fx, -sa * d.x + ca * d.y);
+                    float inside = step(abs(tc.x), 0.5) * step(abs(tc.y), 0.5);
+                    tc = clamp(tc, -0.49, 0.49) + 0.5;
+                    float fa = f0 + 32.0 * sp, fb = fa + step(f0, 30.5);
+                    float2 ua = (float2(fmod(fa, 8.0), 7.0 - floor(fa / 8.0)) + tc) * 0.125;
+                    float2 ub = (float2(fmod(fb, 8.0), 7.0 - floor(fb / 8.0)) + tc) * 0.125;
+                    float k = mix * 0.125;
+                    float4 a = lerp(tex2D(_SmokeA, ua), tex2D(_SmokeA, ub), k);
+                    float4 b = lerp(tex2D(_SmokeB, ua), tex2D(_SmokeB, ub), k);
+                    float3 cr = UNITY_MATRIX_V[0].xyz, cu = UNITY_MATRIX_V[1].xyz;
+                    float3 tf = normalize(_WorldSpaceCameraPos - i.wp);
+                    float3 tr = (cr * ca + cu * sa) * fx, tu = cu * ca - cr * sa;
+                    float3 lit = SixLight(i.wp, a, b, tr, tu, tf);
+                    float al = a.a * inside;
+                    // 頂点の色は乗算済み。寿命の終わりは隠す量が 0 で色だけが残る作りなので、そのまま使うと薄れた煙が後ろを隠さず
+                    // 光だけを足し、大きな粒が重なって光る塊になる。煙は光らないので、隠す量あたりの色 (光を返す割合) に戻して
+                    // 上限を付け、薄れる時は返す光も一緒に薄れる。
+                    // 地図の光は塊の中の影と散乱まで含むので、前の球の描き方 (2.4) より受ける光の和が大きい。同じ明るさの場面で揃う倍率
+                    float cover = i.color.a;
+                    float3 alb = min(i.color.rgb / max(cover, 0.004), 0.45);
+                    return half4(alb * lit * (1.5 * al * cover), cover * al);
                 }
                 if (i.uv.x < -18.5)
                 {

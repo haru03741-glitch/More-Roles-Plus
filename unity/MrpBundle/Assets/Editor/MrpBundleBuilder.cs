@@ -277,6 +277,12 @@ public static class MrpBundleBuilder
             AssetDatabase.DeleteAsset(path);
             var m = new Material(sh) { name = matName };
             if (matName == "flightsky" || matName == "flightfx" || matName == "flightcity" || matName == "flightnight" || matName == "flightgate" || matName == "flightgatecity") m.SetTexture("_Noise", noise);
+            if (matName == "flightfx")
+            {
+                // 煙と土煙の連番 (流体シミュレーションに 6 方向から光を当てて焼いた物)。コマの縁を隣と混ぜない
+                m.SetTexture("_SmokeA", ScanMap("Assets/Textures/smoke6_a.png", TextureWrapMode.Clamp));
+                m.SetTexture("_SmokeB", ScanMap("Assets/Textures/smoke6_b.png", TextureWrapMode.Clamp));
+            }
             if (matName == "flightcity")
             {
                 // 瓦礫と床版の材質 (写真測量の一式を詰めた物)
@@ -430,7 +436,7 @@ public static class MrpBundleBuilder
 
     // 繰り返して貼る材質の地図 (色+高さ / 法線+粗さ+くぼみ)。値は色空間を変えずに読み、斜めから見てもぼけないよう
     // 異方性の縮小版を持たせる。4 つの値を別々に使うので、混ざりにくい形式 (PC = BC7・スマホ = ASTC) にする
-    private static Texture2D ScanMap(string path)
+    private static Texture2D ScanMap(string path, TextureWrapMode wrap = TextureWrapMode.Repeat)
     {
         var importer = (TextureImporter)AssetImporter.GetAtPath(path);
         if (importer == null)
@@ -444,7 +450,7 @@ public static class MrpBundleBuilder
         importer.alphaSource = TextureImporterAlphaSource.FromInput;
         importer.alphaIsTransparency = false;
         importer.mipmapEnabled = true;
-        importer.wrapMode = TextureWrapMode.Repeat;
+        importer.wrapMode = wrap;
         importer.filterMode = FilterMode.Trilinear;
         importer.anisoLevel = 8;
         importer.npotScale = TextureImporterNPOTScale.None;

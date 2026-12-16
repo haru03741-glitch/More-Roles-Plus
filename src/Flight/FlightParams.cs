@@ -43,6 +43,8 @@ internal static class FlightParams
         ("strikeLaunch", 560f), ("strikeSpin", 11f), ("strikeStop", 0.09f), ("strikeStagger", 0.6f), ("strikeCrash", 0.35f), ("strikeCam", 1f),
         // 船の普段の弾がビルを削る割合 (溜め撃ちは 1 のまま)
         ("boltBldMul", 0.25f),
+        // 煙と土煙の描き方 (1 = 流体シミュレーションを焼いた連番・0 = 前の球の描き方。確かめの見比べ用)
+        ("smokeLook", 1f),
     };
 
     internal static readonly float[] Values = MakeValues();

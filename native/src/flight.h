@@ -51,7 +51,7 @@ enum Param
     PCamTilt, PShakeK, PMist,
     PAnchorAim, PAnchorAimResp, PAnchorCam,
     PStrikeLaunch, PStrikeSpin, PStrikeStop, PStrikeStagger, PStrikeCrash, PStrikeCam,
-    PBoltBldMul,
+    PBoltBldMul, PSmokeLook,
     ParamCount
 };
 
