@@ -5,7 +5,8 @@ namespace MoreRolesPlus.Fx;
 
 // 自分のカメラを、自分から見せたい所へゆっくり寄せる (役職から切り離した部品・自分の画面だけの見た目)。
 // 本編のカメラは人を追い続けるので、追う所のずれ (Offset) と映る広さだけを動かす。使い手は終わりに必ず Stop を呼ぶ。
-// 本編の端に寄せた字とボタンは世界のカメラの広さで置き直されて真ん中へずれるので、寄せている間はその置き直しを止める
+// 本編の端に寄せた字とボタンは世界のカメラの広さで置き直されて真ん中へずれるので、寄せている間はその置き直しを止める。
+// 視界の影の板 (ShadowQuad) はカメラの子で元の広さに合わせた大きさなので、引いた分だけ一緒に拡げる (拡げないと画面の中に板の四角い縁が出る)
 internal static class CameraLean
 {
     private static FollowerCamera _follow;
@@ -16,6 +17,8 @@ internal static class CameraLean
     private static bool _on;
     private static readonly List<AspectPosition> Pinned = new();
     private static int _shipGen;
+    private static Transform _shadow;
+    private static Vector3 _shadowBase;
 
     // (x, y) を画面の真ん中へ。zoom = 終わりに映る広さ (1 = そのまま・小さいほど寄る)
     internal static void Begin(float x, float y, float zoom, float seconds)
@@ -36,6 +39,8 @@ internal static class CameraLean
         _size0 = 1f;
         _on = true;
         if (_size == 1f) return;
+        _shadow = hud.ShadowQuad ? hud.ShadowQuad.transform : null;
+        if (_shadow) _shadowBase = _shadow.localScale;
         foreach (var a in Object.FindObjectsOfType<AspectPosition>())
         {
             if (!a || !a.enabled) continue;
@@ -72,6 +77,8 @@ internal static class CameraLean
         if (_follow) _follow.Offset = _baseOffset;
         // 寄せた後に他の物が広さを書き換えていたら、そちらを残す
         if (_cam && FxMath.Abs(_cam.orthographicSize - _setSize) < 0.001f) _cam.orthographicSize = _baseSize;
+        if (_shadow) _shadow.localScale = _shadowBase;
+        _shadow = null;
         _follow = null;
         _cam = null;
         // 広さを戻してから置き直しを再開する
@@ -92,8 +99,10 @@ internal static class CameraLean
         _follow.Offset = FxMath.V2(_baseOffset.x + _x0 * (1f - k) + _x * k - p.x * hold, _baseOffset.y + _y0 * (1f - k) + _y * k - p.y * hold);
         if (_cam && _size != 1f)
         {
-            _setSize = _baseSize * (_size0 + (_size - _size0) * k);
+            float mul = _size0 + (_size - _size0) * k;
+            _setSize = _baseSize * mul;
             _cam.orthographicSize = _setSize;
+            if (_shadow) _shadow.localScale = FxMath.V3(_shadowBase.x * mul, _shadowBase.y * mul, _shadowBase.z);
         }
     }
 }
