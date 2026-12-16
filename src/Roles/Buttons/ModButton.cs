@@ -375,6 +375,14 @@ internal sealed class ModButton
         UpdateHint();
     }
 
+    // 押した瞬間に OnClick が来るようにする (長押しと同じ切り替え・溜めは役職の側が持つ)
+    public void ClickOnPress()
+    {
+        if (!_button) return;
+        if (!_pb) _pb = _button.GetComponent<PassiveButton>();
+        if (_pb) { _pb.OnDown = true; _pb.OnUp = false; }
+    }
+
     // 札はボタンの名前の字を複製して作る (書体・色・縁取りを本編の字と同じにする)
     private void MakeHint(string hint)
     {

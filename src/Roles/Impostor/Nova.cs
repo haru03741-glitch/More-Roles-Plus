@@ -62,6 +62,11 @@ public sealed partial class Nova : RoleBase
     private bool _heardStance;
     private static Vector2 _stickDir = Vector2.right;
     private static bool _stickAimed;   // 射撃スティックを倒した (触れている間は、中心へ戻してもその向きのまま)
+    private static bool _stickPrev;    // 前のフレームで射撃スティックに触れていた
+    private static float _touchLen, _touchStart; // 最後に触れていた指の長さと触れ始めた時刻
+    private float _stanceAt;           // 構えた時刻 (構えたボタンの指をすぐ離しても、しまう合図に取らない)
+    private const float StillCharge = 0.25f; // 倒さずに触れたままこの秒が経てば溜め始める (向きは最後に歩いた方)
+    private const float TapPutAway = 0.2f;   // 構えた後に触れてこの秒より早く離したら構えをしまう
 
     // スマホは射撃スティックで狙う (確かめ用に PC でも出せる)
     private static bool Stick => System.OperatingSystem.IsAndroid() || FireStick.ForceShow;
@@ -72,7 +77,9 @@ public sealed partial class Nova : RoleBase
         {
             Cooldown = () => Cooldown,
             PcMouse = true, // PC は右クリックで構え・左クリックで溜める
-            OnUse = () => { ToggleStance(); return false; },
+            // スマホは押した瞬間に構え、押したままの指がそのまま射撃スティックになる (長押しで溜めて離すと撃つ)
+            ClickOnPress = System.OperatingSystem.IsAndroid(),
+            OnUse = () => { PressButton(); return false; },
         });
         if (IsLocal)
         {
@@ -133,7 +140,14 @@ public sealed partial class Nova : RoleBase
             NovaFx.CancelCharge(n.Player);
         }, perSecond: 4);
 
-    // ボタン: 構える / しまう (溜めている途中なら撃たずにやめる)
+    // ボタン。スマホは押した瞬間に来る: 構えていなければ構え、構えていれば何もしない (押した指で溜める・すぐ離せばしまう)
+    private void PressButton()
+    {
+        if (Stick && _stance && !_charging) return;
+        ToggleStance();
+    }
+
+    // 構える / しまう (溜めている途中なら撃たずにやめる)
     private void ToggleStance()
     {
         if (_charging) { Abort(); EndStance(); return; }
@@ -145,8 +159,9 @@ public sealed partial class Nova : RoleBase
     {
         if (!PortKit.Alive(Player) || !Player.CanMove || RewindPlayback.Active) return false;
         _stance = true;
+        _stanceAt = Time.time;
         _reachFrame = 0;
-        if (Stick) FireStick.Arm(true);
+        if (Stick) FireStick.Arm(true, takeHeld: true);
         return true;
     }
 
@@ -268,10 +283,15 @@ public sealed partial class Nova : RoleBase
         bool right = !stick && Input.GetMouseButton(1);
         bool rightDown = right && !n._rightPrev;
         n._rightPrev = right || MeetingHud.Instance; // 右を押したまま会議が終わっても、押し始めと取らない
+        bool touchEnded = false;
         if (stick)
         {
-            if (FireStick.Touching && FireStick.Held) { _stickDir = FireStick.Dir; _stickAimed = true; }
-            else if (!FireStick.Touching && !n._charging) _stickAimed = false;
+            bool touching = FireStick.Touching;
+            touchEnded = _stickPrev && !touching;
+            _stickPrev = touching;
+            if (touching) { _touchLen = FireStick.TouchedFor; _touchStart = FireStick.TouchedAt; }
+            if (touching && FireStick.Held) { _stickDir = FireStick.Dir; _stickAimed = true; }
+            else if (!touching && !n._charging) _stickAimed = false;
         }
         if (n._charging)
         {
@@ -285,7 +305,10 @@ public sealed partial class Nova : RoleBase
         if (n._byRight && !right) { n.EndStance(); return; }
         if (stick)
         {
-            if (n._stance && _stickAimed && FireStick.Held) n.TryStartCharge();
+            // 倒すか、倒さずに触れたまま少し待つと溜め始める
+            if (n._stance && FireStick.Touching && ((_stickAimed && FireStick.Held) || FireStick.TouchedFor >= StillCharge)) n.TryStartCharge();
+            // 構えた後に触れてすぐ離した: しまう (構えたボタンを押した指は数えない)
+            else if (n._stance && touchEnded && _touchLen < TapPutAway && _touchStart - n._stanceAt > TapPutAway) { n.EndStance(); return; }
         }
         else if (!Minigame.Instance && !MeetingHud.Instance)
         {

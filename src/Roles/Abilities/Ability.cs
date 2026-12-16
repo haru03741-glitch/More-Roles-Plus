@@ -134,6 +134,9 @@ public sealed class Ability
     // PC ではマウスで操作する (構える・撃つ・投げる)。右下にボタンを出さず、待ち時間は手元に出す。スマホはボタンを出す
     public bool PcMouse { get; init; }
 
+    // ボタンを離した時でなく押した瞬間に OnUse を呼ぶ (押したままの指をそのまま次の操作に使う能力)
+    public bool ClickOnPress { get; init; }
+
     public RoleBase Role { get; private set; }
     public int Index { get; private set; }
 
@@ -258,6 +261,7 @@ internal static class Abilities
             a.Button.SetUsable(a.Target != AbilityTarget.Player && a.UsesLeft != 0);
             if (a.Ghost) a.Button.SetGhost(true);
             if (a.PcMouse) a.Button.HideOnPc();
+            if (a.ClickOnPress) a.Button.ClickOnPress();
             if (a.CooldownAtStart) a.Button.StartCooldown();
         }
     }

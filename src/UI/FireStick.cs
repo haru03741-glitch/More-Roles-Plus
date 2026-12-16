@@ -20,8 +20,14 @@ internal static class FireStick
     // 指が輪に触れている (中心のまま倒していなくても)。指を離したかを見る
     internal static bool Touching => _finger >= 0 || _mouse || _synUntil >= 0f;
     internal static Vector2 Dir { get; private set; } = Vector2.right;
+    // 今の指が触れてからの秒 (触れていなければ 0)
+    internal static float TouchedFor => Touching ? Time.time - _touchAt : 0f;
+    // 今の指が触れ始めた時刻
+    internal static float TouchedAt => _touchAt;
 
     private static bool _armed;
+    private static int _armFrame = -10; // takeHeld で構えたフレーム (構えたボタンを押した指は、もう触れ始めた後なのでこの間は拾う)
+    private static float _touchAt;
     private static int _finger = -1;
     private static bool _mouse;
     private static Vector2 _center;   // 輪の中心 (UI の座標)
@@ -36,12 +42,13 @@ internal static class FireStick
 
     private static bool Wanted => ForceShow || System.OperatingSystem.IsAndroid();
 
-    // 構えている間だけ true (役職が構えた・しまった時に入れる。試合の外に出たら Tick が自分で解く)
-    internal static void Arm(bool on)
+    // 構えている間だけ true (役職が構えた・しまった時に入れる。試合の外に出たら Tick が自分で解く)。
+    // takeHeld = 構えた時に右半分に触れている指もスティックにする (押した瞬間に構えるボタンの指)
+    internal static void Arm(bool on, bool takeHeld = false)
     {
         if (on == _armed) return;
         _armed = on;
-        if (on) _retried = false;
+        if (on) { _retried = false; _armFrame = takeHeld ? Time.frameCount : -10; }
         if (!on) Release();
         // 輪の絵は構えた時に探しておく (触れた瞬間に全部の絵を探して引っかからないように)
         else if (Wanted && !_root && Vanilla.Hud is { } hud) Build(hud);
@@ -53,6 +60,7 @@ internal static class FireStick
         float r = deg * (System.MathF.PI / 180f);
         _synDir = FxMath.V2(FxMath.Cos(r), FxMath.Sin(r));
         _synUntil = Time.time + seconds;
+        _touchAt = Time.time;
     }
 
     // 毎フレーム (構えている間だけ中を見る)
@@ -81,6 +89,7 @@ internal static class FireStick
         float ux = w.x - hp.x, uy = w.y - hp.y;
         if (began)
         {
+            _touchAt = Time.time;
             _center = FxMath.V2(ux, uy);
             if (!Build(hud)) return;
             _ringTf.localPosition = FxMath.V3(ux, uy, 0f);
@@ -109,7 +118,7 @@ internal static class FireStick
                 {
                     if (t.fingerId != _finger) continue;
                 }
-                else if (t.phase != TouchPhase.Began || t.position.x < Screen.width * 0.5f || OverUi()) continue;
+                else if ((t.phase != TouchPhase.Began && !JustArmed(t.phase)) || t.position.x < Screen.width * 0.5f || OverUi()) continue;
                 screen = t.position;
                 began = _finger < 0;
                 down = t.phase != TouchPhase.Ended && t.phase != TouchPhase.Canceled;
@@ -131,6 +140,10 @@ internal static class FireStick
         down = held;
         return true;
     }
+
+    // 構えたばかり (押した瞬間に構えるボタンの指は、このフレームか前のフレームに触れ始めている)
+    private static bool JustArmed(TouchPhase phase) =>
+        Time.frameCount - _armFrame <= 1 && phase != TouchPhase.Ended && phase != TouchPhase.Canceled;
 
     // 押し始めがボタン・パネルの上なら輪を出さない (人の体の上は出す)
     internal static bool OverUi()
