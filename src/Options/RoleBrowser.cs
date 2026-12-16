@@ -528,7 +528,8 @@ internal sealed class RoleBrowser
         };
         _cards.Add((sec, card, values, name, narrow));
         // 特別枠の役職の札は外側を光らせて縁に星を瞬かせる
-        if (a != null && a.Epithet != Roles.Epithet.None) return new Aura(card) { Dim = () => !Enabled(a) };
+        var look = a != null ? EpithetLook.Of(a.Epithet) : null;
+        if (look != null) return new Aura(card) { Hues = look.Hues, Dim = () => !Enabled(a) };
         return card;
     }
 

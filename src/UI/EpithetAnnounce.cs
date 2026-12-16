@@ -17,6 +17,7 @@ internal static class EpithetAnnounce
     private static SpriteRenderer _mark, _glow, _line;
     private static float _t0;
     private static bool _live;
+    private static EpithetLook _look;
 
     internal static void OnGameStart(HudManager hud)
     {
@@ -38,6 +39,8 @@ internal static class EpithetAnnounce
         var cam = Camera.main;
         if (!cam) return;
         if (_go) Object.Destroy(_go);
+        _look = EpithetLook.Of(role.Epithet);
+        if (_look == null) return;
         int layer = hud.gameObject.layer;
         _go = FxRoot.NewHud("EpithetAnnounce", layer);
         var tf = _go.transform;
@@ -74,7 +77,7 @@ internal static class EpithetAnnounce
         _text.fontStyle = FontStyles.Bold;
         _text.color = Color.white;
         string name = Tr.Get("Epithet." + role.Epithet);
-        _text.text = new Text("Epithet.Announce").With("name", $"<color=#9fe8ff>{name}</color>");
+        _text.text = new Text("Epithet.Announce").With("name", $"<color={_look.AnnounceHex}>{name}</color>");
         _text.ForceMeshUpdate();
         float w = _text.textBounds.size.x;
         // 字は印の右へ・印と字のまとまりを真ん中に
@@ -122,9 +125,9 @@ internal static class EpithetAnnounce
         }
         float a = t < In ? t / In : t > In + Hold ? 1f - (t - In - Hold) / Out : 1f;
         a = FxMath.Clamp01(a);
-        var c = Aura.Hue(t * 0.35f, 0.42f * a);
+        var c = _look.Hue(t * 0.35f, 0.42f * a);
         _glow.color = FxMath.Rgba(c.r * 0.6f, c.g * 0.6f, c.b * 0.6f, c.a);
-        var lc = Aura.Hue(t * 0.35f + 0.3f, a);
+        var lc = _look.Hue(t * 0.35f + 0.3f, a);
         _line.color = lc;
         if (t <= In * 1.5f + 0.1f)
         {

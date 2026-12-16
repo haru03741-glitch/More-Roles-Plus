@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace MoreRolesPlus.UI;
 
-// 特別枠の役職の札を別格に見せる飾り: 札の外側の柔らかい光 (オーロラの色が巡りながら明滅) と、縁で瞬く小さな星。
+// 特別枠の役職の札を別格に見せる飾り: 札の外側の柔らかい光 (二つ名の色が巡りながら明滅) と、縁で瞬く小さな星。
 // 中身の札はそのまま作り、光を後ろ・星を手前に重ねる。動かすのは画面に出ている間だけ (Tick)
 internal sealed class Aura : Widget
 {
@@ -16,11 +16,10 @@ internal sealed class Aura : Widget
     private const float CycleSpeed = 0.12f;   // 色が 1 巡する速さ (巡/秒 × 3 色)
 
     // オーロラの 3 色 (水色 → 青緑 → 紫 → 水色)
-    private static readonly float[] Hues = { 0.345f, 0.831f, 1f, 0.18f, 0.9f, 0.69f, 0.663f, 0.545f, 1f };
-
     private static readonly List<Aura> Live = new();
 
     public Widget Content;
+    public float[] Hues;  // 巡る 3 色 (r, g, b × 3・二つ名の表の色)
     public Func<bool> Dim; // 出ない設定の役職は光を弱く (一覧を作り直さずに設定が変わっても追う)
 
     private GameObject _go;
@@ -129,17 +128,8 @@ internal sealed class Aura : Widget
         return FxMath.V3(x, y, 0f);
     }
 
-    // オーロラの色 (pos は 1 巡 = 1)
-    internal static Color Hue(float pos, float alpha)
-    {
-        float f = FxMath.Repeat(pos, 1f) * 3f;
-        int a = (int)f % 3, b = (a + 1) % 3;
-        float u = f - (int)f;
-        return FxMath.Rgba(
-            Hues[a * 3] + (Hues[b * 3] - Hues[a * 3]) * u,
-            Hues[a * 3 + 1] + (Hues[b * 3 + 1] - Hues[a * 3 + 1]) * u,
-            Hues[a * 3 + 2] + (Hues[b * 3 + 2] - Hues[a * 3 + 2]) * u, alpha);
-    }
+    // 巡る色 (pos は 1 巡 = 1)
+    private Color Hue(float pos, float alpha) => EpithetLook.Cycle(Hues, pos, alpha);
 
     // ---- 絵 (式から 1 回だけ焼く) ----
 

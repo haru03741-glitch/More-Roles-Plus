@@ -5,16 +5,17 @@ using UnityEngine;
 
 namespace MoreRolesPlus.UI;
 
-// 特別枠 (二つ名) を引いた本人の役職の発表: 本編の発表の後ろを夜空とオーロラに沈め、月の船の印を出し、
-// 役職名の上に「航路守」→「【二つ名】」を順に出す。役職名が出る所で白い斬り線が走り鞘走りが鳴る。
-// 本人の画面だけ。作るのは発表ごとに 1 回で、発表の画面の子なので発表が消えると一緒に消える
+// 特別枠 (二つ名) を引いた本人の役職の発表: 本編の発表の後ろを二つ名の空に沈め、印を出し、
+// 役職名の上に二つ名の総称 (航路守など)・下に「【二つ名】」を順に出す。役職名が出る所で二つ名ごとのひと押し
+// (航路守 = 白い斬り線と鞘走り)。本人の画面だけ。作るのは発表ごとに 1 回で、発表の画面の子なので発表が消えると一緒に消える
 internal static class EpithetIntro
 {
-    private const float TitleAt = 0.6f, NameAt = 0.8f, SlashAt = 1.0f, TextIn = 0.25f, SlashAngle = 10f;
+    private const float TitleAt = 0.6f, NameAt = 0.8f, TextIn = 0.25f;
     private const float MarkScreen = 0.45f, MarkAlpha = 0.55f;
 
     private static int _introId;
-    private static WayfinderSky _sky;
+    private static GameObject _sky;
+    private static EpithetLook _look;
     private static TextMeshPro _title, _name;
     private static Transform _slashParent;
     private static float _t0, _slashX, _slashY, _slashZ, _slashW, _slashH, _screenX, _screenY;
@@ -24,7 +25,7 @@ internal static class EpithetIntro
     // 発表の文を書いた直後に毎回呼ばれる (本編のコルーチンが進むたび)。最初の 1 回で作り、以後は何もしない
     public static void Begin(IntroCutscene intro, RoleBase role)
     {
-        if (!intro || role == null || role.Epithet == Epithet.None) return;
+        if (!intro || role == null || role.Epithet == Epithet.None || EpithetLook.Of(role.Epithet) == null) return;
         int id = intro.GetInstanceID();
         if (id == _introId) return; // 同じ発表では作り直さない (字を書き終えて止めた後も)
         _introId = id;
@@ -35,6 +36,7 @@ internal static class EpithetIntro
     {
         var cam = Camera.main;
         if (!cam || !intro.RoleText) return;
+        _look = EpithetLook.Of(role.Epithet);
         var tf = intro.transform;
         float scale = tf.lossyScale.y > 0.0001f ? tf.lossyScale.y : 1f;
         float h = cam.orthographicSize * 2f / scale + 0.4f, w = h * cam.aspect + 0.4f;
@@ -50,9 +52,9 @@ internal static class EpithetIntro
         // 夜空は発表の黒い幕 (FrontMost・z -15) の手前で、人 (z -18) より奥。幕より奥だと隠れ、人より手前だと人が暗く沈む
         var black = tf.Find("FrontMost");
         float z = black ? black.localPosition.z - 1.5f : rz.z + 2f;
-        _sky = WayfinderSky.Make(tf, c.x, c.y, z, w, h, WayfinderSky.Tone.Dawn, layer, h * MarkScreen, MarkAlpha);
-        var markTf = _sky.Root.transform.Find("Mark");
-        var glowTf = _sky.Root.transform.Find("MarkGlow");
+        _sky = _look.Sky(tf, c.x, c.y, z, w, h, false, layer, h * MarkScreen, MarkAlpha);
+        var markTf = _sky.transform.Find("Mark");
+        var glowTf = _sky.transform.Find("MarkGlow");
         // 印は役職名の後ろに重ねる
         float my = rp.y - c.y;
         if (markTf) markTf.localPosition = FxMath.V3(0f, my, -0.01f);
@@ -63,8 +65,8 @@ internal static class EpithetIntro
         _title.text = Tr.Get("Epithet." + role.Epithet);
         _title.fontSize = src.fontSize * 0.85f;
         _title.characterSpacing = 40f;
-        _title.color = FxMath.Rgba(0.86f, 0.9f, 1f, 1f);
-        // 「あなたのロールは」は印と「航路守」に重なるので消す
+        _title.color = _look.Title;
+        // 「あなたのロールは」は印と見出しに重なるので消す
         if (intro.YouAreText) intro.YouAreText.gameObject.SetActive(false);
         _name = Clone(src, tf, "EpithetName", layer);
         _name.text = "【" + Tr.Get(role.Id + ".Epithet") + "】";
@@ -72,16 +74,14 @@ internal static class EpithetIntro
         _name.fontStyle = FontStyles.Bold;
         _name.color = Color.white; // 元の字の色 (役職の色) がグラデーションに掛かるので白に
         _name.enableVertexGradient = true;
-        Color blue = FxMath.Rgba(0.5f, 0.78f, 1f, 1f), pink = FxMath.Rgba(1f, 0.6f, 0.82f, 1f);
-        _name.colorGradient = new VertexGradient(blue, pink, blue, pink);
+        _name.colorGradient = new VertexGradient(_look.NameA, _look.NameB, _look.NameA, _look.NameB);
 
-        // 役職名の上に 2 行 (上 = 航路守・下 = 二つ名)。「あなたは」の文はさらに上へ逃がす
-        // 役職名は画面の上寄りにあるので、上に「航路守」・下に二つ名を置く (字の箱の中心から字の中心へのずれを足す)
+        // 役職名は画面の上寄りにあるので、上に見出し・下に二つ名を置く (字の箱の中心から字の中心へのずれを足す)
         float half = intro.RoleText.textBounds.extents.y * rt.lossyScale.y / scale;
         PlaceAt(_title, tf, rp.x, rp.y + half + 0.32f, rz.z);
         PlaceAt(_name, tf, rp.x, rp.y - half - 0.22f, rz.z);
 
-        // 斬撃 (居合の段 4 と同じ物) は役職名を横切る。置き場は出す時まで控える
+        // ひと押しは役職名に重ねる。置き場は出す時まで控える
         _slashParent = tf;
         _slashX = rp.x;
         _slashY = rp.y;
@@ -125,7 +125,7 @@ internal static class EpithetIntro
     internal static void Tick()
     {
         if (!_live) return;
-        if (!_sky.Root)
+        if (!_sky)
         {
             _live = false;
             return;
@@ -138,18 +138,12 @@ internal static class EpithetIntro
         float ns = 1.15f - 0.15f * (1f - (1f - nk) * (1f - nk));
         _name.transform.localScale = FxMath.V3(ns, ns, 1f);
 
-        if (t >= SlashAt && !_sounded)
+        if (t >= _look.AccentAt && !_sounded)
         {
             _sounded = true;
-            if (_slashParent) IntroIai.Play(_slashParent, _slashX, _slashY, _slashZ, SlashAngle, _layer, _slashW, _slashH, _screenX, _screenY);
-            var lp = PlayerControl.LocalPlayer;
-            if (lp)
-            {
-                SamuraiSound.Swing(lp, 1f);
-                SamuraiSound.Rend(lp, 4);
-            }
+            if (_slashParent) _look.Strike(_slashParent, _slashX, _slashY, _slashZ, _layer, _slashW, _slashH, _screenX, _screenY);
         }
-        // 字が出きって斬撃も放ったら、これ以上は書かない (空は WayfinderSky・斬撃は IntroIai が動かす)
+        // 字が出きってひと押しも済んだら、これ以上は書かない (空とひと押しはそれぞれの部品が動かす)
         if (_sounded && tk >= 1f && nk >= 1f) _live = false;
     }
 }

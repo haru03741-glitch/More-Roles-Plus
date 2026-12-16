@@ -6,7 +6,8 @@ using UnityEngine;
 namespace MoreRolesPlus.UI;
 
 // 入りの幕で、二つ名を持つ側 (特別枠) の名札だけを格上げする: 名前の下に二つ名、名前の中央側に印、
-// 縁と上下の線がオーロラの色を巡り、線の上で星が瞬く。相手が普通の役職なら相手の名札は今のまま
+// 縁と上下の線が二つ名の色を巡り、線の上で星が瞬く。相手が普通の役職なら相手の名札は今のまま。
+// 正体を隠す二つ名 (旅団) は、役職が見える人の画面でだけ飾る
 internal static partial class DuelHud
 {
     private const int EpiStars = 6;
@@ -19,6 +20,7 @@ internal static partial class DuelHud
     private static readonly SpriteRenderer[] _epiMark = new SpriteRenderer[2], _epiEdge = new SpriteRenderer[2];
     private static readonly SpriteRenderer[][] _epiLines = new SpriteRenderer[2][], _epiStar = { new SpriteRenderer[EpiStars], new SpriteRenderer[EpiStars] };
     private static readonly bool[] _epiOn = new bool[2];
+    private static readonly EpithetLook[] _epiLook = new EpithetLook[2];
     private static float _epiPw;
 
     private static void BuildEpithet(int layer, TextMeshPro src, float pw)
@@ -40,9 +42,6 @@ internal static partial class DuelHud
             t.fontStyle = FontStyles.Bold;
             t.characterSpacing = 4f;
             t.enableVertexGradient = true;
-            // 刀と同じ 青 → 桃 (中央の側が桃)
-            Color blue = FxMath.Rgba(0.5f, 0.78f, 1f, 1f), pink = FxMath.Rgba(1f, 0.6f, 0.82f, 1f);
-            t.colorGradient = side < 0 ? new VertexGradient(blue, pink, blue, pink) : new VertexGradient(pink, blue, pink, blue);
             Outline(t, 0.2f, FxMath.Rgba(0.05f, 0.04f, 0.1f, 1f));
             t.gameObject.SetActive(false);
             _epiText[s] = t;
@@ -69,8 +68,18 @@ internal static partial class DuelHud
         for (int s = 0; s < 2; s++)
         {
             var role = RoleState.Of(s == 0 ? _me : _opp);
-            bool on = role != null && role.Epithet != Epithet.None;
+            bool on = EpithetLook.Shown(role);
+            var look = on ? EpithetLook.Of(role.Epithet) : null;
             _epiOn[s] = on;
+            _epiLook[s] = look;
+            if (on)
+            {
+                // 印の絵は二つ名ごとに大きさが違うので、高さを揃え直す
+                var sp = RoleArt.Mark(role.Epithet);
+                _epiMark[s].sprite = sp;
+                float mk = sp ? EpiMarkH / sp.bounds.size.y : 1f;
+                _epiMark[s].transform.localScale = FxMath.V3(mk, mk, 1f);
+            }
             var name = _epiName[s];
             var np = name.transform.localPosition;
             name.transform.localPosition = FxMath.V3(np.x, on ? EpiNameUp : 0f, np.z);
@@ -79,9 +88,11 @@ internal static partial class DuelHud
             for (int i = 0; i < EpiStars; i++) _epiStar[s][i].gameObject.SetActive(on);
             if (!on) continue;
 
-            _epiText[s].text = Tr.Get("Epithet." + role.Epithet) + "【" + Tr.Get(role.Id + ".Epithet") + "】";
-            // 印は名前の中央の側の端のすぐ外 (左の札 = 名前の右・右の札 = 名前の左)
+            _epiText[s].text = EpithetLook.Line(role.Id, role.Epithet, false);
+            // 外の側 → 中央の側のグラデーション (航路守 = 刀と同じ青 → 桃)
             float side = s == 0 ? -1f : 1f;
+            _epiText[s].colorGradient = side < 0 ? new VertexGradient(look.NameA, look.NameB, look.NameA, look.NameB) : new VertexGradient(look.NameB, look.NameA, look.NameB, look.NameA);
+            // 印は名前の中央の側の端のすぐ外 (左の札 = 名前の右・右の札 = 名前の左)
             float w = FxMath.Min(name.GetPreferredValues(name.text).x, 3.2f);
             float start = np.x + side * 1.6f; // 字の箱の顔の側の端 (字はここから中央へ伸びる)
             float x = start - side * (w + 0.06f + EpiMarkH * 0.5f);
@@ -95,7 +106,8 @@ internal static partial class DuelHud
         for (int s = 0; s < 2; s++)
         {
             if (!_epiOn[s]) continue;
-            var c = Aura.Hue(t * EpiCycle + s * 0.5f, 1f);
+            var look = _epiLook[s];
+            var c = look.Hue(t * EpiCycle + s * 0.5f, 1f);
             _epiEdge[s].color = c;
             _epiLines[s][0].color = _epiLines[s][1].color = c;
             for (int i = 0; i < EpiStars; i++)
@@ -103,7 +115,7 @@ internal static partial class DuelHud
                 float ph = FxMath.Repeat(t * EpiTwinkle + i * 0.17f, 1f);
                 float k = FxMath.Sin(ph * 3.14159265f);
                 k *= k;
-                var sc = Aura.Hue(t * EpiCycle + i * 0.2f, k);
+                var sc = look.Hue(t * EpiCycle + i * 0.2f, k);
                 var st = _epiStar[s][i];
                 st.color = FxMath.Rgba(1f + (sc.r - 1f) * 0.25f, 1f + (sc.g - 1f) * 0.25f, 1f + (sc.b - 1f) * 0.25f, k);
                 float z = 0.14f + 0.22f * k;

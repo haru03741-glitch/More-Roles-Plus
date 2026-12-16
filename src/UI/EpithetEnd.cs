@@ -5,8 +5,8 @@ using UnityEngine;
 
 namespace MoreRolesPlus.UI;
 
-// 特別枠 (二つ名) の人が勝った試合の終わりの画面: 黒い背景を夜空とオーロラにし、勝利の字の後ろに印を薄く重ね、
-// 字の下に「二つ名【名】 役職」を添える。単独で勝った修羅は赤黒い空と欠けた印。
+// 特別枠 (二つ名) の人が勝った試合の終わりの画面: 黒い背景を二つ名の空にし、勝利の字の後ろに印を薄く重ね、
+// 字の上に「二つ名の総称【二つ名】 役職」を添える。航路守が単独で勝った修羅は赤黒い空と欠けた印。
 // 終わりの画面では全員の役職が結果の一覧に出るので、全員の画面に出してよい
 internal static class EpithetEnd
 {
@@ -22,7 +22,8 @@ internal static class EpithetEnd
         if (_testRole != null)
         {
             _roleId = _testRole;
-            _epithet = Epithet.Wayfinder.ToString();
+            var proto = Options.Registry.Roles.Find(x => x.Id == _testRole);
+            _epithet = (proto != null && proto.Epithet != Epithet.None ? proto.Epithet : Epithet.Wayfinder).ToString();
             _blood = _testBlood;
             return;
         }
@@ -53,6 +54,8 @@ internal static class EpithetEnd
     internal static void Show(EndGameManager egm)
     {
         if (_roleId == null || !egm || !egm.WinText) return;
+        var look = System.Enum.TryParse<Epithet>(_epithet, out var e) ? EpithetLook.Of(e) : null;
+        if (look == null) return;
         var cam = Camera.main;
         if (!cam) return;
         var tf = egm.transform;
@@ -69,10 +72,10 @@ internal static class EpithetEnd
         var black = tf.Find("BackgroundLayer");
         if (black) black.gameObject.SetActive(false);
         if (_blood && egm.BackgroundBar) egm.BackgroundBar.material.color = FxMath.Rgba(0.78f, 0.06f, 0.1f, 1f);
-        var sky = WayfinderSky.Make(tf, c.x, c.y, z, w, h, _blood ? WayfinderSky.Tone.Blood : WayfinderSky.Tone.Dawn, layer, h * MarkScreen, MarkAlpha);
+        var sky = look.Sky(tf, c.x, c.y, z, w, h, _blood, layer, h * MarkScreen, MarkAlpha);
         float my = wp.y - c.y - 0.3f;
-        var markTf = sky.Root.transform.Find("Mark");
-        var glowTf = sky.Root.transform.Find("MarkGlow");
+        var markTf = sky.transform.Find("Mark");
+        var glowTf = sky.transform.Find("MarkGlow");
         if (markTf) markTf.localPosition = FxMath.V3(0f, my, -0.01f);
         if (glowTf) glowTf.localPosition = FxMath.V3(0f, my, 0f);
 
@@ -82,12 +85,11 @@ internal static class EpithetEnd
         go.transform.localPosition = wt.localPosition + FxMath.V3(0f, 0.82f, 0f);
         go.transform.localScale = wt.localScale * 0.32f;
         var tmp = go.GetComponent<TextMeshPro>();
-        string roleName = Tr.Get(_roleId + ".Name");
-        tmp.text = Tr.Get("Epithet." + _epithet) + "【" + Tr.Get(_roleId + ".Epithet") + "】 " + roleName;
+        tmp.text = EpithetLook.Line(_roleId, e, true);
         tmp.color = Color.white;
         tmp.enableVertexGradient = true;
-        Color a = _blood ? FxMath.Rgba(1f, 0.45f, 0.4f, 1f) : FxMath.Rgba(0.5f, 0.78f, 1f, 1f);
-        Color b = _blood ? FxMath.Rgba(1f, 0.22f, 0.2f, 1f) : FxMath.Rgba(1f, 0.6f, 0.82f, 1f);
+        Color a = _blood ? look.BloodA : look.NameA;
+        Color b = _blood ? look.BloodB : look.NameB;
         tmp.colorGradient = new VertexGradient(a, b, a, b);
         Plugin.Logger.LogInfo($"[epithet] end {Describe()} z={z:F2}");
         _roleId = null; // 次の試合の終わりに前の試合の物を出さない
