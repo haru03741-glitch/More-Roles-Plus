@@ -6,19 +6,26 @@ using UnityEngine;
 namespace MoreRolesPlus.Flight;
 
 // 化物が勝った後の映像の、船の中の場面 (自分の画面だけ・位置と通信には触らない)。使い手は進み (0〜1) を毎フレーム渡す。
-//   灯りが落ちる → 部屋の入り口に鯨幕が床から立ち上がって下りる (近い入り口から順に) → 奥から赤い光が差す →
+//   灯りが落ちる → 部屋の入り口に鯨幕が上から下りる (近い入り口から順に) → カメラがゆっくり引く間に、幕の下と足元から
+//   船の床が畳へ・高い壁が鯨幕へ替わって広がり、入り口の脇に行灯と供花が立ち上がる → 奥から赤い光が差す →
 //   生きている人が全員うずくまって手を合わせる → 入り口の足元から根が床を割って這い広がり、人は根と花に呑まれて木になる → 船が軋んで傾く
 internal static class DefeatShip
 {
     // 拍 (秒)。全部の版と短い版
     private readonly record struct Beats(float Len, float Dark, float VeilAt, float VeilPer, float VeilLen, float RedAt, float RedLen,
-        float KneelAt, float RootAt, float GrowAt, float GrowLen, float AshAt, float LurchAt, float LurchSkip);
-    private static readonly Beats Full = new(7.0f, 0.8f, 0.5f, 0.06f, 1.6f, 1.6f, 1.0f, 1.9f, 2.8f, 3.0f, 3.0f, 5.6f, 4.8f, 0f);
-    private static readonly Beats Brief = new(2.6f, 0.3f, 0.1f, 0.02f, 0.7f, 0.3f, 0.4f, 0.4f, 0.7f, 0.8f, 1.2f, 1.8f, 1.4f, 0.8f);
+        float KneelAt, float RootAt, float GrowAt, float GrowLen, float AshAt, float LurchAt, float LurchSkip,
+        float CamAt, float CamSec, float SeepAt, float SeepSpeed);
+    private static readonly Beats Full = new(7.0f, 0.8f, 0.5f, 0.06f, 1.1f, 1.6f, 1.0f, 1.9f, 2.8f, 3.0f, 3.0f, 5.6f, 4.8f, 0f,
+        0.4f, 3.4f, 0.9f, 3.6f);
+    private static readonly Beats Brief = new(2.6f, 0.3f, 0.1f, 0.02f, 0.5f, 0.3f, 0.4f, 0.4f, 0.7f, 0.8f, 1.2f, 1.8f, 1.4f, 0.8f,
+        0.05f, 1.3f, 0.2f, 9f);
 
     private const float DarkMax = 0.52f, DarkEnd = 0.7f;   // 灯りが落ちた暗さ・終わりの暗さ
     private const float RedTop = 0.46f, RedBottom = 0.03f;  // 赤い光の濃さ (画面の上 = 奥 から差し、手前ほど届かない)
-    private const float Wide = 1.7f, WideSec = 2.4f;        // カメラを引いて、まわりの入り口まで映す
+    private const float Wide = 1.7f;                        // カメラを引いて、まわりの入り口まで映す
+    private const float BaseView = 3f;                      // 本編の世界のカメラの広さ (orthographicSize)
+    private const int SeepDoors = 6, StandDoors = 4;        // 葬儀場が広がり始める入り口・行灯と供花を立てる入り口 (近い順)
+    private const float StandOut = 0.4f, StandIn = 0.5f;    // 置き物を幕の端から外へ・入り口の線から自分の側へ
     private const float VeilReach = 14f;                    // 幕を下ろす入り口 (自分からこの距離まで)
     private const int RootMax = 8;                          // 根を出す入り口の数 (近い順)
     private const float OverlayZ = -60f;                    // HUD の字より奥・世界より手前
@@ -36,7 +43,7 @@ internal static class DefeatShip
     private static float[] _veilAt = new float[0];
     private static readonly List<byte> Mourners = new();
     private static int _cue;
-    private static bool _lurched;
+    private static bool _lurched, _cam;
     private static Vector2 _me;
 
     private sealed class Creep { public GameObject Go; public SpriteRenderer A, B; public float At; public int Shown = -1; }
@@ -50,6 +57,8 @@ internal static class DefeatShip
         _s = s;
         Lights(s);
         Veils(s);
+        if (!_cam && s >= _b.CamAt) { _cam = true; CameraLean.Begin(_me.x, _me.y, Wide, _b.CamSec); }
+        HallSeep.Tick(s - _b.SeepAt);
         Kneel(s, abyss);
         Roots(s);
         Cues(s);
@@ -86,11 +95,40 @@ internal static class DefeatShip
         for (int i = 0; i < Doors.Count; i++)
             _veilAt[i] = _b.VeilAt + FxMath.Sqrt(Dist(Doors[i])) * _b.VeilPer * 3f + Hash(i) * 0.15f;
         Overlays();
-        CameraLean.Begin(_me.x, _me.y, Wide, brief ? WideSec * 0.5f : WideSec);
+        _cam = false;
+        Seep();
         VisionMul = Wide * 1.15f;
         Plugin.Logger.LogInfo($"[DefeatShip] begin doors={Doors.Count} brief={brief}");
         return true;
     }
+
+    // 引いた後の画角いっぱいに、幕の下と自分の足元から葬儀場が広がる用意 (焼くのは始まりの数フレームに分ける)
+    private static void Seep()
+    {
+        // 焼く広さは本編の画面の広さ (3) を引いた分だけ (広く見ている人の広さには合わせない: 1 枚が大きくなりすぎる)
+        var cam = Camera.main;
+        float half = BaseView * Wide, aspect = cam ? cam.aspect : 1.78f;
+        Sources.Clear();
+        Sources.Add(_me);
+        for (int i = 0; i < FxMath.Min(SeepDoors, Doors.Count); i++) Sources.Add(FxMath.V2(Doors[i].X, Doors[i].Y));
+        Stands.Clear();
+        for (int i = 0; i < FxMath.Min(StandDoors, Doors.Count); i++)
+        {
+            var d = Doors[i];
+            bool across = (d.Dir & 1) == 0;
+            float side = across ? (_me.y >= d.Y ? 1f : -1f) : (_me.x >= d.X ? 1f : -1f);
+            float off = d.Half + StandOut;
+            for (int k = -1; k <= 1; k += 2)
+            {
+                var at = across ? FxMath.V2(d.X + k * off, d.Y + side * StandIn) : FxMath.V2(d.X + side * StandIn, d.Y + k * off);
+                Stands.Add((at, (i + (k > 0 ? 1 : 0)) % 2 == 0, Hash(i * 2 + k + 40) * 0.25f));
+            }
+        }
+        if (_root) HallSeep.Begin(_root.transform, _me, half * aspect + 0.6f, half + 0.6f, Sources, _b.SeepSpeed, Stands);
+    }
+
+    private static readonly List<Vector2> Sources = new();
+    private static readonly List<(Vector2 at, bool lantern, float delay)> Stands = new();
 
     private static float Dist(in Annex.Door d) { float dx = d.X - _me.x, dy = d.Y - _me.y; return dx * dx + dy * dy; }
 
@@ -108,6 +146,7 @@ internal static class DefeatShip
     {
         if (!_on) return;
         _on = false;
+        HallSeep.Stop();
         ShipLurch.Stop();
         CameraLean.Stop();
         VisionMul = 1f;
@@ -173,12 +212,12 @@ internal static class DefeatShip
         }
     }
 
-    // ---- 鯨幕: 近い入り口から順に、床の溜まりから立ち上がって下りる ----
+    // ---- 鯨幕: 近い入り口から順に、上から下りる (着いた後の裾の揺れのため、1 を越えた値もそのまま渡す) ----
     private static void Veils(float s)
     {
         int n = FuneralHall.ShipVeilCount;
         for (int i = 0; i < n && i < _veilAt.Length; i++)
-            FuneralHall.FormShipVeil(i, FxMath.Clamp01((s - _veilAt[i]) / _b.VeilLen), _me.x, _me.y);
+            FuneralHall.FormShipVeil(i, FxMath.Max(0f, (s - _veilAt[i]) / _b.VeilLen), _me.x, _me.y);
     }
 
     // ---- 人: うずくまって手を合わせ、根と花に呑まれて木になる ----
@@ -292,5 +331,5 @@ internal static class DefeatShip
         return x - (float)System.Math.Floor(x);
     }
 
-    internal static string Stat() => _on ? $"ship s={_s:0.0} doors={Doors.Count} veils={FuneralHall.ShipVeilCount} mourners={Mourners.Count} creeps={Creeps.Count}" : "ship off";
+    internal static string Stat() => _on ? $"ship s={_s:0.0} doors={Doors.Count} veils={FuneralHall.ShipVeilCount} mourners={Mourners.Count} creeps={Creeps.Count} {HallSeep.Stat()}" : "ship off";
 }

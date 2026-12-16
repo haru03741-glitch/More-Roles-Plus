@@ -237,7 +237,7 @@ internal static class FuneralHall
     private static readonly List<Veil> ShipVeils = new();
     internal static int ShipVeilCount => ShipVeils.Count;
 
-    // root の下に、入り口ごとの幕を床の溜まり (見えない) の形で作る。root を壊せば幕も消える
+    // root の下に、入り口ごとの幕を上に巻き上がった (見えない) 形で作る。root を壊せば幕も消える
     internal static void BuildShipVeils(Transform root, List<Annex.Door> doors)
     {
         ShipVeils.Clear();
@@ -248,28 +248,51 @@ internal static class FuneralHall
     internal static void ClearShipVeils() => ShipVeils.Clear();
     internal static Vector2 ShipVeilAt(int i) => FxMath.V2(ShipVeils[i].X, ShipVeils[i].Y);
 
-    // form = 0 床の溜まり 〜 1 下りきった布 (会場が開く時と同じく、液が立ち上がって固まる)。x, y = 見ている人の足元 (影の線の向き)
+    // form = 0 上に巻き上がった布 〜 1 裾が床に着いた布・1 を越えた分 = 着いてからの時間 (下ろす長さを 1 とする)。
+    // x, y = 見ている人の足元 (影の線の向き)
     internal static void FormShipVeil(int i, float form, float x, float y)
     {
         if (i >= 0 && i < ShipVeils.Count) FormShip(ShipVeils[i], form, x, y);
     }
 
+    private const float HemSwing = 0.07f, HemSettle = 0.9f; // 着いた後に裾が揺れる幅と、収まるまで (下ろす長さを 1 として)
+
+    // 上の巻きから下ろす: 始めは重みで速く、裾が床へ近づくとゆっくり。着いた裾は少し振れて収まる
     private static void FormShip(Veil v, float form, float x, float y)
     {
-        float veil = 1f - Ease(form);
-        byte alpha = (byte)(255f * (1f - FxMath.Clamp01((veil - 0.82f) / 0.18f)));
-        byte wet = (byte)(8f * FxMath.Clamp01(veil * 3f));
-        if (alpha != v.Alpha || wet != v.Wet) { v.Alpha = alpha; v.Wet = wet; Paint(v); if (v.Mesh) v.Mesh.colors32 = v.C; }
-        if (veil != v.Melt)
+        float k = FxMath.Clamp01(form);
+        float shown = k <= 0f ? 0f : 1f - (1f - k) * (1f - k);
+        byte alpha = (byte)(255f * FxMath.Clamp01(k * 8f));
+        if (alpha != v.Alpha || v.Wet != 0) { v.Alpha = alpha; v.Wet = 0; Paint(v); if (v.Mesh) v.Mesh.colors32 = v.C; }
+        float settle = FxMath.Clamp01((form - 1f) / HemSettle);
+        bool swinging = form > 1f && settle < 1f;
+        if (shown != v.Shown || v.Melt != 0f || swinging || v.Dirty)
         {
-            v.Melt = veil;
+            v.Melt = 0f;
+            v.Shown = shown;
+            float fade = (1f - settle) * (1f - settle);
+            float sw = swinging ? HemSwing * fade * FxMath.Sin((form - 1f) * 11f) : 0f;
+            for (int i = 0; i < v.Along; i++) v.Off[i] = sw * (0.75f + 0.25f * FxMath.Sin(i * 0.9f + v.X));
+            v.Dirty = swinging;
             Shape(v);
             if (v.Mesh) v.Mesh.vertices = v.V;
         }
         bool nearSide = (v.Across ? y : x) < v.At;
         // 向きが替わったら、今の影の線を付け直す
         if (nearSide != v.NearOn) { v.NearOn = nearSide; bool on = v.Shade; v.Shade = !on; SetShade(v, on); }
-        SetShade(v, veil < 0.4f);
+        SetShade(v, shown > 0.6f);
+    }
+
+    // ---- 船を葬儀場が侵す時に借りる物 (HallSeep) ----
+    internal static Material ShipRoomMaterial() => ShipStatus.Instance ? RoomMaterial() : null;
+    internal const float BodyLiftOf = BodyLift;
+
+    // 和室の行灯 (lantern) と供花の立ち姿 (足元が原点)
+    internal static Sprite StandSprite(bool lantern)
+    {
+        var cut = PropSprites(0, false);
+        int i = lantern ? 5 : 0;
+        return cut != null && i < cut.Length ? cut[i] : null;
     }
 
     private const float SideShade = 0.2f;  // 横から見る幕の影の線を、絵の向こう側へずらす幅
