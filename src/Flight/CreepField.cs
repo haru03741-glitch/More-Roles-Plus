@@ -9,7 +9,8 @@ namespace MoreRolesPlus.Flight;
 // (Resources/Icons/abyss_creep_run_{e,n,s}.png = 右へ・右上へ 40 度・右下へ 40 度。左向きは左右を返す)。
 // 芯が床を割った後、区間が芯から外へ波のように次々に這い出し、部屋の範囲と歩ける床の中で枝分かれして広がる。
 // 消える時は外の区間から芯へ向かって順に引っ込んで枯れる。
-// 区間の置き方は部屋と芯の位置だけから決まる (乱数も通信も使わない) ので、どの端末でも同じ形に広がる。
+// 区間の置き方は部屋と芯の位置と床の様子から決まる (乱数も通信も使わない)。見た目だけの物で、台を止める判定には使わないので、
+// 端末ごとの丸めや壊れた床の違いで形が少しずれてもよい。
 internal sealed class CreepField
 {
     private const int Frames = 16, Cols = 4, Rows = 4;
@@ -142,18 +143,18 @@ internal sealed class CreepField
     private void Show(Run r, float t)
     {
         if (!r.Sr) return;
-        int k = FxMath.Min((int)(t * Frames), Frames - 1);
-        if (t <= 0.001f) { r.Sr.enabled = false; return; }
-        r.Sr.enabled = true;
+        int k = t <= 0.001f ? -1 : FxMath.Min((int)(t * Frames), Frames - 1);
         if (k == r.Shown) return;
+        if (k < 0 || r.Shown < 0) r.Sr.enabled = k >= 0;   // 出す・隠すが変わる時だけ書く
         r.Shown = k;
+        if (k < 0) return;
         r.Sr.sprite = _frames[SheetOf[r.Dir]][k];
     }
 
     private void Make(Run r)
     {
         int s = SheetOf[r.Dir];
-        _frames[s] ??= ButtonIcons.Frames(Sheet[s], Frames, Ppu, Rows);
+        if (_frames[s] == null || !_frames[s][0]) _frames[s] = ButtonIcons.Frames(Sheet[s], Frames, Ppu, Rows);
         if (_frames[s] == null) { r.Done = true; return; }
         bool flip = Flip[r.Dir];
         float w = CellW[s], h = CellH[s];

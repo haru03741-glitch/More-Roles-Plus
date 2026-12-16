@@ -251,6 +251,8 @@ internal static class SiteRoots
         if (!sender) return;
         byte id = sender.PlayerId;
         if (op == Op.Leave) { Openers.Remove(id); return; }
+        // 会議・追放・化物との戦いの間に届いた申し出は捨てる (窓はその間に閉じている・遅れて届いた物も通さない)
+        if (MeetingHud.Instance || ExileController.Instance || Battle.Active) return;
         if (!Rooms.TryGetValue(room, out var r) || !r.Up || !CanCut(sender, r.At, CutLeave)) return;
         float now = Time.time;
         if (op == Op.Join)
@@ -259,6 +261,7 @@ internal static class SiteRoots
             if (!Openers.TryGetValue(id, out var o) || o.room != room) Openers[id] = (room, now);
             return;
         }
+        if (op != Op.Sever) return;
         if (arg >= Taps || (r.Mask & 1 << arg) != 0 || !Openers.TryGetValue(id, out var op_) || op_.room != room || now - op_.last < SeverMin) return;
         Openers[id] = (room, now);
         byte mask = (byte)(r.Mask | 1 << arg);

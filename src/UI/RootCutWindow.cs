@@ -42,7 +42,7 @@ internal static class RootCutWindow
     private static string _hintShown;
     private static float _px, _py, _lastSwing = -9f, _shakeAt = -9f, _swingAt = -9f, _glanceAt = -9f, _openAt;
     private static float _swingDir;
-    private static bool _was;
+    private static bool _was, _shaking;
     private static int _hits;
     private static uint _seed = 91;
 
@@ -286,7 +286,12 @@ internal static class RootCutWindow
         {
             var sr = _taps[i];
             if (!sr) continue;
-            if (_depth[i] >= HitsPerTap) { sr.transform.localPosition = FxMath.V3(ArtX[i], ArtY[i], -(3 + i) * 0.01f); continue; }
+            if (_depth[i] >= HitsPerTap)
+            {
+                // 断ち切れた根は動かさない (のたうちの途中で断たれた時だけ元の位置へ戻す)
+                if (now - _writheAt[i] < WritheSec + 0.1f) sr.transform.localPosition = FxMath.V3(ArtX[i], ArtY[i], -(3 + i) * 0.01f);
+                continue;
+            }
             if (now >= _nextWrithe[i])
             {
                 _writheAt[i] = now;
@@ -325,7 +330,12 @@ internal static class RootCutWindow
     {
         if (!_shake) return;
         float k = (now - _shakeAt) / 0.14f;
-        if (k >= 1f) { _shake.localPosition = Vector3.zero; return; }
+        if (k >= 1f)
+        {
+            if (_shaking) { _shaking = false; _shake.localPosition = FxMath.V3(0f, 0f, 0f); }   // 揺れが止まった時に 1 回だけ戻す
+            return;
+        }
+        _shaking = true;
         float a = (1f - k) * 0.06f;
         _shake.localPosition = FxMath.V3(a * FxMath.Sin(k * 90f), a * FxMath.Cos(k * 70f), 0f);
     }
