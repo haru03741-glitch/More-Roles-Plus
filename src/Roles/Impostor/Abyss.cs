@@ -20,7 +20,7 @@ public sealed class Abyss : RoleBase
     public override Team BaseTeam => Team.Impostor;
     public override string Color => "#FF1919";
     public override Text Name => new("Abyss.Name");
-    public override string Reading => "すがたなきしんえん";
+    public override string Reading => "のうかんし";
     public override Text Blurb => new("Abyss.Blurb");
     public override int MaxCount => 1;
     public override Epithet Epithet => Epithet.Brigade;

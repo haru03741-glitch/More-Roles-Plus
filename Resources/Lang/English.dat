@@ -2524,11 +2524,11 @@ FlightView.FrameOuter: Outer
 FlightView.FrameCross: Outer + center lines
 FlightView.FrameAll: All
 FlightView.Center: Center mark
-Abyss.Name: Formless Abyss
+Abyss.Name: Encoffiner
 Abyss.Blurb: Gather sacrifices and call the abyss
 Abyss.Summary: An Impostor who takes nearby players as sacrifices instead of killing (Skeld only).
 Abyss.Sacrifice: Sacrifice
-Abyss.Sacrifice.Help: Takes a nearby player as a sacrifice. They vanish without a body and are listed as missing in meetings. The place is revealed to everyone after the next meeting. If the Abyss is ejected or killed, the sacrificed players return alive where they were taken. The Abyss cannot kill normally.
+Abyss.Sacrifice.Help: Takes a nearby player as a sacrifice. They vanish without a body and are listed as missing in meetings. The place is revealed to everyone after the next meeting. If the Encoffiner is ejected or killed, the sacrificed players return alive where they were taken. The Encoffiner cannot kill normally.
 Abyss.Sacrifice.Short: Take a nearby player as a sacrifice
 Abyss.Needed: Sacrifices to gather
 Abyss.NeededSmall: Sacrifices with 7 or fewer players
@@ -2549,7 +2549,7 @@ Abyss.TugResist: Mash click or Space to take root
 Abyss.TugResistTouch: Mash the screen to take root
 Abyss.TugCount: {n} / {max} people
 Abyss.TugShort: {n} / {max} people - {left} more needed
-Abyss.Rite.Help: Once enough sacrifice sites have been revealed, you can begin the rite on a sacrifice site. When it begins, the Abyss moves to the funeral hall, and black-and-white curtains hang over the entrances of every room with a sacrifice site. Only the curtains of the room where the rite began lead to the Abyss. The others lead to an empty funeral hall. The rite cannot begin while a reactor or oxygen sabotage is active. When it begins, any other active sabotage stops and closed doors open. No one can sabotage during the rite. You cannot move during the rite, and everyone is told the time left. Emergency meetings and reports are disabled until the rite ends. The rite completes if it runs to the end. Killers can stop it by killing the Abyss. Anyone else can press Tear Away next to the Abyss to grab the roots, then keep mashing to pull. The number of people needed depends on how many are alive when the rite begins. Each sacrifice beyond the required number adds one more. With too few people, the roots only come partway loose. The Abyss can mash to take root and pull back. The roots grow stronger as the rite nears its end, and they grow back if you stop pressing. After being torn away or stopping the rite yourself, you cannot start it again until the next meeting ends.
+Abyss.Rite.Help: Once enough sacrifice sites have been revealed, you can begin the rite on a sacrifice site. When it begins, the Encoffiner moves to the funeral hall, and black-and-white curtains hang over the entrances of every room with a sacrifice site. Only the curtains of the room where the rite began lead to the Encoffiner. The others lead to an empty funeral hall. The rite cannot begin while a reactor or oxygen sabotage is active. When it begins, any other active sabotage stops and closed doors open. No one can sabotage during the rite. You cannot move during the rite, and everyone is told the time left. Emergency meetings and reports are disabled until the rite ends. The rite completes if it runs to the end. Killers can stop it by killing the Encoffiner. Anyone else can press Tear Away next to the Encoffiner to grab the roots, then keep mashing to pull. The number of people needed depends on how many are alive when the rite begins. Each sacrifice beyond the required number adds one more. With too few people, the roots only come partway loose. The Encoffiner can mash to take root and pull back. The roots grow stronger as the rite nears its end, and they grow back if you stop pressing. After being torn away or stopping the rite yourself, you cannot start it again until the next meeting ends.
 Abyss.Rite.Short: Begin the rite on a sacrifice site
 Abyss.RiteSeconds: Rite Duration
 Abyss.PullShare: People Needed to Tear Away (Share of Living Players)
