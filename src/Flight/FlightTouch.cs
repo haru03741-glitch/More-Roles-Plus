@@ -128,6 +128,9 @@ internal static class FlightTouch
         HideVanillaStick(false);
         ResetFingers();
         _monsterPitch = _pitchBase = 0f;
+        SynT = 0f;
+        SynButtons = 0;
+        SynStart = false;
         _asMonster = null;
         CabinView.TouchHeld = false;
         if (_root) Object.Destroy(_root);
