@@ -754,13 +754,15 @@ internal static class RoleCommands
             reply($"OK abyss {Roles.Impostor.Abyss.Describe()}");
         });
 
-        TestBridge.Register("roots", "[cut <番号> <部屋> | stop <番号> | use | show] 囚われの場から這い出した根の状態 / ホストがその人に根を断たせる・やめさせる (部屋は SystemTypes の名前)・自分のそばの台が使えるか・ホストがまだの場を今すぐ明かす", (args, reply) =>
+        TestBridge.Register("roots", "[cut <番号> <部屋> <太い根 0..3> | open | swing <太い根> [外す] | auto [打つ間の秒] | close | use | show] 囚われの場から這い出した根の状態 / ホストがその人に太い根を 1 本断たせる (部屋は SystemTypes の名前)・そばの根の断つ窓を開く・窓で太い根の切り込みを振り抜く (外す = 切り込みの外を振る)・自動で全部断つ・閉じる・自分のそばの台が使えるか・ホストがまだの場を今すぐ明かす", (args, reply) =>
         {
             var a = args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
-            if (a.Length >= 3 && a[0] == "cut" && byte.TryParse(a[1], out byte cid) && System.Enum.TryParse<SystemTypes>(a[2], true, out var room))
-                Roles.SiteRoots.DebugWork(PortKit.ById(cid), room, true);
-            else if (a.Length >= 2 && a[0] == "stop" && byte.TryParse(a[1], out byte sid))
-                Roles.SiteRoots.DebugWork(PortKit.ById(sid), default, false);
+            if (a.Length >= 4 && a[0] == "cut" && byte.TryParse(a[1], out byte cid) && System.Enum.TryParse<SystemTypes>(a[2], true, out var room) && int.TryParse(a[3], out int tap))
+                Roles.SiteRoots.DebugSever(PortKit.ById(cid), room, tap);
+            else if (a.Length >= 1 && a[0] == "open") { if (!Roles.SiteRoots.DebugOpen()) { reply("ERR no roots nearby"); return; } }
+            else if (a.Length >= 2 && a[0] == "swing" && int.TryParse(a[1], out int sw)) { if (!UI.RootCutWindow.TestSwing(sw, a.Length >= 3)) { reply("ERR window closed"); return; } }
+            else if (a.Length >= 1 && a[0] == "auto") { if (!UI.RootCutWindow.TestAuto(a.Length >= 2 && float.TryParse(a[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float gap) ? gap : 0.45f)) { reply("ERR window closed"); return; } }
+            else if (a.Length >= 1 && a[0] == "close") UI.RootCutWindow.Close();
             else if (a.Length >= 1 && a[0] == "show") Captive.HostShowSites();
             else if (a.Length >= 1 && a[0] == "use" && ShipStatus.Instance && PlayerControl.LocalPlayer)
             {
@@ -776,7 +778,7 @@ internal static class RoleCommands
                 reply($"OK roots use{sb}");
                 return;
             }
-            reply($"OK {Roles.SiteRoots.Stat()}");
+            reply($"OK {Roles.SiteRoots.Stat()} {UI.RootCutWindow.Describe()}");
         });
 
         TestBridge.Register("casket", "[open <場の人> | root <番号> <秒> | drag <番号> <x> <y> <秒> [持つ秒] | nail <番号> [秒] | hold <秒> | auto [手順の間の秒] | tap [場の人] | shake | close] 棺の作業の窓: 開く・根を引く (短い秒ほどちぎれる)・根の先を窓のその位置まで動かして離す・釘 (秒なしは帯の芯で離す)・蓋を押さえる・中から叩く", (args, reply) =>

@@ -2540,7 +2540,7 @@ Abyss.Name: Encoffiner
 Abyss.Blurb: Gather sacrifices and call the abyss
 Abyss.Summary: An Impostor who takes nearby players as sacrifices instead of killing (Skeld only).
 Abyss.Sacrifice: Sacrifice
-Abyss.Sacrifice.Help: Takes a nearby player as a sacrifice. They vanish without a body and are listed as missing in meetings. The place is revealed to everyone after the next meeting. Roots then cover the room around it, and nobody can do tasks or repairs there until the roots are severed. Severed roots grow back after a while. If the Encoffiner is ejected or killed, the sacrificed players return alive where they were taken. The Encoffiner cannot kill normally.
+Abyss.Sacrifice.Help: Takes a nearby player as a sacrifice. They vanish without a body and are listed as missing in meetings. The place is revealed to everyone after the next meeting. Roots then cover the room around it, and nobody can do tasks or repairs there until the roots are severed. To sever them, press Sever Roots near the core where they broke through the floor, and cut through the four thick roots that pin the core to the floor with a machete (one is enough during a reactor or oxygen sabotage). Severing the roots does not bring the sacrificed player back. Severed roots grow back after a while. If the Encoffiner is ejected or killed, the sacrificed players return alive where they were taken. The Encoffiner cannot kill normally.
 Abyss.Sacrifice.Short: Take a nearby player as a sacrifice
 Abyss.Needed: Sacrifices to gather
 Abyss.NeededSmall: Sacrifices with 9 or fewer players
@@ -2620,6 +2620,9 @@ Blight.Unarmed: Cancelled what you set
 Blight.Line: Root blight: {room} (sever the core)
 Blight.LineCutting: Root blight: {room} severing {n}%
 Roots.Line: Roots cover: {rooms} (no tasks or repairs, sever the core)
+Roots.Hint.Chop: Swing the machete through the notch in a thick root
+Roots.Hint.Glance: Deflected. Aim for the notch, and wait while a root writhes
+Roots.Hint.Urgent: Critical sabotage: sever one thick root to wither them
 Blight.Wipe: Wipe Window
 Blight.ArmedSludge: Next time the monster's attack hits the ship, sludge will cover the pilot's window
 Blight.SludgeLine: Sludge on the pilot's window (wipe it in Navigation)

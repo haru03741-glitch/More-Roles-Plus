@@ -253,7 +253,7 @@ public sealed class Abyss : RoleBase
         && !Annex.Busy && !CriticalSabotage();
 
     // 時間切れで負けるサボタージュ (原子炉・酸素) が鳴っているか。儀式の部屋には幕が掛かって直しに入れなくなるので、その間は始めさせない
-    private static bool CriticalSabotage()
+    internal static bool CriticalSabotage()
     {
         var ship = ShipStatus.Instance;
         if (!ship) return false;

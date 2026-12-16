@@ -7,31 +7,36 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Roles;
 
-// 囚われの場から這い出す根。場所が明かされた場のある部屋 (場が廊下ならそばの部屋) の床を根が覆い、
-// その部屋のタスクの台も、サボタージュを直す台も使えなくする。芯のそばで押し続けると断てる (2 人なら倍の速さ)。
-// 断たれても RegrowSec 秒で同じ部屋にまた生える。場が無くなる (囚われの人が戻る) と枯れる。化物との戦いが始まると全部枯れる
+// 囚われの場から這い出す根。場所が明かされた場のある部屋 (場が廊下ならそばの部屋) の床を根が覆い (芯が床を割り、部屋じゅうへ這い広がる・CreepField)、
+// その部屋のタスクの台も、サボタージュを直す台も使えなくする。芯のそばのボタンで断つ窓 (RootCutWindow) が開き、
+// 瘤を床に縫い留める太い根 Taps 本を鉈で断つと根が枯れる (緊急のサボタージュの間は 1 本で)。断っても囚われの人は戻らない。
+// 断った根は全員で共有し (2 人なら別々の根を断てる)、誰も窓を開いていないまま IdleSec 秒たつと 1 本ずつ生え直す。
+// 枯れても RegrowSec 秒で同じ部屋にまた生える。場が無くなる (囚われの人が戻る) と枯れる。化物との戦いが始まると全部枯れる
 // (戦いの間の根は BattleBlight)。囚われの場は Captive の出来事だけを見るので、囚える役職によらない。
-// 場ごとの根の部屋はホストが決めて配る (部屋の境目の場を端末ごとの計算で割らない)。断ち切りと生え直しもホストが配る。
+// 場ごとの根の部屋はホストが決めて配る (部屋の境目の場を端末ごとの計算で割らない)。断った根・枯れ・生え直しもホストが配る。
 internal static class SiteRoots
 {
-    internal const float CutSec = 5f;        // 1 人で断ち切るまで (2 人なら倍の速さ・それより多くても同じ)
-    internal const float RegrowSec = 40f;    // 断たれてからまた生えるまで
-    private const float CutReach = 1.4f, CutLeave = 1.8f;
+    internal const int Taps = 4;             // 瘤を床に縫い留める太い根の数
+    internal const float RegrowSec = 40f;    // 枯れてからまた生えるまで
+    internal const float IdleSec = 20f;      // 誰も断っていないまま、断った根が 1 本生え直すまで
+    internal const float SeverMin = 1.6f;    // 同じ人が根を 1 本断つ最短の秒 (4 打)
+    internal const float CutReach = 1.4f, CutLeave = 1.8f;
 
     private sealed class Root
     {
         public SystemTypes Room;
+        public byte Site;          // 根を生やした場 (その棺が現れきってから這い出す)
         public Vector2 At;
         public bool Up;            // 生えている (台を止める)
         public bool Shown;         // 絵を出した (明かされたのが会議の中なら、明けてから這い出す)
-        public float Progress;     // 断つ進み 0..1 (ホストが配る)
-        public int Cutters;
+        public byte Mask;          // 断った太い根 (Taps ビット・ホストが配る)
+        public float IdleAt;       // ホスト: 誰も窓を開いていなくなった時刻
         public float RegrowAt;     // 断たれた後、また生える時刻 (この端末の Time.time)
-        public CreepArt Art;
+        public CreepField Art;
     }
 
     private static readonly Dictionary<byte, Root> Rooms = new();
-    private static readonly List<CreepArt> Dying = new();      // 枯れている途中の絵 (消えるまで動かす)
+    private static readonly List<CreepField> Dying = new();      // 枯れている途中の絵 (消えるまで動かす)
     private static readonly List<(byte id, Vector2 at)> Buf = new();
     private static readonly HashSet<byte> Want = new();
     private static readonly List<byte> Drop = new();
@@ -46,10 +51,12 @@ internal static class SiteRoots
     internal static bool Blocks(SystemTypes room) => Rooms.Count > 0 && Rooms.TryGetValue((byte)room, out var r) && r.Up;
 
     // ---- 配る物 ----
-    private static readonly RemoteCall<(byte room, bool on)> WorkCall = new("Roots.Work", Route.ToHost,
-        (w, m) => { w.Write(m.room); w.Write(m.on); }, r => (r.ReadByte(), r.ReadBoolean()), (s, m) => HostWork(s, m.room, m.on), perSecond: 6);
-    private static readonly RemoteCall<(byte room, byte pct, byte n)> CutCall = new("Roots.Cut", Route.HostToAll,
-        (w, m) => { w.Write(m.room); w.Write(m.pct); w.Write(m.n); }, r => (r.ReadByte(), r.ReadByte(), r.ReadByte()), (_, m) => OnProgress(m.room, m.pct, m.n));
+    internal enum Op : byte { Join, Leave, Sever }
+    private static readonly RemoteCall<(byte room, Op op, byte arg)> AskCall = new("Roots.Ask", Route.ToHost,
+        (w, m) => { w.Write(m.room); w.Write((byte)m.op); w.Write(m.arg); }, r => (r.ReadByte(), (Op)r.ReadByte(), r.ReadByte()),
+        (s, m) => HostAsk(s, m.room, m.op, m.arg), perSecond: 8);
+    private static readonly RemoteCall<(byte room, byte mask)> ChopCall = new("Roots.Chop", Route.HostToAll,
+        (w, m) => { w.Write(m.room); w.Write(m.mask); }, r => (r.ReadByte(), r.ReadByte()), (_, m) => OnChop(m.room, m.mask));
     private static readonly RemoteCall<byte> EndCall = new("Roots.End", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnEnd(v));
     private static readonly RemoteCall<byte> GrowCall = new("Roots.Grow", Route.HostToAll,
@@ -57,6 +64,18 @@ internal static class SiteRoots
     private static readonly RemoteCall<(byte site, byte room, float x, float y)> BindCall = new("Roots.Bind", Route.HostToAll,
         (w, m) => { w.Write(m.site); w.Write(m.room); w.Write(m.x); w.Write(m.y); }, r => (r.ReadByte(), r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
         (_, m) => OnBind(m.site, m.room, new Vector2(m.x, m.y)));
+
+    internal static void Ask(byte room, Op op, byte arg = 0)
+    {
+        var c = AmongUsClient.Instance;
+        if (c && c.AmHost) HostAsk(PlayerControl.LocalPlayer, room, op, arg);
+        else AskCall.Send((room, op, arg));
+    }
+
+    // 断った根 (窓の絵が読む)。部屋が無ければ 0
+    internal static byte Mask(byte room) => Rooms.TryGetValue(room, out var r) ? r.Mask : (byte)0;
+    internal static bool Up(byte room) => Rooms.TryGetValue(room, out var r) && r.Up;
+    internal static Vector2 Core(byte room) => Rooms.TryGetValue(room, out var r) ? r.At : default;
 
     // ---- 試合ごとにつなぐ ----
     private static void Ensure()
@@ -74,9 +93,7 @@ internal static class SiteRoots
             foreach (var a in Dying) a.Clear();
             Rooms.Clear();
             Dying.Clear();
-            HostWorkers.Clear();
-            SentPct.Clear();
-            SentN.Clear();
+            Openers.Clear();
             DropButton();
             _match = null;
         });
@@ -101,6 +118,9 @@ internal static class SiteRoots
     private static void HostBind(byte id, Vector2 at)
     {
         if (SiteRoom.ContainsKey(id) || !BattleBlight.SpotNear(at, out var room, out var core)) return;
+        // 場がその部屋の中なら、根は棺の下から出る (廊下なら部屋の置き場から)
+        var pr = BattleBlight.RoomOf(room);
+        if (pr && pr.roomArea.OverlapPoint(at)) core = at;
         BindCall.Send((id, (byte)room, core.x, core.y));
         OnBind(id, (byte)room, core);
     }
@@ -130,7 +150,7 @@ internal static class SiteRoots
                 if (Rooms.ContainsKey(k)) continue;
                 var room = (SystemTypes)k;
                 var core = m.core;
-                Rooms[k] = new Root { Room = room, At = core, Up = true, Art = new CreepArt("MrpSiteRoots") };
+                Rooms[k] = new Root { Room = room, Site = id, At = core, Up = true, Art = new CreepField("MrpSiteRoots") };
                 Plugin.Logger.LogInfo($"[SiteRoots] grow {room} at {core.x:0.00},{core.y:0.00}");
             }
         }
@@ -144,7 +164,7 @@ internal static class SiteRoots
         if (!Rooms.Remove(k, out var r)) return;
         Plugin.Logger.LogInfo($"[SiteRoots] gone {r.Room}");
         if (r.Art.Active) { r.Art.Wither(); Dying.Add(r.Art); }
-        if (_workRoom == k) SetWorking(255);
+        RootCutWindow.Gone(k);
     }
 
     // 化物との戦いが始まった (全員の端末で): 根は全部枯れる (戦いの間は戦いの根に入れ替わる)
@@ -154,9 +174,7 @@ internal static class SiteRoots
         Drop.Clear();
         Drop.AddRange(Rooms.Keys);
         foreach (var k in Drop) Remove(k);
-        HostWorkers.Clear();
-        SentPct.Clear();
-        SentN.Clear();
+        Openers.Clear();
     }
 
     // ---- 全員: 毎フレーム (ModManager.LateUpdate から・役職によらず回る) ----
@@ -178,9 +196,9 @@ internal static class SiteRoots
         foreach (var r in Rooms.Values)
         {
             // 生えている根は会議が明けてから床を割って這い出す。時戻しなどで絵だけ消えた時も出し直す
-            if (r.Up && calm && !r.Art.Active && !RewindPlayback.Active)
+            if (r.Up && calm && !r.Art.Active && !RewindPlayback.Active && (r.Shown || CoffinArt.Settled(r.Site)))
             {
-                r.Art.Grow(r.At);
+                r.Art.Grow(r.At, BattleBlight.RoomOf(r.Room));
                 if (!r.Shown) Hearing.At("rite_roots_crawl", r.At.x, r.At.y, 9f, 0.75f);
                 r.Shown = true;
             }
@@ -222,32 +240,55 @@ internal static class SiteRoots
     }
 
     // ---- ホスト ----
-    private static readonly Dictionary<byte, byte> HostWorkers = new();   // 断っている人 → 部屋
-    private static readonly Dictionary<byte, int> SentPct = new(), SentN = new();
+    private static readonly Dictionary<byte, (byte room, float last)> Openers = new();   // 窓を開いている人 → 部屋・最後に断った時刻
     private static readonly List<byte> HostDrop = new();   // ホストだけが使う (全員の端末の Drop と分ける)
-    private static float _hostLast;
 
-    private static bool CanCut(PlayerControl p, Root r, float reach) =>
-        r != null && r.Up && PortKit.Alive(p) && !p.inVent && (p.GetTruePosition() - r.At).sqrMagnitude <= reach * reach;
+    internal static bool CanCut(PlayerControl p, Vector2 core, float reach) =>
+        PortKit.Alive(p) && !p.inVent && (p.GetTruePosition() - core).sqrMagnitude <= reach * reach;
 
-    private static void HostWork(PlayerControl sender, byte room, bool on)
+    private static void HostAsk(PlayerControl sender, byte room, Op op, byte arg)
     {
         if (!sender) return;
         byte id = sender.PlayerId;
-        if (!on) { HostWorkers.Remove(id); return; }
-        if (Rooms.TryGetValue(room, out var r) && CanCut(sender, r, CutReach)) HostWorkers[id] = room;
+        if (op == Op.Leave) { Openers.Remove(id); return; }
+        if (!Rooms.TryGetValue(room, out var r) || !r.Up || !CanCut(sender, r.At, CutLeave)) return;
+        float now = Time.time;
+        if (op == Op.Join)
+        {
+            // 開いた直後に断てないよう、開いた時刻を最後に断った時刻として控える
+            if (!Openers.TryGetValue(id, out var o) || o.room != room) Openers[id] = (room, now);
+            return;
+        }
+        if (arg >= Taps || (r.Mask & 1 << arg) != 0 || !Openers.TryGetValue(id, out var op_) || op_.room != room || now - op_.last < SeverMin) return;
+        Openers[id] = (room, now);
+        byte mask = (byte)(r.Mask | 1 << arg);
+        // 緊急のサボタージュの間は 1 本で枯れる (直す台を止めたまま、制限時間で負けが決まらないように)
+        int need = Impostor.Abyss.CriticalSabotage() ? 1 : Taps;
+        if (Count(mask) >= need)
+        {
+            EndCall.Send(room);
+            OnEnd(room);
+            return;
+        }
+        ChopCall.Send((room, mask));
+        OnChop(room, mask);
+    }
+
+    private static int Count(byte m)
+    {
+        int n = 0;
+        for (; m != 0; m &= (byte)(m - 1)) n++;
+        return n;
     }
 
     private static void HostTick()
     {
         float now = Time.time;
-        float dt = Mathf.Clamp(now - _hostLast, 0f, 0.25f);
-        _hostLast = now;
         bool paused = MeetingHud.Instance || ExileController.Instance;
         HostDrop.Clear();
-        foreach (var kv in HostWorkers)
-            if (!Rooms.TryGetValue(kv.Value, out var r) || !CanCut(PortKit.ById(kv.Key), r, CutLeave)) HostDrop.Add(kv.Key);
-        foreach (var id in HostDrop) HostWorkers.Remove(id);
+        foreach (var kv in Openers)
+            if (!Rooms.TryGetValue(kv.Value.room, out var r) || !r.Up || !CanCut(PortKit.ById(kv.Key), r.At, CutLeave)) HostDrop.Add(kv.Key);
+        foreach (var id in HostDrop) Openers.Remove(id);
         foreach (var r in Rooms.Values)
         {
             byte k = (byte)r.Room;
@@ -256,35 +297,26 @@ internal static class SiteRoots
                 if (!paused && now >= r.RegrowAt) { GrowCall.Send(k); OnGrow(k); }
                 continue;
             }
-            int n = 0;
-            foreach (var kv in HostWorkers) if (kv.Value == k) n++;
-            if (!paused) r.Progress = Mathf.Min(1f, r.Progress + dt * Mathf.Min(n, 2) / CutSec);
-            if (r.Progress >= 1f)
-            {
-                HostDrop.Clear();
-                foreach (var kv in HostWorkers) if (kv.Value == k) HostDrop.Add(kv.Key);
-                foreach (var id in HostDrop) HostWorkers.Remove(id);
-                EndCall.Send(k);
-                OnEnd(k);
-                continue;
-            }
-            int pct = Mathf.FloorToInt(r.Progress * 100f);
-            if (SentPct.TryGetValue(k, out int sp) && sp == pct && SentN.TryGetValue(k, out int sn) && sn == n) continue;
-            SentPct[k] = pct;
-            SentN[k] = n;
-            CutCall.Send((k, (byte)pct, (byte)n));
-            OnProgress(k, (byte)pct, (byte)n);
+            bool worked = false;
+            foreach (var kv in Openers) if (kv.Value.room == k) { worked = true; break; }
+            if (worked || paused || r.Mask == 0) { r.IdleAt = now; continue; }
+            if (now - r.IdleAt < IdleSec) continue;
+            // 誰も断っていない: 断った根が 1 本生え直す (番号の大きい方から)
+            r.IdleAt = now;
+            byte mask = r.Mask;
+            for (int i = Taps - 1; i >= 0; i--) if ((mask & 1 << i) != 0) { mask &= (byte)~(1 << i); break; }
+            ChopCall.Send((k, mask));
+            OnChop(k, mask);
         }
     }
 
-    // ホストが替わった: 断つ進みは配られていた所から続け、断っている人の手は本人が送り直す
+    // ホストが替わった: 断った根は全員が持っている。窓を開いている人は本人が送り直す
     internal static void OnHostChanged()
     {
         if (!Captive.Any) return;
-        HostWorkers.Clear();
-        SentPct.Clear();
-        SentN.Clear();
-        _hostLast = Time.time;
+        Openers.Clear();
+        float now = Time.time;
+        foreach (var r in Rooms.Values) r.IdleAt = now;
         var c = AmongUsClient.Instance;
         // 前のホストが配りそびれた場の部屋を配り直す
         if (c && c.AmHost)
@@ -292,30 +324,30 @@ internal static class SiteRoots
             Captive.Sites(255, Buf);
             foreach (var (id, at) in Buf) HostBind(id, at);
         }
-        if (_workRoom != 255) WorkCall.Send((_workRoom, true));
+        if (RootCutWindow.Room != 255) Ask(RootCutWindow.Room, Op.Join);
     }
 
     // ---- 全員: 配られた物 ----
-    private static void OnProgress(byte room, byte pct, byte n)
+    private static void OnChop(byte room, byte mask)
     {
-        if (!Rooms.TryGetValue(room, out var r)) return;
-        r.Progress = pct / 100f;
-        r.Cutters = n;
+        if (!Rooms.TryGetValue(room, out var r) || !r.Up) return;
+        bool more = (mask & ~r.Mask) != 0;
+        r.Mask = mask;
+        // 太い根が断たれた音は周りにも届く (断っている人の居場所が分かる)。断った本人は窓の中で鳴らしている
+        if (more && RootCutWindow.Room != room) Hearing.At("rootcut_sever", r.At.x, r.At.y, 9f, 0.7f, muffle: 5f);
+        RootCutWindow.Changed(room);
     }
 
     private static void OnEnd(byte room)
     {
         if (!Rooms.TryGetValue(room, out var r) || !r.Up) return;
         r.Up = false;
-        r.Progress = 0f;
-        r.Cutters = 0;
+        r.Mask = 0;
         r.RegrowAt = Time.time + RegrowSec;
-        SentPct.Remove(room);
-        SentN.Remove(room);
         r.Art.Wither();
         Hearing.At("abyss_cut", r.At.x, r.At.y, 9f, 0.8f);
         Plugin.Logger.LogInfo($"[SiteRoots] cut {r.Room}");
-        if (_workRoom == room) SetWorking(255);
+        RootCutWindow.Gone(room);
     }
 
     private static void OnGrow(byte room)
@@ -323,8 +355,8 @@ internal static class SiteRoots
         if (!Rooms.TryGetValue(room, out var r) || r.Up) return;
         r.Up = true;
         r.Shown = false;
-        r.Progress = 0f;
-        r.Cutters = 0;
+        r.Mask = 0;
+        r.IdleAt = Time.time;
         if (r.Art.Active) r.Art.Clear();   // 枯れきる前に生え直した時は、枯れかけの絵を下ろしてから這い出し直す
         Plugin.Logger.LogInfo($"[SiteRoots] regrow {r.Room}");
     }
@@ -332,9 +364,7 @@ internal static class SiteRoots
     // ---- 自分の端末のボタン ----
     private static Lifespan _life;
     private static ModButton _button;
-    private static byte _workRoom = 255;   // 自分が断っている部屋 (255 = 断っていない)
     private static byte _nearRoom = 255;
-    private static Vector2 _workAt;
 
     private static void DropButton()
     {
@@ -346,7 +376,7 @@ internal static class SiteRoots
         _life = null;
         _button = null;
         _nearRoom = 255;
-        if (_workRoom != 255) SetWorking(255);
+        RootCutWindow.Close();
     }
 
     private static void TickLocal(bool calm)
@@ -358,15 +388,14 @@ internal static class SiteRoots
             float reachSq = float.MaxValue;
             foreach (var r in Rooms.Values)
             {
-                float reach = (byte)r.Room == _workRoom ? CutLeave : CutReach;
-                if (!CanCut(lp, r, reach)) continue;
+                if (!r.Up || !CanCut(lp, r.At, (byte)r.Room == RootCutWindow.Room ? CutLeave : CutReach)) continue;
                 float d = (lp.GetTruePosition() - r.At).sqrMagnitude;
                 if (d < reachSq) { reachSq = d; near = r; }
             }
         }
         byte nearRoom = near != null ? (byte)near.Room : (byte)255;
-        // 断っている間に離れた・歩いた
-        if (_workRoom != 255 && (nearRoom != _workRoom || !lp || (lp.GetTruePosition() - _workAt).sqrMagnitude > 0.0625f)) SetWorking(255);
+        // 窓を開いたまま離れた・会議になった
+        if (RootCutWindow.Room != 255 && nearRoom != RootCutWindow.Room) RootCutWindow.Close();
         if (near == null)
         {
             if (_life != null) { _life.Release(); _life = null; _button = null; }
@@ -379,34 +408,35 @@ internal static class SiteRoots
             _life = RoleState.Match.Child();
             _button = ModButton.Create(_life, ButtonIcons.Get("abyss_sacrifice"), new Text("Blight.Cut"), 0f, () =>
             {
-                SetWorking(_workRoom == 255 ? _nearRoom : (byte)255);
+                if (_nearRoom != 255 && RootCutWindow.Show(_nearRoom)) Ask(_nearRoom, Op.Join);
                 return false;
             });
         }
-        _button?.ShowGauge(near.Progress * CutSec, CutSec, null);
+        _button?.ShowGauge(Count(near.Mask), Taps, null);
     }
 
-    private static void SetWorking(byte room)
+    // 確かめ用: そばの根の窓を開く (ボタンを押したのと同じ)
+    internal static bool DebugOpen()
     {
-        var lp = PlayerControl.LocalPlayer;
-        if (room == _workRoom || !lp) return;
-        if (_workRoom != 255) WorkCall.Send((_workRoom, false));
-        _workRoom = room;
-        if (room == 255) return;
-        if (lp.MyPhysics && lp.MyPhysics.body) lp.MyPhysics.body.velocity = Vector2.zero;
-        _workAt = lp.GetTruePosition();
-        WorkCall.Send((room, true));
+        if (_nearRoom == 255 || !RootCutWindow.Show(_nearRoom)) return false;
+        Ask(_nearRoom, Op.Join);
+        return true;
     }
 
-    // 確かめ用 (ホスト): その人に断たせる / 離させる
-    internal static void DebugWork(PlayerControl p, SystemTypes room, bool on) => HostWork(p, (byte)room, on);
+    // 確かめ用 (ホスト): その人が窓を開いて、根 tap を断った事にする (最短の秒は確かめる)
+    internal static void DebugSever(PlayerControl p, SystemTypes room, int tap)
+    {
+        HostAsk(p, (byte)room, Op.Join, 0);
+        if (p && Openers.TryGetValue(p.PlayerId, out var o)) Openers[p.PlayerId] = (o.room, Time.time - SeverMin);
+        HostAsk(p, (byte)room, Op.Sever, (byte)tap);
+    }
 
     internal static string Stat()
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append($"roots n={Rooms.Count} dying={Dying.Count} work={_workRoom} near={_nearRoom}");
+        sb.Append($"roots n={Rooms.Count} dying={Dying.Count} window={RootCutWindow.Room} near={_nearRoom} openers={Openers.Count}");
         foreach (var r in Rooms.Values)
-            sb.Append($" [{r.Room} up={r.Up} at={r.At.x:0.00},{r.At.y:0.00} cut={r.Progress:0.00}/{r.Cutters} regrow={(r.Up ? 0f : System.Math.Max(0f, r.RegrowAt - Time.time)):0.0} {r.Art.Stat()}]");
+            sb.Append($" [{r.Room} up={r.Up} at={r.At.x:0.00},{r.At.y:0.00} mask={r.Mask} regrow={(r.Up ? 0f : System.Math.Max(0f, r.RegrowAt - Time.time)):0.0} {r.Art.Stat()}]");
         return sb.ToString();
     }
 }
