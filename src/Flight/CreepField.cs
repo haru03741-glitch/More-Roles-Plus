@@ -24,8 +24,9 @@ internal sealed class CreepField
     private const float HoleAt = 0.68f, HoleSec = 0.3f; // 先の口が開き始める所 (区間の這いの割合) と開ききるまで
     private const float SpreadDelay = 0.9f;           // 芯が床を割ってから這い出すまで
     private const float WitherSec = 0.9f, WitherStep = 0.11f;
-    private const int MaxRuns = 40;
-    private const float Spacing = 1.05f;              // 区間の先どうしの最短の間 (重なって濃くならない)
+    private const int MaxRuns = 40;                   // 絵のある区間 (地上を這う区間) の上限。床下の潜りは数えない
+    private const int MaxAll = 64;
+    private const float Spacing = 0.9f;               // 区間の先どうしの最短の間 (重なって濃くならない)
     private const float UnderMin = 1.2f, UnderMax = 3.2f, UnderStep = 0.4f; // 床下を潜る長さ (家具を跨ぐ)
     private const float UnderSpeed = 0.75f;           // 床下を潜る速さ (地上を這う速さに対して)
 
@@ -58,7 +59,8 @@ internal sealed class CreepField
         public Vector2 From, Tip;
         public int Dir, Depth;
         public bool Under;         // 床下を潜る (区間の絵は無く、先の口だけ)
-        public int Parent = -1, Kids, SurfKids;
+        public int Parent = -1, Kids, SurfKids, Index;
+        public Run ParentRun;
         public bool NoHole;        // 床下を潜ったまま次の潜りへ続く節 (地上へ出ないので口を開けない)
         public float Start;        // 這い始める時刻 (Grow からの秒)
         public float HoleFrom;     // 先の口が開き始める時刻
@@ -74,7 +76,7 @@ internal sealed class CreepField
     private readonly List<Run> _runs = new();
     private readonly string _name;
     private float _from = -1f, _witherFrom = -1f;
-    private int _maxDepth, _under;
+    private int _maxDepth, _under, _surface;
     private bool _moving;          // 区間が動いている (育ちきって止まった後は Tick がすぐ返る)
 
     internal CreepField(string name)
@@ -248,7 +250,7 @@ internal sealed class CreepField
         int kind = r.Kind >> 1;
         if (_holeFrames[kind] == null || !_holeFrames[kind][0])
             _holeFrames[kind] = ButtonIcons.Frames("abyss_creep_breach_" + kind, HoleFrames, Ppu, HoleRows);
-        if (_holeFrames[kind] == null) { r.HoleFrom = float.MaxValue; return; }
+        if (_holeFrames[kind] == null) { r.NoHole = true; return; }   // 絵が無ければ口は出さない (開くのを待ち続けない)
         bool flip = (r.Kind & 1) != 0;
         r.Hole = FxRoot.New(_name + "Hole");
         // 床の絵のすぐ手前 (区間の根も人も、この口より手前に来る)
@@ -272,7 +274,8 @@ internal sealed class CreepField
         Tips.Clear();
         Open.Clear();
         CollectProps();
-        _maxDepth = _under = 0;
+        _maxDepth = _under = _surface = 0;
+        _noUnder = false;
         Tips.Add(core);
         // 芯のそばが家具なら、その向きは芯から床下を潜って家具の向こうに出る
         for (int d = 0; d < 6; d++)
@@ -281,25 +284,43 @@ internal sealed class CreepField
         Spread(area, seed, false);
         for (int i = 0; i < _runs.Count; i++) Open.Enqueue(i);
         Spread(area, seed, true);
-        // 潜った先から 1 本も這い出せなかった潜りは、根の出てこない穴になるので置かない (先から順に・親も空になれば親も)。
+        Prune();
+        // 消した潜りの先が空いたので、地上を這う区間だけでもう 1 周埋める (潜りを足すと消す物がまた出るので足さない)
+        Tips.Clear();
+        Tips.Add(core);
+        foreach (var r in _runs) Tips.Add(r.Tip);
+        _noUnder = true;
+        for (int i = 0; i < _runs.Count; i++) Open.Enqueue(i);
+        Spread(area, seed, true);
+        _noUnder = false;
         // 潜った先からまた潜るだけの節は、地上へ出ないので口を開けない
-        for (int i = _runs.Count - 1; i >= 0; i--)
-        {
-            var r = _runs[i];
-            if (!r.Under) continue;
-            if (r.Kids > 0) { r.NoHole = r.SurfKids == 0; continue; }
-            if (r.Parent >= 0) _runs[r.Parent].Kids--;
-            _runs.RemoveAt(i);
-            _under--;
-        }
+        foreach (var r in _runs) if (r.Under) r.NoHole = r.SurfKids == 0;
         Open.Clear();
         Tips.Clear();
         Props.Clear();
     }
 
+    private bool _noUnder;   // 置き方の最後の周: 床下の潜りを足さない
+
+    // 潜った先から 1 本も這い出せなかった潜りは、根の出てこない穴になるので置かない (先から順に・親も空になれば親も)
+    private void Prune()
+    {
+        for (int i = _runs.Count - 1; i >= 0; i--)
+        {
+            var r = _runs[i];
+            if (!r.Under || r.Kids > 0) continue;
+            if (r.Parent >= 0) _runs[r.Parent].Kids--;
+            _runs.RemoveAt(i);
+            _under--;
+        }
+        // 消した分だけ後ろの区間の番号がずれるので、親の番号を引き直す (最後の周で足す区間が親の数を数える)
+        for (int i = 0; i < _runs.Count; i++) _runs[i].Index = i;
+        foreach (var r in _runs) r.Parent = r.ParentRun != null ? r.ParentRun.Index : -1;
+    }
+
     private void Spread(Collider2D area, int seed, bool fill)
     {
-        while (Open.Count > 0 && _runs.Count < MaxRuns)
+        while (Open.Count > 0 && !Full)
         {
             int pi = Open.Dequeue();
             var p = _runs[pi];
@@ -321,9 +342,11 @@ internal sealed class CreepField
         }
     }
 
+    private bool Full => _surface >= MaxRuns || _runs.Count >= MaxAll;
+
     private bool TryAdd(Vector2 from, int dir, int depth, float start, Collider2D area, int seed, int parent)
     {
-        if (_runs.Count >= MaxRuns) return false;
+        if (Full) return false;
         var tip = from + Dir(dir) * RunLen;
         if (!Spaced(tip) || !Floor(tip) || !Bare(tip.x, tip.y) || !Covers(from, dir) || !HoleFits(tip)) return false;
         var mid = from + Dir(dir) * (RunLen * 0.5f);
@@ -337,7 +360,7 @@ internal sealed class CreepField
     // (箱などの家具は壁と同じ当たり判定を持つので、壁の当たり判定では見ない。部屋どうしの間の壁は部屋の範囲の外にある)
     private bool TryUnder(Vector2 from, int dir, int depth, float start, Collider2D area, int seed, int parent)
     {
-        if (_runs.Count >= MaxRuns) return false;
+        if (Full || _noUnder) return false;
         var d = Dir(dir);
         float reach = 0f;   // ここまでは途中を確かめた
         for (float len = UnderMin; len <= UnderMax + 0.01f; len += UnderStep)
@@ -346,7 +369,7 @@ internal sealed class CreepField
             {
                 var q = from + d * s;
                 // 部屋の外は歩ける床だけ (芯が廊下にある時、戸口を通って部屋へ入る)。壁は部屋の外の歩けない所なので通らない
-                if (Terrain.SolidMap.NearOutside(q.x, q.y) || !area.OverlapPoint(q) && !Floor(q)) return false;
+                if (Terrain.SolidMap.NearOutside(q.x, q.y) || !Floor(q) && !area.OverlapPoint(q)) return false;
                 reach = s;
             }
             var tip = from + d * len;
@@ -365,8 +388,10 @@ internal sealed class CreepField
         r.Kind = h % (HoleKinds * 2);
         r.HoleZ = DamageMap.FloorZ(r.Tip.x, r.Tip.y);
         Tips.Add(r.Tip);
+        if (!r.Under) _surface++;
         if (r.Parent >= 0)
         {
+            r.ParentRun = _runs[r.Parent];
             _runs[r.Parent].Kids++;
             if (!r.Under) _runs[r.Parent].SurfKids++;
         }
@@ -378,6 +403,43 @@ internal sealed class CreepField
     private static bool Spaced(Vector2 tip)
     {
         foreach (var q in Tips) if ((q - tip).sqrMagnitude < Spacing * Spacing) return false;
+        return true;
+    }
+
+    // 芯の絵 (CreepArt・2.44 × 1.1 の根の結び目) が家具の絵に掛からない、at に一番近い所 (at から 1.2 まで)。無ければ at。
+    // 芯は棺の下から出るが、棺が机の脇に出ると芯の根が机の天板に乗るので、棺のそばの床へ寄せる
+    internal static Vector2 CoreSpot(Vector2 at, PlainShipRoom room)
+    {
+        if (!room || !room.roomArea) return at;
+        CollectProps();
+        var best = at;
+        for (float r = 0f; r <= 1.21f; r += 0.2f)
+        {
+            int n = r <= 0f ? 1 : 12;
+            for (int i = 0; i < n; i++)
+            {
+                float a = i * (Mathf.PI * 2f / 12f);
+                var c = FxMath.V2(at.x + FxMath.Cos(a) * r, at.y + FxMath.Sin(a) * r * 0.8f);
+                if (CoreFits(c) && room.roomArea.OverlapPoint(c)) { Props.Clear(); return c; }
+            }
+        }
+        Props.Clear();
+        return best;
+    }
+
+    private static bool CoreFits(Vector2 c)
+    {
+        if (!Bare(c.x, c.y) || !Floor(c)) return false;
+        for (int ring = 1; ring <= 2; ring++)
+        {
+            float rx = 0.52f * ring, ry = 0.22f * ring;
+            for (int i = 0; i < 12; i++)
+            {
+                float a = i * (Mathf.PI * 2f / 12f);
+                float x = c.x + FxMath.Cos(a) * rx, y = c.y + FxMath.Sin(a) * ry;
+                if (!Bare(x, y) || !Floor(FxMath.V2(x, y))) return false;
+            }
+        }
         return true;
     }
 

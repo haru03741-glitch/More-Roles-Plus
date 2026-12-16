@@ -91,6 +91,7 @@ internal static class SiteRoots
             SiteRoom.Clear();
             foreach (var r in Rooms.Values) r.Art.Clear();
             foreach (var a in Dying) a.Clear();
+            _debugField?.Clear();
             Rooms.Clear();
             Dying.Clear();
             Openers.Clear();
@@ -118,9 +119,9 @@ internal static class SiteRoots
     private static void HostBind(byte id, Vector2 at)
     {
         if (SiteRoom.ContainsKey(id) || !BattleBlight.SpotNear(at, out var room, out var core)) return;
-        // 場がその部屋の中なら、根は棺の下から出る (廊下なら部屋の置き場から)
+        // 場がその部屋の中なら、根は棺の下から出る (廊下なら部屋の置き場から)。棺が家具の脇なら、芯の根が家具に掛からない棺のそばへ
         var pr = BattleBlight.RoomOf(room);
-        if (pr && pr.roomArea.OverlapPoint(at)) core = at;
+        if (pr && pr.roomArea.OverlapPoint(at)) core = CreepField.CoreSpot(at, pr);
         BindCall.Send((id, (byte)room, core.x, core.y));
         OnBind(id, (byte)room, core);
     }
@@ -442,8 +443,9 @@ internal static class SiteRoots
         var pr = BattleBlight.RoomOf(room);
         if (!pr) return "ERR no room";
         _debugField ??= new CreepField("MrpSiteRootsTest");
-        _debugField.Grow(at, pr);
-        return _debugField.Stat();
+        var core = pr.roomArea.OverlapPoint(at) ? CreepField.CoreSpot(at, pr) : at;   // ホストが場の芯を決めるのと同じ寄せ方
+        _debugField.Grow(core, pr);
+        return $"core={core.x:0.00},{core.y:0.00} {_debugField.Stat()}";
     }
 
     internal static void DebugFieldWither() => _debugField?.Wither();
