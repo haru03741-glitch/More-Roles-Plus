@@ -27,10 +27,8 @@ public sealed class Abyss : RoleBase
     public override bool AnnounceEpithet => AnnounceSlot;
     public override HelpSection[] HelpSections => new HelpSection[] { new("Abyss.Sacrifice", "abyss_sacrifice"), new("Abyss.Rite", "abyss_sacrifice") };
 
-    // 儀式と化物への移り変わりが入るまでは、設定と普通の割り当てに出さない
-    public override bool MadeByOthers => true;
-
-    // 儀式・化物との戦い・映像はスケルドの船で組んである (ほかのマップでは儀式を始められない)
+    // 儀式・化物との戦い・映像はスケルドの船で組んである (ほかのマップでは配らない)。
+    // 左右反転は船の向きだけを裏返して MapId は 0 のままなので配る。本編の反転したスケルド (MapId 3) は座標が違うので配らない
     public override byte[] OnlyMaps => new byte[] { 0 };
 
     public static readonly IntOpt Needed = new("Abyss.Needed", 3, 1, 6);
