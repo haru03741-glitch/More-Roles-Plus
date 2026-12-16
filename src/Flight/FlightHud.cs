@@ -55,6 +55,7 @@ internal static class FlightHud
             _sec = _topK = _lowK = -1;
             _goal.text = new Text(abyss ? "Battle.Hud.GoalAbyss" : "Battle.Hud.GoalSeat");
             _hint.text = new Text(Hint(abyss ? (Bloom.Usable ? "Battle.Hud.HintAbyssBloom" : "Battle.Hud.HintAbyss") : "Battle.Hud.HintSeat"));
+            FitHint();
             _topLabel.text = new Text(abyss ? "Battle.Hud.Hull" : "Battle.Hud.Monster");
             _lowLabel.text = new Text(abyss ? "Battle.Hud.Monster" : "Battle.Hud.Hull");
             _topFill.color = abyss ? HullCol : AbyssCol;
@@ -101,6 +102,27 @@ internal static class FlightHud
         float tv = Time.time - Arena.MonsterViewShownAt;
         if (abyss && tv < ViewSec) _view.text = new Text(Arena.MonsterView == 1 ? "Battle.Hud.ViewEye" : "Battle.Hud.ViewTurret");
         SetAlpha(_view, abyss ? Fade(tv, ViewSec) : 0f);
+    }
+
+    // スマホでは右下にボタンの扇があるので、案内はその左の空いた所に収めて折り返す (下の行に揃えて上へ伸ばす)
+    private static void FitHint()
+    {
+        var cam = Vanilla.Hud ? Vanilla.Hud.UICamera : null;
+        var rt = _hint.rectTransform;
+        if (!FlightTouch.Wanted || !cam)
+        {
+            rt.sizeDelta = new Vector2(9f, 0.32f);
+            _hint.enableWordWrapping = false;
+            _hint.alignment = TextAlignmentOptions.Center;
+            _hint.transform.localPosition = new Vector3(0f, 0.5f, 0f);
+            return;
+        }
+        float w = cam.orthographicSize * cam.aspect;
+        float left = -w + 0.4f, right = w - 3.6f;
+        rt.sizeDelta = new Vector2(right - left, 0.32f);
+        _hint.enableWordWrapping = true;
+        _hint.alignment = TextAlignmentOptions.Bottom;
+        _hint.transform.localPosition = new Vector3((left + right) / 2f, 0.5f, 0f);
     }
 
     // スマホの操作が出ている端末では、ボタンの名前で書いた案内にする

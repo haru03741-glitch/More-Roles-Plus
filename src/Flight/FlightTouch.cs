@@ -36,17 +36,23 @@ internal static class FlightTouch
     private struct Slot
     {
         public Transform Tf;
-        public SpriteRenderer Sr;
+        public SpriteRenderer Sr;     // 下地の丸 (押せる範囲と押した手応え)
+        public Transform IconTf;
+        public SpriteRenderer Icon;   // 何のボタンかの絵 (字は下に小さく添える)
         public TextMeshPro Label;
         public Vector2 Pos;
         public float R;
         public bool On, Held, Down;
         public float Alpha;
-        public string Key;
+        public string Key, Art;
+        public int Tint;              // 今の絵の塗り (0 = 普通・1 = 使えない)。変わった時だけ書く
     }
 
     private static readonly Slot[] Slots = new Slot[N];
     private static GameObject _root;
+    private static Material _labelMat;
+    private static TMP_FontAsset _labelFont;
+    private static readonly System.Collections.Generic.List<Material> LabelMats = new();
     private static Transform _ringTf, _knobTf;
     private static bool _shown;
     private static int _w, _h;
@@ -136,6 +142,13 @@ internal static class FlightTouch
         if (_root) Object.Destroy(_root);
         _root = null;
         _w = _h = 0;
+        DropLabelMats();
+    }
+
+    private static void DropLabelMats()
+    {
+        foreach (var m in LabelMats) if (m) Object.Destroy(m);
+        LabelMats.Clear();
     }
 
     internal static string Stat() =>
@@ -284,8 +297,10 @@ internal static class FlightTouch
     private static bool Build(HudManager hud)
     {
         if (_root) return true;
-        var src = hud.TaskPanel ? hud.TaskPanel.taskText : null;
+        // 字のひな形は本編の「使う」の字 (白に黒の縁)。無い端末だけタスクの字
+        var src = hud.UseButton && hud.UseButton.buttonLabelText ? hud.UseButton.buttonLabelText : hud.TaskPanel ? hud.TaskPanel.taskText : null;
         if (!src) return false;
+        DropLabelMats(); // HUD ごと作り直された時の前の字の材質
         var circle = FireStick.FindCircle();
         _root = FxRoot.NewHud("MrpFlightTouch", hud.gameObject.layer);
         if (!_root) return false;
@@ -301,7 +316,29 @@ internal static class FlightTouch
         {
             ref var s = ref Slots[k];
             s.Tf = Piece("Btn" + k, circle, 1f, 0.5f, layer, tf, out s.Sr);
+            s.IconTf = Piece("Icon" + k, null, 1f, 1f, layer, tf, out s.Icon);
+            s.Icon.sortingOrder = Order + 1;
+            s.Art = null;
+            s.Tint = -1;
+            s.IconTf.gameObject.SetActive(false);
             s.Label = FlightHud.Label(src, tf, Vector3.zero, 2f, 0.4f, 1.6f, TextAlignmentOptions.Center);
+            // 複製した字の材質のままだと、化物の画面で本編の「使う」の字と一緒に灰色になる (実測)。
+            // 書体の元の材質から作り直す。縁取りは字の側から付ける (材質に直接書いた縁取りは出なかった・実測) ので、
+            // 字ごとに材質の複製ができる。作り直す時と 3D を出る時に消す
+            if (src.font && src.font.material)
+            {
+                if (!_labelMat || _labelFont != src.font)
+                {
+                    if (_labelMat) Object.Destroy(_labelMat);
+                    _labelMat = new Material(src.font.material) { hideFlags = HideFlags.HideAndDontSave };
+                    _labelFont = src.font;
+                }
+                s.Label.fontSharedMaterial = _labelMat;
+                s.Label.outlineWidth = 0.2f;
+                s.Label.outlineColor = new Color32(0, 0, 0, 220);
+                var own = s.Label.fontSharedMaterial;
+                if (own && own != _labelMat) LabelMats.Add(own);
+            }
             s.Label.sortingOrder = Order + 2;
             s.Key = null;
             s.On = false;
@@ -343,14 +380,15 @@ internal static class FlightTouch
         _asMonster = monster;
         float hh = cam.orthographicSize, ww = hh * cam.aspect;
         // 右下に親指の届く扇形: 大きい主ボタン・その左と上に 2 つ・間に 1 つ
-        Place(Btn.Main, ww - 1.25f, -hh + 1.25f, 0.78f, monster ? "Battle.Touch.Attack" : "Battle.Touch.Fire", true);
-        Place(Btn.Second, ww - 2.85f, -hh + 0.85f, 0.55f, monster ? "Battle.Touch.Ult" : "Battle.Touch.Boost", true);
-        Place(Btn.Third, ww - 0.9f, -hh + 2.85f, 0.55f, "Battle.Touch.Dodge", !monster);
-        Place(Btn.Fourth, ww - 2.55f, -hh + 2.35f, 0.48f, monster ? "Battle.Touch.View" : "Battle.Touch.Back", true);
-        Place(Btn.Leave, ww - 0.75f, hh - 1.85f, 0.42f, "Battle.Touch.Leave", leaveOn);
+        // 船と化物で主ボタンは同じ場所・同じ大きさ (どちらに乗っても親指の覚えた所で押せる)
+        Place(Btn.Main, ww - 1.25f, -hh + 1.25f, 0.78f, monster ? "Battle.Touch.Attack" : "Battle.Touch.Fire", monster ? "flt_touch_attack" : "flt_touch_fire", true);
+        Place(Btn.Second, ww - 2.85f, -hh + 0.85f, 0.55f, monster ? "Battle.Touch.Ult" : "Battle.Touch.Boost", monster ? "flt_touch_ult" : "flt_touch_boost", true);
+        Place(Btn.Third, ww - 0.9f, -hh + 2.85f, 0.55f, "Battle.Touch.Dodge", "flt_touch_dodge", !monster);
+        Place(Btn.Fourth, ww - 2.55f, -hh + 2.35f, 0.48f, monster ? "Battle.Touch.View" : "Battle.Touch.Back", monster ? "flt_touch_view" : "flt_touch_back", true);
+        Place(Btn.Leave, ww - 0.75f, hh - 1.85f, 0.42f, "Battle.Touch.Leave", "flt_touch_leave", leaveOn);
     }
 
-    private static void Place(Btn b, float x, float y, float r, string key, bool on)
+    private static void Place(Btn b, float x, float y, float r, string key, string art, bool on)
     {
         ref var s = ref Slots[(int)b];
         s.Pos = FxMath.V2(x, y);
@@ -363,16 +401,31 @@ internal static class FlightTouch
             s.Tf.localScale = FxMath.V3(k, k, 1f);
             s.Tf.gameObject.SetActive(on && _shown);
         }
+        if (s.IconTf)
+        {
+            if (s.Art != art)
+            {
+                s.Art = art;
+                s.Icon.sprite = ButtonIcons.Get(art);
+            }
+            // 絵は丸より少し大きく、少し上へ (下の字の分)
+            float d = r * 2.15f;
+            float k = s.Icon.sprite ? d / Mathf.Max(0.01f, s.Icon.sprite.bounds.size.x) : 1f;
+            s.IconTf.localPosition = FxMath.V3(x, y + r * 0.10f, -0.1f);
+            s.IconTf.localScale = FxMath.V3(k, k, 1f);
+            s.IconTf.gameObject.SetActive(on && _shown && s.Icon.sprite);
+        }
         if (s.Label)
         {
-            s.Label.transform.localPosition = FxMath.V3(x, y, -0.2f);
-            s.Label.fontSize = r >= 0.7f ? 2.1f : 1.6f;
+            s.Label.transform.localPosition = FxMath.V3(x, y - r * 0.78f, -0.2f);
+            s.Label.fontSize = r >= 0.7f ? 1.7f : 1.35f;
             if (s.Key != key) { s.Key = key; s.Label.text = new Text(key); }
             s.Label.gameObject.SetActive(on && _shown);
         }
     }
 
-    // 押している間は濃く・大技は満ちていない間は薄く
+    // 絵はいつも不透明 (3D の上で薄くしない)。使えない間は本編のボタンと同じく灰色に。
+    // 下地の丸は普段は暗く、押している間だけ明るく (押した手応え)
     private static void Paint(bool monster)
     {
         for (int k = 0; k < N; k++)
@@ -380,11 +433,17 @@ internal static class FlightTouch
             ref var s = ref Slots[k];
             if (!s.On) continue;
             bool dim = monster && k == (int)Btn.Second && (Rites.Gauge < 1f || Rites.Casting);
-            float a = s.Held ? 0.95f : dim ? 0.22f : 0.55f;
-            if (a == s.Alpha || !s.Sr) continue; // 今の濃さは手元に持つ (毎フレーム色を読まない)
+            int tint = dim ? 1 : 0;
+            if (tint != s.Tint) // 今の塗りは手元に持つ (毎フレーム色を書かない)
+            {
+                s.Tint = tint;
+                if (s.Icon) s.Icon.color = dim ? FxMath.Rgba(0.42f, 0.42f, 0.42f, 0.85f) : Color.white;
+                if (s.Label) s.Label.alpha = dim ? 0.5f : 1f;
+            }
+            float a = s.Held ? 0.6f : 0.35f;
+            if (a == s.Alpha || !s.Sr) continue;
             s.Alpha = a;
-            s.Sr.color = FxMath.Rgba(1f, 1f, 1f, a);
-            if (s.Label) s.Label.alpha = dim ? 0.45f : 1f;
+            s.Sr.color = s.Held ? FxMath.Rgba(1f, 1f, 1f, a) : FxMath.Rgba(0f, 0f, 0f, a);
         }
     }
 
@@ -397,6 +456,7 @@ internal static class FlightTouch
             for (int k = 0; k < N; k++)
             {
                 if (Slots[k].Tf) Slots[k].Tf.gameObject.SetActive(Slots[k].On);
+                if (Slots[k].IconTf) Slots[k].IconTf.gameObject.SetActive(Slots[k].On && Slots[k].Icon.sprite);
                 if (Slots[k].Label) Slots[k].Label.gameObject.SetActive(Slots[k].On);
             }
         // 本編のスティックを戻すのは 3D を出た時だけ (Reset)。会議・映像・窓の間に出し直すと、本編が隠したい場面に出てしまう
