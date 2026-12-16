@@ -173,6 +173,33 @@ internal static class BattleBlight
         return found > 0;
     }
 
+    // そばの芯の置き場 (全員の端末で同じ答え・乱数も床の状態も使わない)。
+    // p が根の這える部屋の中ならその部屋の置き場から一番近い所、外 (廊下・エンジン) なら全部の置き場から一番近い所
+    internal static bool SpotNear(Vector2 p, out SystemTypes room, out Vector2 at)
+    {
+        room = default;
+        at = default;
+        SystemTypes inside = default;
+        bool hasInside = false;
+        foreach (var r in Rooms)
+        {
+            var pr = RoomOf(r);
+            if (pr && pr.roomArea.OverlapPoint(p)) { inside = r; hasInside = true; break; }
+        }
+        float best = float.MaxValue;
+        foreach (var sp in Spots)
+        {
+            if (hasInside && sp.room != inside) continue;
+            var q = new Vector2(sp.x * ShipMotion.Nose, sp.y);
+            float d = (q - p).sqrMagnitude;
+            if (d >= best) continue;
+            best = d;
+            room = sp.room;
+            at = q;
+        }
+        return best < float.MaxValue;
+    }
+
     // 立てる床か (部屋の範囲は船の外の宙まで含むので、歩ける床の島の上で、船の外の際でもない所だけ)
     private static bool Stand(Vector2 p) =>
         Terrain.SolidMap.IslandAt(p) != 0 && !Terrain.SolidMap.NearOutside(p.x, p.y) && Roles.Impostor.Pusher.CanStand(p);
@@ -552,13 +579,21 @@ internal static class BattleBlight
         $"blight(creep={(CreepOn ? ((SystemTypes)CreepRoom).ToString() : "-")} at={CreepAt.x:0.00},{CreepAt.y:0.00} cut={CutProgress:0.00}/{Cutters} working={_working} sludge={SludgeOn} wipe={WipeProgress:0.00}/{Wipers} wiping={_wiping} armed={_armKindLocal}/{_armed} hostArm={Arms.Count} ready={System.Math.Max(0, _readyAt - FlightWire.Mono()):0} last={Last}) {SludgeArt.Stat()}";
 }
 
-// 根の侵食の部屋のタスクの台は使えない (停電・通信などの直す台は使える)
+// 根の侵食の部屋のタスクの台は使えない (停電・通信などの直す台は使える)。
+// 囚われの場から這い出した根 (SiteRoots) の部屋は、直す台も使えない
 [HarmonyLib.HarmonyPatch(typeof(Console), nameof(Console.CanUse))]
 internal static class BlightConsolePatch
 {
     public static void Postfix(Console __instance, ref float __result, [HarmonyLib.HarmonyArgument(1)] ref bool canUse, [HarmonyLib.HarmonyArgument(2)] ref bool couldUse)
     {
-        if (!BattleBlight.CreepOn || !canUse && !couldUse || !BattleBlight.BlocksRoom(__instance.Room)) return;
+        if (!canUse && !couldUse) return;
+        if (Roles.SiteRoots.Any && Roles.SiteRoots.Blocks(__instance.Room))
+        {
+            canUse = couldUse = false;
+            __result = float.MaxValue;
+            return;
+        }
+        if (!BattleBlight.CreepOn || !BattleBlight.BlocksRoom(__instance.Room)) return;
         var types = __instance.TaskTypes;
         int n = types != null ? types.Length : 0;
         for (int i = 0; i < n; i++)

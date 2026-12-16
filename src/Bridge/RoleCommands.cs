@@ -754,6 +754,31 @@ internal static class RoleCommands
             reply($"OK abyss {Roles.Impostor.Abyss.Describe()}");
         });
 
+        TestBridge.Register("roots", "[cut <番号> <部屋> | stop <番号> | use | show] 囚われの場から這い出した根の状態 / ホストがその人に根を断たせる・やめさせる (部屋は SystemTypes の名前)・自分のそばの台が使えるか・ホストがまだの場を今すぐ明かす", (args, reply) =>
+        {
+            var a = args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+            if (a.Length >= 3 && a[0] == "cut" && byte.TryParse(a[1], out byte cid) && System.Enum.TryParse<SystemTypes>(a[2], true, out var room))
+                Roles.SiteRoots.DebugWork(PortKit.ById(cid), room, true);
+            else if (a.Length >= 2 && a[0] == "stop" && byte.TryParse(a[1], out byte sid))
+                Roles.SiteRoots.DebugWork(PortKit.ById(sid), default, false);
+            else if (a.Length >= 1 && a[0] == "show") Captive.HostShowSites();
+            else if (a.Length >= 1 && a[0] == "use" && ShipStatus.Instance && PlayerControl.LocalPlayer)
+            {
+                // 自分のそば (2.5 以内) の台ごとに、本編の CanUse の答え (根のパッチを通った後)
+                var lp = PlayerControl.LocalPlayer;
+                var sb = new System.Text.StringBuilder();
+                foreach (var c in ShipStatus.Instance.AllConsoles)
+                {
+                    if (!c || (c.transform.position - lp.transform.position).sqrMagnitude > 6.25f) continue;
+                    c.CanUse(lp.Data, out bool can, out bool could);
+                    sb.Append($" [{c.Room} {string.Join("/", c.TaskTypes)} can={can} could={could}]");
+                }
+                reply($"OK roots use{sb}");
+                return;
+            }
+            reply($"OK {Roles.SiteRoots.Stat()}");
+        });
+
         TestBridge.Register("casket", "[open <場の人> | root <番号> <秒> | drag <番号> <x> <y> <秒> [持つ秒] | nail <番号> [秒] | hold <秒> | auto [手順の間の秒] | tap [場の人] | shake | close] 棺の作業の窓: 開く・根を引く (短い秒ほどちぎれる)・根の先を窓のその位置まで動かして離す・釘 (秒なしは帯の芯で離す)・蓋を押さえる・中から叩く", (args, reply) =>
         {
             var a = args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);

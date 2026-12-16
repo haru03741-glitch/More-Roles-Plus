@@ -740,6 +740,7 @@ internal static class Battle
         HullStress.Reset();
         BattleBlight.Reset();
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) BattleBlight.HostReset();
+        Roles.SiteRoots.OnBattleStart();
         BattlePledge.OnStart(abyss);
         ShipMotion.Reset();
         Fx.MrpBundle.WantHull();

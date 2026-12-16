@@ -31,6 +31,7 @@ internal static class HostChange
         Flight.BattlePledge.OnHostChanged(); // 根とヘドロの仕掛け直しより先に (新しいホストが仕掛けてよい人を知ってから届く)
         Flight.DefeatFilm.OnHostChanged();
         Flight.BattleBlight.OnHostChanged();
+        Roles.SiteRoots.OnHostChanged();
         Duel.OnHostChanged();
         Spectate.OnHostChanged();
         RoleAssigner.OnHostChanged();
