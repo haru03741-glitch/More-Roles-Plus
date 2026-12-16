@@ -65,8 +65,13 @@ public sealed partial class Nova : RoleBase
     private static bool _stickPrev;    // 前のフレームで射撃スティックに触れていた
     private static float _touchLen, _touchStart; // 最後に触れていた指の長さと触れ始めた時刻
     private float _stanceAt;           // 構えた時刻 (構えたボタンの指をすぐ離しても、しまう合図に取らない)
-    private const float StillCharge = 0.25f; // 倒さずに触れたままこの秒が経てば溜め始める (向きは最後に歩いた方)
-    private const float TapPutAway = 0.2f;   // 構えた後に触れてこの秒より早く離したら構えをしまう
+    private static float _pressAt = -9f; // 発射ボタンを押した時刻 (スティックの指がボタンから始まったかを見る)
+    private const float StillCharge = 0.25f; // ボタンから始まった指を倒さずに置いたまま、この秒が経てば溜め始める (向きは最後に歩いた方)
+    private const float TapPutAway = 0.2f;   // 構えた後にボタンを押してこの秒より早く離したら構えをしまう
+    private const float SameTouch = 0.2f;    // ボタンを押した時刻とスティックの指が触れ始めた時刻がこの秒より近ければ同じ指
+
+    // スティックの指が発射ボタンから始まった (ほかのボタンや画面に触れた指は、倒さない限り溜めもしまいもしない)
+    private static bool FromButton(float touchStart) => System.MathF.Abs(touchStart - _pressAt) < SameTouch;
 
     // スマホは射撃スティックで狙う (確かめ用に PC でも出せる)
     private static bool Stick => System.OperatingSystem.IsAndroid() || FireStick.ForceShow;
@@ -102,6 +107,7 @@ public sealed partial class Nova : RoleBase
         _chargeAngle = _sentAngle = angle;
         _sentAt = Time.time;
         MoveSpeed.Add("NovaCharge", 0f, 600f);
+        Plugin.Logger.LogInfo($"nova: charge angle={angle:0}");
         ChargeCall.Send(angle);
         OnCharge(this, angle);
     }
@@ -116,6 +122,7 @@ public sealed partial class Nova : RoleBase
         MoveSpeed.Remove("NovaCharge");
         MoveSpeed.Add("NovaCharge", 0f, WindUp + 0.1f);
         byte lv = (byte)System.MathF.Round(level * 255f);
+        Plugin.Logger.LogInfo($"nova: fire level={level:0.00} angle={_chargeAngle:0}");
         FireCall.Send((_chargeAngle, lv));
         OnFire(this, _chargeAngle, lv);
         return true;
@@ -126,6 +133,7 @@ public sealed partial class Nova : RoleBase
     {
         _charging = false;
         _testReleaseAt = -1f;
+        Plugin.Logger.LogInfo("nova: charge aborted");
         MoveSpeed.Remove("NovaCharge");
         NovaFx.CancelCharge(Player);
         CancelCall.Send(true);
@@ -143,6 +151,7 @@ public sealed partial class Nova : RoleBase
     // ボタン。スマホは押した瞬間に来る: 構えていなければ構え、構えていれば何もしない (押した指で溜める・すぐ離せばしまう)
     private void PressButton()
     {
+        _pressAt = Time.time;
         if (Stick && _stance && !_charging) return;
         ToggleStance();
     }
@@ -157,8 +166,13 @@ public sealed partial class Nova : RoleBase
 
     private bool StartStance()
     {
-        if (!PortKit.Alive(Player) || !Player.CanMove || RewindPlayback.Active) return false;
+        if (!PortKit.Alive(Player) || !Player.CanMove || RewindPlayback.Active)
+        {
+            Plugin.Logger.LogInfo($"nova: stance refused alive={PortKit.Alive(Player)} canMove={Player && Player.CanMove} rewind={RewindPlayback.Active}");
+            return false;
+        }
         _stance = true;
+        Plugin.Logger.LogInfo("nova: stance on");
         _stanceAt = Time.time;
         _reachFrame = 0;
         if (Stick) FireStick.Arm(true, takeHeld: true);
@@ -167,6 +181,7 @@ public sealed partial class Nova : RoleBase
 
     private void EndStance()
     {
+        if (_stance) Plugin.Logger.LogInfo("nova: stance off");
         _stance = false;
         _byRight = false;
         if (Stick) FireStick.Arm(false);
@@ -306,9 +321,9 @@ public sealed partial class Nova : RoleBase
         if (stick)
         {
             // 倒すか、倒さずに触れたまま少し待つと溜め始める
-            if (n._stance && FireStick.Touching && ((_stickAimed && FireStick.Held) || FireStick.TouchedFor >= StillCharge)) n.TryStartCharge();
-            // 構えた後に触れてすぐ離した: しまう (構えたボタンを押した指は数えない)
-            else if (n._stance && touchEnded && _touchLen < TapPutAway && _touchStart - n._stanceAt > TapPutAway) { n.EndStance(); return; }
+            if (n._stance && FireStick.Touching && ((_stickAimed && FireStick.Held) || (FireStick.TouchedFor >= StillCharge && FromButton(FireStick.TouchedAt)))) n.TryStartCharge();
+            // 構えた後にボタンを押してすぐ離した: しまう (構えたボタンを押した指は数えない)
+            else if (n._stance && touchEnded && _touchLen < TapPutAway && FromButton(_touchStart) && _touchStart - n._stanceAt > TapPutAway) { n.EndStance(); return; }
         }
         else if (!Minigame.Instance && !MeetingHud.Instance)
         {
