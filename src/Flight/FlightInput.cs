@@ -6,7 +6,7 @@ namespace MoreRolesPlus.Flight;
 // 左クリック = 撃つ (押している間・手を止めると溜まり、満ちてから押すと溜め撃ち)・右クリック = かわす (曲がっている向きへ横転・
 // 後ろに付かれている時は宙返りで向き直る)・Shift = 加速。傾きは曲がりに合わせて自動。Esc = 席を離れる。
 // 同じ働きの別のキー: W = 加速・Space = 撃つ・Q/E = 左右を決めてかわす。
-// スマホの操作 (スティック + ボタン・はじきで回避) は同じ Input を作る別の入口として足す
+// スマホの操作 (左のスティック + 右下のボタン) は FlightTouch が同じ Input を作る
 internal static class FlightInput
 {
     private const float Dead = 0.06f;
@@ -29,6 +29,7 @@ internal static class FlightInput
             return f;
         }
         var i = new FlightNative.Input();
+        if (FlightTouch.Read(ref i, ref leave)) return i;
         float w = Screen.width, h = Screen.height;
         float r = Mathf.Min(w, h) * 0.32f;
         var m = Input.mousePosition;

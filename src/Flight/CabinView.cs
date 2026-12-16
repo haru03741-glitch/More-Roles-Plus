@@ -18,6 +18,7 @@ internal static class CabinView
     private const float TurnDeg = 78f;
 
     internal static float ForcedT;             // 確かめ用: 残り秒の間は振り返っている
+    internal static bool TouchHeld;            // スマホの「振り返る」を押している (FlightTouch)
     private static float _turn;                // 0 = 前・1 = 後ろ
     internal static bool Back => _turn >= 1f;  // 船内を見ている
 
@@ -28,7 +29,7 @@ internal static class CabinView
     {
         float dt = Time.deltaTime;
         if (ForcedT > 0f) ForcedT -= dt;
-        bool want = Can && (ForcedT > 0f || Input.GetKey(KeyCode.S) || Input.GetMouseButton(2));
+        bool want = Can && (ForcedT > 0f || TouchHeld || Input.GetKey(KeyCode.S) || Input.GetMouseButton(2));
         if (!want && _turn <= 0f) return;
         _turn = FxMath.MoveTowards(_turn, want ? 1f : 0f, dt / TurnSec);
         if (!want) return;
@@ -45,6 +46,7 @@ internal static class CabinView
     {
         _turn = 0f;
         ForcedT = 0f;
+        TouchHeld = false;
         for (int i = 0; i < Max; i++)
         {
             if (Figures[i].Go) Object.Destroy(Figures[i].Go);

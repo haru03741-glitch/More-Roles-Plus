@@ -54,7 +54,7 @@ internal static class FlightHud
             _gripHint = false;
             _sec = _topK = _lowK = -1;
             _goal.text = new Text(abyss ? "Battle.Hud.GoalAbyss" : "Battle.Hud.GoalSeat");
-            _hint.text = new Text(abyss ? (Bloom.Usable ? "Battle.Hud.HintAbyssBloom" : "Battle.Hud.HintAbyss") : "Battle.Hud.HintSeat");
+            _hint.text = new Text(Hint(abyss ? (Bloom.Usable ? "Battle.Hud.HintAbyssBloom" : "Battle.Hud.HintAbyss") : "Battle.Hud.HintSeat"));
             _topLabel.text = new Text(abyss ? "Battle.Hud.Hull" : "Battle.Hud.Monster");
             _lowLabel.text = new Text(abyss ? "Battle.Hud.Monster" : "Battle.Hud.Hull");
             _topFill.color = abyss ? HullCol : AbyssCol;
@@ -93,7 +93,7 @@ internal static class FlightHud
         if (abyss && CityGrip.Usable != _gripHint)
         {
             _gripHint = CityGrip.Usable;
-            _hint.text = new Text(_gripHint ? "Battle.Hud.HintAbyssGrip" : Bloom.Usable ? "Battle.Hud.HintAbyssBloom" : "Battle.Hud.HintAbyss");
+            _hint.text = new Text(Hint(_gripHint ? "Battle.Hud.HintAbyssGrip" : Bloom.Usable ? "Battle.Hud.HintAbyssBloom" : "Battle.Hud.HintAbyss"));
             // 最終形態に入った知らせ (左下の札) と重ならないよう、少し後から出す
             _hintAt = Time.time + (_gripHint ? 7f : 0f);
         }
@@ -102,6 +102,9 @@ internal static class FlightHud
         if (abyss && tv < ViewSec) _view.text = new Text(Arena.MonsterView == 1 ? "Battle.Hud.ViewEye" : "Battle.Hud.ViewTurret");
         SetAlpha(_view, abyss ? Fade(tv, ViewSec) : 0f);
     }
+
+    // スマホの操作が出ている端末では、ボタンの名前で書いた案内にする
+    private static string Hint(string key) => FlightTouch.Wanted ? key + "Touch" : key;
 
     private static float Fade(float t, float span) => t < 0f ? 0f : t < span - 1f ? 1f : Mathf.Clamp01(span - t);
 

@@ -558,6 +558,22 @@ internal static class FlightCommands
                         reply("OK flight input");
                         return;
                     }
+                case "touch":
+                    {
+                        // flight touch on|off|stat|syn <x> <y> <ボタンの印 (1=主 2=二 4=三 8=四 16=立つ)> <秒>
+                        string ts = args.Length > 1 ? args[1] : "stat";
+                        if (ts == "on" || ts == "off") FlightTouch.ForceShow = ts == "on";
+                        else if (ts == "syn")
+                        {
+                            if (args.Length < 6) { reply("ERR flight touch syn <x> <y> <buttons> <sec>"); return; }
+                            float G(int k) => float.Parse(args[k], CultureInfo.InvariantCulture);
+                            FlightTouch.SynStick = new UnityEngine.Vector2(G(2), G(3));
+                            FlightTouch.SynButtons = (int)G(4);
+                            FlightTouch.SynT = G(5);
+                        }
+                        reply("OK flight " + FlightTouch.Stat() + $" force={(FlightTouch.ForceShow ? 1 : 0)}");
+                        return;
+                    }
                 case "dodge":
                     FlightInput.Forced.Dodge = args.Length > 1 && args[1] == "-1" ? -1 : 1;
                     if (FlightInput.ForcedT <= 0) FlightInput.ForcedT = 0.05f;

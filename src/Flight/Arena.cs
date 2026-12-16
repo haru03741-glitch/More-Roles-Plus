@@ -388,6 +388,7 @@ internal static unsafe class Arena
         Bloom.Reset();
         FlightCine.Reset();
         Spar.OnArenaExit();
+        FlightTouch.Reset();
         for (int i = 0; i < SlotPid.Length; i++) SlotPid[i] = -1;
         _respawnAt = -1;
         FlightPost.End();

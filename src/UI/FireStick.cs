@@ -161,7 +161,7 @@ internal static class FireStick
         }
     }
 
-    private static Sprite FindCircle()
+    internal static Sprite FindCircle()
     {
         foreach (var o in Resources.FindObjectsOfTypeAll(Il2CppInterop.Runtime.Il2CppType.Of<Sprite>()))
         {
