@@ -24,9 +24,9 @@ internal static class RootCutWindow
     private const float PendingSec = 1.6f;           // 断ち切った打ちが、ホストに受け取られるのを待つ間
 
     // 太い根ごとの切り込みの所と、絵の真ん中 (窓の座標)・絵の原点。make_rootcut_task.py の出力
-    private static readonly float[] CutX = { -1.6116f, 1.6271f, -0.8031f, 1.1227f };
-    private static readonly float[] CutY = { -0.1582f, -0.1442f, 1.4077f, 1.2231f };
-    private static readonly float[] ArtX = { -1.67f, 1.63f, -0.955f, 1.06f }, ArtY = { -0.3625f, -0.355f, 1.0625f, 1.1575f };
+    private static readonly float[] CutX = { -1.4964f, 1.5587f, -0.7822f, 1.0724f };
+    private static readonly float[] CutY = { -0.1575f, -0.0872f, 1.3229f, 1.1808f };
+    private static readonly float[] ArtX = { -1.385f, 1.55f, -0.7575f, 0.725f }, ArtY = { -0.1775f, -0.3425f, 0.995f, 1.0f };
     private const float BladePivotX = 0.3457f, BladePivotY = 0.2f;
 
     private static UiWindow _w;
