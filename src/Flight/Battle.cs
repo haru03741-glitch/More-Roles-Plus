@@ -1016,7 +1016,7 @@ internal static class Battle
 
     private static double _checkAt;
     private static Lifespan _readoutLife;
-    private static HudReadout _readout, _stationsOut, _gunOut;
+    private static TaskNotice _readout, _stationsOut, _gunOut;
     private static int _shownSec = -1, _shownHull = -1, _shownMonster = -1;
     private static bool _shownOn;
 
@@ -1108,20 +1108,20 @@ internal static class Battle
         if (_readout == null || _readoutLife == null || _readoutLife.IsDead)
         {
             _readoutLife = RoleState.Match.Child();
-            _readout = new HudReadout(_readoutLife, null, new Color(1f, 0.25f, 0.2f));
-            _stationsOut = new HudReadout(_readoutLife, null, new Color(0.45f, 0.95f, 0.75f));
-            _gunOut = new HudReadout(_readoutLife, null, new Color(0.95f, 0.8f, 0.4f));
+            _readout = new TaskNotice(_readoutLife, new Color(1f, 0.3f, 0.25f));
+            _stationsOut = new TaskNotice(_readoutLife, new Color(0.45f, 0.95f, 0.75f));
+            _gunOut = new TaskNotice(_readoutLife, new Color(0.95f, 0.8f, 0.4f));
             _shownSec = -1;
         }
         int sec = Mathf.CeilToInt(Left);
         int hull = Mathf.CeilToInt(HullHp / HullMax * 100f), monster = Mathf.CeilToInt(MonsterHp / MonsterMax * 100f);
-        // 3D の間は 3D の画面 (FlightHud) が同じ物を出すので、2D の札は隠す
+        // 本編のタスク一覧の頭に行で出す。3D の間は 3D の画面 (FlightHud) が同じ物を出すので隠す
         bool show = !Arena.Active;
         _stationsOut.Set(show, show ? BattleStations.Line() : null);
         _gunOut.Set(show, show ? GunLine() : null);
         if (sec == _shownSec && hull == _shownHull && monster == _shownMonster && show == _shownOn) { _readout.Keep(show); return; }
         _shownSec = sec; _shownHull = hull; _shownMonster = monster; _shownOn = show;
-        _readout.Set(show, new Text("Battle.Readout").With("sec", sec).With("hull", hull).With("monster", monster), Left / Mathf.Max(DurationSec, 1f));
+        _readout.Set(show, new Text("Battle.Readout").With("sec", sec).With("hull", hull).With("monster", monster));
     }
 
     // 船が替わった・試合を抜けた: 配る物なしで手元を片付ける

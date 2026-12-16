@@ -266,7 +266,7 @@ internal static class BattlePledge
 
     // 窓のボタン (RoleFrame の毎フレームの処理から・0.1 秒ごと)
     private static Lifespan _life;
-    private static HudReadout _line;
+    private static TaskNotice _line;
     private static int _check;
 
     private static UI.OfferWindow.Ask _ask;
@@ -305,13 +305,13 @@ internal static class BattlePledge
             UI.OfferWindow.Keep(OfferAsk, left);
             return;
         }
-        // 与した: 自分にだけ見える札 (勝ち方の念押し・戦いの間だけ)
+        // 与した: 自分のタスク一覧にだけ出す行 (勝ち方の念押し・戦いの間だけ)
         if (_life == null || _life.IsDead)
         {
             DropButtons();
             if (!Vanilla.Hud) return;
             _life = RoleState.Match.Child();
-            _line = new HudReadout(_life, null, new Color(0.75f, 0.2f, 0.25f));
+            _line = new TaskNotice(_life, new Color(0.95f, 0.3f, 0.35f));
         }
         _line?.Set(!Arena.Active, new Text("Pledge.Line"));
     }

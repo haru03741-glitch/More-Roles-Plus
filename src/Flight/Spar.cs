@@ -65,7 +65,7 @@ internal static unsafe class Spar
     private static bool _beamDodge, _riteDodge, _bloomDodge;
     private static double _bloomReactAt;
     private static System.Random _rnd = new();
-    private static HudReadout _readout;
+    private static TaskNotice _readout;
     private static Lifespan _readoutLife;
     private static int _shownSec = -1, _shownHull = -1, _shownMonster = -1;
 
@@ -599,7 +599,7 @@ internal static unsafe class Spar
         if (_readout == null)
         {
             _readoutLife = RoleState.Match.Child();
-            _readout = new HudReadout(_readoutLife, null, new Color(1f, 0.25f, 0.2f));
+            _readout = new TaskNotice(_readoutLife, new Color(1f, 0.3f, 0.25f));
             _shownSec = -1;
         }
         int sec = Mathf.CeilToInt(Left);
@@ -607,8 +607,8 @@ internal static unsafe class Spar
         if (sec == _shownSec && hull == _shownHull && monster == _shownMonster) { _readout.Keep(!Arena.Active); return; }
         _shownSec = sec; _shownHull = hull; _shownMonster = monster;
         float span = Duration > 0f ? Duration : Battle.DurationSec;
-        // 練習戦は 3D の中だけなので、2D の札は出さない (3D の画面 FlightHud が出す)
-        _readout.Set(!Arena.Active, new Text("Battle.Readout").With("sec", sec).With("hull", hull).With("monster", monster), Left / Mathf.Max(span, 1f));
+        // 練習戦は 3D の中だけなので、2D のタスク一覧の行は出さない (3D の画面 FlightHud が出す)
+        _readout.Set(!Arena.Active, new Text("Battle.Readout").With("sec", sec).With("hull", hull).With("monster", monster));
     }
 
     // ---- 確かめ用: 化物も自動で動かす (同じ相手に同じ打ち方を当てて、値を変えた前後を比べる) ----

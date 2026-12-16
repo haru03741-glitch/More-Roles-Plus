@@ -173,6 +173,8 @@ internal static class FlightHijack
         foreach (var line in text.Split('\n'))
         {
             var raw = line.TrimEnd('\r');
+            // 2D の間だけ出す知らせの行 (TaskNotice) は本物のタスクでないので残さない
+            if (raw.Contains(Roles.TaskNotice.Mark)) continue;
             Sb.Clear();
             bool tag = false;
             foreach (char c in raw)

@@ -10,7 +10,7 @@ namespace MoreRolesPlus.Flight;
 // 化物との戦い (本番と練習戦) の 3D の間の画面。シューティングの定石の並びに、計器の細い線を少し混ぜる:
 //   上の真ん中 = 残り時間 (大きく) と相手の耐久の棒 (席の人には出さず、本編のタスクの棒の場所に出す = FlightHijack)・下の真ん中 = 自分の耐久の棒・
 //   下 = 入ってから少しの間だけ操作の案内・化物の人には見え方を替えた時の名前 (相手の船の印と画面の外の矢印は Arena が 3D の中に出す)。
-// 2D の札 (HudReadout の「残り・船体・化物」) は 3D の間は出さない (Battle / Spar の TickReadout)。
+// 2D のタスク一覧の行 (TaskNotice の「残り・船体・化物」) は 3D の間は出さない (Battle / Spar の TickReadout)。
 // 部品は HudManager の子なので、場面が替わると壊れ、次に要る時に作り直す (_top が null に見える)。
 internal static class FlightHud
 {

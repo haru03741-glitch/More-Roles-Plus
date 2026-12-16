@@ -10,7 +10,7 @@ namespace MoreRolesPlus.UI;
 
 // 化物から届く問いの窓 (眷属の取引・与するか)。棺の中から見上げた蓋の裏の絵に、問いと 2 つの答えの札と残り時間の目盛りを出す。
 // 枠・出方・× は棺の作業の窓と同じ (本編の作業画面の型)。開いている間は歩けない。
-// × で閉じても答えたことにはならず、左下の札と「答える」のボタンが残り時間を示して、押すと開き直せる。
+// × で閉じても答えたことにはならず、タスク一覧の行が残り時間を示し、「答える」のボタンで開き直せる。
 // 自分から開く問い (AutoOpen = false) は、開いている間歩けないことで周りに問われた人だと分からないよう、窓を自動では出さない。
 // 代わりに本人にだけ、おりんの音と画面の青白い一瞬の光 (届いた時と残りが少ない時) と、脈打つ「答える」で知らせる (一度開くまで)。後ろの光は、明るい床にも戦いの警報の赤にも
 // 紛れないよう、外側の暗い紅の影と内側の青白い芯の 2 層にする。
@@ -53,7 +53,7 @@ internal static class OfferWindow
     private static string _plateShown;
     private static Lifespan _hudLife, _btnLife;
     private static bool _btnGhost;             // 「答える」を作った時に幽霊の HUD だったか
-    private static HudReadout _line;
+    private static TaskNotice _line;
 
     internal static bool Open => _w != null && _w.Root && UiWindow.Current == _w;
 
@@ -117,7 +117,7 @@ internal static class OfferWindow
         return !UiWindow.IsOpen || UiWindow.Current == _w;
     }
 
-    // 窓が閉じている間: 左下の札 (残り秒と目盛り) と、開き直すボタン
+    // 窓が閉じている間: タスク一覧の行 (残り秒) と、開き直すボタン
     private static void KeepHud(int sec, float fill)
     {
         if (_hudLife == null || _hudLife.IsDead)
@@ -125,9 +125,9 @@ internal static class OfferWindow
             if (!Vanilla.Hud) return;
             _hudLife = RoleState.Match.Child();
             _btnLife = null;
-            _line = new HudReadout(_hudLife, null, FxMath.Rgba(0.75f, 0.2f, 0.25f, 1f));
+            _line = new TaskNotice(_hudLife, FxMath.Rgba(0.95f, 0.3f, 0.35f, 1f));
         }
-        _line?.Set(!Open, new Text(_ask.Plate).With("sec", sec), fill);
+        _line?.Set(!Open, new Text(_ask.Plate).With("sec", sec));
         if (Open)
         {
             _btnLife?.Release();

@@ -211,9 +211,9 @@ internal static class SiteRoots
         TickLine(calm);
     }
 
-    // 全員の札: 根が覆っている部屋 (サボタージュの知らせと同じ扱い)
+    // 全員のタスク一覧の行: 根が覆っている部屋 (本編のサボタージュの行と同じ所)
     private static Lifespan _lineLife;
-    private static HudReadout _line;
+    private static TaskNotice _line;
     private static int _lineKey = -1;
 
     private static void TickLine(bool calm)
@@ -225,10 +225,10 @@ internal static class SiteRoots
         if (_line == null || _lineLife == null || _lineLife.IsDead)
         {
             _lineLife = RoleState.Match.Child();
-            _line = new HudReadout(_lineLife, null, new Color(0.62f, 0.42f, 0.28f));
+            _line = new TaskNotice(_lineLife, new Color(0.85f, 0.62f, 0.42f));
             _lineKey = -1;
         }
-        // 出す・隠すは毎回書き直す (HUD がまとめて出し直されると、隠した札も一緒に出てしまう)。字は変わった時だけ組む
+        // 出す・隠すは毎回伝える (本編がタスクを配り直すと行が外れるので、その確かめも兼ねる)。字は変わった時だけ組む
         if (key == _lineKey) { _line.Keep(true); return; }
         _lineKey = key;
         var sb = new System.Text.StringBuilder();

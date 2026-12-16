@@ -433,7 +433,7 @@ internal static class BattleBlight
 
     private static Lifespan _cutLife, _wipeLife, _lineLife;
     private static ModButton _cutButton, _wipeButton;
-    private static HudReadout _line;
+    private static TaskNotice _line;
     private static bool _working, _wiping;
     private static Vector2 _workAt, _wipeAt;
     private static byte _armed = 255;     // 眷属: 仕掛けた部屋 (根の時)
@@ -537,19 +537,19 @@ internal static class BattleBlight
         WorkCall.Send((kind, on));
     }
 
-    // 全員の札: 根の侵食と窓のヘドロがどこで起きているか (サボタージュの知らせと同じ扱い)
+    // 全員のタスク一覧の行: 根の侵食と窓のヘドロがどこで起きているか (本編のサボタージュの行と同じ所)
     private static void TickLine()
     {
         bool creep = CreepOn && !Arena.Active, sludge = SludgeOn && !Arena.Active;
         int state = !creep && !sludge ? -1
             : (creep ? CreepRoom * 1000 + (Cutters > 0 ? 1 + Mathf.FloorToInt(CutProgress * 100f) : 0) : 0) * 1000
               + (sludge ? 1 + (Wipers > 0 ? 1 + Mathf.FloorToInt(WipeProgress * 100f) : 0) : 0);
-        // 出す・隠すは毎回書き直す (HUD がまとめて出し直されると、隠した札も一緒に出てしまう)。字は変わった時だけ組む
+        // 出す・隠すは毎回伝える (本編がタスクを配り直すと行が外れるので、その確かめも兼ねる)。字は変わった時だけ組む
         if (state < 0) { _lineState = -1; _line?.Keep(false); return; }
         if (_line == null || _lineLife == null || _lineLife.IsDead)
         {
             _lineLife = RoleState.Match.Child();
-            _line = new HudReadout(_lineLife, null, new Color(0.62f, 0.42f, 0.28f));
+            _line = new TaskNotice(_lineLife, new Color(0.85f, 0.62f, 0.42f));
             _lineState = -1;
         }
         if (state == _lineState) { _line.Keep(true); return; }

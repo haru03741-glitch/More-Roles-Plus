@@ -311,6 +311,7 @@ internal static class SetTasksPatch
             && Dev.DummyPatches.HoldEarlyTasks(p, _tasks.GetValue(__instance) as Il2CppSystem.Collections.Generic.List<NetworkedPlayerInfo.TaskInfo>))
             return false;
         if (p.AmOwner && RoleDisplay.HasLocal()) RoleDisplay.DetachTaskHeader(p);
+        if (p.AmOwner) TaskNotice.Detach(p);
         return true;
     }
 
@@ -320,9 +321,13 @@ internal static class SetTasksPatch
         var p = _owner.GetValue(__instance) as PlayerControl;
         if (!p) return;
         Menu.NameTaskTag.Refresh(p);
-        if (!p.AmOwner || !RoleDisplay.HasLocal()) return;
-        try { RoleDisplay.EnsureTaskHeader(p); }
-        catch (Exception e) { Plugin.Logger.LogWarning($"task header: {e.Message}"); }
+        if (!p.AmOwner) return;
+        if (RoleDisplay.HasLocal())
+        {
+            try { RoleDisplay.EnsureTaskHeader(p); }
+            catch (Exception e) { Plugin.Logger.LogWarning($"task header: {e.Message}"); }
+        }
+        TaskNotice.Reattach();
     }
 }
 
