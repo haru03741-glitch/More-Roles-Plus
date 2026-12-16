@@ -42,6 +42,8 @@ Shader "MRP/FlightPost"
         float4 _Fx2;    // x = 周りの暗がり / y = 色を抜く / z = 縦横比
         float4 _Rain;   // 雨の幕: xyz = カメラから見た雨粒の速さ (落ちる速さ = 1・x 右 y 上 z 奥) / w = 降り方 (0 = 無し)
         float4 _Rain2;  // y = tan(画角 / 2) / z = 縦横比
+        float4 _Tone;   // 階調の圧縮: x = 掛ける (0 = 前の仕上げ)・y = コントラスト a・z = b・w = c (曲線 y = x^a / ((x^a)^d · b + c))
+        float4 _Tone2;  // x = 肩 d・y = 露出・z = 明るい所が白へ寄る強さ
 
         struct appdata { float4 vertex : POSITION; };
         struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -323,9 +325,24 @@ Shader "MRP/FlightPost"
                 if (_Fx2.x > 0.0) c *= 1.0 - 0.9 * _Fx2.x * smoothstep(0.0, 3.6, rr);
                 // 白飛び: 強い光でフィルムが焼ける (明るい所から先に飛ぶ)
                 if (_Fx.z > 0.0) c += half3(1.0, 0.96, 0.9) * (_Fx.z * (0.6 + 1.2 * Luma(c)));
-                // 0.75 を超えた分だけをなだらかに 1 へ寄せる (色ごと。明るすぎる色は白へ寄る)
-                half3 over = max(c - 0.75, 0.0);
-                c = min(c, 0.75) + 0.25 * (1.0 - exp(-over * 4.0));
+                if (_Tone.x > 0.5)
+                {
+                    // 階調の圧縮 (フィルムの曲線): 明るさに比例する値へ戻し、一番明るい色の成分を曲線で畳んで色の比を保つ。
+                    // 暗い所は沈み、明るい所は肩でなだらかに止まり、強い光ほど色が抜けて白へ寄る (飽和した色のまま切れない)
+                    float3 lin = (float3)c * (float3)c * _Tone2.y;
+                    float pk = max(max(lin.r, lin.g), max(lin.b, 1e-6));
+                    float pa = pow(pk, _Tone.y);
+                    float tm = saturate(pa / (pow(pa, _Tone2.x) * _Tone.z + _Tone.w));
+                    float3 ratio = lin / pk;
+                    ratio = lerp(ratio, 1.0, saturate(_Tone2.z * tm * tm * tm));
+                    c = (half3)sqrt(ratio * tm);
+                }
+                else
+                {
+                    // 0.75 を超えた分だけをなだらかに 1 へ寄せる (色ごと。明るすぎる色は白へ寄る)
+                    half3 over = max(c - 0.75, 0.0);
+                    c = min(c, 0.75) + 0.25 * (1.0 - exp(-over * 4.0));
+                }
                 // 暗い霞の階調の段を散らす
                 c += (Ign(i.pos.xy) - 0.5) / 255.0;
                 // 上下の黒い帯 (横長の映画の画面)

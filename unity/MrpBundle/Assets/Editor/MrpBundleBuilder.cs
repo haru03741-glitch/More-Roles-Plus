@@ -277,6 +277,14 @@ public static class MrpBundleBuilder
             AssetDatabase.DeleteAsset(path);
             var m = new Material(sh) { name = matName };
             if (matName == "flightsky" || matName == "flightfx" || matName == "flightcity" || matName == "flightnight" || matName == "flightgate" || matName == "flightgatecity") m.SetTexture("_Noise", noise);
+            if (matName == "flightcity")
+            {
+                // 瓦礫と床版の材質 (写真測量の一式を詰めた物)
+                m.SetTexture("_RubA", ScanMap("Assets/Textures/rubble_a.png"));
+                m.SetTexture("_RubN", ScanMap("Assets/Textures/rubble_n.png"));
+                m.SetTexture("_SlabA", ScanMap("Assets/Textures/slab_a.png"));
+                m.SetTexture("_SlabN", ScanMap("Assets/Textures/slab_n.png"));
+            }
             if (matName == "flightsludge")
             {
                 m.SetTexture("_Surf", UiMap("Assets/Textures/sludge_surface.png", TextureWrapMode.Repeat));
@@ -416,6 +424,33 @@ public static class MrpBundleBuilder
         importer.textureCompression = TextureImporterCompression.Uncompressed;
         importer.isReadable = false;
         importer.assetBundleName = BundleName;
+        importer.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+    }
+
+    // 繰り返して貼る材質の地図 (色+高さ / 法線+粗さ+くぼみ)。値は色空間を変えずに読み、斜めから見てもぼけないよう
+    // 異方性の縮小版を持たせる。4 つの値を別々に使うので、混ざりにくい形式 (PC = BC7・スマホ = ASTC) にする
+    private static Texture2D ScanMap(string path)
+    {
+        var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+        if (importer == null)
+        {
+            Debug.LogError("MrpBundleBuilder: missing " + path);
+            EditorApplication.Exit(2);
+            return null;
+        }
+        importer.textureType = TextureImporterType.Default;
+        importer.sRGBTexture = false;
+        importer.alphaSource = TextureImporterAlphaSource.FromInput;
+        importer.alphaIsTransparency = false;
+        importer.mipmapEnabled = true;
+        importer.wrapMode = TextureWrapMode.Repeat;
+        importer.filterMode = FilterMode.Trilinear;
+        importer.anisoLevel = 8;
+        importer.npotScale = TextureImporterNPOTScale.None;
+        importer.maxTextureSize = 1024;
+        importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Standalone", overridden = true, maxTextureSize = 1024, format = TextureImporterFormat.BC7 });
+        importer.SetPlatformTextureSettings(new TextureImporterPlatformSettings { name = "Android", overridden = true, maxTextureSize = 1024, format = TextureImporterFormat.ASTC_6x6 });
         importer.SaveAndReimport();
         return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
     }

@@ -12,6 +12,10 @@ Shader "MRP/FlightCity"
     Properties
     {
         _Noise ("Noise", 2D) = "gray" {}
+        _RubA ("Rubble albedo+height", 2D) = "gray" {}
+        _RubN ("Rubble normal+rough+ao", 2D) = "bump" {}
+        _SlabA ("Slab albedo+height", 2D) = "gray" {}
+        _SlabN ("Slab normal+rough+ao", 2D) = "bump" {}
     }
 
     SubShader
@@ -41,6 +45,8 @@ Shader "MRP/FlightCity"
             float4 _MrpFltOrg;         // 場面の原点 (シムの座標 = 世界 - これ)
             float _MrpFltDetail;       // 見た目の細かさ (1 = PC・0 = 描画の余裕が小さい端末: ひびの枝と同心のひびを描かない)
             #include "FlightLight.cginc"
+            sampler2D _RubA, _RubN, _SlabA, _SlabN; // 瓦礫と床版の写真測量の材質 (色+高さ / 法線+粗さ+くぼみ)
+            #include "FlightMat.cginc"
             #include "FlightQuake.cginc"
             #include "FlightFog.cginc"
             #include "FlightMelt.cginc"
@@ -60,6 +66,7 @@ Shader "MRP/FlightCity"
                 float2 ruin : TEXCOORD5; // x = 電気が落ちた (崩れ始め 0.6 秒で 1)・y = 崩れ落ちた (落ちきって 1 秒で 1)
                 float3 rel : TEXCOORD6;  // カメラから見た位置 (場面の原点が遠いので、画素ごとの差はこちらで取る)
                 float wcls : TEXCOORD7;  // 壁の種類 (0 表・1 隣と接する窓の無い壁・2 妻)
+                float4 rp : TEXCOORD8;   // xyz = 動く前の位置 (材質の模様を貼る)・w = 割れた塊 (1)
             };
 
             float Hash12(float2 p)
@@ -148,10 +155,11 @@ Shader "MRP/FlightCity"
             float4 Collapse(float4 pos, float4 k, float seed, inout float3 nrm, out float2 ruin)
             {
                 ruin = 0.0;
+                // 塊 (k.x < 0): -0.9 より上は窓が点いたまま・それより下は窓が消え、-1 より下の分だけ焼けた瓦礫の色 (割れ目と底は 1)。
+                // 塊の yzw は動く前の位置なので、下の棟の印より先に見る
+                if (k.x < 0.0) { ruin = k.x > -0.9 ? 0.0 : float2(1.0, saturate(-k.x - 1.0)); return pos; }
                 // 塊に割れた棟の元の形 (k.w = -0.75) は地面の下へ隠す (塊の網目が代わりに描く)
                 if (k.w < -0.6 && k.w > -0.9) { pos.y = _MrpCity.y - 4000.0; ruin = 1.0; return pos; }
-                // 塊 (k.x < 0): -0.9 より上は窓が点いたまま・それより下は窓が消え、-1 より下の分だけ焼けた瓦礫の色 (割れ目と底は 1)
-                if (k.x < 0.0) { ruin = k.x > -0.9 ? 0.0 : float2(1.0, saturate(-k.x - 1.0)); return pos; }
                 float s = _MrpCityClock - k.x;
                 if (k.x <= 0.0 || s <= 0.0) return pos;
                 float G = _MrpCity.y;
@@ -231,6 +239,7 @@ Shader "MRP/FlightCity"
                 o.wcls = wcls;
                 o.col = v.color;
                 o.uv = v.uv;
+                o.rp = v.k.x < 0.0 ? float4(v.k.yzw, 1.0) : float4(v.vertex.xyz, 0.0);
                 o.power = Power(o.wp.xz, v.color.r * 255.0) * (1.0 - ruin.x);
                 // 倒れる塔は、足元の投光器の光から外れていく
                 if (InTower(o.wp, _MrpCity.y) && o.wp.y - _MrpCity.y > _MrpTowerAt.z) o.power *= 1.0 - 0.6 * saturate(_MrpTower.z);
@@ -1316,6 +1325,51 @@ Shader "MRP/FlightCity"
                 }
             }
 
+            // 瓦礫の中でくすぶる熾火: 面に沿った 1.6 m の升のところどころに、小さな丸い赤い火が残る。
+            // 戻り = 火の熱さ (0 = その升に火は無い・ゆっくり明滅する)・ctr = 火の中心 (面の座標)・er = 火の半径
+            float EmberCell(float2 cell, out float2 ctr, out float er)
+            {
+                ctr = (cell + 0.25 + 0.5 * float2(Hash12(cell + 3.7), Hash12(cell + 8.1))) * 1.6;
+                er = 0.15 + 0.3 * Hash12(cell + 5.9);
+                float flick = 0.55 + 0.45 * sin(_Time.y * (1.3 + 2.0 * Hash12(cell + 3.1)) + Hash12(cell + 9.2) * 6.3);
+                return step(Hash12(cell), 0.045) * flick;
+            }
+
+            // 熾火の升を並べる面の座標 (面の向きで 2 軸を選ぶ)。eu/ev = 面の座標の 2 軸の世界の向き
+            float2 EmberPlane(float3 wp, float3 n, out float3 eu, out float3 ev)
+            {
+                float3 an = abs(n);
+                if (an.y > 0.6) { eu = float3(1, 0, 0); ev = float3(0, 0, 1); return wp.xz; }
+                if (an.x > an.z) { eu = float3(0, 0, 1); ev = float3(0, 1, 0); return wp.zy; }
+                eu = float3(1, 0, 0); ev = float3(0, 1, 0); return wp.xy;
+            }
+
+            // 熾火がまわりの凹凸を照らす分 (明るさに比例する値)。火は面から少し浮いた所の点の光で、届くのは 1.2 m まで。
+            // 火の中心は升の中の 1/4〜3/4 にあるので、画素に近い側の隣の升まで (2 × 2) を見れば届く火を全部拾える
+            float3 EmberLight(MatSample s, float3 wp, float3 n, float3 v)
+            {
+                float3 eu, ev;
+                float2 ep = EmberPlane(wp, n, eu, ev);
+                float2 f = ep / 1.6, b = floor(f), o = step(0.5, frac(f)) * 2.0 - 1.0;
+                float3 sum = 0.0;
+                [unroll] for (int j = 0; j < 4; j++)
+                {
+                    float2 cell = b + float2(j == 1 || j == 3 ? o.x : 0.0, j >= 2 ? o.y : 0.0);
+                    float2 ctr;
+                    float er;
+                    float hot = EmberCell(cell, ctr, er);
+                    UNITY_BRANCH
+                    if (hot > 0.0)
+                    {
+                        float2 d = ctr - ep;
+                        float3 L = eu * d.x + ev * d.y + n * (0.12 + er * 0.5);
+                        // 大きな火ほど明るく遠くまで照らす
+                        sum += MatPointLight(s, v, L, float3(1.0, 0.22, 0.04) * (hot * (0.6 + er * 2.0)), 1.2);
+                    }
+                }
+                return sum * _MrpMatK3.z;
+            }
+
             half4 frag(v2f i) : SV_Target
             {
                 float mat = i.n.w;
@@ -1325,6 +1379,8 @@ Shader "MRP/FlightCity"
                 float fac = floor(floor(i.col.g * 255.0 + 0.5) / 16.0); // 壁の作り (色 g = 作り × 16 + 8)
                 float litRatio = i.col.b;
                 float dist = length(i.rel); // 帯ごとにずれた分を含む (模様は元の位置 i.wp のまま)
+                // 写真の材質の模様と法線に使う微分 (分かれ道の外で取る: 分かれ道の中では隣の画素の値が揃わない)
+                float3 dpx = ddx(i.rel), dpy = ddy(i.rel), drx = ddx(i.rp.xyz), dry = ddy(i.rp.xyz);
                 float3 c;
                 // 街が溶ける間: 流れ落ちた所は描かず、残りは模様を筋に沿って下へ流す
                 float melt = MeltAt(i.wp.xz), mBlack = 0.0, mEdge = 0.0;
@@ -1437,20 +1493,59 @@ Shader "MRP/FlightCity"
                 // 崩れた瓦礫は粉をかぶって暗く鈍い色。割れたコンクリートの面には、砕けた骨材の大小のむらと細いひびが出る
                 // (塊の割れ口 = 材質 7 で塊の印 ruin.x を持つ面も同じ)
                 float rubbleK = i.ruin.y * (mat < 1.5 || (mat > 6.5 && i.wcls < 2.5 && i.ruin.x > 0.5) ? 1.0 : 0.0);
-                UNITY_BRANCH
-                if (rubbleK > 0.0) c = lerp(c, RubbleConcrete(c, i.wp, n, dist), rubbleK);
+                if (_MrpMatK.w > 0.5)
+                {
+                    // 写真測量の材質
+                    bool bit = mat > 6.5 && i.wcls > 2.5;
+                    float newK = bit ? 1.0 : rubbleK;
+                    UNITY_BRANCH
+                    if (newK > 0.0)
+                    {
+                        float3 nr = cross(drx, dry);
+                        float2 uv = MatProject(i.rp.xyz, nr), dux = MatProject(drx, nr), duy = MatProject(dry, nr);
+                        // 割れた塊はどの面もコンクリートの塊 (型枠の面と割れ口)。砕けた砂利は崩れて沈んだ棟の山と細かい欠片
+                        bool slab = i.rp.w > 0.5 && !bit;
+                        MatSample ms;
+                        // 砂利の写真は大きく貼る: 遊ぶ距離 (数十〜数百 m) では cm の砂利は縮小で均されて消えるので、
+                        // 1 つ 1 つを数十 cm の欠片として見せ、崩れた山を細かい瓦礫の層に見せる
+                        if (slab) ms = MatRead(_SlabA, _SlabN, uv, dux, duy, n, dpx, dpy, 4.0, 2.0);
+                        else ms = MatRead(_RubA, _RubN, uv, dux, duy, n, dpx, dpy, 12.0, 1.9);
+                        // 鉄筋や中身の欠片は頂点の色を写真の色に掛ける (粉をかぶった分だけ灰へ寄る)
+                        if (bit) ms.alb *= lerp(i.col.rgb * i.col.rgb / 0.25, 1.0, 0.35);
+                        MatDust(ms, n, _MrpMatK.z * saturate(i.ruin.y + (bit ? 0.4 : 0.0)));
+                        // 塊ごとに石の明るさと汚れが少しずつ違う (同じ写真の面が並んで 1 枚の板に見えないように)
+                        float3 cid = floor(i.rp.xyz / 13.0);
+                        ms.alb *= 0.72 + 0.5 * Hash12(cid.xz + cid.y * 3.7);
+                        // 積み重なった瓦礫の低い所ほど周りの塊に覆われて光が届かない。地面に接する横と下向きの面は特に暗い
+                        float hg = i.wp.y - _MrpCity.y;
+                        ms.ao *= lerp(0.3, 1.0, saturate(hg / 14.0)) * lerp(1.0, saturate(0.35 + hg / 5.0), saturate(1.0 - n.y));
+                        float md = MonsterShade(i.wp.xz);
+                        float3 amb = float3(0.24, 0.11, 0.12) * min(1.0 - 0.6 * _MrpCity.x, 1.0 - 0.9 * md) * _MrpCity.z;
+                        float3 vd = -normalize(i.rel);
+                        // 熾火は崩れ終わってから点く (下の描く所と同じ条件)・遠くでは見分けられないので照らさない
+                        float3 emb = 0.0;
+                        UNITY_BRANCH
+                        if (_MrpMatK3.z > 0.0 && !bit && i.ruin.y > 0.0 && dist < 1200.0) emb = EmberLight(ms, i.wp, n, vd) * (i.ruin.y * saturate(1.0 - dist / 1200.0));
+                        float3 m = MatShade(ms, i.wp, vd, amb, emb);
+                        c = lerp(c, m, newK);
+                    }
+                }
+                else
+                {
+                    UNITY_BRANCH
+                    if (rubbleK > 0.0) c = lerp(c, RubbleConcrete(c, i.wp, n, dist), rubbleK);
+                }
                 // 瓦礫の中でくすぶる火 (崩れ終わってから点き、ゆっくり明滅する)
                 if (i.ruin.y > 0.0 && (mat < 1.5 || (mat > 6.5 && i.wcls < 2.5 && i.ruin.x > 0.5)))
                 {
-                    // 熾火: 面に沿った 1.6 m の升のところどころに、小さな丸い赤い火が残る (中心ほど明るく、縁は暗く冷める)
-                    float3 an = abs(n);
-                    float2 ep = an.y > 0.6 ? i.wp.xz : (an.x > an.z ? i.wp.zy : i.wp.xy);
-                    float2 cell = floor(ep / 1.6);
-                    float2 ctr = (cell + 0.25 + 0.5 * float2(Hash12(cell + 3.7), Hash12(cell + 8.1))) * 1.6;
-                    float er = 0.15 + 0.3 * Hash12(cell + 5.9);
+                    // 熾火 (中心ほど明るく、縁は暗く冷める)
+                    float3 eu, ev;
+                    float2 ep = EmberPlane(i.wp, n, eu, ev);
+                    float2 ctr;
+                    float er;
+                    float hot = EmberCell(floor(ep / 1.6), ctr, er);
                     float e2 = dot(ep - ctr, ep - ctr) / (er * er);
-                    float flick = 0.55 + 0.45 * sin(_Time.y * (1.3 + 2.0 * Hash12(cell + 3.1)) + Hash12(cell + 9.2) * 6.3);
-                    float hot = step(Hash12(cell), 0.045) * exp(-e2 * 2.2) * flick;
+                    hot *= exp(-e2 * 2.2);
                     c += lerp(float3(0.7, 0.08, 0.02), float3(1.0, 0.42, 0.1), saturate(1.0 - e2)) * hot * 0.8 * i.ruin.y * saturate(1.0 - dist / 1200.0);
                 }
                 // 切る線の光 (最終形態の間だけ)

@@ -214,6 +214,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-native.ps1 -Skip
   化物との戦いで操縦席から人を引き下ろす音。brandondelehoy・JonasTisell (服が擦れる)、phonoflora (綱のきしみ)、KVV_Audio (金属の擦れ)、perspektywa_tn (布が裂ける)、Nox_Sound・kyles (金属の床に落ちる) の録音を切り出して重ねています
 * **[Freesound](https://freesound.org/) の録音 (CC0)**  
   化物との戦いで船内がきしみ、床が割れる音。getwecked・Aurelon (割れる音)、17nflores2・StevenJMUK・Robo9418 (金属が裂ける・きしむ)、phonoflora (綱と船のきしみ)、rosshutton・Nox_Sound・kyles (鉄板と金具の鳴り)、Richard27 (降る破片)、Kinoton (火花) の録音を切り出して重ねています
+* **[Poly Haven](https://polyhaven.com/) と [ambientCG](https://ambientcg.com/) の写真測量の材質 (CC0)**  
+  3D の艦隊戦で崩れたビルの瓦礫と塊の表面。Poly Haven の「concrete_debris」と ambientCG の「Concrete044D」の色・法線・粗さ・くぼみ・高さの地図を、それぞれ 2 枚に詰め直して使っています
 
 ※ライセンスの全文および各著作権通知の詳細は [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) をご覧ください。
 

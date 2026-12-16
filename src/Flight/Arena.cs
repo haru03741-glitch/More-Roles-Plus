@@ -2369,6 +2369,7 @@ internal static unsafe class Arena
     {
         if (_world != IntPtr.Zero) FlightNative.FxScale(_world, FlightQuality.FxScale);
         Shader.SetGlobalFloat(_detailId, FlightQuality.Detail);
+        FlightPost.ApplyMat();
     }
 
     // 確かめ用: 壁の点 at (法線 n) のまわりにひびを nc 個並べ、自分の船の前の方に向きの違う潰れを nd 個置く (重さの最悪の形を作る)

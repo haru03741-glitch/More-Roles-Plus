@@ -464,7 +464,7 @@ internal static class FlightCommands
                 case "post":
                     {
                         // post [on|off] [scale <倍率|auto>] [<名前> <値> ...]: 確かめ用。画面の仕上げを切り替え・値を上書きする
-                        // (名前 = thr knee bloom exp shaft sharp・映像の動きのぼけの blur shutter blurmax blurdepth・化物の光の scatter core spec light radius・筋の slen srad)。on/off と scale は作り直す
+                        // (名前 = thr knee bloom exp shaft sharp・階調の圧縮の tone tonea toned tonemax tonemid toneexp tonewhite・写真の材質の mat matamb matspec matdust matnrm matwhite matfill matscale matsky・焔の向きの光 matkey matkeyk matkeyx matkeyy matkeyz・熾火の光 matember・粗い層の凹凸 matmacro・映像の動きのぼけの blur shutter blurmax blurdepth・化物の光の scatter core spec light radius・筋の slen srad)。on/off と scale は作り直す
                         bool rebuild = false;
                         for (int k = 1; k < args.Length; k++)
                         {
@@ -494,12 +494,37 @@ internal static class FlightCommands
                                 case "shutter": FlightPost.Shutter = f; break;
                                 case "blurmax": FlightPost.BlurMax = f; break;
                                 case "blurdepth": FlightPost.BlurDepth = f; break;
+                                case "tone": FlightPost.Tone = f > 0.5f; break;
+                                case "tonea": FlightPost.ToneContrast = f; break;
+                                case "toned": FlightPost.ToneShoulder = f; break;
+                                case "tonemax": FlightPost.ToneMax = f; break;
+                                case "tonemid": FlightPost.ToneMid = f; break;
+                                case "toneexp": FlightPost.ToneExposure = f; break;
+                                case "tonewhite": FlightPost.ToneWhite = f; break;
+                                case "mat": FlightPost.MatK.w = f; break;
+                                case "matamb": FlightPost.MatK.x = f; break;
+                                case "matspec": FlightPost.MatK.y = f; break;
+                                case "matdust": FlightPost.MatK.z = f; break;
+                                case "matnrm": FlightPost.MatK2.x = f; break;
+                                case "matwhite": FlightPost.MatK2.y = f; break;
+                                case "matfill": FlightPost.MatK2.z = f; break;
+                                case "matscale": FlightPost.MatK2.w = f; break;
+                                case "matsky": FlightPost.MatK3.x = f; break;
+                                case "matkey": FlightPost.MatK3.y = f; break;
+                                case "matember": FlightPost.MatK3.z = f; break;
+                                case "matmacro": FlightPost.MatK3.w = f; break;
+                                case "matkeyk": FlightPost.MatKey.w = f; break;
+                                case "matkeyx": FlightPost.MatKey.x = f; break;
+                                case "matkeyy": FlightPost.MatKey.y = f; break;
+                                case "matkeyz": FlightPost.MatKey.z = f; break;
                             }
                         }
                         if (rebuild) Arena.RebuildPost();
+                        FlightPost.ApplyMat();
+                        FlightPost.ApplyTone();
                         FlightPost.ApplyLook();
                         Arena.BossLook();
-                        reply($"OK flight post on={FlightPost.On} {FlightPost.Info} thr={FlightPost.Threshold} knee={FlightPost.Knee} bloom={FlightPost.Bloom} exp={FlightPost.Exposure} shaft={FlightPost.ShaftK} sharp={FlightPost.Sharpen} boss={Arena.BossFx} r={Arena.BossColor.w}");
+                        reply($"OK flight post on={FlightPost.On} {FlightPost.Info} thr={FlightPost.Threshold} knee={FlightPost.Knee} bloom={FlightPost.Bloom} exp={FlightPost.Exposure} shaft={FlightPost.ShaftK} sharp={FlightPost.Sharpen} boss={Arena.BossFx} r={Arena.BossColor.w} {FlightPost.LookText()}");
                         return;
                     }
                 case "marks":

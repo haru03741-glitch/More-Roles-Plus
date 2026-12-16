@@ -99,6 +99,7 @@ internal static unsafe class FlightCity
             _debrisBake = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int>)Need("mrp_flt_debris_bake");
             _debrisVpc = (delegate* unmanaged[Cdecl]<int>)Need("mrp_flt_debris_vpc");
             _vpc = _debrisVpc();
+            _faceV = ((delegate* unmanaged[Cdecl]<int>)Need("mrp_flt_debris_facev"))();
             _ruin = (delegate* unmanaged[Cdecl]<IntPtr, float*, float, float, float, int, float*, void>)Need("mrp_flt_ruin");
             _burn = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, int, void>)Need("mrp_flt_burn");
             _state = 1;
@@ -1061,8 +1062,9 @@ internal static unsafe class FlightCity
     // 16 ビットの添字に収めるため、網目は MeshChunks 個の塊ごとに分ける。
     // 塊の動きは端末ごとの物理なので、どの塊がどこへ落ちるかは画面ごとに少し違う (当たりの箱は残った切り株の高さへ下げるだけ)
     private const int DebrisCap = 1536; // C++ の MaxChunks と同じ
-    private const int MeshChunks = 900;  // 1 枚の網目の塊の数 (72 頂点 × 900 = 64800)
-    private static int _vpc;
+    // 1 枚の網目の塊の数 (塊 1 つの頂点の数は C++ が決める・16 ビットの添字に収まる 65535 頂点まで)
+    private static int MeshChunks => 65535 / _vpc;
+    private static int _vpc, _faceV; // 塊 1 つの頂点の数・面 1 枚の枠の頂点の数 (C++ が決める)
     private static Mesh[] _debrisMeshes;
     private static byte* _debrisBuf;
     private static int _layer;
@@ -1215,16 +1217,16 @@ internal static unsafe class FlightCity
         return freed;
     }
 
-    // 塊 n 個分の三角: 塊ごとに _vpc / 8 面 × 扇 6 枚 (面の枠の 0 番を要にする)
+    // 塊 n 個分の三角: 塊ごとに _vpc / _faceV 面 × 扇 (_faceV - 2) 枚 (面の枠の 0 番を要にする・使わない角は前の角と同じ点)
     private static int[] DebrisIndices(int n)
     {
-        int faces = _vpc / 8;
-        var idx = new int[n * faces * 18];
+        int faces = _vpc / _faceV, fan = _faceV - 2;
+        var idx = new int[n * faces * fan * 3];
         int t = 0;
         for (int f = 0; f < n * faces; f++)
         {
-            int v = f * 8;
-            for (int k = 1; k < 7; k++) { idx[t++] = v; idx[t++] = v + k; idx[t++] = v + k + 1; }
+            int v = f * _faceV;
+            for (int k = 1; k <= fan; k++) { idx[t++] = v; idx[t++] = v + k; idx[t++] = v + k + 1; }
         }
         return idx;
     }

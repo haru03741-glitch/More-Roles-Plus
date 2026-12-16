@@ -5185,9 +5185,11 @@ MRP_API void mrp_flt_ruin(World* w, const float* c, float hx, float hz, float H,
 // 割れ口の縦の面は街の断面と同じ描き方 (階の床と部屋)・横の面は粉をかぶったコンクリート。当たりは箱のまま
 struct DebrisCV { float p[3]; int8_t n[4]; uint8_t c[4]; float uv[2]; float k[4]; };
 static_assert(sizeof(DebrisCV) == 44, "city vertex");
-const int DebrisFaces = 9, DebrisFaceV = 8, DebrisVPC = DebrisFaces * DebrisFaceV;
+// 面の数 = 箱の 6 面 + 割れ口 3 + 欠けた角 4。1 回切るごとに面の角は多くて 1 つ増えるので、箱の面は 4 + 7 = 11 角まで・
+// 切った面は今ある面の数 (12) までの角になる
+const int DebrisCutMax = 7, DebrisFaces = 6 + DebrisCutMax, DebrisFaceV = 12, DebrisVPC = DebrisFaces * DebrisFaceV;
 
-struct DebrisPoly { int n; V3 p[DebrisFaceV]; V3 nrm; int face; }; // 塊の中の座標を半分の大きさで割った値 (箱 = [-1,1]^3)・face = 箱の面 0..5 か割れ口 6..8
+struct DebrisPoly { int n; V3 p[DebrisFaceV]; V3 nrm; int face; }; // 塊の中の座標を半分の大きさで割った値 (箱 = [-1,1]^3)・face = 箱の面 0..5 か切った面 6..12
 
 // 箱の面の 4 角 (cross(t1, t2) = n の順で表が外を向く)
 static const float DebrisF[6][9] = {
@@ -5215,6 +5217,22 @@ static int DebrisCuts(const Chunk& c, V3* nrm, float* off)
         off[n] = 1.0f - (0.12f + 0.33f * R()); // n·x <= off を残す (面の真ん中では n·x = 1)
         n++;
     }
+    // 角の欠け: 外れて転がった塊の 8 つの角のうち 4 つを、角の向きに近い面で欠く (真っすぐな箱の角を残さない)。
+    // 欠ける深さは角から辺の 12〜38%。外壁の角も欠ける (落ちた衝撃で割れる)
+    int corners[8] = { 0, 1, 2, 3, 4, 5, 6, 7 };
+    for (int i = 7; i > 0; i--) { int j = (int)(R() * (i + 1)); if (j > i) j = i; int t = corners[i]; corners[i] = corners[j]; corners[j] = t; }
+    for (int i = 0; i < 4 && n < DebrisCutMax; i++)
+    {
+        int k = corners[i];
+        V3 d = v3((k & 1) ? 1.0f : -1.0f, (k & 2) ? 1.0f : -1.0f, (k & 4) ? 1.0f : -1.0f);
+        V3 jn = v3(d.x * (0.75f + 0.5f * R()), d.y * (0.75f + 0.5f * R()), d.z * (0.75f + 0.5f * R()));
+        float l = sqrtf(jn.x * jn.x + jn.y * jn.y + jn.z * jn.z);
+        nrm[n] = jn * (1.0f / l);
+        // 角 (d) での n·d から、欠ける深さの分だけ内へ
+        float at = (fabsf(jn.x) + fabsf(jn.y) + fabsf(jn.z)) / l;
+        off[n] = at - (0.12f + 0.26f * R()) * at;
+        n++;
+    }
     return n;
 }
 
@@ -5229,12 +5247,12 @@ static int DebrisShape(const Chunk& c, DebrisPoly* out)
         for (int k = 0; k < 4; k++) P.p[k] = nl + t1 * DebrisS[k][0] + t2 * DebrisS[k][1];
     }
     if (c.state == 0) return pn;
-    V3 cn[3]; float co[3];
+    V3 cn[DebrisCutMax]; float co[DebrisCutMax];
     int cuts = DebrisCuts(c, cn, co);
     for (int ci = 0; ci < cuts; ci++)
     {
         V3 n = cn[ci]; float o = co[ci];
-        V3 cap[24]; int capN = 0;
+        V3 cap[2 * DebrisFaces]; int capN = 0;
         int keep = 0;
         for (int i = 0; i < pn; i++)
         {
@@ -5249,7 +5267,7 @@ static int DebrisShape(const Chunk& c, DebrisPoly* out)
                 {
                     V3 x = a + (b - a) * (da / (da - db));
                     if (qn < DebrisFaceV) q[qn++] = x;
-                    if (capN < 24) cap[capN++] = x;
+                    if (capN < 2 * DebrisFaces) cap[capN++] = x;
                 }
             }
             if (qn < 3) continue;
@@ -5262,7 +5280,7 @@ static int DebrisShape(const Chunk& c, DebrisPoly* out)
         // 割れ口の面: 切った点を重ねて (同じ点は 1 つに)、面の法線のまわりに左回りに並べる
         V3 u = norm(cross(n, fabsf(n.y) < 0.9f ? v3(0, 1, 0) : v3(1, 0, 0)), v3(1, 0, 0)), w = cross(norm(n, v3(0, 1, 0)), u);
         V3 ctr = v3(0, 0, 0);
-        int un = 0; V3 uq[24];
+        int un = 0; V3 uq[2 * DebrisFaces];
         for (int i = 0; i < capN; i++)
         {
             bool dup = false;
@@ -5271,7 +5289,7 @@ static int DebrisShape(const Chunk& c, DebrisPoly* out)
         }
         if (un < 3) continue;
         ctr = ctr * (1.0f / un);
-        float ang[24];
+        float ang[2 * DebrisFaces];
         for (int i = 0; i < un; i++) ang[i] = atan2f(dot(uq[i] - ctr, w), dot(uq[i] - ctr, u));
         for (int i = 1; i < un; i++) for (int j = i; j > 0 && ang[j] < ang[j - 1]; j--) { float t = ang[j]; ang[j] = ang[j - 1]; ang[j - 1] = t; V3 tv = uq[j]; uq[j] = uq[j - 1]; uq[j - 1] = tv; }
         DebrisPoly& C = out[pn++];
@@ -5326,12 +5344,18 @@ static void ChunkVerts(const Chunk& c, DebrisCV* v)
             if (mat == 0) { x.uv[0] = along; x.uv[1] = (c0.y - c.ground) * c.vs; }
             else if (mat == 7) { x.uv[0] = along * 0.5f; x.uv[1] = (c0.y - c.ground) * c.vs; } // 割れ口 (欠片は 31 で uv を使わない)
             else { x.uv[0] = c0.x; x.uv[1] = c0.z; }
-            x.k[0] = kx; x.k[1] = x.k[2] = x.k[3] = 0;
+            // yzw = 割れる前の位置 (材質の模様を塊に貼り付けたまま動かす)。塊の中心を 512 で折って、場面の原点が遠くても
+            // 模様の細かさを保つ (頂点ごとに折ると、折り目をまたぐ面の模様が引き伸ばされる)
+            x.k[0] = kx;
+            x.k[1] = fmodf(c.p0[0], 512.0f) + (c0.x - c.p0[0]);
+            x.k[2] = fmodf(c.p0[1], 512.0f) + (c0.y - c.p0[1]);
+            x.k[3] = fmodf(c.p0[2], 512.0f) + (c0.z - c.p0[2]);
         }
     }
 }
 
 MRP_API int32_t mrp_flt_debris_vpc() { return DebrisVPC; }
+MRP_API int32_t mrp_flt_debris_facev() { return DebrisFaceV; }
 
 MRP_API int32_t mrp_flt_debris_verts(World* w, uint8_t* out, int32_t cap, int32_t* lo)
 {

@@ -110,6 +110,7 @@ internal static class FlightPost
         _composite.SetTexture("_MainTex", _scene);
         _composite.SetTexture("_Bloom", _up[0]);
         _composite.SetTexture("_Shafts", _shafts);
+        ApplyTone();
         ApplyLook();
 
         _cam.targetTexture = _scene;
@@ -181,6 +182,53 @@ internal static class FlightPost
 
     // 見た目の値 (入る時と確かめ用の上書きの時だけ)
     internal static float Threshold = 1f, Knee = 0.5f, Bloom = 0.55f, Exposure = 1f, ShaftK = 1.2f, Sharpen = 0.6f;
+
+    // 階調の圧縮 (フィルムの曲線)。コントラスト・肩・白になる明るさ・中間の灰 (0.18) を出す明るさから曲線の b と c を決める
+    internal static bool Tone = true;
+    internal static float ToneContrast = 1.3f, ToneShoulder = 0.97f, ToneMax = 10f, ToneMid = 0.18f, ToneExposure = 1f, ToneWhite = 0.6f;
+    // 写真測量の材質: x = 周りの光・y = 照り・z = 粉・w = 使う (シェーダの _MrpMatK)
+    internal static Vector4 MatK = new(6f, 1f, 1f, 1f);
+    // x = 凹凸の強さ・y = 粉の明るさ・z = 粉が凹凸を埋める割合・w = 模様の大きさの倍率 (シェーダの _MrpMatK2)
+    internal static Vector4 MatK2 = new(1.6f, 0.58f, 0.3f, 1f);
+    // x = 上から当たる冷たい空の光の強さ・y = 周りの光のうち焔の向きから来る割合・z = 熾火がまわりを照らす強さ・
+    // w = 粗い層の凹凸の強さ (シェーダの _MrpMatK3)
+    internal static Vector4 MatK3 = new(2.5f, 0.5f, 1f, 0.7f);
+    // xyz = 化物がいない時に焔が明るい向き・w = 向きの光の芯の強さ (シェーダの _MrpMatKey)
+    internal static Vector4 MatKey = new(0.6f, 0.45f, -0.66f, 2.8f);
+    private static readonly int _toneId = Shader.PropertyToID("_Tone"), _tone2Id = Shader.PropertyToID("_Tone2"), _matKId = Shader.PropertyToID("_MrpMatK"), _matK2Id = Shader.PropertyToID("_MrpMatK2"), _matK3Id = Shader.PropertyToID("_MrpMatK3"), _matKeyId = Shader.PropertyToID("_MrpMatKey");
+
+    internal static string LookText() => $"tone={(Tone ? 1 : 0)} a={ToneContrast} d={ToneShoulder} max={ToneMax} mid={ToneMid} exp={ToneExposure} white={ToneWhite} mat={MatK} mat2={MatK2} mat3={MatK3} key={MatKey}";
+
+    // 向きは単位の長さにして渡す (調整口で好きな値を入れても光の強さが変わらないように)
+    internal static Vector4 KeyVector()
+    {
+        var d = new Vector3(MatKey.x, MatKey.y, MatKey.z);
+        d = d.sqrMagnitude > 1e-6f ? d.normalized : Vector3.up;
+        return new Vector4(d.x, d.y, d.z, MatKey.w);
+    }
+
+    // 写真測量の材質の値 (画面の仕上げを使わない端末でも要る・入る時と確かめ用の上書きの時だけ)
+    internal static void ApplyMat()
+    {
+        Shader.SetGlobalVector(_matKId, MatK);
+        Shader.SetGlobalVector(_matK2Id, MatK2);
+        Shader.SetGlobalVector(_matK3Id, MatK3);
+        Shader.SetGlobalVector(_matKeyId, KeyVector());
+    }
+
+    // 階調の圧縮の曲線 (作り直した時と確かめ用の上書きの時だけ。ApplyLook は映像の暗転の間は毎フレーム呼ばれる)
+    internal static void ApplyTone()
+    {
+        if (!_composite) return;
+        {
+            double a = ToneContrast, d = ToneShoulder, mx = ToneMax, mi = 0.18, mo = ToneMid;
+            double maxA = System.Math.Pow(mx, a), maxAd = System.Math.Pow(mx, a * d), midA = System.Math.Pow(mi, a), midAd = System.Math.Pow(mi, a * d);
+            double den = (maxAd - midAd) * mo;
+            float b = (float)((-midA + maxA * mo) / den), c = (float)((maxAd * midA - maxA * midAd * mo) / den);
+            _composite.SetVector(_toneId, new Vector4(Tone ? 1f : 0f, ToneContrast, b, c));
+            _composite.SetVector(_tone2Id, new Vector4(ToneShoulder, ToneExposure, ToneWhite, 0f));
+        }
+    }
 
     internal static void ApplyLook()
     {
