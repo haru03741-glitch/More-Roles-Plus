@@ -41,7 +41,7 @@ internal abstract class RemoteCall
     public readonly string Name;
     public readonly Route Route;
     public readonly Delivery Delivery;
-    public byte Id { get; internal set; }
+    public int Id { get; internal set; } // 0〜Remote.MaxCalls-1 (書き方は Remote.StartCall)
     public int Sent, Received, Dropped, Limited; // 確認用の数 (Limited = 送り手ごとの本数の上限で捨てた数)
 
     // ホスト以外の 1 人から 1 秒に受け取る上限 (0 = 上限なし)。改造した客が同じ電文を連打しても、
@@ -150,7 +150,7 @@ internal sealed class RemoteCall<T> : RemoteCall
         try
         {
             w.Write(actor.PlayerId);
-            w.StartMessage(Id);
+            Remote.StartCall(w, this);
             _write(w, value);
             w.EndMessage();
         }
@@ -177,7 +177,7 @@ internal sealed class ActAsCall : RemoteCall
         var actor = GameData.Instance ? GameData.Instance.GetPlayerById(id)?.Object : null;
         if (!actor || !actor.isDummy || r.BytesRemaining <= 0) return;
         var sub = r.ReadMessage();
-        var call = Remote.ById(sub.Tag);
+        var call = Remote.Resolve(sub);
         if (call == null || call is ActAsCall || call.Route != Route.Anyone) return;
         call.Received++;
         call.Receive(actor, sub);
@@ -189,13 +189,17 @@ internal sealed class ActAsCall : RemoteCall
 //
 // 通信量の約束 (公式サーバーの実測から):
 //   - 1 通は 1199B までが合法で 1250B で即キック → SoftLimit で次の 1 通に分け、HardLimit を超えた物は送らずにエラーに残す。
+// 電文の番号: Tag 0〜254 はそのまま番号。Tag 255 は「中身の先頭 1 バイト + 255 が番号」(255〜510)。
+//   254 個目までは 1 バイトのまま、それより後ろの電文だけ 1 バイト増える (StartCall / Resolve)。
 //   - 同じ種類の Reliable を秒十数本出すと 2 秒で切断 (MRP の電文はサーバーから見ると全部 Bus の 1 種類)
 //     → 直近 1 秒の本数を数え、Queued の物は RateLimit を超えたら次の tick へ持ち越す。Now の物は数えるだけで止めない。
 internal static class Remote
 {
     public const int SoftLimit = 1000;  // 1 通がこれ以上になったら次の電文から新しい 1 通にする
     public const int HardLimit = 1150;  // これを超えた 1 通は送らない (送るとキック)
-    public const int RateLimit = 10;    // 直近 1 秒に出す通数の予算 (実測の切断 15/s の下・EK の較正 12/s の下)
+    public const int RateLimit = 10;
+    private const int Escape = 255;               // この Tag の後ろに番号の続きの 1 バイトがある
+    public const int MaxCalls = Escape + 256;     // 振れる番号の数 (0〜510)    // 直近 1 秒に出す通数の予算 (実測の切断 15/s の下・EK の較正 12/s の下)
     private const int RateWindowMs = 1000;
 
     private static readonly List<RemoteCall> Pending = new();
@@ -212,6 +216,30 @@ internal static class Remote
     internal static void Add(RemoteCall call) => Pending.Add(call);
 
     internal static RemoteCall ById(int id) => id >= 0 && id < _byId.Length ? _byId[id] : null;
+
+    // 電文 1 つの入れ子を開く: Tag に番号 (255 以上は Escape + 続きの 1 バイト)
+    internal static void StartCall(MessageWriter w, RemoteCall call)
+    {
+        if (call.Id < Escape)
+        {
+            w.StartMessage((byte)call.Id);
+            return;
+        }
+        w.StartMessage(Escape);
+        w.Write((byte)(call.Id - Escape));
+    }
+
+    // 受けた入れ子の番号を読み、その電文を返す (知らない番号・続きの欠けは null)。続きのバイトは読み進める
+    internal static RemoteCall Resolve(MessageReader sub)
+    {
+        int id = sub.Tag;
+        if (id == Escape)
+        {
+            if (sub.BytesRemaining < 1) return null;
+            id += sub.ReadByte();
+        }
+        return ById(id);
+    }
 
     // ダミーの名前で送る電文の包み (RemoteCall<T>.SendAs)
     internal static readonly ActAsCall As = new();
@@ -232,9 +260,9 @@ internal static class Remote
         var list = Pending.OrderBy(c => c.Name, StringComparer.Ordinal).ToList();
         for (int i = 1; i < list.Count; i++)
             if (list[i].Name == list[i - 1].Name) Plugin.Logger.LogError($"remote call '{list[i].Name}' is defined twice");
-        if (list.Count > 256) Plugin.Logger.LogError($"too many remote calls: {list.Count}");
-        _byId = list.Take(256).ToArray();
-        for (int i = 0; i < _byId.Length; i++) _byId[i].Id = (byte)i;
+        if (list.Count > MaxCalls) Plugin.Logger.LogError($"too many remote calls: {list.Count} (max {MaxCalls})");
+        _byId = list.Take(MaxCalls).ToArray();
+        for (int i = 0; i < _byId.Length; i++) _byId[i].Id = i;
         Plugin.Logger.LogInfo($"remote: {_byId.Length} calls");
     }
 
@@ -345,7 +373,7 @@ internal static class Remote
         }
         else w = Start(target);
         _msgStart = w.Length;
-        w.StartMessage(call.Id);
+        StartCall(w, call);
         call.Sent++;
         return w;
     }
@@ -552,12 +580,12 @@ internal static class Remote
         while (reader.BytesRemaining > 0)
         {
             var sub = reader.ReadMessage();
-            if (sub.Tag >= _byId.Length)
+            var call = Resolve(sub);
+            if (call == null)
             {
                 Plugin.Logger.LogWarning($"remote: unknown call {sub.Tag}");
                 continue;
             }
-            var call = _byId[sub.Tag];
             bool ok = call.Route switch
             {
                 Route.HostToAll => !client.AmHost && Rpc.FromHost(sender),
@@ -630,7 +658,9 @@ internal static class Remote
             {
                 var sub = r.ReadMessage();
                 LoopbackMessages++;
-                if (sub.Tag != Probe.Id) continue;
+                var call = Resolve(sub);
+                if (call == null) { LoopbackErrors++; continue; }
+                if (call != Probe) continue;
                 Probe.Receive(PlayerControl.LocalPlayer, sub);
                 if (sub.BytesRemaining != 0) LoopbackErrors++;
             }
