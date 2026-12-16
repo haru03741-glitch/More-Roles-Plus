@@ -821,6 +821,8 @@ internal static class Battle
         int pilot = SeatPid;
         SeatPid = -1;
         BattleSeat.Reset();
+        // 戦いの間には戻れない (抜け殻・席の人の体と戦いの状態が食い違う)。会議と同じく、終わった時に時戻しの記録を捨てる
+        Roles.TimeRewind.Clear();
         PilotChair.Leave();
         BattleComms.Reset();
         BattleBlight.OnBattleEnd();

@@ -557,7 +557,7 @@ internal static class TimeRewind
 
     // 時が止まっている間 (宇宙の化物との戦い・儀式の会場が開いている間): 抜け殻・席の人の体・会場の中にいる人と、
     // 戦いや儀式の状態が食い違うので戻さない。押した人には理由を出す
-    internal static bool Frozen => Flight.Battle.Active || Impostor.Abyss.RiteOn || Annex.LocalInside;
+    internal static bool Frozen => Flight.Battle.Active || Impostor.Abyss.RiteOn || Annex.LocalInside || Flight.FilmKit.On;
 
     private static void HostAsk(PlayerControl sender, ushort elapsedMs, byte seconds)
     {

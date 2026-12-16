@@ -120,6 +120,8 @@ public sealed class Abyss : RoleBase
         foreach (var a in All) if (a._rite) { on = true; break; }
         if (RiteOn == on) return;
         RiteOn = on;
+        // 儀式の間には戻れない (会場の中にいた人の位置や儀式の進みと食い違う)。会議と同じく、終わった時に時戻しの記録を捨てる
+        if (!on) TimeRewind.Clear();
         // 止めていた通報のボタンを戻す (戦いが始まっていれば、会議を開ける間だけ戻る)
         if (!on && !RoleState.Match.IsDead) Rules.GameRules.ShowReport();
     }
