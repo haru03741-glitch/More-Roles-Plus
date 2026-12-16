@@ -177,7 +177,8 @@ internal static class BattleKin
 
     internal static void TickLocal()
     {
-        if (_offerEndsAt < 0 && !LocalIs) { if (_life != null) DropButtons(); return; }
+        // 念押しの行は戦いの間だけ (打ち切りで終わっても眷属の印は試合の終わりまで残るので、印だけで決めない)
+        if (_offerEndsAt < 0 && (!LocalIs || !Battle.Active)) { if (_life != null) DropButtons(); return; }
         if (++_check < 6) return;
         _check = 0;
         if (_offerEndsAt >= 0)
