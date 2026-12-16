@@ -1199,22 +1199,34 @@ internal static unsafe class FlightCity
         if (_world == IntPtr.Zero || !_root) return 0;
         // 移す前に、切り株の当たりを今の高さへ
         FlattenShattered();
-        if (_bakeBuf == null) _bakeBuf = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)(MeshChunks * _vpc * Stride));
-        // 一番大きな棟でも入るだけ空いていなければ、新しい 1 枚にする
-        if (!_rubbleMesh || MeshChunks - _rubbleUsed < 300)
-        {
-            new Span<byte>(_bakeBuf, MeshChunks * _vpc * Stride).Clear(); // 初めの中身は全部 0 (描かれない)
-            _rubbleMesh = NewDebrisObject("MrpFlightRubble", MeshChunks, _bakeBuf, false);
-            _rubbleUsed = 0;
-        }
+        // 1 棟は今の 1 枚の残りと、その先の RubbleSpill 枚にまたがって移せる (1 枚に入る塊の数より大きな棟も動く枠に残さない)
+        if (_bakeBuf == null) _bakeBuf = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)((1 + RubbleSpill) * MeshChunks * _vpc * Stride));
+        if (!_rubbleMesh) NewRubbleMesh();
         int freed = 0;
-        int n = _debrisBake(_world, _bakeBuf, MeshChunks - _rubbleUsed, &freed);
+        int n = _debrisBake(_world, _bakeBuf, MeshChunks - _rubbleUsed + RubbleSpill * MeshChunks, &freed);
         if (n <= 0) return freed;
-        _rubbleMesh.InternalSetVertexBufferData(0, (IntPtr)_bakeBuf, 0, _rubbleUsed * _vpc, n * _vpc, Stride,
-            MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers | MeshUpdateFlags.DontResetBoneBounds);
-        _rubbleUsed += n;
+        // 1 枚を使い切るまで詰め、あふれた分は新しい 1 枚へ
+        for (int off = 0; off < n;)
+        {
+            if (_rubbleUsed >= MeshChunks) NewRubbleMesh();
+            int take = Math.Min(n - off, MeshChunks - _rubbleUsed);
+            _rubbleMesh.InternalSetVertexBufferData(0, (IntPtr)(_bakeBuf + (long)off * _vpc * Stride), 0, _rubbleUsed * _vpc, take * _vpc, Stride,
+                MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers | MeshUpdateFlags.DontResetBoneBounds);
+            _rubbleUsed += take;
+            off += take;
+        }
         Plugin.Logger.LogInfo($"flight debris bake: moved={n} freed={freed} rubble={_rubbleUsed}");
         return freed;
+    }
+
+    private const int RubbleSpill = 2;
+    private static byte* _rubbleZero; // 新しい 1 枚の初めの中身 (全部 0 = 描かれない)
+
+    private static void NewRubbleMesh()
+    {
+        if (_rubbleZero == null) _rubbleZero = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)(MeshChunks * _vpc * Stride));
+        _rubbleMesh = NewDebrisObject("MrpFlightRubble", MeshChunks, _rubbleZero, false);
+        _rubbleUsed = 0;
     }
 
     // 塊 n 個分の三角: 塊ごとに _vpc / _faceV 面 × 扇 (_faceV - 2) 枚 (面の枠の 0 番を要にする・使わない角は前の角と同じ点)
@@ -1545,6 +1557,7 @@ internal static unsafe class FlightCity
         _rubbleMesh = null;
         _rubbleUsed = 0;
         if (_bakeBuf != null) { System.Runtime.InteropServices.NativeMemory.Free(_bakeBuf); _bakeBuf = null; }
+        if (_rubbleZero != null) { System.Runtime.InteropServices.NativeMemory.Free(_rubbleZero); _rubbleZero = null; }
         Shattered.Clear();
         FlightCarMesh.Clear();
         if (Active)
