@@ -688,6 +688,20 @@ public static class GameEnd
         Plugin.Logger.LogInfo($"end sound: spectator clip={(bool)clip}");
     }
 
+    // 勝ち負けの文字の下に足した行を、左上の結果の一覧に掛からないようにずらす (一覧を置いた後に呼ぶ)
+    internal static void AvoidSummary(EndGameManager egm)
+    {
+        if (!egm || !egm.WinText) return;
+        var parent = egm.WinText.transform.parent;
+        for (int i = 0; i < parent.childCount; i++)
+        {
+            var ch = parent.GetChild(i);
+            if (ch.name != "MrpWinner") continue;
+            float shift = Menu.EndSummary.Avoid(egm, ch.GetComponent<TMPro.TextMeshPro>());
+            if (shift > 0f) Plugin.Logger.LogInfo($"end sub text shifted {shift:F2}");
+        }
+    }
+
     // 勝ち負けの文字の下に小さく 1 行足す
     private static void AddSubText(EndGameManager egm, string text, Color color, float scale = 0.45f)
     {
@@ -778,10 +792,13 @@ internal static class EndScreenPatch
     {
         try { GameEnd.ApplyText(__instance); }
         catch (Exception e) { Plugin.Logger.LogWarning($"end screen: {e.Message}"); }
-        try { UI.EpithetEnd.Show(__instance); }
-        catch (Exception e) { Plugin.Logger.LogWarning($"end epithet: {e.Message}"); }
+        // 結果の一覧を先に置く (二つ名の見出しは一覧の右端を見てよける)
         try { Menu.EndSummary.Show(__instance); }
         catch (Exception e) { Plugin.Logger.LogWarning($"end summary: {e.Message}"); }
+        try { GameEnd.AvoidSummary(__instance); }
+        catch (Exception e) { Plugin.Logger.LogWarning($"end sub text: {e.Message}"); }
+        try { UI.EpithetEnd.Show(__instance); }
+        catch (Exception e) { Plugin.Logger.LogWarning($"end epithet: {e.Message}"); }
         try { Menu.MatchReplay.EndButton(__instance); }
         catch (Exception e) { Plugin.Logger.LogWarning($"end replay button: {e.Message}"); }
     }

@@ -79,10 +79,11 @@ internal static class EpithetEnd
         if (markTf) markTf.localPosition = FxMath.V3(0f, my, -0.01f);
         if (glowTf) glowTf.localPosition = FxMath.V3(0f, my, 0f);
 
-        // 勝利の字の上に見出しとして 1 行 (字の下は第三陣営の勝ちの副題と人で詰まっている)
+        // 勝利の字の上に見出しとして 1 行 (字の下は第三陣営の勝ちの副題と人で詰まっている)。
+        // 勝利の字は出る間に大きさが動くので測らず、大きい時の上端より上に置く
         var go = Object.Instantiate(egm.WinText.gameObject, wt.parent);
         go.name = "MrpEpithet";
-        go.transform.localPosition = wt.localPosition + FxMath.V3(0f, 0.82f, 0f);
+        go.transform.localPosition = wt.localPosition + FxMath.V3(0f, 1.02f, 0f);
         go.transform.localScale = wt.localScale * 0.32f;
         var tmp = go.GetComponent<TextMeshPro>();
         tmp.text = EpithetLook.Line(_roleId, e, true);
@@ -91,7 +92,8 @@ internal static class EpithetEnd
         Color a = _blood ? look.BloodA : look.NameA;
         Color b = _blood ? look.BloodB : look.NameB;
         tmp.colorGradient = new VertexGradient(a, b, a, b);
-        Plugin.Logger.LogInfo($"[epithet] end {Describe()} z={z:F2}");
+        float shift = Menu.EndSummary.Avoid(egm, tmp);
+        Plugin.Logger.LogInfo($"[epithet] end {Describe()} z={z:F2} shift={shift:F2}");
         _roleId = null; // 次の試合の終わりに前の試合の物を出さない
     }
 }

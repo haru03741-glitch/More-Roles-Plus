@@ -75,6 +75,46 @@ internal static class EndSummary
         Options.CrowdPages.OpenText(egm, pages, ShowPage, egm.WinText, egm.transform.InverseTransformPoint(ui));
     }
 
+    // 左上の一覧 (長い行は画面の真ん中近くまで伸びる) に、勝敗の字のまわりに足した字が掛かる時だけ、掛かった分を右へずらす
+    // (縦に重ならなければ動かさない・画面の右端は越えない)。Show の後に呼ぶ。ずらした量 (世界の単位) を返す
+    internal static float Avoid(EndGameManager egm, TextMeshPro tmp)
+    {
+        var cam = Camera.main;
+        if (!egm || !tmp || !cam) return 0f;
+        tmp.ForceMeshUpdate();
+        if (tmp.textInfo.characterCount == 0) return 0f;
+        var t = tmp.transform;
+        Vector3 lo = t.TransformPoint(tmp.textBounds.min), hi = t.TransformPoint(tmp.textBounds.max);
+        float right = float.NegativeInfinity;
+        var tf = egm.transform;
+        for (int i = 0; i < tf.childCount; i++)
+        {
+            var ch = tf.GetChild(i);
+            if (ch.name != "MrpEndSummary" || !ch.gameObject.activeSelf) continue;
+            var s = ch.GetComponent<TextMeshPro>();
+            if (!s || string.IsNullOrEmpty(s.text)) continue;
+            s.ForceMeshUpdate();
+            var info = s.textInfo;
+            // 字の高さが重なる行だけの右端
+            for (int k = 0; k < info.lineCount; k++)
+            {
+                var ln = info.lineInfo[k];
+                if (ln.characterCount == 0) continue;
+                float top = ch.TransformPoint(new Vector3(0f, ln.ascender, 0f)).y, bottom = ch.TransformPoint(new Vector3(0f, ln.descender, 0f)).y;
+                if (top < lo.y || bottom > hi.y) continue;
+                right = Mathf.Max(right, ch.TransformPoint(new Vector3(ln.lineExtents.max.x, 0f, 0f)).x);
+            }
+        }
+        if (float.IsNegativeInfinity(right)) return 0f;
+        float need = right + 0.15f - lo.x;
+        if (need <= 0f) return 0f;
+        float screenRight = cam.transform.position.x + cam.orthographicSize * cam.aspect;
+        float shift = Mathf.Min(need, Mathf.Max(screenRight - 0.2f - hi.x, 0f));
+        var p = t.position;
+        t.position = new Vector3(p.x + shift, p.y, p.z);
+        return shift;
+    }
+
     private static TextMeshPro Make(EndGameManager egm, float size)
     {
         var go = Object.Instantiate(egm.WinText.gameObject, egm.transform);
