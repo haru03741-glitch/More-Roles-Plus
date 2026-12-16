@@ -39,6 +39,7 @@ public sealed class Rewinder : RoleBase
             // 離した本人の画面に全画面の演出を流し、真っ白になった所で依頼を出す。出せない時はすぐ戻す
             OnHold = v =>
             {
+                if (TimeRewind.Frozen) { PortKit.Notice(new Text("Rewinder.Frozen")); return false; }
                 int s = (int)v;
                 return RewindCinematic.Play(ms => TimeRewind.Ask(ms, s)) || TimeRewind.Ask(0, s);
             },

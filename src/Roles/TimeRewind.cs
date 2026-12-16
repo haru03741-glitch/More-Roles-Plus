@@ -555,14 +555,17 @@ internal static class TimeRewind
     private static long _hostLastGo = long.MinValue / 2;
     private const long MinGapMs = 1500; // 続けて届いた依頼を 2 回効かせない
 
+    // 時が止まっている間 (宇宙の化物との戦い・儀式の会場が開いている間): 抜け殻・席の人の体・会場の中にいる人と、
+    // 戦いや儀式の状態が食い違うので戻さない。押した人には理由を出す
+    internal static bool Frozen => Flight.Battle.Active || Impostor.Abyss.RiteOn || Annex.LocalInside;
+
     private static void HostAsk(PlayerControl sender, ushort elapsedMs, byte seconds)
     {
         if (!sender || sender.Data == null || sender.Data.IsDead) return;
         if (RoleState.Of(sender) is not Crew.Rewinder rw) return;
         long now = Environment.TickCount64;
         // 回数と待ち時間を数えるのは、戻すと決まった時だけ
-        // 宇宙の化物との戦いの間は戻さない (抜け殻・席の人の体と戦いの状態が食い違う)
-        if (now - _hostLastGo < MinGapMs || _playing || MeetingHud.Instance || Flight.Battle.Active || Flight.FilmKit.On || _count == 0 || !rw.HostAllows()) return;
+        if (now - _hostLastGo < MinGapMs || _playing || MeetingHud.Instance || Flight.Battle.Active || Impostor.Abyss.RiteOn || Flight.FilmKit.On || _count == 0 || !rw.HostAllows()) return;
         _hostLastGo = now;
         float max = Crew.Rewinder.Seconds;
         float back = seconds == 0 ? max : Math.Clamp(seconds, Crew.Rewinder.MinSeconds, max);

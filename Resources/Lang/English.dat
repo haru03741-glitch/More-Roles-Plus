@@ -68,6 +68,7 @@ Rewinder.Summary: A crewmate who can turn the ship's time back a few seconds.
 Rewinder.Rewind.Help: Hold the button to raise the seconds to turn back, one per second from 3; release it to use. Returns everyone's position, life or death, task progress, cooldowns and sabotages to how they were a few seconds ago. Anyone killed in that time comes back to life. You go back too; only this button's uses and cooldown stay as they are.
 Rewinder.Rewind.Short: Hold, then release to turn time back
 Rewinder.Tips: You cannot go back to before the last meeting. When time turns back, everyone's screen flashes for a moment, but no one can tell who did it.
+Rewinder.Frozen: Time cannot be turned back now (it stands still during the battle with the monster and the rite)
 Rewinder.Quote: That moment never happened.
 Rewinder.Seconds: Max Seconds to Turn Back
 Rewinder.Seconds.Detail: While you hold the button, the rewind grows from 3 seconds by 1 second at a time, up to this limit.
