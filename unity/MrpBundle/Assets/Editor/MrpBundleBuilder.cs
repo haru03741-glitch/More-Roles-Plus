@@ -282,6 +282,8 @@ public static class MrpBundleBuilder
                 // 煙と土煙の連番 (流体シミュレーションに 6 方向から光を当てて焼いた物)。コマの縁を隣と混ぜない
                 m.SetTexture("_SmokeA", ScanMap("Assets/Textures/smoke6_a.png", TextureWrapMode.Clamp));
                 m.SetTexture("_SmokeB", ScanMap("Assets/Textures/smoke6_b.png", TextureWrapMode.Clamp));
+                m.SetTexture("_FireA", ScanMap("Assets/Textures/fire6_a.png", TextureWrapMode.Clamp));
+                m.SetTexture("_FireB", ScanMap("Assets/Textures/fire6_b.png", TextureWrapMode.Clamp));
             }
             if (matName == "flightcity")
             {

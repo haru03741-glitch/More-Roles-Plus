@@ -18,6 +18,8 @@ Shader "MRP/FlightFx"
         _Noise ("Noise", 2D) = "gray" {}
         _SmokeA ("Smoke six-way A (right, top, back, alpha)", 2D) = "black" {}
         _SmokeB ("Smoke six-way B (left, bottom, front)", 2D) = "black" {}
+        _FireA ("Fire six-way A (right, top, back, alpha)", 2D) = "black" {}
+        _FireB ("Fire six-way B (left, bottom, front, flame)", 2D) = "black" {}
     }
 
     SubShader
@@ -38,6 +40,7 @@ Shader "MRP/FlightFx"
 
             sampler2D _Noise;
             sampler2D _SmokeA, _SmokeB; // 流体シミュレーションを焼いた煙の連番 (8 × 8 コマ・2 つの煙 × 32 コマ)
+            sampler2D _FireA, _FireB;   // 同じ形の火の玉の連番 (B の a = 手前の煙に隠された後の炎の光)
             float _MrpFltHdr;      // 画面の仕上げが有効な時 1 (光る物を 1 より明るく書き、光のにじみに拾わせる)
             float4 _MrpCity; // 夜の街 (x = 停電の暗さ 0..1・FlightCity が書く)
             float4 _MrpFltAmb;       // 場所の光の色
@@ -119,6 +122,31 @@ Shader "MRP/FlightFx"
                 return px * a.r + nx * b.r + py * a.g + ny * b.g + pz * b.b + nz * a.b + inner;
             }
 
+            // 連番の地図を読む。uv.x の 2 ごとの帯 = 次のコマへ混ぜる段 (0..7・帯の頭が head)・uv.y の 2 ごと = コマ + 32 × 種 + 64 × 向き。
+            // 粒ごとに 45° ずつ回して半分は裏返し、地図の右と上の世界の向き (tr・tu) も同じだけ回す。inside = 回した板の角の外は 0
+            void SixRead(float2 uv, float head, sampler2D sa, sampler2D sb, out float4 a, out float4 b, out float3 tr, out float3 tu, out float inside)
+            {
+                float mix = floor((head + 1.0 - uv.x) * 0.5);
+                float cell = floor(uv.y * 0.5);
+                float2 d = float2(uv.x - head + 2.0 * mix, uv.y - cell * 2.0) - 0.5;
+                float f0 = fmod(cell, 32.0), sp = floor(fmod(cell, 64.0) / 32.0), turn = floor(cell / 64.0);
+                float fx = 1.0 - 2.0 * fmod(turn, 2.0); // -1 = 裏返す
+                float ang = floor(turn * 0.5) * 0.7853982 + 0.3;
+                float ca = cos(ang), sa_ = sin(ang);
+                float2 tc = float2((ca * d.x + sa_ * d.y) * fx, -sa_ * d.x + ca * d.y);
+                inside = step(abs(tc.x), 0.5) * step(abs(tc.y), 0.5);
+                tc = clamp(tc, -0.49, 0.49) + 0.5;
+                float fa = f0 + 32.0 * sp, fb = fa + step(f0, 30.5);
+                float2 ua = (float2(fmod(fa, 8.0), 7.0 - floor(fa / 8.0)) + tc) * 0.125;
+                float2 ub = (float2(fmod(fb, 8.0), 7.0 - floor(fb / 8.0)) + tc) * 0.125;
+                float k = mix * 0.125;
+                a = lerp(tex2D(sa, ua), tex2D(sa, ub), k);
+                b = lerp(tex2D(sb, ua), tex2D(sb, ub), k);
+                float3 cr = UNITY_MATRIX_V[0].xyz, cu = UNITY_MATRIX_V[1].xyz;
+                tr = (cr * ca + cu * sa_) * fx;
+                tu = cu * ca - cr * sa_;
+            }
+
             v2f vert(appdata v)
             {
                 v2f o;
@@ -191,29 +219,35 @@ Shader "MRP/FlightFx"
                     // 白い芯は画面の仕上げで強くにじむほど明るく (光の量の重さ)
                     return half4(i.color.rgb * m * (1.0 + _MrpFltHdr * (lv > 1.5 && lv < 2.5 ? 2.4 : 1.0)), 0);
                 }
+                if (i.uv.x < -41.5)
+                {
+                    // 流体シミュレーションを焼いた火の玉: 煤の煙はその場の光を受け、炎は手前の煙に隠された後の光を自分で出す。
+                    // 頂点の色 = 炎の色 (白熱 → 橙 → 赤へ冷める)・a = 煤が後ろを隠す量
+                    float4 a, b; float3 tr, tu; float inside;
+                    SixRead(i.uv, -44.0, _FireA, _FireB, a, b, tr, tu, inside);
+                    float3 tf = normalize(_WorldSpaceCameraPos - i.wp);
+                    float3 lit = SixLight(i.wp, a, b, tr, tu, tf);
+                    float al = a.a * inside;
+                    float cover = i.color.a * al;
+                    float e = b.a * inside;
+                    // 炎の色は温度で決める: 炎の光の強さ (塊の芯ほど強い) × 粒の熱さ (頂点の色の緑と赤の比。白熱から赤へ冷めると下がる)。
+                    // 温度の低い所は暗い赤・中は橙・芯は黄白 (炎の色の並び)。明るさは頂点の色の一番明るい成分 (寿命で薄れる) に合わせる
+                    float pk = max(i.color.r, max(i.color.g, i.color.b));
+                    float heat = saturate(i.color.g / max(i.color.r, 0.004));
+                    // 地図の炎の光は 1 つのコマの中で差が小さい (0.45〜0.8 ほど) ので、差を引き伸ばしてから温度にする
+                    float tmp = saturate((e - 0.22) * 2.0) * (0.55 + 0.5 * heat);
+                    float3 ramp = lerp(float3(0.55, 0.06, 0.01), float3(1.0, 0.36, 0.05), smoothstep(0.05, 0.35, tmp));
+                    ramp = lerp(ramp, float3(1.0, 0.72, 0.3), smoothstep(0.35, 0.65, tmp));
+                    ramp = lerp(ramp, float3(1.0, 0.95, 0.82), smoothstep(0.65, 0.95, tmp));
+                    float3 flame = ramp * (pk * pow(e, 0.8) * 1.4);
+                    return half4(0.08 * lit * cover + flame * (1.0 + _MrpFltHdr * 0.6 * e), cover);
+                }
                 if (i.uv.x < -21.5)
                 {
-                    // 流体シミュレーションを焼いた煙と土煙: mix = 次のコマへ混ぜる段 (0..7)・cell = コマ + 32 × 煙の種 + 64 × 向き。
-                    // 粒ごとに 45° ずつ回して半分は裏返し、地図の右と上の向きも同じだけ回して光を受ける
-                    float mix = floor((-i.uv.x - 23.0) * 0.5);
-                    float cell = floor(i.uv.y * 0.5);
-                    float2 d = float2(i.uv.x + 24.0 + 2.0 * mix, i.uv.y - cell * 2.0) - 0.5;
-                    float f0 = fmod(cell, 32.0), sp = floor(fmod(cell, 64.0) / 32.0), turn = floor(cell / 64.0);
-                    float fx = 1.0 - 2.0 * fmod(turn, 2.0); // -1 = 裏返す
-                    float ang = floor(turn * 0.5) * 0.7853982 + 0.3;
-                    float ca = cos(ang), sa = sin(ang);
-                    float2 tc = float2((ca * d.x + sa * d.y) * fx, -sa * d.x + ca * d.y);
-                    float inside = step(abs(tc.x), 0.5) * step(abs(tc.y), 0.5);
-                    tc = clamp(tc, -0.49, 0.49) + 0.5;
-                    float fa = f0 + 32.0 * sp, fb = fa + step(f0, 30.5);
-                    float2 ua = (float2(fmod(fa, 8.0), 7.0 - floor(fa / 8.0)) + tc) * 0.125;
-                    float2 ub = (float2(fmod(fb, 8.0), 7.0 - floor(fb / 8.0)) + tc) * 0.125;
-                    float k = mix * 0.125;
-                    float4 a = lerp(tex2D(_SmokeA, ua), tex2D(_SmokeA, ub), k);
-                    float4 b = lerp(tex2D(_SmokeB, ua), tex2D(_SmokeB, ub), k);
-                    float3 cr = UNITY_MATRIX_V[0].xyz, cu = UNITY_MATRIX_V[1].xyz;
+                    // 流体シミュレーションを焼いた煙と土煙
+                    float4 a, b; float3 tr, tu; float inside;
+                    SixRead(i.uv, -24.0, _SmokeA, _SmokeB, a, b, tr, tu, inside);
                     float3 tf = normalize(_WorldSpaceCameraPos - i.wp);
-                    float3 tr = (cr * ca + cu * sa) * fx, tu = cu * ca - cr * sa;
                     float3 lit = SixLight(i.wp, a, b, tr, tu, tf);
                     float al = a.a * inside;
                     // 頂点の色は乗算済み。寿命の終わりは隠す量が 0 で色だけが残る作りなので、そのまま使うと薄れた煙が後ろを隠さず
