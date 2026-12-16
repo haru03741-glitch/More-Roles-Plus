@@ -181,6 +181,7 @@ internal static class SiteRoots
     // 毎フレームは絵の動きだけ。台・ボタン・ホストの進みは SlowEvery ごと
     internal static void LateTick()
     {
+        _debugField?.Tick();
         if (Rooms.Count == 0 && Dying.Count == 0 && _life == null && _lineLife == null) return;
         for (int i = Dying.Count - 1; i >= 0; i--)
         {
@@ -433,6 +434,19 @@ internal static class SiteRoots
         if (p && Openers.TryGetValue(p.PlayerId, out var o)) Openers[p.PlayerId] = (o.room, Time.time - SeverMin);
         HostAsk(p, (byte)room, Op.Sever, (byte)tap);
     }
+
+    // 確かめ用: その部屋の at に根を生やす (この端末だけ・場や台とは関わらない)。もう一度呼ぶと前のは消える
+    private static CreepField _debugField;
+    internal static string DebugField(SystemTypes room, Vector2 at)
+    {
+        var pr = BattleBlight.RoomOf(room);
+        if (!pr) return "ERR no room";
+        _debugField ??= new CreepField("MrpSiteRootsTest");
+        _debugField.Grow(at, pr);
+        return _debugField.Stat();
+    }
+
+    internal static void DebugFieldWither() => _debugField?.Wither();
 
     internal static string Stat()
     {

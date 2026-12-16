@@ -415,6 +415,15 @@ internal static class FloorMask
         return float.NaN;
     }
 
+    // その点に床の絵が見えているか (家具や壁の面の絵の上でない)。マスクの外は床でない。マスクが無ければ null
+    internal static bool? VisibleFloor(float x, float y)
+    {
+        Ensure();
+        if (_bits == null) return null;
+        int mx = (int)MathF.Floor((x - _ox) * _ppu), my = (int)MathF.Floor((y - _oy) * _ppu);
+        return mx >= 0 && mx < _w && IsFloor(mx, my);
+    }
+
     // 確認用: 範囲 (x0, y0)-(x1, y1) のうち床の画素と壁の面の画素の割合 (8×8 点)。マスクが無ければ NaN
     internal static (float Floor, float Face) Share(float x0, float y0, float x1, float y1)
     {

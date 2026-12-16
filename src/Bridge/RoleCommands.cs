@@ -754,7 +754,7 @@ internal static class RoleCommands
             reply($"OK abyss {Roles.Impostor.Abyss.Describe()}");
         });
 
-        TestBridge.Register("roots", "[cut <番号> <部屋> <太い根 0..3> | open | swing <太い根> [外す] | auto [打つ間の秒] | close | use | show] 囚われの場から這い出した根の状態 / ホストがその人に太い根を 1 本断たせる (部屋は SystemTypes の名前)・そばの根の断つ窓を開く・窓で太い根の切り込みを振り抜く (外す = 切り込みの外を振る)・自動で全部断つ・閉じる・自分のそばの台が使えるか・ホストがまだの場を今すぐ明かす", (args, reply) =>
+        TestBridge.Register("roots", "[cut <番号> <部屋> <太い根 0..3> | field <部屋> [x y] | field wither | open | swing <太い根> [外す] | auto [打つ間の秒] | close | use | show] 囚われの場から這い出した根の状態 / ホストがその人に太い根を 1 本断たせる (部屋は SystemTypes の名前)・そばの根の断つ窓を開く・窓で太い根の切り込みを振り抜く (外す = 切り込みの外を振る)・自動で全部断つ・閉じる・自分のそばの台が使えるか・ホストがまだの場を今すぐ明かす", (args, reply) =>
         {
             var a = args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
             if (a.Length >= 4 && a[0] == "cut" && byte.TryParse(a[1], out byte cid) && System.Enum.TryParse<SystemTypes>(a[2], true, out var room) && int.TryParse(a[3], out int tap))
@@ -764,6 +764,16 @@ internal static class RoleCommands
             else if (a.Length >= 1 && a[0] == "auto") { if (!UI.RootCutWindow.TestAuto(a.Length >= 2 && float.TryParse(a[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float gap) ? gap : 0.45f)) { reply("ERR window closed"); return; } }
             else if (a.Length >= 1 && a[0] == "close") UI.RootCutWindow.Close();
             else if (a.Length >= 1 && a[0] == "show") Captive.HostShowSites();
+            else if (a.Length >= 2 && a[0] == "field" && a[1] == "wither") Roles.SiteRoots.DebugFieldWither();
+            else if (a.Length >= 2 && a[0] == "field" && System.Enum.TryParse<SystemTypes>(a[1], true, out var froom))
+            {
+                // 部屋の芯の所 (x y を省くと自分の足元) に根を生やす。見た目だけ
+                var at = PlayerControl.LocalPlayer ? (Vector2)PlayerControl.LocalPlayer.GetTruePosition() : Vector2.zero;
+                if (a.Length >= 4 && float.TryParse(a[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float fx)
+                    && float.TryParse(a[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float fy)) at = new Vector2(fx, fy);
+                reply("OK " + Roles.SiteRoots.DebugField(froom, at));
+                return;
+            }
             else if (a.Length >= 1 && a[0] == "use" && ShipStatus.Instance && PlayerControl.LocalPlayer)
             {
                 // 自分のそば (2.5 以内) の台ごとに、本編の CanUse の答え (根のパッチを通った後)
