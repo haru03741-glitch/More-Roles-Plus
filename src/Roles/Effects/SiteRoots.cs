@@ -11,13 +11,12 @@ namespace MoreRolesPlus.Roles;
 // その部屋のタスクの台も、サボタージュを直す台も使えなくする。芯のそばで押し続けると断てる (2 人なら倍の速さ)。
 // 断たれても RegrowSec 秒で同じ部屋にまた生える。場が無くなる (囚われの人が戻る) と枯れる。化物との戦いが始まると全部枯れる
 // (戦いの間の根は BattleBlight)。囚われの場は Captive の出来事だけを見るので、囚える役職によらない。
-// 根の部屋は全員が同じ計算で持つ。断ち切りと生え直しはホストが決めて配る。
+// 場ごとの根の部屋はホストが決めて配る (部屋の境目の場を端末ごとの計算で割らない)。断ち切りと生え直しもホストが配る。
 internal static class SiteRoots
 {
     internal const float CutSec = 5f;        // 1 人で断ち切るまで (2 人なら倍の速さ・それより多くても同じ)
     internal const float RegrowSec = 40f;    // 断たれてからまた生えるまで
     private const float CutReach = 1.4f, CutLeave = 1.8f;
-    private const float HostEvery = 0.1f;
 
     private sealed class Root
     {
@@ -36,7 +35,10 @@ internal static class SiteRoots
     private static readonly List<(byte id, Vector2 at)> Buf = new();
     private static readonly HashSet<byte> Want = new();
     private static readonly List<byte> Drop = new();
+    private static readonly Dictionary<byte, (byte room, Vector2 core)> SiteRoom = new();   // 場 (囚われの人) → 根の部屋 (ホストが配る)
     private static object _match;
+    private const float SlowEvery = 0.1f;   // 絵の動き以外 (台・ボタン・ホストの進み) を見る間隔
+    private static float _slowAt;
 
     internal static bool Any => Rooms.Count > 0;
 
@@ -52,18 +54,22 @@ internal static class SiteRoots
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnEnd(v));
     private static readonly RemoteCall<byte> GrowCall = new("Roots.Grow", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnGrow(v));
+    private static readonly RemoteCall<(byte site, byte room, float x, float y)> BindCall = new("Roots.Bind", Route.HostToAll,
+        (w, m) => { w.Write(m.site); w.Write(m.room); w.Write(m.x); w.Write(m.y); }, r => (r.ReadByte(), r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
+        (_, m) => OnBind(m.site, m.room, new Vector2(m.x, m.y)));
 
     // ---- 試合ごとにつなぐ ----
     private static void Ensure()
     {
         if (ReferenceEquals(_match, RoleState.Match)) return;
         _match = RoleState.Match;
-        Captive.OnSiteShown += OnSiteChanged;
-        Captive.OnFreed += OnSiteChanged;
+        Captive.OnSiteShown += OnShown;
+        Captive.OnFreed += OnFreed;
         RoleState.Match.OnRelease(() =>
         {
-            Captive.OnSiteShown -= OnSiteChanged;
-            Captive.OnFreed -= OnSiteChanged;
+            Captive.OnSiteShown -= OnShown;
+            Captive.OnFreed -= OnFreed;
+            SiteRoom.Clear();
             foreach (var r in Rooms.Values) r.Art.Clear();
             foreach (var a in Dying) a.Clear();
             Rooms.Clear();
@@ -76,21 +82,54 @@ internal static class SiteRoots
         });
     }
 
-    private static void OnSiteChanged(byte _, Vector2 __) => Recount();
+    // 囚える役職が毎 FixedUpdate 呼ぶ (場が明かされる前に出来事へつないでおく・2 回目からは比べるだけ)
+    internal static void Hook() => Ensure();
 
-    // 明かされている場から、根の部屋を数え直す (全員の端末で同じ答え)
+    private static void OnShown(byte id, Vector2 at)
+    {
+        var c = AmongUsClient.Instance;
+        if (c && c.AmHost) HostBind(id, at);
+    }
+
+    private static void OnFreed(byte id, Vector2 _)
+    {
+        SiteRoom.Remove(id);
+        Recount();
+    }
+
+    // ホスト: 場の根の部屋を決めて配る
+    private static void HostBind(byte id, Vector2 at)
+    {
+        if (SiteRoom.ContainsKey(id) || !BattleBlight.SpotNear(at, out var room, out var core)) return;
+        BindCall.Send((id, (byte)room, core.x, core.y));
+        OnBind(id, (byte)room, core);
+    }
+
+    private static void OnBind(byte id, byte room, Vector2 core)
+    {
+        if (!Captive.TrySite(id, out _)) return;   // 先に戻っていた
+        SiteRoom[id] = (room, core);
+        Recount();
+    }
+
+    // 明かされている場と、ホストが配った部屋から、根の部屋を数え直す。
+    // 儀式の間 (完遂から戦いまでも) は新しく生やさない。戦い・映像の間は全部枯らす
     private static void Recount()
     {
         Want.Clear();
         if (!Battle.Active && !FilmKit.On)
         {
+            bool fresh = !Impostor.Abyss.RiteOn;
             Captive.Sites(255, Buf);
-            foreach (var (_, at) in Buf)
+            foreach (var (id, _) in Buf)
             {
-                if (!BattleBlight.SpotNear(at, out var room, out var core)) continue;
-                byte k = (byte)room;
+                if (!SiteRoom.TryGetValue(id, out var m)) continue;
+                byte k = m.room;
+                if (!fresh && !Rooms.ContainsKey(k)) continue;
                 Want.Add(k);
                 if (Rooms.ContainsKey(k)) continue;
+                var room = (SystemTypes)k;
+                var core = m.core;
                 Rooms[k] = new Root { Room = room, At = core, Up = true, Art = new CreepArt("MrpSiteRoots") };
                 Plugin.Logger.LogInfo($"[SiteRoots] grow {room} at {core.x:0.00},{core.y:0.00}");
             }
@@ -120,16 +159,21 @@ internal static class SiteRoots
         SentN.Clear();
     }
 
-    // ---- 全員: 毎 FixedUpdate (囚える役職の OnFixedUpdate から) ----
-    internal static void Tick()
+    // ---- 全員: 毎フレーム (ModManager.LateUpdate から・役職によらず回る) ----
+    // 毎フレームは絵の動きだけ。台・ボタン・ホストの進みは SlowEvery ごと
+    internal static void LateTick()
     {
-        Ensure();
+        if (Rooms.Count == 0 && Dying.Count == 0 && _life == null && _lineLife == null) return;
         for (int i = Dying.Count - 1; i >= 0; i--)
         {
             Dying[i].Tick();
             if (!Dying[i].Active) Dying.RemoveAt(i);
         }
-        if (Rooms.Count == 0) { if (_button != null) DropButton(); return; }
+        foreach (var r in Rooms.Values) r.Art.Tick();
+        float now = Time.time;
+        if (now < _slowAt) return;
+        _slowAt = now + SlowEvery;
+        if (Rooms.Count == 0) { if (_life != null || _lineLife != null) DropButton(); return; }
         bool calm = !MeetingHud.Instance && !ExileController.Instance;
         foreach (var r in Rooms.Values)
         {
@@ -140,18 +184,48 @@ internal static class SiteRoots
                 if (!r.Shown) Hearing.At("rite_roots_crawl", r.At.x, r.At.y, 9f, 0.75f);
                 r.Shown = true;
             }
-            r.Art.Tick();
         }
         var c = AmongUsClient.Instance;
         if (c && c.AmHost) HostTick();
         TickLocal(calm);
+        TickLine(calm);
+    }
+
+    // 全員の札: 根が覆っている部屋 (サボタージュの知らせと同じ扱い)
+    private static Lifespan _lineLife;
+    private static HudReadout _line;
+    private static int _lineKey = -1;
+
+    private static void TickLine(bool calm)
+    {
+        int key = 0;
+        if (calm && !Arena.Active)
+            foreach (var r in Rooms.Values) if (r.Up) key |= 1 << ((int)r.Room & 31);
+        if (key == 0) { _lineKey = -1; _line?.Keep(false); return; }
+        if (_line == null || _lineLife == null || _lineLife.IsDead)
+        {
+            _lineLife = RoleState.Match.Child();
+            _line = new HudReadout(_lineLife, null, new Color(0.62f, 0.42f, 0.28f));
+            _lineKey = -1;
+        }
+        // 出す・隠すは毎回書き直す (HUD がまとめて出し直されると、隠した札も一緒に出てしまう)。字は変わった時だけ組む
+        if (key == _lineKey) { _line.Keep(true); return; }
+        _lineKey = key;
+        var sb = new System.Text.StringBuilder();
+        foreach (var r in Rooms.Values)
+        {
+            if (!r.Up) continue;
+            if (sb.Length > 0) sb.Append('・');
+            sb.Append(BattleBlight.RoomName(r.Room));
+        }
+        _line.Set(true, new Text("Roots.Line").With("rooms", sb.ToString()));
     }
 
     // ---- ホスト ----
     private static readonly Dictionary<byte, byte> HostWorkers = new();   // 断っている人 → 部屋
     private static readonly Dictionary<byte, int> SentPct = new(), SentN = new();
     private static readonly List<byte> HostDrop = new();   // ホストだけが使う (全員の端末の Drop と分ける)
-    private static float _hostAt, _hostLast;
+    private static float _hostLast;
 
     private static bool CanCut(PlayerControl p, Root r, float reach) =>
         r != null && r.Up && PortKit.Alive(p) && !p.inVent && (p.GetTruePosition() - r.At).sqrMagnitude <= reach * reach;
@@ -167,10 +241,8 @@ internal static class SiteRoots
     private static void HostTick()
     {
         float now = Time.time;
-        if (now < _hostAt) return;
         float dt = Mathf.Clamp(now - _hostLast, 0f, 0.25f);
         _hostLast = now;
-        _hostAt = now + HostEvery;
         bool paused = MeetingHud.Instance || ExileController.Instance;
         HostDrop.Clear();
         foreach (var kv in HostWorkers)
@@ -208,11 +280,18 @@ internal static class SiteRoots
     // ホストが替わった: 断つ進みは配られていた所から続け、断っている人の手は本人が送り直す
     internal static void OnHostChanged()
     {
-        if (Rooms.Count == 0) return;
+        if (!Captive.Any) return;
         HostWorkers.Clear();
         SentPct.Clear();
         SentN.Clear();
-        _hostLast = _hostAt = Time.time;
+        _hostLast = Time.time;
+        var c = AmongUsClient.Instance;
+        // 前のホストが配りそびれた場の部屋を配り直す
+        if (c && c.AmHost)
+        {
+            Captive.Sites(255, Buf);
+            foreach (var (id, at) in Buf) HostBind(id, at);
+        }
         if (_workRoom != 255) WorkCall.Send((_workRoom, true));
     }
 
@@ -259,6 +338,10 @@ internal static class SiteRoots
 
     private static void DropButton()
     {
+        _lineLife?.Release();
+        _lineLife = null;
+        _line = null;
+        _lineKey = -1;
         _life?.Release();
         _life = null;
         _button = null;

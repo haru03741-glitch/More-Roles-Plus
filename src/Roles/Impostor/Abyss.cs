@@ -1092,7 +1092,7 @@ public sealed class Abyss : RoleBase
     public override void OnFixedUpdate()
     {
         Captive.Tick();
-        if (All.Count > 0 && All[0] == this) SiteRoots.Tick();
+        SiteRoots.Hook();
         if (IsLocal && !_spent) UchuKit.HideKillButton();
         if (++_check < CheckEvery) return;
         _check = 0;
