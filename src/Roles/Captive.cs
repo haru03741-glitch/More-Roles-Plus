@@ -110,7 +110,7 @@ public static class Captive
     internal static string Describe()
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append($"n={Taken.Count} localHeld={LocalHeld} still={LocalStill}");
+        sb.Append($"n={Taken.Count} localHeld={LocalHeld} still={LocalStill} {PaceStat()}");
         foreach (var kv in Taken)
             sb.Append($" [{kv.Key} by={kv.Value.By} shown={kv.Value.Shown} at={(kv.Value.HasAt ? $"{kv.Value.At.x:F2},{kv.Value.At.y:F2}" : "-")}]");
         return sb.ToString();
@@ -128,6 +128,7 @@ public static class Captive
             Rising.Clear();
             LocalHeld = false;
             LocalStill = false;
+            RestorePace();
             _match = null;
         });
         RoleFrame.AddExtraMark(life, seen => MeetingHud.Instance && Is(seen.PlayerId) ? MissingMark() : null);
@@ -135,6 +136,29 @@ public static class Captive
         Events<MeetingEndEvent>.Subscribe(_ => HostShowSites(), life, owner: "Captive.Sites");
         Events<BeforeMurderEvent>.Subscribe(e => { if (!e.Canceled && e.Target && IsRising(e.Target.PlayerId)) e.Cancel("rising"); }, life, owner: "Captive.Rising");
     }
+
+    // ---- 囚われの人の足: 幽霊の速さを落とす (壁を抜けて速くタスクを回せる分を削る)。本人の端末でだけ・戻ると元へ ----
+    internal const float HeldPace = 0.75f;
+    private static PlayerPhysics _paced;
+    private static float _paceFrom;
+
+    private static void SlowPace(PlayerControl me)
+    {
+        var ph = me ? me.MyPhysics : null;
+        if (!ph || _paced) return;
+        _paced = ph;
+        _paceFrom = ph.GhostSpeed;
+        ph.GhostSpeed = _paceFrom * HeldPace;
+    }
+
+    private static void RestorePace()
+    {
+        if (!_paced) { _paced = null; return; }
+        _paced.GhostSpeed = _paceFrom;
+        _paced = null;
+    }
+
+    internal static string PaceStat() => _paced ? $"pace={_paced.GhostSpeed:0.00}/{_paceFrom:0.00}" : "pace=-";
 
     private static string MissingMark() => $" <size=70%><color=#B8B0C8>{new Text("Captive.Missing")}</color></size>";
 
@@ -176,6 +200,7 @@ public static class Captive
         {
             LocalHeld = true;
             LocalStill = false;
+            SlowPace(t);
             _nextTick = 0;
             PortKit.Notice(new Text("Captive.Taken").ToString());
         }
@@ -271,7 +296,7 @@ public static class Captive
         var p = PortKit.ById(id);
         if (p && p.Data != null && !p.Data.Disconnected)
         {
-            if (p.AmOwner) LocalHeld = false;
+            if (p.AmOwner) { LocalHeld = false; RestorePace(); }
             Dev.DevCommands.ReviveLocal(id);
             bool rise = !MeetingHud.Instance;
             if (rise) Rising[id] = Time.time + RiseSec;
@@ -303,7 +328,7 @@ public static class Captive
     {
         if (Taken.Count == 0 || !Taken.Remove(id, out var e)) return;
         var p = PortKit.ById(id);
-        if (p && p.AmOwner) LocalHeld = false;
+        if (p && p.AmOwner) { LocalHeld = false; RestorePace(); }
         Plugin.Logger.LogInfo($"[Captive] forget {id}");
         Quiet = true;
         try { OnFreed?.Invoke(id, e.At); }

@@ -2595,7 +2595,7 @@ Casket.Mate.Right: You have the right side · {name} has the left
 Captive.Missing: Missing
 Captive.Taken: You have been taken. You return when your captor falls
 Captive.Freed: You are free
-Captive.Header: You are being held. You return when your captor falls. You can still do tasks.
+Captive.Header: You are being held. You return when your captor falls. You can still do tasks, but you move slowly.
 Kin.Offer: Inside the coffin, the monster offers you a deal. Accept and you become its kin: you win if the monster wins, and you are taken away with it if it is driven off. No one will know you accepted.
 Kin.OfferLine: The monster's deal: {sec}s left (no answer means refusal)
 Kin.Accept: Accept
