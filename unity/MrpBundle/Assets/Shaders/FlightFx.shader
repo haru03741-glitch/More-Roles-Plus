@@ -8,6 +8,7 @@
 // こぶの模様は球の面の世界での向きから読むので、見る向きを変えると球を回り込んだように模様も陰も動く。頂点の色 = 煙の色 × 隠す量)・
 // uv.x < -18.5 = 火の塊 (uv.x + 20 と uv.y の小数が板の中・uv.y の 2 ごとが粒の番号。煙と同じ球の扱いで、沸き立つ熱い筋と煤の殻を球の面に描く。
 // 頂点の色 = 炎の色・a = 煤が後ろを隠す量)・
+// uv.x < -41.5 = 流体シミュレーションを焼いた火の玉の連番・uv.x -41.5..-21.5 = 同じく煙と土煙の連番 (uv.x の 2 ごとの帯 = 次のコマへ混ぜる段・uv.y の 2 ごと = コマ + 32 × 種 + 64 × 向き)・
 // uv.x 15.5..18 = 噴射口の炎の殻 (uv.x - 16 = 根元 0 → 先 1・uv.y の小数 = 軸のまわり・2 ごとが段: 0..7 = 外の炎の出力・8..15 = 白い芯)。
 // 色は乗算済み: rgb = 足す光・a = 後ろを隠す量。炎は光りながら少し隠し、黒煙は光らずに隠す (One / OneMinusSrcAlpha)。
 // 丸い板はノイズで縁を崩して、きれいな円に見せない
@@ -124,7 +125,8 @@ Shader "MRP/FlightFx"
 
             // 連番の地図を読む。uv.x の 2 ごとの帯 = 次のコマへ混ぜる段 (0..7・帯の頭が head)・uv.y の 2 ごと = コマ + 32 × 種 + 64 × 向き。
             // 粒ごとに 45° ずつ回して半分は裏返し、地図の右と上の世界の向き (tr・tu) も同じだけ回す。inside = 回した板の角の外は 0
-            void SixRead(float2 uv, float head, sampler2D sa, sampler2D sb, out float4 a, out float4 b, out float3 tr, out float3 tu, out float inside)
+            // gx/gy = 板の uv の画素ごとの変化 (分かれ道の外で取る: 分かれ道の中で微分の要る読みをすると、分かれ道ごと畳まれる)
+            void SixRead(float2 uv, float2 gx, float2 gy, float head, sampler2D sa, sampler2D sb, out float4 a, out float4 b, out float3 tr, out float3 tu, out float inside)
             {
                 float mix = floor((head + 1.0 - uv.x) * 0.5);
                 float cell = floor(uv.y * 0.5);
@@ -140,8 +142,11 @@ Shader "MRP/FlightFx"
                 float2 ua = (float2(fmod(fa, 8.0), 7.0 - floor(fa / 8.0)) + tc) * 0.125;
                 float2 ub = (float2(fmod(fb, 8.0), 7.0 - floor(fb / 8.0)) + tc) * 0.125;
                 float k = mix * 0.125;
-                a = lerp(tex2D(sa, ua), tex2D(sa, ub), k);
-                b = lerp(tex2D(sb, ua), tex2D(sb, ub), k);
+                // 地図の上の変化 = 板の uv の変化を同じだけ回して 1/8 にした物
+                float2 dx = float2((ca * gx.x + sa_ * gx.y) * fx, -sa_ * gx.x + ca * gx.y) * 0.125;
+                float2 dy = float2((ca * gy.x + sa_ * gy.y) * fx, -sa_ * gy.x + ca * gy.y) * 0.125;
+                a = lerp(tex2Dgrad(sa, ua, dx, dy), tex2Dgrad(sa, ub, dx, dy), k);
+                b = lerp(tex2Dgrad(sb, ua, dx, dy), tex2Dgrad(sb, ub, dx, dy), k);
                 float3 cr = UNITY_MATRIX_V[0].xyz, cu = UNITY_MATRIX_V[1].xyz;
                 tr = (cr * ca + cu * sa_) * fx;
                 tu = cu * ca - cr * sa_;
@@ -162,6 +167,7 @@ Shader "MRP/FlightFx"
             half4 frag(v2f i) : SV_Target
             {
                 float m;
+                float2 uvdx = ddx(i.uv), uvdy = ddy(i.uv);
                 if (i.uv.x >= 15.5)
                 {
                     // 噴射口の炎の殻 (軸のまわりの筒の面)。輪郭への薄れと先への薄れは頂点の色に入っている。
@@ -224,7 +230,7 @@ Shader "MRP/FlightFx"
                     // 流体シミュレーションを焼いた火の玉: 煤の煙はその場の光を受け、炎は手前の煙に隠された後の光を自分で出す。
                     // 頂点の色 = 炎の色 (白熱 → 橙 → 赤へ冷める)・a = 煤が後ろを隠す量
                     float4 a, b; float3 tr, tu; float inside;
-                    SixRead(i.uv, -44.0, _FireA, _FireB, a, b, tr, tu, inside);
+                    SixRead(i.uv, uvdx, uvdy, -44.0, _FireA, _FireB, a, b, tr, tu, inside);
                     float3 tf = normalize(_WorldSpaceCameraPos - i.wp);
                     float3 lit = SixLight(i.wp, a, b, tr, tu, tf);
                     float al = a.a * inside;
@@ -246,16 +252,17 @@ Shader "MRP/FlightFx"
                 {
                     // 流体シミュレーションを焼いた煙と土煙
                     float4 a, b; float3 tr, tu; float inside;
-                    SixRead(i.uv, -24.0, _SmokeA, _SmokeB, a, b, tr, tu, inside);
+                    SixRead(i.uv, uvdx, uvdy, -24.0, _SmokeA, _SmokeB, a, b, tr, tu, inside);
                     float3 tf = normalize(_WorldSpaceCameraPos - i.wp);
                     float3 lit = SixLight(i.wp, a, b, tr, tu, tf);
                     float al = a.a * inside;
                     // 頂点の色は乗算済み。寿命の終わりは隠す量が 0 で色だけが残る作りなので、そのまま使うと薄れた煙が後ろを隠さず
                     // 光だけを足し、大きな粒が重なって光る塊になる。煙は光らないので、隠す量あたりの色 (光を返す割合) に戻して
-                    // 上限を付け、薄れる時は返す光も一緒に薄れる。
+                    // 上限を付け、薄れる時は返す光も一緒に薄れる。上限は一番明るい成分で掛ける (成分ごとに切ると色味が灰色へ揃う)。
                     // 地図の光は塊の中の影と散乱まで含むので、前の球の描き方 (2.4) より受ける光の和が大きい。同じ明るさの場面で揃う倍率
                     float cover = i.color.a;
-                    float3 alb = min(i.color.rgb / max(cover, 0.004), 0.45);
+                    float3 alb = i.color.rgb / max(cover, 0.004);
+                    alb *= min(1.0, 0.45 / max(max(alb.r, max(alb.g, alb.b)), 1e-4));
                     return half4(alb * lit * (1.5 * al * cover), cover * al);
                 }
                 if (i.uv.x < -18.5)
