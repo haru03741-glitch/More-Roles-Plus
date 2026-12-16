@@ -6,7 +6,8 @@ using UnityEngine;
 namespace MoreRolesPlus.Flight;
 
 // 化物との戦いの間の船の受け持ち: 2D の部屋が 砲・足・盾 のどれかを支える。
-//   棺 (明かされた生贄の場) のある部屋の受け持ちは止まる = 弱くなる。断つと直る (場は全員が同じ物を持つので配らない)
+//   棺 (明かされた生贄の場) のある部屋の受け持ちは止まる = 弱くなる。断つと直る。
+//   場が部屋の境目にあると端末ごとの計算で別の受け持ちに割れうるので、止まっている受け持ちはホストが決めて配る
 //   タスクを 1 つ終えると、その人がいる部屋の受け持ちが少しの間強くなる (止まっている所なら、その間だけ普段どおりに動く)
 // 砲 = 化物に与える傷・足 = 席の船の速さと加速・盾 = 船体が受ける傷
 internal static class BattleStations
@@ -30,6 +31,12 @@ internal static class BattleStations
 
     private static readonly RemoteCall<byte> BoostCall = new("Battle.Station", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnBoost(v));
+    // ホスト → 全員: 止まっている受け持ち (ビット k = Down[k])
+    private static readonly RemoteCall<byte> DownCall = new("Battle.StationDown", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnDown(v));
+    private const double ResendEvery = 3.0;   // 変わらなくても送り直す (ホストが替わった後もすぐ揃う)
+    private static int _sentMask = -1;
+    private static double _resendAt;
 
     internal static void Reset()
     {
@@ -37,6 +44,14 @@ internal static class BattleStations
         System.Array.Clear(Until, 0, Count);
         System.Array.Clear(Down, 0, Count);
         _checkAt = 0;
+        _sentMask = -1;
+        _resendAt = 0;
+    }
+
+    private static void OnDown(byte mask)
+    {
+        if (!Battle.Active) return;
+        for (int k = 0; k < Count; k++) Down[k] = (mask & (1 << k)) != 0;
     }
 
     // -1 = 止まっている・0 = 普段・1 = 強い
@@ -97,25 +112,33 @@ internal static class BattleStations
         Until[k] = FlightWire.Mono() + BoostSec;
     }
 
-    // 全員: 0.1 秒ごと (Battle.Tick から)
+    // 全員: 0.1 秒ごと (Battle.Tick から)。止まっている受け持ちはホストが数えて配る (客は配られた値を使う)
     internal static void Tick(double now)
     {
-        if (now >= _checkAt)
+        var c = AmongUsClient.Instance;
+        if (c && c.AmHost && now >= _checkAt)
         {
             _checkAt = now + 0.5;
             Captive.Sites(Battle.AbyssId, Buf);
-            System.Array.Clear(Down, 0, Count);
+            int mask = 0;
             foreach (var (_, at) in Buf)
             {
                 int k = At(at);
-                if (k >= 0) Down[k] = true;
+                if (k >= 0) mask |= 1 << k;
             }
             // 根の侵食の部屋も止まる
             if (BattleBlight.CreepOn)
             {
                 int k = Of((SystemTypes)BattleBlight.CreepRoom);
-                if (k >= 0) Down[k] = true;
+                if (k >= 0) mask |= 1 << k;
             }
+            if (mask != _sentMask || now >= _resendAt)
+            {
+                _sentMask = mask;
+                _resendAt = now + ResendEvery;
+                DownCall.Send((byte)mask);
+            }
+            OnDown((byte)mask);
         }
         if (Battle.LocalSeated && Arena.Active) ApplySpeed();
     }
