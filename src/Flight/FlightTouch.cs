@@ -8,7 +8,7 @@ namespace MoreRolesPlus.Flight;
 
 // 3D の間のスマホの操作 (自分の端末だけ・通信なし)。PC のマウスとキーと同じ FlightNative.Input を作る別の入口。
 //   左半分 = 触れた所に出るスティック。倒した量がマウスの「画面の中心からのずれ」に当たる (席 = 機首の向け先・化物 = 左右の回りと照準の上下)。
-//            化物は指を離しても照準の上下を保つ (マウスの指す位置が残るのと同じ)。席は離すと舵が中立に戻る。
+//            化物の照準の上下は、触れた時の上下から倒した分だけ動き、指を離しても保つ (マウスの指す位置が残るのと同じ)。席は離すと舵が中立に戻る。
 //   右下 = 席: 撃つ (押している間)・加速 (押している間)・かわす (触れた時・倒している向き、無ければ最後に曲がった向き)・振り返る (押している間)
 //          化物: 攻撃 (押している間 = 左クリックと同じ押し方の振り分け)・大技 (触れた時・ゲージが満ちている間だけ明るい)・見え方
 //   右上 = 席を立つ (離れられる時だけ)。端末の戻るボタンも Esc と同じに効く
@@ -28,6 +28,7 @@ internal static class FlightTouch
     internal static float SynT;
     internal static Vector2 SynStick;
     internal static int SynButtons; // 1 << Btn
+    internal static bool SynStart;
 
     private enum Btn { Main, Second, Third, Fourth, Leave, Count }
     private const int N = (int)Btn.Count;
@@ -55,6 +56,7 @@ internal static class FlightTouch
     private static Vector2 _stickCenter; // UI の座標
     private static Vector2 _stick;       // -1..1
     private static float _monsterPitch;  // 化物の照準の上下 (指を離しても保つ)
+    private static float _pitchBase;     // スティックに触れた時の照準の上下
     private static int _lastSide = 1;
     private static bool _mouseDown;
     private static GameObject _vanillaStick;
@@ -85,7 +87,8 @@ internal static class FlightTouch
         float x = Shape(_stick.x), y = Shape(_stick.y);
         if (monster)
         {
-            if (_stickFinger >= 0 || SynT > 0f) _monsterPitch = y;
+            // 触れた時の上下から足し引きする (触れ直しても照準が水平へ戻らない)
+            if (_stickFinger >= 0 || SynT > 0f) _monsterPitch = System.Math.Clamp(_pitchBase + y, -1f, 1f);
             i.Yaw = x;
             i.Pitch = _monsterPitch;
         }
@@ -122,8 +125,9 @@ internal static class FlightTouch
     internal static void Reset()
     {
         Show(false);
+        HideVanillaStick(false);
         ResetFingers();
-        _monsterPitch = 0f;
+        _monsterPitch = _pitchBase = 0f;
         _asMonster = null;
         CabinView.TouchHeld = false;
         if (_root) Object.Destroy(_root);
@@ -159,6 +163,7 @@ internal static class FlightTouch
 
         if (SynT > 0f)
         {
+            if (SynStart) { SynStart = false; _pitchBase = _monsterPitch; }
             SynT -= Time.deltaTime;
             _stick = Clamp1(SynStick.x, SynStick.y);
             stickSeen = true;
@@ -241,6 +246,7 @@ internal static class FlightTouch
         {
             _stickFinger = id;
             _stickCenter = p;
+            _pitchBase = _monsterPitch;
             stickSeen = true;
             _stick = Vector2.zero;
             if (_ringTf) _ringTf.localPosition = FxMath.V3(p.x, p.y, 0f);
@@ -390,7 +396,8 @@ internal static class FlightTouch
                 if (Slots[k].Tf) Slots[k].Tf.gameObject.SetActive(Slots[k].On);
                 if (Slots[k].Label) Slots[k].Label.gameObject.SetActive(Slots[k].On);
             }
-        HideVanillaStick(on);
+        // 本編のスティックを戻すのは 3D を出た時だけ (Reset)。会議・映像・窓の間に出し直すと、本編が隠したい場面に出てしまう
+        if (on) HideVanillaStick(true);
     }
 
     // 本編の移動スティック (左下) は 3D の間は隠す (同じ左半分の指で 2D の体が動かないように・絵が重ならないように)

@@ -140,7 +140,7 @@ internal static unsafe class Rites
         // キーは出せる時だけ読む (Input は interop)
         bool press = Press;
         Press = false;
-        bool key = force > 0 || (Kind == 0 && now >= _ready && !flinched && (press || (!Spar.Pilot && (Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.R)))));
+        bool key = force > 0 || (Kind == 0 && now >= _ready && !flinched && (press || (!Spar.Pilot && ((!FlightTouch.Wanted && Input.GetMouseButtonDown(1)) || Input.GetKeyDown(KeyCode.R)))));
         if (key && Kind == 0 && !flinched && Arena.MonsterRooted)
         {
             float* m = stackalloc float[10];

@@ -29,7 +29,7 @@ internal static class CabinView
     {
         float dt = Time.deltaTime;
         if (ForcedT > 0f) ForcedT -= dt;
-        bool want = Can && (ForcedT > 0f || TouchHeld || Input.GetKey(KeyCode.S) || Input.GetMouseButton(2));
+        bool want = Can && (ForcedT > 0f || TouchHeld || Input.GetKey(KeyCode.S) || (!FlightTouch.Wanted && Input.GetMouseButton(2)));
         if (!want && _turn <= 0f) return;
         _turn = FxMath.MoveTowards(_turn, want ? 1f : 0f, dt / TurnSec);
         if (!want) return;

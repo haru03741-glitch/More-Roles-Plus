@@ -570,6 +570,7 @@ internal static class FlightCommands
                             FlightTouch.SynStick = new UnityEngine.Vector2(G(2), G(3));
                             FlightTouch.SynButtons = (int)G(4);
                             FlightTouch.SynT = G(5);
+                            FlightTouch.SynStart = true;
                         }
                         reply("OK flight " + FlightTouch.Stat() + $" force={(FlightTouch.ForceShow ? 1 : 0)}");
                         return;
