@@ -641,6 +641,7 @@ internal static class CrewFlipLatePatch
         Flight.PilotChair.LateTick();
         CrewFlip.LateTick();
         Overgrowth.LateTick();
+        Roles.CoffinArt.LateTick();
         Roles.SiteRoots.LateTick();
         DrownFx.LateTick();
         Terrain.WaterWade.LateTick();
