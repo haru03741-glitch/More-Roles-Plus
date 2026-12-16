@@ -93,6 +93,26 @@ public sealed class HudReadout
             }
             n++;
         }
+        if (n != _liftedFor) LiftNotices(n);
+    }
+
+    // 本編の知らせ (左下から上へ伸びる) は札と同じ角にあり、長い文は札の下に潜る。札が出ている間は知らせを札の積みの上へ上げる
+    private const float NoteGap = 0.45f;
+    private static AspectPosition _note;
+    private static Vector3 _noteBase;
+    private static int _liftedFor;
+
+    private static void LiftNotices(int n)
+    {
+        _liftedFor = n;
+        var hud = Vanilla.Hud;
+        var pop = hud ? hud.Notifier : null;
+        var ap = pop ? pop.GetComponent<AspectPosition>() : null;
+        if (!ap) return;
+        if (ap != _note) { _note = ap; _noteBase = ap.DistanceFromEdge; }
+        float top = n == 0 ? _noteBase.y : Mathf.Max(_noteBase.y, Bottom + (n - 1) * Step + Height / 2f + NoteGap);
+        ap.DistanceFromEdge = new Vector3(_noteBase.x, top, _noteBase.z);
+        ap.AdjustPosition();
     }
 
     private void Ensure()
