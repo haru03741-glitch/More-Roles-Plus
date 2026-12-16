@@ -2595,7 +2595,7 @@ Casket.Mate.Right: あなたは右側・{name} が左側
 Captive.Missing: 行方不明
 Captive.Taken: 囚われた。囚えた者が倒れれば戻れる
 Captive.Freed: 解き放たれた
-Captive.Header: 囚われている。囚えた者が倒れれば戻れる。タスクは進められるが、囚われの間は半分しか数えられない。
+Captive.Header: 囚われている。囚えた者が倒れれば戻れる。タスクは進められる。
 Kin.Offer: 棺の中に化物から取引が届いた。応じると化物の眷属になり、化物が勝てば一緒に勝つ。化物が退けられると、一緒に連れて行かれる。応じたことは誰にも知られない。
 Kin.OfferLine: 化物の取引 あと {sec} 秒 (答えなければ拒む)
 Kin.Accept: 応じる

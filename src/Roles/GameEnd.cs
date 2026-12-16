@@ -839,7 +839,6 @@ internal static class NeutralTaskPatch
     public static void Postfix(GameData __instance)
     {
         if (RoleState.AnyNeutral && __instance.TotalTasks == 0) __instance.TotalTasks = 1;
-        if (Captive.Any) __instance.CompletedTasks = System.Math.Max(0, __instance.CompletedTasks - Captive.TaskDiscount());
     }
 }
 
