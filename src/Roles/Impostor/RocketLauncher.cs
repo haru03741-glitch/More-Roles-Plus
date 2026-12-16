@@ -82,6 +82,7 @@ public sealed class RocketLauncher : RoleBase
             AddAbility(new Ability(new Text("RocketLauncher.Shot"), "snr_rocket")
             {
                 CooldownAtStart = false,
+                Usable = () => _held != 255 && !_flying, // 掴んでいない間はボタンを暗くする
                 OnUse = TryShoot,
             });
         else if (IsLocal) _mine = this;
