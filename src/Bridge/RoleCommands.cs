@@ -836,7 +836,7 @@ internal static class RoleCommands
             reply($"OK tug open={UI.TugHud.Open} rate={UI.TugHud.TestRate}");
         });
 
-        TestBridge.Register("annex", "[doors | open | shut | place | lip on|off | react | style <0|1>] 別の空間の状態 / style = 葬儀の会場の設え (0 = 和室・1 = 現代の斎場) / doors = 全部の部屋の入り口を割り出して並べる / open = 自分のいる部屋に幕を掛けて会場を開く / shut = 閉じる / place = 自分を祭壇の前へ / lip = 口の際の水を出す・出さない / react = 会場の火と幕の焦げ・濡れ", (args, reply) =>
+        TestBridge.Register("annex", "[doors | open | shut | place | lip on|off | react | bloom <0〜1> | style <0|1>] 別の空間の状態 / style = 葬儀の会場の設え (0 = 和室・1 = 現代の斎場) / doors = 全部の部屋の入り口を割り出して並べる / open = 自分のいる部屋に幕を掛けて会場を開く / shut = 閉じる / place = 自分を祭壇の前へ / lip = 口の際の水を出す・出さない / react = 会場の火と幕の焦げ・濡れ / bloom = 会場の灯りを儀式の進みの所へ (この端末だけ・0.5 を越えると赤い灯り)", (args, reply) =>
         {
             if (args.Trim() == "doors")
             {
@@ -869,6 +869,15 @@ internal static class RoleCommands
             }
             else if (args.Trim() == "lip off" || args.Trim() == "lip on") AnnexWater.LipOff = args.Trim() == "lip off";
             else if (args.Trim() == "shut") Annex.HostShut();
+            else if (args.Trim().StartsWith("bloom "))
+            {
+                // 儀式を通さずに、会場の灯りを儀式の進み (0〜1) の所へ (この端末だけ)
+                if (!float.TryParse(args.Trim()[6..], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float bloom)) { reply("ERR annex bloom <0〜1>"); return; }
+                if (!Annex.Open) { reply("ERR annex bloom: 会場が開いていない (annex open が先)"); return; }
+                FuneralHall.SetBloom(bloom);
+                reply($"OK annex bloom {Fx.FxMath.Clamp01(bloom):F2}");
+                return;
+            }
             else if (args.Trim() == "place") Annex.LocalPlace(FuneralHall.RiteX, FuneralHall.RiteY);
             if (args.Trim() == "react") { reply($"OK annex react fire[{AnnexFire.Describe()}] veils{FuneralHall.DescribeVeils()}"); return; }
             reply($"OK annex {Annex.Describe()}");

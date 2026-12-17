@@ -315,7 +315,7 @@ internal static partial class FuneralHall
             {
                 off = FxMath.Max(off, FxMath.Abs(v.Off[i])); hem = FxMath.Max(hem, FxMath.Abs(v.Hem[i])); lift = FxMath.Max(lift, v.HemLift[i]);
             }
-            sb.Append($" [{v.X:F1},{v.Y:F1} hall={v.InHall} live={v.Live} soak={v.Soak:F2} burn={burn:F2} off={off:F3} hem={hem:F3} lift={lift:F3} gust={v.GustN} glow={v.Glow:F2} fold={v.Folded}]");
+            sb.Append($" [{v.X:F1},{v.Y:F1} hall={v.InHall} live={v.Live} soak={v.Soak:F2} burn={burn:F2} off={off:F3} hem={hem:F3} lift={lift:F3} gust={v.GustN} glow={v.Glow:F2} fold={v.Folded}{(v.Leak ? $" leak={(v.Leak.enabled ? v.Leak.color.a : 0f):F2} plate={(v.Plate ? v.Plate.color.a : -1f):F2}" : "")}]");
         }
         return sb.ToString();
     }
