@@ -7,6 +7,7 @@ namespace MoreRolesPlus.Roles;
 // 攻撃が当たると、攻撃した人と当たった人が同じ組 (戦い) に入り、当たった人の体力が減る。0 で倒れる (倒すのは呼んだ役職)。
 // 組は最大 MaxMembers 人の乱戦。戦っている人に当てた/当てられた戦える人は、その組に加わる (空きが無ければ体力だけ減る)。
 // 倒れた・皆から離れたまま時間が経った人は組を抜けて全快に戻り、残りが 1 人になったら組は畳まれる。会議で全部畳む。
+// 傷 (Wound) で受けた分は全快でも戻らない (上限が下がる)。会議で元に戻る。
 // 体力と組はホストが持ち、変わるたびに全員へ配る
 internal static class Duel
 {
@@ -25,6 +26,7 @@ internal static class Duel
     // 全員の端末で持つ写し (ホストは正本)。組の番号は 1〜MaxGroups (0 = 組に入っていない)
     private static readonly byte[] Hp = new byte[256];
     private static readonly byte[] Group = new byte[256];
+    private static readonly byte[] Cap = new byte[256]; // 全快で戻る上限 (傷で下がる)
     private static readonly byte[] Members = new byte[(MaxGroups + 1) * MaxMembers]; // 組ごとに入った順
     private static readonly byte[] Count = new byte[MaxGroups + 1];
     private static readonly long[] FarSince = new long[256];
@@ -72,6 +74,7 @@ internal static class Duel
         for (int i = 0; i < 256; i++)
         {
             Hp[i] = MaxHp;
+            Cap[i] = MaxHp;
             Group[i] = 0;
             FarSince[i] = 0;
         }
@@ -88,7 +91,7 @@ internal static class Duel
     internal static bool HasRoom(byte id) => Group[id] != 0 && Count[Group[id]] < MaxMembers;
     internal static bool Any => _groups > 0; // どこかに組がある (無ければ比べるだけで帰る口に)
 
-    private enum Kind : byte { Start = 1, Hit = 2, Leave = 3, Join = 4, Smash = 5 }
+    private enum Kind : byte { Start = 1, Hit = 2, Leave = 3, Join = 4, Smash = 5, Wound = 6 }
 
     // 値 = 種類 | 人 a << 8 | 人 t << 16 | (体力 か 組) << 24
     private static readonly RemoteCall<int> StateCall = new("Duel.State", Route.HostToAll,
@@ -139,6 +142,8 @@ internal static class Duel
             }
             case Kind.Hit:
             case Kind.Smash:
+            case Kind.Wound:
+                if (k == Kind.Wound && last < Cap[t]) Cap[t] = last;
                 LastDamage = Hp[t] - last;
                 LastSmash = k == Kind.Smash;
                 Hp[t] = last;
@@ -151,7 +156,7 @@ internal static class Duel
                 if (g == 0) return;
                 Take(a);
                 LeftHp = Hp[a];
-                Hp[a] = MaxHp;
+                Hp[a] = Cap[a];
                 OnLeave?.Invoke(a, g);
                 break;
             }
@@ -223,13 +228,14 @@ internal static class Duel
     // ホスト: 攻撃が当たった。start なら二人を同じ組にし (HostJoin)、体力を減らす。0 になったら true (倒すのは呼んだ側)。
     // 組に入れなかった人 (組が満員など) は体力だけ減る。start = false は組にしない当たり (この一振りで倒れる相手)。当たりの見た目だけ全員に出る
     // smash = 吹き飛ばす一撃 (受けた人が飛ばされる・倒れた時は飛んだ先に倒れる)
-    internal static bool HostDamage(byte attacker, byte target, int damage, bool start = true, bool smash = false)
+    // wound = 全快で戻らない傷 (受けた後の体力が全快の上限になる。会議で元に戻る)
+    internal static bool HostDamage(byte attacker, byte target, int damage, bool start = true, bool smash = false, bool wound = false)
     {
         if (start) HostJoin(attacker, target);
         FarSince[attacker] = FarSince[target] = 0;
         LastHit[target] = Environment.TickCount64;
         int hp = Math.Max(Hp[target] - damage, 0);
-        Send(smash ? Kind.Smash : Kind.Hit, attacker, target, hp);
+        Send(wound ? Kind.Wound : smash ? Kind.Smash : Kind.Hit, attacker, target, hp);
         return hp == 0;
     }
 
@@ -270,9 +276,9 @@ internal static class Duel
         // 逆再生の間は止める (体が戻っていく間に離れた・倒れたで組を抜けさせない)。戻し終わりに組と体力は控えから戻る
         if (TimeRewind.Playing) return;
         if (!GameData.Instance) return;
-        // 組の外で削られた体力は、しばらく当たらなければ全快に戻す
+        // 組の外で削られた体力は、しばらく当たらなければ全快 (傷の上限まで) に戻す
         for (int i = 0; i < 255; i++)
-            if (Hp[i] < MaxHp && Group[i] == 0 && now - LastHit[i] >= LeaveMs) Send(Kind.Hit, (byte)i, (byte)i, MaxHp);
+            if (Hp[i] < Cap[i] && Group[i] == 0 && now - LastHit[i] >= LeaveMs) Send(Kind.Hit, (byte)i, (byte)i, Cap[i]);
         if (_groups == 0) return;
         for (byte g = 1; g <= MaxGroups; g++)
         {
@@ -316,8 +322,9 @@ internal static class Duel
 
     // ---- 時戻し: ホストが控えから組と体力を戻し、全員へ今の全部を配る ----
 
-    // 体力 256 + 組 256 + 名簿 + 組ごとの人数
-    internal const int SnapBytes = 256 + 256 + (MaxGroups + 1) * MaxMembers + (MaxGroups + 1);
+    // 体力 256 + 組 256 + 名簿 + 組ごとの人数 + 上限 256
+    internal const int SnapBytes = 256 + 256 + (MaxGroups + 1) * MaxMembers + (MaxGroups + 1) + 256;
+    private const int CapAt = 256 + 256 + (MaxGroups + 1) * MaxMembers + (MaxGroups + 1);
 
     internal static void Save(Span<byte> dst)
     {
@@ -325,6 +332,7 @@ internal static class Duel
         Group.CopyTo(dst.Slice(256));
         Members.CopyTo(dst.Slice(512));
         Count.CopyTo(dst.Slice(512 + Members.Length));
+        Cap.CopyTo(dst.Slice(CapAt));
     }
 
     // ホストが替わった: 最後に当たった時刻と離れた時刻は前のホストだけが持っていたので、今から数え直す
@@ -342,6 +350,7 @@ internal static class Duel
         src.Slice(256, 256).CopyTo(Group);
         src.Slice(512, Members.Length).CopyTo(Members);
         src.Slice(512 + Members.Length, Count.Length).CopyTo(Count);
+        src.Slice(CapAt, 256).CopyTo(Cap);
         long now = Environment.TickCount64;
         for (int i = 0; i < 256; i++) { FarSince[i] = 0; LastHit[i] = now; }
         Recount();
@@ -357,22 +366,22 @@ internal static class Duel
             if (Count[g] > 0) _groups++;
     }
 
-    // 組の人 (組ごとに入った順) と組の外で削られた人だけを 3 バイトずつ (人・体力・組)
+    // 組の人 (組ごとに入った順) と組の外で削られた・傷を負った人だけを 4 バイトずつ (人・体力・組・上限)
     private static byte[] Pack()
     {
         int n = 0;
         for (int i = 0; i < 256; i++)
-            if (Group[i] != 0 || Hp[i] != MaxHp) n++;
-        var b = new byte[n * 3];
+            if (Group[i] != 0 || Hp[i] != MaxHp || Cap[i] != MaxHp) n++;
+        var b = new byte[n * 4];
         int k = 0;
         for (int g = 1; g <= MaxGroups; g++)
             for (int i = 0; i < Count[g]; i++)
             {
                 byte id = Members[g * MaxMembers + i];
-                b[k++] = id; b[k++] = Hp[id]; b[k++] = (byte)g;
+                b[k++] = id; b[k++] = Hp[id]; b[k++] = (byte)g; b[k++] = Cap[id];
             }
         for (int i = 0; i < 256 && k < b.Length; i++)
-            if (Group[i] == 0 && Hp[i] != MaxHp) { b[k++] = (byte)i; b[k++] = Hp[i]; b[k++] = 0; }
+            if (Group[i] == 0 && (Hp[i] != MaxHp || Cap[i] != MaxHp)) { b[k++] = (byte)i; b[k++] = Hp[i]; b[k++] = 0; b[k++] = Cap[i]; }
         return b;
     }
 
@@ -382,12 +391,13 @@ internal static class Duel
     private static void ApplySync(byte[] b)
     {
         if (b == null) return;
-        for (int i = 0; i < 256; i++) { Hp[i] = MaxHp; Group[i] = 0; }
+        for (int i = 0; i < 256; i++) { Hp[i] = MaxHp; Cap[i] = MaxHp; Group[i] = 0; }
         Array.Clear(Count);
-        for (int k = 0; k + 2 < b.Length; k += 3)
+        for (int k = 0; k + 3 < b.Length; k += 4)
         {
             byte id = b[k], g = b[k + 2];
             Hp[id] = Math.Min(b[k + 1], (byte)MaxHp);
+            Cap[id] = Math.Min(b[k + 3], (byte)MaxHp);
             if (g == 0 || g > MaxGroups || Count[g] >= MaxMembers || Group[id] != 0) continue;
             Members[g * MaxMembers + Count[g]++] = id;
             Group[id] = g;

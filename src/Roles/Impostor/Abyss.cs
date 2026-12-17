@@ -175,10 +175,11 @@ public sealed class Abyss : RoleBase
                 PortKit.After(CoffinRide.ShutAt, () =>
                 {
                     if (!PortKit.Alive(user) || !PortKit.Alive(t) || _rite || Gathered >= GatherMax) return;
-                    // 頑丈な役職: 生贄の根は物理の一撃なので体力で受ける。残れば蓋が跳ね開いて離され、尽きる一撃で囚われる
+                    // 頑丈な役職: 生贄の根は物理の一撃なので体力で受ける。残れば蓋が跳ね開いて離され、尽きる一撃で囚われる。
+                    // 根の傷は離れても全快で戻らない (会議まで)
                     if (Duel.Tough(t) && Duel.HpOf(t.PlayerId) > PortKit.ToughDamage)
                     {
-                        Duel.HostDamage(user.PlayerId, t.PlayerId, PortKit.ToughDamage);
+                        Duel.HostDamage(user.PlayerId, t.PlayerId, PortKit.ToughDamage, wound: true);
                         return;
                     }
                     // 守り (身代わりなど) は普通のキルと同じく通す
