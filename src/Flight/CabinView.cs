@@ -31,6 +31,7 @@ internal static class CabinView
         if (ForcedT > 0f) ForcedT -= dt;
         bool want = Can && (ForcedT > 0f || TouchHeld || Input.GetKey(KeyCode.S) || (!FlightTouch.Wanted && Input.GetMouseButton(2)));
         if (!want && _turn <= 0f) return;
+        if (want && _turn <= 0f) Hearing.Self("cabin_turn", 0.5f); // 椅子が軋んで服がこすれる
         _turn = FxMath.MoveTowards(_turn, want ? 1f : 0f, dt / TurnSec);
         if (!want) return;
         input.Fire = 0;
@@ -69,7 +70,9 @@ internal static class CabinView
         public int AlphaK = -1;
         public bool Flip;
         public Vector2 At;                     // 最後に見えた所 (見えなくなったら、そこで薄れる)
+        public float HeardAt = -10f;           // 後ろに来た足音を鳴らした時刻
     }
+    private const float StepsGap = 6f;         // 同じ人の足音を鳴らし直すまで
 
     // 鏡の形: 席から後ろへ Glass だけ奥に鏡があるとして、後ろの距離で割って小さくする。映る場所は照準に重ならない左下寄り
     private const float Glass = 1.15f, SizeK = 2.05f, SideK = 1.5f, FloorK = 2.0f, Horizon = -0.95f, CenterX = -3.1f;
@@ -96,6 +99,8 @@ internal static class CabinView
             if (d > Reach || back < -0.7f || PhysicsHelpers.AnythingBetween(me, at, Constants.ShipAndObjectsMask, false)) continue;
             var f = Slot(p.PlayerId);
             if (f == null) continue;
+            // 映り始めた人の足音 (背後の鉄の床・席の人の手元だけ)
+            if (f.Alpha <= 0f && Time.time - f.HeardAt > StepsGap) { f.HeardAt = Time.time; Hearing.At("cabin_steps", p, Reach + 2f, 0.5f); }
             f.Want = FarAlpha + (NearAlpha - FarAlpha) * (1f - Mathf.Clamp01((d - 1f) / (Reach - 1f)));
             if (_shown == 0) _shown = 1;
         }

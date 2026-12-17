@@ -51,7 +51,20 @@ internal static class BattleStations
     private static void OnDown(byte mask)
     {
         if (!Battle.Active) return;
-        for (int k = 0; k < Count; k++) Down[k] = (mask & (1 << k)) != 0;
+        int stopped = 0, back = 0;
+        for (int k = 0; k < Count; k++)
+        {
+            bool d = (mask & (1 << k)) != 0;
+            if (d && !Down[k]) stopped++;
+            else if (!d && Down[k]) back++;
+            Down[k] = d;
+        }
+        // 船の中の人 (席の人も) に、受け持ちの機械が止まる / 動き出す音
+        if (Battle.LocalInShip)
+        {
+            if (stopped > 0) Fx.Hearing.Self("station_down", 0.5f);
+            else if (back > 0) Fx.Hearing.Self("station_back", 0.5f);
+        }
     }
 
     // -1 = 止まっている・0 = 普段・1 = 強い
@@ -110,6 +123,7 @@ internal static class BattleStations
     {
         if (!Battle.Active || k >= Count) return;
         Until[k] = FlightWire.Mono() + BoostSec;
+        if (Battle.LocalInShip) Fx.Hearing.Self("station_up", 0.45f);
     }
 
     // 全員: 0.1 秒ごと (Battle.Tick から)。止まっている受け持ちはホストが数えて配る (客は配られた値を使う)

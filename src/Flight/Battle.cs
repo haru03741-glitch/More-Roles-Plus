@@ -71,6 +71,8 @@ internal static class Battle
 
     internal static bool LocalIsAbyss => Active && PlayerControl.LocalPlayer && PlayerControl.LocalPlayer.PlayerId == AbyssId;
     internal static bool LocalSeated => Active && PlayerControl.LocalPlayer && PlayerControl.LocalPlayer.PlayerId == SeatPid;
+    // 船の中にいる (席の人と 2D の人・化物でない)。船の中の音を聞く人
+    internal static bool LocalInShip => Active && PlayerControl.LocalPlayer && PlayerControl.LocalPlayer.PlayerId != AbyssId;
     // 化物を操っている間は 3D から自分で出られない (抜け殻を見つけられるか・倒されるか・時間切れまで)
     internal static bool LocksLeave => LocalIsAbyss || FilmKit.HoldsArena || RetreatFilm.On || DefeatFilm.On;
     internal static float Left => Active ? Mathf.Max(0f, (float)(_endsAt - FlightWire.Mono())) : 0f;
@@ -276,6 +278,10 @@ internal static class Battle
         _endsAt += Mathf.Clamp(sec, 0f, 120f);
         Plugin.Logger.LogInfo($"battle: final left={Left:0}");
         PortKit.Notice(new Text("Battle.Final"));
+        // 濡れた肉が膨らんで張り直す (化物と向き合っている席の人と化物は大きく・船の中の他の人は遠く)
+        var lp = PlayerControl.LocalPlayer;
+        bool facing = lp && (lp.PlayerId == AbyssId || lp.PlayerId == SeatPid);
+        Fx.Hearing.Self("monster_final_rise", facing ? 0.75f : 0.3f);
     }
 
     // ---- 席の人の腕前 (全員が見られる) ----
@@ -1081,7 +1087,7 @@ internal static class Battle
     private static double _drainAt;
     private const double DrainGrace = 10.0; // 始まってから航行の部屋へ走る間
     private static readonly RemoteCall<ushort> HullCall = new("Battle.Hull", Route.HostToAll,
-        (w, v) => w.Write(v), r => r.ReadUInt16(), (_, v) => { if (Active) HullHp = v / 10f; });
+        (w, v) => w.Write(v), r => r.ReadUInt16(), (_, v) => { if (Active) { HullHp = v / 10f; EmptyCreak(); } });
     private static void HostDrain(double now)
     {
         if (SeatPid >= 0) { _drainAt = now + 1.0; return; }
@@ -1090,7 +1096,16 @@ internal static class Battle
         HullHp = Mathf.Max(0f, HullHp - HullMax * EmptyDrain);
         HullStress.Hit(-1, HullMax * EmptyDrain);
         HullCall.Send((ushort)Mathf.RoundToInt(HullHp * 10f));
+        EmptyCreak();
         if (HullHp <= 0f) HostEnd(EndReason.HullDestroyed);
+    }
+
+    // 誰も操縦していない船が傷んでいく (船体が配られるたび・3 回に 1 回だけ軋む)。船の中の人だけ
+    private static int _creakN;
+    private static void EmptyCreak()
+    {
+        if (SeatPid >= 0 || !LocalInShip || (_creakN++ % 3) != 0) return;
+        Fx.Hearing.Self("battle_hull_creak", 0.45f, Fx.FxMath.Range(0.9f, 1.05f));
     }
 
     // 操縦の腕前の 1 行: 誰が操縦しているか・最後に当てた時刻・直近に与えた傷

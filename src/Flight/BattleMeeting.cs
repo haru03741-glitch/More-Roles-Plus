@@ -281,6 +281,8 @@ internal static class BattleMeeting
         if (out3D) Arena.RehideHud();
         bool rush = Battle.Active && exiled != null && exiled.PlayerId == seat;
         Place(rush);
+        // 操縦者が追放されて席が空いた: 船の中の人に、操縦席の警報
+        if (rush && Battle.LocalInShip) Fx.Hearing.Self("battle_pilot_lost", 0.55f);
         string said = exiled != null ? new Text("Battle.Meeting.Exiled").With("name", exiled.PlayerName) : new Text("Battle.Meeting.NoExile");
         if (rush) said += "\n" + new Text("Battle.Meeting.Rush");
         if (!out3D) PortKit.Notice(said);
