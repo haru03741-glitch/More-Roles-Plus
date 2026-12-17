@@ -68,6 +68,21 @@ internal static partial class WaterSim
     private static string[] Rest(string a, int nameLength)
         => a.Substring(nameLength).Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
+    // 深さの引数: 小数は単位 (1.2 = 1.2 単位)、整数は水の量 (Full = 1 単位)。読めなければ偽 (既定の深さへ落とさない)
+    private static bool TryDepth(string s, out int depth, bool negative = false)
+    {
+        depth = 0;
+        if (s.IndexOf('.') >= 0)
+        {
+            if (!float.TryParse(s, Num, Inv, out float units) || (units < 0f && !negative)) return false;
+            depth = (int)MathF.Round(units * Full);
+            return true;
+        }
+        return int.TryParse(s, out depth) && (depth >= 0 || negative);
+    }
+
+    private static string DepthText(int depth) => $"{depth} ({(depth / (float)Full).ToString("F2", Inv)})";
+
     private static void Sleep(string a, Action<string> reply)
     {
         if (a.EndsWith("off")) _noSleep = true;
@@ -93,7 +108,9 @@ internal static partial class WaterSim
     private static void Spikes(string a, Action<string> reply)
     {
         var q = a.Substring(6).Trim();
-        TerrainStep.SpikeMs = q == "off" ? 0 : double.TryParse(q, Num, Inv, out double sm) ? sm : 1.0;
+        double sm = 1.0;
+        if (q != "off" && q.Length > 0 && !double.TryParse(q, Num, Inv, out sm)) { reply("ERR water spikes [ms|off]"); return; }
+        TerrainStep.SpikeMs = q == "off" ? 0 : sm;
         reply($"OK water spikes {(TerrainStep.SpikeMs > 0 ? $"{TerrainStep.SpikeMs:0.##}ms" : "off")}");
     }
 
@@ -128,9 +145,11 @@ internal static partial class WaterSim
 
     private static void FloodAll(string a, Action<string> reply)
     {
-        int depth = a.Length > 5 && int.TryParse(a.Substring(5).Trim(), out int given) ? given : Full / 4;
+        string arg = a.Length > 5 ? a.Substring(5).Trim() : "";
+        int depth = Full / 4;
+        if (arg.Length > 0 && !TryDepth(arg, out depth)) { reply("ERR water flood [depth] (小数 = 単位・整数 = 量 1024 で 1 単位)"); return; }
         int n = Flood(depth);
-        reply(n < 0 ? $"ERR water flood: {NoGrid()}" : $"OK water flood cells={n} depth={depth}");
+        reply(n < 0 ? $"ERR water flood: {NoGrid()}" : $"OK water flood cells={n} depth={DepthText(depth)}");
     }
 
     // 確認用: その点を含む水の絵のタイルの状態
@@ -148,7 +167,8 @@ internal static partial class WaterSim
         var q = Rest(a, 4);
         if (_open == null || q.Length < 3 || !float.TryParse(q[0], Num, Inv, out float x0) || !float.TryParse(q[1], Num, Inv, out float x1) || !float.TryParse(q[2], Num, Inv, out float y))
         { reply("ERR water flow x0 x1 y [step]"); return; }
-        int step = q.Length > 3 && int.TryParse(q[3], out int given) ? Math.Max(1, given) : 2;
+        int step = 2;
+        if (q.Length > 3) { if (!int.TryParse(q[3], out step)) { reply("ERR water flow x0 x1 y [step]"); return; } step = Math.Max(1, step); }
         var sb = new System.Text.StringBuilder("OK water flow");
         int yy = (int)MathF.Floor((y - _org.y) / _cell);
         for (int xx = (int)MathF.Floor((x0 - _org.x) / _cell); xx <= (int)MathF.Floor((x1 - _org.x) / _cell); xx += step)
@@ -189,9 +209,10 @@ internal static partial class WaterSim
         var q = Rest(a, 4);
         if (q.Length < 3 || !float.TryParse(q[0], Num, Inv, out float px) || !float.TryParse(q[1], Num, Inv, out float py) || !float.TryParse(q[2], Num, Inv, out float pr))
         { reply("ERR water pour x y r [depth]"); return; }
-        int depth = q.Length > 3 && int.TryParse(q[3], out int given) ? given : Full / 4;
+        int depth = Full / 4;
+        if (q.Length > 3 && !TryDepth(q[3], out depth)) { reply("ERR water pour x y r [depth] (小数 = 単位・整数 = 量 1024 で 1 単位)"); return; }
         int n = Pour(px, py, pr, depth);
-        reply(n < 0 ? $"ERR water pour: {NoGrid()}" : $"OK water pour cells={n} depth={depth}");
+        reply(n < 0 ? $"ERR water pour: {NoGrid()}" : $"OK water pour cells={n} depth={DepthText(depth)}");
     }
 
     // 確認用: 水を消して丸く注ぎ、刻みを n 回その場で回して指紋と時間を返す (刻みの番号は 0 から・終わったら水を消す)。
@@ -201,7 +222,8 @@ internal static partial class WaterSim
         var q = Rest(a, 5);
         if (q.Length < 4 || !int.TryParse(q[0], out int steps) || !float.TryParse(q[1], Num, Inv, out float bx) || !float.TryParse(q[2], Num, Inv, out float by) || !float.TryParse(q[3], Num, Inv, out float br))
         { reply("ERR water bench n x y r [depth]"); return; }
-        int depth = q.Length > 4 && int.TryParse(q[4], out int given) ? given : Full;
+        int depth = Full;
+        if (q.Length > 4 && !TryDepth(q[4], out depth)) { reply("ERR water bench n x y r [depth] (小数 = 単位・整数 = 量 1024 で 1 単位)"); return; }
         bool zflow = ZFlow;
         Reset();
         ZFlow = zflow;
@@ -231,8 +253,9 @@ internal static partial class WaterSim
     {
         var q = Rest(a, 6);
         if (q.Length < 2 || !float.TryParse(q[0], Num, Inv, out float x) || !float.TryParse(q[1], Num, Inv, out float y)) { reply("ERR water inflow x y [seconds] [rate 0..1]"); return; }
-        float seconds = q.Length > 2 && float.TryParse(q[2], Num, Inv, out float s) ? s : 30f;
-        float rate = q.Length > 3 && float.TryParse(q[3], Num, Inv, out float r) ? r : 0.5f;
+        float seconds = 30f, rate = 0.5f;
+        if ((q.Length > 2 && !float.TryParse(q[2], Num, Inv, out seconds)) || (q.Length > 3 && !float.TryParse(q[3], Num, Inv, out rate)))
+        { reply("ERR water inflow x y [seconds] [rate 0..1]"); return; }
         var res = TerrainApi.WorldFlood(new Vector2(x, y), seconds, rate);
         reply(res.Ok ? $"OK water inflow {res.Why}" : $"ERR water inflow {res.Why}");
     }
@@ -242,7 +265,8 @@ internal static partial class WaterSim
     {
         var q = Rest(a, 7);
         if (q.Length < 2 || !float.TryParse(q[0], Num, Inv, out float x) || !float.TryParse(q[1], Num, Inv, out float y)) { reply("ERR water fallsat x y [r]"); return; }
-        float r = q.Length > 2 && float.TryParse(q[2], Num, Inv, out float given) ? given : 1f;
+        float r = 1f;
+        if (q.Length > 2 && !float.TryParse(q[2], Num, Inv, out r)) { reply("ERR water fallsat x y [r]"); return; }
         reply("OK water fallsat" + WaterFall.DescribeNear(x, y, r));
     }
 
@@ -262,8 +286,9 @@ internal static partial class WaterSim
     private static void DepthLine(string a, Action<string> reply)
     {
         var q = Rest(a, 4);
-        if (!_ready || q.Length < 2 || !float.TryParse(q[0], out float x) || !float.TryParse(q[1], out float y)) { reply("ERR water line x y [n]"); return; }
-        int n = q.Length > 2 && int.TryParse(q[2], out int given) ? given : 12;
+        int n = 12;
+        if (!_ready || q.Length < 2 || !float.TryParse(q[0], Num, Inv, out float x) || !float.TryParse(q[1], Num, Inv, out float y) || (q.Length > 2 && !int.TryParse(q[2], out n)))
+        { reply("ERR water line x y [n]"); return; }
         int cx = (int)MathF.Floor((x - _org.x) / _cell), cy = (int)MathF.Floor((y - _org.y) / _cell);
         var sb = new System.Text.StringBuilder();
         for (int xx = cx - n; xx <= cx + n; xx++)
@@ -274,7 +299,12 @@ internal static partial class WaterSim
     // 確認用 (自分の手元だけ・同期しない): 海面を変える (水の深さの物差し・Full = 1 単位)
     private static void Sea(string a, Action<string> reply)
     {
-        if (a.Length > 3 && int.TryParse(a.Substring(3).Trim(), out int level)) SeaLevel = level;
+        string arg = a.Length > 3 ? a.Substring(3).Trim() : "";
+        if (arg.Length > 0)
+        {
+            if (!TryDepth(arg, out int level, negative: true)) { reply("ERR water sea [level] (小数 = 単位・整数 = 量 1024 で 1 単位)"); return; }
+            SeaLevel = level;
+        }
         reply($"OK water sea level={SeaLevel} out={SeaOutTotal} in={SeaInTotal} edges={(_seaMask == null ? 0 : CountBits(_seaMask))} bed={BedStats}");
     }
 
