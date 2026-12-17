@@ -224,22 +224,72 @@ internal static class AnnexWaterArt
         }
     }
 
+    // 口の濡れ (部屋ごとに最大 Annex.MaxDoors 本): 口の内側の中心・内への向き・口の半分の幅・濡れる距離
+    private static readonly float[] LipX = new float[Annex.MaxDoors], LipY = new float[Annex.MaxDoors], LipIx = new float[Annex.MaxDoors],
+        LipIy = new float[Annex.MaxDoors], LipHalf = new float[Annex.MaxDoors], LipR = new float[Annex.MaxDoors];
+    private static readonly float[] LipD = new float[Annex.MaxDoors]; // 口の際の深さ (外の深さ・先へ行くほど浅い)
+    private const float LipSoft = 0.45f;   // 膜の先の縁のぼかし (単位)
+
+    private static int Lips(int room)
+    {
+        var v = Annex.Current;
+        if (v == null || !AnnexWater.AnyLip) return 0;
+        var doors = Annex.OpenDoors;
+        int n = 0;
+        for (int i = 0; i < doors.Count && i < LipR.Length; i++)
+        {
+            float reach = AnnexWater.LipOf(i);
+            if (doors[i].Room != room || reach <= 0f) continue;
+            var m = Annex.Mouth(v, room, doors[i].Dir);
+            Annex.Into(m.Dir, out float ix, out float iy);
+            LipX[n] = m.X; LipY[n] = m.Y; LipIx[n] = ix; LipIy[n] = iy; LipHalf[n] = m.Half; LipR[n] = reach;
+            LipD[n] = reach / AnnexWater.LipReach;
+            n++;
+        }
+        return n;
+    }
+
+    // 口の濡れの濃さ (0〜1) と深さ: 口の幅の中は内へまっすぐ、脇は丸く広がる。際は外と同じ深さで、先へ行くほど浅い
+    private static float LipWet(int n, float wx, float wy, out float depth)
+    {
+        float best = 0f;
+        depth = 0f;
+        for (int k = 0; k < n; k++)
+        {
+            float dx = wx - LipX[k], dy = wy - LipY[k];
+            float b = dx * LipIx[k] + dy * LipIy[k];          // 内への距離
+            if (b < -0.05f) continue;
+            float a = FxMath.Abs(dx * LipIy[k] - dy * LipIx[k]) - LipHalf[k]; // 口の端からの横の距離
+            float d = a > 0f ? System.MathF.Sqrt(a * a + b * b) : b;
+            float w = FxMath.Clamp01((LipR[k] - d) / LipSoft);
+            float dep = LipD[k] * FxMath.Clamp01(1f - d / LipR[k]);
+            if (w > best) best = w;
+            if (dep > depth) depth = dep;
+        }
+        return best;
+    }
+
     private static unsafe void Draw(Room o, int room)
     {
         if (o?.Sr == null) return;
         float level = AnnexWater.LevelOf(room), front = AnnexWater.FrontOf(room);
-        if (level <= 0f || front < 0f)
+        bool pool = level > 0f && front >= 0f;
+        int lips = Lips(room);
+        if (!pool && lips == 0)
         {
             if (o.Shown) { o.Sr.enabled = false; o.Shown = false; }
             return;
         }
+        if (!pool) level = 0f;
         var m = _map;
         Vector2 from = AnnexWater.OriginOf(room);
         float inv = 1f / m.Ppu;
         byte rDepth = (byte)FxMath.Clamp(level * 1024f / DeepScale * 255f, 1f, 255f);
+        float filmScale = 1024f / DeepScale * 255f;
         float lvl64 = level * 64f;
         float x0 = o.X - m.Ox * inv, y0 = o.Y - m.Oy * inv;
         bool covered = front >= AnnexWater.FrontCover; // 前線が部屋を覆いきった後は距離を測らない
+        byte top = (byte)(FloorTop * 64f);
         fixed (byte* z = m.Z) fixed (byte* px = o.Px)
         {
             int i = 0;
@@ -250,13 +300,29 @@ internal static class AnnexWaterArt
                 {
                     byte h = z[i];
                     byte* p = px + i * 4;
-                    if (h == 255 || h >= lvl64) { p[0] = p[1] = p[2] = p[3] = 0; continue; }
-                    float hz = h * (1f / 64f), wet = 1f;
-                    if (!covered)
+                    if (h == 255) { p[0] = p[1] = p[2] = p[3] = 0; continue; }
+                    float hz = h * (1f / 64f), wet = 0f;
+                    if (pool && h < lvl64)
                     {
-                        // 床より高い画素は、その高さの分だけ奥 (画面の上) に描かれているので、足元の床の位置で前線と比べる
-                        float wx = x0 + (x + 0.5f) * inv, fy = wy - hz * 0.815f - from.y, fx = wx - from.x;
-                        wet = FxMath.Clamp01((front - System.MathF.Sqrt(fx * fx + fy * fy)) / FrontSoft + 0.5f);
+                        wet = 1f;
+                        if (!covered)
+                        {
+                            // 床より高い画素は、その高さの分だけ奥 (画面の上) に描かれているので、足元の床の位置で前線と比べる
+                            float wx = x0 + (x + 0.5f) * inv, fy = wy - hz * 0.815f - from.y, fx = wx - from.x;
+                            wet = FxMath.Clamp01((front - System.MathF.Sqrt(fx * fx + fy * fy)) / FrontSoft + 0.5f);
+                        }
+                    }
+                    if (lips > 0 && h <= top)
+                    {
+                        float lw = LipWet(lips, x0 + (x + 0.5f) * inv, wy, out float ld);
+                        if (lw > 0f && (wet <= 0f || level < ld))
+                        {
+                            p[0] = (byte)FxMath.Clamp(FxMath.Max(ld, 0.02f) * filmScale, 1f, 255f);
+                            p[1] = 255;
+                            p[2] = (byte)(FxMath.Max(wet, lw) * 255f);
+                            p[3] = 0;
+                            continue;
+                        }
                     }
                     if (wet <= 0f) { p[0] = p[1] = p[2] = p[3] = 0; continue; }
                     p[0] = rDepth;

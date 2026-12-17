@@ -35,6 +35,15 @@ internal static class AnnexWater
     private static readonly Vector2[] Origin = new Vector2[MaxRooms];
     private static readonly float[] DoorQ = new float[Annex.MaxDoors]; // 口ごとの今の流れ (量/秒・正 = 入る)
     private static readonly float[] Drawn = new float[MaxRooms]; // 最後に絵へ知らせた時の部屋ごとの水位
+    // 口の濡れ (見た目だけ): 外が浅く濡れているだけだと、蒸発との釣り合いで部屋は乾いたまま (水位が上がらない) なので、
+    // 幕の線で水がぷつりと切れて見える。口のすぐ内側の床だけ、外の深さに応じた幅で薄く濡らす。深さの読み口には入れない
+    internal const float LipReach = 6f;      // 外の深さ 1 あたりの、口から内へ濡れる距離 (単位)
+    internal const float LipMax = 1.6f;      // 濡れる距離の上限 (単位・人の 2 歩ほど)
+    private const float LipEase = 0.8f;      // 濡れが外の深さに追いつく速さ (1/秒・乾く時も同じ)
+    private static readonly float[] Lip = new float[Annex.MaxDoors]; // 口ごとの今の濡れの距離 (単位)
+    private static readonly float[] LipDrawn = new float[Annex.MaxDoors];
+    internal static float LipOf(int door) => door >= 0 && door < Lip.Length ? Lip[door] : 0f;
+    internal static bool AnyLip;
 
     // どこかの部屋に水がある (読み口の前の早い判定)
     internal static bool Wet;
@@ -48,7 +57,9 @@ internal static class AnnexWater
     {
         for (int i = 0; i < MaxRooms; i++) { Level[i] = 0f; Front[i] = -1f; Drawn[i] = 0f; }
         System.Array.Clear(DoorQ, 0, DoorQ.Length);
-        Wet = false;
+        System.Array.Clear(Lip, 0, Lip.Length);
+        System.Array.Clear(LipDrawn, 0, LipDrawn.Length);
+        Wet = AnyLip = false;
         Version++;
     }
 
@@ -59,9 +70,11 @@ internal static class AnnexWater
         int rooms = FxMath.Min(v.Rooms.Length, MaxRooms);
         float area = v.FloorW * v.FloorH;
         bool any = false, changed = false;
+        bool lips = false;
         if (closing)
         {
             for (int r = 0; r < rooms; r++) Level[r] *= FxMath.Max(0f, 1f - CloseDrain * dt);
+            for (int i = 0; i < Lip.Length; i++) { Lip[i] *= FxMath.Max(0f, 1f - CloseDrain * dt); lips |= Lip[i] > 0.02f; }
         }
         else
         {
@@ -73,6 +86,10 @@ internal static class AnnexWater
                 DoorQ[i] = 0f;
                 if (r >= rooms) continue;
                 float outside = Outside(d);
+                float reach = outside > Dry ? FxMath.Min(outside * LipReach, LipMax) : 0f;
+                Lip[i] += (reach - Lip[i]) * FxMath.Min(1f, LipEase * dt);
+                if (Lip[i] < 0.02f) Lip[i] = 0f;
+                lips |= Lip[i] > 0f;
                 if (outside <= Dry && Level[r] <= Dry) continue;
                 float diff = outside - Level[r];
                 float q = Flow * d.Half * 2f * diff * System.MathF.Sqrt(FxMath.Abs(diff));
@@ -99,7 +116,10 @@ internal static class AnnexWater
             if (FxMath.Abs(Level[r] - Drawn[r]) > 1f / 64f) { Drawn[r] = Level[r]; changed = true; }
             if (Front[r] - FrontSpeed * dt < FrontCover) changed = true;
         }
+        for (int i = 0; i < Lip.Length; i++)
+            if (FxMath.Abs(Lip[i] - LipDrawn[i]) > 1f / 16f || Lip[i] == 0f && LipDrawn[i] != 0f) { LipDrawn[i] = Lip[i]; changed = true; }
         Wet = any;
+        AnyLip = lips;
         if (changed) Version++;
     }
 
@@ -159,7 +179,7 @@ internal static class AnnexWater
             if (Front[r] >= 0f) sb.Append($" [room{r} level={Level[r]:F2} front={Front[r]:F1} from={Origin[r].x:F1},{Origin[r].y:F1}]");
         var doors = Annex.OpenDoors;
         for (int i = 0; i < doors.Count && i < DoorQ.Length; i++)
-            if (DoorQ[i] != 0f) sb.Append($" door{i}:q={DoorQ[i]:F2}");
+            if (DoorQ[i] != 0f || Lip[i] != 0f) sb.Append($" door{i}:q={DoorQ[i]:F2} lip={Lip[i]:F2}");
         return sb.ToString();
     }
 }
