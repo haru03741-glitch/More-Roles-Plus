@@ -44,6 +44,8 @@ internal static class Annex
         public System.Action<float, float> Frame; // 絵がある間は毎 tick (自分の足元)。布など、人に合わせて動く物を進める
         // 誰かが入り口を越えた (全員の端末で): その人・入り口の番号 (使い手が運んだ人は OwnerDoor)・入ったか・自分か
         public System.Action<byte, byte, bool, bool> Passed;
+        // 空間の中に損傷が当たった (全員の端末で同じ順に)。地形の地図は空間に届かないので、反応は使い手が持つ
+        public System.Action<ResolvedDamage> Damaged;
         // 自分が移る時、今の画面を溶かして暗くし、液が引いて移った先を見せる (手元の画面だけ・ScreenMelt)
         public bool Cut;
     }
@@ -104,6 +106,24 @@ internal static class Annex
 
     // その点が開いている空間の中か (損傷の依頼を断る・置く能力を止める)
     internal static bool Covers(float x, float y) => _phase != Phase.None && InAnyRoom(_venue, x, y, 0f);
+
+    // その点が、どれかの空間の置き場の中か (開いているかに関わらず形だけで決める = 損傷の列を当てる時に端末で割れない)
+    internal static bool InArea(float x, float y)
+    {
+        foreach (var v in Kinds.Values) if (InAnyRoom(v, x, y, 0f)) return true;
+        return false;
+    }
+
+    // 損傷の列で、空間の中に当たった件 (全員の端末で同じ順に・TerrainSync.AfterApply から)。開いていなければ何もしない
+    internal static void Damaged(in ResolvedDamage r)
+    {
+        if (_phase is Phase.None || _venue?.Damaged == null || !InAnyRoom(_venue, r.Position.x, r.Position.y, 0f)) return;
+        try { _venue.Damaged(r); }
+        catch (System.Exception e) { Plugin.Logger.LogError($"Annex.Damaged: {e}"); }
+    }
+
+    // 空間の中で受ける損傷の種類 (爆発・押し・火・放水)。壁を叩く物は断る (空間の壁は線で持っていない)
+    internal static bool Takes(DamageKind k) => k is DamageKind.Explosion or DamageKind.Push or DamageKind.Water || k.IsFire();
 
     private static bool InRoom(Venue v, int room, float x, float y, float margin)
     {

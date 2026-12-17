@@ -173,6 +173,7 @@ internal static class TerrainSync
         Decompression.OnApplied(r);
         TerrainDamage.Mark("decomp");
         Roles.TerrainDeath.OnApplied(r);
+        Roles.Annex.Damaged(r);
     }
 
     private static readonly List<Roles.TerrainBrokenEvent> Broken = new();
@@ -434,7 +435,7 @@ internal static class TerrainSync
         if (e.Kind is DamageKind.Strain or DamageKind.Buckle) return "world only"; // 船のひずみはホストが数える
         if (e.Kind == DamageKind.Crumble) return "world only"; // 時間切れの壁を崩すのはホストだけ
         if (e.Kind == DamageKind.Plate) return "world only"; // 鉄板はホストが穴と瓦礫を確かめて頼む
-        if (Roles.Annex.Covers(e.Position.x, e.Position.y)) return "annex"; // マップの外の別の空間は壊れない
+        if (Roles.Annex.InArea(e.Position.x, e.Position.y) && (!Roles.Annex.Covers(e.Position.x, e.Position.y) || !Roles.Annex.Takes(e.Kind))) return "annex"; // 別の空間は受ける種類だけ (壁を叩く物は断る)
         Vector2 at = sender.GetTruePosition();
         float dx = e.Position.x - at.x, dy = e.Position.y - at.y;
         float max = e.Kind is DamageKind.Blunt or DamageKind.Gunfire

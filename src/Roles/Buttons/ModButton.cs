@@ -104,6 +104,15 @@ internal sealed class ModButton
     internal float Left => _left;
     internal float EffectLeft => _effect;
 
+    // 効果の残りを延ばす (効果の間だけ・ボタンの満ち方は延ばした長さで測り直す)
+    internal void ExtendEffect(float seconds)
+    {
+        if (_effect <= 0f || seconds <= 0f) return;
+        _effect += seconds;
+        _effectMax += seconds;
+        _effectShown = -1;
+    }
+
     // 時戻し: 待ち時間を記録の時の値へ戻す。効果の途中へは戻せないので、今の効果は終わらせ、
     // 記録の時に効果中だった時は残りの効果の分も待たせる
     // 時戻しの逆再生の間: 記録の時刻の待ち時間と効果の残りを見せるだけ (値は変えない・戻し終わりに RewindTo で値ごと戻る)

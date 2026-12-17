@@ -30,6 +30,12 @@ internal static class TerrainDamage
     {
         r = default;
         why = null;
+        // マップの外の別の空間 (地形の地図の外): 開いている間だけ、空間が受ける種類を通す (反応は Annex.Damaged)
+        if (Roles.Annex.InArea(e.Position.x, e.Position.y))
+        {
+            if (!Roles.Annex.Covers(e.Position.x, e.Position.y)) { why = "annex closed"; return false; }
+            if (!Roles.Annex.Takes(e.Kind)) { why = "annex"; return false; }
+        }
         SolidMap.Ensure(); // 壁を切る前に歩ける所の地図を作っておく
         var p = DamageProfile.Of(e.Kind);
         if (e.Kind == DamageKind.Wall) return TrickWall.TryResolve(e, out r, out why);
@@ -140,6 +146,7 @@ internal static class TerrainDamage
         landings = Array.Empty<RubbleLanding>();
         return r.Kind switch
         {
+            DamageKind.Explosion when Roles.Annex.InArea(r.Position.x, r.Position.y) => "annex", // 地形は変えない (空間の反応は受け手が出す)
             DamageKind.Explosion => Explode(r, profile, given, ref landings),
             DamageKind.Blunt or DamageKind.Burn or DamageKind.Gunfire or DamageKind.Buckle => Strike(r, profile, given, ref landings),
             DamageKind.Push => "push", // 地形は変えない (水と小物は TerrainSync の受け手が押す)

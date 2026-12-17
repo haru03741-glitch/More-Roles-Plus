@@ -57,6 +57,13 @@ public sealed class Ability
 
     public bool InEffect => (Button != null && Button.InEffect) || BotEffectUntil >= 0f;
 
+    // 効果の残りを延ばす (使った人の端末で・効果の間だけ)
+    public void ExtendEffect(float seconds)
+    {
+        if (BotEffectUntil >= 0f) { BotEffectUntil += seconds; return; }
+        Button?.ExtendEffect(seconds);
+    }
+
     // ボット (ホストが動かすダミー) が使った効果の切れる時刻 (-1 = 効果の間でない)。ボットにはボタンが無いので時刻で持つ
     internal float BotEffectUntil = -1f;
 

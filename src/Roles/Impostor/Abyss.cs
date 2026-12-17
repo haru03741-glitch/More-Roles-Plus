@@ -78,6 +78,7 @@ public sealed class Abyss : RoleBase
     // 儀式 (全員の端末で同じ)
     private bool _rite;
     private float _riteEnds;       // Time.time
+    private float _riteDelay;      // 会場の中の爆発で遅れた秒の合計 (全員の端末で同じ・Delay で足す)
     private bool _riteBlocked;     // 引き剥がされた・自分でやめた後、次の会議が終わるまで儀式はできない
     private float _peel;           // 綱引きの目盛り (0 = 根付いている・1 = 剥がれる)
     private int _peelCount;
@@ -467,6 +468,7 @@ public sealed class Abyss : RoleBase
             float len = RiteSeconds;
             a._riteEnds = Time.time + len;
             a._hostRiteStart = Time.time;
+            a._riteDelay = 0f;
             a._riteAt = p.GetTruePosition(); // 会場へ移る前の所
             Hearing.Self("rite_orin", 0.8f);
             PortKit.Notice(new Text("Abyss.RiteAlarm").With("s", (int)len).ToString());
@@ -511,13 +513,49 @@ public sealed class Abyss : RoleBase
         SetRite(Player, false);
     }
 
+    // 会場の中の爆発は儀式を止めないが、進みを戻す (花の赤が白へ少し戻る)。近いほど・大きいほど多く、1 回の儀式で足せる合計に上限
+    private const float BlastDelayMax = 3f;     // 深淵の真横で一番大きい爆発の時の秒
+    private const float BlastDelayReach = 4.5f; // 爆発の縁からこの距離で 0
+    private const float BlastDelayCap = 0.4f;   // 1 回の儀式で足せる合計 (儀式の長さに対する割合)
+
+    [HostOnly]
+    private void OnTerrainBroken(TerrainBrokenEvent e)
+    {
+        if (e.Kind != Terrain.DamageKind.Explosion || !_rite || !PortKit.Alive(Player) || MeetingHud.Instance) return;
+        Vector2 at = Player.GetTruePosition();
+        // 会場の中の深淵だけ (ボットは幕を通らずにホストが運ぶので、入った記録でなく位置で見る)
+        if (!Annex.Covers(at.x, at.y) || !Annex.Covers(e.Position.x, e.Position.y)) return;
+        float dx = e.Position.x - at.x, dy = e.Position.y - at.y;
+        float edge = FxMath.Max(0f, System.MathF.Sqrt(dx * dx + dy * dy) - e.Radius);
+        float near = 1f - FxMath.Clamp01(edge / BlastDelayReach);
+        float size = FxMath.Clamp01(e.Radius / 2f);
+        float add = FxMath.Min(BlastDelayMax * near * (0.5f + 0.5f * size), RiteSeconds * BlastDelayCap - _riteDelay);
+        if (add < 0.1f) return;
+        add = System.MathF.Round(add * 10f) / 10f;
+        DelayCall.Send((PlayerId, add));
+        OnDelay(PlayerId, add);
+    }
+
+    private static readonly RemoteCall<(byte abyss, float sec)> DelayCall = new("Abyss.Delay", Route.HostToAll,
+        (w, m) => { w.Write(m.abyss); w.Write(m.sec); }, r => (r.ReadByte(), r.ReadSingle()), (_, m) => OnDelay(m.abyss, m.sec));
+
+    private static void OnDelay(byte id, float sec)
+    {
+        if (RoleState.Of(PortKit.ById(id)) is not Abyss a || !a._rite || sec <= 0f) return;
+        a._riteDelay += sec;
+        a._riteEnds += sec;
+        if (a.IsLocal || a._riteAbility.BotEffectUntil >= 0f) a._riteAbility.ExtendEffect(sec);
+        FuneralHall.Setback(sec);
+        Plugin.Logger.LogInfo($"[Abyss] rite delayed {sec:F1}s (total {a._riteDelay:F1})");
+    }
+
     // 時間まで続いた: ホストが確かめて全員へ
     private static readonly RemoteCall<byte> DoneAsk = new("Abyss.DoneAsk", Route.ToHost,
         (w, id) => w.Write(id), r => r.ReadByte(), (sender, id) =>
         {
             if (RoleState.Of(sender) is not Abyss a || a.PlayerId != id || !a._rite || !PortKit.Alive(sender)) return;
             // 客の時計との差を見込んでも、始めてから短すぎる完遂は通さない (儀式は止める)
-            if (Time.time - a._hostRiteStart < RiteSeconds - 1.5f) { a.HostHalt(); return; }
+            if (Time.time - a._hostRiteStart < RiteSeconds + a._riteDelay - 1.5f) { a.HostHalt(); return; }
             // まだ明かしていない上乗せの生贄の場も明かす (戦いの間に断てるように)
             Captive.HostShowSites();
             DoneCall.Send(id);
@@ -814,7 +852,7 @@ public sealed class Abyss : RoleBase
     {
         var sb = new System.Text.StringBuilder();
         foreach (var a in All)
-            sb.Append($"[{a.PlayerId} spent={a._spent} n={a.Gathered}/{a._needed} shown={Captive.ShownBy(a.PlayerId)} rite={a._rite} left={(a._rite ? a._riteEnds - Time.time : 0f):F1} peel={a._peel:F2}x{a._peelCount}/{a._need} on={RiteOn} max={a.GatherMax} peelers={a._peelers.Count} grow={a.RiteProgress:F2} vine={Overgrowth.Has(a.PlayerId)} blocked={a._riteBlocked} near={a._nearSite}] ");
+            sb.Append($"[{a.PlayerId} spent={a._spent} n={a.Gathered}/{a._needed} shown={Captive.ShownBy(a.PlayerId)} rite={a._rite} left={(a._rite ? a._riteEnds - Time.time : 0f):F1} delay={a._riteDelay:F1} peel={a._peel:F2}x{a._peelCount}/{a._need} on={RiteOn} max={a.GatherMax} peelers={a._peelers.Count} grow={a.RiteProgress:F2} vine={Overgrowth.Has(a.PlayerId)} blocked={a._riteBlocked} near={a._nearSite}] ");
         sb.Append(CasketWork.Describe()).Append(' ');
         sb.Append($"pull={PullFree.Describe()} ");
         return sb.Append($"localPeel={_localPeeling} bound={LocalBound}").ToString();
@@ -840,7 +878,7 @@ public sealed class Abyss : RoleBase
     // ホスト: 届いた連打で綱を動かす。体が植物に近いほど引く力が割られ、誰も引かないと根が戻る
     private void HostPeelTick()
     {
-        if (!PortKit.Alive(Player) || MeetingHud.Instance || Time.time - _hostRiteStart > RiteSeconds + 3f) { HostHalt(); return; }
+        if (!PortKit.Alive(Player) || MeetingHud.Instance || Time.time - _hostRiteStart > RiteSeconds + _riteDelay + 3f) { HostHalt(); return; }
         _peelers.RemoveWhere(id =>
         {
             var q = PortKit.ById(id);

@@ -645,6 +645,16 @@ internal static class FuneralHall
 
     // 赤さ: 灯りが落ちるまでは奥がわずかに赤いだけ。点いた時は一気に、その後は終わりへ向けて濃くなる
     private static float RednessAt(float p) => p < OutAt ? 0.1f * Ease(p / OutAt) : 0.72f + 0.28f * Ease((p - OutAt) / 0.4f);
+    // 一度点いた赤い灯りは、爆発で進みが戻っても消えない (戻るのは花の赤だけ)
+    private static float RedFor(float p) => _outDone && p < OutAt ? RednessAt(OutAt) : RednessAt(p);
+
+    // 儀式の進みが爆発で戻った (全員の端末で)。戻る見た目は SetBloom が進みから出す
+    internal static float SetbackAt = -10f, SetbackSec;
+    internal static void Setback(float sec)
+    {
+        SetbackAt = Time.time;
+        SetbackSec = sec;
+    }
     private const float RedR = 0.95f, RedG = 0.2f, RedB = 0.16f; // 溶けた絵を、赤い逆光の絵に合わせる色
 
     private static void Light()
@@ -1058,7 +1068,7 @@ internal static class FuneralHall
             if (_riteP < OutAt + 0.06f) _outFrom = now;
         }
         _blackout = now - _outFrom < OutSeconds;
-        _redness = _blackout ? 0f : RednessAt(_riteP);
+        _redness = _blackout ? 0f : RedFor(_riteP);
         if (_red) _red.enabled = !_blackout;
         foreach (var p in Portraits) if (p && _meltShown < 0.12f) p.enabled = !_blackout;
     }
@@ -1084,7 +1094,7 @@ internal static class FuneralHall
         _bloomStep = step;
         _redA = step / 40f;
         if (_blackout && Time.time - _outFrom >= OutSeconds) _blackout = false; // 暗闇の途中で会場を出た人
-        if (!_blackout) _redness = RednessAt(t);
+        if (!_blackout) _redness = RedFor(t);
         Light();
         if (_red) _red.color = FxMath.Rgba(1f, 1f, 1f, _redA * _redMul);
         if (_creep == null || !_creepA || !_creepB) return;
