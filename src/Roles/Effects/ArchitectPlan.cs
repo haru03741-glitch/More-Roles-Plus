@@ -160,7 +160,9 @@ internal static class ArchitectPlan
         var lp = PlayerControl.LocalPlayer;
         _me = lp ? lp.GetTruePosition() : default;
         float d = Impostor.Architect.Reach * 2f / _scale;
-        _ring.localPosition = FxMath.V3(_me.x * _sign / _scale, _me.y / _scale, RingZ);
+        // マップの外の空間 (会場) の中では、地図の上はつながる入り口の部屋に置く
+        var ringAt = Annex.MapPoint(out var mapAt) ? mapAt : _me;
+        _ring.localPosition = FxMath.V3(ringAt.x * _sign / _scale, ringAt.y / _scale, RingZ);
         _ring.localScale = FxMath.V3(d, d, 1f);
         _barShown = -1f;
         _nextWater = 0f;
@@ -483,6 +485,7 @@ internal static class ArchitectPlan
             var sr = Shade(n, map);
             if (!sr) break;
             Vector3 p = pc.transform.position;
+            if (Annex.MapPoint(pc.PlayerId, out var mapAt)) p = mapAt; // マップの外の空間 (会場) の中の人は、つながる入り口の部屋に
             sr.transform.localPosition = FxMath.V3(p.x * _sign / _scale, p.y / _scale, ShadeZ);
             if (n >= _shown) sr.gameObject.SetActive(true);
             n++;

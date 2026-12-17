@@ -576,6 +576,51 @@ internal static class Annex
         catch (System.Exception e) { if (!_frameFailed) Plugin.Logger.LogError($"Annex.View: {e}"); _frameFailed = true; }
     }
 
+    // 空間の中にいる人を地図などの船の座標で置く時の位置 = 空間へつながる入り口の部屋 (入り口の真ん中)。
+    // 空間はマップの外にあるので、そのままでは地図の印が地図の外へ出る
+    internal static bool MapPoint(out Vector2 at)
+    {
+        at = default;
+        if (!_localIn || Doors.Count == 0) return false;
+        byte group = _localDoor < Doors.Count ? Doors[_localDoor].Group : Doors[0].Group;
+        return DoorsMid(group, _localRoom, out at);
+    }
+
+    // 誰か (自分も) が空間の中にいれば、その人を地図に置く船の位置
+    internal static bool MapPoint(byte id, out Vector2 at)
+    {
+        at = default;
+        if (!Inside.TryGetValue(id, out byte door) || Doors.Count == 0) return false;
+        var d = door < Doors.Count ? Doors[door] : Doors[0];
+        return DoorsMid(d.Group, d.Room, out at);
+    }
+
+    // 空間の中の点 (死体など) を地図に置く船の位置。空間の外の点なら false
+    internal static bool MapPointAt(Vector2 p, out Vector2 at)
+    {
+        at = default;
+        if (Doors.Count == 0 || !InArea(p.x, p.y)) return false;
+        int room = _venue != null ? RoomAt(_venue, p.x, p.y) : -1;
+        foreach (var d in Doors)
+            if (room < 0 || d.Room == room) return DoorsMid(d.Group, d.Room, out at);
+        return DoorsMid(Doors[0].Group, Doors[0].Room, out at);
+    }
+
+    private static bool DoorsMid(byte group, int room, out Vector2 at)
+    {
+        at = default;
+        float sx = 0f, sy = 0f;
+        int n = 0;
+        foreach (var d in Doors)
+        {
+            if (d.Group != group || d.Room != room) continue;
+            sx += d.X; sy += d.Y; n++;
+        }
+        if (n == 0) return false;
+        at = FxMath.V2(sx / n, sy / n);
+        return true;
+    }
+
     private static void Enter(byte index, in Door d, Vector2 foot, float depth)
     {
         _lastPass = Time.time;
@@ -822,5 +867,22 @@ internal static class Annex
                 ? new Door { X = mid, Y = line, Half = width * 0.5f, Dir = dir }
                 : new Door { X = line, Y = mid, Half = width * 0.5f, Dir = dir });
         }
+    }
+}
+
+// 地図: 空間の中にいる間、自分の印を空間へつながる部屋に置く (本編は毎 tick 足元の位置から置き直す)
+[HarmonyLib.HarmonyPatch(typeof(MapBehaviour), nameof(MapBehaviour.FixedUpdate))]
+internal static class AnnexMapPatch
+{
+    public static void Postfix(MapBehaviour __instance)
+    {
+        if (!Annex.LocalInside || __instance is null || !__instance.HerePoint || !ShipStatus.Instance) return;
+        if (!Annex.MapPoint(out var at)) return;
+        var ship = ShipStatus.Instance;
+        float scale = ship.MapScale > 0f ? ship.MapScale : 1f;
+        float sign = ship.transform.localScale.x < 0f ? -1f : 1f;   // 反転マップは x を返す
+        var t = __instance.HerePoint.transform;
+        float z = t.localPosition.z;
+        t.localPosition = FxMath.V3(at.x / (scale * sign), at.y / scale, z);
     }
 }

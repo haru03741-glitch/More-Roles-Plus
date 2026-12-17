@@ -274,6 +274,8 @@ internal static class MatchReplay
                 continue;
             }
             var pos = pc.GetTruePosition();
+            // マップの外の空間 (会場) の中の人は、つながる入り口の部屋に置く (地図の外へ出さない)
+            if (Roles.Annex.MapPoint(info.PlayerId, out var mapAt)) pos = mapAt;
             xs[i] = pos.x;
             ys[i] = pos.y;
             byte f = 0;
@@ -298,7 +300,9 @@ internal static class MatchReplay
         var r = _rec;
         if (r == null || !target) return;
         bool self = !killer || killer.PlayerId == target.PlayerId;
-        r.Events.Add(new Ev { T = Time.time - r.Start, Kind = EvKind.Kill, A = self ? (byte)255 : killer.PlayerId, B = target.PlayerId, Where = target.GetTruePosition() });
+        var where = target.GetTruePosition();
+        if (Roles.Annex.MapPointAt(where, out var mapAt)) where = mapAt; // マップの外の空間 (会場) で倒れた人は、つながる入り口の部屋に
+        r.Events.Add(new Ev { T = Time.time - r.Start, Kind = EvKind.Kill, A = self ? (byte)255 : killer.PlayerId, B = target.PlayerId, Where = where });
     }
 
     internal static void OnMeeting(PlayerControl reporter, NetworkedPlayerInfo body)

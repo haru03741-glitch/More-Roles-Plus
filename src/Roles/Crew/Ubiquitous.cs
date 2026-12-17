@@ -557,7 +557,8 @@ public sealed partial class Ubiquitous : RoleBase
         float range = ShipStatus.Instance.MaxLightRadius * VisibilityRange;
         foreach (var p in PlayerControl.AllPlayerControls)
         {
-            if (!PortKit.Alive(p) || p.PlayerId == PlayerId) continue;
+            // マップの外の空間 (会場) の中の人は地図に置けないので数えない
+            if (!PortKit.Alive(p) || p.PlayerId == PlayerId || Annex.IsInside(p.PlayerId)) continue;
             Vector2 pos = p.GetTruePosition();
             foreach (var d in Idle)
                 if (d.Owner == PlayerId && d.Go && Vector2.Distance(d.Go.transform.position, pos) <= range) { near.Add(p); break; }
