@@ -143,7 +143,8 @@ internal static class Duel
             case Kind.Hit:
             case Kind.Smash:
             case Kind.Wound:
-                if (k == Kind.Wound && last < Cap[t]) Cap[t] = last;
+                // 傷は受けた分だけ全快の上限を下げる (先に立ち合いで減っていた分は、いつも通り戻る)
+                if (k == Kind.Wound) Cap[t] = (byte)Math.Max(1, Cap[t] - Math.Max(0, Hp[t] - last));
                 LastDamage = Hp[t] - last;
                 LastSmash = k == Kind.Smash;
                 Hp[t] = last;
