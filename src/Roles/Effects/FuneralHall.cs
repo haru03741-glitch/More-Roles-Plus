@@ -190,53 +190,97 @@ internal static class FuneralHall
     // 船の入り口の幕の向こう (儀式の部屋の中) の闇。外から見る人には、幕の向こうがすぐ会場の暗がりに見える
     // (部屋の中にいる人には出さない: そこは本物の部屋)。
     // 視界の外の水と火は影の板の手前に写しで描かれる (ShadowView・炎の写しは奥行きの順に最大 0.11 手前) ので、闇はその写しよりさらに手前に置く。
-    // その代わり人や幕の布も覆うので、外から見る人にとって必ず影になる所 (幕の影の線の向こう) からだけ暗くする
-    private const float ShipDarkLen = 3.6f, ShipDarkRise = 0.3f, ShipDarkHold = 1.1f, ShipDarkSpread = 0.6f;
-    private static readonly Dictionary<int, Sprite> ShipDarkSprites = new();
+    // その代わり明るい所も覆えてしまうので、形は「見ている人の光の元から幕の影の線の両端を通る 2 本の線で挟んだ、線のすぐ後ろ」に限る。
+    // そこは影の線そのものが遮る所なので、脇の壁が壊れて部屋に光が入っても必ず影の中にある
+    private const float ShipDarkLen = 3.6f, ShipDarkRise = 0.3f, ShipDarkHold = 1.1f, ShipDarkNear = 14f;
+    private static readonly float[] ShipDarkT = { 0f, ShipDarkRise, ShipDarkHold, ShipDarkLen }; // 線からの距離 (光の元からの向きに沿って)
+    private static readonly float[] ShipDarkAlpha = { 0.6f, 1f, 1f, 0f };
+    private static Material _darkMat;
 
-    // 幕の線から、外から見る人の影の線までの距離 (Curtain の影の線と同じ所)
-    private static float ShadeFrom(byte dir) => dir switch { 0 => VeilHang, 2 => 0.05f, _ => SideShade };
-
-    private static Sprite ShipDarkSprite(float half, float from, out float width)
+    // 幕の線から、外から見る人の影の線の両端 (Curtain の影の線と同じ所)
+    private static void ShadeEnds(in Annex.Door d, out float x1, out float y1, out float x2, out float y2)
     {
-        float core = half + 0.15f, w = 2f * (core + ShipDarkSpread * (from + ShipDarkLen) + 0.35f);
-        width = w;
-        int key = (int)(half * 100f + 0.5f) * 1000 + (int)(from * 100f + 0.5f);
-        if (ShipDarkSprites.TryGetValue(key, out var sp) && sp) return sp;
-        sp = FxSprites.Rect(48, 64, (x, y) =>
+        float half = d.Half + 0.15f;
+        switch (d.Dir)
         {
-            // y = -0.5 が影の線・+0.5 が部屋の奥。線からすぐ真っ暗になり、奥へ行くと部屋の影へ戻る。
-            // 幅は戸口から奥へ見える範囲に合わせて広げる
-            float d = (y + 0.5f) * ShipDarkLen;
-            float a = d < ShipDarkRise ? Ease(d / ShipDarkRise) : 1f - Ease((d - ShipDarkHold) / (ShipDarkLen - ShipDarkHold));
-            float hw = core + ShipDarkSpread * (from + d);
-            return a * Ease((hw - FxMath.Abs(x) * w) / 0.35f);
-        }, "MrpAnnexShipDark");
-        ShipDarkSprites[key] = sp;
-        return sp;
+            case 0: x1 = d.X - half; x2 = d.X + half; y1 = y2 = d.Y + VeilHang; break;
+            case 2: x1 = d.X - half; x2 = d.X + half; y1 = y2 = d.Y - 0.05f; break;
+            case 1: x1 = x2 = d.X + SideShade; y1 = d.Y - half; y2 = d.Y + half; break;
+            default: x1 = x2 = d.X - SideShade; y1 = d.Y - half; y2 = d.Y + half; break;
+        }
     }
 
     private static void ShipDark(Transform root, in Annex.Door d, Veil v)
     {
-        Annex.Into(d.Dir, out float ix, out float iy);
-        float from = ShadeFrom(d.Dir);
-        var sprite = ShipDarkSprite(d.Half, from, out float w);
-        float mid = from + ShipDarkLen * 0.5f; // 幕の線から部屋の中へ、板の真ん中まで
+        ShadeEnds(d, out v.E1x, out v.E1y, out v.E2x, out v.E2y);
         float z = ShadowView.Ready(out float sz) ? sz - 0.15f : -5.16f;
         var go = FxRoot.New("MrpAnnexShipDark", 0, root);
-        go.transform.position = FxMath.V3(d.X + ix * mid, d.Y + iy * mid, z);
-        // 絵の +y を部屋の中 (入る向き) へ向ける
-        go.transform.rotation = Quaternion.Euler(0f, 0f, d.Dir switch { 1 => -90f, 2 => 180f, 3 => 90f, _ => 0f });
-        var sr = go.AddComponent<SpriteRenderer>();
-        sr.sprite = sprite;
-        sr.color = Color.black;
-        var lossy = go.transform.lossyScale;
-        var local = go.transform.localScale;
-        go.transform.localScale = FxMath.V3(local.x * w / (48f / 64f) / lossy.x, local.y * ShipDarkLen / lossy.y, 1f);
+        v.DarkOx = (v.E1x + v.E2x) * 0.5f; v.DarkOy = (v.E1y + v.E2y) * 0.5f;
+        go.transform.position = FxMath.V3(v.DarkOx, v.DarkOy, z);
+        int n = ShipDarkT.Length * 2;
+        v.DarkV = new Il2CppStructArray<Vector3>((long)n);
+        v.DarkC = new Il2CppStructArray<Color32>((long)n);
+        var idx = new Il2CppStructArray<int>((long)((ShipDarkT.Length - 1) * 6));
+        int o = 0;
+        for (int r = 0; r < ShipDarkT.Length - 1; r++)
+        {
+            int a = r * 2;
+            idx[o++] = a; idx[o++] = a + 1; idx[o++] = a + 2;
+            idx[o++] = a + 1; idx[o++] = a + 3; idx[o++] = a + 2;
+        }
+        v.DarkA = 0;
+        PaintDark(v, 255);
+        v.DarkMesh = new Mesh { name = "MrpAnnexShipDark" };
+        v.DarkMesh.vertices = v.DarkV;
+        v.DarkMesh.colors32 = v.DarkC;
+        v.DarkMesh.triangles = idx;
+        v.DarkMesh.bounds = new Bounds(Vector3.zero, FxMath.V3(2f * (ShipDarkLen + 4f), 2f * (ShipDarkLen + 4f), 1f));
+        go.AddComponent<MeshFilter>().mesh = v.DarkMesh;
+        if (!_darkMat)
+        {
+            var shader = Shader.Find("Sprites/Default");
+            _darkMat = shader ? new Material(shader) : new Material(_spriteMat);
+            _darkMat.hideFlags = HideFlags.HideAndDontSave;
+        }
+        go.AddComponent<MeshRenderer>().sharedMaterial = _darkMat;
+        FxRoot.Track(v.DarkMesh, v.DarkV, v.DarkC);
         go.SetActive(false);
         v.Dark = go;
-        v.DarkSr = sr;
+        v.DarkLx = float.NaN;
         v.OutNear = d.Dir is 0 or 1;
+    }
+
+    // 闇の濃さ (開く・閉じる途中は布と一緒に薄い)。変わった時だけ書く
+    private static void PaintDark(Veil v, byte a)
+    {
+        if (a == v.DarkA) return;
+        v.DarkA = a;
+        for (int r = 0; r < ShipDarkT.Length; r++)
+        {
+            var c = new Color32(0, 0, 0, (byte)(ShipDarkAlpha[r] * a));
+            v.DarkC[r * 2] = c; v.DarkC[r * 2 + 1] = c;
+        }
+        if (v.DarkMesh) v.DarkMesh.colors32 = v.DarkC;
+    }
+
+    // 光の元 (lx, ly) から影の線の両端を通る向きへ、線の後ろに並べる。光の元が動いた時だけ書く
+    private static void ShapeDark(Veil v, float lx, float ly)
+    {
+        float mx = lx - v.DarkLx, my = ly - v.DarkLy;
+        if (mx * mx + my * my < 1e-6f) return;
+        v.DarkLx = lx; v.DarkLy = ly;
+        for (int s = 0; s < 2; s++)
+        {
+            float ex = s == 0 ? v.E1x : v.E2x, ey = s == 0 ? v.E1y : v.E2y;
+            float dx = ex - lx, dy = ey - ly, len = FxMath.Sqrt(dx * dx + dy * dy);
+            if (len < 0.05f) { dx = 0f; dy = 0f; } else { dx /= len; dy /= len; }
+            for (int r = 0; r < ShipDarkT.Length; r++)
+            {
+                float t = ShipDarkT[r];
+                v.DarkV[r * 2 + s] = FxMath.V3(ex + dx * t - v.DarkOx, ey + dy * t - v.DarkOy, 0f);
+            }
+        }
+        if (v.DarkMesh) v.DarkMesh.vertices = v.DarkV;
     }
 
     // 影の板 (幽霊になった時とズームを引いた時は本編・MRP が外す)。外れている間は闇も出さない (ただの黒い染みになる)
@@ -245,7 +289,25 @@ internal static class FuneralHall
 
     private static void ShowDark(Veil v)
     {
-        if (v.Dark) v.Dark.SetActive(_shadowOn && v.Shade && v.NearOn == v.OutNear);
+        if (!v.Dark) return;
+        bool on = _shadowOn && v.Shade && v.NearOn == v.OutNear;
+        if (on == v.DarkOn) return;
+        v.DarkOn = on;
+        v.DarkLx = float.NaN; // 出し直す時は今の光の元で並べ直す
+        v.Dark.SetActive(on);
+    }
+
+    // 毎 tick (Frame): 出ている闇を光の元に合わせる (遠い入り口は画面の外なので並べない)
+    private static void TickDark(float x, float y)
+    {
+        float lx = x, ly = y + LightLift;
+        foreach (var v in Veils)
+        {
+            if (!v.DarkOn) continue;
+            float dx = v.DarkOx - lx, dy = v.DarkOy - ly;
+            if (dx * dx + dy * dy > ShipDarkNear * ShipDarkNear) continue;
+            ShapeDark(v, lx, ly);
+        }
     }
 
     private static void MouthDark(Transform root, in Annex.Door m, Material roomMat)
@@ -449,8 +511,11 @@ internal static class FuneralHall
         internal bool Live, Dirty;
         // 船の入り口の幕の向こうの闇 (外から見る人にだけ出す)。OutNear = 外が線の手前 (下・左) の側か
         internal GameObject Dark;
-        internal SpriteRenderer DarkSr;
-        internal bool OutNear;
+        internal Mesh DarkMesh;
+        internal Il2CppStructArray<Vector3> DarkV;
+        internal Il2CppStructArray<Color32> DarkC;
+        internal float E1x, E1y, E2x, E2y, DarkOx, DarkOy, DarkLx, DarkLy;
+        internal bool OutNear, DarkOn;
         internal byte DarkA = 255;
         internal int Idle;
     }
@@ -674,8 +739,7 @@ internal static class FuneralHall
             if (veil != v.Melt || v.Shown != 1f || v.Drop != 0f) { v.Melt = veil; v.Shown = 1f; v.Drop = 0f; v.Dirty = true; }
             SetShade(v, veil < 0.4f);
             // 幕の向こうの闇は、布が固まるにつれて濃くなる (溶ける時は薄れる)
-            byte da = (byte)(255f * (1f - FxMath.Clamp01(veil / 0.4f)));
-            if (v.DarkSr && da != v.DarkA) { v.DarkA = da; v.DarkSr.color = FxMath.Rgba(0f, 0f, 0f, da / 255f); }
+            if (v.DarkMesh) PaintDark(v, (byte)(255f * (1f - FxMath.Clamp01(veil / 0.4f))));
         }
         SetLit(lit);
     }
@@ -975,6 +1039,7 @@ internal static class FuneralHall
             v.Live = live;
             v.Dirty = false;
         }
+        TickDark(x, y);
         Flicker(now);
         Smoke(now);
         RiteSound(now);
