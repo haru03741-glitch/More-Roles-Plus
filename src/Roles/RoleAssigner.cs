@@ -57,6 +57,7 @@ public static class RoleState
         role.Count = proto.Count;
         ByPlayer[p.PlayerId] = role;
         Active.Add(role);
+        Rules.TeamCount.Record(p.PlayerId, role);
         if (p.AmOwner) Local = role;
         if (role.NeedsMrpEnd) AnyNeutral = true;
         role.Lifespan = Match.Child();
@@ -222,6 +223,7 @@ public static class RoleState
         Abilities.Clear();
         RoleFrame.Clear();
         AnyNeutral = false;
+        Rules.TeamCount.Clear();
         RoleDisplay.Clear();
         Dev.DevGod.Clear();
         RoleAssigner.DropWaiting();

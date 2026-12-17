@@ -70,7 +70,7 @@ internal static class GameTabRows
     internal static readonly (StringNames Marker, Opt[] Opts)[] SectionRows =
     {
         (StringNames.GameCrewLight, new Opt[] { GameRules.EveryoneVents }),
-        (StringNames.GameNumMeetings, new Opt[] { GameRules.NoMeetings, GameRules.NoSkip, GameRules.SelfVoteIfNone }),
+        (StringNames.GameNumMeetings, new Opt[] { GameRules.NoMeetings, GameRules.NoSkip, GameRules.SelfVoteIfNone, GameRules.TeamCountInMeeting }),
         (StringNames.GameCommonTasks, new Opt[] { GameRules.TaskWin }),
     };
 
@@ -80,7 +80,7 @@ internal static class GameTabRows
         foreach (var g in Top()) yield return g;
         yield return Teams(null);
         yield return Neutral;
-        yield return new Group(new Text("GameRules.Title"), GameRules.EveryoneVents, GameRules.NoMeetings, GameRules.NoSkip, GameRules.SelfVoteIfNone, GameRules.TaskWin);
+        yield return new Group(new Text("GameRules.Title"), GameRules.EveryoneVents, GameRules.NoMeetings, GameRules.NoSkip, GameRules.SelfVoteIfNone, GameRules.TeamCountInMeeting, GameRules.TaskWin);
         foreach (var g in Tail()) yield return g;
     }
 }

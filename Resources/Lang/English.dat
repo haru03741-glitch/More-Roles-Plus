@@ -1279,6 +1279,8 @@ GameRules.EveryoneVents: Everyone can vent
 GameRules.NoMeetings: No meetings
 GameRules.NoSkip: No skipping in meetings
 GameRules.SelfVoteIfNone: Players who don't vote vote for themselves
+GameRules.TeamCountInMeeting: Show surviving team counts at the start of meetings
+GameRules.TeamCountInMeeting.Detail: At the start of each meeting, the chat shows how many living players are Crewmates, Madmates, Impostors and Neutrals. Teams are counted as dealt at the start of the game, so players whose team changes later are still counted on their original team. Missing players count as alive.
 GameRules.TaskWin: Win by tasks
 GameRules.TaskWinOn: Yes
 GameRules.TaskWinNever: No
@@ -2552,6 +2554,7 @@ Abyss.Epithet: Abyss Invisible
 Abyss.Extra: Extra Sacrifices Allowed
 Abyss.CooldownMul: Sacrifice cooldown (kill cooldown multiplier)
 Abyss.MeetingCount: Sacrifices: {n} (rite needs {max})
+TeamCount.Line: Alive: Crew {crew} / Madmate {mad} / Impostor {imp} / Neutral {neutral} (counted by starting teams)
 Abyss.Rite: Rite
 Abyss.RiteCancel: Stop
 Abyss.Peel: Tear Away

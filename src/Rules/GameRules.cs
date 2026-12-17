@@ -20,6 +20,8 @@ public static class GameRules
     public static readonly BoolOpt NoMeetings = new("GameRules.NoMeetings", false) { OffTab = true };
     public static readonly BoolOpt NoSkip = new("GameRules.NoSkip", false) { OffTab = true };
     public static readonly BoolOpt SelfVoteIfNone = new("GameRules.SelfVoteIfNone", false) { OffTab = true };
+    // 会議の頭に生きている人の陣営ごとの人数を出す (TeamCount)
+    public static readonly BoolOpt TeamCountInMeeting = new("GameRules.TeamCountInMeeting", true) { OffTab = true };
     public static readonly ChoiceOpt TaskWin = new("GameRules.TaskWin", 0,
         new Text("GameRules.TaskWinOn"), new Text("GameRules.TaskWinNever"), new Text("GameRules.TaskWinNotIfCrewDead")) { OffTab = true };
 

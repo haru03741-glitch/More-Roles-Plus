@@ -1279,6 +1279,8 @@ GameRules.EveryoneVents: 全員がベントを使える
 GameRules.NoMeetings: 会議を無くす
 GameRules.NoSkip: 会議でスキップできない
 GameRules.SelfVoteIfNone: 投票しなかった人は自分に投票
+GameRules.TeamCountInMeeting: 会議の頭に陣営ごとの生き残りの人数を出す
+GameRules.TeamCountInMeeting.Detail: 会議が始まるたびに、生きている人をクルー・マッドメイト・インポスター・第三陣営に分けた人数をチャットに出します。陣営は試合の始まりに配られたもので数えるので、途中で陣営が変わった人も元の陣営に入ります。行方不明の人は生きている人として数えます。
 GameRules.TaskWin: タスクで勝つ
 GameRules.TaskWinOn: 勝てる
 GameRules.TaskWinNever: 勝てない
@@ -2552,6 +2554,7 @@ Abyss.Epithet: 姿なき深淵
 Abyss.Extra: 必要な数より多く集められる生贄の数
 Abyss.CooldownMul: 生贄の待ち時間 (キルの待ち時間の倍率)
 Abyss.MeetingCount: 生贄 {n} 人 (儀式に必要な数 {max} 人)
+TeamCount.Line: 生き残り: クルー {crew}・マッドメイト {mad}・インポスター {imp}・第三陣営 {neutral} (試合の始まりの陣営で数えています)
 Abyss.Rite: 儀式
 Abyss.RiteCancel: やめる
 Abyss.Peel: 引き剥がす
