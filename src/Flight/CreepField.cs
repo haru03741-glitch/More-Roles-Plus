@@ -282,6 +282,8 @@ internal sealed class CreepField
             if (!TryAdd(core + Dir(d) * 0.45f, d, 0, 0f, area, seed, -1)) TryUnder(core, d, 0, 0f, area, seed, -1);
         // 1 周目は節ごとに 1〜2 本 (枝分かれの形)。止まったら 2 周目で、節ごとに残りの向きを全部試して部屋の空いた所を埋める
         Spread(area, seed, false);
+        // 上限で止まった周は番号を残して抜けるので、積み直す前に空にする (Prune が番号を詰めた後に古い番号を引かない)
+        Open.Clear();
         for (int i = 0; i < _runs.Count; i++) Open.Enqueue(i);
         Spread(area, seed, true);
         Prune();
@@ -290,6 +292,7 @@ internal sealed class CreepField
         Tips.Add(core);
         foreach (var r in _runs) Tips.Add(r.Tip);
         _noUnder = true;
+        Open.Clear();
         for (int i = 0; i < _runs.Count; i++) Open.Enqueue(i);
         Spread(area, seed, true);
         _noUnder = false;
