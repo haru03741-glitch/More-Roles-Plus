@@ -102,6 +102,7 @@ internal static class FuneralHall
             Vision = 0.75f, Build = build, View = View, HoldsCritical = true,
             OpenSeconds = OpenSeconds, CloseSeconds = CloseSeconds, CloseReturn = CloseReturn,
             Reveal = Reveal, Frame = Frame, Passed = Passed, Cut = true,
+            FrontZ = FloorZ - 0.02f, // 全景・水面・赤い全景 (FloorZ - 0.01 まで) の手前・人の奥
         };
         venue.Rooms = new Vector2[] { default, new Vector2(EmptyDx, 0f) };
         venue.Mouths[0] = new Annex.Door { X = Cx + SouthX, Y = Cy + B, Half = MouthHalf, Dir = 0 };

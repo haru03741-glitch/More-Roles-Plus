@@ -1265,6 +1265,7 @@ internal static class DamageMap
     // その場所の部屋の絵より手前の z (includeForeground = クルーより手前の壁の上面の絵も含める)
     public static float FrontZ(Vector2 c, bool includeForeground = false)
     {
+        if (Roles.Annex.FrontZAt(c.x, c.y, out float annex)) return annex; // マップの外の別の空間は、その床の手前
         RoomZRange(c, out float near, out _, includeForeground);
         return near;
     }

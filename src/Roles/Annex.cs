@@ -47,6 +47,9 @@ internal static class Annex
         public System.Action<byte, byte, bool, bool> Passed;
         // 空間の中に損傷が当たった (全員の端末で同じ順に)。地形の地図は空間に届かないので、反応は使い手が持つ
         public System.Action<ResolvedDamage> Damaged;
+        // 船の地形の絵 (爆発の粒・煙・水漏れなど) を空間の中に出す時の奥行き (NaN = 出さない)。
+        // 船の絵の奥行きは最寄りの部屋の絵から決まり、空間の床の絵より奥になって隠れるので、空間が自分の床の手前を渡す
+        public float FrontZ = float.NaN;
         // 自分が歩かずに移る時 (置かれる・閉じて戻される)、今の画面を溶かして暗くし、液が引いて移った先を見せる (手元の画面だけ・ScreenMelt)
         public bool Cut;
         // 歩いて幕を越える時も溶かす。偽なら幕の向こうへそのまま歩いて入る (同じ向きの口へ出られない時だけは溶かす)
@@ -134,7 +137,22 @@ internal static class Annex
     internal static bool HoldsCritical => _open && _venue.HoldsCritical;
     public static int Passes; // 計器: 自分が幕を越えた回数
 
-    internal static void Register(byte kind, Venue venue) => Kinds[kind] = venue;
+    internal static void Register(byte kind, Venue venue)
+    {
+        Kinds[kind] = venue;
+        foreach (var o in venue.Rooms) _areaMinY = FxMath.Min(_areaMinY, venue.Y + o.y - venue.HalfH);
+    }
+    private static float _areaMinY = float.MaxValue; // どの空間の置き場もこれより上 (船の上の点を 1 回の比較で外す)
+
+    // 船の地形の絵をその点に出す時の奥行き (空間の置き場の中だけ真)。毎フレームの経路からも呼ばれる
+    internal static bool FrontZAt(float x, float y, out float z)
+    {
+        z = 0f;
+        if (y < _areaMinY) return false;
+        foreach (var v in Kinds.Values)
+            if (!float.IsNaN(v.FrontZ) && InAnyRoom(v, x, y, 0f)) { z = v.FrontZ; return true; }
+        return false;
+    }
 
     // 今開いている (閉じている途中も含む) 空間 (無ければ null)
     internal static Venue Current => _phase != Phase.None ? _venue : null;
