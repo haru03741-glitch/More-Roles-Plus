@@ -131,8 +131,8 @@ internal static class WaterWade
             if (still != w.Still)
             {
                 w.Still = still;
-                Roles.AnnexWaterArt.SetStill(w.Block, still, MrpBundle.WadeMaterial);
-                w.Depth = -1f; // 下で書き直す
+                var mat = still ? Roles.AnnexWaterArt.StillWade : null;
+                w.Sr.sharedMaterial = mat ? mat : MrpBundle.WadeMaterial;
             }
             if (MathF.Abs(d - w.Depth) < DepthStep) continue;
             w.Depth = d;

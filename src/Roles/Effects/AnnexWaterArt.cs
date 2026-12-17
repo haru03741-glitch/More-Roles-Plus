@@ -97,14 +97,13 @@ internal static class AnnexWaterArt
             o.Go.transform.position = FxMath.V3(o.X, o.Y, z);
             o.Sr = o.Go.AddComponent<SpriteRenderer>();
             o.Sr.sprite = sp;
-            o.Sr.sharedMaterial = MrpBundle.WaterMaterial;
+            o.Sr.sharedMaterial = StillPool ? StillPool : MrpBundle.WaterMaterial;
             o.Sr.enabled = false;
             o.Block = new MaterialPropertyBlock();
             o.Block.SetTexture(MainTexId, o.Tex);
             o.Block.SetTexture(FloorTexId, o.Floor);
             o.Block.SetFloat(FloorOnId, 1f);
             o.Block.SetTexture(FlowTexId, _flow);
-            StillWater(o.Block);
             o.Sr.SetPropertyBlock(o.Block);
             _rooms[i] = o;
         }
@@ -114,30 +113,24 @@ internal static class AnnexWaterArt
 
     // 船の水の色 (明るい船の照明の下の青いプール) は使わない。暗い部屋に流れ込んだ水は自分の色をほとんど持たず、
     // 浅い所は床が透け、深い所は暗く濁るだけで、色は部屋の灯りの映り込み (Tints を頂点の色で掛ける) から来る。
-    // 青を下地にすると赤い灯りを掛けた時に紫になる。水面の揺れの映り込み (光の網) は水だと読める手がかりなので残し、直射の光が無いぶん弱める
-    private static readonly int ShallowId = Shader.PropertyToID("_Shallow"), DeepId = Shader.PropertyToID("_Deep"), AbyssId = Shader.PropertyToID("_Abyss");
-    private static readonly int OutlineId = Shader.PropertyToID("_Outline"), RimId = Shader.PropertyToID("_Rim");
-    private static readonly int CausticId = Shader.PropertyToID("_Caustic"), ShaftId = Shader.PropertyToID("_Shaft");
-    // 泳ぐ体の水も同じ色にする (外の船の水へ戻ったら、材質の色へ戻す)
-    internal static void SetStill(MaterialPropertyBlock b, bool still, Material ship)
+    // 青を下地にすると赤い灯りを掛けた時に紫になる。水面の揺れの映り込み (光の網) は水だと読める手がかりなので残し、直射の光が無いぶん弱める。
+    // 色は船の水の材質を写した物に持たせる (Android の libunity には MaterialPropertyBlock の色を書く口が無い)
+    private static Material _still, _stillWade;
+    private static Material StillPool => _still ? _still : _still = Still(MrpBundle.WaterMaterial, "MrpAnnexWater");
+    // 別の空間で泳ぐ体のまわりの水 (WaterWade が会場の中にいる間だけ差し替える)
+    internal static Material StillWade => _stillWade ? _stillWade : _stillWade = Still(MrpBundle.WadeMaterial, "MrpAnnexWade");
+    private static Material Still(Material ship, string name)
     {
-        if (still) { StillWater(b); return; }
-        if (!ship) return;
-        foreach (int id in ColorIds) b.SetColor(id, ship.GetColor(id));
-        b.SetFloat(CausticId, ship.GetFloat(CausticId));
-        b.SetFloat(ShaftId, ship.GetFloat(ShaftId));
-    }
-    private static readonly int[] ColorIds = { ShallowId, DeepId, AbyssId, OutlineId, RimId };
-
-    private static void StillWater(MaterialPropertyBlock b)
-    {
-        b.SetColor(ShallowId, FxMath.Rgba(0.42f, 0.45f, 0.45f, 0.5f));
-        b.SetColor(DeepId, FxMath.Rgba(0.16f, 0.18f, 0.18f, 0.82f));
-        b.SetColor(AbyssId, FxMath.Rgba(0.04f, 0.04f, 0.045f, 0.95f));
-        b.SetColor(OutlineId, FxMath.Rgba(0.08f, 0.08f, 0.08f, 0.85f));
-        b.SetColor(RimId, FxMath.Rgba(1f, 0.96f, 0.9f, 0.8f));
-        b.SetFloat(CausticId, 0.14f);
-        b.SetFloat(ShaftId, 0.3f);
+        if (!ship) return null;
+        var m = new Material(ship) { name = name, hideFlags = HideFlags.DontUnloadUnusedAsset };
+        m.SetColor("_Shallow", FxMath.Rgba(0.42f, 0.45f, 0.45f, 0.5f));
+        m.SetColor("_Deep", FxMath.Rgba(0.16f, 0.18f, 0.18f, 0.82f));
+        m.SetColor("_Abyss", FxMath.Rgba(0.04f, 0.04f, 0.045f, 0.95f));
+        m.SetColor("_Outline", FxMath.Rgba(0.08f, 0.08f, 0.08f, 0.85f));
+        m.SetColor("_Rim", FxMath.Rgba(1f, 0.96f, 0.9f, 0.8f));
+        m.SetFloat("_Caustic", 0.14f);
+        m.SetFloat("_Shaft", 0.3f);
+        return m;
     }
 
     private static Texture2D FloorMask(Map m)
