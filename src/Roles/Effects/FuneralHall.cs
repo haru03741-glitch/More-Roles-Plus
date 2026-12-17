@@ -203,18 +203,31 @@ internal static class FuneralHall
         bool across = (d.Dir & 1) == 0; // 線が左右に伸びる入り口 (北か南へ歩いて越える)
         float half = d.Half + 0.15f;
         // 幕の絵は線の奥 (上) へ立ち上がって見えるので、影の線は見る側で変える:
-        //   手前 (下・左) から見る人には絵の向こう側に、奥 (上・右) から見る人には絵の手前側に引く。どちらからも幕が見えて、その先は見えない
+        //   手前 (下・左) から見る人には絵の向こう側に、奥 (上・右) から見る人には絵の手前側に引く。どちらからも幕が見えて、その先は見えない。
+        //   船の入り口では線の両端から見る人の側へ足を伸ばす: 幕の線が部屋の影の線より内側にあり、端の隙間から斜めに部屋の中が見えてしまう
+        //   (会場の口は外に袋の壁があるので伸ばさない。伸ばすと部屋の中へ突き出て床に影が落ちる)
         var near = FxRoot.New("MrpAnnexVeil", ShadowLayer, root);
         var far = FxRoot.New("MrpAnnexVeil", ShadowLayer, root);
         if (across)
         {
             Line(near, d.X - half, d.Y, d.X - half, d.Y + VeilHang, d.X + half, d.Y + VeilHang, d.X + half, d.Y);
-            Line(far, d.X - half, d.Y - 0.05f, d.X + half, d.Y - 0.05f);
+            float fy = d.Y - 0.05f;
+            if (inHall) Line(far, d.X - half, fy, d.X + half, fy);
+            else Line(far, d.X - half, fy + ShadeLeg, d.X - half, fy, d.X + half, fy, d.X + half, fy + ShadeLeg);
         }
         else
         {
-            Line(near, d.X + SideShade, d.Y - half, d.X + SideShade, d.Y + half);
-            Line(far, d.X - SideShade, d.Y - half, d.X - SideShade, d.Y + half);
+            float nx = d.X + SideShade, fx = d.X - SideShade;
+            if (inHall)
+            {
+                Line(near, nx, d.Y - half, nx, d.Y + half);
+                Line(far, fx, d.Y - half, fx, d.Y + half);
+            }
+            else
+            {
+                Line(near, nx - ShadeLeg, d.Y - half, nx, d.Y - half, nx, d.Y + half, nx - ShadeLeg, d.Y + half);
+                Line(far, fx + ShadeLeg, d.Y - half, fx, d.Y - half, fx, d.Y + half, fx + ShadeLeg, d.Y + half);
+            }
         }
         near.SetActive(false);
         far.SetActive(false);
@@ -301,6 +314,7 @@ internal static class FuneralHall
     }
 
     private const float SideShade = 0.2f;  // 横から見る幕の影の線を、絵の向こう側へずらす幅
+    private const float ShadeLeg = 0.7f;   // 影の線の両端から見る人の側へ伸ばす足 (入り口の脇の壁の影の線まで届く長さ)
     private const float LightLift = 0.237f; // 光の元は足元よりこれだけ上
 
     private sealed class Veil
