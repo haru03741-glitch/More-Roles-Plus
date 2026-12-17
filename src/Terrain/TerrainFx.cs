@@ -509,10 +509,13 @@ internal static class TerrainFx
                 it.VH = 1f + (float)rnd.NextDouble() * 2f;
                 it.Life = 0.35f + (float)rnd.NextDouble() * 0.5f;
             }
+            // 煙は自分では光らないので、空間の灯りの色で照らす (暗い部屋で灰白の煙だけが浮かない)。閃光と火花は自分で光るのでそのまま
+            var lit = Roles.AnnexWaterArt.TintAt(c);
+            lit.a = 1f;
             for (int k = 0; k < 6; k++)
             {
                 float ang = (float)(rnd.NextDouble() * Math.PI * 2);
-                Dust(c + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * radius * 0.5f * (float)rnd.NextDouble(), rnd, radius * 0.6f, 1.3f);
+                Dust(c + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * radius * 0.5f * (float)rnd.NextDouble(), rnd, radius * 0.6f, 1.3f).Sr.color = lit;
             }
         });
         return "annex";
