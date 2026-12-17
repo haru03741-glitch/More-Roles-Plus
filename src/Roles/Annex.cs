@@ -449,6 +449,19 @@ internal static class Annex
 
     private static float Along(in Door d, float x, float y) => (d.Dir & 1) == 0 ? x - d.X : y - d.Y;
 
+    // 入り口の線から見た点の位置 (線に沿う量・入る向きへの深さ)。対の口の同じ所へ写す時に使う (越える時と同じ計算)
+    internal static void LineOf(in Door d, float x, float y, out float along, out float depth)
+    {
+        along = Along(d, x, y);
+        depth = Depth(d, x, y);
+    }
+
+    internal static Vector2 OnLine(in Door d, float along, float depth)
+    {
+        Point(d, along, depth, out float x, out float y);
+        return FxMath.V2(x, y);
+    }
+
     // 線に沿って along・内側へ depth の点
     private static void Point(in Door d, float along, float depth, out float x, out float y)
     {

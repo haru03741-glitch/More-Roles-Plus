@@ -521,6 +521,62 @@ internal static class TerrainFx
         return "annex";
     }
 
+    // 幕の向こうで起きた爆発のうち、入り口の線を越えてこちらへ抜けた分: 口から噴き出す火の玉の端・火花・押し出される煙。
+    // at = 線のこちら側のすぐ前・dir = 噴き出す向き・half = 口の幅の半分・over = 火の玉が線を越えた割合 (0〜1)。
+    // 爆心はこの場所に無いので、塊・染み・跳ね返りは出さない
+    private static Sprite _throughLight;
+    internal static void ThroughBlast(Vector2 at, Vector2 dir, float half, float over, float radius, ushort seed, bool annex)
+    {
+        var rnd = new System.Random(seed ^ Hash(at) ^ 0x5a17);
+        var side = new Vector2(-dir.y, dir.x);
+        Defer(() =>
+        {
+            var flash = FlashSprite();
+            if (flash && over > 0.15f)
+            {
+                // 幕の陰に隠れないよう、越えた分だけ口の先へ押し出す
+                var f = Spawn(Kind.Flash, flash, at + dir * (radius * (0.25f + 0.45f * over)), radius * (0.6f + 0.8f * over), keep: false);
+                f.Life = 0.3f + 0.15f * over;
+                f.Z -= 0.01f * f.ZS;
+            }
+            // 口から差し込む火の玉の光が床を照らす (幕の陰に火の玉が隠れても、向こうで何かが燃え上がったと分かる)
+            if (!_throughLight) _throughLight = Fx.FxSprites.Rect(64, 64, Fx.FxSprites.Soft, "MrpThroughLight");
+            var lightAt = at + dir * (radius * (0.35f + 0.4f * over));
+            var l = Spawn(Kind.Flash, _throughLight, lightAt, radius * (1.4f + 1.6f * over), keep: false);
+            l.Sr.color = new Color(1f, 0.5f, 0.17f, 1f);
+            l.Life = 0.35f + 0.25f * over;
+            l.Z -= 0.008f * l.ZS;
+            int sparks = 4 + (int)(10f * over);
+            for (int k = 0; k < sparks; k++)
+            {
+                // 口から扇に (真横へは出ない)
+                float a = ((float)rnd.NextDouble() - 0.5f) * 1.6f;
+                float ca = MathF.Cos(a), sa = MathF.Sin(a);
+                var p = at + side * (((float)rnd.NextDouble() * 2f - 1f) * half * 0.7f);
+                float sp = (2.5f + (float)rnd.NextDouble() * 3.5f) * (0.5f + 0.5f * over);
+                var it = Spawn(Kind.Spark, DebrisArt.Spark, p, 0.07f + (float)rnd.NextDouble() * 0.05f, keep: false);
+                it.Vx = (dir.x * ca + side.x * sa) * sp;
+                it.Vy = (dir.y * ca + side.y * sa) * sp;
+                it.VH = 0.6f + (float)rnd.NextDouble() * 1.4f;
+                it.Life = 0.3f + (float)rnd.NextDouble() * 0.4f;
+            }
+            // 煙は布の裾と端から押し出され、こちらへ流れ込んで広がる (会場では灯りの色に照らす)
+            var lit = annex ? Roles.AnnexWaterArt.TintAt(at) : Color.white;
+            lit.a = 1f;
+            int puffs = 2 + (int)(4f * over);
+            for (int k = 0; k < puffs; k++)
+            {
+                var p = at + side * (((float)rnd.NextDouble() * 2f - 1f) * half * 0.9f);
+                var it = Dust(p, rnd, radius * (0.35f + 0.3f * over), 1.4f);
+                float sp = (0.6f + (float)rnd.NextDouble() * 0.9f) * (0.5f + over);
+                float drift = ((float)rnd.NextDouble() - 0.5f) * 0.5f;
+                it.Vx = dir.x * sp + side.x * drift;
+                it.Vy = dir.y * sp + side.y * drift;
+                if (annex) it.Sr.color = lit;
+            }
+        });
+    }
+
     // 爆発の見た目だけの物 (rnd は塊の後の続きをそのまま使う)
     private static void ExplosionArt(Vector2 c, float radius, Vector2 dir, float force, int made, System.Random rnd, float[] walls)
     {

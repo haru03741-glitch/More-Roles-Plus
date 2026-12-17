@@ -465,7 +465,7 @@ internal static partial class FuneralHall
             v.Shown = shown;
             float fade = (1f - settle) * (1f - settle);
             float sw = swinging ? HemSwing * fade * FxMath.Sin((form - 1f) * 11f) : 0f;
-            for (int i = 0; i < v.Along; i++) v.Off[i] = sw * (0.75f + 0.25f * FxMath.Sin(i * 0.9f + v.X));
+            for (int i = 0; i < v.Along; i++) v.Hem[i] = v.Off[i] = sw * (0.75f + 0.25f * FxMath.Sin(i * 0.9f + v.X));
             v.Dirty = swinging;
             Shape(v);
             if (v.Mesh) v.Mesh.vertices = v.V;
@@ -503,7 +503,19 @@ internal static partial class FuneralHall
         internal Il2CppStructArray<Color32> C;
         internal int Along, Other;
         internal float Left, Bottom, W, H, Z;
-        internal float[] Off, Vel, Lift, LiftVel, Tgt, LiftTgt; // 線に沿う点ごとの裾のずれと持ち上がり
+        internal float[] Off, Vel, Lift, LiftVel, Tgt, LiftTgt; // 線に沿う点ごとの布の胴のずれと持ち上がり
+        internal float[] Hem, HemVel, HemLift, HemLiftVel;      // 裾 (胴に遅れてついていき、振り返す)
+        internal float[] Fold;                                  // 列ごとの明るさ (寄った所・向こうへ煽られた所は暗い・1 = 平ら)
+        internal bool Folded, Painted; // Painted = この tick に塗り直した (光の引きで二度塗らない)
+        internal float SwayT = -1f;                             // 近くの幕の止まっている時の小さな揺れの時刻 (負 = 揺らさない・形にだけ足す)
+        // 届く途中の爆風 (爆心から布の点まで、距離に応じて遅れて着く)
+        internal readonly float[] GustX = new float[MaxGusts], GustY = new float[MaxGusts], GustK = new float[MaxGusts], GustT = new float[MaxGusts];
+        internal readonly ushort[] GustSeed = new ushort[MaxGusts];
+        internal readonly float[] GustR = new float[MaxGusts];
+        internal readonly bool[] GustBlast = new bool[MaxGusts];
+        internal int GustN;
+        internal float BlowAt = -10f;
+        internal float Glow, GlowAlong, GlowWide; // 近くの火の玉に照らされた明るさ (線に沿う中心と幅)
         internal float Dir, DirUntil;    // 押している人の進む向き (+1 / -1・0 = 誰も触れていない) と、それを保つ時刻
         internal float GhostAt = -10f, GhostAlong; // 越えた知らせだけが届いた人の分 (位置が届く前に消える) を、歩く速さで通す
         internal float Shown = 1f, Drop;  // 降りている割合・外れて落ちた割合
@@ -534,8 +546,15 @@ internal static partial class FuneralHall
     private const float PartWide = 0.5f, PartBy = 0.24f; // 体の左右へ布が分かれる幅と量
     private const float LiftWide = 0.6f, LiftBy = 0.3f;  // 体に乗って裾が上がる幅と量
     private const float BulgeTall = 0.8f, BulgeBy = 0.26f; // 横の幕が進む向きへ膨らむ長さと量
-    private const float Spring = 110f, Damp = 9f;
+    // 布の動き: 体に押されている所は Spring で体についていき、離れると重さで垂れ下がりへ戻る (Hang・約 1 秒の振れ)。
+    // 隣の点と張り (Couple) でつながり、揺れが布を伝わる。裾は胴に遅れてついていき、少し振り返す (HemK・HemD)。
+    // 持ち上がった裾は重さで落ち (Fall + LiftHang × 高さ)、床で小さく弾んで止まる (Flop)。速い動きほど空気に止められる (Drag2)
+    private const float Spring = 110f, Hang = 34f, Couple = 650f, CoupleDamp = 13f, Drag2 = 2.2f;
+    private const float HemK = 150f, HemD = 7f;
+    private const float Fall = 2.0f, LiftHang = 10f, Flop = 0.15f;
     private const float GhostSeconds = 0.45f;
+    private const int MaxGusts = 4;
+    private static readonly float[] AccA = new float[64], AccB = new float[64];
     private const float SwayBy = 0.012f, SwayNear = 7f;
 
     private static Material ClothMaterial(string art, Sprite sprite)
@@ -561,6 +580,9 @@ internal static partial class FuneralHall
         int n = v.Along * v.Other;
         v.Off = new float[v.Along]; v.Vel = new float[v.Along]; v.Lift = new float[v.Along];
         v.LiftVel = new float[v.Along]; v.Tgt = new float[v.Along]; v.LiftTgt = new float[v.Along];
+        v.Hem = new float[v.Along]; v.HemVel = new float[v.Along]; v.HemLift = new float[v.Along]; v.HemLiftVel = new float[v.Along];
+        v.Fold = new float[v.Along];
+        for (int i = 0; i < v.Along; i++) v.Fold[i] = 1f;
         if (inHall) v.Tint = (byte)(VeilTint * 255f);
         v.InHall = inHall;
         v.Burn = new float[v.Along];
@@ -608,9 +630,11 @@ internal static partial class FuneralHall
             int cols = v.Along, rows = v.Other;
             float dx = v.W / (cols - 1), dy = v.H / (rows - 1);
             for (int i = 0; i < cols; i++) MeltCol[i] = VeilMelt(v, i);
+            Folds(v, dx);
             for (int j = 0; j < rows; j++)
             {
                 float h = j / (float)(rows - 1), loose = (1f - h) * FxMath.Sqrt(1f - h);
+                float w = (1f - h) * (1f - h); // 下ほど裾の遅れに寄る
                 float y0 = v.Bottom + j * dy;
                 y0 = top - (top - y0) * v.Shown;
                 y0 = v.Bottom + (y0 - v.Bottom) * fall;
@@ -621,7 +645,9 @@ internal static partial class FuneralHall
                     float y = v.Bottom + (y0 - v.Bottom) * (1f - 0.97f * f);
                     float x = v.Left + i * dx;
                     x += (x - mid) * f * (0.18f + 0.3f * h) + (f > 0f ? MeltJit(v, i) * f * 0.06f : 0f);
-                    v.V[j * cols + i] = FxMath.V3(x + v.Off[i] * loose, y + v.Lift[i] * loose - f * 0.04f, 0f);
+                    float off = v.Off[i] + (v.Hem[i] - v.Off[i]) * w, lift = v.Lift[i] + (v.HemLift[i] - v.Lift[i]) * w;
+                    if (v.SwayT >= 0f) off += SwayBy * FxMath.Sin(v.SwayT * 1.3f + i * 0.45f + v.X);
+                    v.V[j * cols + i] = FxMath.V3(x + off * loose, y + lift * loose - f * 0.04f, 0f);
                 }
             }
         }
@@ -636,8 +662,10 @@ internal static partial class FuneralHall
                 y = top - (top - y) * v.Shown;
                 y = v.Bottom + (y - v.Bottom) * fall;
                 y = v.Bottom + (y - v.Bottom) * (1f - 0.9f * f);
+                float h = j / (float)(rows - 1), w = (1f - h) * (1f - h);
+                float off = v.Off[j] + (v.Hem[j] - v.Off[j]) * w;
                 for (int i = 0; i < cols; i++)
-                    v.V[j * cols + i] = FxMath.V3(v.Left + i * dx + v.Off[j] + (i - (cols - 1) * 0.5f) * f * 0.12f, y - f * 0.04f, 0f);
+                    v.V[j * cols + i] = FxMath.V3(v.Left + i * dx + off + (i - (cols - 1) * 0.5f) * f * 0.12f, y - f * 0.04f, 0f);
             }
         }
     }
@@ -1006,7 +1034,7 @@ internal static partial class FuneralHall
         foreach (var v in Veils)
         {
             float ax = x - v.X, ay = y - v.Y;
-            if (v.Live || v.Dirty || ax * ax + ay * ay < SwayNear * SwayNear) { any = true; break; }
+            if (v.Live || v.Dirty || v.GustN > 0 || ax * ax + ay * ay < SwayNear * SwayNear) { any = true; break; }
         }
         if (!any) _otherN = 0;
         // 他の人の足元は 2 tick に 1 回だけ読む
@@ -1027,7 +1055,7 @@ internal static partial class FuneralHall
         {
             float ddx = x - v.X, ddy = y - v.Y;
             bool nearMe = ddx * ddx + ddy * ddy < SwayNear * SwayNear;
-            if (!nearMe && !v.Live && !v.Dirty) continue;
+            if (!nearMe && !v.Live && !v.Dirty && v.GustN == 0) continue;
             bool pushed = false;
             for (int i = 0; i < v.Along; i++) { v.Tgt[i] = 0f; v.LiftTgt[i] = 0f; }
             if (v.Shown >= 1f && v.Drop <= 0f)
@@ -1043,35 +1071,31 @@ internal static partial class FuneralHall
                 }
             }
             if (!pushed && now > v.DirUntil) v.Dir = 0f;
-            float energy = 0f;
-            for (int i = 0; i < v.Along; i++)
-            {
-                v.Vel[i] += (Spring * (v.Tgt[i] - v.Off[i]) - Damp * v.Vel[i]) * dt;
-                v.Off[i] += v.Vel[i] * dt;
-                v.LiftVel[i] += (Spring * (v.LiftTgt[i] - v.Lift[i]) - Damp * v.LiftVel[i]) * dt;
-                v.Lift[i] += v.LiftVel[i] * dt;
-                energy += FxMath.Abs(v.Off[i]) + FxMath.Abs(v.Vel[i]) * 0.1f + FxMath.Abs(v.Lift[i]) + FxMath.Abs(v.LiftVel[i]) * 0.1f;
-            }
-            bool live = pushed || energy > 0.002f * v.Along;
-            if (!live && v.Live)
-                for (int i = 0; i < v.Along; i++) { v.Off[i] = 0f; v.Vel[i] = 0f; v.Lift[i] = 0f; v.LiftVel[i] = 0f; }
+            bool blown = v.GustN > 0 && Blow(v, now, dt);
+            float energy = Step(v, dt);
+            bool live = pushed || blown || energy > 0.002f * v.Along;
+            if (!live && v.Live) Rest(v);
             // 近くの幕は、触れていなくても裾が少しだけ揺れている (3 tick に 1 回だけ書く)
             bool sway = nearMe && !live && v.Across && ++v.Idle >= 3;
-            if (sway)
-            {
-                v.Idle = 0;
-                for (int i = 0; i < v.Along; i++) v.Off[i] = SwayBy * FxMath.Sin(now * 1.3f + i * 0.45f + v.X);
-            }
+            if (sway) { v.Idle = 0; v.SwayT = now; }
+            else if (!nearMe || live) v.SwayT = -1f;
             if (live || v.Live || v.Dirty || sway)
             {
+                bool folded = v.Folded;
                 Shape(v);
-                if (v.Mesh) v.Mesh.vertices = v.V;
+                if (v.Mesh)
+                {
+                    v.Mesh.vertices = v.V;
+                    // 襞の明るさは動いている間と、平らに戻った 1 回だけ塗り直す
+                    if (v.Folded || folded) { Paint(v); v.Mesh.colors32 = v.C; v.Painted = true; }
+                }
             }
             v.Live = live;
             v.Dirty = false;
         }
         TickDark(x, y);
         TickSoak(now);
+        TickGlow(dt);
         AnnexFire.Tick();
         Flicker(now);
         Smoke(now);
@@ -1162,6 +1186,8 @@ internal static partial class FuneralHall
             bool has = k >= 0 && k < from.Along;
             to.Off[i] = has ? from.Off[k] : 0f; to.Vel[i] = has ? from.Vel[k] : 0f;
             to.Lift[i] = has ? from.Lift[k] : 0f; to.LiftVel[i] = has ? from.LiftVel[k] : 0f;
+            to.Hem[i] = has ? from.Hem[k] : 0f; to.HemVel[i] = has ? from.HemVel[k] : 0f;
+            to.HemLift[i] = has ? from.HemLift[k] : 0f; to.HemLiftVel[i] = has ? from.HemLiftVel[k] : 0f;
         }
         to.Live = true;
         to.Dirty = true;
