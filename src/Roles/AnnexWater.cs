@@ -25,10 +25,13 @@ internal static class AnnexWater
     private const float RushNear = 1.4f;     // 口からこの距離の中は、流れ込む向きへ流れる
     private const float RushMax = 1.6f;      // 口の流れの速さの上限 (単位/秒)
     private const float CloseDrain = 2.5f;   // 閉じる間に引く速さ (1/秒)
-    internal const float FrontCover = 12f;    // 前線がこれだけ広がれば部屋を覆いきる (部屋の対角より長い)
+    internal const float FrontCover = 12f;
+    // 空間は入ってきた水を蒸発させ続ける (単位/秒)。流れ込みとの釣り合いで、外の水位より約 0.4 低い所で止まる:
+    // 外を浅く濡らしただけでは溜まらず、外を人の背ほど水浸しにした時だけ足の着かない深さまで溜まる
+    internal const float Evaporate = 0.02f;    // 前線がこれだけ広がれば部屋を覆いきる (部屋の対角より長い)
 
     private static readonly float[] Level = new float[MaxRooms];
-    private static readonly float[] Front = new float[MaxRooms];   // 前線の半径 (< 0 = 乾いている)
+    private static readonly float[] Front = { -1f, -1f, -1f, -1f }; // 前線の半径 (< 0 = 乾いている・部屋の数 = MaxRooms)
     private static readonly Vector2[] Origin = new Vector2[MaxRooms];
     private static readonly float[] DoorQ = new float[Annex.MaxDoors]; // 口ごとの今の流れ (量/秒・正 = 入る)
     private static readonly float[] Drawn = new float[MaxRooms]; // 最後に絵へ知らせた時の部屋ごとの水位
@@ -62,6 +65,7 @@ internal static class AnnexWater
         }
         else
         {
+            for (int r = 0; r < rooms; r++) if (Front[r] >= 0f) Level[r] = FxMath.Max(0f, Level[r] - Evaporate * dt);
             for (int i = 0; i < doors.Count && i < DoorQ.Length; i++)
             {
                 var d = doors[i];

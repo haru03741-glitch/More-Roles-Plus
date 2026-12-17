@@ -557,7 +557,7 @@ public sealed partial class Nova : RoleBase
             {
                 var p = Hit[i].p;
                 if (!tried.Add(p.PlayerId) || RoleState.Of(p) is Neutral.Samurai) continue; // サムライは刀で受ける (残った光線では倒れない)
-                if (BeforeMurderEvent.Ask(invoker, p) != null) continue;
+                if (PortKit.Warded(p, PortKit.Harm.Heat) != null || BeforeMurderEvent.Ask(invoker, p) != null) continue;
                 PortKit.HostKillAsked(invoker, p, PortKit.Harm.Heat);
             }
             HostBeamPuppets(invoker, from, dir, length, half, puppets);
@@ -653,7 +653,7 @@ public sealed partial class Nova : RoleBase
         {
             var p = Hit[i].p;
             if (RoleState.Of(p) is Neutral.Samurai s) { n.HostSamurai(s, from, level); continue; }
-            if (BeforeMurderEvent.Ask(invoker, p) != null) continue;
+            if (PortKit.Warded(p, PortKit.Harm.Heat) != null || BeforeMurderEvent.Ask(invoker, p) != null) continue;
             PortKit.HostKillAsked(invoker, p, PortKit.Harm.Heat);
         }
     }

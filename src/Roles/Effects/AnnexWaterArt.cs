@@ -162,15 +162,44 @@ internal static class AnnexWaterArt
         }
     }
 
+    private const float VaporPerSec = 6f;   // 部屋が水で覆われている時に 1 秒に立つ湯気の数 (浅いほど少ない)
+    private static float _vaporAcc;
+    private static readonly System.Random Rnd = new();
+
     // 毎 tick (空間の絵がある間・全員の端末で)
     internal static void Tick()
     {
         if (_map == null || _rooms.Length == 0) return;
+        Vapor(Time.fixedDeltaTime);
         float now = Time.time;
         if (_version == AnnexWater.Version || now - _drawn < Redraw) return;
         _version = AnnexWater.Version;
         _drawn = now;
         for (int r = 0; r < _rooms.Length; r++) Draw(_rooms[r], r);
+    }
+
+    // 蒸発していく水面から湯気を立てる (見た目だけ・端末ごとに乱数)
+    private static void Vapor(float dt)
+    {
+        var v = Annex.Current;
+        if (v == null || !AnnexWater.Wet || _alpha < 0.5f) return;
+        for (int r = 0; r < _rooms.Length && r < v.Rooms.Length; r++)
+        {
+            float level = AnnexWater.LevelOf(r), front = AnnexWater.FrontOf(r);
+            if (level <= 0.02f) continue;
+            _vaporAcc += VaporPerSec * FxMath.Clamp01(level / 0.3f) * dt;
+            Vector2 o = AnnexWater.OriginOf(r);
+            float cx = v.X + v.Rooms[r].x, cy = v.Y + v.Rooms[r].y;
+            for (int tries = 0; _vaporAcc >= 1f && tries < 8; tries++)
+            {
+                float x = cx + ((float)Rnd.NextDouble() - 0.5f) * v.FloorW, y = cy + ((float)Rnd.NextDouble() - 0.5f) * v.FloorH;
+                float dx = x - o.x, dy = y - o.y;
+                if (dx * dx + dy * dy > front * front) continue; // まだ濡れていない所
+                _vaporAcc -= 1f;
+                Terrain.FireFx.Vapor.Add((x, y));
+            }
+            if (_vaporAcc > 4f) _vaporAcc = 4f;
+        }
     }
 
     private static unsafe void Draw(Room o, int room)

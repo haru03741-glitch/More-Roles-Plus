@@ -37,6 +37,20 @@ public static class PortKit
 
     public static bool Physical(Harm h) => h <= Harm.Heat;
 
+    // その攻撃の種類では倒れない人 (役職が登録する・ホストの端末で聞く)。理由を返す (倒れるなら null)
+    private static readonly System.Collections.Generic.List<System.Func<PlayerControl, Harm, string>> Wards = new();
+    internal static void AddWard(System.Func<PlayerControl, Harm, string> ward) { if (!Wards.Contains(ward)) Wards.Add(ward); }
+
+    internal static string Warded(PlayerControl target, Harm harm)
+    {
+        for (int i = 0; i < Wards.Count; i++)
+        {
+            string why = Wards[i](target, harm);
+            if (why != null) return why;
+        }
+        return null;
+    }
+
     // 頑丈な役職が体で受けた物理の一撃 1 回で減る体力 (体力 100 の半分。2 回で倒れる)
     internal const int ToughDamage = 50;
 
@@ -51,6 +65,7 @@ public static class PortKit
     public static bool HostKill(PlayerControl killer, PlayerControl target, Harm harm)
     {
         if (!AmHost || !killer || !target || target.Data == null || target.Data.IsDead) return false;
+        if (Warded(target, harm) != null) return false;
         if (TakesHit(killer, target, harm))
         {
             Duel.HostSmash(killer, target, ToughDamage);
@@ -67,6 +82,7 @@ public static class PortKit
     {
         if (!MeetingHud.Instance && !ExileController.Instance) { HostKill(killer, target, harm); return; }
         if (!AmHost || !killer || !target || target.Data == null || target.Data.IsDead) return;
+        if (Warded(target, harm) != null) return;
         if (killer.PlayerId != target.PlayerId && BeforeMurderEvent.Ask(killer, target) != null) return;
         HostVanish(killer, target, harm);
     }
@@ -75,6 +91,7 @@ public static class PortKit
     public static void HostKillAsked(PlayerControl killer, PlayerControl target, Harm harm)
     {
         if (!AmHost || !killer || !target || target.Data == null || target.Data.IsDead) return;
+        if (Warded(target, harm) != null) return;
         if (TakesHit(killer, target, harm)) { Duel.HostSmash(killer, target, ToughDamage); return; }
         killer.RpcMurderPlayer(target, true);
     }
@@ -87,6 +104,7 @@ public static class PortKit
     public static void HostVanish(PlayerControl killer, PlayerControl target, Harm harm)
     {
         if (!AmHost || !killer || !target || target.Data == null || target.Data.IsDead) return;
+        if (killer.PlayerId != target.PlayerId && Warded(target, harm) != null) return;
         if (TakesHit(killer, target, harm))
         {
             Duel.HostSmash(killer, target, ToughDamage, vanish: true);

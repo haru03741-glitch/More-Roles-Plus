@@ -227,6 +227,7 @@ public sealed class Abyss : RoleBase
             },
         });
         Overgrowth.Prepare();
+        PortKit.AddWard(RiteWard);
         FuneralHall.Register();
         FuneralHall.OnOpenClose(OnHallOpened, OnHallClosed);
         // 会場の設えを決めて、全員に絵を先に読ませる (役職が全員へ配り終わってから)
@@ -514,6 +515,14 @@ public sealed class Abyss : RoleBase
     {
         HaltCall.Send(PlayerId);
         SetRite(Player, false);
+    }
+
+    // 儀式で膝をついている深淵は、爆発と熱 (光線・炎) では倒れない (儀式を止めるのは引き剥がし・普通のキル・溺れ)
+    private static string RiteWard(PlayerControl target, PortKit.Harm harm)
+    {
+        if (harm is not (PortKit.Harm.Blast or PortKit.Harm.Heat) || RoleState.Of(target) is not Abyss a || !a._rite) return null;
+        Plugin.Logger.LogInfo($"[Abyss] rite ward: {harm} on {a.PlayerId}");
+        return "rite";
     }
 
     // 会場の中の爆発は儀式を止めないが、進みを戻す (花の赤が白へ少し戻る)。近いほど・大きいほど多く、1 回の儀式で足せる合計に上限

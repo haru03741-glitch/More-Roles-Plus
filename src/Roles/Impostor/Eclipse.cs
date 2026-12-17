@@ -138,7 +138,7 @@ public sealed partial class Eclipse : RoleBase
             if (Vector2.Distance(p.GetTruePosition(), at) > size) continue;
             if (p.PlayerId == invoker.PlayerId) { self = true; continue; }
             if (RoleState.Of(p) is Neutral.Samurai) { HostHitSamurai(invoker, p); continue; }
-            if (BeforeMurderEvent.Ask(invoker, p) != null) continue;
+            if (PortKit.Warded(p, PortKit.Harm.Blast) != null || BeforeMurderEvent.Ask(invoker, p) != null) continue;
             PortKit.HostKillAsked(invoker, p, PortKit.Harm.Blast);
         }
         Crew.Doppelganger.HostStrikeArea(invoker, at, size); // 分身も円の中なら倒れる (本物が分身の所で)

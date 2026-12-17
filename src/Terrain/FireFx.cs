@@ -40,6 +40,8 @@ internal static class FireFx
     private static long _lastMs;
     private static readonly List<(float X, float Y, float A)> Scorch = new();
     internal static readonly List<(float X, float Y)> Ignited = new(); // FireSim が点火を受けた瞬間 (音)
+    // 火の計算の外から立てる湯気 (マップの外の別の空間で水が蒸発していく所など)。音は鳴らさない
+    internal static readonly List<(float X, float Y)> Vapor = new();
 
     // 焼けて崩れた壁の燻り: 線 (中心から Tx,Ty の向きに ±Half) の上から、薄れながら煙と火の粉を上げる
     private sealed class Smolder { public float X, Y, Tx, Ty, Half, Age, Life, SmokeAcc, EmberAcc; public bool Burst; }
@@ -73,13 +75,14 @@ internal static class FireFx
         if (Roles.RewindPlayback.Active) return;
         _clock += dt;
         bool fire = FireSim.Ready && (FireSim.BurningCount > 0 || FireSim.Steam.Count > 0 || FireSim.FlareFx.Count > 0
-            || FireSim.Arcs.Count > 0 || FireSim.Chars.Count > 0 || Ignited.Count > 0) || Smolders.Count > 0;
+            || FireSim.Arcs.Count > 0 || FireSim.Chars.Count > 0 || Ignited.Count > 0) || Smolders.Count > 0 || Vapor.Count > 0;
         if (!fire && _live == 0 && Scorch.Count == 0 && !_loopPlaying) return;
         var ship = ShipStatus.Instance;
         if (!ship || MeetingHud.Instance)
         {
             // 会議中・船が無い間は持続音を絞って止める (ここで返すと下の音の処理に届かない)
             Ignited.Clear();
+            Vapor.Clear();
             _loopWant = 0f;
             TickLoop(dt);
             return;
@@ -96,6 +99,11 @@ internal static class FireFx
             Scorch.AddRange(FireSim.Chars);
         }
         TickSmolders(dt);
+        // 水面から細く立ちのぼってゆっくり消える (火の湯気より薄く・小さく)
+        foreach (var v in Vapor)
+            Spawn(Kind.Steam, v.X, v.Y + 0.05f, FxMath.Range(-0.08f, 0.08f), FxMath.Range(0.35f, 0.6f),
+                FxMath.Range(1.6f, 2.4f), 0.12f, FxMath.Range(0.7f, 1.0f), 0.93f, 0.95f, 0.98f, 0.28f);
+        Vapor.Clear();
         foreach (var g in Ignited) BreakNoise.PlayAt("noise_fire_ignite", g.X, g.Y, SoundRange, SoundMuffle, 0.8f, FxMath.Range(0.9f, 1.1f));
         Ignited.Clear();
 

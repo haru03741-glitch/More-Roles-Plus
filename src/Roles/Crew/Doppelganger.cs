@@ -274,6 +274,7 @@ public sealed class Doppelganger : RoleBase
         var owner = PortKit.ById(ownerId);
         if (DoppelPuppet.Of(ownerId) == null || !PortKit.Alive(owner) || !PortKit.Alive(killer) || killer.PlayerId == ownerId) return;
         if (MeetingHud.Instance || ExileController.Instance) return;
+        if (PortKit.Warded(owner, harm) != null) return;
         if (BeforeMurderEvent.Ask(killer, owner) != null) return;
         StruckCall.Send(ownerId);
         Struck(ownerId);
