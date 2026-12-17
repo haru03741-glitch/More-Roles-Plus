@@ -9,7 +9,7 @@ namespace MoreRolesPlus.Roles;
 // マップの外に置く別の空間と、そこへつながる幕の入り口。
 //   - ホストが部屋の入り口 (Door) の一覧と空間の種類を全員へ配る。開いている間、入り口には幕が掛かる。
 //   - 幕を外から内へ歩いて越えた人は、その tick に空間の同じ向きの口 (Mouth) へ移る。
-//     自分の体とカメラを同じだけずらすので、歩きは止まらず画面も切り替わらない。
+//     自分の体とカメラを同じだけずらすので、歩きは止まらず画面も切り替わらない (中の視界の狭まりも少しかけてならす)。
 //   - 空間の口を内から外へ越えると、入った入り口の外へ戻る。閉じる時は中の全員を入った入り口の内側へ戻す。
 // 位置は各自の端末が自分で動かす (Teleport)。誰がどの入り口から入ったかだけを全員へ配る。
 // 空間の形と絵は使い手が Venue で渡す。開けるのは同時に 1 種類で、同じ形の部屋をいくつか並べて、入り口ごとに別の部屋へつなげる
@@ -47,8 +47,10 @@ internal static class Annex
         public System.Action<byte, byte, bool, bool> Passed;
         // 空間の中に損傷が当たった (全員の端末で同じ順に)。地形の地図は空間に届かないので、反応は使い手が持つ
         public System.Action<ResolvedDamage> Damaged;
-        // 自分が移る時、今の画面を溶かして暗くし、液が引いて移った先を見せる (手元の画面だけ・ScreenMelt)
+        // 自分が歩かずに移る時 (置かれる・閉じて戻される)、今の画面を溶かして暗くし、液が引いて移った先を見せる (手元の画面だけ・ScreenMelt)
         public bool Cut;
+        // 歩いて幕を越える時も溶かす。偽なら幕の向こうへそのまま歩いて入る (同じ向きの口へ出られない時だけは溶かす)
+        public bool WalkCut;
     }
 
     internal const byte OwnerDoor = 255; // 入り口を通らずに置かれた人 (使い手が運んだ人)
@@ -96,7 +98,36 @@ internal static class Annex
     internal static bool LocalInside => _localIn;
     internal static int LocalRoom => _localIn ? _localRoom : -1; // 自分がいる部屋 (Venue.Rooms の添字・外なら -1)
     internal const int MaxDoors = 32;
-    internal static float LocalVision => _localIn && _venue != null ? _venue.Vision * SightMul : 1f;
+    // 中にいる間の視界の倍率。入る・出る時は VisionEase 秒かけて移す (幕を越えた tick に光の輪が跳ばない)
+    internal static float LocalVision
+    {
+        get
+        {
+            // 中にいるまま試合が終わった時の値を、次の試合へ持ち越さない
+            if (_visGen != GameClock.ShipGen) { _visGen = GameClock.ShipGen; _visFrom = _visTo = 1f; }
+            float to = _localIn && _venue != null ? _venue.Vision : 1f;
+            if (to != _visTo || _visFrom != _visTo)
+            {
+                float now = Time.time;
+                if (to != _visTo) { _visFrom = EasedVision(now); _visTo = to; _visAt = now; }
+                else if (now - _visAt >= VisionEase) _visFrom = _visTo;
+            }
+            float v = _visFrom == _visTo ? _visTo : EasedVision(Time.time);
+            return _localIn ? v * SightMul : v;
+        }
+    }
+    // 視界の倍率を掛ける必要があるか (中にいる・出た後に戻している途中)
+    internal static bool VisionActive => _localIn || _visFrom != _visTo || _visTo != 1f;
+    private const float VisionEase = 0.45f;
+    private static float _visFrom = 1f, _visTo = 1f, _visAt = -10f;
+    private static int _visGen = -1;
+
+    private static float EasedVision(float now)
+    {
+        float k = FxMath.Clamp01((now - _visAt) / VisionEase);
+        k = k * k * (3f - 2f * k);
+        return _visFrom + (_visTo - _visFrom) * k;
+    }
     internal static float SightMul = 1f; // 中の人に空間の全体を見せる間だけ、使い手が広げる
     internal static IReadOnlyList<Door> OpenDoors => Doors;
     internal static bool IsInside(byte id) => Inside.ContainsKey(id);
@@ -447,7 +478,7 @@ internal static class Annex
                 if (pass && was < 0f && now >= 0f && was > -CrossReach && now < CrossReach && FxMath.Abs(Along(d, foot.x, foot.y)) <= d.Half + EdgeInset)
                 {
                     // 移せない tick は線の手前へ押し戻す (幕の内側の本物の部屋へ素通りさせない)
-                    if (!CanShift() || NeedShot()) { PushBack(d, foot, now, -HoldDepth); return; }
+                    if (!CanShift() || (_venue.WalkCut && NeedShot())) { PushBack(d, foot, now, -HoldDepth); return; }
                     Enter((byte)i, d, foot, now);
                     return;
                 }
@@ -468,8 +499,10 @@ internal static class Annex
             float now = Depth(m, foot.x, foot.y), was = PrevMouth[k];
             if (was >= 0f && now < 0f && now > -CrossReach && FxMath.Abs(Along(m, foot.x, foot.y)) <= m.Half + EdgeInset)
             {
-                if (!CanShift() || NeedShot()) { PushBack(m, foot, now, HoldDepth); return; }
-                Leave(k, m, foot, now);
+                int exit = ExitDoor(k);
+                bool cut = _venue.WalkCut || exit < 0 || Doors[exit].Dir != k;
+                if (!CanShift() || (cut && NeedShot())) { PushBack(m, foot, now, HoldDepth); return; }
+                Leave(k, m, foot, now, exit, cut);
                 return;
             }
             PrevMouth[k] = now;
@@ -512,7 +545,15 @@ internal static class Annex
         if (lp.MyPhysics && lp.MyPhysics.body) lp.MyPhysics.body.velocity = Vector2.zero;
         // 見る側で切り替える物 (幕の影) は越えた足元で先に切り替わっていることがあるので、戻した足元で合わせ直す
         // (合わせないと、移る直前に止める画面に幕の向こうの部屋が映る)
-        try { _venue.View?.Invoke(foot.x + dx, foot.y + dy); }
+        Look(foot.x + dx, foot.y + dy);
+    }
+
+    // 見る側で切り替える物 (幕の影) を足元 (x, y) に合わせる。移った tick にすぐ合わせないと、
+    // 次に View を回すまでの数 tick、影の線が前の側の向きのまま残って、移った先が影に沈む
+    private static void Look(float x, float y)
+    {
+        _viewTick = 0;
+        try { _venue.View?.Invoke(x, y); }
         catch (System.Exception e) { if (!_frameFailed) Plugin.Logger.LogError($"Annex.View: {e}"); _frameFailed = true; }
     }
 
@@ -527,16 +568,17 @@ internal static class Annex
         _localDoor = index;
         _localRoom = d.Room;
         Shift(foot, tx, ty);
-        Cut();
+        if (_venue.WalkCut) Cut();
+        Look(tx, ty);
         for (int k = 0; k < 4; k++) PrevMouth[k] = Depth(Mouth(_venue, _localRoom, k), tx, ty);
         Announce(index, true);
         Passes++;
     }
 
-    private static void Leave(int mouth, in Door m, Vector2 foot, float depth)
+    // 口 mouth から出る時の入り口: 同じ向きの入り口へ出る。入った入り口がその向きならそこ、無ければ入った入り口 (無ければ -1)。
+    // 別の組の入り口 (離れた部屋) へは出さない
+    private static int ExitDoor(int mouth)
     {
-        // 同じ向きの入り口へ出る。入った入り口がその向きならそこ、無ければ入った入り口
-        // 別の組の入り口 (離れた部屋) へは出さない
         int index = -1;
         byte group = _localDoor < Doors.Count ? Doors[_localDoor].Group : (byte)0;
         if (_localDoor < Doors.Count && Doors[_localDoor].Dir == mouth) index = _localDoor;
@@ -544,6 +586,12 @@ internal static class Annex
             for (int i = 0; i < Doors.Count; i++)
                 if (Doors[i].Dir == mouth && Doors[i].Group == group && Doors[i].Room == _localRoom) { index = i; break; }
         if (index < 0 && _localDoor < Doors.Count) index = _localDoor;
+        return index;
+    }
+
+    // cut = 画面を溶かして移す (向きの違う入り口へ出る時は歩きがつながらないので、WalkCut でなくても溶かす)
+    private static void Leave(int mouth, in Door m, Vector2 foot, float depth, int index, bool cut)
+    {
         if (index < 0) { Return(true); return; }
         _lastPass = Time.time;
         var d = Doors[index];
@@ -556,7 +604,8 @@ internal static class Annex
         else Point(d, 0f, -OutStep, out tx, out ty);
         _localIn = false;
         Shift(foot, tx, ty);
-        Cut();
+        if (cut) Cut();
+        Look(tx, ty);
         for (int i = 0; i < Doors.Count; i++) Prev[i] = Depth(Doors[i], tx, ty);
         Announce((byte)index, false); // 出た入り口の番号 (受け手は出たことだけを見る)
         Passes++;

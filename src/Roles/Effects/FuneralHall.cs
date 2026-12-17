@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using MoreRolesPlus.Fx;
+using MoreRolesPlus.Terrain;
 using UnityEngine;
 
 namespace MoreRolesPlus.Roles;
@@ -151,9 +152,119 @@ internal static class FuneralHall
         var centers = new Vector2[_roomN];
         for (int i = 0; i < _roomN; i++) centers[i] = FxMath.V2(Cx + _venue.Rooms[i].x, Cy);
         AnnexWaterArt.Build(root, $"abyss_hall_{StyleNames[_style]}", centers, FloorZ - 0.01f);
+        var roomMat = RoomMaterial();
         for (int i = 0; i < _roomN; i++)
-            for (int k = 0; k < 4; k++) Curtain(root, Annex.Mouth(_venue, i, k), true);
-        foreach (var d in doors) Curtain(root, d, false);
+            for (int k = 0; k < 4; k++)
+            {
+                var m = Annex.Mouth(_venue, i, k);
+                MouthDark(root, m, roomMat);
+                Curtain(root, m, true);
+            }
+        var hud = Vanilla.Hud;
+        _shadowQuad = hud && hud.ShadowQuad ? hud.ShadowQuad.gameObject : null;
+        _shadowOn = !_shadowQuad || _shadowQuad.activeSelf;
+        foreach (var d in doors)
+        {
+            Curtain(root, d, false);
+            ShipDark(root, d, Veils[Veils.Count - 1]);
+        }
+    }
+
+    // 口の外 (幕の向こう) の闇。幕の向こうは船の部屋へ地続きで、会場の中からは見えない所なので、全景に描いた口の外の床を
+    // 線から外へ向かって闇へ落とす。外から流れ込む水も、この闇の中から幕の下をくぐって出てくる。
+    // 床と水面より手前・人と幕の布より奥 (口の外には誰も立たない: 越えた tick に移る)。
+    // 幕の向こうは視界の外で、影のカメラが船の層だけを写した絵で描かれる。全景と同じ層・同じ材質で描いて、その写しにも入れる
+    private const float DarkIn = 0.15f, DarkOut = Stub + 0.6f, DarkSide = 0.3f;
+    private static Sprite _mouthDark;
+
+    private static Sprite MouthDarkSprite() => _mouthDark ? _mouthDark : _mouthDark = FxSprites.Rect(24, 64, (x, y) =>
+    {
+        // y = -0.5 が線の内側 DarkIn・+0.5 が外の奥。線では半ば暗く、外へ 0.5 で真っ暗
+        float d = (y + 0.5f) * (DarkIn + DarkOut) - DarkIn;
+        float a = d < 0f ? 0.45f * Ease(1f + d / DarkIn) : 0.45f + 0.55f * Ease(d / 0.5f);
+        // 左右の端は壁の絵へなじませる
+        float side = (0.5f - FxMath.Abs(x)) * (2f * MouthHalf + 2f * DarkSide) / DarkSide;
+        return a * Ease(side);
+    }, "MrpAnnexMouthDark");
+
+    // 船の入り口の幕の向こう (儀式の部屋の中) の闇。外から見る人には、幕の向こうがすぐ会場の暗がりに見える
+    // (部屋の中にいる人には出さない: そこは本物の部屋)。
+    // 視界の外の水と火は影の板の手前に写しで描かれる (ShadowView・炎の写しは奥行きの順に最大 0.11 手前) ので、闇はその写しよりさらに手前に置く。
+    // その代わり人や幕の布も覆うので、外から見る人にとって必ず影になる所 (幕の影の線の向こう) からだけ暗くする
+    private const float ShipDarkLen = 3.6f, ShipDarkRise = 0.3f, ShipDarkHold = 1.1f, ShipDarkSpread = 0.6f;
+    private static readonly Dictionary<int, Sprite> ShipDarkSprites = new();
+
+    // 幕の線から、外から見る人の影の線までの距離 (Curtain の影の線と同じ所)
+    private static float ShadeFrom(byte dir) => dir switch { 0 => VeilHang, 2 => 0.05f, _ => SideShade };
+
+    private static Sprite ShipDarkSprite(float half, float from, out float width)
+    {
+        float core = half + 0.15f, w = 2f * (core + ShipDarkSpread * (from + ShipDarkLen) + 0.35f);
+        width = w;
+        int key = (int)(half * 100f + 0.5f) * 1000 + (int)(from * 100f + 0.5f);
+        if (ShipDarkSprites.TryGetValue(key, out var sp) && sp) return sp;
+        sp = FxSprites.Rect(48, 64, (x, y) =>
+        {
+            // y = -0.5 が影の線・+0.5 が部屋の奥。線からすぐ真っ暗になり、奥へ行くと部屋の影へ戻る。
+            // 幅は戸口から奥へ見える範囲に合わせて広げる
+            float d = (y + 0.5f) * ShipDarkLen;
+            float a = d < ShipDarkRise ? Ease(d / ShipDarkRise) : 1f - Ease((d - ShipDarkHold) / (ShipDarkLen - ShipDarkHold));
+            float hw = core + ShipDarkSpread * (from + d);
+            return a * Ease((hw - FxMath.Abs(x) * w) / 0.35f);
+        }, "MrpAnnexShipDark");
+        ShipDarkSprites[key] = sp;
+        return sp;
+    }
+
+    private static void ShipDark(Transform root, in Annex.Door d, Veil v)
+    {
+        Annex.Into(d.Dir, out float ix, out float iy);
+        float from = ShadeFrom(d.Dir);
+        var sprite = ShipDarkSprite(d.Half, from, out float w);
+        float mid = from + ShipDarkLen * 0.5f; // 幕の線から部屋の中へ、板の真ん中まで
+        float z = ShadowView.Ready(out float sz) ? sz - 0.15f : -5.16f;
+        var go = FxRoot.New("MrpAnnexShipDark", 0, root);
+        go.transform.position = FxMath.V3(d.X + ix * mid, d.Y + iy * mid, z);
+        // 絵の +y を部屋の中 (入る向き) へ向ける
+        go.transform.rotation = Quaternion.Euler(0f, 0f, d.Dir switch { 1 => -90f, 2 => 180f, 3 => 90f, _ => 0f });
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = sprite;
+        sr.color = Color.black;
+        var lossy = go.transform.lossyScale;
+        var local = go.transform.localScale;
+        go.transform.localScale = FxMath.V3(local.x * w / (48f / 64f) / lossy.x, local.y * ShipDarkLen / lossy.y, 1f);
+        go.SetActive(false);
+        v.Dark = go;
+        v.DarkSr = sr;
+        v.OutNear = d.Dir is 0 or 1;
+    }
+
+    // 影の板 (幽霊になった時とズームを引いた時は本編・MRP が外す)。外れている間は闇も出さない (ただの黒い染みになる)
+    private static GameObject _shadowQuad;
+    private static bool _shadowOn = true;
+
+    private static void ShowDark(Veil v)
+    {
+        if (v.Dark) v.Dark.SetActive(_shadowOn && v.Shade && v.NearOn == v.OutNear);
+    }
+
+    private static void MouthDark(Transform root, in Annex.Door m, Material roomMat)
+    {
+        Annex.Into(m.Dir, out float ix, out float iy);
+        float mid = (DarkOut - DarkIn) * 0.5f; // 線から外へ、板の真ん中まで
+        var go = FxRoot.New("MrpAnnexMouthDark", ShipLayer, root);
+        go.transform.position = FxMath.V3(m.X - ix * mid, m.Y - iy * mid, FloorZ - 0.5f);
+        // 絵の +y を外 (入る向きの逆) へ向ける
+        float deg = m.Dir switch { 0 => 180f, 1 => 90f, 3 => -90f, _ => 0f };
+        go.transform.rotation = Quaternion.Euler(0f, 0f, deg);
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = MouthDarkSprite();
+        if (roomMat) sr.sharedMaterial = roomMat;
+        sr.color = Color.black;
+        var lossy = go.transform.lossyScale;
+        var local = go.transform.localScale;
+        float w = 2f * MouthHalf + 2f * DarkSide, len = DarkIn + DarkOut, spriteW = 24f / 64f;
+        go.transform.localScale = FxMath.V3(local.x * w / spriteW / lossy.x, local.y * len / lossy.y, 1f);
     }
 
     // 壁: 部屋の外周を 1 本の線で囲む。口の外は浅い袋 (越えた tick に外へ移るので、奥までは歩けない)
@@ -336,6 +447,11 @@ internal static class FuneralHall
         internal byte Wet;                // 塗った濡れの段 (変わった時だけ色を書き直す)
         internal byte Tint = 255, Alpha = 255;
         internal bool Live, Dirty;
+        // 船の入り口の幕の向こうの闇 (外から見る人にだけ出す)。OutNear = 外が線の手前 (下・左) の側か
+        internal GameObject Dark;
+        internal SpriteRenderer DarkSr;
+        internal bool OutNear;
+        internal byte DarkA = 255;
         internal int Idle;
     }
 
@@ -496,11 +612,18 @@ internal static class FuneralHall
     // 自分が幕のどちら側にいるかで、影の線を切り替える
     private static void View(float x, float y)
     {
+        bool shadow = !_shadowQuad || _shadowQuad.activeSelf;
+        if (shadow != _shadowOn)
+        {
+            _shadowOn = shadow;
+            foreach (var v in Veils) ShowDark(v);
+        }
         foreach (var v in Veils)
         {
             bool nearSide = (v.Across ? y : x) < v.At;
             if (nearSide == v.NearOn) continue;
             v.NearOn = nearSide;
+            ShowDark(v);
             if (!v.Shade) continue;
             if (v.Near) v.Near.SetActive(nearSide);
             if (v.Far) v.Far.SetActive(!nearSide);
@@ -513,6 +636,7 @@ internal static class FuneralHall
         v.Shade = on;
         if (v.Near) v.Near.SetActive(on && v.NearOn);
         if (v.Far) v.Far.SetActive(on && !v.NearOn);
+        ShowDark(v);
     }
 
     // ---- 開く・閉じる ----
@@ -549,6 +673,9 @@ internal static class FuneralHall
             if (alpha != v.Alpha || wet != v.Wet) { v.Alpha = alpha; v.Wet = wet; Paint(v); if (v.Mesh) v.Mesh.colors32 = v.C; }
             if (veil != v.Melt || v.Shown != 1f || v.Drop != 0f) { v.Melt = veil; v.Shown = 1f; v.Drop = 0f; v.Dirty = true; }
             SetShade(v, veil < 0.4f);
+            // 幕の向こうの闇は、布が固まるにつれて濃くなる (溶ける時は薄れる)
+            byte da = (byte)(255f * (1f - FxMath.Clamp01(veil / 0.4f)));
+            if (v.DarkSr && da != v.DarkA) { v.DarkA = da; v.DarkSr.color = FxMath.Rgba(0f, 0f, 0f, da / 255f); }
         }
         SetLit(lit);
     }
