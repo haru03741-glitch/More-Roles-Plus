@@ -146,7 +146,7 @@ internal static class TerrainDamage
         landings = Array.Empty<RubbleLanding>();
         return r.Kind switch
         {
-            DamageKind.Explosion when Roles.Annex.InArea(r.Position.x, r.Position.y) => "annex", // 地形は変えない (空間の反応は受け手が出す)
+            DamageKind.Explosion when Roles.Annex.InArea(r.Position.x, r.Position.y) => TerrainFx.AnnexBlast(r), // 地形は変えない (空間の反応は受け手が出す)
             DamageKind.Explosion => Explode(r, profile, given, ref landings),
             DamageKind.Blunt or DamageKind.Burn or DamageKind.Gunfire or DamageKind.Buckle => Strike(r, profile, given, ref landings),
             DamageKind.Push => "push", // 地形は変えない (水と小物は TerrainSync の受け手が押す)

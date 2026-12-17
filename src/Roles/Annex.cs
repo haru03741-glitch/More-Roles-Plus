@@ -28,6 +28,7 @@ internal static class Annex
     {
         public float X, Y;                       // 空間の中心
         public float HalfW, HalfH;               // 外枠 (幽霊がここを出たら戻す・損傷を断る範囲)
+        public float FloorW, FloorH;             // 歩ける床の広さ (水位を量から出す・0 = 水を入れない)
         public readonly Door[] Mouths = new Door[4]; // 向きごとの口 (Dir = 添字)
         // 同じ形の部屋を並べる時の、1 つ目からのずれ (1 つ目は 0,0)。どの入り口がどの部屋へつながるかは Door.Room
         public Vector2[] Rooms = { default };
@@ -104,6 +105,23 @@ internal static class Annex
 
     internal static void Register(byte kind, Venue venue) => Kinds[kind] = venue;
 
+    // 今開いている (閉じている途中も含む) 空間 (無ければ null)
+    internal static Venue Current => _phase != Phase.None ? _venue : null;
+
+    // 点がその空間のどの部屋の中か (外なら -1)
+    internal static int RoomAt(Venue v, float x, float y)
+    {
+        for (int i = 0; i < v.Rooms.Length; i++) if (InRoom(v, i, x, y, 0f)) return i;
+        return -1;
+    }
+
+    // 向き dir の口を越えて入る時に歩く向き
+    internal static void Into(byte dir, out float x, out float y)
+    {
+        x = dir == 1 ? 1f : dir == 3 ? -1f : 0f;
+        y = dir == 0 ? 1f : dir == 2 ? -1f : 0f;
+    }
+
     // その点が開いている空間の中か (損傷の依頼を断る・置く能力を止める)
     internal static bool Covers(float x, float y) => _phase != Phase.None && InAnyRoom(_venue, x, y, 0f);
 
@@ -150,7 +168,7 @@ internal static class Annex
     internal static string Describe()
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append($"open={_open} phase={_phase} localIn={_localIn} room={LocalRoom} door={_localDoor} passes={Passes} doors={Doors.Count} pending={_placePending} melt[{ScreenMelt.Describe()}]");
+        sb.Append($"water[{AnnexWater.Describe()} art {AnnexWaterArt.Describe()}] open={_open} phase={_phase} localIn={_localIn} room={LocalRoom} door={_localDoor} passes={Passes} doors={Doors.Count} pending={_placePending} melt[{ScreenMelt.Describe()}]");
         foreach (var d in Doors) sb.Append($" [{d.X:F2},{d.Y:F2} dir={d.Dir} half={d.Half:F2} room={d.Room} group={d.Group}]");
         foreach (var kv in Inside) sb.Append($" in:{kv.Key}@{kv.Value}");
         return sb.ToString();
@@ -252,6 +270,7 @@ internal static class Annex
         Doors.Clear();
         Doors.AddRange(doors);
         Inside.Clear();
+        AnnexWater.Reset();
         _open = true;
         _shutAt = -1f;
         _everOpened = true;
@@ -315,6 +334,8 @@ internal static class Annex
         if (_root) Object.Destroy(_root);
         _root = null;
         Doors.Clear();
+        AnnexWater.Reset();
+        AnnexWaterArt.Clear();
         Plugin.Logger.LogInfo("[Annex] shut");
         try { venue?.Closed?.Invoke(); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Annex.Closed: {e}"); }
@@ -395,6 +416,7 @@ internal static class Annex
         if (!lp || MeetingHud.Instance || RewindPlayback.Active) return;
         if (_shutAt >= 0f && Time.time >= _shutAt) { _shutAt = -1f; HostShut(); }
         if (_phase != Phase.Open && !TickPhase()) return;
+        AnnexWater.Step(_venue, Doors, _phase == Phase.Closing, Time.fixedDeltaTime);
         Vector2 foot = lp.GetTruePosition();
         try
         {

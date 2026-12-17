@@ -97,6 +97,7 @@ internal static class FuneralHall
         var venue = new Annex.Venue
         {
             X = Cx, Y = Cy + 0.25f, HalfW = 4.5f + Stub + 0.5f, HalfH = 3.25f + Stub + 0.5f,
+            FloorW = R - L, FloorH = T - B,
             Vision = 0.75f, Build = build, View = View, HoldsCritical = true,
             OpenSeconds = OpenSeconds, CloseSeconds = CloseSeconds, CloseReturn = CloseReturn,
             Reveal = Reveal, Frame = Frame, Passed = Passed, Cut = true,
@@ -146,6 +147,10 @@ internal static class FuneralHall
         _roomN = empty ? 2 : 1;
         for (int i = 0; i < _roomN; i++) Walls(root, _venue.Rooms[i].x);
         HallArt(root);
+        // 水面 (全景と同じ原点・全景のすぐ手前で人より奥)
+        var centers = new Vector2[_roomN];
+        for (int i = 0; i < _roomN; i++) centers[i] = FxMath.V2(Cx + _venue.Rooms[i].x, Cy);
+        AnnexWaterArt.Build(root, $"abyss_hall_{StyleNames[_style]}", centers, FloorZ - 0.01f);
         for (int i = 0; i < _roomN; i++)
             for (int k = 0; k < 4; k++) Curtain(root, Annex.Mouth(_venue, i, k), true);
         foreach (var d in doors) Curtain(root, d, false);
@@ -521,6 +526,7 @@ internal static class FuneralHall
             lit = 1f - FxMath.Clamp01((e - LitOff) / (CloseReturn - LitOff - 0.05f));
         }
         SetMelt(melt);
+        AnnexWaterArt.SetAlpha(1f - melt);
         foreach (var v in Veils)
         {
             // 溶けきる前に溜まりが床へ引いていく
@@ -673,6 +679,8 @@ internal static class FuneralHall
             float red = i == RiteRoom ? _redness : 0f, lamp = black ? 0.04f : _lamp + (1f - _lamp) * red;
             float soak = red * (1f - keep);
             if (BaseA[i]) BaseA[i].color = Soaked(soak, lamp, 1f);
+            // 水面は灯りを映すだけ: 始めの灯りは暗い琥珀、赤い逆光は赤く映る (暗闇では沈む)
+            AnnexWaterArt.SetTint(i, FxMath.Rgba(0.62f * lamp + 0.55f * red, 0.52f * lamp + 0.1f * red, 0.5f * lamp + 0.09f * red, 1f));
             if (BaseB[i]) BaseB[i].color = Soaked(soak, lamp, BaseB[i].color.a);
             if (Glow[i]) Glow[i].color = FxMath.Rgba(1f, 1f, 1f, 0.93f * _glowMul * lamp * GlowOf(i) * (1f - 0.7f * spent));
             if (Tint[i])
@@ -829,6 +837,7 @@ internal static class FuneralHall
         Flicker(now);
         Smoke(now);
         RiteSound(now);
+        AnnexWaterArt.Tick();
     }
 
     // 足元 (x, y) の人が幕に触れていれば押す

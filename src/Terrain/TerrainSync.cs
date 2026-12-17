@@ -162,6 +162,13 @@ internal static class TerrainSync
         HammerSwing.OnApplied(r);
         BombFuse.OnApplied(r);
         TerrainDamage.Mark("dust");
+        // マップの外の別の空間は地形の地図の外: 水・火・小物・減圧の計算へは渡さず、空間の受け手だけに渡す
+        if (Roles.Annex.InArea(r.Position.x, r.Position.y))
+        {
+            Roles.TerrainDeath.OnApplied(r);
+            Roles.Annex.Damaged(r);
+            return;
+        }
         WaterLeak.OnApplied(r);
         TerrainDamage.Mark("leak");
         WaterSim.OnApplied(r);

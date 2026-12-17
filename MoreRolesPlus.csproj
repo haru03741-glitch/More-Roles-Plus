@@ -130,6 +130,7 @@
         <EmbeddedResource Include="Resources\MapArt\*.png" LogicalName="MoreRolesPlus.Resources.MapArt.%(Filename)%(Extension)" />
         <EmbeddedResource Include="Resources\Illus\*.jpg" LogicalName="MoreRolesPlus.Resources.Illus.%(Filename)%(Extension)" />
         <EmbeddedResource Include="Resources\Cinema\*.*" LogicalName="MoreRolesPlus.Resources.Cinema.%(Filename)%(Extension)" />
+        <EmbeddedResource Include="Resources\Annex\*.height" LogicalName="MoreRolesPlus.Resources.Annex.%(Filename)%(Extension)" />
         <EmbeddedResource Include="Resources\Sounds\*.wav" LogicalName="MoreRolesPlus.Resources.Sounds.%(Filename)%(Extension)" />
         <!-- 3D の場面の焼いた街 (自前の生成器で組んだ川と橋のある街並み・deflate) -->
         <EmbeddedResource Include="Resources\City\*.mrpcity" LogicalName="MoreRolesPlus.Resources.City.%(Filename)%(Extension)" />

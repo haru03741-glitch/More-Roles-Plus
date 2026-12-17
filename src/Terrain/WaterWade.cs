@@ -122,6 +122,10 @@ internal static class WaterWade
             }
             if (w == null || !w.Go) { w = Wades[id] = Make(pc); w.Base = d; }
             if (!w.Shown) { w.Go.SetActive(true); w.Shown = true; }
+            // マップの外の別の空間の水は、そこの灯りの色 (床の水と同じ)
+            Vector2 at = pc.GetTruePosition();
+            var tint = Roles.AnnexWater.Wet && Roles.Annex.InArea(at.x, at.y) ? Roles.AnnexWaterArt.TintAt(at) : Color.white;
+            if (w.Sr.color != tint) w.Sr.color = tint;
             d = FxMath.Max(0f, d + Extra[id]);
             if (MathF.Abs(d - w.Depth) < DepthStep) continue;
             w.Depth = d;

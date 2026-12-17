@@ -1,0 +1,161 @@
+using System.Collections.Generic;
+using MoreRolesPlus.Fx;
+using MoreRolesPlus.Terrain;
+using UnityEngine;
+
+namespace MoreRolesPlus.Roles;
+
+// 別の空間 (Annex) の中の水。空間は船の水の計算の格子の外にあるので、部屋ごとに 1 つの水位で持つ。
+//   - 幕の向こうとはつながっている: 各入り口の幕の外 (船の側) の水の深さに、つながった部屋の水位が追いつく (連通管)。
+//     外が深ければ口から流れ込み、外が引けば口から出ていく。入る速さは口の幅と水位の差で決まる。
+//   - 最初に水が入った口から前線が広がり、前線の内側だけが濡れる (部屋が小さいので、水位は部屋で 1 つ)。
+//   - 船の計算の水は減らさない (船の水は全員の端末で同じ答えになる整数の計算で、そこへ外から足し引きしない)。
+//   - 深さの読み口は船と同じ WaterSim.CurrentAt / DepthAt (格子の外で空間の中なら、ここの値を返す)。
+//     泳ぐ・体の水面・息・溺れる (ホストだけが決める) は、そのまま空間の中でも働く。
+//   - 水位は各端末が自分の手元の船の水から出す。開いた時刻の差のぶん端末で少しずれるが、外の水位へ戻っていくので広がらない。
+//   - 空間が閉じる時は、液に溶けて一緒に引く。
+internal static class AnnexWater
+{
+    private const int MaxRooms = 4;
+    private const float Probe = 0.45f;       // 幕の線から外へこれだけ出た所の深さを読む
+    private const float Flow = 1.1f;         // 口の幅 1・水位の差 1 で 1 秒に入る量の係数 (堰の式: 幅 × 差 × √差)
+    private const float FrontSpeed = 1.7f;   // 前線が広がる速さ (単位/秒)
+    private const float Dry = 0.01f;         // これより浅くなったら乾いた扱い
+    private const float RushNear = 1.4f;     // 口からこの距離の中は、流れ込む向きへ流れる
+    private const float RushMax = 1.6f;      // 口の流れの速さの上限 (単位/秒)
+    private const float CloseDrain = 2.5f;   // 閉じる間に引く速さ (1/秒)
+
+    private static readonly float[] Level = new float[MaxRooms];
+    private static readonly float[] Front = new float[MaxRooms];   // 前線の半径 (< 0 = 乾いている)
+    private static readonly Vector2[] Origin = new Vector2[MaxRooms];
+    private static readonly float[] DoorQ = new float[Annex.MaxDoors]; // 口ごとの今の流れ (量/秒・正 = 入る)
+    private static float _maxLevel;
+
+    // どこかの部屋に水がある (読み口の前の早い判定)
+    internal static bool Wet;
+    internal static float LevelOf(int room) => room >= 0 && room < MaxRooms && Front[room] >= 0f ? Level[room] : 0f;
+    internal static float FrontOf(int room) => room >= 0 && room < MaxRooms ? Front[room] : -1f;
+    internal static Vector2 OriginOf(int room) => room >= 0 && room < MaxRooms ? Origin[room] : default;
+    // 変わった回数 (絵の側が描き直すかを見る)
+    internal static int Version;
+
+    internal static void Reset()
+    {
+        for (int i = 0; i < MaxRooms; i++) { Level[i] = 0f; Front[i] = -1f; }
+        System.Array.Clear(DoorQ, 0, DoorQ.Length);
+        Wet = false;
+        _maxLevel = 0f;
+        Version++;
+    }
+
+    // 毎 tick (開いている間と閉じている途中・全員の端末で)
+    internal static void Step(Annex.Venue v, IReadOnlyList<Annex.Door> doors, bool closing, float dt)
+    {
+        if (v == null || v.FloorW <= 0f || v.FloorH <= 0f) return;
+        int rooms = FxMath.Min(v.Rooms.Length, MaxRooms);
+        float area = v.FloorW * v.FloorH;
+        bool any = false;
+        float before = _maxLevel;
+        if (closing)
+        {
+            for (int r = 0; r < rooms; r++) Level[r] *= FxMath.Max(0f, 1f - CloseDrain * dt);
+        }
+        else
+        {
+            for (int i = 0; i < doors.Count && i < DoorQ.Length; i++)
+            {
+                var d = doors[i];
+                int r = d.Room;
+                DoorQ[i] = 0f;
+                if (r >= rooms) continue;
+                float outside = Outside(d);
+                if (outside <= Dry && Level[r] <= Dry) continue;
+                float diff = outside - Level[r];
+                float q = Flow * d.Half * 2f * diff * System.MathF.Sqrt(FxMath.Abs(diff));
+                float add = q * dt / area;
+                // 外より高くは入らない・底より下へは引かない
+                if (add > 0f) add = FxMath.Min(add, diff);
+                Level[r] = FxMath.Max(0f, Level[r] + add);
+                DoorQ[i] = q;
+                if (q > 0f && Front[r] < 0f && Level[r] > Dry * 0.5f)
+                {
+                    var m = Annex.Mouth(v, r, d.Dir);
+                    Origin[r] = Inward(m, 0.15f);
+                    Front[r] = 0f;
+                }
+            }
+        }
+        _maxLevel = 0f;
+        for (int r = 0; r < rooms; r++)
+        {
+            if (Front[r] < 0f) continue;
+            if (Level[r] < Dry * 0.5f) { Front[r] = -1f; Level[r] = 0f; continue; }
+            Front[r] += FrontSpeed * dt;
+            any = true;
+            _maxLevel = FxMath.Max(_maxLevel, Level[r]);
+        }
+        Wet = any;
+        // 1/64 単位変わるか、前線が部屋を覆うまでは絵を描き直させる
+        if (FxMath.Abs(_maxLevel - before) > 1f / 64f || any && Front[0] < 12f) Version++;
+    }
+
+    // 空間の中の点の水の深さ (単位) と流れ (単位/秒)。部屋の外・乾いた所は 0
+    internal static float CurrentAt(Vector2 p, out float vx, out float vy)
+    {
+        vx = vy = 0f;
+        var v = Annex.Current;
+        if (!Wet || v == null) return 0f;
+        int r = Annex.RoomAt(v, p.x, p.y);
+        if (r < 0 || r >= MaxRooms || Front[r] < 0f) return 0f;
+        float dx = p.x - Origin[r].x, dy = p.y - Origin[r].y;
+        if (dx * dx + dy * dy > Front[r] * Front[r]) return 0f;
+        float depth = Level[r];
+        // 口の近くは、入る (出る) 向きへ流れる
+        var doors = Annex.OpenDoors;
+        for (int i = 0; i < doors.Count && i < DoorQ.Length; i++)
+        {
+            var d = doors[i];
+            if (d.Room != r || DoorQ[i] == 0f) continue;
+            var m = Annex.Mouth(v, r, d.Dir);
+            float mx = p.x - m.X, my = p.y - m.Y, dist = System.MathF.Sqrt(mx * mx + my * my);
+            if (dist > RushNear) continue;
+            float speed = FxMath.Clamp(DoorQ[i] / (d.Half * 2f * FxMath.Max(depth, 0.1f)), -RushMax, RushMax) * (1f - dist / RushNear);
+            Annex.Into(d.Dir, out float ix, out float iy);
+            vx += ix * speed;
+            vy += iy * speed;
+        }
+        return depth;
+    }
+
+    // 幕の外 (船の側) の水の深さ: 口に沿って 3 点の平均
+    private static float Outside(in Annex.Door d)
+    {
+        Annex.Into(d.Dir, out float ix, out float iy);
+        float sum = 0f;
+        for (int k = -1; k <= 1; k++)
+        {
+            float a = k * d.Half * 0.6f;
+            float x = d.X - ix * Probe + iy * a, y = d.Y - iy * Probe + ix * a;
+            sum += WaterSim.CurrentAt(FxMath.V2(x, y), out _, out _);
+        }
+        return sum / 3f;
+    }
+
+    private static Vector2 Inward(in Annex.Door m, float by)
+    {
+        Annex.Into(m.Dir, out float ix, out float iy);
+        return FxMath.V2(m.X + ix * by, m.Y + iy * by);
+    }
+
+    internal static string Describe()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"wet={Wet}");
+        for (int r = 0; r < MaxRooms; r++)
+            if (Front[r] >= 0f) sb.Append($" [room{r} level={Level[r]:F2} front={Front[r]:F1} from={Origin[r].x:F1},{Origin[r].y:F1}]");
+        var doors = Annex.OpenDoors;
+        for (int i = 0; i < doors.Count && i < DoorQ.Length; i++)
+            if (DoorQ[i] != 0f) sb.Append($" door{i}:q={DoorQ[i]:F2}");
+        return sb.ToString();
+    }
+}

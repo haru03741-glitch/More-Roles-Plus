@@ -2107,6 +2107,8 @@ internal static partial class WaterSim
     // その点の水の深さ (Full = 1 単位)
     internal static int DepthAt(Vector2 p)
     {
+        // マップの外の別の空間は、空間の水位 (格子の外)
+        if (Roles.AnnexWater.Wet && Roles.Annex.InArea(p.x, p.y)) return (int)(Roles.AnnexWater.CurrentAt(p, out _, out _) * Full);
         EnsureIdle();
         if (!_ready) return 0;
         int x = (int)MathF.Floor((p.x - _org.x) / _cell), y = (int)MathF.Floor((p.y - _org.y) / _cell);
@@ -2209,6 +2211,8 @@ internal static partial class WaterSim
 
     internal static float CurrentAt(Vector2 p, out float vx, out float vy)
     {
+        // マップの外の別の空間は、空間の水位と口の流れ (格子の外)
+        if (Roles.AnnexWater.Wet && Roles.Annex.InArea(p.x, p.y)) return Roles.AnnexWater.CurrentAt(p, out vx, out vy);
         EnsureIdle();
         vx = vy = 0f;
         if (!_ready || !_running) return 0f;

@@ -484,6 +484,40 @@ internal static class TerrainFx
         return res;
     }
 
+    // マップの外の別の空間の爆発: 閃光・火花・煙だけ (船の瓦礫と床の焦げは出さない・壁が無いので跳ね返らない)
+    internal static string AnnexBlast(in ResolvedDamage r)
+    {
+        Vector2 c = r.Position, dir = r.Direction;
+        float radius = r.Size, force = r.Force;
+        var rnd = new System.Random(r.Seed ^ Hash(c));
+        Defer(() =>
+        {
+            var flash = FlashSprite();
+            if (flash)
+            {
+                var f = Spawn(Kind.Flash, flash, c, radius * 1.6f, keep: false);
+                f.Life = 0.45f;
+                f.Z -= 0.01f * f.ZS;
+            }
+            for (int k = 0; k < 18; k++)
+            {
+                float ang = (float)(rnd.NextDouble() * Math.PI * 2);
+                float sp = 3f + (float)rnd.NextDouble() * 4f;
+                var it = Spawn(Kind.Spark, DebrisArt.Spark, c, 0.08f + (float)rnd.NextDouble() * 0.06f, keep: false);
+                it.Vx = (MathF.Cos(ang) + dir.x * force) * sp;
+                it.Vy = (MathF.Sin(ang) + dir.y * force) * sp;
+                it.VH = 1f + (float)rnd.NextDouble() * 2f;
+                it.Life = 0.35f + (float)rnd.NextDouble() * 0.5f;
+            }
+            for (int k = 0; k < 6; k++)
+            {
+                float ang = (float)(rnd.NextDouble() * Math.PI * 2);
+                Dust(c + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * radius * 0.5f * (float)rnd.NextDouble(), rnd, radius * 0.6f, 1.3f);
+            }
+        });
+        return "annex";
+    }
+
     // 爆発の見た目だけの物 (rnd は塊の後の続きをそのまま使う)
     private static void ExplosionArt(Vector2 c, float radius, Vector2 dir, float force, int made, System.Random rnd, float[] walls)
     {
