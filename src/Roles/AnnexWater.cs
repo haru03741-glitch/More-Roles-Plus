@@ -35,8 +35,8 @@ internal static class AnnexWater
     private static readonly Vector2[] Origin = new Vector2[MaxRooms];
     private static readonly float[] DoorQ = new float[Annex.MaxDoors]; // 口ごとの今の流れ (量/秒・正 = 入る)
     private static readonly float[] Drawn = new float[MaxRooms]; // 最後に絵へ知らせた時の部屋ごとの水位
-    // 口の濡れ (見た目だけ): 外が浅く濡れているだけだと、蒸発との釣り合いで部屋は乾いたまま (水位が上がらない) なので、
-    // 幕の線で水がぷつりと切れて見える。口のすぐ内側の床だけ、外の深さに応じた幅で薄く濡らす。深さの読み口には入れない
+    // 口の際: 外が浅く濡れているだけだと、蒸発との釣り合いで部屋の水位はほとんど上がらないので、幕の線で水がぷつりと切れる。
+    // 口のすぐ内側だけ、外の深さに応じた幅で、際は外と同じ深さ・奥へ行くほど浅い水を足す (幕を越えても足元の深さが続く)
     internal const float LipReach = 6f;      // 外の深さ 1 あたりの、口から内へ濡れる距離 (単位)
     internal const float LipMax = 1.6f;      // 濡れる距離の上限 (単位・人の 2 歩ほど)
     private const float LipEase = 0.8f;      // 濡れが外の深さに追いつく速さ (1/秒・乾く時も同じ)
@@ -44,6 +44,7 @@ internal static class AnnexWater
     private static readonly float[] LipDrawn = new float[Annex.MaxDoors];
     internal static float LipOf(int door) => door >= 0 && door < Lip.Length ? Lip[door] : 0f;
     internal static bool AnyLip;
+    internal static bool LipOff; // 確かめ用: 口の際の水を出さない
 
     // どこかの部屋に水がある (読み口の前の早い判定)
     internal static bool Wet;
@@ -86,7 +87,7 @@ internal static class AnnexWater
                 DoorQ[i] = 0f;
                 if (r >= rooms) continue;
                 float outside = Outside(d);
-                float reach = outside > Dry ? FxMath.Min(outside * LipReach, LipMax) : 0f;
+                float reach = outside > Dry && !LipOff ? FxMath.Min(outside * LipReach, LipMax) : 0f;
                 Lip[i] += (reach - Lip[i]) * FxMath.Min(1f, LipEase * dt);
                 if (Lip[i] < 0.02f) Lip[i] = 0f;
                 lips |= Lip[i] > 0f;
@@ -118,10 +119,37 @@ internal static class AnnexWater
         }
         for (int i = 0; i < Lip.Length; i++)
             if (FxMath.Abs(Lip[i] - LipDrawn[i]) > 1f / 16f || Lip[i] == 0f && LipDrawn[i] != 0f) { LipDrawn[i] = Lip[i]; changed = true; }
-        Wet = any;
         AnyLip = lips;
+        Wet = any || lips;
         if (changed) Version++;
     }
+
+    // 口の際の水の深さ (際は外と同じ・奥へ行くほど浅い。口の幅の中は内へまっすぐ、脇は丸く広がる)
+    internal static float LipAt(Annex.Venue v, int room, float x, float y, out float wet)
+    {
+        wet = 0f;
+        if (!AnyLip) return 0f;
+        float depth = 0f;
+        var doors = Annex.OpenDoors;
+        for (int i = 0; i < doors.Count && i < Lip.Length; i++)
+        {
+            float reach = Lip[i];
+            if (doors[i].Room != room || reach <= 0f) continue;
+            var m = Annex.Mouth(v, room, doors[i].Dir);
+            Annex.Into(m.Dir, out float ix, out float iy);
+            float dx = x - m.X, dy = y - m.Y;
+            float b = dx * ix + dy * iy;
+            if (b < -0.05f) continue;
+            float a = FxMath.Abs(dx * iy - dy * ix) - m.Half;
+            float d = a > 0f ? System.MathF.Sqrt(a * a + b * b) : FxMath.Max(b, 0f);
+            float w = FxMath.Clamp01((reach - d) / LipSoft);
+            float dep = reach / LipReach * FxMath.Clamp01(1f - d / reach);
+            if (w > wet) wet = w;
+            if (dep > depth) depth = dep;
+        }
+        return depth;
+    }
+    internal const float LipSoft = 0.45f; // 際の水の先の縁のぼかし (単位)
 
     // 空間の中の点の水の深さ (単位) と流れ (単位/秒)。部屋の外・乾いた所は 0
     internal static float CurrentAt(Vector2 p, out float vx, out float vy)
@@ -130,10 +158,16 @@ internal static class AnnexWater
         var v = Annex.Current;
         if (!Wet || v == null) return 0f;
         int r = Annex.RoomAt(v, p.x, p.y);
-        if (r < 0 || r >= MaxRooms || Front[r] < 0f) return 0f;
-        float dx = p.x - Origin[r].x, dy = p.y - Origin[r].y;
-        if (dx * dx + dy * dy > Front[r] * Front[r]) return 0f;
-        float depth = Level[r];
+        if (r < 0 || r >= MaxRooms) return 0f;
+        float lip = LipAt(v, r, p.x, p.y, out _);
+        float depth = 0f;
+        if (Front[r] >= 0f)
+        {
+            float dx = p.x - Origin[r].x, dy = p.y - Origin[r].y;
+            if (dx * dx + dy * dy <= Front[r] * Front[r]) depth = Level[r];
+        }
+        if (lip > depth) depth = lip;
+        if (depth <= 0f) return 0f;
         // 口の近くは、入る (出る) 向きへ流れる
         var doors = Annex.OpenDoors;
         for (int i = 0; i < doors.Count && i < DoorQ.Length; i++)
