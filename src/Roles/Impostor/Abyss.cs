@@ -475,7 +475,7 @@ public sealed class Abyss : RoleBase
             a._hostDelayAt = -10f;
             a._hostDelayRecent = 0f;
             a._riteAt = p.GetTruePosition(); // 会場へ移る前の所
-            Hearing.Self("rite_orin", 0.8f);
+            Hearing.Self("hall_orin", 0.8f);
             PortKit.Notice(new Text("Abyss.RiteAlarm").With("s", (int)len).ToString());
             Flight.RiteFilm.ReportSeen();
             // 深淵の根が船の装置に絡みつく: 起きていたサボタージュは止まり (閉めたドアも開く)、儀式の間は新しく起こせない (Rules.SabotageRules)
@@ -615,7 +615,7 @@ public sealed class Abyss : RoleBase
         a._peelers.Clear();
         a._riteBlocked = true;
         StopLocalPeel(id);
-        Hearing.Self("rite_orin", 0.8f);
+        Hearing.Self("hall_orin", 0.8f);
         PortKit.Notice(new Text("Abyss.RiteDone").ToString());
         Plugin.Logger.LogInfo($"[Abyss] rite done by {id}");
         try { OnRiteCompleted?.Invoke(id); }
@@ -777,7 +777,7 @@ public sealed class Abyss : RoleBase
         else if (me && (mask & (1u << me.PlayerId)) != 0 && p.Data != null)
             PortKit.Notice(new Text("Abyss.PeeledBy").With("name", p.Data.PlayerName).ToString());
         else PortKit.Notice(new Text("Abyss.RiteStopped").ToString());
-        Hearing.Self("rite_roots_burst", 0.6f);
+        Hearing.Self("rite_root_tear", 0.6f);
         Plugin.Logger.LogInfo($"[Abyss] rite peeled {id} mask {mask}");
     }
 
@@ -802,7 +802,7 @@ public sealed class Abyss : RoleBase
         _kneelUntil = 0f;
         _unrooting = false;
         if (CrewFlip.ClipOf(PlayerId) == KneelClip) CrewFlip.Stop(PlayerId);
-        if (thrower != 255 && Player) DuelTumble.Launch(PlayerId, thrower, dir, 0f, sx, sy);
+        if (thrower != 255 && Player) DuelTumble.Launch(PlayerId, thrower, dir, 0f, sx, sy, "rite_toss");
         else Unroot();
     }
 
@@ -1112,7 +1112,7 @@ public sealed class Abyss : RoleBase
         int stage = left <= 5f ? 2 : left <= RiteSeconds * 0.5f ? 1 : 0;
         if (stage <= _warned) return;
         _warned = stage;
-        Hearing.Self("rite_orin", 0.6f);
+        Hearing.Self("hall_orin", 0.6f);
         PortKit.Notice(new Text("Abyss.RiteLeft").With("s", (int)System.MathF.Ceiling(left)).ToString());
     }
 

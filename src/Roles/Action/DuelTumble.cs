@@ -133,8 +133,9 @@ internal static partial class DuelTumble
         (w, v) => { w.Write((byte)v.Dx); w.Write((byte)v.Dy); }, r => ((sbyte)r.ReadByte(), (sbyte)r.ReadByte()),
         (sender, v) => { if (sender) Trip(sender.PlayerId, v.Dx / 127f, v.Dy / 127f); });
 
-    // dirX/dirY = 飛ばす向き (0, 0 なら from から離れる向き)。offX/offY = 体をずらして見せていた所から飛ばす時のずれ (世界の単位・着地までに消える)
-    internal static void Launch(byte id, byte from, float dirX = 0f, float dirY = 0f, float offX = 0f, float offY = 0f)
+    // dirX/dirY = 飛ばす向き (0, 0 なら from から離れる向き)。offX/offY = 体をずらして見せていた所から飛ばす時のずれ (世界の単位・着地までに消える)。
+    // sound = 飛ばした時の音 (null = 立ち合いの飛ばされる音)
+    internal static void Launch(byte id, byte from, float dirX = 0f, float dirY = 0f, float offX = 0f, float offY = 0f, string sound = null)
     {
         var s = Begin(id, from, Mode.Launch, dirX, dirY);
         if (s == null) return;
@@ -145,7 +146,8 @@ internal static partial class DuelTumble
         var pc = s.Pc;
         try { pc.MyPhysics.Animations.PlayIdleAnimation(); }
         catch (Exception e) { Plugin.Logger.LogWarning($"tumble idle: {e.Message}"); }
-        SamuraiSound.At("noise_samurai_dodge", pc, 0.55f);
+        if (sound != null) Fx.Hearing.At(sound, pc, 8f, 0.6f);
+        else SamuraiSound.At("noise_samurai_dodge", pc, 0.55f);
     }
 
     // dirX/dirY = 向きを渡す時 (0, 0 なら from から離れる向き)

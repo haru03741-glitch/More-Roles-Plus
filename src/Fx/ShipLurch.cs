@@ -98,9 +98,9 @@ internal static class ShipLurch
 
     private static void Cues(float t)
     {
-        if (_cue == 0 && t > 0.25f) { _cue = 1; Hearing.Self("hull_groan", 0.7f); Hearing.Self("abyss_quake", 0.5f); }
-        else if (_cue == 1 && t > 1.15f) { _cue = 2; Hearing.Self("hull_slam_1", 0.75f); Stagger(); }
-        else if (_cue == 2 && t > 2.7f) { _cue = 3; Hearing.Self("hull_groan", 0.8f, 0.82f); Hearing.Self("hull_slam_2", 0.7f, 0.9f); }
+        if (_cue == 0 && t > 0.25f) { _cue = 1; Hearing.Self("ship_lurch_creak", 0.75f); Hearing.Self("abyss_quake", 0.5f); }
+        else if (_cue == 1 && t > 1.15f) { _cue = 2; Hearing.Self("battle_hull_creak", 0.7f, 0.85f); Stagger(); }
+        else if (_cue == 2 && t > 2.7f) { _cue = 3; Hearing.Self("ship_lurch_creak", 0.8f, 0.82f); }
     }
 
     // 立っている人がよろけ、しゃがんで踏ん張る (全身を描き替えた姿)。ほかの演出で体を使っている人は、そちらのまま

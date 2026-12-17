@@ -47,7 +47,7 @@ internal static class TugHud
         _text.text = new Text(OperatingSystem.IsAndroid() ? label + "Touch" : label).ToString();
         Note(note);
         ZoomIn();
-        Hearing.Self("rite_roots_burst", 0.25f, 0.7f);
+        Hearing.Self("rite_root_tear", 0.3f, 0.85f);
     }
 
     private static void Note(string note)

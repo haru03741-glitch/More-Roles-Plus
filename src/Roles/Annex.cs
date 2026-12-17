@@ -53,6 +53,8 @@ internal static class Annex
         public float FrontZ = float.NaN;
         // 自分が歩かずに移る時 (置かれる・閉じて戻される)、今の画面を溶かして暗くし、液が引いて移った先を見せる (手元の画面だけ・ScreenMelt)
         public bool Cut;
+        // 画面を溶かして移る時に手元で鳴らす音 (中へ移る・外へ戻る)。null = 鳴らさない
+        public string CutIn, CutOut;
         // 歩いて幕を越える時も溶かす。偽なら幕の向こうへそのまま歩いて入る (同じ向きの口へ出られない時だけは溶かす)
         public bool WalkCut;
     }
@@ -541,10 +543,12 @@ internal static class Annex
         return ScreenMelt.Shooting;
     }
 
-    private static void Cut(float melt = ScreenMelt.MeltSeconds)
+    private static void Cut(bool into, float melt = ScreenMelt.MeltSeconds)
     {
         if (_venue == null || !_venue.Cut) return;
-        if (!ScreenMelt.Play(melt)) Plugin.Logger.LogInfo($"[Annex] cut skipped ({ScreenMelt.Describe()})");
+        if (!ScreenMelt.Play(melt)) { Plugin.Logger.LogInfo($"[Annex] cut skipped ({ScreenMelt.Describe()})"); return; }
+        string snd = into ? _venue.CutIn : _venue.CutOut;
+        if (snd != null) Hearing.Self(snd, 0.6f);
     }
 
     // 足元を線から depth の所へ戻して止める (手元だけ。位置はいつもの同期で伝わる)
@@ -632,7 +636,7 @@ internal static class Annex
         _localDoor = index;
         _localRoom = d.Room;
         Shift(foot, tx, ty);
-        if (_venue.WalkCut) Cut();
+        if (_venue.WalkCut) Cut(true);
         Look(tx, ty);
         for (int k = 0; k < 4; k++) PrevMouth[k] = Depth(Mouth(_venue, _localRoom, k), tx, ty);
         Announce(index, true);
@@ -668,7 +672,7 @@ internal static class Annex
         else Point(d, 0f, -OutStep, out tx, out ty);
         _localIn = false;
         Shift(foot, tx, ty);
-        if (cut) Cut();
+        if (cut) Cut(false);
         Look(tx, ty);
         for (int i = 0; i < Doors.Count; i++) Prev[i] = Depth(Doors[i], tx, ty);
         Announce((byte)index, false); // 出た入り口の番号 (受け手は出たことだけを見る)
@@ -702,7 +706,7 @@ internal static class Annex
         _localRoom = 0;
         Shift(foot, x, y);
         SnapCamera();
-        Cut();
+        Cut(true);
         for (int k = 0; k < 4; k++) PrevMouth[k] = Depth(Mouth(_venue, 0, k), x, y);
         Announce(OwnerDoor, true);
     }
@@ -723,7 +727,7 @@ internal static class Annex
         _localIn = false;
         Shift(lp.GetTruePosition(), tx, ty);
         SnapCamera();
-        Cut(outside ? ScreenMelt.MeltSeconds : ReturnMelt);
+        Cut(false, outside ? ScreenMelt.MeltSeconds : ReturnMelt);
         for (int i = 0; i < Doors.Count; i++) Prev[i] = Depth(Doors[i], tx, ty);
         if (_open) Announce(_localDoor, false);
     }

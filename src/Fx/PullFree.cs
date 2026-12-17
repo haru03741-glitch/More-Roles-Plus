@@ -396,7 +396,7 @@ internal static class PullFree
         int cut = TautRoots.Set(h.Id, h.Pc.gameObject.layer, Ends, 0.4f + 0.6f * e, peel * 0.98f, 34f * px, h.Z - 0.0005f, h.Pc.Visible);
         if (cut > 0 && h.Pc.Visible)
         {
-            Hearing.At("rite_roots_burst", h.Pc, 7f, 0.35f, pitch: FxMath.Range(1.1f, 1.3f));
+            Hearing.At("rite_root_tear", h.Pc, 7f, 0.4f, pitch: FxMath.Range(0.92f, 1.08f));
             Overgrowth.Tug(h.Id, 0.8f);
         }
         return f;

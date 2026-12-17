@@ -101,7 +101,7 @@ internal static partial class FuneralHall
             FloorW = R - L, FloorH = T - B,
             Vision = 0.75f, Build = build, View = View, HoldsCritical = true,
             OpenSeconds = OpenSeconds, CloseSeconds = CloseSeconds, CloseReturn = CloseReturn,
-            Reveal = Reveal, Frame = Frame, Passed = Passed, Damaged = OnDamaged, Cut = true,
+            Reveal = Reveal, Frame = Frame, Passed = Passed, Damaged = OnDamaged, Cut = true, CutIn = "hall_form", CutOut = "hall_melt",
             FrontZ = FloorZ - 0.02f, // 全景・水面・赤い全景 (FloorZ - 0.01 まで) の手前・人の奥
         };
         venue.Rooms = new Vector2[] { default, new Vector2(EmptyDx, 0f) };
@@ -726,8 +726,26 @@ internal static partial class FuneralHall
     private const float LitOff = 1.45f;                         // 閉じる: 灯りが落ち始める
     private const float VeilFrom = 0.15f, VeilTo = 2.3f;        // 閉じる: 幕が溶ける区間
 
+    private static bool _closeHeard;
+
     private static void Reveal(float t, bool closing)
     {
+        // 閉じ始め: 外から見ている人には、入り口の幕が外れて落ちる音 (中の人は画面が溶ける時に溶ける音を聞く)
+        if (!closing) _closeHeard = false;
+        else if (!_closeHeard)
+        {
+            _closeHeard = true;
+            if (!Annex.LocalInside && PlayerControl.LocalPlayer)
+            {
+                Vector2 me = PlayerControl.LocalPlayer.GetTruePosition();
+                foreach (var v in Veils)
+                {
+                    if (v.InHall) continue;
+                    float dx = v.X - me.x, dy = v.Y - me.y;
+                    if (dx * dx + dy * dy < 9f * 9f) { Hearing.At("hall_veil_drop", v.X, v.Y, 9f, 0.6f); break; }
+                }
+            }
+        }
         float melt, veil, lit;
         if (!closing)
         {
