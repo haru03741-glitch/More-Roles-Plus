@@ -836,7 +836,7 @@ internal static class RoleCommands
             reply($"OK tug open={UI.TugHud.Open} rate={UI.TugHud.TestRate}");
         });
 
-        TestBridge.Register("annex", "[doors | open | shut | place | style <0|1>] 別の空間の状態 / style = 葬儀の会場の設え (0 = 和室・1 = 現代の斎場) / doors = 全部の部屋の入り口を割り出して並べる / open = 自分のいる部屋に幕を掛けて会場を開く / shut = 閉じる / place = 自分を祭壇の前へ", (args, reply) =>
+        TestBridge.Register("annex", "[doors | open | shut | place | lip on|off | react | style <0|1>] 別の空間の状態 / style = 葬儀の会場の設え (0 = 和室・1 = 現代の斎場) / doors = 全部の部屋の入り口を割り出して並べる / open = 自分のいる部屋に幕を掛けて会場を開く / shut = 閉じる / place = 自分を祭壇の前へ / lip = 口の際の水を出す・出さない / react = 会場の火と幕の焦げ・濡れ", (args, reply) =>
         {
             if (args.Trim() == "doors")
             {
@@ -867,8 +867,10 @@ internal static class RoleCommands
                 Annex.FindDoors(Terrain.TerrainDamage.RoomAt(PlayerControl.LocalPlayer.GetTruePosition()), list);
                 Annex.HostOpen(FuneralHall.Kind, list);
             }
+            else if (args.Trim() == "lip off" || args.Trim() == "lip on") AnnexWater.LipOff = args.Trim() == "lip off";
             else if (args.Trim() == "shut") Annex.HostShut();
             else if (args.Trim() == "place") Annex.LocalPlace(FuneralHall.RiteX, FuneralHall.RiteY);
+            if (args.Trim() == "react") { reply($"OK annex react fire[{AnnexFire.Describe()}] veils{FuneralHall.DescribeVeils()}"); return; }
             reply($"OK annex {Annex.Describe()}");
         });
 

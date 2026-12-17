@@ -13,14 +13,14 @@ namespace MoreRolesPlus.Terrain;
 internal static class FireArt
 {
     public const int Up = 4;                  // 炎が立ち上がる高さ (升)
-    private const int StripRows = 1;          // 炎の板 1 枚が受け持つ行 (この単位で奥行きを変える。2 行以上だとすぐ手前に立つ人に炎が被った)
+    internal const int StripRows = 1;          // 炎の板 1 枚が受け持つ行 (この単位で奥行きを変える。2 行以上だとすぐ手前に立つ人に炎が被った)
     private static int Strips => FireSim.TileCells / StripRows;
     private const float Redraw = 0.1f;
     private const int TilesPerFrame = 6;
     private const float SweepEvery = 2f, KeepEmpty = 5f;
     private const float GlowFrom = 150f, GlowRange = 1400f;
     private const float OilFull = 1200f;
-    private const int OpenA = 96;
+    internal const int OpenA = 96;
     private const int CharHalf = 120;         // 燃やした量がこれで焦げの濃さ 255×1.25/2 (金属の床はうっすら・草は中ほど・木と油は真っ黒)
 
     private sealed class Tile
@@ -53,9 +53,9 @@ internal static class FireArt
     internal static int Drawn { get; private set; }
     internal static bool Hidden;
 
-    private const int Side = 3;               // 横の縁 (升)。舌は 2 升幅でゆれるので、隣のタイルへはみ出す分を描ける幅
-    private static int TexW => FireSim.TileCells + 2 * Side;
-    private static int TexH => FireSim.TileCells + 2 + Up;
+    internal const int Side = 3;              // 横の縁 (升)。舌は 2 升幅でゆれるので、隣のタイルへはみ出す分を描ける幅
+    internal static int TexW => FireSim.TileCells + 2 * Side;
+    internal static int TexH => FireSim.TileCells + 2 + Up;
 
     public static void Tick()
     {
@@ -66,11 +66,7 @@ internal static class FireArt
     private static void TickCore()
     {
         if (!FireSim.Ready) { if (Tiles.Count > 0) Clear(); _lastMs = 0; return; }
-        if (!_matSet)
-        {
-            if (!MrpBundle.FlameMaterial || !MrpBundle.FireFloorMaterial) return;
-            SetLayout();
-        }
+        if (!EnsureLayout()) return;
         long now = Environment.TickCount64;
         float dt = _lastMs == 0 ? 0.016f : Math.Min(0.1f, (now - _lastMs) / 1000f);
         _lastMs = now;
@@ -101,9 +97,11 @@ internal static class FireArt
         }
     }
 
-    // タイルの絵の並び (どのタイルも同じ) をシェーダへ 1 回だけ渡す
-    private static void SetLayout()
+    // タイルの絵の並び (どのタイルも同じ・同じ並びの絵を描く他の所も使う) をシェーダへ 1 回だけ渡す。材質がまだ無ければ false
+    internal static bool EnsureLayout()
     {
+        if (_matSet) return true;
+        if (!MrpBundle.FlameMaterial || !MrpBundle.FireFloorMaterial) return false;
         _matSet = true;
         float w = TexW, h = TexH, tc = FireSim.TileCells;
         var own = new Vector4(Side / w, 1f / h, (tc + Side) / w, (tc + 1f) / h);
@@ -114,6 +112,7 @@ internal static class FireArt
             m.SetFloat("_Rise", Up / h);
             m.SetFloat("_Strip", StripRows / h);
         }
+        return true;
     }
 
     private static unsafe void Draw(Tile t)

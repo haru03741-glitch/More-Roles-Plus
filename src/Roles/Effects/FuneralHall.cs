@@ -12,7 +12,7 @@ namespace MoreRolesPlus.Roles;
 // 設えは 2 つ (和室 = 畳と座布団・現代の斎場 = タイルカーペットと椅子)。口・祭壇・供花の位置は同じで、試合ごとにホストが選ぶ。
 // 灯りは 2 枚の絵を持ち、始めは暗い灯り (蝋燭 / 切れかけの蛍光灯)。儀式の半分で全部の灯りが落ち、祭壇の奥から赤い逆光が点く。
 // 絵 (立体で描いた絵・Resources/Icons/abyss_hall_*.png・abyss_veil_*.png) の原点は会場の中心
-internal static class FuneralHall
+internal static partial class FuneralHall
 {
     internal const byte Kind = 1;          // 空間の種類 = Kind + 設えの番号
     internal const int Styles = 2;
@@ -101,7 +101,7 @@ internal static class FuneralHall
             FloorW = R - L, FloorH = T - B,
             Vision = 0.75f, Build = build, View = View, HoldsCritical = true,
             OpenSeconds = OpenSeconds, CloseSeconds = CloseSeconds, CloseReturn = CloseReturn,
-            Reveal = Reveal, Frame = Frame, Passed = Passed, Cut = true,
+            Reveal = Reveal, Frame = Frame, Passed = Passed, Damaged = OnDamaged, Cut = true,
             FrontZ = FloorZ - 0.02f, // 全景・水面・赤い全景 (FloorZ - 0.01 まで) の手前・人の奥
         };
         venue.Rooms = new Vector2[] { default, new Vector2(EmptyDx, 0f) };
@@ -153,6 +153,7 @@ internal static class FuneralHall
         var centers = new Vector2[_roomN];
         for (int i = 0; i < _roomN; i++) centers[i] = FxMath.V2(Cx + _venue.Rooms[i].x, Cy);
         AnnexWaterArt.Build(root, $"abyss_hall_{StyleNames[_style]}", centers, FloorZ - 0.01f);
+        AnnexFire.Build(root, FloorZ - 0.015f);
         var roomMat = RoomMaterial();
         for (int i = 0; i < _roomN; i++)
             for (int k = 0; k < 4; k++)
@@ -509,7 +510,9 @@ internal static class FuneralHall
         internal float Melt;              // 溶けた割合 (0 = 布・1 = 床の溜まりになって引いた)
         internal byte Wet;                // 塗った濡れの段 (変わった時だけ色を書き直す)
         internal byte Tint = 255, Alpha = 255;
-        internal bool Live, Dirty;
+        internal bool Live, Dirty, InHall;
+        internal float[] Burn;            // 線に沿う点ごとの焦げ (0〜1・残る)
+        internal float Soak, SoakShown;   // 裾から水を吸い上げた高さ (単位) と、色に書いた高さ
         // 船の入り口の幕の向こうの闇 (外から見る人にだけ出す)。OutNear = 外が線の手前 (下・左) の側か
         internal GameObject Dark;
         internal Mesh DarkMesh;
@@ -559,6 +562,8 @@ internal static class FuneralHall
         v.Off = new float[v.Along]; v.Vel = new float[v.Along]; v.Lift = new float[v.Along];
         v.LiftVel = new float[v.Along]; v.Tgt = new float[v.Along]; v.LiftTgt = new float[v.Along];
         if (inHall) v.Tint = (byte)(VeilTint * 255f);
+        v.InHall = inHall;
+        v.Burn = new float[v.Along];
 
         v.V = new Il2CppStructArray<Vector3>((long)n);
         v.C = new Il2CppStructArray<Color32>((long)n);
@@ -664,7 +669,13 @@ internal static class FuneralHall
         byte t = (byte)(v.Tint * wet), g = (byte)(v.Tint * 0.86f * wet);
         var c = FxMath.Rgba32(t, g, g, v.Alpha);
         if (v.Tint == 255) { byte w = (byte)(255f * wet); c = FxMath.Rgba32(w, w, w, v.Alpha); }
-        for (int i = 0; i < v.C.Length; i++) v.C[i] = c;
+        v.SoakShown = v.Soak;
+        if (!Marked(v))
+        {
+            for (int i = 0; i < v.C.Length; i++) v.C[i] = c;
+            return;
+        }
+        PaintMarks(v, c);
     }
 
     private static void Line(GameObject go, params float[] xy)
@@ -813,6 +824,7 @@ internal static class FuneralHall
         if (_creepA && !deco) _creepA.enabled = false;
         if (_creepB && !deco) _creepB.enabled = false;
         foreach (var p in Portraits) if (p && p.enabled != deco) p.enabled = deco;
+        AnnexFire.Hide(!deco);
         foreach (var (p, _, _) in Standing) if (p && p.enabled != deco) p.enabled = deco;
     }
 
@@ -1041,6 +1053,8 @@ internal static class FuneralHall
             v.Dirty = false;
         }
         TickDark(x, y);
+        TickSoak(now);
+        AnnexFire.Tick();
         Flicker(now);
         Smoke(now);
         RiteSound(now);

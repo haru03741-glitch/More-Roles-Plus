@@ -45,7 +45,8 @@ internal static class Annex
         public System.Action<float, float> Frame; // 絵がある間は毎 tick (自分の足元)。布など、人に合わせて動く物を進める
         // 誰かが入り口を越えた (全員の端末で): その人・入り口の番号 (使い手が運んだ人は OwnerDoor)・入ったか・自分か
         public System.Action<byte, byte, bool, bool> Passed;
-        // 空間の中に損傷が当たった (全員の端末で同じ順に)。地形の地図は空間に届かないので、反応は使い手が持つ
+        // 空間が開いている間の損傷 (全員の端末で同じ順に)。空間の外 (船) の物も渡す (入り口の幕が爆風や水に反応する)。
+        // 地形の地図は空間に届かないので、空間の中の反応は使い手が持つ
         public System.Action<ResolvedDamage> Damaged;
         // 船の地形の絵 (爆発の粒・煙・水漏れなど) を空間の中に出す時の奥行き (NaN = 出さない)。
         // 船の絵の奥行きは最寄りの部屋の絵から決まり、空間の床の絵より奥になって隠れるので、空間が自分の床の手前を渡す
@@ -181,10 +182,10 @@ internal static class Annex
         return false;
     }
 
-    // 損傷の列で、空間の中に当たった件 (全員の端末で同じ順に・TerrainSync.AfterApply から)。開いていなければ何もしない
+    // 損傷の列の全部 (全員の端末で同じ順に・TerrainSync.AfterApply から)。開いていなければ何もしない
     internal static void Damaged(in ResolvedDamage r)
     {
-        if (_phase is Phase.None || _venue?.Damaged == null || !InAnyRoom(_venue, r.Position.x, r.Position.y, 0f)) return;
+        if (_phase is Phase.None || _venue?.Damaged == null) return;
         try { _venue.Damaged(r); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Annex.Damaged: {e}"); }
     }
