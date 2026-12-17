@@ -79,6 +79,7 @@ public sealed class Abyss : RoleBase
     private bool _rite;
     private float _riteEnds;       // Time.time
     private float _riteDelay;      // 会場の中の爆発で遅れた秒の合計 (全員の端末で同じ・Delay で足す)
+    private float _hostDelayAt = -10f, _hostDelayRecent; // ホスト: 最後に遅れを送った時刻と、その前後 DelayInFlight 秒に送った合計
     private bool _riteBlocked;     // 引き剥がされた・自分でやめた後、次の会議が終わるまで儀式はできない
     private float _peel;           // 綱引きの目盛り (0 = 根付いている・1 = 剥がれる)
     private int _peelCount;
@@ -469,6 +470,8 @@ public sealed class Abyss : RoleBase
             a._riteEnds = Time.time + len;
             a._hostRiteStart = Time.time;
             a._riteDelay = 0f;
+            a._hostDelayAt = -10f;
+            a._hostDelayRecent = 0f;
             a._riteAt = p.GetTruePosition(); // 会場へ移る前の所
             Hearing.Self("rite_orin", 0.8f);
             PortKit.Notice(new Text("Abyss.RiteAlarm").With("s", (int)len).ToString());
@@ -517,11 +520,17 @@ public sealed class Abyss : RoleBase
     private const float BlastDelayMax = 3f;     // 深淵の真横で一番大きい爆発の時の秒
     private const float BlastDelayReach = 4.5f; // 爆発の縁からこの距離で 0
     private const float BlastDelayCap = 0.4f;   // 1 回の儀式で足せる合計 (儀式の長さに対する割合)
+    // 残りがこれより短い時は遅らせない。遅れが持ち主へ届く前にボタンが切れると、持ち主は元の時刻で完遂を頼み、
+    // ホストは遅れを足した時刻で早すぎと見て止めてしまう (爆発で儀式が止まる) ので、届くまでの間を残す
+    private const float BlastDelayLate = 2.5f;
+    // 遅れを送ってからこの秒の間は、持ち主にまだ届いていないかもしれない分として、完遂の早すぎの判定から除く (遅い回線)
+    private const float DelayInFlight = 2f;
 
     [HostOnly]
     private void OnTerrainBroken(TerrainBrokenEvent e)
     {
         if (e.Kind != Terrain.DamageKind.Explosion || !_rite || !PortKit.Alive(Player) || MeetingHud.Instance) return;
+        if (_riteEnds - Time.time < BlastDelayLate) return;
         Vector2 at = Player.GetTruePosition();
         // 会場の中の深淵だけ (ボットは幕を通らずにホストが運ぶので、入った記録でなく位置で見る)
         if (!Annex.Covers(at.x, at.y) || !Annex.Covers(e.Position.x, e.Position.y)) return;
@@ -532,6 +541,9 @@ public sealed class Abyss : RoleBase
         float add = FxMath.Min(BlastDelayMax * near * (0.5f + 0.5f * size), RiteSeconds * BlastDelayCap - _riteDelay);
         if (add < 0.1f) return;
         add = System.MathF.Round(add * 10f) / 10f;
+        if (Time.time - _hostDelayAt > DelayInFlight) _hostDelayRecent = 0f;
+        _hostDelayRecent += add;
+        _hostDelayAt = Time.time;
         DelayCall.Send((PlayerId, add));
         OnDelay(PlayerId, add);
     }
@@ -555,7 +567,8 @@ public sealed class Abyss : RoleBase
         {
             if (RoleState.Of(sender) is not Abyss a || a.PlayerId != id || !a._rite || !PortKit.Alive(sender)) return;
             // 客の時計との差を見込んでも、始めてから短すぎる完遂は通さない (儀式は止める)
-            if (Time.time - a._hostRiteStart < RiteSeconds + a._riteDelay - 1.5f) { a.HostHalt(); return; }
+            float inFlight = Time.time - a._hostDelayAt <= DelayInFlight ? a._hostDelayRecent : 0f;
+            if (Time.time - a._hostRiteStart < RiteSeconds + a._riteDelay - inFlight - 1.5f) { a.HostHalt(); return; }
             // まだ明かしていない上乗せの生贄の場も明かす (戦いの間に断てるように)
             Captive.HostShowSites();
             DoneCall.Send(id);

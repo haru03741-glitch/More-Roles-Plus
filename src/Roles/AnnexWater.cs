@@ -18,18 +18,20 @@ internal static class AnnexWater
 {
     private const int MaxRooms = 4;
     private const float Probe = 0.45f;       // 幕の線から外へこれだけ出た所の深さを読む
-    private const float Flow = 1.1f;         // 口の幅 1・水位の差 1 で 1 秒に入る量の係数 (堰の式: 幅 × 差 × √差)
+    // 口の幅 1・水位の差 1 で 1 秒に入る量の係数 (堰の式: 幅 × 差 × √差)。外が深ければ、儀式の間に足が着かなくなるまで溜まる速さ
+    private const float Flow = 3f;
     private const float FrontSpeed = 1.7f;   // 前線が広がる速さ (単位/秒)
     private const float Dry = 0.01f;         // これより浅くなったら乾いた扱い
     private const float RushNear = 1.4f;     // 口からこの距離の中は、流れ込む向きへ流れる
     private const float RushMax = 1.6f;      // 口の流れの速さの上限 (単位/秒)
     private const float CloseDrain = 2.5f;   // 閉じる間に引く速さ (1/秒)
+    internal const float FrontCover = 12f;    // 前線がこれだけ広がれば部屋を覆いきる (部屋の対角より長い)
 
     private static readonly float[] Level = new float[MaxRooms];
     private static readonly float[] Front = new float[MaxRooms];   // 前線の半径 (< 0 = 乾いている)
     private static readonly Vector2[] Origin = new Vector2[MaxRooms];
     private static readonly float[] DoorQ = new float[Annex.MaxDoors]; // 口ごとの今の流れ (量/秒・正 = 入る)
-    private static float _maxLevel;
+    private static readonly float[] Drawn = new float[MaxRooms]; // 最後に絵へ知らせた時の部屋ごとの水位
 
     // どこかの部屋に水がある (読み口の前の早い判定)
     internal static bool Wet;
@@ -41,10 +43,9 @@ internal static class AnnexWater
 
     internal static void Reset()
     {
-        for (int i = 0; i < MaxRooms; i++) { Level[i] = 0f; Front[i] = -1f; }
+        for (int i = 0; i < MaxRooms; i++) { Level[i] = 0f; Front[i] = -1f; Drawn[i] = 0f; }
         System.Array.Clear(DoorQ, 0, DoorQ.Length);
         Wet = false;
-        _maxLevel = 0f;
         Version++;
     }
 
@@ -54,8 +55,7 @@ internal static class AnnexWater
         if (v == null || v.FloorW <= 0f || v.FloorH <= 0f) return;
         int rooms = FxMath.Min(v.Rooms.Length, MaxRooms);
         float area = v.FloorW * v.FloorH;
-        bool any = false;
-        float before = _maxLevel;
+        bool any = false, changed = false;
         if (closing)
         {
             for (int r = 0; r < rooms; r++) Level[r] *= FxMath.Max(0f, 1f - CloseDrain * dt);
@@ -85,18 +85,18 @@ internal static class AnnexWater
                 }
             }
         }
-        _maxLevel = 0f;
         for (int r = 0; r < rooms; r++)
         {
-            if (Front[r] < 0f) continue;
-            if (Level[r] < Dry * 0.5f) { Front[r] = -1f; Level[r] = 0f; continue; }
+            if (Front[r] < 0f) { changed |= Drawn[r] != 0f; Drawn[r] = 0f; continue; }
+            if (Level[r] < Dry * 0.5f) { Front[r] = -1f; Level[r] = 0f; changed |= Drawn[r] != 0f; Drawn[r] = 0f; continue; }
             Front[r] += FrontSpeed * dt;
             any = true;
-            _maxLevel = FxMath.Max(_maxLevel, Level[r]);
+            // 前に絵へ知らせた水位から 1/64 単位動いたか、前線がまだ部屋を覆っていなければ描き直させる
+            if (FxMath.Abs(Level[r] - Drawn[r]) > 1f / 64f) { Drawn[r] = Level[r]; changed = true; }
+            if (Front[r] - FrontSpeed * dt < FrontCover) changed = true;
         }
         Wet = any;
-        // 1/64 単位変わるか、前線が部屋を覆うまでは絵を描き直させる
-        if (FxMath.Abs(_maxLevel - before) > 1f / 64f || any && Front[0] < 12f) Version++;
+        if (changed) Version++;
     }
 
     // 空間の中の点の水の深さ (単位) と流れ (単位/秒)。部屋の外・乾いた所は 0

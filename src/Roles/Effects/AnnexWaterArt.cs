@@ -188,6 +188,7 @@ internal static class AnnexWaterArt
         byte rDepth = (byte)FxMath.Clamp(level * 1024f / DeepScale * 255f, 1f, 255f);
         float lvl64 = level * 64f;
         float x0 = o.X - m.Ox * inv, y0 = o.Y - m.Oy * inv;
+        bool covered = front >= AnnexWater.FrontCover; // 前線が部屋を覆いきった後は距離を測らない
         fixed (byte* z = m.Z) fixed (byte* px = o.Px)
         {
             int i = 0;
@@ -199,11 +200,13 @@ internal static class AnnexWaterArt
                     byte h = z[i];
                     byte* p = px + i * 4;
                     if (h == 255 || h >= lvl64) { p[0] = p[1] = p[2] = p[3] = 0; continue; }
-                    // 床より高い画素は、その高さの分だけ奥 (画面の上) に描かれているので、足元の床の位置で前線と比べる
-                    float hz = h * (1f / 64f);
-                    float wx = x0 + (x + 0.5f) * inv, fy = wy - hz * 0.815f - from.y, fx = wx - from.x;
-                    float d = System.MathF.Sqrt(fx * fx + fy * fy);
-                    float wet = FxMath.Clamp01((front - d) / FrontSoft + 0.5f);
+                    float hz = h * (1f / 64f), wet = 1f;
+                    if (!covered)
+                    {
+                        // 床より高い画素は、その高さの分だけ奥 (画面の上) に描かれているので、足元の床の位置で前線と比べる
+                        float wx = x0 + (x + 0.5f) * inv, fy = wy - hz * 0.815f - from.y, fx = wx - from.x;
+                        wet = FxMath.Clamp01((front - System.MathF.Sqrt(fx * fx + fy * fy)) / FrontSoft + 0.5f);
+                    }
                     if (wet <= 0f) { p[0] = p[1] = p[2] = p[3] = 0; continue; }
                     p[0] = rDepth;
                     p[1] = 255;
