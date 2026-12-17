@@ -388,6 +388,7 @@ internal static class Annex
         Doors.Clear();
         AnnexWater.Reset();
         AnnexWaterArt.Clear();
+        AnnexFire.Clear();
         Plugin.Logger.LogInfo("[Annex] shut");
         try { venue?.Closed?.Invoke(); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Annex.Closed: {e}"); }

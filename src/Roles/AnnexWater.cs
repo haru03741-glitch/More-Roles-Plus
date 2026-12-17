@@ -124,23 +124,37 @@ internal static class AnnexWater
         if (changed) Version++;
     }
 
-    // 口の際の水の深さ (際は外と同じ・奥へ行くほど浅い。口の幅の中は内へまっすぐ、脇は丸く広がる)
-    internal static float LipAt(Annex.Venue v, int room, float x, float y, out float wet)
+    // 部屋 room の濡れている口を、際の水を読む前に配列へ写す (絵は画素ごとに読むので、口の割り出しは 1 回だけ)。口の数を返す
+    private static readonly float[] LmX = new float[Annex.MaxDoors], LmY = new float[Annex.MaxDoors], LmIx = new float[Annex.MaxDoors],
+        LmIy = new float[Annex.MaxDoors], LmHalf = new float[Annex.MaxDoors], LmReach = new float[Annex.MaxDoors];
+    internal static int PrepLips(Annex.Venue v, int room)
     {
-        wet = 0f;
-        if (!AnyLip) return 0f;
-        float depth = 0f;
+        if (!AnyLip || v == null) return 0;
+        int n = 0;
         var doors = Annex.OpenDoors;
         for (int i = 0; i < doors.Count && i < Lip.Length; i++)
         {
-            float reach = Lip[i];
-            if (doors[i].Room != room || reach <= 0f) continue;
+            if (doors[i].Room != room || Lip[i] <= 0f) continue;
             var m = Annex.Mouth(v, room, doors[i].Dir);
-            Annex.Into(m.Dir, out float ix, out float iy);
-            float dx = x - m.X, dy = y - m.Y;
-            float b = dx * ix + dy * iy;
-            if (b < -0.05f) continue;
-            float a = FxMath.Abs(dx * iy - dy * ix) - m.Half;
+            Annex.Into(m.Dir, out LmIx[n], out LmIy[n]);
+            LmX[n] = m.X; LmY[n] = m.Y; LmHalf[n] = m.Half; LmReach[n] = Lip[i];
+            n++;
+        }
+        return n;
+    }
+
+    // 口の際の水の深さ (際は外と同じ・奥へ行くほど浅い。口の幅の中は内へまっすぐ、脇は丸く広がる)。n = PrepLips の返した数
+    internal static float LipAt(int n, float x, float y, out float wet)
+    {
+        wet = 0f;
+        float depth = 0f;
+        for (int k = 0; k < n; k++)
+        {
+            float dx = x - LmX[k], dy = y - LmY[k], reach = LmReach[k];
+            float b = dx * LmIx[k] + dy * LmIy[k];
+            if (b < -0.05f || b > reach + LipSoft) continue;
+            float a = FxMath.Abs(dx * LmIy[k] - dy * LmIx[k]) - LmHalf[k];
+            if (a > reach + LipSoft) continue;
             float d = a > 0f ? System.MathF.Sqrt(a * a + b * b) : FxMath.Max(b, 0f);
             float w = FxMath.Clamp01((reach - d) / LipSoft);
             float dep = reach / LipReach * FxMath.Clamp01(1f - d / reach);
@@ -159,7 +173,7 @@ internal static class AnnexWater
         if (!Wet || v == null) return 0f;
         int r = Annex.RoomAt(v, p.x, p.y);
         if (r < 0 || r >= MaxRooms) return 0f;
-        float lip = LipAt(v, r, p.x, p.y, out _);
+        float lip = LipAt(PrepLips(v, r), p.x, p.y, out _);
         float depth = 0f;
         if (Front[r] >= 0f)
         {

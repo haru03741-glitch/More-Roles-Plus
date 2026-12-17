@@ -229,9 +229,8 @@ internal static class AnnexWaterArt
         if (o?.Sr == null) return;
         float level = AnnexWater.LevelOf(room), front = AnnexWater.FrontOf(room);
         bool pool = level > 0f && front >= 0f;
-        var venue = Annex.Current;
-        bool lips = AnnexWater.AnyLip && venue != null;
-        if (!pool && !lips)
+        int lips = AnnexWater.PrepLips(Annex.Current, room);
+        if (!pool && lips == 0)
         {
             if (o.Shown) { o.Sr.enabled = false; o.Shown = false; }
             return;
@@ -268,9 +267,9 @@ internal static class AnnexWaterArt
                             wet = FxMath.Clamp01((front - System.MathF.Sqrt(fx * fx + fy * fy)) / FrontSoft + 0.5f);
                         }
                     }
-                    if (lips && h <= top)
+                    if (lips > 0 && h <= top)
                     {
-                        float ld = AnnexWater.LipAt(venue, room, x0 + (x + 0.5f) * inv, wy, out float lw);
+                        float ld = AnnexWater.LipAt(lips, x0 + (x + 0.5f) * inv, wy, out float lw);
                         if (lw > 0f && (wet <= 0f || level < ld))
                         {
                             p[0] = (byte)FxMath.Clamp(FxMath.Max(ld, 0.02f) * filmScale, 1f, 255f);
