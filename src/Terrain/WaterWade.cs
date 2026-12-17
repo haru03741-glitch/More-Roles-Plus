@@ -26,7 +26,7 @@ internal static class WaterWade
         public SpriteRenderer Sr;
         public MaterialPropertyBlock Block;
         public float Depth = -1f, Base;
-        public bool Shown;
+        public bool Shown, Still; // Still = 別の空間の水の色 (色の無い澄んだ水) に切り替えてある
     }
 
     // 溺れている人: 水面に顔を出す/沈むのを、足元の深さに足す分 (毎フレーム) で見せる。Hide = 覆いを出さない (横たわった体は別の描き方)
@@ -124,9 +124,16 @@ internal static class WaterWade
             if (!w.Shown) { w.Go.SetActive(true); w.Shown = true; }
             // マップの外の別の空間の水は、そこの灯りの色 (床の水と同じ)
             Vector2 at = pc.GetTruePosition();
-            var tint = Roles.AnnexWater.Wet && Roles.Annex.InArea(at.x, at.y) ? Roles.AnnexWaterArt.TintAt(at) : Color.white;
+            bool still = Roles.AnnexWater.Wet && Roles.Annex.InArea(at.x, at.y);
+            var tint = still ? Roles.AnnexWaterArt.TintAt(at) : Color.white;
             if (w.Sr.color != tint) w.Sr.color = tint;
             d = FxMath.Max(0f, d + Extra[id]);
+            if (still != w.Still)
+            {
+                w.Still = still;
+                Roles.AnnexWaterArt.SetStill(w.Block, still, MrpBundle.WadeMaterial);
+                w.Depth = -1f; // 下で書き直す
+            }
             if (MathF.Abs(d - w.Depth) < DepthStep) continue;
             w.Depth = d;
             w.Block.SetFloat(DepthId, d);

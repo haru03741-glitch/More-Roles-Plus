@@ -104,11 +104,40 @@ internal static class AnnexWaterArt
             o.Block.SetTexture(FloorTexId, o.Floor);
             o.Block.SetFloat(FloorOnId, 1f);
             o.Block.SetTexture(FlowTexId, _flow);
+            StillWater(o.Block);
             o.Sr.SetPropertyBlock(o.Block);
             _rooms[i] = o;
         }
         _version = -1;
         Paint();
+    }
+
+    // 船の水の色 (明るい船の照明の下の青いプール) は使わない。暗い部屋に流れ込んだ水は自分の色をほとんど持たず、
+    // 浅い所は床が透け、深い所は暗く濁るだけで、色は部屋の灯りの映り込み (Tints を頂点の色で掛ける) から来る。
+    // 青を下地にすると赤い灯りを掛けた時に紫になる。水面の揺れの映り込み (光の網) は水だと読める手がかりなので残し、直射の光が無いぶん弱める
+    private static readonly int ShallowId = Shader.PropertyToID("_Shallow"), DeepId = Shader.PropertyToID("_Deep"), AbyssId = Shader.PropertyToID("_Abyss");
+    private static readonly int OutlineId = Shader.PropertyToID("_Outline"), RimId = Shader.PropertyToID("_Rim");
+    private static readonly int CausticId = Shader.PropertyToID("_Caustic"), ShaftId = Shader.PropertyToID("_Shaft");
+    // 泳ぐ体の水も同じ色にする (外の船の水へ戻ったら、材質の色へ戻す)
+    internal static void SetStill(MaterialPropertyBlock b, bool still, Material ship)
+    {
+        if (still) { StillWater(b); return; }
+        if (!ship) return;
+        foreach (int id in ColorIds) b.SetColor(id, ship.GetColor(id));
+        b.SetFloat(CausticId, ship.GetFloat(CausticId));
+        b.SetFloat(ShaftId, ship.GetFloat(ShaftId));
+    }
+    private static readonly int[] ColorIds = { ShallowId, DeepId, AbyssId, OutlineId, RimId };
+
+    private static void StillWater(MaterialPropertyBlock b)
+    {
+        b.SetColor(ShallowId, FxMath.Rgba(0.42f, 0.45f, 0.45f, 0.5f));
+        b.SetColor(DeepId, FxMath.Rgba(0.16f, 0.18f, 0.18f, 0.82f));
+        b.SetColor(AbyssId, FxMath.Rgba(0.04f, 0.04f, 0.045f, 0.95f));
+        b.SetColor(OutlineId, FxMath.Rgba(0.08f, 0.08f, 0.08f, 0.85f));
+        b.SetColor(RimId, FxMath.Rgba(1f, 0.96f, 0.9f, 0.8f));
+        b.SetFloat(CausticId, 0.14f);
+        b.SetFloat(ShaftId, 0.3f);
     }
 
     private static Texture2D FloorMask(Map m)
