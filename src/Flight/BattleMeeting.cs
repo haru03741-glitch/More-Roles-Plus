@@ -281,15 +281,16 @@ internal static class BattleMeeting
         if (out3D) Arena.RehideHud();
         bool rush = Battle.Active && exiled != null && exiled.PlayerId == seat;
         Place(rush);
-        // 操縦者が追放されて席が空いた: 船の中の人に、操縦席の警報
-        if (rush && Battle.LocalInShip) Fx.Hearing.Self("battle_pilot_lost", 0.55f);
+        // 操縦者が追放されて席が空いた: 船の中の人に、操縦席の警報 (会議の画面が消えてから鳴らす。残っている間は音を鳴らさない)
+        if (rush && Battle.LocalInShip) PortKit.After(0.4f, () => { if (Battle.LocalInShip) Fx.Hearing.Self("battle_pilot_lost", 0.55f); });
         string said = exiled != null ? new Text("Battle.Meeting.Exiled").With("name", exiled.PlayerName) : new Text("Battle.Meeting.NoExile");
         if (rush) said += "\n" + new Text("Battle.Meeting.Rush");
         if (!out3D) PortKit.Notice(said);
         Last = $"exiled={(exiled != null ? exiled.PlayerId : 255)} rush={rush}";
         Plugin.Logger.LogInfo($"battle meeting: close {Last}");
         Clear();
-        if (!out3D) Rules.GameRules.ShowReport();
+        // 会議の画面が消えてから戻す (同じフレームではまだ残っていて、戻す処理が何もしない)
+        if (!out3D) PortKit.After(0.3f, Rules.GameRules.ShowReport);
     }
 
     // 閉じる途中で落ちた時の最後の手当て
