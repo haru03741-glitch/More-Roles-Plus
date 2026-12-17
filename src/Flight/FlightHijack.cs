@@ -50,18 +50,20 @@ internal static class FlightHijack
         if (_on && mode != _mode) End();
         if (mode == Off) return;
         if (!_on && !Begin(mode, now)) return;
-        if (_mode == BarOnly)
+        if (now >= _visAt)
         {
-            // 本編の棒の欄が隠れている間 (会議・HUD を隠す場面) は一緒に隠す (0.1 秒ごとに見る)
-            if (now >= _visAt)
+            _visAt = now + 0.1f;
+            // 試合を抜けると HUD ごと棒の欄と一覧が消える (End で片付くより先にここへ来る)。0.1 秒ごとに見る
+            if (!_root || !_hud) { End(); return; }
+            // 本編の棒の欄が隠れている間 (会議・HUD を隠す場面) は一緒に隠す
+            if (_mode == BarOnly)
             {
-                _visAt = now + 0.1f;
                 bool vis = _hud.TaskStuff && _hud.TaskStuff.activeInHierarchy;
                 if (vis != _vis) { _vis = vis; _root.SetActive(vis); }
             }
         }
         // 本編がタスクの一覧を書き直さないように、書き直しの間隔の時計を止めておく
-        else _hud.taskDirtyTimer = 0f;
+        if (_mode != BarOnly) _hud.taskDirtyTimer = 0f;
 
         float t = now - _t0, dt = Time.deltaTime;
         float hp = DebugHp >= 0f ? DebugHp : Battle.MonsterMax > 0f ? FxMath.Clamp01((Spar.On ? Spar.MonsterHp : Battle.MonsterHp) / Battle.MonsterMax) : 0f;
