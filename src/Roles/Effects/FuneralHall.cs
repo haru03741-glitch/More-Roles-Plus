@@ -168,7 +168,9 @@ internal static partial class FuneralHall
         foreach (var d in doors)
         {
             Curtain(root, d, false);
-            ShipDark(root, d, Veils[Veils.Count - 1]);
+            var sv = Veils[Veils.Count - 1];
+            ShipDark(root, d, sv);
+            Beyond(root, d, sv);
         }
     }
 
@@ -534,6 +536,13 @@ internal static partial class FuneralHall
         internal bool OutNear, DarkOn;
         internal byte DarkA = 255;
         internal int Idle;
+        // 船の入り口の幕の裾の下から見える物 (FuneralHall.Gap.cs): 向こうの床の板・赤い逆光の板・水・漏れる光
+        internal SpriteRenderer Plate, PlateRed, PlateWet, Leak;
+        internal byte Room;
+        internal float BeyondA = 1f, LeakOut, LeakZ, LeakK, WetK; // LeakK・WetK = 灯りを掛ける前の濃さ
+        internal bool LeakOn, WetOn;
+        internal Transform LeakT;
+        internal Vector3 LeakScale, LeakLossy;
     }
 
     private static readonly List<Veil> Veils = new();
@@ -798,6 +807,7 @@ internal static partial class FuneralHall
             SetShade(v, veil < 0.4f);
             // 幕の向こうの闇は、布が固まるにつれて濃くなる (溶ける時は薄れる)
             if (v.DarkMesh) PaintDark(v, (byte)(255f * (1f - FxMath.Clamp01(veil / 0.4f))));
+            FadeBeyond(v, veil);
         }
         SetLit(lit);
     }
@@ -957,6 +967,7 @@ internal static partial class FuneralHall
         }
         foreach (var (p, room, red) in Standing)
             if (p) p.color = red ? FxMath.Rgba(dim, dim, dim, _redness) : Soaked(0f, room != RiteRoom ? _lamp : _blackout ? 0.04f : _lamp + (1f - _lamp) * _redness, 1f);
+        BeyondLightAll();
     }
 
     private static Color Soaked(float red, float lamp, float a) =>
@@ -1089,6 +1100,7 @@ internal static partial class FuneralHall
                     // 襞の明るさは動いている間と、平らに戻った 1 回だけ塗り直す
                     if (v.Folded || folded) { Paint(v); v.Mesh.colors32 = v.C; v.Painted = true; }
                 }
+                if ((object)v.Leak != null) TickBeyond(v); // 参照だけを見る (毎 tick の生存確認を呼ばない・閉じる時は Veils ごと作り直す)
             }
             v.Live = live;
             v.Dirty = false;
