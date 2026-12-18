@@ -188,7 +188,7 @@ public sealed class Witch : RoleBase
         if (Spelled.Count == 0) return;
         Witch alive = null;
         foreach (var r in RoleState.All)
-            if (r is Witch w && PortKit.Alive(w.Player)) { alive = w; break; }
+            if (r is Witch w && PortKit.Counted(w.Player)) { alive = w; break; }
         if (alive != this)
         {
             // 生きているウィッチがいない: 呪いは解ける (客の ☆ と選べない印も消す・2 人目のウィッチは先頭の Count == 0 で帰る)
@@ -196,11 +196,11 @@ public sealed class Witch : RoleBase
             return;
         }
         var ids = new List<byte>(Spelled);
-        Spelled.Clear();
+        ClearSpells();
         foreach (var id in ids)
         {
             var p = PortKit.ById(id);
-            if (!PortKit.Alive(p)) continue;
+            if (!PortKit.Alive(p)) continue; // 囚われの人の呪いは残り、戻った後の会議の終わりに効く
             // 守り (守護者の身代わりなど) は試合中のキルと同じく通す。ウィッチ自身の「普通のキル無し」で断らないよう能力の印を付けて聞く
             string no;
             UchuKit.AbilityKill = PlayerId;
@@ -212,7 +212,10 @@ public sealed class Witch : RoleBase
     }
 
     private static readonly RemoteCall<byte> ClearCall = new("Witch.Clear", Route.HostToAll,
-        (w, _) => w.Write((byte)0), r => r.ReadByte(), (_, _) => Spelled.Clear());
+        (w, _) => w.Write((byte)0), r => r.ReadByte(), (_, _) => ClearSpells());
+
+    // 呪いを解く。囚われの人の分は、戻るまで残す (全員の端末で同じに残る)
+    private static void ClearSpells() => Spelled.RemoveWhere(id => !Captive.Is(id));
 
     [HostOnly]
     private void OnBeforeMurder(BeforeMurderEvent e)

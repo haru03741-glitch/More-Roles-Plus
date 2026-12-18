@@ -126,7 +126,7 @@ public sealed class Shaman : RoleBase
     // 降霊が成功した時点の、生きている非クルーメイトの数 (と、タスクを終えていれば役職名) で結果を確定する
     private void MakeResult()
     {
-        var others = RoleState.All.Where(r => PortKit.Alive(r.Player) && !UchuKit.TrueCrew(r.Player)).ToList();
+        var others = RoleState.All.Where(r => PortKit.Counted(r.Player) && !UchuKit.TrueCrew(r.Player)).ToList();
         string text = new Text("Shaman.Result").With("n", others.Count).ToString();
         string mark = others.Count.ToString();
         if (ResultViewAlivePlayers) text += "\n" + new Text("Shaman.ResultAlive").With("n", PortKit.AliveCount()).ToString();

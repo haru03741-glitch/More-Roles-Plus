@@ -324,7 +324,7 @@ public static class PortKit
     {
         int n = 0;
         foreach (var p in PlayerControl.AllPlayerControls)
-            if (p && p.Data != null && !p.Data.IsDead && !p.Data.Disconnected) n++;
+            if (Counted(p)) n++; // 囚われの人も数える
         return n;
     }
 

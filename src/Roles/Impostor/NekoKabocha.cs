@@ -57,7 +57,7 @@ public sealed class NekoKabocha : RoleBase
     {
         bool impostorAlive = false;
         foreach (var p in PlayerControl.AllPlayerControls)
-            if (PortKit.Alive(p) && PortKit.IsImpostor(p) && p.PlayerId != PlayerId) { impostorAlive = true; break; }
+            if (PortKit.Counted(p) && PortKit.IsImpostor(p) && p.PlayerId != PlayerId) { impostorAlive = true; break; }
         if (impostorAlive && !ExileEmbroil) return;
         var pool = new List<PlayerControl>();
         foreach (var id in _voters) { var p = PortKit.ById(id); if (PortKit.Alive(p)) pool.Add(p); }

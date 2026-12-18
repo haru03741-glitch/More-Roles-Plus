@@ -35,6 +35,21 @@ public static class Captive
     // 本物の幽霊か (幽霊だけに見せる・聞かせる物はこれで分ける。囚われの人は戻るので、幽霊の見聞きを持ち帰らせない)
     public static bool TrueGhost(PlayerControl p) => p && p.Data != null && p.Data.IsDead && !Is(p.PlayerId);
 
+    // 本当に死んでいる (囚われでも切断でもない)
+    public static bool TrulyDead(PlayerControl p) => p && p.Data != null && p.Data.IsDead && !p.Data.Disconnected && !Is(p.PlayerId);
+
+    // ホストの端末でだけ: 囚われている間に相方が倒れていた人に、戻って出てくる演出の後で後を追わせる
+    internal static void HostFollowAfterRise(PlayerControl who)
+    {
+        if (!AmHost || !who) return;
+        PortKit.After(RiseSec + 0.3f, () =>
+        {
+            if (!PortKit.Alive(who)) return;
+            if (MeetingHud.Instance || ExileController.Instance) PortKit.HostVanish(who, who, PortKit.Harm.Fated);
+            else PortKit.HostSuicide(who);
+        });
+    }
+
     internal static string HeaderText => new Text("Captive.Header").ToString();
 
     // 自分が囚われている
@@ -261,6 +276,8 @@ public static class Captive
         if (!AmHost || !Taken.TryGetValue(id, out var e)) return;
         Vector2 at = e.HasAt ? e.At : Fallback(id);
         if (e.Shown && StepOut != null) at = StepOut(at);
+        // 囚われている間に、戻る所へ壁や台や瓦礫が置かれていたら、近くの歩ける所へずらす
+        if (Terrain.SolidMap.Valid && !Terrain.TrickWall.FreeForPushWall(at) && Terrain.SolidMap.NearestFloor(at.x, at.y, 1.5f, 0.3f, out var open)) at = open;
         FreeCall.Send((id, at.x, at.y));
         OnFree(id, at);
         // ダミーには自分で立ち位置を決める端末が無い
@@ -310,6 +327,7 @@ public static class Captive
         Plugin.Logger.LogInfo($"[Captive] free {id} at {at.x:F2},{at.y:F2}");
         try { OnFreed?.Invoke(id, at); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Captive.OnFreed: {e}"); }
+        if (PortKit.Alive(p)) Events<CaptiveFreedEvent>.Run(new CaptiveFreedEvent { PlayerId = id });
     }
 
     // ホストの端末でだけ: 囚われの人を戻さずに、死んだまま記録を外す (化物に与した人が棺ごと連れて行かれる)

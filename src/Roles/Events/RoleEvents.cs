@@ -105,6 +105,12 @@ public sealed class TerrainKilledEvent : GameEvent, IPlayerEvent
     }
 }
 
+// 囚われの人が生きて戻った (全員の端末で)。PlayerId = 戻った人。時戻しや蘇生の命令で戻った時は起きない
+public sealed class CaptiveFreedEvent : GameEvent, IPlayerEvent
+{
+    public byte PlayerId { get; internal set; }
+}
+
 // 会議で追放された
 public sealed class PlayerExiledEvent : GameEvent, IPlayerEvent
 {

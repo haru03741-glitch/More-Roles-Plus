@@ -308,6 +308,13 @@ public sealed class Spectre : RoleBase
     [HostOnly, OnlyMine]
     private void OnExiled(PlayerExiledEvent e) => Follow(true);
 
+    // 囚われている間にスペクターが倒れていた仲間は、戻った時に後を追う
+    [HostOnly]
+    private void OnFreed(CaptiveFreedEvent e)
+    {
+        if (_team.Contains(e.PlayerId) && Captive.TrulyDead(Player)) Captive.HostFollowAfterRise(PortKit.ById(e.PlayerId));
+    }
+
     private void Follow(bool exiled)
     {
         foreach (var id in _team)

@@ -58,7 +58,7 @@ public static class SuddenDeath
             if (p == null) continue;
             bool has = RoleState.Of(p.PlayerId) != null;
             if (has) assigned++;
-            if (p.Disconnected || p.IsDead) continue;
+            if (p.Disconnected || (p.IsDead && !Roles.Captive.Is(p.PlayerId))) continue; // 囚われの人は残っている人に数える
             if (!has) continue; // 観戦の人など
             alive++;
             last = p.PlayerId;

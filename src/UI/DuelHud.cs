@@ -80,7 +80,7 @@ internal static partial class DuelHud
         // 大きなバーの相手が倒れた: K.O. を出し、見せ切ってから並べ直す (小さなバーは空けて並べ直すだけ)。
         // 倒れたかは抜ける前の体力で見る (本編の死亡の知らせはこの電文より後に届くことがある)
         var p = GameData.Instance ? GameData.Instance.GetPlayerById(id) : null;
-        if (slot == SlotR0 && (Duel.LeftHp == 0 || p != null && p.IsDead))
+        if (slot == SlotR0 && (Duel.LeftHp == 0 || p != null && p.IsDead && !Roles.Captive.Is(id)))
         {
             _rightHp = 0f;
             _koT = Time.time;

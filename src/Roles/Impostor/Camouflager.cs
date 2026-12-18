@@ -75,7 +75,7 @@ public sealed class Camouflager : RoleBase
         {
             var who = new System.Collections.Generic.List<byte>();
             foreach (var p in PlayerControl.AllPlayerControls)
-                if (p && p.Data != null && !p.Data.IsDead && !p.Data.Disconnected) who.Add(p.PlayerId);
+                if (PortKit.Counted(p)) who.Add(p.PlayerId); // 囚われの人も入れる (掛けている間に戻って来ても同じ見た目)
             // 自分以外の姿になるよう、並べ替えて 1 つずらす (2 人以上なら誰も自分の姿のままにならない)
             for (int i = who.Count - 1; i > 0; i--) { int j = Random.Range(0, i + 1); (who[i], who[j]) = (who[j], who[i]); }
             for (int i = 0; i < who.Count; i++)
@@ -89,7 +89,7 @@ public sealed class Camouflager : RoleBase
             // [人の番号, 色の番号] の組。選ぶ色はみんな同じ色、ばらばらは原作どおり自分の色以外の誰かの色を人ごとに
             var all = new System.Collections.Generic.List<(byte id, byte color)>();
             foreach (var p in PlayerControl.AllPlayerControls)
-                if (p && p.Data != null && !p.Data.IsDead && !p.Data.Disconnected) all.Add((p.PlayerId, (byte)p.Data.DefaultOutfit.ColorId));
+                if (PortKit.Counted(p)) all.Add((p.PlayerId, (byte)p.Data.DefaultOutfit.ColorId));
             foreach (var (id, own) in all)
             {
                 byte c = (byte)PickColor.Value;
@@ -139,8 +139,8 @@ public sealed class Camouflager : RoleBase
         for (int i = 2; i + 1 < plan.Length; i += 2) map[plan[i]] = plan[i + 1];
         foreach (var p in PlayerControl.AllPlayerControls)
         {
-            // 掛ける時は生きている人だけ、戻す時は途中で死んだ人も戻す。自分の姿に揃える時は自分はそのまま
-            if (!p || p.Data == null || (on && p.Data.IsDead)) continue;
+            // 掛ける時は生きている人と囚われの人だけ、戻す時は途中で死んだ人も戻す。自分の姿に揃える時は自分はそのまま
+            if (!p || p.Data == null || (on && p.Data.IsDead && !Captive.Is(p.PlayerId))) continue;
             if (_mode == LookSelf && p.PlayerId == camoId)
             {
                 // 別の人のカモフラージュに重ねて掛けた時: 掛けた本人は前の人の姿のままなので戻す

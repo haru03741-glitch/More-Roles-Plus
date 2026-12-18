@@ -100,7 +100,7 @@ public sealed class Arsonist : RoleBase
     private bool AllDoused()
     {
         foreach (var p in PlayerControl.AllPlayerControls)
-            if (p.PlayerId != PlayerId && PortKit.Alive(p) && !_doused.Contains(p.PlayerId)) return false;
+            if (p.PlayerId != PlayerId && PortKit.Counted(p) && !_doused.Contains(p.PlayerId)) return false; // 囚われの人も塗る相手に数える
         return true;
     }
 
@@ -119,7 +119,7 @@ public sealed class Arsonist : RoleBase
                 Terrain.TerrainApi.WorldSpill(at, IgniteRadius, 1f);
                 Terrain.TerrainApi.WorldIgnite(at, IgniteRadius, 1f);
             }
-            PortKit.After(IgniteDelay, () => { if (PortKit.Alive(sender) && RoleState.Of(sender) == a) GameEnd.Win(a); });
+            PortKit.After(IgniteDelay, () => { if (PortKit.Counted(sender) && RoleState.Of(sender) == a) GameEnd.Win(a); });
         });
 
     private const float IgniteRadius = 0.7f, IgniteDelay = 2.5f;
@@ -202,7 +202,7 @@ public sealed class Arsonist : RoleBase
         if (!Captive.TrueGhost(viewer)) return null;
         int doused = _doused.Count, remaining = 0;
         foreach (var p in PlayerControl.AllPlayerControls)
-            if (p && p.Data != null && !p.Data.IsDead && p.PlayerId != PlayerId && !_doused.Contains(p.PlayerId)) remaining++;
+            if (PortKit.Counted(p) && p.PlayerId != PlayerId && !_doused.Contains(p.PlayerId)) remaining++;
         return $" <color={Color}>({doused}/{doused + remaining})</color>";
     }
 }

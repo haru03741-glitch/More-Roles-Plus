@@ -457,7 +457,7 @@ internal static partial class CrewFlip
         if (s.Fallen)
         {
             // 流している間に死んだ: 今の姿のまま死体になる。生きていれば落ちた物は少し待って消える
-            if (s.Pc && s.Pc.Data != null && s.Pc.Data.IsDead && s.Body) FallenCorpse.Corpse(s.Pc, s.C.Sprites[s.Last], s.Body, s.C.Mirror ? !s.Flip : s.Flip);
+            if (s.Pc && s.Pc.Data != null && s.Pc.Data.IsDead && !Roles.Captive.Is(s.Id) && s.Body) FallenCorpse.Corpse(s.Pc, s.C.Sprites[s.Last], s.Body, s.C.Mirror ? !s.Flip : s.Flip);
             else FallenCorpse.Ended(s.Id);
         }
         if (s.Sx != 0f || s.Sy != 0f || s.Sz != 0f || s.Sn != 0f)

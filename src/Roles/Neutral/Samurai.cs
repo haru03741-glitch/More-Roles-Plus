@@ -702,7 +702,7 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
         for (int i = 0; i < all.Count; i++)
         {
             var info = all[i];
-            if (info == null || info.Disconnected || info.IsDead || info.PlayerId == PlayerId) continue;
+            if (info == null || info.Disconnected || (info.IsDead && !Captive.Is(info.PlayerId)) || info.PlayerId == PlayerId) continue; // 囚われの人は残っている人に数える
             if (++others > 1) return;
             impostorLeft = info.Role && info.Role.IsImpostor;
         }
@@ -718,7 +718,7 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
         for (int i = 0; i < all.Count; i++)
         {
             var info = all[i];
-            if (info != null && !info.Disconnected && !info.IsDead && info.PlayerId != PlayerId) n++;
+            if (info != null && !info.Disconnected && (!info.IsDead || Captive.Is(info.PlayerId)) && info.PlayerId != PlayerId) n++;
         }
         return n;
     }

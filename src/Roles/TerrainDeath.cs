@@ -344,7 +344,7 @@ public static class TerrainDeath
         {
             var p = PortKit.ById(id);
             bool gone = !p || p.Data == null || p.Data.IsDead || p.Data.Disconnected;
-            if (gone && Time.time - d.At > DeathAt(d.Cause) + Linger) { (drop ??= new()).Add(id); continue; }
+            if (gone && (Captive.Is(id) || Time.time - d.At > DeathAt(d.Cause) + Linger)) { (drop ??= new()).Add(id); continue; } // 囚われた人の記録は、戻った後に残さない
             if (MeetingHud.Instance) { (drop ??= new()).Add(id); continue; }
             if (!gone && d.Fired && Time.time - d.At > DeathAt(d.Cause) + Linger) { (drop ??= new()).Add(id); continue; } // 本編が倒すのを断った
             if (gone || d.Fired || !host || d.HeldAt > 0f) continue;

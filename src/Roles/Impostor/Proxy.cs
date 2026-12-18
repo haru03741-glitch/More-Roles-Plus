@@ -89,6 +89,15 @@ public sealed class Proxy : RoleBase
     [HostOnly]
     private void OnExiled(PlayerExiledEvent e) => Follow(e.Player);
 
+    // 囚われている間に相手が倒れていた: 戻った時に後を追う
+    [HostOnly]
+    private void OnFreed(CaptiveFreedEvent e)
+    {
+        int mode = FollowDeath.Value;
+        if (e.PlayerId == Partner && (mode == 1 || mode == 3) && Captive.TrulyDead(Player)) Captive.HostFollowAfterRise(PortKit.ById(Partner));
+        else if (e.PlayerId == PlayerId && (mode == 2 || mode == 3) && Captive.TrulyDead(PortKit.ById(Partner))) Captive.HostFollowAfterRise(Player);
+    }
+
     private void Follow(PlayerControl dead)
     {
         if (!dead) return;

@@ -130,7 +130,7 @@ internal static unsafe class RewindCinematic
             {
                 if (!_asked)
                 {
-                    if (!dead) Refund();
+                    if (!dead || Captive.LocalHeld) Refund(); // 囚われた人は戻るので、回数を返す
                     StartShatter();
                     return;
                 }

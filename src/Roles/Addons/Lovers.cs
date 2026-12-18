@@ -141,6 +141,13 @@ public sealed class Lovers : AddonBase, PortKit.ILovers
     [HostOnly]
     private void OnExiled(PlayerExiledEvent e) => Follow(e.Player, true);
 
+    // 囚われている間に相方が倒れていた: 戻った時に後を追う
+    [HostOnly]
+    private void OnFreed(CaptiveFreedEvent e)
+    {
+        if (e.PlayerId == PlayerId && FollowDeath && Captive.TrulyDead(PortKit.ById(Partner))) Captive.HostFollowAfterRise(Player);
+    }
+
     private void Follow(PlayerControl dead, bool exiled)
     {
         if (!FollowDeath || !dead || dead.PlayerId != Partner || !PortKit.Alive(Player)) return;

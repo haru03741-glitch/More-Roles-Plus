@@ -232,6 +232,7 @@ public sealed class Raccoon : RaccoonBase
     {
         if (_pending == 255) return;
         var t = PortKit.ById(_pending);
+        if (Captive.Is(_pending)) return; // 囚われの人は、戻った後の会議の終わりに変える
         _pending = 255;
         if (PortKit.Alive(t) && RoleState.Of(t) is not RaccoonBase) RoleState.Change(t, RoleState.Proto<RaccoonChild>());
     }

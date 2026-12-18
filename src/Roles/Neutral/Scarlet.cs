@@ -363,6 +363,15 @@ public sealed class Scarlet : RoleBase, IGuessBlock
     [HostOnly]
     private void OnExiled(PlayerExiledEvent e) => Link(e.Player, true);
 
+    // 囚われている間に相手が倒れていた: 戻った時に後を追う
+    [HostOnly]
+    private void OnFreed(CaptiveFreedEvent e)
+    {
+        if (_favorite == 255) return;
+        if (e.PlayerId == PlayerId && Captive.TrulyDead(Favorite)) Captive.HostFollowAfterRise(Player);
+        else if (e.PlayerId == _favorite && Captive.TrulyDead(Player)) Captive.HostFollowAfterRise(Favorite);
+    }
+
     private void Link(PlayerControl dead, bool exiled)
     {
         if (!dead || _favorite == 255) return;
