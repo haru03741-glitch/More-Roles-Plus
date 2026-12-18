@@ -686,7 +686,7 @@ Command.roles.Usage: [role]
 Command.now: Current More Roles Plus settings
 Command.sim: Try the role assignment with the current settings (how often each role appears and one example)
 Command.sim.Usage: [players] [runs]
-Command.rename: Change your name (lobby)
+Command.rename: Change your name (lobby; color and bold tags work too)
 Command.rename.Usage: <name>
 Command.color: Change your color (lobby). #RRGGBB for any color, two colors for a gradient (direction 0=horizontal 1=vertical 2,3=diagonal, blur 0=sharp to 100, edge position 0-100)
 Command.color.Usage: <number|color name|#RRGGBB [#RRGGBB [direction [blur [edge]]]]|reset>
@@ -862,7 +862,7 @@ LobbyTools.OnlyLobby: Only in the lobby
 LobbyTools.HostMessage: <color=#FF5050>From the host</color>: {text}
 LobbyTools.AddAMessage: Add a message
 LobbyTools.NotInARoom: Not in a room
-LobbyTools.BadNameLength: Names must be 1-{maxName} characters
+LobbyTools.BadNameLength: Names must be 1-{maxName} characters (tags not counted)
 LobbyTools.RenameOff: The host has turned off name and color changes
 LobbyTools.RenamedTo: Renamed to {name}
 LobbyTools.RenameRequested: Asked the host to rename you to {name}

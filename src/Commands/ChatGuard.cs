@@ -71,6 +71,7 @@ internal static class ChatGuard
     {
         var client = AmongUsClient.Instance;
         if (!client || !client.AmHost || !sender || sender.OwnerId == client.HostId || sender.AmOwner || string.IsNullOrEmpty(text)) return;
+        text = RichText.Visible(text); // タグを挟んで禁止語を分けても見つかるように、見える字で見る
         if (JoinLists.IsVip(sender.OwnerId)) return;
         string why = null;
         if (ChatGuardSettings.StartSpam && !ShipStatus.Instance && Vanilla.StartManager && StartWords.Contains(Normalize(text)))

@@ -121,7 +121,7 @@ internal static class TeamChat
         if (field && field.textArea) field.textArea.SetText(s, "");
     }
 
-    private static string Line(string text) => $"<color=#FF4040>[{new Text("TeamChat.Label")}]</color> {Whisper.Plain(text)}";
+    private static string Line(string text) => $"<color=#FF4040>[{new Text("TeamChat.Label")}]</color> {Whisper.Body(text)}";
 
     private static void Receive(PlayerControl from, string text)
     {

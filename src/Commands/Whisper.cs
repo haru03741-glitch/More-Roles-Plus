@@ -53,10 +53,14 @@ internal static class Whisper
         return null;
     }
 
-    private static string Name(PlayerControl p) => Plain(p && p.Data != null ? p.Data.PlayerName : "?");
+    // 見出しの名前は色などのタグを外した字で出す (見出しの色を名前の色で塗り替えないように)
+    private static string Name(PlayerControl p) => Plain(RichText.Visible(p && p.Data != null ? p.Data.PlayerName : "?"));
 
-    // 文や名前の < > は全角にする (色や見出しの装飾を混ぜて偽の耳打ちの表示を作れないように)
+    // 名前の < > は全角にする (色や見出しの装飾を混ぜて偽の耳打ちの表示を作れないように)
     internal static string Plain(string s) => (s ?? "").Replace('<', '＜').Replace('>', '＞');
+
+    // 本文は名前やチャットと同じ決まりのタグ (色・太字など) だけを残す。見出しは本文の前に別に付く
+    internal static string Body(string s) => RichText.Body(s);
 
     private static string _restore; // 送れなかった文 (入力欄へ戻す)
 
@@ -101,7 +105,7 @@ internal static class Whisper
         if (text.Length > ChatInput.Limit) text = text[..ChatInput.Limit];
         Msg.Send((id, text), to.OwnerId);
         if (WhisperSettings.Announce) Told.Send(id);
-        chat.AddChat(me, $"<color=#C79BFF>[→ {Name(to)}]</color> {Plain(text)}", false);
+        chat.AddChat(me, $"<color=#C79BFF>[→ {Name(to)}]</color> {Body(text)}", false);
         return true;
     }
 
@@ -120,7 +124,7 @@ internal static class Whisper
         if (!me || me.PlayerId != to || !Allowed(from, me) || string.IsNullOrEmpty(text)) return;
         if (text.Length > ChatInput.Limit) text = text[..ChatInput.Limit];
         var chat = Vanilla.Chat;
-        if (chat) chat.AddChat(from, $"<color=#C79BFF>[{new Text("Whisper.Label")}]</color> {Plain(text)}", false);
+        if (chat) chat.AddChat(from, $"<color=#C79BFF>[{new Text("Whisper.Label")}]</color> {Body(text)}", false);
     }
 
     private static void ReceiveTold(PlayerControl from, byte to)

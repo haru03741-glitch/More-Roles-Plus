@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Text;
-using System.Text.RegularExpressions;
 using BepInEx;
 using MoreRolesPlus.Dev;
 using MoreRolesPlus.Net;
@@ -49,14 +48,14 @@ internal static class LobbyTools
     private static readonly RemoteCall<byte> ColorCall = new("Lobby.Color", Route.ToHost,
         (w, c) => w.Write(c), r => r.ReadByte(), (sender, c) => ApplyColor(sender, c));
 
-    // タグと、制御文字・書式文字 (改行・ゼロ幅・向きの切り替えなど) を除く
-    private static string CleanName(string s)
+    // 色などのタグは許す物だけ残し、制御文字・書式文字 (改行・ゼロ幅・向きの切り替えなど) を除く
+    private static string CleanName(string s) => RichText.Name(s);
+
+    // 長さはタグを除いた見える字で数える (タグ込みの長さにも上限を置く)
+    private static bool NameLengthOk(string name)
     {
-        s = Regex.Replace(s ?? "", "<[^>]*>", "");
-        var sb = new StringBuilder(s.Length);
-        foreach (char c in s)
-            if (!char.IsControl(c) && char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format) sb.Append(c);
-        return sb.ToString().Trim();
+        string v = RichText.Visible(name).Trim();
+        return v.Length is >= 1 and <= MaxName && name.Length <= RichText.MaxNameRaw;
     }
 
     private static bool HostAllows(PlayerControl sender)
@@ -77,11 +76,12 @@ internal static class LobbyTools
     private static void ApplyName(PlayerControl sender, string name)
     {
         name = CleanName(name);
-        if (!sender || !InLobby || name.Length is < 1 or > MaxName || !HostAllows(sender)) return;
+        if (!sender || !InLobby || !NameLengthOk(name) || !HostAllows(sender)) return;
         if (sender.Data == null || sender.Data.PlayerName == name || TooSoon(sender)) return;
-        // 他の人と同じ名前にはしない
+        // 他の人と同じ名前にはしない (色だけ違う同じ字もなりすましになるので、見える字で比べる)
+        string plain = RichText.Visible(name).Trim();
         foreach (var p in PlayerControl.AllPlayerControls)
-            if (p && p != sender && p.Data != null && string.Equals(p.Data.PlayerName, name, StringComparison.OrdinalIgnoreCase)) return;
+            if (p && p != sender && p.Data != null && string.Equals(RichText.Visible(p.Data.PlayerName).Trim(), plain, StringComparison.OrdinalIgnoreCase)) return;
         Plugin.Logger.LogInfo($"rename {sender.PlayerId} -> {name}");
         sender.RpcSetName(name);
     }
@@ -98,7 +98,7 @@ internal static class LobbyTools
     {
         if (!InLobby) return OnlyLobby;
         string name = CleanName(args);
-        if (name.Length is < 1 or > MaxName) return new Text("LobbyTools.BadNameLength").With("maxName", MaxName);
+        if (!NameLengthOk(name)) return new Text("LobbyTools.BadNameLength").With("maxName", MaxName);
         if (!AmHost && !HostSettings.PlayersCanRename) return new Text("LobbyTools.RenameOff");
         RenameCall.Send(name);
         return AmHost ? new Text("LobbyTools.RenamedTo").With("name", name) : new Text("LobbyTools.RenameRequested").With("name", name);
