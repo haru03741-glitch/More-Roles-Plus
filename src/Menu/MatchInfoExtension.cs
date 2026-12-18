@@ -549,6 +549,14 @@ internal static class MatchInfoExtension
         return true;
     }
 
+    // 部屋を出る時: ロビーで出したボタンは、自分の Data が消えた同じフレームのうちに本編の Update が走って NRE になるので先に隠す
+    internal static void HideLobbyButtonForDisconnect()
+    {
+        if (!InLobby) return;
+        var hud = Vanilla.Hud;
+        if (hud && hud.MatchInfoButton && hud.MatchInfoButton.gameObject.activeSelf) hud.MatchInfoButton.gameObject.SetActive(false);
+    }
+
     internal static void LeaveLobby()
     {
         if (_vanillaDefault is { } v) MatchInfoHudButton.defaultDistanceFromEdge = v;
@@ -644,4 +652,10 @@ internal static class MatchInfoLobbyButtonPatch
 internal static class MatchInfoLeaveLobbyPatch
 {
     public static void Postfix() => MatchInfoExtension.LeaveLobby();
+}
+
+[HarmonyPatch(typeof(InnerNet.InnerNetClient), "DisconnectInternal")]
+internal static class MatchInfoDisconnectPatch
+{
+    public static void Prefix() => MatchInfoExtension.HideLobbyButtonForDisconnect();
 }
