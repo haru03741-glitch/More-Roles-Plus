@@ -277,39 +277,12 @@ public static class Captive
         Vector2 at = e.HasAt ? e.At : Fallback(id);
         if (e.Shown && StepOut != null) at = StepOut(at);
         // 囚われている間に、戻る所へ壁や台や瓦礫が置かれていたら、近くの歩ける所へずらす
-        if (Terrain.SolidMap.Valid && !(Terrain.TrickWall.FreeForPushWall(at) && Roomy(at, BodyRadius))) at = OpenNear(at);
+        if (Terrain.SolidMap.Valid && !Terrain.StandSpot.Open(at) && Terrain.StandSpot.TryNear(at, 1.5f, out var open)) at = open;
         FreeCall.Send((id, at.x, at.y));
         OnFree(id, at);
         // ダミーには自分で立ち位置を決める端末が無い
         var p = PortKit.ById(id);
         if (p && p.isDummy) p.NetTransform.RpcSnapTo(new Vector2(at.x, at.y + 0.3636f));
-    }
-
-    // at から近い順に、壁・台・瓦礫・家具に当たらず同じ島 (壁の向こうでない) にある所。
-    // 地図の床の格子 (NearestFloor) は後から置かれた台や瓦礫を知らないので、当たり判定でも確かめる
-    private static Vector2 OpenNear(Vector2 at)
-    {
-        int island = Terrain.SolidMap.IslandAt(at.x, at.y);
-        for (float r = 0.15f; r <= 1.5f; r += 0.15f)
-            for (int i = 0; i < 16; i++)
-            {
-                float a = i * (System.MathF.PI / 8f);
-                var q = new Vector2(at.x + System.MathF.Cos(a) * r, at.y + System.MathF.Sin(a) * r);
-                if ((island == 0 || Terrain.SolidMap.IslandAt(q.x, q.y) == island) && Terrain.TrickWall.FreeForPushWall(q) && Roomy(q, BodyRadius + 0.05f)) return q;
-            }
-        return Terrain.SolidMap.NearestFloor(at.x, at.y, 1.5f, 0.3f, out var open) ? open : at;
-    }
-
-    // 足元の体の大きさ。壁際に立っていただけの所は塞がっていない扱いにするため、体と同じくらいで見る
-    private const float BodyRadius = 0.2f;
-    private const int FurnitureLayer = 1 << 12; // 机・緊急ボタンの台 (本編の ShipAndObjectsMask に入っていない)
-
-    // その点に体が収まるか (壁・台・瓦礫・家具の当たりに掛からない)
-    private static bool Roomy(Vector2 at, float radius)
-    {
-        foreach (var c in Physics2D.OverlapCircleAll(at, radius, Constants.ShipAndObjectsMask | FurnitureLayer))
-            if (c && !c.isTrigger) return false;
-        return true;
     }
 
     // 会議・追放の最中に戻すと名札や票と生死が食い違うので、歩けるようになってから戻す分 (囚えた人の番号)

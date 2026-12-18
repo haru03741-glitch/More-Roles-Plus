@@ -727,10 +727,11 @@ public sealed partial class Architect : RoleBase
         if (r - me.x < best) { best = r - me.x; tx = r + 0.05f; }
         if (me.y - b < best) { best = me.y - b; tx = me.x; ty = b - 0.05f; }
         if (t - me.y < best) { tx = me.x; ty = t + 0.05f; }
-        if (SolidMap.Ensure() && SolidMap.Valid && SolidMap.Solid(tx, ty))
+        // 出す先に壁・別の台・瓦礫・家具があれば、その近くの空いた所へ (この台の中は当たり判定があるので選ばれない)
+        if (SolidMap.Ensure() && SolidMap.Valid && !StandSpot.Open(FxMath.V2(tx, ty)))
         {
-            if (!SolidMap.NearestFloor(tx, ty, 1.5f, 0.2f, out var floor)) return;
-            tx = floor.x; ty = floor.y;
+            if (!StandSpot.TryNear(FxMath.V2(tx, ty), 1.5f, out var open)) return;
+            tx = open.x; ty = open.y;
         }
         var root = lp.transform.position;
         Teleport.Self(FxMath.V2(tx - (me.x - root.x), ty - (me.y - root.y)));

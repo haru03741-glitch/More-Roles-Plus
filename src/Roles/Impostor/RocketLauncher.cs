@@ -180,6 +180,13 @@ public sealed class RocketLauncher : RoleBase
         Held.Remove(id);
         var t = PortKit.ById(id);
         if (t && t.NetTransform) t.NetTransform.enabled = true;
+        // 掴まれている間は撃つ人の横へ動かすだけなので、壁際や家具の際で放されると当たりの中に残る。自分の体なら空いた所へ出す
+        if (t && t.AmOwner)
+        {
+            Vector2 root = t.transform.position;
+            var to = Terrain.StandSpot.ForRoot(t, root);
+            if (to.x != root.x || to.y != root.y) Teleport.Self(to);
+        }
     }
 
     private static void MoveTo(PlayerControl p, Vector2 at)

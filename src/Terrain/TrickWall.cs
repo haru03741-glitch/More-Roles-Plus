@@ -271,10 +271,11 @@ internal static class TrickWall
         if (MathF.Abs(along) > len * 0.5f + PushClear || MathF.Abs(across) > half + PushClear) return "";
         float want = side * (half + PushClear + 0.05f) - across;
         float tx = me.x + n.x * want, ty = me.y + n.y * want;
-        if (SolidMap.Solid(tx, ty))
+        // 出す先に別の壁・台・瓦礫・家具があれば、その近くの空いた所へ (この壁の中は当たり判定があるので選ばれない)
+        if (SolidMap.Valid && !StandSpot.Open(FxMath.V2(tx, ty)))
         {
-            if (!SolidMap.NearestFloor(tx, ty, 1.5f, 0.2f, out var floor)) return " push=none";
-            tx = floor.x; ty = floor.y;
+            if (!StandSpot.TryNear(FxMath.V2(tx, ty), 1.5f, out var open)) return " push=none";
+            tx = open.x; ty = open.y;
         }
         var rootPos = lp.transform.position;
         var to = FxMath.V2(tx - (me.x - rootPos.x), ty - (me.y - rootPos.y));

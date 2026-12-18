@@ -86,8 +86,11 @@ public sealed partial class Samurai
             if (da > LeapNear * LeapNear || da >= best) continue;
             float vx = b.x - me.x, vy = b.y - me.y, vl = FxMath.Sqrt(vx * vx + vy * vy);
             if (vl < 1f || vl > max || (vx * dx + vy * dy) / vl < LeapCos) continue;
+            // 端は試合の初めに 1 回だけ決めているので、後から置かれた台や瓦礫が乗っていたら近くの空いた所へ
+            var land = b;
+            if (!StandSpot.Open(land, LandClear) && StandSpot.TryNear(land, 0.6f, out var open, LandClear)) land = open;
             best = da;
-            to = b;
+            to = land;
         }
         if (best < float.MaxValue) return true;
         return FindLedge(me, dx, dy, out to);
@@ -206,7 +209,10 @@ public sealed partial class Samurai
         _leapPc = null;
         if (!pc) return;
         if (_leapCol && pc.Collider) pc.Collider.enabled = true;
-        if (land) Teleport.Self(_leapTo);
+        if (!land) return;
+        // 跳んでいる間に着地点へ壁や台や瓦礫が置かれていたら、近くの空いた所へ降りる
+        if (SolidMap.Valid && !StandSpot.Open(_leapTo, LandClear) && StandSpot.TryNear(_leapTo, 0.6f, out var open, LandClear)) _leapTo = open;
+        Teleport.Self(_leapTo);
     }
 
     // FixedUpdate ごと (自分の端末)。会議・死・ベントで打ち切る

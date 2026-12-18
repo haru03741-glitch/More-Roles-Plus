@@ -605,6 +605,8 @@ internal static class CrewGrip
             Plugin.Logger.LogWarning($"[CrewGrip] stranded at {pos.x:0.00},{pos.y:0.00} with no floor nearby");
             return;
         }
+        // 床の地図は後から置かれた台や瓦礫を知らないので、その上なら近くの空いた所へ
+        if (!StandSpot.Open(floor) && StandSpot.TryNear(floor, 1.5f, out var open)) floor = open;
         _strandTried = false;
         // SnapTo は体の根の位置なので、足元 (GetTruePosition) との差を引く
         var root = pc.transform.position;

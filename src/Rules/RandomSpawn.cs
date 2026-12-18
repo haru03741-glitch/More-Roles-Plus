@@ -79,6 +79,8 @@ internal static class RandomSpawn
         if (spots == null) return;
         int n = map == 4 && !MapRules.AirshipAllRooms ? AirshipVanillaSpots : spots.Length;
         var to = ToShip(map, spots[Rng.Next(n)]);
+        // 湧く点に台・瓦礫・立てた壁が残っていたら、近くの空いた所へ
+        to = Terrain.StandSpot.ForRoot(lp, to);
         Teleport.Self(to);
         Plugin.Logger.LogInfo($"random spawn ({why}): ({to.x:0.#}, {to.y:0.#})");
         // 画面を出せない所 (Android など・Airship 以外) では、湧いた部屋の名前を知らせる

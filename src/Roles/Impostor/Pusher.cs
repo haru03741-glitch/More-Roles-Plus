@@ -218,7 +218,8 @@ public sealed class Pusher : RoleBase
         Vector2? bottom = ladder ? (Vector2)ladder.Destination.transform.position + new Vector2(0.15f, 0.2f) : null;
         if (m.blocked)
         {
-            if (ladder && target.AmOwner) Net.Teleport.Self(bottom.Value);
+            // はしごの下に台や瓦礫が置かれていたら、その近くの空いた所へ降りる
+            if (ladder && target.AmOwner) Net.Teleport.Self(Terrain.StandSpot.ForRoot(target, bottom.Value));
             return;
         }
         Vector2 at = ladder ? (Vector2)ladder.transform.position + new Vector2(0f, 0.15f) : Spot(m.spot).push;
