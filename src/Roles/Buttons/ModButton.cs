@@ -731,6 +731,17 @@ internal sealed class ModButton
     internal static bool HudShown => _hudShown;
     internal static bool GhostShown => _ghostShown;
 
+    // 部屋を出る時: 自分の人や Data が消えた後も、表に出ている複製の本編の Update が 1 回走って NRE になるので先に隠す。
+    // 寿命はメニューに戻るまで切れないが、自分の人が居ないので出し直されない (効果の終わりの処理はここでは走らせない)
+    internal static void HideForDisconnect()
+    {
+        for (int i = 0; i < All.Count; i++)
+        {
+            var b = All[i]._button;
+            if (b && b.gameObject.activeSelf) b.gameObject.SetActive(false);
+        }
+    }
+
     // 死んでいる間だけ出すボタンにする (作った直後に呼ぶ)
     public void SetGhost(bool ghost)
     {
@@ -790,6 +801,13 @@ internal sealed class ModButton
         }
         return sb.ToString();
     }
+}
+
+// 部屋を出る時は、ここで自分の Data が消えた同じフレームのうちに HUD のボタンの Update が走る
+[HarmonyPatch(typeof(InnerNet.InnerNetClient), "DisconnectInternal")]
+internal static class ModButtonDisconnectPatch
+{
+    public static void Prefix() => ModButton.HideForDisconnect();
 }
 
 [HarmonyPatch(typeof(AbilityButton), nameof(AbilityButton.DoClick))]
