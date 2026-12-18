@@ -169,6 +169,8 @@ public static class RoleState
         {
             var p = GameData.Instance ? GameData.Instance.GetPlayerById(m.pid)?.Object : null;
             var proto = m.role >= 0 && m.role < Options.Registry.Roles.Count ? Options.Registry.Roles[m.role] : null;
+            // 試合中にホストが出したダミーは、体が動き出すまで客の一覧に無い (役職の方が先に届く)
+            if (!p) { if (proto != null) RoleAssigner.Later(new Pick { PlayerId = m.pid, RoleIndex = m.role }); return; }
             Replace(p, proto);
         });
 
@@ -1053,10 +1055,17 @@ internal static class RoleAssigner
         Apply(plan);
     }
 
-    // 試験用 (ホスト): target に役職を付け直して全員に配る。他の人の役職とアドオンはそのまま。土台の役職も合わせる。
+    // ホスト: target に役職を付け直して全員に配る。他の人の役職とアドオンはそのまま。土台の役職も合わせる。
     // addons = その人に付けるアドオン (null なら今付いている物を残す)
     internal static void Give(PlayerControl target, RoleBase proto, IReadOnlyList<AddonBase> addons = null, bool madden = false)
     {
+        // 1 人だけを替える。全員を配り直すと試合の寿命ごと切れ、囚われの記録・ラバーズの組・呪いなど試合中の状態が消える
+        if (addons == null && !madden)
+        {
+            RoleState.Change(target, proto);
+            return;
+        }
+        // アドオンの付け外しとマッドメイト化は配り直す (試験の命令だけ。試合中の状態は消える)
         var plan = new List<Pick>();
         foreach (var r in RoleState.All)
         {
@@ -1111,6 +1120,13 @@ internal static class RoleAssigner
 
     // 役職を消す時 (配り直し・試合の終わり・ロビー・抜けた時) に一緒に捨てる。残すと、来なかった体と同じ番号で後から入った人に前の役職が付く
     internal static void DropWaiting() => Waiting.Clear();
+
+    // 客の側: まだ体の無い人に後から付ける分を取っておく (同じ人の前の分は捨てる)
+    internal static void Later(Pick p)
+    {
+        Waiting.RemoveAll(x => x.PlayerId == p.PlayerId);
+        Waiting.Add(p);
+    }
 
     internal static void OnPlayerStarted(PlayerControl pc)
     {

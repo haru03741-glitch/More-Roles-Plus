@@ -1040,10 +1040,9 @@ internal static class DevCommands
         var target = a.Length > 1 && byte.TryParse(a[1], out byte pid) ? Player(pid) : PlayerControl.LocalPlayer;
         if (!target) { reply($"ERR setaddon no player {(a.Length > 1 ? a[1] : "")}"); return; }
         var list = RoleState.AddonsOf(target.PlayerId).Select(x => Registry.Addons.First(p => p.Id == x.Id)).ToList();
-        if (!list.Contains(proto)) list.Add(proto);
         var role = RoleState.Of(target.PlayerId);
-        var roleProto = role == null ? null : Registry.Roles.First(r => r.Id == role.Id);
-        RoleAssigner.Give(target, roleProto, list);
+        // 足すだけなので配り直さない (配り直すと試合中の状態が消える)
+        if (!list.Contains(proto)) { RoleState.AddAddon(target, proto); list.Add(proto); }
         reply($"OK setaddon {string.Join("+", list.Select(x => x.Id))} to={target.PlayerId} role={role?.Id ?? "-"} fits={proto.CanAttach(role?.Team ?? (target.Data.Role && target.Data.Role.IsImpostor ? Team.Impostor : Team.Crew), role)}");
     }
 
