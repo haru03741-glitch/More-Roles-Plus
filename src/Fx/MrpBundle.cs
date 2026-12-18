@@ -26,6 +26,7 @@ internal static class MrpBundle
     private const string UiBarMatPath = "assets/generated/uibar.mat";
     private const string NovaBeamMatPath = "assets/generated/novabeam.mat";
     private const string OrbitMatPath = "assets/generated/cosmeticorbit.mat";
+    private const string FloorDepthMatPath = "assets/generated/floordepth.mat";
     private static readonly string[] KatanaMatPaths = { "assets/generated/katanaplate.mat", "assets/generated/katanaframe.mat", "assets/generated/katanaflash.mat", "assets/generated/katanaattire.mat" };
 
     private static AssetBundle _bundle;
@@ -178,6 +179,26 @@ internal static class MrpBundle
         }
         catch (Exception e) { Plugin.Logger.LogError($"bundle orbit: {e}"); _orbitFailed = true; }
     }
+    // 床の上の厚みのある絵を人と画素ごとに前後させる (MRP/FloorDepth)。使う側が複製して絵ごとの値を入れる
+    public static Material FloorDepthMaterial { get; private set; }
+    private static AssetBundleRequest _floorDepthReq;
+    private static bool _floorDepthFailed;
+
+    private static void TickFloorDepth()
+    {
+        try
+        {
+            _floorDepthReq ??= _bundle.LoadAssetAsync(FloorDepthMatPath, Il2CppInterop.Runtime.Il2CppType.Of<Material>());
+            if (!_floorDepthReq.isDone) return;
+            var mat = _floorDepthReq.asset ? _floorDepthReq.asset.TryCast<Material>() : null;
+            _floorDepthReq = null;
+            if (!mat) { Plugin.Logger.LogError($"bundle asset not found: {FloorDepthMatPath}"); _floorDepthFailed = true; return; }
+            mat.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            FloorDepthMaterial = mat;
+            Plugin.Logger.LogInfo($"bundle {mat.name}: shader={mat.shader.name} supported={mat.shader.isSupported}");
+        }
+        catch (Exception e) { Plugin.Logger.LogError($"bundle floordepth: {e}"); _floorDepthFailed = true; }
+    }
     // 3D の艦隊戦: 0 = 船 (トゥーン + 縁取り)・1 = 光弾・2 = 宇宙の背景・3 = 火花・炎・煙・塵・4〜6 = 夜の街 (ビル・灯・夜空)・7〜8 = 街の車 (立体・灯)・9 = 化物の姿の揺らぎ (船の材質に重ねる)・10 = 画面の仕上げ (光のにじみ・光の筋)
     public static readonly Material[] FlightMaterials = new Material[15];
     private static readonly string[] FlightMatPaths = { "assets/generated/flighttoon.mat", "assets/generated/flightbolt.mat", "assets/generated/flightsky.mat", "assets/generated/flightfx.mat", "assets/generated/flightcity.mat", "assets/generated/flightlamp.mat", "assets/generated/flightnight.mat", "assets/generated/flightcar.mat", "assets/generated/flightcarglow.mat", "assets/generated/flightmirage.mat", "assets/generated/flightpost.mat", "assets/generated/flightsludge.mat", "assets/generated/flightgate.mat", "assets/generated/flightgatecity.mat", "assets/generated/mournprint.mat" };
@@ -276,6 +297,7 @@ internal static class MrpBundle
             else if (!UiBarMaterial && !_uiBarFailed) TickUiBar();
             else if (!NovaBeamMaterial && !_novaBeamFailed) TickNovaBeam();
             else if (!OrbitMaterial && !_orbitFailed) TickOrbit();
+            else if (!FloorDepthMaterial && !_floorDepthFailed) TickFloorDepth();
             else if (_flightNext < FlightMatPaths.Length && !_flightFailed) TickFlight();
             if (_clipsLeft > 0) TickClips();
             if (_overgrowWanted && !_overgrowFailed && !OvergrowMaterials[2]) TickOvergrow();

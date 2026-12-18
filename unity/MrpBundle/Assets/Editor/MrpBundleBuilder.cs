@@ -20,6 +20,7 @@ using UnityEngine;
 //   uibar.mat … MRP/UiBar (立ち合いの HUD の体力のバー・中央の鍔・顔の額縁)
 //   novabeam.mat … MRP/NovaBeam (ノヴァの光線: 先へ広がるプラズマの筒)
 //   cosmeticorbit.mat … MRP/CosmeticOrbit (背中に浮かぶ輪の着せ替え: 頂点の値と時刻だけで回す)
+//   floordepth.mat … MRP/FloorDepth (床の上の厚みのある絵: 色に続けて画素ごとの奥行きを書き、人と前後させる)
 //   flighttoon.mat / flightbolt.mat / flightsky.mat / flightfx.mat … MRP/Flight* (3D の艦隊戦: 船のトゥーンと縁取り / 光弾 / 宇宙の背景 / 火花・炎・煙・塵)
 //   flightcity.mat / flightlamp.mat / flightnight.mat / flightcar.mat / flightcarglow.mat … 夜の街 (ビル・地面・塔 / 航空障害灯 / 夜空 / 車の立体 / 車の灯)
 //   noise_*.wav  … 壁を壊した音 (爆発・叩く・崩れる)。tools/make-break-sounds.py が先に書き出しておく
@@ -262,6 +263,18 @@ public static class MrpBundleBuilder
         AssetDatabase.DeleteAsset(orbitPath);
         AssetDatabase.CreateAsset(new Material(orbitShader) { name = "cosmeticorbit" }, orbitPath);
         Tag(orbitPath);
+
+        Shader floorDepth = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/FloorDepth.shader");
+        if (floorDepth == null)
+        {
+            Debug.LogError("MrpBundleBuilder: FloorDepth shader not found");
+            EditorApplication.Exit(2);
+            return;
+        }
+        string floorDepthPath = Folder + "/floordepth.mat";
+        AssetDatabase.DeleteAsset(floorDepthPath);
+        AssetDatabase.CreateAsset(new Material(floorDepth) { name = "floordepth" }, floorDepthPath);
+        Tag(floorDepthPath);
 
         // 3D の艦隊戦: 船 (トゥーン + 縁取り)・光弾・宇宙の背景
         foreach (var (shaderName, matName) in new[] { ("FlightToon", "flighttoon"), ("FlightBolt", "flightbolt"), ("FlightSky", "flightsky"), ("FlightFx", "flightfx"), ("FlightCity", "flightcity"), ("FlightLamp", "flightlamp"), ("FlightNight", "flightnight"), ("FlightCar", "flightcar"), ("FlightCarGlow", "flightcarglow"), ("FlightMirage", "flightmirage"), ("FlightPost", "flightpost"), ("FlightSludge", "flightsludge"), ("FlightGate", "flightgate"), ("FlightGateCity", "flightgatecity"), ("MournPrint", "mournprint") })

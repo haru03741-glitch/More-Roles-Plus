@@ -58,6 +58,8 @@ internal static class PortalArt
         internal Camera Cam;
         internal RenderTexture Rt;
         internal Material WinMat;
+        internal Material PadMat;      // 台座の奥行きだけを書く板の材質 (水位を入れるので台座ごと)
+        internal float PadWater = -1f; // 台座の材質に入れた水位
         internal MeshRenderer Win;
         internal bool WinOn;
         internal float Water, WaterShown; // 足元の水の深さ (単位) と、見せている深さ (なめらかに追う)
@@ -81,10 +83,12 @@ internal static class PortalArt
     private static GameObject _container;
     private static int _gen = -1;
     private static Sprite _glow, _swirl, _disc, _mBaked, _mLens, _mStar;
+    private static Texture2D _mDepth;
     private static Mesh _windowMesh;
     private static int _meetingPoll;
     private static bool _meeting;
     private static int _waterPoll;
+    private static readonly int WaterId = Shader.PropertyToID("_Water");
     private static int _renderTurn;
     private static int _bodyPoll;
     private static float _bodyWatchUntil; // 誰かが倒された後しばらくは、窓を描くたびに死体を拾い直す (倒れた直後の死体を映さない)
@@ -351,6 +355,7 @@ internal static class PortalArt
     private static void Drop(Handle h)
     {
         ReleaseWindow(h);
+        ReleasePad(h);
         if (h.Machine) UnityEngine.Object.Destroy(h.Machine.gameObject);
         if (h.Root) UnityEngine.Object.Destroy(h.Root);
     }
@@ -358,7 +363,7 @@ internal static class PortalArt
     // 船が替わった・入れ物を作り直す: 絵は船と一緒に消えるが、描き先と材質は自分で片付ける
     private static void DropAll()
     {
-        for (int i = 0; i < Live.Count; i++) ReleaseWindow(Live[i]);
+        for (int i = 0; i < Live.Count; i++) { ReleaseWindow(Live[i]); ReleasePad(Live[i]); }
         Live.Clear();
         Bursts.Clear();
     }
@@ -389,6 +394,34 @@ internal static class PortalArt
         // レンズから楕円の下の端へ立ちのぼる光 (楕円に少し食い込ませる)
         float beamLen = GateLip + 0.2f;
         h.Beam = Layer(t, "beam", _glow, FxMath.V3(0f, ly + beamLen * 0.5f, -st * 9f), FxMath.V3(0.3f, beamLen * 2.4f, 1f), FxMath.Rgba(Teal.r, Teal.g, Teal.b, 0.55f));
+        // 台座の形に、人と前後させる奥行きだけを書く板 (色は上の板)。床の物 (水・持ち上げた家具) より後・人より先に描かれるよう、
+        // 床を這う根と同じく絵の上端の高さで板の z を決める。奥を通る人の足は台座に隠れ、乗った人と手前の人は台座の上に出る
+        var src = MrpBundle.FloorDepthMaterial;
+        _mDepth ??= MakeDepth();
+        if (src && _mDepth)
+        {
+            h.PadMat = FloorDepth.Make(src, "MrpPortalPadDepth", _mDepth, PortalMachineArt.DepthRange, PortalMachineArt.DepthBias, PortalMachineArt.HeightRange);
+            h.PadMat.SetFloat("_ColorMask", 0f);
+            var depth = Layer(t, "padDepth", _mBaked, FxMath.V3(0f, 0f, 0f), FxMath.V3(1f, 1f, 1f), FxMath.Rgba(1f, 1f, 1f, 1f));
+            depth.sharedMaterial = h.PadMat;
+            depth.transform.position = FxMath.V3(x, my, (my + PortalMachineArt.Top) / 1000f + 0.0007f);
+        }
+    }
+
+    // 台座の奥行きの絵 (PortalMachineArt.DepthPixels・色の絵と同じ大きさと並び)
+    private static unsafe Texture2D MakeDepth()
+    {
+        byte[] px;
+        try { px = PortalMachineArt.DepthPixels(); }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogError($"[PortalArt] machine depth bake: {e}");
+            return null;
+        }
+        var tex = FloorDepth.Linear(PortalMachineArt.TexW, PortalMachineArt.TexH, "MrpPortalMachineDepth");
+        fixed (byte* b = px) tex.LoadRawTextureData((IntPtr)b, px.Length);
+        tex.Apply(false, true);
+        return tex;
     }
 
     private static unsafe Sprite MakeBaked()
@@ -424,6 +457,12 @@ internal static class PortalArt
     private static void ShowFoam(Handle h, float s, float dt)
     {
         h.WaterShown += (h.Water - h.WaterShown) * FxMath.Min(1f, dt * 4f);
+        // 水に沈んだ所の台座は奥行きを書かない (沈んだ所を歩く人を隠さない)
+        if (h.PadMat)
+        {
+            float lv = h.WaterShown > 0.005f ? h.WaterShown : -1f;
+            if (FxMath.Abs(lv - h.PadWater) > 0.005f) { h.PadWater = lv; h.PadMat.SetFloat(WaterId, lv); }
+        }
         float sub = h.WaterShown - LipHeight;
         if (sub <= 0.01f || sub >= H)
         {
@@ -587,6 +626,15 @@ internal static class PortalArt
         {
             if (!body) continue;
             foreach (var r in body.GetComponentsInChildren<SpriteRenderer>(true)) if (r) BodyArt.Add(r);
+        }
+    }
+
+    private static void ReleasePad(Handle h)
+    {
+        if (h.PadMat != null)
+        {
+            if (h.PadMat) UnityEngine.Object.Destroy(h.PadMat);
+            h.PadMat = null;
         }
     }
 

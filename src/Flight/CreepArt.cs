@@ -6,7 +6,7 @@ namespace MoreRolesPlus.Flight;
 
 // 床を割って這い広がる根の絵 1 か所分 (立体で描いた 32 段の育ち・Resources/Icons/abyss_blight_creep.png)。
 // 出る時は芯が床を割って根が這い広がる (段を上へ重ねて濃くしていく)・消える時は根が芯へ引っ込みながら枯れて褪せる。
-// 床を這う絵なので、上に立つ人より常に奥へ置く (絵の上端の高さで奥行きを決める)。何か所でも同時に出せる。
+// 描く順は上に立つ人より常に先 (絵の上端の高さで決める)。人との前後は画素ごとの奥行きで決まる (FloorDepth)。何か所でも同時に出せる。
 internal sealed class CreepArt
 {
     internal const string Sheet = "abyss_blight_creep";
@@ -56,6 +56,8 @@ internal sealed class CreepArt
         var go = FxRoot.New(name, _go.layer, _go.transform);
         go.transform.localPosition = FxMath.V3(0f, 0f, z);
         var sr = go.AddComponent<SpriteRenderer>();
+        var mat = FloorDepth.ForSheet(Sheet);
+        if (mat) sr.sharedMaterial = mat;
         sr.enabled = false;
         return sr;
     }

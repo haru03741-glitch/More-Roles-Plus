@@ -30,12 +30,22 @@ internal static class PortalMachineArt
     private const float Outline = 0.045f;     // 外側の縁取りの太さ (部品どうしの境は半分ずつ)
     private const float OutR = 0.07f, OutG = 0.04f, OutB = 0.12f;
 
-    private static Task<byte[]> _bake;
+    // 奥行きの絵 (MRP/FloorDepth の _DepthTex): R = 画面の y から、人との前後を決める床の位置までの長さ (DepthBias から DepthRange 分)・
+    // G = 床からの高さ / HeightRange。上面は奥の縁の床の位置にする (台座に乗った人は上面より手前・奥を通る人は上面に隠れる)。
+    // 手前の側面と足は、乗る所 (足元) より手前に来ない (乗った人の靴が隠れない)
+    internal const float DepthBias = -0.6f, DepthRange = 1.2f, HeightRange = 0.5f;
+    private const float FeetY = -0.12f;       // 乗る所の床の位置 (台座の真ん中から・PortalArt.MachineRise)
+
+    private static Task<(byte[] color, byte[] depth)> _bake;
 
     internal static void Prewarm() => _bake ??= Task.Run(Bake);
 
     // 焼き終わっていなければ待つ。失敗したら次に呼ばれた時に焼き直す
-    internal static byte[] Pixels()
+    internal static byte[] Pixels() => Result().color;
+
+    internal static byte[] DepthPixels() => Result().depth;
+
+    private static (byte[] color, byte[] depth) Result()
     {
         Prewarm();
         try { return _bake.Result; }
@@ -46,20 +56,20 @@ internal static class PortalMachineArt
 
     // 画面の点 (x, y) に見える面。部品ごとに上面から下へ高さの分だけずらして最初に形に入った所を探し、
     // いちばん手前 (床の上の奥行きが小さい) 部品が見える。id = 0 なし・1 台座・2〜 足
-    private static Kind Hit(float x, float y, out float gx, out float gz, out float s, out int fin, out int id)
+    private static Kind Hit(float x, float y, out float gx, out float gz, out float s, out float ht, out int fin, out int id)
     {
         Kind best = Kind.None;
-        gx = gz = s = 0f; fin = -1; id = 0;
+        gx = gz = s = ht = 0f; fin = -1; id = 0;
         float bestZ = float.MaxValue;
         // 台座 (円柱): 上面か、手前の側面か
         {
             float tz = (y - Thick) / Squash;
-            if (x * x + tz * tz <= PadR * PadR) { best = Kind.PadTop; bestZ = tz; gx = x; gz = tz; s = 0f; id = 1; }
+            if (x * x + tz * tz <= PadR * PadR) { best = Kind.PadTop; bestZ = tz; gx = x; gz = tz; s = 0f; ht = Thick; id = 1; }
             else if (MathF.Abs(x) < PadR)
             {
                 float fz = -MathF.Sqrt(PadR * PadR - x * x);
                 float hgt = y - fz * Squash;
-                if (hgt >= 0f && hgt <= Thick) { best = Kind.PadSide; bestZ = fz; gx = x; gz = fz; s = Thick - hgt; id = 1; }
+                if (hgt >= 0f && hgt <= Thick) { best = Kind.PadSide; bestZ = fz; gx = x; gz = fz; s = Thick - hgt; ht = hgt; id = 1; }
             }
         }
         // 足 (丸く盛り上がった塊): 高い所から下へ探し、盛り上がりの面に当たれば上面・それより下なら側面
@@ -77,7 +87,7 @@ internal static class PortalMachineArt
                 float top = PodHeight(q, t);
                 if (hh > top) { above = true; continue; }
                 best = above || k == 0 ? Kind.FinTop : Kind.FinSide;
-                bestZ = qz; gx = x; gz = qz; s = Thick * (1f - hh / top); fin = i; id = 2 + i;
+                bestZ = qz; gx = x; gz = qz; s = Thick * (1f - hh / top); ht = hh; fin = i; id = 2 + i;
                 break;
             }
         }
@@ -101,7 +111,7 @@ internal static class PortalMachineArt
     // 足の上面の高さ: 真ん中が高い丸い背・先へ向かって低い
     private static float PodHeight(float q, float t) => PodTop * (0.55f + 0.45f * MathF.Sqrt(MathF.Max(0f, 1f - q * q))) * (1f - 0.3f * t);
 
-    private static byte[] Bake()
+    private static (byte[] color, byte[] depth) Bake()
     {
         int w = TexW, h = TexH, sw = w * Super, sh = h * Super;
         float step = 1f / (Ppu * Super);
@@ -111,6 +121,8 @@ internal static class PortalMachineArt
         var ss = new float[sw * sh];
         var fins = new sbyte[sw * sh];
         var ids = new byte[sw * sh];
+        var dd = new float[sw * sh];
+        var hts = new float[sw * sh];
         for (int j = 0; j < sh; j++)
         {
             float y = Bottom + (j + 0.5f) * step;
@@ -118,9 +130,12 @@ internal static class PortalMachineArt
             {
                 float x = Left + (i + 0.5f) * step;
                 int c = j * sw + i;
-                kind[c] = Hit(x, y, out gxs[c], out gzs[c], out ss[c], out int fin, out int id);
+                kind[c] = Hit(x, y, out gxs[c], out gzs[c], out ss[c], out hts[c], out int fin, out int id);
                 fins[c] = (sbyte)fin;
                 ids[c] = (byte)id;
+                if (kind[c] == Kind.None) continue;
+                float occ = kind[c] == Kind.PadTop ? MathF.Sqrt(MathF.Max(0f, PadR * PadR - gxs[c] * gxs[c])) * Squash : MathF.Max(gzs[c] * Squash, FeetY + 0.01f);
+                dd[c] = y - occ;
             }
         }
 
@@ -160,22 +175,27 @@ internal static class PortalMachineArt
 
         // 2x2 を平均して 1 画素に (色は不透明な升だけで平均・透明度は升の割合)
         var px = new byte[w * h * 4];
+        var dp = new byte[w * h * 4];
         for (int j = 0; j < h; j++)
             for (int i = 0; i < w; i++)
             {
-                float r = 0f, g = 0f, b = 0f, a = 0f;
+                float r = 0f, g = 0f, b = 0f, a = 0f, d = 0f, ht = 0f;
                 for (int v = 0; v < Super; v++)
                     for (int u = 0; u < Super; u++)
                     {
                         int c = (j * Super + v) * sw + i * Super + u;
                         r += sr[c] * sa[c]; g += sg[c] * sa[c]; b += sb[c] * sa[c]; a += sa[c];
+                        d += dd[c] * sa[c]; ht += hts[c] * sa[c];
                     }
                 int o = (j * w + i) * 4;
+                dp[o + 3] = 255;
                 if (a <= 0f) continue;
                 px[o] = ToByte(r / a); px[o + 1] = ToByte(g / a); px[o + 2] = ToByte(b / a);
                 px[o + 3] = ToByte(a / (Super * Super));
+                dp[o] = ToByte((d / a - DepthBias) / DepthRange);
+                dp[o + 1] = ToByte(ht / a / HeightRange);
             }
-        return px;
+        return (px, dp);
     }
 
     // 各升から、何もない升 (other = true なら別の部品の升も) までのおおよその距離

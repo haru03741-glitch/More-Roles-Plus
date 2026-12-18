@@ -237,9 +237,11 @@ internal sealed class CreepField
         float cx = r.From.x + (flip ? 1f : -1f) * (StartX[s] - 0.5f) * w;
         float cy = r.From.y - (StartY[s] - 0.5f) * h;
         r.Go = FxRoot.New(_name + "Run");
-        // 床を這う絵なので、上に立つ人より常に奥へ (絵の上端の高さで奥行きを決める)
+        // 描く順は上に立つ人より常に先 (絵の上端の高さで決める)。人との前後は画素ごとの奥行きで決まる (根の奥に立つ人の足は根に隠れる)
         r.Go.transform.position = FxMath.V3(cx, cy, (cy + h * 0.5f) / 1000f + 0.0007f);
         r.Sr = r.Go.AddComponent<SpriteRenderer>();
+        var mat = FloorDepth.ForSheet(Sheet[s]);
+        if (mat) r.Sr.sharedMaterial = mat;
         r.Sr.flipX = flip;
         r.Sr.enabled = false;
         RoleState.Match.Bind(r.Go);
