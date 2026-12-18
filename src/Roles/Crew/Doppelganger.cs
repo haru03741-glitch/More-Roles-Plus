@@ -687,7 +687,7 @@ internal sealed class DoppelPuppet
         if (!_cos || !_cos.nameText) return;
         var lp = PlayerControl.LocalPlayer;
         bool show = true;
-        if (lp && lp.Data != null && !lp.Data.IsDead)
+        if (lp && lp.Data != null && !Captive.TrueGhost(lp))
         {
             float r = lp.lightSource ? lp.lightSource.viewDistance : 3f;
             Vector2 me = lp.GetTruePosition();

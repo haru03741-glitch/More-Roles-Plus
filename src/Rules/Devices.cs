@@ -138,7 +138,7 @@ public static class Devices
         for (int i = 0; i < all.Count; i++)
         {
             var p = all[i];
-            if (p != null && p.IsDead && !p.Disconnected) return true;
+            if (p != null && p.IsDead && !p.Disconnected && !Roles.Captive.Is(p.PlayerId)) return true; // 囚われの人は倒されていない
         }
         return false;
     }

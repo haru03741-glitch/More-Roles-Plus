@@ -129,7 +129,7 @@ public sealed class SpectreImmoralist : RoleBase, ISpectreTeam
     {
         var lp = PlayerControl.LocalPlayer;
         if (!lp) return null;
-        bool dead = lp.Data != null && lp.Data.IsDead;
+        bool dead = Captive.TrueGhost(lp); // 囚われの人は壁越しに探さない
         return SpectreDishes.Nearest(lp.GetTruePosition(), d => d.Ate == empty, dead, 0.8f);
     }
 

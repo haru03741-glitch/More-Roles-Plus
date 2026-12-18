@@ -136,7 +136,7 @@ public sealed class Anchor : RoleBase
     [HostOnly]
     private void OnMeetingEnd(MeetingEndEvent e)
     {
-        if (_anchors.Count >= NumOfAnchor && PortKit.Alive(Player)) PortKit.After(0.5f, () => { if (PortKit.Alive(Player)) GameEnd.Win(this); });
+        if (_anchors.Count >= NumOfAnchor && PortKit.Counted(Player)) PortKit.After(0.5f, () => { if (PortKit.Counted(Player)) GameEnd.Win(this); });
     }
 }
 

@@ -38,7 +38,7 @@ public sealed class Lovers : AddonBase, PortKit.ILovers
 
     // 共勝利: 勝った陣営に相方がいれば、生きている自分も勝つ
     public override bool AlsoWins(GameResult result) =>
-        WinType.Value == Shared && PortKit.Alive(Player) && result.Winners.Contains(Partner);
+        WinType.Value == Shared && PortKit.Counted(Player) && result.Winners.Contains(Partner);
 
     // 完全単独: 2 人だけの勝ちでなければ、ほかの人が勝つ試合からラバーズは外れる
     public override bool LosesWin(GameResult result)
@@ -68,9 +68,9 @@ public sealed class Lovers : AddonBase, PortKit.ILovers
         Lovers first = null;
         foreach (var a in RoleState.AllAddons)
         {
-            if (a is not Lovers l || !PortKit.Alive(l.Player)) continue;
+            if (a is not Lovers l || !PortKit.Counted(l.Player)) continue;
             var mate = PortKit.ById(l.Partner);
-            if (mate && PortKit.Alive(mate)) { first = l; break; }
+            if (mate && PortKit.Counted(mate)) { first = l; break; }
         }
         if (first == null) return null;
         var all = gd.AllPlayers;
@@ -101,7 +101,7 @@ public sealed class Lovers : AddonBase, PortKit.ILovers
         if (WinType.Value == Shared) return false;
         foreach (var a in RoleState.AllAddons)
         {
-            if (a is not Lovers l || !PortKit.Alive(l.Player)) continue;
+            if (a is not Lovers l || !PortKit.Counted(l.Player)) continue;
             try { if (inTeam(l.Player)) return true; }
             catch (System.Exception) { }
         }

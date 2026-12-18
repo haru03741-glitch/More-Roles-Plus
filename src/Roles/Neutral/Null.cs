@@ -45,7 +45,7 @@ public sealed class Null : RoleBase
     public override bool AlsoWins(GameResult result) => !SoloWin && Done;
     public override bool StealsWin(GameResult result) => SoloWin && Done;
 
-    private bool Done => _phase == 3 && PortKit.Alive(Player);
+    private bool Done => _phase == 3 && PortKit.Counted(Player);
 
     public override void OnFixedUpdate()
     {

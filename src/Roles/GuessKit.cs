@@ -40,7 +40,7 @@ internal static class GuessKit
         if (!gd) return false;
         var all = gd.AllPlayers;
         for (int i = 0; i < all.Count; i++)
-            if (all[i] != null && all[i].IsDead) return true;
+            if (all[i] != null && all[i].IsDead && !Captive.Is(all[i].PlayerId)) return true; // 囚われの人は倒されていない
         return false;
     }
 

@@ -47,7 +47,7 @@ internal static class RoleDisplay
         get
         {
             var lp = PlayerControl.LocalPlayer;
-            return lp && lp.Data != null && !lp.Data.IsDead;
+            return lp && lp.Data != null && !Captive.TrueGhost(lp);
         }
     }
 

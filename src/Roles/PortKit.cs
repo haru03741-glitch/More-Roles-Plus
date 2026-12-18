@@ -203,7 +203,7 @@ public static class PortKit
         if (!killer || !target) return;
         var lp = PlayerControl.LocalPlayer;
         if (killer.AmOwner) killer.SetKillTimer(GameManager.Instance.LogicOptions.GetKillCooldown());
-        if (killer.AmOwner || (lp && lp.Data != null && lp.Data.IsDead)) target.ShowFailedMurder();
+        if (killer.AmOwner || Captive.TrueGhost(lp)) target.ShowFailedMurder();
     }
 
     public static PlayerControl ById(byte id) => GameData.Instance ? GameData.Instance.GetPlayerById(id)?.Object : null;
@@ -501,6 +501,9 @@ public static class PortKit
     }
 
     public static bool Alive(PlayerControl p) => p && p.Data != null && !p.Data.IsDead && !p.Data.Disconnected;
+
+    // 勝敗で生きている人として数えるか (囚われの人は後で戻るので数える)。能力・見え方・狙えるかは Alive のまま
+    public static bool Counted(PlayerControl p) => p && p.Data != null && !p.Data.Disconnected && (!p.Data.IsDead || Captive.Is(p.PlayerId));
 }
 
 // 自分では動けない人 (ロケットランチャーに掴まれた・リモコンで操作されている/している・ユビキタスでドローンを操作している・助け出しで運ばれている)。

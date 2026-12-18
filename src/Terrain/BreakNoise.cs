@@ -183,7 +183,7 @@ internal static class BreakNoise
     // 幽霊は壁を抜けるのでこもらない。すぐそばは短い区間の壁判定が当てにならないので直接聞こえる扱い
     private static bool ThroughWall(PlayerControl lp, Vector2 me, in ResolvedDamage r)
     {
-        if (lp.Data == null || lp.Data.IsDead) return false;
+        if (lp.Data == null || Roles.Captive.TrueGhost(lp)) return false;
         Vector2 src = r.Position;
         if (r.Kind.IsStrike()) { src.x += r.Normal.x * WallProbeBack; src.y += r.Normal.y * WallProbeBack; }
         return WallBetween(me, src);

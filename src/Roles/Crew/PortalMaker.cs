@@ -248,7 +248,7 @@ public sealed partial class PortalMaker : RoleBase
     private void OnMeetingStart(MeetingStartEvent e)
     {
         var lp = PlayerControl.LocalPlayer;
-        if (_log.Count == 0 || !lp || !PortKit.Alive(Player) || !(IsLocal || !PortKit.Alive(lp))) { _log.Clear(); return; }
+        if (_log.Count == 0 || !lp || !PortKit.Alive(Player) || !(IsLocal || Captive.TrueGhost(lp))) { _log.Clear(); return; }
         var sb = new System.Text.StringBuilder(new Text("PortalMaker.LogHeader").ToString());
         long now = Environment.TickCount64;
         foreach (var en in _log)

@@ -131,7 +131,7 @@ public sealed class FxVisibility : Opt
         }
         if ((a & Audience.All) != 0) return true;
         if ((a & Audience.Target) != 0 && vid == target && target != 255) return true;
-        if ((a & Audience.Dead) != 0 && viewer.Data.IsDead) return true;
+        if ((a & Audience.Dead) != 0 && Captive.TrueGhost(viewer)) return true;
         if ((a & Audience.Team) != 0 && SameTeam(actor, vid)) return true;
         if ((a & Audience.Nearby) != 0)
         {

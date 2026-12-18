@@ -74,7 +74,7 @@ public sealed class Jackal : RoleBase
     internal static void PromoteIfLeaderless()
     {
         foreach (var r in RoleState.All)
-            if (r is Jackal && PortKit.Alive(r.Player)) return;
+            if (r is Jackal && PortKit.Counted(r.Player)) return; // 囚われのジャッカルは戻るので、いる扱い
         foreach (var r in RoleState.All)
         {
             if (r is not Sidekick || !PortKit.Alive(r.Player)) continue;

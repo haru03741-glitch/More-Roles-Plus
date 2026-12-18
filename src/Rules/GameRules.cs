@@ -74,7 +74,7 @@ public static class GameRules
         for (int i = 0; i < all.Count; i++)
         {
             var p = all[i];
-            if (p == null || p.Disconnected || p.IsDead) continue;
+            if (p == null || p.Disconnected || (p.IsDead && !Roles.Captive.Is(p.PlayerId))) continue; // 囚われの人は戻るので生きている扱い
             if (p.Role && p.Role.IsImpostor) continue;
             if (RoleState.Of(p.PlayerId) is { Team: Team.Neutral }) continue;
             return true;

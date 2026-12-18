@@ -50,5 +50,5 @@ public sealed class FakeJester : RoleBase
     public override bool AlsoWins(GameResult result) => AdditionalWin && Won;
     public override bool StealsWin(GameResult result) => !AdditionalWin && Won;
 
-    private bool Won => _awake && PortKit.Alive(Player);
+    private bool Won => _awake && PortKit.Counted(Player);
 }

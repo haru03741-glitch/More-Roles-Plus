@@ -71,7 +71,7 @@ public abstract class AddonBase : Assignable
     {
         if (!HiddenFromSelf) return true;
         var lp = PlayerControl.LocalPlayer;
-        return !lp || lp.PlayerId != PlayerId || (lp.Data != null && lp.Data.IsDead && SelfSeesWhenDead);
+        return !lp || lp.PlayerId != PlayerId || (Captive.TrueGhost(lp) && SelfSeesWhenDead);
     }
 
     // 気付かないアドオンが、死んだ後に本人に分かるか

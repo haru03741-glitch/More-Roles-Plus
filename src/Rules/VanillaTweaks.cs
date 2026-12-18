@@ -65,7 +65,7 @@ public static class VanillaTweaks
     {
         var lp = PlayerControl.LocalPlayer;
         if (!lp || p == null || p.AmOwner) return true;
-        if (lp.Data != null && lp.Data.IsDead) return true;
+        if (Roles.Captive.TrueGhost(lp)) return true;
         Vector2 from = lp.GetTruePosition(), d = p.GetTruePosition() - from;
         float mag = d.magnitude;
         if (!lp.lightSource || mag >= lp.lightSource.viewDistance) return false;

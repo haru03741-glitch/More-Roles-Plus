@@ -188,7 +188,7 @@ internal static partial class RewindPlayback
         if (seen && (t.F[n] & FDead) != 0)
         {
             var lp = PlayerControl.LocalPlayer;
-            seen = lp && lp.Data != null && lp.Data.IsDead;
+            seen = Captive.TrueGhost(lp);
         }
         ShowGhost(t, seen);
         if (!seen) return;

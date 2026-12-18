@@ -68,7 +68,7 @@ public sealed class Spectre : RoleBase
     private readonly HashSet<byte> _team = new(); // 子狐・背徳者 (全員の端末で同じ)
 
     public float Satiety => _left.Value / SatietyRate;
-    private bool CanWin => PortKit.Alive(Player) && Satiety > RequiredSatiety;
+    private bool CanWin => PortKit.Counted(Player) && Satiety > RequiredSatiety;
 
     // 自分の端末が透視しているか (視界の影を作らない)
     internal static bool LocalClairvoyant =>

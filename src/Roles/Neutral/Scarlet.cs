@@ -390,7 +390,7 @@ public sealed class Scarlet : RoleBase, IGuessBlock
     public override bool StealsWin(GameResult result)
     {
         var fav = Favorite;
-        if (!fav || !PortKit.Alive(fav) || !PortKit.Alive(Player) || !GaugeMet) return false;
+        if (!fav || !PortKit.Counted(fav) || !PortKit.Counted(Player) || !GaugeMet) return false;
         if (!CanOverrideTaskWin && result.ByTasks) return false;
         return result.Winners.Contains(fav.PlayerId);
     }
@@ -401,7 +401,7 @@ public sealed class Scarlet : RoleBase, IGuessBlock
     public override bool BlocksWinOf(byte pid, GameResult result)
     {
         if (pid != _favorite || result.Role == this) return false;
-        if (!PortKit.Alive(Player) && result.Role is not Jester) return true;
+        if (!PortKit.Counted(Player) && result.Role is not Jester) return true;
         return WithGauge && !GaugeMet;
     }
 
