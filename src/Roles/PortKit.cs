@@ -354,6 +354,8 @@ public static class PortKit
         }
         try { p.Revive(); }
         catch (System.Exception e) { Plugin.Logger.LogWarning($"PortKit.Revive: {e.Message}"); }
+        // 囚われの人が別の道で生き返ったら、囚われの記録も外す (残すと死者の扱いのまま歩ける)
+        Captive.Forget(id);
         if (p.AmOwner && at is Vector2 to) Net.Teleport.Self(to);
     }
 

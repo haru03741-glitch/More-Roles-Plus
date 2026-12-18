@@ -1040,13 +1040,14 @@ internal static class RoleAssigner
 
     private static void Send(List<Pick> plan)
     {
-        // 土台の役職を合わせる (本編の RPC は先に届く)
+        // 土台の役職を合わせる (本編の RPC は先に届く)。死んでいる人 (囚われも) には送らない:
+        // 幽霊の役職は土台と必ず違って見え、本編は死んでいる人に生きた役職が付くと生き返らせる
         foreach (var p in plan)
         {
             var player = Player(p.PlayerId);
-            if (p.RoleIndex < 0) continue;
+            if (p.RoleIndex < 0 || !player || player.Data == null || player.Data.IsDead) continue;
             var role = Registry.Roles[p.RoleIndex];
-            if (player && player.Data.Role.Role != role.BaseRole) player.RpcSetRole(role.BaseRole, true);
+            if (player.Data.Role.Role != role.BaseRole) player.RpcSetRole(role.BaseRole, true);
         }
         Assign.Send(plan);
         Apply(plan);
