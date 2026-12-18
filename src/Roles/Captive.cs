@@ -277,12 +277,27 @@ public static class Captive
         Vector2 at = e.HasAt ? e.At : Fallback(id);
         if (e.Shown && StepOut != null) at = StepOut(at);
         // 囚われている間に、戻る所へ壁や台や瓦礫が置かれていたら、近くの歩ける所へずらす
-        if (Terrain.SolidMap.Valid && !Terrain.TrickWall.FreeForPushWall(at) && Terrain.SolidMap.NearestFloor(at.x, at.y, 1.5f, 0.3f, out var open)) at = open;
+        if (Terrain.SolidMap.Valid && !Terrain.TrickWall.FreeForPushWall(at)) at = OpenNear(at);
         FreeCall.Send((id, at.x, at.y));
         OnFree(id, at);
         // ダミーには自分で立ち位置を決める端末が無い
         var p = PortKit.ById(id);
         if (p && p.isDummy) p.NetTransform.RpcSnapTo(new Vector2(at.x, at.y + 0.3636f));
+    }
+
+    // at から近い順に、壁・台・瓦礫・家具に当たらず同じ島 (壁の向こうでない) にある所。
+    // 地図の床の格子 (NearestFloor) は後から置かれた台や瓦礫を知らないので、当たり判定でも確かめる
+    private static Vector2 OpenNear(Vector2 at)
+    {
+        int island = Terrain.SolidMap.IslandAt(at.x, at.y);
+        for (float r = 0.15f; r <= 1.5f; r += 0.15f)
+            for (int i = 0; i < 16; i++)
+            {
+                float a = i * (System.MathF.PI / 8f);
+                var q = new Vector2(at.x + System.MathF.Cos(a) * r, at.y + System.MathF.Sin(a) * r);
+                if ((island == 0 || Terrain.SolidMap.IslandAt(q.x, q.y) == island) && Terrain.TrickWall.FreeForPushWall(q)) return q;
+            }
+        return Terrain.SolidMap.NearestFloor(at.x, at.y, 1.5f, 0.3f, out var open) ? open : at;
     }
 
     // 会議・追放の最中に戻すと名札や票と生死が食い違うので、歩けるようになってから戻す分 (囚えた人の番号)
