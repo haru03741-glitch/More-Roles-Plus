@@ -32,7 +32,7 @@ internal static class PortalMachineArt
 
     // 奥行きの絵 (MRP/FloorDepth の _DepthTex): R = 画面の y から、人との前後を決める床の位置までの長さ (DepthBias から DepthRange 分)・
     // G = 床からの高さ / HeightRange。上面は奥の縁の床の位置にする (台座に乗った人は上面より手前・奥を通る人は上面に隠れる)。
-    // 手前の側面と足は、乗る所 (足元) より手前に来ない (乗った人の靴が隠れない)
+    // 手前の側面は、乗る所 (足元) より手前に来ない (乗った人の靴が隠れない)。足は人を隠さない
     internal const float DepthBias = -0.6f, DepthRange = 1.2f, HeightRange = 0.5f;
     private const float FeetY = -0.12f;       // 乗る所の床の位置 (台座の真ん中から・PortalArt.MachineRise)
 
@@ -134,6 +134,8 @@ internal static class PortalMachineArt
                 fins[c] = (sbyte)fin;
                 ids[c] = (byte)id;
                 if (kind[c] == Kind.None) continue;
+                // 足は床に伏せた低い腕に見えるので人を隠さない (いちばん奥の床の位置にする)。隠すのは台座の円柱だけ
+                if (id >= 2) { dd[c] = DepthBias; continue; }
                 float occ = kind[c] == Kind.PadTop ? MathF.Sqrt(MathF.Max(0f, PadR * PadR - gxs[c] * gxs[c])) * Squash : MathF.Max(gzs[c] * Squash, FeetY + 0.01f);
                 dd[c] = y - occ;
             }
