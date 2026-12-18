@@ -618,6 +618,17 @@ internal static class MrpCosmetics
         MrpBodySkin.Forget(hp);
     }
 
+    // 部屋を出た後で場面がまだ残っている間か、持ち主の人が Data を失った (抜ける途中) か。
+    // この時に本編の帽子へ戻すと、帽子の読み込みが人や HUD の消えた後に終わって本編の中で NRE になる
+    private static bool Leaving(CosmeticsLayer layer)
+    {
+        var client = AmongUsClient.Instance;
+        if (client && client.GameState == InnerNet.InnerNetClient.GameStates.NotJoined
+            && PlayerControl.AllPlayerControls != null && PlayerControl.AllPlayerControls.Count > 0) return true;
+        var pc = layer.GetComponentInParent<PlayerControl>();
+        return pc && pc.Data == null;
+    }
+
     // 本編の帽子が毎フレームの片付けを終えた後
     internal static void Apply(HatParent hp)
     {
@@ -670,7 +681,7 @@ internal static class MrpCosmetics
             if (hp.BackLayer) hp.BackLayer.enabled = false;
             st.HatOn = true;
         }
-        else if (st.HatOn)
+        else if (st.HatOn && !Leaving(layer))
         {
             st.HatOn = false;
             try { layer.SetHat(hp.Hat != null ? hp.Hat.ProdId : CosmeticsLayer.EMPTY_HAT_ID, layer.ColorId); }
@@ -725,7 +736,7 @@ internal static class MrpCosmetics
             r.enabled = show && sp && !st.Climb;
             st.VisorOn = true;
         }
-        else if (st.VisorOn)
+        else if (st.VisorOn && !Leaving(layer))
         {
             st.VisorOn = false;
             if (st.Visor) st.Visor.enabled = false;
