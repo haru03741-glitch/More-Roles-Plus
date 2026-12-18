@@ -915,7 +915,7 @@ Report.CatIdea: 要望
 Report.CatOther: その他
 Report.TitleHint: 題 (例: 会議の後に名前が消える)
 Report.BodyHint: 何をしたら何が起きたか・いつも起きるか など (Enter で改行)
-Report.SentWith: 一緒に送られる物: フレンドコード {fc} ・ 名前 {name} ・ MRP v{ver} ・ 遊んでいる環境 ・ ログ (PC の利用者名は伏せます)
+Report.SentWith: 一緒に送られる物: フレンドコード {fc} ・ 名前 {name} ・ プレイヤー ID (PUID) ・ MRP v{ver} と Among Us のバージョン ・ OS・地域・言語・今いる画面・部屋のコード (部屋にいる時) ・ 画面の大きさ・GPU・メモリ・入れている DLL の一覧 ・ ログ (PC の利用者名は伏せます。同じ部屋の人の名前や部屋のコードが残ることがあります)
 Report.NoFriendCode: (取得できません)
 Report.Send: 送信
 Report.Sending: 送信中…

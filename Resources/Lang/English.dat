@@ -915,7 +915,7 @@ Report.CatIdea: Idea
 Report.CatOther: Other
 Report.TitleHint: Title (e.g. names vanish after a meeting)
 Report.BodyHint: What you did, what happened, does it always happen (Enter = new line)
-Report.SentWith: Sent with it: friend code {fc} · name {name} · MRP v{ver} · your system · logs (your PC user name is hidden)
+Report.SentWith: Sent with it: friend code {fc} · name {name} · player ID (PUID) · MRP v{ver} and game version · OS, region, language, current screen, room code (when in a room) · screen size, GPU, memory, list of installed DLLs · logs (your PC user name is hidden; names of others in the room and room codes may remain)
 Report.NoFriendCode: (unavailable)
 Report.Send: Send
 Report.Sending: Sending…
