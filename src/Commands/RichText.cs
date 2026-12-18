@@ -35,7 +35,8 @@ internal static class RichText
     public static string Chat(string s)
     {
         string t = Clean(s, name: false);
-        return Visible(t).IndexOf('[') >= 0 ? Visible(s) : t;
+        string v = Visible(t);
+        return v.IndexOf('[') >= 0 ? v : t;
     }
 
     // 耳打ちなどの本文 (見出しは別に付くので [ の決まりは要らない)
@@ -49,7 +50,7 @@ internal static class RichText
         return t.Length != Visible(t).Length;
     }
 
-    // 見える字だけ (長さ・同じ名前・禁止語の判定に使う)。整える前の文に使うと、本編の送信と同じく < … > を全部外した字になる
+    // 見える字だけ (長さ・同じ名前・禁止語の判定に使う)。整えた後の文に使う (整える前の文では、外したタグの前後が繋がって組み上がることがある)
     public static string Visible(string s)
     {
         if (string.IsNullOrEmpty(s) || s.IndexOf('<') < 0) return s ?? "";
@@ -85,8 +86,9 @@ internal static class RichText
             if (c == '>') { if (!name) sb.Append(c); continue; }
             if (c != '<') { sb.Append(c); continue; }
             int end = TagEnd(s, i);
-            // タグにならない裸の < (「<3」など) はチャットでは本編と同じく残す。名前は後ろに字が続くので除く
-            if (end < 0) { if (!name) sb.Append(c); continue; }
+            // タグにならない裸の < (「<3」など) はチャットでは本編と同じく残す。名前は後ろに字が続くので除く。
+            // 後ろに > がある時は全角にする (間の許さないタグを外すと < と > が繋がって、外したタグが組み上がるので)
+            if (end < 0) { if (!name) sb.Append(s.IndexOf('>', i + 1) >= 0 ? '＜' : c); continue; }
             string body = s.Substring(i + 1, end - i - 1).Trim();
             i = end;
             if (tags >= MaxTags) continue;
