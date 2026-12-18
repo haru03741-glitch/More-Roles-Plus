@@ -255,7 +255,11 @@ internal static class VersionCheck
         HostChange.Clear();
         // 試合からロビーへ戻った時もここを通る。同じ部屋なら残す
         int room = AmongUsClient.Instance.GameId;
-        if (room != _room) ForgetRoom();
+        if (room != _room)
+        {
+            ForgetRoom();
+            Commands.ChatGuard.Reset(); // 荒らしの回数は部屋に入り直すまで覚える (試合の後のロビー戻りでは消さない)
+        }
         _room = room;
     }
 
@@ -350,11 +354,7 @@ internal static class ForgetRoomOnExitPatch
 [HarmonyPatch(typeof(AmongUsClient), "OnGameJoined")]
 internal static class ResetOnJoinPatch
 {
-    public static void Prefix()
-    {
-        VersionCheck.OnJoined();
-        Commands.ChatGuard.Reset();
-    }
+    public static void Prefix() => VersionCheck.OnJoined();
 
     public static void Postfix() => VersionCheck.RememberHost();
 }
