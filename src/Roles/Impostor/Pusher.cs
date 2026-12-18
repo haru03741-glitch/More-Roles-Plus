@@ -131,15 +131,8 @@ public sealed class Pusher : RoleBase
         if (target == PlayerControl.LocalPlayer) PortKit.After(PusherFx.Contact, Terrain.CrewGrip.Shove);
     }
 
-    private const float StandRadius = 0.2f;
-    private const int FurnitureLayer = 1 << 12; // 机・緊急ボタンの台 (本編の ShipAndObjectsMask に入っていない)
-
-    internal static bool CanStand(Vector2 at)
-    {
-        foreach (var c in Physics2D.OverlapCircleAll(at, StandRadius, Constants.ShipAndObjectsMask | FurnitureLayer))
-            if (c && !c.isTrigger) return false;
-        return true;
-    }
+    // その点に体が収まるか (壁・台・瓦礫・家具の当たりに掛からない)
+    internal static bool CanStand(Vector2 at) => Terrain.StandSpot.Roomy(at, Terrain.StandSpot.Body);
 
     private static byte MapId => GameManager.Instance ? GameManager.Instance.LogicOptions.MapId : (byte)255;
 
