@@ -65,7 +65,8 @@ internal static class OuterCity
             // 3D から戻った直後の切り替わりに重ねない
             if (_readyAt < 0f) { _readyAt = Time.time + 0.6f; return; }
             // 形は裏で組む (できるまでは星空のまま)
-            if (!CityLens.Ready || Time.time < _readyAt) return;
+            // 街は 1 つしか持てない (ほかの使い手が持っている間は待つ)
+            if (CityLens.On || !CityLens.Ready || Time.time < _readyAt) return;
             if (!Build()) { Enabled = false; return; }
         }
         if (_gen != Terrain.GameClock.TerrainGen || !_quad || !ReferenceEquals(CityLens.Owner, Owner)) { Stop(); return; }
@@ -82,7 +83,7 @@ internal static class OuterCity
             _checkAt = Time.time + 0.2f;
             _seen = OutsideInView(cam);
         }
-        if (CityLens.Draw(_seen && !MeetingHud.Instance)) _mat.SetTexture("_MainTex", CityLens.Target);
+        if (CityLens.Draw(_seen && !MeetingHud.Instance, dt)) _mat.SetTexture("_MainTex", CityLens.Target);
         if (_quad.activeSelf != _seen) _quad.SetActive(_seen);
         if (!_seen) return;
         Place(cam);

@@ -52,8 +52,9 @@ internal static class MapMelt
     private static Texture2D _twinTex;
     private static byte[] _twinPx;
     private static float[] _twinAt;
+    private static Sprite _twinSprite;
+    private static float _twinLast; // 写しのいちばん遅く溶ける所 (溶けきったら書き換えを止める)
     private static int _twinW, _twinH;
-    private static float _twinNext;
     private static byte[] _roofPx, _facadePx;
 
     private static readonly object Owner = new();
@@ -61,7 +62,7 @@ internal static class MapMelt
     private static int _w, _h, _next;
     private static float _x0, _y0;
     private static byte[] _floor, _face, _sq, _sqFace;
-    private static Task<(byte[] px, byte[] melt, int mh, List<Vector3> stands)> _work;
+    private static Task<(byte[] px, byte[] melt, int mh, List<(float x, float y, float at)> stands, float[] at)> _work;
     private static Texture2D _maskTex, _meltTex;
     private static Material _mat;
     private static GameObject _go;
@@ -77,7 +78,7 @@ internal static class MapMelt
     private sealed class Prop
     {
         public SpriteRenderer Sr; public Color C; public float At; public bool Done, Started, WasOn;
-        public Material Mat; public MaterialPropertyBlock Block;
+        public Material Mat, Melt;
     }
     private const float PropSec = 1.8f;   // 物が溶けて床へ引くまで (葬儀場が溶ける時と同じくらい)
     private static Material _propMat;
@@ -86,6 +87,7 @@ internal static class MapMelt
     private static readonly List<(MeshRenderer r, float at)> Meshes = new();
     private static readonly List<MeshRenderer> Hidden = new();
     private static int _meltId = -1;
+    private static float _soundAt;
     private static readonly List<Prop> Props = new();
     private static float[] _atLow;
     private static int _atW, _atH;
@@ -136,10 +138,15 @@ internal static class MapMelt
     {
         foreach (var p in Props)
         {
-            if (!p.Sr || !p.Started) continue;
-            p.Sr.color = p.C;
-            if (p.Mat) { p.Sr.sharedMaterial = p.Mat; p.Sr.SetPropertyBlock(new MaterialPropertyBlock()); }
-            p.Sr.enabled = p.WasOn;
+            // 写しの材質は描画物が先に消えていても捨てる (船ごと消えた時も残さない)
+            if (p.Sr && p.Started)
+            {
+                p.Sr.color = p.C;
+                if (p.Melt) p.Sr.sharedMaterial = p.Mat;
+                p.Sr.enabled = p.WasOn;
+            }
+            if (p.Melt) Object.Destroy(p.Melt);
+            p.Melt = null;
         }
         foreach (var r in Hidden) if (r) r.enabled = true;
         Hidden.Clear();
@@ -154,6 +161,8 @@ internal static class MapMelt
         if (_go) Object.Destroy(_go);
         if (_standRoot) Object.Destroy(_standRoot);
         _standRoot = null;
+        if (_twinSprite) Object.Destroy(_twinSprite);
+        _twinSprite = null;
         if (_twinGo) Object.Destroy(_twinGo);
         if (_twinTex) Object.Destroy(_twinTex);
         _twinGo = null;
@@ -170,6 +179,7 @@ internal static class MapMelt
         _work = null;
         _atLow = null;
         _stage = -1;
+        _cam = null;
     }
 
     // 3D の場面へ入る時: 街を手放す (以後、建物の外は黒い空のまま)
@@ -192,7 +202,9 @@ internal static class MapMelt
     // 毎フレーム (本編のカメラが人に付いた後)
     internal static void LateTick(float dt)
     {
-        if (_stage != 3 || !_go) return;
+        if (_stage != 3) return;
+        // 船が消えた (部屋を出た・試合が終わった) か、地形が作り直された: 街のカメラごと片付ける
+        if (!_go || _gen != GameClock.TerrainGen) { Stop(); return; }
         float t = Progress;
         _mat.SetFloat(_tId, t);
         MeltProps(t);
@@ -205,17 +217,20 @@ internal static class MapMelt
             Hidden.Add(r);
         }
         RiseStands(t);
-        if (Time.time >= _twinNext) { _twinNext = Time.time + TwinSec; TickTwin(t); }
-        var cam = Camera.main;
-        if (!cam) return;
-        if (!CityLens.On && !_noCity && !Arena.Active && CityLens.Ready && !CityLens.On) OpenCity();
+        _twinWait -= dt;
+        if (_twinWait <= 0f) { _twinWait = TwinSec; TickTwin(t); }
+        if (!_cam) _cam = Camera.main;
+        if (!_cam) return;
+        if (!CityLens.On && !_noCity && !Arena.Active && CityLens.Ready) OpenCity();
         if (!ReferenceEquals(CityLens.Owner, Owner)) return;
         bool want = !MeetingHud.Instance && t > 0.01f;
-        if (CityLens.Draw(want)) _mat.SetTexture("_City", CityLens.Target);
+        if (CityLens.Draw(want, dt)) _mat.SetTexture("_City", CityLens.Target);
         if (!want) return;
         FlightCity.Tick(FxMath.Min(dt, 0.05f));
-        Aim(cam);
+        Aim(_cam);
     }
+    private static Camera _cam;
+    private static float _twinWait;
 
     // ---- 形を読む ----
     private static void Bake()
@@ -245,9 +260,9 @@ internal static class MapMelt
                 byte[] fl = _floor, fa = _face;
                 int w = _w, h = _h;
                 float x0 = _x0, y0 = _y0, ppu = Ppu;
-                Vector2 keep = _keep;
-                Rect kr = _keepRect;
-                _work = Task.Run(() => Classify(fl, fa, w, h, x0, y0, ppu, keep, kr));
+                // 作業スレッドからは本編の型 (Vector2・Rect の読み取り) に触らないので、数だけを渡す
+                float kx = _keep.x, ky = _keep.y, k0 = _keepRect.xMin, k1 = _keepRect.yMin, k2 = _keepRect.xMax, k3 = _keepRect.yMax;
+                _work = Task.Run(() => Classify(fl, fa, w, h, x0, y0, ppu, kx, ky, k0, k1, k2, k3));
                 _stage = 1;
                 return;
             case 1:
@@ -266,7 +281,7 @@ internal static class MapMelt
     }
 
     // 画素ごとに: R = 床・G = 壁の面の中の高さ・B = 壁の面・A = 建物の中。溶ける時刻の地図も作る
-    private static (byte[] px, byte[] melt, int mh, List<Vector3> stands) Classify(byte[] floor, byte[] face, int w, int h, float x0, float y0, float ppu, Vector2 keep, Rect keepRect)
+    private static (byte[] px, byte[] melt, int mh, List<(float x, float y, float at)> stands, float[] at) Classify(byte[] floor, byte[] face, int w, int h, float x0, float y0, float ppu, float keepX, float keepY, float kx0, float ky0, float kx1, float ky1)
     {
         int n = w * h;
         var comp = new int[n];
@@ -386,27 +401,24 @@ internal static class MapMelt
         var at = new float[MeltW * mh];
         float maxD = 1e-3f;
         foreach (var (cx, cy) in new[] { (x0, y0), (x0 + ww, y0), (x0, y0 + hh), (x0 + ww, y0 + hh) })
-            maxD = Math.Max(maxD, MathF.Sqrt((cx - keep.x) * (cx - keep.x) + (cy - keep.y) * (cy - keep.y)));
+            maxD = Math.Max(maxD, MathF.Sqrt((cx - keepX) * (cx - keepX) + (cy - keepY) * (cy - keepY)));
         for (int y = 0; y < mh; y++)
             for (int x = 0; x < MeltW; x++)
             {
                 float wx = x0 + (x + 0.5f) / MeltW * ww, wy = y0 + (y + 0.5f) / mh * hh;
-                float d = MathF.Sqrt((wx - keep.x) * (wx - keep.x) + (wy - keep.y) * (wy - keep.y)) / maxD;
+                float d = MathF.Sqrt((wx - keepX) * (wx - keepX) + (wy - keepY) * (wy - keepY)) / maxD;
                 float nz = Noise(wx * 0.18f, wy * 0.18f) * 0.65f + Noise(wx * 0.55f + 13f, wy * 0.55f - 7f) * 0.35f;
                 float a0 = FxMath.Clamp01(0.04f + 0.86f * (1f - d) + 0.16f * (nz - 0.5f));
                 // 乗り込む部屋のまわり 0.6 は溶けない (前線が部屋の縁で止まる)
-                float ox = MathF.Max(keepRect.xMin - wx, wx - keepRect.xMax), oy = MathF.Max(keepRect.yMin - wy, wy - keepRect.yMax);
-                if (keepRect.width > 0f && ox < 0.6f && oy < 0.6f) a0 = 1f;
+                float ox = MathF.Max(kx0 - wx, wx - kx1), oy = MathF.Max(ky0 - wy, wy - ky1);
+                if (kx1 > kx0 && ox < 0.6f && oy < 0.6f) a0 = 1f;
                 at[y * MeltW + x] = a0;
             }
-        _atLow = at;
-        _atW = MeltW;
-        _atH = mh;
         var melt = new byte[MeltW * mh];
         for (int i = 0; i < melt.Length; i++) melt[i] = (byte)(at[i] * 255f);
 
         // 前線の後に床から立ち上がる行灯と供花: ゆらした格子の点のうち、まわりが広く床の所 (壁や机にめり込ませない)
-        var stands = new List<Vector3>();
+        var stands = new List<(float x, float y, float at)>();
         bool Floor(float wx, float wy)
         {
             int ix = (int)((wx - x0) * ppu), iy = (int)((wy - y0) * ppu);
@@ -425,18 +437,21 @@ internal static class MapMelt
                 }
                 if (!ok) continue;
                 // 船の部屋 (最後に溶ける所) の真ん中には立てない
-                if ((sx - keep.x) * (sx - keep.x) + (sy - keep.y) * (sy - keep.y) < 2.5f * 2.5f) continue;
+                if ((sx - keepX) * (sx - keepX) + (sy - keepY) * (sy - keepY) < 2.5f * 2.5f) continue;
                 int mx = Math.Clamp((int)((sx - x0) / ww * MeltW), 0, MeltW - 1), my = Math.Clamp((int)((sy - y0) / hh * mh), 0, mh - 1);
-                stands.Add(new Vector3(sx, sy, at[my * MeltW + mx] * (Hash(gi, 11) < 0.55f ? 1f : -1f)));
+                stands.Add((sx, sy, at[my * MeltW + mx] * (Hash(gi, 11) < 0.55f ? 1f : -1f)));
             }
-        return (px, melt, mh, stands);
+        return (px, melt, mh, stands, at);
     }
 
     // ---- 板を作る ----
-    private static unsafe bool Build((byte[] px, byte[] melt, int mh, List<Vector3> stands) r)
+    private static unsafe bool Build((byte[] px, byte[] melt, int mh, List<(float x, float y, float at)> stands, float[] at) r)
     {
         var ship = ShipStatus.Instance;
         if (!ship || !LoadTiles()) return false;
+        _atLow = r.at;
+        _atW = MeltW;
+        _atH = r.mh;
         _maskTex = new Texture2D(_w, _h, TextureFormat.RGBA32, false) { name = "MrpMakaiMask", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.HideAndDontSave };
         fixed (byte* p = r.px) _maskTex.LoadRawTextureData((IntPtr)p, r.px.Length);
         _maskTex.Apply(false, true);
@@ -464,6 +479,7 @@ internal static class MapMelt
         _mat.SetVector("_MaskRect", new Vector4(_x0, _y0, 1f / ww, 1f / hh));
         _mat.SetVector("_Tile", new Vector4(RoofW, RoofD, FacadeW, 0f));
         _mat.SetFloat("_Edge", Edge);
+        _mat.SetFloat("_Outside", _outside ? 1f : 0f);
         var room = Roles.FuneralHall.ShipRoomMaterial();
         if (room)
             foreach (var key in new[] { "_MaskLayer", "_MaskComp", "_StencilPass" })
@@ -489,7 +505,9 @@ internal static class MapMelt
             {
                 if (!pr || !pr.sprite || pr.transform.position.z >= _z) continue;
                 var c = pr.bounds.center;
-                Props.Add(new Prop { Sr = pr, C = pr.color, At = AtLow(c.x, c.y) });
+                float pat = AtLow(c.x, c.y);
+                if (pat >= 0.995f) continue; // 乗り込む部屋の物は溶かさない
+                Props.Add(new Prop { Sr = pr, C = pr.color, At = pat });
             }
         // 手前の網目 (マップの外周の崖など): 範囲のうちいちばん早く溶ける所で消す (絵の部品でないので溶ける材質を掛けられない)
         Meshes.Clear();
@@ -506,6 +524,7 @@ internal static class MapMelt
             }
         Props.Sort((a, b) => a.At.CompareTo(b.At));
         _propNext = 0;
+        _soundAt = 0f;
         Melting.Clear();
         if (MrpBundle.HullMaterials[4])
         {
@@ -541,7 +560,7 @@ internal static class MapMelt
                 byte fl = mask[mi], g = mask[mi + 1], face = mask[mi + 2], solid = mask[mi + 3];
                 int ru = Mod((int)(wx / RoofW * rw), rw), rv = Mod((int)(wy / RoofD * rh), rh), ri = (rv * rw + ru) * 4;
                 float r = _roofPx[ri], gg = _roofPx[ri + 1], b = _roofPx[ri + 2], k = 1f;
-                if (solid < 128) { r = 34f; gg = 5f; b = 7f; }           // 建物の外 = 足元の街 (暗い赤)
+                if (solid < 128 || _outside) { r = 34f; gg = 5f; b = 7f; } // 建物の外 = 足元の街 (暗い赤)。エアシップは窓の外の空だけ
                 else if (fl >= 128) { }                                     // 屋上の床
                 else if (face >= 192)
                 {
@@ -559,13 +578,16 @@ internal static class MapMelt
         _twinGo.transform.localScale = new Vector3(1f / (Math.Abs(ls.x) < 0.01f ? 1f : ls.x), 1f / (Math.Abs(ls.y) < 0.01f ? 1f : ls.y), 1f);
         _twinGo.transform.position = new Vector3(_x0, _y0, _z);
         var sr = _twinGo.AddComponent<SpriteRenderer>();
-        sr.sprite = Sprite.Create(_twinTex, new Rect(0, 0, _twinW, _twinH), Vector2.zero, TwinPpu, 0, SpriteMeshType.FullRect);
-        _twinNext = 0f;
+        sr.sprite = _twinSprite = Sprite.Create(_twinTex, new Rect(0, 0, _twinW, _twinH), Vector2.zero, TwinPpu, 0, SpriteMeshType.FullRect);
+        _twinLast = 0f;
+        foreach (var a in _twinAt) _twinLast = Math.Max(_twinLast, a);
+        _twinWait = 0f;
     }
 
     private static unsafe void TickTwin(float t)
     {
         if (!_twinTex || _twinPx == null) return;
+        bool last = t >= _twinLast + Edge;
         for (int i = 0; i < _twinAt.Length; i++)
         {
             float a = (t - _twinAt[i]) / Edge;
@@ -573,6 +595,7 @@ internal static class MapMelt
         }
         fixed (byte* p = _twinPx) _twinTex.LoadRawTextureData((IntPtr)p, _twinPx.Length);
         _twinTex.Apply(false, false);
+        if (last) _twinPx = null; // 溶けきった: もう書き換えない
     }
 
     private static unsafe byte[] Pixels(Texture2D tex)
@@ -596,7 +619,7 @@ internal static class MapMelt
         return _atLow[py * _atW + px];
     }
 
-    private static void MakeStands(List<Vector3> plan)
+    private static void MakeStands(List<(float x, float y, float at)> plan)
     {
         Stands.Clear();
         if (_outside) return;
@@ -615,7 +638,7 @@ internal static class MapMelt
         foreach (var p in plan)
         {
             if (Stands.Count >= max) break;
-            bool lantern = p.z >= 0f;
+            bool lantern = p.at >= 0f;
             var sp = Roles.FuneralHall.StandSprite(lantern);
             if (!sp) continue;
             var go = new GameObject("MrpMapMeltStand") { layer = 9 };
@@ -638,7 +661,7 @@ internal static class MapMelt
                 glow.color = FxMath.Rgba(1f, 0.3f, 0.12f, 0f);
                 glow.enabled = false;
             }
-            Stands.Add(new Stand { Go = go, Sr = sr, Glow = glow, At = MathF.Abs(p.z), Lantern = lantern });
+            Stands.Add(new Stand { Go = go, Sr = sr, Glow = glow, At = MathF.Abs(p.at), Lantern = lantern });
         }
         // 毎フレームの並びを奥行きの順に保つ必要は無い (立つ時刻で間引く)
     }
@@ -689,27 +712,30 @@ internal static class MapMelt
                     if (q.x < u0) u0 = q.x; if (q.x > u1) u1 = q.x;
                     if (q.y < v0) v0 = q.y; if (q.y > v1) v1 = q.y;
                 }
-                p.Block = new MaterialPropertyBlock();
-                // 描画物ごとの値を渡すと絵の部品の絵の指定も置き換わるので、絵も一緒に渡す
-                p.Block.SetTexture("_MainTex", p.Sr.sprite.texture);
-                p.Block.SetFloat("_U0", u0); p.Block.SetFloat("_V0", v0); p.Block.SetFloat("_U1", u1); p.Block.SetFloat("_V1", v1);
-                p.Block.SetFloat("_Seed", Hash(_propNext, 5) * 7f);
-                p.Block.SetFloat(_meltId, 0f);
-                p.Sr.sharedMaterial = _propMat;
-                p.Sr.SetPropertyBlock(p.Block);
+                // 物ごとに材質の写しを持たせる (描画物ごとの値の入れ物を使うと、戻した時に絵の部品の絵の指定まで消えて白くなる)
+                p.Melt = new Material(_propMat) { hideFlags = HideFlags.HideAndDontSave };
+                p.Melt.SetFloat("_U0", u0); p.Melt.SetFloat("_V0", v0); p.Melt.SetFloat("_U1", u1); p.Melt.SetFloat("_V1", v1);
+                p.Melt.SetFloat("_Seed", Hash(_propNext, 5) * 7f);
+                p.Melt.SetFloat(_meltId, 0f);
+                p.Sr.sharedMaterial = p.Melt;
             }
             Melting.Add(p);
+            // 葬儀場が溶ける時と同じ音を、溶け始めた物の所で (近くで続けて溶ける時は間を空ける)
+            float now = t * _dur;
+            if (now >= _soundAt && p.Sr)
+            {
+                var b = p.Sr.bounds;
+                float size = FxMath.Clamp01(b.size.x * b.size.y / 3f);
+                if (Hearing.At("hall_melt", b.center.x, b.center.y, 7f, 0.25f + 0.4f * size, pitch: 0.86f + 0.24f * Hash(_propNext, 9)))
+                    _soundAt = now + 0.35f;
+            }
         }
         for (int i = Melting.Count - 1; i >= 0; i--)
         {
             var p = Melting[i];
-            if (!p.Sr) { Melting.RemoveAt(i); continue; }
+            if (!p.Sr) { if (p.Melt) Object.Destroy(p.Melt); p.Melt = null; Melting.RemoveAt(i); continue; }
             float m = FxMath.Clamp01((t - p.At) * _dur / PropSec);
-            if (p.Block != null)
-            {
-                p.Block.SetFloat(_meltId, m);
-                p.Sr.SetPropertyBlock(p.Block);
-            }
+            if (p.Melt) p.Melt.SetFloat(_meltId, m);
             else
             {
                 // 溶ける材質が無い時だけ: 焼ける色を通って薄れる

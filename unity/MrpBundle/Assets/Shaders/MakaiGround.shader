@@ -5,7 +5,8 @@
 // パス 1: 建物の外 = 足元の遥か下の 3D の街 (_City・画面と同じ形の絵を画面の位置で引く)。視界の暗さは受けない (本編の宇宙や空と同じ)。
 // パス 2: 建物 = 屋上の床 (_Roof)・ビルの壁 (_Facade・縦は面の高さへ伸ばす)・壁の上は笠木。
 //   床に立つ机などは、屋上に据えた設備の塊 (コンクリートの天面と、下へ暗くなる側面) にする。
-//   部屋の絵と同じくステンシルへ _MaskLayer を書くので、視界の外は本編の部屋と同じに暗くなる。
+//   部屋の絵と同じくステンシルへ _MaskLayer を書く。
+// _Outside = 1 (エアシップ: 船ごと呼ばれる) は部屋の絵の奥に敷き、パス 1 の街だけを全面に描く (窓の外の空が街になる)。
 Shader "MRP/MakaiGround"
 {
     Properties
@@ -21,6 +22,7 @@ Shader "MRP/MakaiGround"
         _T ("Progress", Float) = 0
         _Edge ("Front width", Float) = 0.045
         _Gain ("City exposure", Float) = 1.6
+        _Outside ("Sky only (1 = behind the room art, city everywhere)", Float) = 0
         _MaskLayer ("Stencil Ref", Float) = 1
         _MaskComp ("Stencil Comp", Float) = 8
         _StencilPass ("Stencil Pass", Float) = 2
@@ -35,7 +37,7 @@ Shader "MRP/MakaiGround"
         #include "UnityCG.cginc"
         sampler2D _Mask, _Melt, _Roof, _Facade, _City, _Noise;
         float4 _MaskRect, _Tile, _City_TexelSize;
-        float _T, _Edge, _Gain;
+        float _T, _Edge, _Gain, _Outside;
         struct v2f { float4 pos : SV_POSITION; float4 sp : TEXCOORD0; float2 world : TEXCOORD1; };
         v2f vert(appdata_base v)
         {
@@ -79,7 +81,8 @@ Shader "MRP/MakaiGround"
                 float4 m = tex2D(_Mask, uv);
                 float2 f = Front(i.world, uv);
                 clip(f.x + f.y - 0.004);
-                clip(0.5 - m.a);
+                // エアシップ (部屋の絵の奥に敷く) は窓の外の空がどこでも街
+                clip(max(0.5 - m.a, _Outside - 0.5));
                 float2 suv = i.sp.xy / i.sp.w;
                 float3 c = max(min(tex2D(_City, suv).rgb, 6), 0);
                 float2 t = _City_TexelSize.xy;
@@ -87,7 +90,7 @@ Shader "MRP/MakaiGround"
                 c += b * 0.16;
                 c = 1 - exp(-c * _Gain);
                 // 建物の縁のすぐ外は、縁が落とす影で少し暗い
-                float shade = saturate(m.a * 2.2);
+                float shade = saturate(m.a * 2.2) * (1 - _Outside);
                 c *= 1 - shade * 0.55;
                 c += Ember(f.y, i.world);
                 return fixed4(c, max(f.x, f.y));
@@ -109,6 +112,7 @@ Shader "MRP/MakaiGround"
                 float2 uv = (i.world - _MaskRect.xy) * _MaskRect.zw;
                 float4 m = tex2D(_Mask, uv);
                 float2 f = Front(i.world, uv);
+                clip(0.5 - _Outside);
                 float aa = fwidth(m.a) * 0.75 + 1e-4;
                 float inside = saturate((m.a - 0.5) / aa + 0.5);
                 float a = max(f.x, f.y) * inside;

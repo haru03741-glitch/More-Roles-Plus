@@ -18,6 +18,8 @@ internal static class CityLens
     private static Transform _camT, _sky;
     private static int _sw, _sh;
     private static bool _skip;
+    private static float _checkIn;
+    private static bool _drawing = true; // カメラの enabled の控え (毎フレーム本編側を読まない)
 
     // 使える (素材と、裏で組む街ができている)。できていなければ組み始める
     internal static bool Ready => MrpBundle.FlightReady && FlightCity.Prepare();
@@ -49,6 +51,8 @@ internal static class CityLens
         _cam.fieldOfView = fov;
         var main = Camera.main;
         _cam.depth = (main ? main.depth : 0f) - 20f;
+        _drawing = true;
+        _checkIn = 0f;
 
         var sky = new GameObject("MrpCityLensSky") { layer = layer };
         sky.transform.SetParent(_root.transform, false);
@@ -89,15 +93,21 @@ internal static class CityLens
 
     internal static float Fov { set { if (_cam) _cam.fieldOfView = value; } }
 
-    // この フレームに描くか。スマホは 1 コマおきに描く。画面の大きさが変わったら描き先を作り直す (戻り値 = 作り直した)
-    internal static bool Draw(bool want)
+    // この フレームに描くか。スマホは 1 コマおきに描く。画面の大きさが変わったら描き先を作り直す (戻り値 = 作り直した)。
+    // 画面の大きさは 0.2 秒ごとにだけ読む
+    internal static bool Draw(bool want, float dt)
     {
         if (!On) return false;
         bool remade = false;
-        if (Screen.width != _sw || Screen.height != _sh) { MakeTarget(); remade = true; }
+        _checkIn -= dt;
+        if (_checkIn <= 0f)
+        {
+            _checkIn = 0.2f;
+            if (Screen.width != _sw || Screen.height != _sh) { MakeTarget(); remade = true; }
+        }
         _skip = !_skip;
         bool draw = want && (!_skip || !System.OperatingSystem.IsAndroid());
-        if (_cam.enabled != draw) _cam.enabled = draw;
+        if (draw != _drawing) { _drawing = draw; _cam.enabled = draw; }
         return remade;
     }
 
