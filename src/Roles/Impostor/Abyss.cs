@@ -28,6 +28,9 @@ public sealed class Abyss : RoleBase
     public override HelpSection[] HelpSections => new HelpSection[] { new("Abyss.Sacrifice", "abyss_sacrifice"), new("Abyss.Rite", "abyss_sacrifice") };
 
 
+    // 試合の途中で船をスケルドへ替える戦いは、元のマップの地形を戻す作りがまだ無いので、スケルドの試合でだけ配る
+    public override byte[] OnlyMaps => new byte[] { 0 };
+
     public static readonly IntOpt Needed = new("Abyss.Needed", 3, 1, 6);
     public static readonly IntOpt NeededSmall = new("Abyss.NeededSmall", 2, 1, 6);
     public static readonly IntOpt NeededLarge = new("Abyss.NeededLarge", 4, 1, 6);

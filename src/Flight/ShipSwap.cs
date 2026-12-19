@@ -48,8 +48,9 @@ internal static class ShipSwap
     internal static bool Needed => Rules.MapRules.MapId != SkeldMap;
 
     // ---- 電文 ----
-    private static readonly RemoteCall<byte> BeginCall = new("Swap.Begin", Route.HostToAll,
-        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnBegin());
+    // 元の船の番号を載せる (客の端末で替えた船が先に届いても、元の船を取り違えない)
+    private static readonly RemoteCall<uint> BeginCall = new("Swap.Begin", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadUInt32(), (_, v) => OnBegin(v));
     private static readonly RemoteCall<byte> EndCall = new("Swap.End", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnEnd());
 
@@ -101,19 +102,24 @@ internal static class ShipSwap
         }
         var src = _op.IsDone ? _op.Result : _op.WaitForCompletion();
         if (!src) return false;
-        BeginCall.Send(0);
-        OnBegin();
+        uint homeNet = ShipStatus.Instance.NetId;
+        BeginCall.Send(homeNet);
+        OnBegin(homeNet);
         var ship = Object.Instantiate(src).GetComponent<ShipStatus>();
         c.Spawn(ship, -2, InnerNet.SpawnFlags.None);
         Arrive();
         return true;
     }
 
-    // 全員: 「替える」を受けた。今の船を元の船として覚え、次に届く船を待つ
-    private static void OnBegin()
+    // 全員: 「替える」を受けた。元の船 (番号で探す) を覚え、次に届く船を待つ
+    private static void OnBegin(uint homeNet)
     {
         if (Active) return;
-        _home = ShipStatus.Instance;
+        _home = null;
+        foreach (var ss in Object.FindObjectsOfType<ShipStatus>(true))
+            if (ss && ss.NetId == homeNet) { _home = ss; break; }
+        if (!_home) _home = ShipStatus.Instance;
+        if (!_home) return;
         _pending = true;
         _swaps++;
         Terrain.GameClock.HoldShip(_home);
