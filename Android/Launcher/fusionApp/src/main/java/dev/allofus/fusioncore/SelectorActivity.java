@@ -158,6 +158,9 @@ public class SelectorActivity extends AppCompatActivity {
                     }
                     boolean signedIn = refreshItchStatus();
                     CrashDetector.init(this);
+                    // A download cut off last time, or one the catalog already offered before, starts
+                    // again from the cached catalog: the fetch below reports only a changed catalog.
+                    autoUpdate();
                     // Launch by itself only once an itch.io account is attached; otherwise wait for
                     // the player to sign in or to tap the card.
                     // The voice chat needs the microphone; ask once, before the game takes the screen.
@@ -451,17 +454,17 @@ public class SelectorActivity extends AppCompatActivity {
             return;
         }
         new Thread(() -> {
-            if (!ModCatalog.fetch(modsRoot)) {
-                return;
-            }
-            ModCatalog loaded = ModCatalog.load(this, modsRoot);
+            boolean changed = ModCatalog.fetch(modsRoot);
+            ModCatalog loaded = changed ? ModCatalog.load(this, modsRoot) : null;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) {
                     return;
                 }
-                catalog = loaded;
-                renderMods();
-                refreshItchStatus();
+                if (loaded != null) {
+                    catalog = loaded;
+                    renderMods();
+                    refreshItchStatus();
+                }
                 autoUpdate();
             });
         }, "catalog-fetch").start();
