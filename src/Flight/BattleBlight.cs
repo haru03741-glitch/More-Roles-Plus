@@ -64,7 +64,7 @@ internal static class BattleBlight
     private static readonly RemoteCall<byte> FiredCall = new("Blight.Fired", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnFired(v));
 
-    // 根が這える部屋と芯の置き場 (反転していないスケルドの座標・反転マップでは x を返す)。
+    // 根が這える部屋と芯の置き場 (反転していないスケルドの座標・反転マップでは x を返す・スケルドの複製ではその原点からの所)。
     // 根 (横 ±1.2・縦 ±0.55) が家具や壁に隠れず、船の外へもはみ出さない所を、部屋ごとに実機で並べて選んだ。
     // 上下のエンジンは大きなエンジンの絵が床の大半を覆って根が隠れるので入れない
     private static readonly (SystemTypes room, float x, float y)[] Spots =
@@ -98,7 +98,7 @@ internal static class BattleBlight
     internal static bool SpotOf(SystemTypes room, out Vector2 at)
     {
         foreach (var sp in Spots)
-            if (sp.room == room) { at = new Vector2(sp.x * ShipMotion.Nose, sp.y); return true; }
+            if (sp.room == room) { at = new Vector2(sp.x * ShipMotion.Nose + SkeldCopy.Ox, sp.y + SkeldCopy.Oy); return true; }
         at = default;
         return false;
     }
@@ -176,7 +176,7 @@ internal static class BattleBlight
         {
             var s = Spots[(first + i) % Spots.Length];
             if (s.room != room) continue;
-            var p = new Vector2(s.x * ShipMotion.Nose, s.y);
+            var p = new Vector2(s.x * ShipMotion.Nose + SkeldCopy.Ox, s.y + SkeldCopy.Oy);
             if (found++ == 0) at = p;
             if (Stand(p)) { at = p; return true; }
         }
@@ -200,7 +200,7 @@ internal static class BattleBlight
         foreach (var sp in Spots)
         {
             if (hasInside && sp.room != inside) continue;
-            var q = new Vector2(sp.x * ShipMotion.Nose, sp.y);
+            var q = new Vector2(sp.x * ShipMotion.Nose + SkeldCopy.Ox, sp.y + SkeldCopy.Oy);
             float d = (q - p).sqrMagnitude;
             if (d >= best) continue;
             best = d;
@@ -214,14 +214,8 @@ internal static class BattleBlight
     private static bool Stand(Vector2 p) =>
         Terrain.SolidMap.IslandAt(p) != 0 && !Terrain.SolidMap.NearOutside(p.x, p.y) && Roles.Impostor.Pusher.CanStand(p);
 
-    internal static PlainShipRoom RoomOf(SystemTypes room)
-    {
-        var ship = ShipStatus.Instance;
-        if (!ship) return null;
-        foreach (var r in ship.AllRooms)
-            if (r && r.RoomId == room && r.roomArea) return r;
-        return null;
-    }
+    // 戦いの舞台 (スケルド以外のマップでは置いたスケルドの複製) の部屋
+    internal static PlainShipRoom RoomOf(SystemTypes room) => SkeldCopy.StageRoom(room);
 
     private static void HostArm(PlayerControl sender, byte kind, byte room)
     {

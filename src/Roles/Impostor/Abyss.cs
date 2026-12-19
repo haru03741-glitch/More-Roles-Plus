@@ -70,6 +70,8 @@ public sealed class Abyss : RoleBase
     private const float LetGoAfter = 1.6f;  // 自分の端末: これだけ押さなかったら手を離す
 
     private static readonly List<Abyss> All = new();
+    // この試合に深淵がいるか (役職が配られた後)
+    internal static bool AnyInMatch => All.Count > 0;
     private static readonly List<(byte id, Vector2 at)> SiteBuf = new();
 
     private int _needed;

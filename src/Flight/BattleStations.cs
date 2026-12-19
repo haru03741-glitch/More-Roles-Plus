@@ -91,11 +91,9 @@ internal static class BattleStations
     // その所の受け持ち (部屋の中ならその部屋・通路なら一番近い部屋)。マップに部屋が無ければ -1
     internal static int At(Vector2 at)
     {
-        var ship = ShipStatus.Instance;
-        if (!ship) return -1;
         int best = -1;
         float near = float.MaxValue;
-        foreach (var r in ship.AllRooms)
+        foreach (var r in SkeldCopy.StageRooms)
         {
             if (!r || !r.roomArea) continue;
             int k = Of(r.RoomId);

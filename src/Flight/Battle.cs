@@ -613,14 +613,9 @@ internal static class Battle
         SystemTypes.Comms, SystemTypes.Electrical, SystemTypes.MedBay, SystemTypes.Security, SystemTypes.UpperEngine, SystemTypes.LowerEngine, SystemTypes.Reactor,
     };
 
-    internal static PlainShipRoom RoomOfSector(int sector)
-    {
-        var ship = ShipStatus.Instance;
-        if (!ship || sector < 0 || sector >= RoomOf.Length) return null;
-        var want = RoomOf[sector];
-        foreach (var r in ship.AllRooms) if (r && r.RoomId == want && r.roomArea) return r;
-        return null;
-    }
+    // 戦いの舞台 (スケルド以外のマップでは置いたスケルドの複製) の部屋
+    internal static PlainShipRoom RoomOfSector(int sector) =>
+        sector < 0 || sector >= RoomOf.Length ? null : SkeldCopy.StageRoom(RoomOf[sector]);
 
     // その所の区画 (部屋の外なら -1)
     private static int SectorAt(Vector2 at)
@@ -666,14 +661,15 @@ internal static class Battle
     }
 
     private static PlainShipRoom _nav;
+    private static int _navKey = -1;
     internal static bool InNav(Vector2 at)
     {
-        var ship = ShipStatus.Instance;
-        if (!ship) return false;
-        if (!_nav || _nav.RoomId != SystemTypes.Nav)
+        // 舞台 (本物の船か複製) が替わった時だけ探し直す
+        int key = SkeldCopy.StageKey;
+        if (key != _navKey || !_nav)
         {
-            _nav = null;
-            foreach (var r in ship.AllRooms) if (r && r.RoomId == SystemTypes.Nav && r.roomArea) { _nav = r; break; }
+            _navKey = key;
+            _nav = SkeldCopy.StageRoom(SystemTypes.Nav);
         }
         return _nav && _nav.roomArea.OverlapPoint(at);
     }
@@ -683,8 +679,6 @@ internal static class Battle
     internal static bool SeatRoomSpot(Vector2 from, out Vector2 root)
     {
         root = default;
-        var ship = ShipStatus.Instance;
-        if (!ship) return false;
         InNav(default);
         if (!_nav) return false;
         var b = _nav.roomArea.bounds;

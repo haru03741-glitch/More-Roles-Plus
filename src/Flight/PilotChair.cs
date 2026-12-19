@@ -28,7 +28,8 @@ internal static class PilotChair
     internal static float OffX { get; private set; }
     internal static float OffY { get; private set; }
 
-    internal static Vector2 Floor => new(FloorX * ShipMotion.Nose, FloorY);
+    // スケルド以外のマップでは、置いたスケルドの複製の中の同じ所
+    internal static Vector2 Floor => new(FloorX * ShipMotion.Nose + SkeldCopy.Ox, FloorY + SkeldCopy.Oy);
 
     // 席の人が替わった (全員の端末で)。-1 = 空いた
     internal static void Sit(int pid)
@@ -111,7 +112,7 @@ internal static class PilotChair
         if (!CrewFlip.Rest(id, out var rest, out float k)) return;
         float px = k / Ppu;
         // 腰が座面に来るように、原点からずらす
-        float tx = HipX * nose - nose * HipPx * px - rest.x, ty = HipY + HipPy * px - rest.y;
+        float tx = HipX * nose + SkeldCopy.Ox - nose * HipPx * px - rest.x, ty = HipY + SkeldCopy.Oy + HipPy * px - rest.y;
         float u = FxMath.Clamp01((now - _at) / HopFor), e = u * u * (3f - 2f * u);
         // 座る時: いた所から椅子へ跳び乗る (体の本当の位置はもう椅子の手前に来ている)
         float sx = (_fromX - pc.transform.position.x) * (1f - e) + tx * e, sy = (_fromY - pc.transform.position.y) * (1f - e) + ty * e + HopH * FxMath.Sin(FxMath.PI * u);
@@ -149,8 +150,9 @@ internal static class PilotChair
         float turn = FxMath.Clamp(ShipMotion.Y, -1.2f, 1.2f) * 0.13f;
         float slip = off ? (now - _letGo) / 0.1f : 0f;
         Vector3 b = pc.transform.position;
-        Put(_far, GripX * nose - nose * (0.02f + 0.16f * slip) + nose * turn * 0.25f, GripFarY - turn * 0.55f, b.z - 0.0005f, nose);
-        Put(_near, GripX * nose - nose * (0.16f * slip) - nose * turn * 0.25f, GripNearY - turn, b.z - 0.0006f, nose);
+        float ox = SkeldCopy.Ox, oy = SkeldCopy.Oy;
+        Put(_far, GripX * nose + ox - nose * (0.02f + 0.16f * slip) + nose * turn * 0.25f, GripFarY + oy - turn * 0.55f, b.z - 0.0005f, nose);
+        Put(_near, GripX * nose + ox - nose * (0.16f * slip) - nose * turn * 0.25f, GripNearY + oy - turn, b.z - 0.0006f, nose);
     }
 
     private static void Put(Transform t, float x, float y, float z, float nose)
