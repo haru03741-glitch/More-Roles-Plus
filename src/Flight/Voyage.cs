@@ -91,6 +91,9 @@ internal static class Voyage
             PortKit.Notice(new Text("Voyage.Run").With("room", RoomName(room)).With("s", (int)BoardSec).ToString());
         }
         Hearing.Self("hall_orin", 0.7f);
+        // マップが外側から魔界の街へ溶けていき、小さな船の所が最後に飲まれる
+        var r = Room();
+        if (r && r.roomArea) MapMelt.Begin(r.roomArea.bounds.center, BoardSec + 2.5f);
         Plugin.Logger.LogInfo($"[Voyage] begin abyss={abyss} room={room}");
     }
 
@@ -111,8 +114,9 @@ internal static class Voyage
     // FixedUpdate (RulesHooks から)
     internal static void Tick()
     {
+        MapMelt.Tick();
         if (!On) return;
-        if (_shipGen != Terrain.GameClock.ShipGen || !ShipStatus.Instance) { Stop(); return; }
+        if (_shipGen != Terrain.GameClock.ShipGen || !ShipStatus.Instance) { Stop(); MapMelt.Stop(); return; }
         double now = FlightWire.Mono();
         var lp = PlayerControl.LocalPlayer;
         // 自分が乗り込む所に入った: ホストへ申し出る (ホストが決めて配る)

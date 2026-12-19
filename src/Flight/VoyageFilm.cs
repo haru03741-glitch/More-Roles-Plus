@@ -41,8 +41,13 @@ internal static class VoyageFilm
         return Begin(abyss, kind, husk, false);
     }
 
-    // 確かめ用: 自分の端末だけで流す (戦いは始めない)
-    internal static bool Practice(int kind) => Begin(255, kind, default, true);
+    // 確かめ用: 自分の端末だけで流す (戦いは始めない)。table を渡すと埋め込みの表の代わりにそれを流す
+    internal static bool Practice(int kind, byte[] table = null)
+    {
+        _testTable = table;
+        return Begin(255, kind, default, true);
+    }
+    private static byte[] _testTable;
 
     private static bool Begin(byte abyss, int kind, Vector2 husk, bool practice)
     {
@@ -117,7 +122,8 @@ internal static class VoyageFilm
     {
         _entered = true;
         FilmKit.Black(1f);
-        byte[] table = FilmKit.Table(_kind == 1 ? "voyage_rooted" : "voyage");
+        Fx.MapMelt.Stop(); // 溶けたマップは暗くなった所で片付ける
+        byte[] table = _practice && _testTable != null ? _testTable : FilmKit.Table(_kind == 1 ? "voyage_rooted" : "voyage");
         Battle.Voyaging = true;
         _staged = true;
         string r = table == null ? "no table" : Battle.EnterFilm(false, true);

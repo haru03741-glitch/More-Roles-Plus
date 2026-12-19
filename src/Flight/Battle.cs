@@ -707,6 +707,7 @@ internal static class Battle
         if (Active || !ShipStatus.Instance) return;
         RiteFilm.Stop(); // 前の映像がまだ残っていれば (遅れている端末) 打ち切って揃える
         VoyageFilm.Stop();
+        Fx.MapMelt.Stop();
         // 練習戦の最中に本番の戦いが始まったら、練習戦を先に片付ける
         if (Spar.On) Spar.Stop();
         RetreatFilm.Stop();
