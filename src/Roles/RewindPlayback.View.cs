@@ -22,10 +22,13 @@ internal static class FxRoot
         if (_gen == Terrain.GameClock.TerrainGen && _root) return _root;
         var ship = ShipStatus.Instance;
         if (!ship) return null;
+        _gen = Terrain.GameClock.TerrainGen;
+        // 元の船へ戻した時は、隠す前に作った根をそのまま使う (根の下の絵ごと時戻しに入れ直す)
+        var had = ship.transform.Find("MrpFxRoot");
+        if (had) return _root = had;
         var go = new GameObject("MrpFxRoot");
         _root = go.transform;
         _root.SetParent(ship.transform, false);
-        _gen = Terrain.GameClock.TerrainGen;
         return _root;
     }
 

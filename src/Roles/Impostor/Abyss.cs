@@ -1134,7 +1134,7 @@ public sealed class Abyss : RoleBase
         var p = PortKit.ById(id);
         int c = p && p.Data != null ? p.Data.DefaultOutfit.ColorId : -1;
         var bloom = c >= 0 && c < Palette.PlayerColors.Length ? (UnityEngine.Color)Palette.PlayerColors[c] : UnityEngine.Color.white;
-        CoffinArt.ShowSite(id, at, bloom);
+        CoffinArt.ShowSite(id, Flight.ShipSwap.Site(id, at), bloom);
     }
 
     private static void FreeSite(byte id, Vector2 at)

@@ -190,6 +190,19 @@ internal static class CoffinArt
         if (site) CoffinRide.Emerge(p, s.At, at, s.Bloom); else CoffinRide.RiseUp(p, at);
     }
 
+    // 場を別の所へ運ぶ (化物との戦いでスケルドへ船を替えた時と、元のマップへ戻した時)。今の船の絵の根へ付け直す
+    internal static void Move(byte id, Vector2 at)
+    {
+        if (!Sites.TryGetValue(id, out var s) || !s.Go)
+        {
+            Plugin.Logger.LogWarning($"[CoffinArt] move {id}: no site");
+            return;
+        }
+        s.At = at;
+        FxRoot.Attach(s.Go);
+        s.Go.transform.position = FxMath.V3(at.x, at.y, Depth(at));
+    }
+
     internal static void HideSite(byte id)
     {
         if (!Sites.Remove(id, out var s)) return;

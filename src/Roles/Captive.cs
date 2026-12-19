@@ -98,17 +98,25 @@ public static class Captive
     // 明かされた場所 (id = 囚われた人)
     public static bool TrySite(byte id, out Vector2 at)
     {
-        if (Taken.TryGetValue(id, out var e) && e.Shown) { at = e.At; return true; }
+        if (Taken.TryGetValue(id, out var e) && e.Shown) { at = Flight.ShipSwap.Site(id, e.At); return true; }
         at = default;
         return false;
     }
 
-    // 明かされた場所を順に (by = 囚えた人・255 で全員の分)
+    // 明かされた場所を順に (by = 囚えた人・255 で全員の分)。化物との戦いでスケルドへ船を替えている間は、棺を運んだ先
     public static void Sites(byte by, List<(byte id, Vector2 at)> into)
     {
         into.Clear();
         foreach (var kv in Taken)
-            if (kv.Value.Shown && (by == 255 || kv.Value.By == by)) into.Add((kv.Key, kv.Value.At));
+            if (kv.Value.Shown && (by == 255 || kv.Value.By == by)) into.Add((kv.Key, Flight.ShipSwap.Site(kv.Key, kv.Value.At)));
+    }
+
+    // 明かされた場所を元のマップの座標のまま (船を替えている間も)
+    internal static void HomeSites(List<(byte id, Vector2 at)> into)
+    {
+        into.Clear();
+        foreach (var kv in Taken)
+            if (kv.Value.Shown) into.Add((kv.Key, kv.Value.At));
     }
 
     // by が囚えた人のうち、場所が明かされている人数
@@ -320,6 +328,7 @@ public static class Captive
             if (p.AmOwner)
             {
                 Teleport.Self(at);
+                Flight.ShipSwap.Placed(); // 元のマップへ戻る時に、戦いの前の所へ運び直さない
                 if (rise) HoldLocalStill(RiseSec);
                 PortKit.Notice(new Text("Captive.Freed").ToString());
             }

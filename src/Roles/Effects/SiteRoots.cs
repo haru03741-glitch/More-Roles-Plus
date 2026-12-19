@@ -118,7 +118,8 @@ internal static class SiteRoots
     // ホスト: 場の根の部屋を決めて配る
     private static void HostBind(byte id, Vector2 at)
     {
-        if (SiteRoom.ContainsKey(id)) return;
+        // スケルドへ船を替えている間は元のマップの部屋を引けない (戻った時に HostRebind で配る)
+        if (SiteRoom.ContainsKey(id) || Flight.ShipSwap.Active) return;
         SystemTypes room;
         Vector2 core;
         if (BattleBlight.HasSpots)
@@ -361,6 +362,16 @@ internal static class SiteRoots
         }
     }
 
+    // ホスト: まだ部屋を配っていない場を配る (ホストが替わった時・スケルドから元のマップへ戻った時)
+    internal static void HostRebind()
+    {
+        if (!Captive.Any || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
+        // 配ると数え直し (Recount) が Buf を使うので、別の入れ物で回す
+        Captive.HomeSites(RebindBuf);
+        foreach (var (id, at) in RebindBuf) HostBind(id, at);
+    }
+    private static readonly List<(byte id, Vector2 at)> RebindBuf = new();
+
     // ホストが替わった: 断った根は全員が持っている。窓を開いている人は本人が送り直す
     internal static void OnHostChanged()
     {
@@ -370,11 +381,7 @@ internal static class SiteRoots
         foreach (var r in Rooms.Values) r.IdleAt = now;
         var c = AmongUsClient.Instance;
         // 前のホストが配りそびれた場の部屋を配り直す
-        if (c && c.AmHost)
-        {
-            Captive.Sites(255, Buf);
-            foreach (var (id, at) in Buf) HostBind(id, at);
-        }
+        if (c && c.AmHost) HostRebind();
         if (RootCutWindow.Room != 255) Ask(RootCutWindow.Room, Op.Join);
     }
 

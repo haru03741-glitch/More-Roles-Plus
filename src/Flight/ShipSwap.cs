@@ -65,8 +65,10 @@ internal static class ShipSwap
             _matchGen = Terrain.GameClock.ShipGen;
             _pending = false;
             _moveWhenArrived = false;
+            _returnWhenEnded = false;
             _away = false;
             BotHome.Clear();
+            Staged.Clear();
         }
         if (_pending) Arrive();
         if (_restore && Time.time < _restoreUntil)
@@ -138,6 +140,8 @@ internal static class ShipSwap
         _spawnFoot = now.InitialSpawnCenter;
         _spawnRadius = now.SpawnRadius > 0f ? now.SpawnRadius : 1.55f;
         _swaps++;
+        Terrain.GameClock.Tick(); // 絵の根 (FxRoot) を替えた船の下に作らせる
+        StageCaskets();
         Plugin.Logger.LogInfo($"[ShipSwap] arrived {now.name} net={now.NetId}");
         // 届く前に始まった戦いの移動 (届いてから運ぶ)
         if (_moveWhenArrived) MoveIn();
@@ -181,6 +185,11 @@ internal static class ShipSwap
         _moveWhenArrived = false;
         _swaps++;
         Terrain.GameClock.HoldShip(null);
+        Terrain.GameClock.Tick();
+        UnstageCaskets();
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) SiteRoots.HostRebind();
+        // 映像が先に終わって「戻す」を待っていた客は、船が戻ってから元の所へ
+        if (_returnWhenEnded) { _returnWhenEnded = false; GoBack(); }
         Plugin.Logger.LogInfo("[ShipSwap] end");
     }
 
@@ -238,10 +247,22 @@ internal static class ShipSwap
         return _spawnFoot + new Vector2(FxMath.Cos(a), FxMath.Sin(a)) * _spawnRadius;
     }
 
-    // 戦いが終わって元のマップへ戻る (全員の端末で)。ホストは船を戻してから、全員が元の所へ (塞がれていればそばの歩ける所へ)
+    // 戦いが終わって元のマップへ戻る (全員の端末で)。ホストは船を戻してから、全員が元の所へ (塞がれていればそばの歩ける所へ)。
+    // 客は「戻す」が届いて船が戻ってから動く (退く映像がホストより先に終わった客が、スケルドの中を元のマップの座標で歩かない)
     internal static void ReturnHome()
     {
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostEnd();
+        if (Active) { _returnWhenEnded = true; return; }
+        GoBack();
+    }
+
+    private static bool _returnWhenEnded;
+
+    // 戦いの間に元のマップの所へ立たせ直された (棺から戻った囚われの人)。元の所へ運び直さない
+    internal static void Placed() => _away = false;
+
+    private static void GoBack()
+    {
         if (!_away) return;
         _away = false;
         var lp = PlayerControl.LocalPlayer;
@@ -254,6 +275,62 @@ internal static class ShipSwap
                 if (p) p.NetTransform.RpcSnapTo(kv.Value);
             }
         BotHome.Clear();
+    }
+
+    // ---- 棺 (囚われの人の場) ----
+    // 戦いの間は、元のマップの棺を囚われの人ごとスケルドの部屋へ運ぶ。置き場は表から、囚われた人の番号の小さい順に
+    // (戦いの途中で明かされた場は明かされた順に) 選ぶ。どちらの順も全員の端末で同じ
+    // 反転していないスケルドの座標 (反転して出た時は x を裏返す)。どこも部屋の中の開けた床 (12-19 実機の歩ける所の地図で確かめた)
+    private static readonly Vector2[] CasketSpots =
+    {
+        new(-8.1f, -3.65f),  // 医務室
+        new(-4.2f, -11.0f),  // 倉庫
+        new(-7.5f, -9.0f),   // 電気室
+        new(4.6f, -10.0f),   // 管理室
+        new(-13.3f, -4.4f),  // セキュリティ
+        new(9.5f, -12.7f),   // シールド
+        new(9.6f, 2.4f),     // 武器庫
+        new(4.1f, -15.9f),   // 通信室
+        new(5.9f, -3.4f),    // 酸素
+    };
+    private static float _flipX = 1f;
+    private static readonly Dictionary<byte, Vector2> Staged = new();
+    private static readonly List<(byte id, Vector2 at)> SiteBuf = new();
+
+    // その場の今の置き場 (船を替えていなければ元の所)
+    internal static Vector2 Site(byte id, Vector2 home)
+    {
+        if (!_swapped) return home;
+        if (Staged.TryGetValue(id, out var at)) return at;
+        at = CasketSpots[Staged.Count % CasketSpots.Length];
+        foreach (var spot in CasketSpots)
+            if (!Staged.ContainsValue(new Vector2(spot.x * _flipX, spot.y))) { at = spot; break; }
+        at.x *= _flipX;
+        Staged[id] = at;
+        return at;
+    }
+
+    private static void StageCaskets()
+    {
+        Staged.Clear();
+        // 反転したスケルドは操縦室が左にある (部屋の範囲は本編の値なので全員の端末で同じ)
+        var nav = StageRoom(SystemTypes.Nav);
+        _flipX = nav && nav.roomArea.bounds.center.x < 0f ? -1f : 1f;
+        Captive.HomeSites(SiteBuf);
+        SiteBuf.Sort((a, b) => a.id.CompareTo(b.id));
+        foreach (var (id, home) in SiteBuf)
+        {
+            var at = Site(id, home);
+            CoffinArt.Move(id, at);
+            Plugin.Logger.LogInfo($"[ShipSwap] casket {id} {home.x:0.##},{home.y:0.##} -> {at.x:0.##},{at.y:0.##} flip={_flipX}");
+        }
+    }
+
+    private static void UnstageCaskets()
+    {
+        Staged.Clear();
+        Captive.HomeSites(SiteBuf);
+        foreach (var (id, home) in SiteBuf) CoffinArt.Move(id, home);
     }
 
     // ---- 部屋 (戦いの部品が引く) ----
