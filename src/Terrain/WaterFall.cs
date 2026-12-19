@@ -560,6 +560,9 @@ internal static class WaterFall
         }
     }
 
+    // 途中の仕事を今済ませる (船を替える前に地形を預ける時)
+    internal static void Settle() => FinishJobs();
+
     // 描いた絵を受け取って転送する (メイン)。船が替わっていたら絵ごと壊れているので捨てる
     private static void FinishJobs()
     {

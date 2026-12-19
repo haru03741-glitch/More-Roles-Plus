@@ -28,6 +28,8 @@ internal static class ShipSwap
     private static ShipStatus _swapped;  // 替えた船
     private static bool _pending;        // 「替える」を受けて、船が届くのを待っている
     private static int _swaps;           // 替えた・戻した回数 (地形の作り直しの鍵)
+    private static ShipStatus _ambientShip; // 環境音を鳴らし直す船
+    private static float _ambientAt;
     private static ShipStatus _restore;  // 戻した元の船 (替えた船が消える時に本編が「今の船」を空にしたら戻し直す)
     private static float _restoreUntil;
 
@@ -39,6 +41,8 @@ internal static class ShipSwap
 
     // 船を替えている (「替える」を受けてから「戻す」まで)
     internal static bool Active => _home != null;
+    // 替えた船が届いていて、今の船がスケルド
+    internal static bool Swapped => _home != null && _swapped;
     // 替えている間の元の船 (試合の船)。替えていなければ null
     internal static ShipStatus Home => _home;
     internal static int Swaps => _swaps;
@@ -69,8 +73,16 @@ internal static class ShipSwap
             _away = false;
             BotHome.Clear();
             Staged.Clear();
+            Terrain.TerrainPark.Drop();
         }
         if (_pending) Arrive();
+        if (_ambientShip && Time.time >= _ambientAt)
+        {
+            foreach (var a in _ambientShip.GetComponentsInChildren<AmbientSoundPlayer>(true))
+                if (a && a.isActiveAndEnabled) a.Start();
+            Plugin.Logger.LogInfo("[ShipSwap] ambient sounds restarted");
+            _ambientShip = null;
+        }
         if (_restore && Time.time < _restoreUntil)
         {
             if (!ShipStatus.Instance) ShipStatus.Instance = _restore;
@@ -105,6 +117,7 @@ internal static class ShipSwap
         var src = _op.IsDone ? _op.Result : _op.WaitForCompletion();
         if (!src) return false;
         uint homeNet = ShipStatus.Instance.NetId;
+        Terrain.TerrainSync.FlushAll(); // 元の船で決めた破壊は、客が船を替える前に届ける
         BeginCall.Send(homeNet);
         OnBegin(homeNet);
         var ship = Object.Instantiate(src).GetComponent<ShipStatus>();
@@ -125,6 +138,7 @@ internal static class ShipSwap
         _pending = true;
         _swaps++;
         Terrain.GameClock.HoldShip(_home);
+        Terrain.TerrainPark.Park(_home); // 元の船の地形を預ける (替えた船が今の船になると各部品が捨てるので、その前に)
         Plugin.Logger.LogInfo($"[ShipSwap] begin home={(_home ? _home.name : "-")}");
     }
 
@@ -137,7 +151,9 @@ internal static class ShipSwap
         _swapped = now;
         Unlight(_home);
         _home.gameObject.SetActive(false);
+        // 湧く所は反転していない向きで控える (本編の反転は ShipStatus.Start で湧く所も裏返す。届いた時はまだ前のことがある)
         _spawnFoot = now.InitialSpawnCenter;
+        if (now.transform.localScale.x < 0f) _spawnFoot.x = -_spawnFoot.x;
         _spawnRadius = now.SpawnRadius > 0f ? now.SpawnRadius : 1.55f;
         _swaps++;
         Terrain.GameClock.Tick(); // 絵の根 (FxRoot) を替えた船の下に作らせる
@@ -153,6 +169,7 @@ internal static class ShipSwap
         var c = AmongUsClient.Instance;
         if (!c || !c.AmHost || !Active) return;
         var swapped = _swapped;
+        Terrain.TerrainSync.FlushAll(); // 替えた船で決めた破壊は、客が元の船へ戻る前に届ける
         EndCall.Send(0);
         OnEnd();
         if (swapped)
@@ -185,6 +202,14 @@ internal static class ShipSwap
         _moveWhenArrived = false;
         _swaps++;
         Terrain.GameClock.HoldShip(null);
+        if (home)
+        {
+            Terrain.TerrainPark.Restore(home);
+            // 替えた船ができた時に本編が全部の音を止めたので、元の船の環境音を鳴らし直す (替えた船が消える時に同じ名前の音を止めるので、消えた後に)
+            _ambientShip = home;
+            _ambientAt = Time.time + 1f;
+        }
+        else Terrain.TerrainPark.Drop();
         Terrain.GameClock.Tick();
         UnstageCaskets();
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) SiteRoots.HostRebind();
@@ -230,21 +255,29 @@ internal static class ShipSwap
     {
         _moveWhenArrived = false;
         var lp = PlayerControl.LocalPlayer;
-        if (lp && _away) Teleport.Self((lp.PlayerId == _abyss ? _husk : SpawnFoot(lp.PlayerId)) + new Vector2(0f, BodyLift));
+        if (lp && _away) Teleport.Self((lp.PlayerId == _abyss ? Husk() : SpawnFoot(lp.PlayerId)) + new Vector2(0f, BodyLift));
         var c = AmongUsClient.Instance;
         if (!c || !c.AmHost) return;
         foreach (var kv in BotHome)
         {
             var p = PortKit.ById(kv.Key);
-            if (p) p.NetTransform.RpcSnapTo((kv.Key == _abyss ? _husk : SpawnFoot(kv.Key)) + new Vector2(0f, BodyLift));
+            if (p) p.NetTransform.RpcSnapTo((kv.Key == _abyss ? Husk() : SpawnFoot(kv.Key)) + new Vector2(0f, BodyLift));
         }
     }
+
+    // 今の船の向き (反転していれば -1)。替えた船は届いた後で反転が掛かることがあるので、読むたびに見る
+    private static float FlipX => _swapped && _swapped.transform.localScale.x < 0f ? -1f : 1f;
+
+    // 抜け殻の足元 (配られた値は反転していない向き)
+    private static Vector2 Husk() => new(_husk.x * FlipX, _husk.y);
 
     // 食堂の湧く所の輪 (本編の湧き方と同じく、番号で輪の上に並べる)
     private static Vector2 SpawnFoot(byte id)
     {
         float a = id / 15f * Mathf.PI * 2f;
-        return _spawnFoot + new Vector2(FxMath.Cos(a), FxMath.Sin(a)) * _spawnRadius;
+        var at = _spawnFoot + new Vector2(FxMath.Cos(a), FxMath.Sin(a)) * _spawnRadius;
+        at.x *= FlipX;
+        return at;
     }
 
     // 戦いが終わって元のマップへ戻る (全員の端末で)。ホストは船を戻してから、全員が元の所へ (塞がれていればそばの歩ける所へ)。
@@ -258,8 +291,20 @@ internal static class ShipSwap
 
     private static bool _returnWhenEnded;
 
-    // 戦いの間に元のマップの所へ立たせ直された (棺から戻った囚われの人)。元の所へ運び直さない
-    internal static void Placed() => _away = false;
+    // 囚われの人が棺から戻った (全員の端末で・home = 元のマップの棺の所)。
+    // 船を替えている間は運んだ先の棺のそばに立ち、元のマップへ戻る時は元の棺の所へ。替えていなければ戻った所のまま
+    internal static void Freed(byte id, Vector2 home)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        bool mine = lp && lp.PlayerId == id;
+        if (!Active)
+        {
+            if (mine) _away = false;
+            return;
+        }
+        if (mine && _away) _home3 = new Vector3(home.x, home.y, _home3.z);
+        if (BotHome.ContainsKey(id)) BotHome[id] = home;
+    }
 
     private static void GoBack()
     {
@@ -293,36 +338,35 @@ internal static class ShipSwap
         new(4.1f, -15.9f),   // 通信室
         new(5.9f, -3.4f),    // 酸素
     };
-    private static float _flipX = 1f;
     private static readonly Dictionary<byte, Vector2> Staged = new();
     private static readonly List<(byte id, Vector2 at)> SiteBuf = new();
 
-    // その場の今の置き場 (船を替えていなければ元の所)
+    // その場の今の置き場 (船を替えていなければ元の所)。表の座標で控え、読むたびに今の船の向きで裏返す。
+    // 替えた船は届いた後に反転が掛かることがあり (棺の絵は船の子なので一緒に裏返る)、控えた時の向きでは合わない
     internal static Vector2 Site(byte id, Vector2 home)
     {
         if (!_swapped) return home;
-        if (Staged.TryGetValue(id, out var at)) return at;
-        at = CasketSpots[Staged.Count % CasketSpots.Length];
-        foreach (var spot in CasketSpots)
-            if (!Staged.ContainsValue(new Vector2(spot.x * _flipX, spot.y))) { at = spot; break; }
-        at.x *= _flipX;
-        Staged[id] = at;
+        if (!Staged.TryGetValue(id, out var at))
+        {
+            at = CasketSpots[Staged.Count % CasketSpots.Length];
+            foreach (var spot in CasketSpots)
+                if (!Staged.ContainsValue(spot)) { at = spot; break; }
+            Staged[id] = at;
+        }
+        at.x *= FlipX;
         return at;
     }
 
     private static void StageCaskets()
     {
         Staged.Clear();
-        // 反転したスケルドは操縦室が左にある (部屋の範囲は本編の値なので全員の端末で同じ)
-        var nav = StageRoom(SystemTypes.Nav);
-        _flipX = nav && nav.roomArea.bounds.center.x < 0f ? -1f : 1f;
         Captive.HomeSites(SiteBuf);
         SiteBuf.Sort((a, b) => a.id.CompareTo(b.id));
         foreach (var (id, home) in SiteBuf)
         {
             var at = Site(id, home);
             CoffinArt.Move(id, at);
-            Plugin.Logger.LogInfo($"[ShipSwap] casket {id} {home.x:0.##},{home.y:0.##} -> {at.x:0.##},{at.y:0.##} flip={_flipX}");
+            Plugin.Logger.LogInfo($"[ShipSwap] casket {id} {home.x:0.##},{home.y:0.##} -> {at.x:0.##},{at.y:0.##}");
         }
     }
 
@@ -373,6 +417,7 @@ internal static class ShipSwap
         _pending = false;
         _moveWhenArrived = false;
         Terrain.GameClock.HoldShip(null);
+        Terrain.TerrainPark.Drop();
         var prefabs = AmongUsClient.Instance ? AmongUsClient.Instance.ShipPrefabs : null;
         if (prefabs != null && prefabs.Count > SkeldMap && prefabs[SkeldMap].IsValid()) prefabs[SkeldMap].ReleaseAsset();
         Plugin.Logger.LogInfo("[ShipSwap] released the Skeld");

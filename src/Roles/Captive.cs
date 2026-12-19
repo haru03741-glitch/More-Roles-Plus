@@ -135,7 +135,15 @@ public static class Captive
         var sb = new System.Text.StringBuilder();
         sb.Append($"n={Taken.Count} localHeld={LocalHeld} still={LocalStill} {PaceStat()}");
         foreach (var kv in Taken)
-            sb.Append($" [{kv.Key} by={kv.Value.By} shown={kv.Value.Shown} at={(kv.Value.HasAt ? $"{kv.Value.At.x:F2},{kv.Value.At.y:F2}" : "-")}]");
+        {
+            sb.Append($" [{kv.Key} by={kv.Value.By} shown={kv.Value.Shown} at={(kv.Value.HasAt ? $"{kv.Value.At.x:F2},{kv.Value.At.y:F2}" : "-")}");
+            if (kv.Value.Shown && Flight.ShipSwap.Active)
+            {
+                var st = Flight.ShipSwap.Site(kv.Key, kv.Value.At);
+                sb.Append($" stage={st.x:F2},{st.y:F2}");
+            }
+            sb.Append(']');
+        }
         return sb.ToString();
     }
 
@@ -283,6 +291,8 @@ public static class Captive
     {
         if (!AmHost || !Taken.TryGetValue(id, out var e)) return;
         Vector2 at = e.HasAt ? e.At : Fallback(id);
+        // 化物との戦いでスケルドへ船を替えている間は、運んだ先の棺から出る
+        if (e.Shown) at = Flight.ShipSwap.Site(id, at);
         if (e.Shown && StepOut != null) at = StepOut(at);
         // 囚われている間に、戻る所へ壁や台や瓦礫が置かれていたら、近くの歩ける所へずらす
         if (Terrain.SolidMap.Valid && !Terrain.StandSpot.Open(at) && Terrain.StandSpot.TryNear(at, 1.5f, out var open)) at = open;
@@ -317,7 +327,9 @@ public static class Captive
 
     private static void OnFree(byte id, Vector2 at)
     {
-        if (!Taken.Remove(id)) return;
+        if (!Taken.Remove(id, out var held)) return;
+        // 元のマップへ戻る時に立つ所 (元の棺の所・場所を知らなければ今戻った所)
+        Flight.ShipSwap.Freed(id, held.HasAt ? held.At : at);
         var p = PortKit.ById(id);
         if (p && p.Data != null && !p.Data.Disconnected)
         {
@@ -328,7 +340,6 @@ public static class Captive
             if (p.AmOwner)
             {
                 Teleport.Self(at);
-                Flight.ShipSwap.Placed(); // 元のマップへ戻る時に、戦いの前の所へ運び直さない
                 if (rise) HoldLocalStill(RiseSec);
                 PortKit.Notice(new Text("Captive.Freed").ToString());
             }

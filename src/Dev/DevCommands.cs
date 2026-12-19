@@ -680,8 +680,9 @@ internal static class DevCommands
             {
                 if (task == null || task.IsComplete) continue;
                 var consoles = task.FindConsoles();
-                if (consoles == null || consoles.Count == 0) continue;
-                var c = consoles[0];
+                // 化物との戦いでスケルドへ船を替えている間は、割り当てたスケルドの台
+                var c = consoles != null && consoles.Count > 0 ? consoles[0] : Flight.BattleTasks.ConsoleOf(task);
+                if (!c) continue;
                 lp.NetTransform.SnapTo(c.transform.position);
                 c.Use();
                 reply($"OK minigame task={task.TaskType} console={c.name} open={(Minigame.Instance ? Minigame.Instance.name : "-")}");

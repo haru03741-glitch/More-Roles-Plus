@@ -230,6 +230,17 @@ internal static class TerrainSync
         catch (Exception ex) { Plugin.Logger.LogError($"[TerrainSync] flush: {ex}"); }
     }
 
+    // ホスト: 積んだ結果を今すぐ全部送る (船を替える前に。替えた後に届くと客が替えた船へ当ててしまう)
+    internal static void FlushAll()
+    {
+        try
+        {
+            for (int i = 0; i < 64 && (Outbox.Count > 0 || Requests.Count > 0); i++) Flush();
+            _lastFlush = _tick;
+        }
+        catch (Exception ex) { Plugin.Logger.LogError($"[TerrainSync] flush all: {ex}"); }
+    }
+
     private static void Flush()
     {
         if (!Online()) { Outbox.Clear(); Requests.Clear(); return; }

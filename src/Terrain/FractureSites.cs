@@ -207,6 +207,12 @@ internal static class FractureSites
         Shader.SetGlobalTexture(SitesTexId, _tex);
     }
 
+    // シェーダの共有の値を今の表へ張り直す (元の船へ戻して書き戻した時)
+    internal static void Rebind()
+    {
+        if (_tex) Shader.SetGlobalTexture(SitesTexId, _tex);
+    }
+
     private static unsafe void Upload()
     {
         fixed (byte* p = _pixels) _tex.LoadRawTextureData((IntPtr)p, _pixels.Length);

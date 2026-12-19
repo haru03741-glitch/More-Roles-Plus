@@ -414,6 +414,13 @@ internal static class WaterArt
         _jobState = 2;
     }
 
+    // 途中の仕事を今済ませる (船を替える前に地形を預ける時。仕事の入れ物は使い回しなので、途中のまま預けると戻した時に中身が無い)
+    internal static void Settle()
+    {
+        try { FinishJobs(); }
+        catch (Exception e) { Plugin.Logger.LogWarning($"[WaterArt] settle: {e.Message}"); _jobN = 0; _jobState = 0; }
+    }
+
     // 描いたタイルを受け取って転送する (メイン)
     private static unsafe void FinishJobs()
     {

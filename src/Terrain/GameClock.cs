@@ -34,6 +34,8 @@ internal static class GameClock
     // 地形の船 (本編の「今の船」) が替わるたびに 1 進む番号。試合の途中で船を替えた時 (ShipSwap) は ShipGen は進めず、
     // こちらだけ進む (地形は今の船で作り直し、役職・演出・戦いは試合の船のまま続ける)
     internal static int TerrainGen { get; private set; }
+    private static int _terrainGens;   // 配った地形の世代の数 (元の船へ戻して前の世代を使い直しても、次の船には新しい番号を配る)
+    private static long _keepTerrainUntilMs; // 元の船へ戻した直後: 「今の船」が一瞬空になっても地形の世代を進めない
     private static IntPtr _terrainShip, _hold;
     private static ShipStatus _holdShip;
     private static long _holdCheckedMs;
@@ -45,6 +47,15 @@ internal static class GameClock
         _hold = ReferenceEquals(home, null) ? IntPtr.Zero : home.Pointer;
     }
     internal static bool ShipAlive => _ship != IntPtr.Zero;
+
+    // 元の船へ戻した (TerrainPark が地形を書き戻した): 地形の世代を預けた時の番号へ戻す (各部品が作り直さない)。
+    // 替えた船が消える時に「今の船」が一瞬空になるので、その間は世代を進めない
+    internal static void RestoreTerrain(ShipStatus ship, int gen)
+    {
+        _terrainShip = ReferenceEquals(ship, null) ? IntPtr.Zero : ship.Pointer;
+        TerrainGen = gen;
+        _keepTerrainUntilMs = Environment.TickCount64 + 6000;
+    }
 
     // 今の試合の船の寿命。船が消えた・替わった時 (ShipGen が進む時) に切れる。船が無い時は切れた寿命を返す (付けた物はすぐ片付く)。
     // 船の上に作った物・船の物に付けた購読はここへ付ければ、各所で ShipGen を見張らなくてよい
@@ -110,10 +121,10 @@ internal static class GameClock
     {
         var ship = ShipStatus.Instance;
         IntPtr sp = ReferenceEquals(ship, null) ? IntPtr.Zero : ship.Pointer;
-        if (sp != _terrainShip)
+        if (sp != _terrainShip && !(sp == IntPtr.Zero && Environment.TickCount64 < _keepTerrainUntilMs))
         {
             _terrainShip = sp;
-            TerrainGen++;
+            TerrainGen = ++_terrainGens;
         }
         // 船を替えている間は元の船を試合の船として見る (隠しているだけで生きている)。
         // 替えたまま試合が終わって元の船が消えたら手放す (握ったままだと次の試合で ShipGen が進まない)

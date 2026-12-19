@@ -223,6 +223,17 @@ internal static class DamageMap
     // 部屋の絵と損傷マスクの準備ができているか (無ければ作る)
     internal static bool Ready() => MrpBundle.Ready && EnsureMap();
 
+    // シェーダの共有の値を今の地図へ張り直す (元の船へ戻して地図を書き戻した時。替えた船の地図を指したままにしない)
+    internal static void Rebind()
+    {
+        if (!(_useRt ? (bool)_rt : (bool)_tex)) return;
+        Shader.SetGlobalTexture(DamageTexId, _useRt ? (Texture)_rt : _tex);
+        Shader.SetGlobalTexture(GenTexId, _genRt != null ? (Texture)_genRt : _genTex);
+        Shader.SetGlobalVector(DamageRectId, new Vector4(_origin.x, _origin.y, 1f / (_w / (float)PixelsPerUnit), 1f / (_h / (float)PixelsPerUnit)));
+        MarkDirtyAll();
+        Flush();
+    }
+
     internal static string EnsureBreakdown = "";
 
     private static bool EnsureMap()
