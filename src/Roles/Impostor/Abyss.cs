@@ -574,6 +574,8 @@ public sealed class Abyss : RoleBase
             Captive.HostShowSites();
             DoneCall.Send(id);
             OnRiteDone(id);
+            // スケルド以外のマップ (小さな船のある所): マップが魔界へ溶ける間に小さな船へ乗り込み、その後に戦いへ
+            if (Flight.Voyage.HostBegin(sender, a._riteAt) == null) { Annex.HostShut(); return; }
             // 儀式が成った: 映像を流し、終わったら深淵は化物になる (体は抜け殻としてその場に残る)。映像を始められなければすぐ戦いへ
             string no = Flight.RiteFilm.HostBegin(sender, a._riteAt);
             if (no == null) { PortKit.After(Flight.RiteFilm.HallShutAt, Annex.HostShutReturning); return; }
@@ -1210,7 +1212,7 @@ public sealed class Abyss : RoleBase
     [HostOnly]
     private void OnBeforeMurder(BeforeMurderEvent e)
     {
-        if (!e.Canceled && Flight.FilmKit.On) { e.Cancel("film"); return; }
+        if (!e.Canceled && (Flight.FilmKit.On || Flight.Voyage.On)) { e.Cancel("film"); return; }
         if (e.Canceled || !e.Killer || e.Killer.PlayerId != PlayerId || e.Target.PlayerId == PlayerId) return;
         if (!_spent && UchuKit.AbilityKill != PlayerId) e.Cancel("abyss has no normal kill");
     }

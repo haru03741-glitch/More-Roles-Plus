@@ -198,7 +198,7 @@ public static class GameEnd
     }
 
     // 化物との戦いか、その前後の映像の途中
-    internal static bool BattleBusy => Flight.Battle.Active || Flight.FilmKit.On;
+    internal static bool BattleBusy => Flight.Battle.Active || Flight.FilmKit.On || Flight.Voyage.On;
     // ホスト: 戦いの間に満たして保留している勝ち (満たした順・結果ごとに生き残りを見る)
     private static readonly List<GameResult> _deferred = new();
     private static readonly HashSet<byte> DeferredNotified = new(); // 字を出した人 (同じ勝ちを満たし続けても 1 回だけ)

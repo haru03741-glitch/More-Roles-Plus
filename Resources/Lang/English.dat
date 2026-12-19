@@ -2631,3 +2631,7 @@ Blight.Wipe: Wipe Window
 Blight.ArmedSludge: Next time the monster's attack hits the ship, sludge will cover the pilot's window
 Blight.SludgeLine: Sludge on the pilot's window (wipe it in Navigation)
 Blight.SludgeWiping: Sludge on the pilot's window wiping {n}%
+Voyage.Run: The map is being swallowed. Board the small ship at {room} within {s} seconds
+Voyage.Left: {s} seconds until the ship leaves
+Voyage.Boarded: You boarded the small ship
+Voyage.Lost: Too late. Your body is crumbling away

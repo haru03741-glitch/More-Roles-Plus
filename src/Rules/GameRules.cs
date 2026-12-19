@@ -38,7 +38,7 @@ public static class GameRules
     internal static bool EndRuleOn => TaskWin.Value != 0 || NoCountWin || NoSabotageWin;
 
     // 会議が無いか (設定か、サドンデスの間か、深淵の儀式の間か、化物との戦いで会議を使い切った後)
-    internal static bool MeetingsOff => NoMeetings || SuddenDeath.Active || Roles.Impostor.Abyss.RiteOn || Flight.FilmKit.On || (Flight.Battle.Active && !Flight.BattleMeeting.Allowed);
+    internal static bool MeetingsOff => NoMeetings || SuddenDeath.Active || Roles.Impostor.Abyss.RiteOn || Flight.FilmKit.On || Flight.Voyage.On || (Flight.Battle.Active && !Flight.BattleMeeting.Allowed);
 
     // 会議を止めていた間に隠した通報のボタンを戻す (生きていて会議ありの試合なら)
     internal static void ShowReport()
@@ -57,7 +57,7 @@ public static class GameRules
     // 化物との戦いの間は、タスクは化物を弱らせる物になる (全部済んでいれば、化物を落とした後の判定で勝つ)
     internal static bool TaskWinBlocked()
     {
-        if (SuddenDeath.Active || Flight.Battle.Active || Flight.FilmKit.On) return true;
+        if (SuddenDeath.Active || Flight.Battle.Active || Flight.FilmKit.On || Flight.Voyage.On) return true;
         switch (TaskWin.Value)
         {
             case 1: return true;

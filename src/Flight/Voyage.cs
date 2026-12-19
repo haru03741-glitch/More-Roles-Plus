@@ -1,0 +1,241 @@
+using System.Collections.Generic;
+using MoreRolesPlus.Fx;
+using MoreRolesPlus.Net;
+using MoreRolesPlus.Roles;
+using UnityEngine;
+
+namespace MoreRolesPlus.Flight;
+
+// スケルド以外のマップ (ミラHQ・ポーラス・ファングル) で深淵の儀式が成った後、化物との戦いの前の乗り込み。
+// マップが魔界の赤い街へ溶けていく間に、全員が小さな船 (ロビーの船が停まっている所) へ走る。
+// 船の場所に入った人は乗った扱いになり、動けなくなって姿が消える (船の中で待つ)。
+// 時間までに乗れなかった人は体が粒になって消える (死体は残らない)。囚われの人・幽霊・深淵本人は受けない。
+// 時間が来たら、ホストが旅の映像と化物との戦いを始める (戦いはスケルドへ船を替えて行う)。
+// 乗り込みの間は会議・キル・サボタージュ・勝ち負けの判定を止める。決めるのはホストで、乗った人と乗り遅れた人はホストが配る
+internal static class Voyage
+{
+    internal const float BoardSec = 20f;   // 乗り込める時間
+    private const float LostSec = 1.6f;    // 粒になって消え始めてから倒れるまで
+    private const float AfterSec = 2.4f;   // 時間が来てから映像を始めるまで (乗り遅れた人が消えきる)
+
+    internal static bool On { get; private set; }
+    private static byte _abyss;
+    private static Vector2 _husk;
+    private static double _end;
+    private static bool _closed;
+    private static SystemTypes _room;
+    private static WorldArrow _arrow;
+    private static int _shipGen;
+    private static int _noticed;
+    private static readonly HashSet<byte> Boarded = new();
+    private static readonly HashSet<byte> Lost = new();
+    private static bool _asked;
+
+    // 乗り込む所 (ロビーの船が停まっている部屋)。エアシップとスケルドには無い
+    internal static bool Has(out SystemTypes room)
+    {
+        room = default;
+        var ship = ShipStatus.Instance;
+        if (!ship) return false;
+        switch (ship.Type)
+        {
+            case ShipStatus.MapType.Hq: room = SystemTypes.Launchpad; return true;
+            case ShipStatus.MapType.Pb: room = SystemTypes.Dropship; return true;
+            case ShipStatus.MapType.Fungle: room = SystemTypes.Dropship; return true;
+            default: return false;
+        }
+    }
+
+    // ---- 電文 ----
+    private static readonly RemoteCall<(byte abyss, float hx, float hy)> BeginCall = new("Voyage.Begin", Route.HostToAll,
+        (w, m) => { w.Write(m.abyss); w.Write(m.hx); w.Write(m.hy); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
+        (_, m) => Begin(m.abyss, new Vector2(m.hx, m.hy)));
+    private static readonly RemoteCall<byte> BoardAsk = new("Voyage.BoardAsk", Route.ToHost,
+        (w, v) => w.Write(v), r => r.ReadByte(), (sender, _) => HostBoard(sender));
+    private static readonly RemoteCall<byte> BoardCall = new("Voyage.Board", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnBoard(v));
+    private static readonly RemoteCall<byte> LostCall = new("Voyage.Lost", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnLost(v));
+
+    // ホスト: 儀式が成った。乗り込みを始められたら null
+    internal static string HostBegin(PlayerControl abyss, Vector2 husk)
+    {
+        var c = AmongUsClient.Instance;
+        if (!c || !c.AmHost) return "not host";
+        if (On || Battle.Active) return "already";
+        if (!ShipSwap.Needed || !Has(out _)) return "no small ship";
+        BeginCall.Send((abyss.PlayerId, husk.x, husk.y));
+        Begin(abyss.PlayerId, husk);
+        return null;
+    }
+
+    private static void Begin(byte abyss, Vector2 husk)
+    {
+        if (On || !Has(out var room)) return;
+        On = true;
+        _abyss = abyss;
+        _husk = husk;
+        _room = room;
+        _end = FlightWire.Mono() + BoardSec;
+        _closed = false;
+        _asked = false;
+        _noticed = 0;
+        _shipGen = Terrain.GameClock.ShipGen;
+        Boarded.Clear();
+        Lost.Clear();
+        if (Minigame.Instance) Minigame.Instance.Close();
+        var lp = PlayerControl.LocalPlayer;
+        if (Runs(lp))
+        {
+            _arrow = new WorldArrow(RoleState.Match, new Color(1f, 0.3f, 0.25f));
+            PortKit.Notice(new Text("Voyage.Run").With("room", RoomName(room)).With("s", (int)BoardSec).ToString());
+        }
+        Hearing.Self("hall_orin", 0.7f);
+        Plugin.Logger.LogInfo($"[Voyage] begin abyss={abyss} room={room}");
+    }
+
+    // 船へ走る人 (生きていて、深淵でない)
+    private static bool Runs(PlayerControl p) => PortKit.Alive(p) && p.PlayerId != _abyss && !Captive.Is(p.PlayerId);
+
+    private static PlainShipRoom Room() => ShipSwap.StageRoom(_room);
+
+    private static bool Inside(PlayerControl p)
+    {
+        var r = Room();
+        return p && r && r.roomArea && r.roomArea.OverlapPoint(p.GetTruePosition());
+    }
+
+    private static string RoomName(SystemTypes room) =>
+        TranslationController.Instance ? TranslationController.Instance.GetString(room) : room.ToString();
+
+    // FixedUpdate (RulesHooks から)
+    internal static void Tick()
+    {
+        if (!On) return;
+        if (_shipGen != Terrain.GameClock.ShipGen || !ShipStatus.Instance) { Stop(); return; }
+        double now = FlightWire.Mono();
+        var lp = PlayerControl.LocalPlayer;
+        // 自分が乗り込む所に入った: ホストへ申し出る (ホストが決めて配る)
+        if (lp && Runs(lp) && !Boarded.Contains(lp.PlayerId) && !_asked && now < _end && Inside(lp))
+        {
+            _asked = true;
+            if (AmongUsClient.Instance.AmHost) HostBoard(lp);
+            else BoardAsk.Send(lp.PlayerId);
+        }
+        if (_arrow != null)
+        {
+            var r = Room();
+            if (!Runs(lp) || Boarded.Contains(lp.PlayerId) || !r) { _arrow.Destroy(); _arrow = null; }
+            else if (_arrow.Alive) _arrow.Update(r.roomArea ? r.roomArea.bounds.center : r.transform.position);
+        }
+        // 残り 10 秒・5 秒の知らせ
+        int left = (int)System.Math.Ceiling(_end - now);
+        if (lp && Runs(lp) && !Boarded.Contains(lp.PlayerId))
+        {
+            if (left <= 10 && _noticed < 1) { _noticed = 1; PortKit.Notice(new Text("Voyage.Left").With("s", left).ToString()); Hearing.Self("hall_orin", 0.5f); }
+            else if (left <= 5 && _noticed < 2) { _noticed = 2; PortKit.Notice(new Text("Voyage.Left").With("s", left).ToString()); Hearing.Self("hall_orin", 0.5f); }
+        }
+        if (!AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
+        // ホスト: 時間が来たら、乗っていない人を粒にする
+        if (!_closed && now >= _end)
+        {
+            _closed = true;
+            foreach (var p in PlayerControl.AllPlayerControls)
+            {
+                if (!Runs(p) || Boarded.Contains(p.PlayerId)) continue;
+                LostCall.Send(p.PlayerId);
+                OnLost(p.PlayerId);
+            }
+            PortKit.After(LostSec, HostVanishLost);
+            PortKit.After(AfterSec, HostFinish);
+        }
+    }
+
+    // ホスト: 乗り込む所に入った人を乗せる (本当に入っているかを見る)
+    private static void HostBoard(PlayerControl p)
+    {
+        if (!On || _closed || !Runs(p) || Boarded.Contains(p.PlayerId)) return;
+        if (!Inside(p) && !(p.isDummy)) return;
+        BoardCall.Send(p.PlayerId);
+        OnBoard(p.PlayerId);
+    }
+
+    private static void OnBoard(byte id)
+    {
+        if (!On || !Boarded.Add(id)) return;
+        var p = PortKit.ById(id);
+        if (!p) return;
+        p.Visible = false;
+        if (p.AmOwner)
+        {
+            p.moveable = false;
+            PortKit.Notice(new Text("Voyage.Boarded").ToString());
+            Hearing.Self("station_up", 0.5f);
+        }
+        Plugin.Logger.LogInfo($"[Voyage] boarded {id}");
+    }
+
+    // 乗り遅れた人の体が粒になって消える (全員の端末で)
+    private static void OnLost(byte id)
+    {
+        if (!On || !Lost.Add(id)) return;
+        var p = PortKit.ById(id);
+        if (!p) return;
+        AshFade.Play(p, LostSec);
+        if (p.AmOwner)
+        {
+            p.moveable = false;
+            PortKit.Notice(new Text("Voyage.Lost").ToString());
+        }
+        Plugin.Logger.LogInfo($"[Voyage] lost {id}");
+    }
+
+    private static void HostVanishLost()
+    {
+        foreach (byte id in Lost)
+        {
+            var p = PortKit.ById(id);
+            if (PortKit.Alive(p)) PortKit.HostVanish(p, p, PortKit.Harm.Fated);
+        }
+    }
+
+    // ホスト: 乗り込みが終わった。化物との戦いへ (スケルドへ船を替えて全員を運ぶ)
+    private static void HostFinish()
+    {
+        if (!On) return;
+        var abyss = PortKit.ById(_abyss);
+        var husk = _husk;
+        FinishCall.Send(0);
+        Stop();
+        Annex.HostShut();
+        string no = abyss ? Battle.HostStart(abyss, husk) : "no abyss";
+        if (no != null) Plugin.Logger.LogWarning($"[Voyage] battle refused: {no}");
+    }
+
+    private static readonly RemoteCall<byte> FinishCall = new("Voyage.Finish", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, _) => Stop());
+
+    // 乗り込みを終える (戦いが始まる・試合が替わった)。乗った人の姿と動きを戻す (戦いは全員をスケルドへ運ぶ)
+    internal static void Stop()
+    {
+        if (!On) return;
+        On = false;
+        _arrow?.Destroy();
+        _arrow = null;
+        foreach (byte id in Boarded)
+        {
+            var p = PortKit.ById(id);
+            if (!p) continue;
+            if (PortKit.Alive(p)) p.Visible = true;
+            if (p.AmOwner) p.moveable = true;
+        }
+        var lp = PlayerControl.LocalPlayer;
+        if (lp && Lost.Contains(lp.PlayerId)) lp.moveable = true;
+        Boarded.Clear();
+        Lost.Clear();
+        Plugin.Logger.LogInfo("[Voyage] end");
+    }
+
+    internal static string Describe() =>
+        $"on={On} room={_room} left={(On ? System.Math.Max(0, _end - FlightWire.Mono()) : 0):0.0} boarded=[{string.Join(",", Boarded)}] lost=[{string.Join(",", Lost)}] closed={_closed}";
+}

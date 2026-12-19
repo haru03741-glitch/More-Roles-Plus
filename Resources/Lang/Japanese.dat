@@ -2631,3 +2631,7 @@ Blight.Wipe: 窓を拭く
 Blight.ArmedSludge: 次に化物の技が船に当たった時、操縦席の窓にヘドロがかかる
 Blight.SludgeLine: 操縦席の窓にヘドロ (航行の部屋で拭け)
 Blight.SludgeWiping: 操縦席の窓にヘドロ 拭いている {n}%
+Voyage.Run: マップが魔界に飲まれていく。{s} 秒以内に{room}の小さな船へ乗れ
+Voyage.Left: 船が出るまで残り {s} 秒
+Voyage.Boarded: 小さな船に乗った
+Voyage.Lost: 間に合わなかった。体が崩れていく
