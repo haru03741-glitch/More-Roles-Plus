@@ -133,11 +133,13 @@ internal static class MapMelt
             _px[o + 2] = (byte)Math.Min(255f, _city[c + 2] * a + 14f * glow);
             _px[o + 3] = (byte)(255f * Math.Max(a, glow * 0.9f));
         }
+        // 家具の色は溶けている途中の物だけ書く (溶ける前と溶けきった後は毎回書かない)
         foreach (var (sr, c, at) in Props)
         {
             if (!sr) continue;
             float a = (t - at) / Edge;
-            a = a < 0f ? 0f : a > 1f ? 1f : a;
+            if (a < 0f || a > 1f + UpdateSec / Math.Max(_dur, 1f) / Edge) continue;
+            a = a > 1f ? 1f : a;
             var cc = c;
             cc.a = c.a * (1f - a);
             sr.color = cc;

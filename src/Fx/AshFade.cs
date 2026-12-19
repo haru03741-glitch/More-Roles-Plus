@@ -57,8 +57,11 @@ internal static class AshFade
         {
             float now = Time.time, dt = Time.deltaTime;
             float k = Mathf.Clamp01((now - start) / seconds);
-            if (p && p.cosmetics) p.cosmetics.SetPhantomRoleAlpha(1f - k);
-            if (k >= 1f && p) p.Visible = false;
+            // 体を透かしていく。倒れたら (遅くても崩れ終えて 2 秒後に) 透けを戻す
+            // (幽霊の見え方は本編に任せる・倒れずに済んだ人を透けたまま残さない)
+            bool done = k >= 1f && (!PortKit.Alive(p) || now - start > seconds + 2f);
+            if (p && p.cosmetics) p.cosmetics.SetPhantomRoleAlpha(done ? 1f : 1f - k);
+            if (done && p && PortKit.Alive(p) && !Flight.Voyage.On) p.Visible = true;
             bool any = false;
             foreach (var f in flecks)
             {
@@ -79,7 +82,7 @@ internal static class AshFade
                 float s = f.Size * (f.Ember ? 1f : 1f - 0.5f * Mathf.Clamp01(t / f.Life));
                 f.Sr.transform.localScale = new Vector3(s, s, 1f);
             }
-            return any || k < 1f;
+            return any || !done;
         });
     }
 }

@@ -28,6 +28,11 @@ internal static class TerrainPark
 
     // 地形の名前空間の外で、船ごとの地形の状態を持つ型
     private static readonly HashSet<Type> Also = new() { typeof(Roles.TerrainDeath) };
+    // 預けない欄 (人の状態: 替えている間に起きたことを戻した後も持ち越す)
+    private static readonly HashSet<string> KeepFields = new()
+    {
+        "TerrainDeath.Doomed", "TerrainDeath.LocalDoom", "TerrainDeath.LocalDodge",
+    };
 
     private sealed class Slot
     {
@@ -44,6 +49,7 @@ internal static class TerrainPark
     private static readonly List<Object> Found = new();
     private static int _homeGen;
     private static bool _patched;
+    private static readonly List<MethodBase> Patched = new();
 
     // 預けている (替えている間)
     internal static bool Active { get; private set; }
@@ -154,6 +160,7 @@ internal static class TerrainPark
         Hidden.Clear();
         Slots.Clear();
         Parked.Clear();
+        Unpatch();
         GameClock.RestoreTerrain(home, _homeGen);
         DamageMap.Rebind();
         FractureSites.Rebind();
@@ -169,6 +176,7 @@ internal static class TerrainPark
         Slots.Clear();
         Parked.Clear();
         Hidden.Clear();
+        Unpatch();
         LastNote = "dropped";
     }
 
@@ -188,6 +196,7 @@ internal static class TerrainPark
             foreach (var f in t.GetFields(flags))
             {
                 if (f.IsLiteral || f.FieldType.IsPointer || f.IsDefined(typeof(ThreadStaticAttribute), false)) continue;
+                if (KeepFields.Contains(top.Name + "." + f.Name)) continue;
                 _fields.Add(f);
             }
         }
@@ -312,6 +321,7 @@ internal static class TerrainPark
 
     // ---- 替えている間は預けた物を壊させない ----
 
+    // 預けている間だけ当てる (普段の Destroy に余計な道を通さない)
     private static void Patch()
     {
         if (_patched) return;
@@ -321,9 +331,28 @@ internal static class TerrainPark
         foreach (var m in typeof(Object).GetMethods(BindingFlags.Static | BindingFlags.Public))
             if ((m.Name == nameof(Object.Destroy) || m.Name == nameof(Object.DestroyImmediate)) && m.GetParameters().Length >= 1
                 && m.GetParameters()[0].ParameterType == typeof(Object))
+            {
                 h.Patch(m, prefix: pre);
-        h.Patch(AccessTools.Method(typeof(RenderTexture), nameof(RenderTexture.Release)),
-            prefix: new HarmonyMethod(typeof(TerrainPark), nameof(KeepTexture)) { priority = Priority.First });
+                Patched.Add(m);
+            }
+        var rel = AccessTools.Method(typeof(RenderTexture), nameof(RenderTexture.Release));
+        h.Patch(rel, prefix: new HarmonyMethod(typeof(TerrainPark), nameof(KeepTexture)) { priority = Priority.First });
+        Patched.Add(rel);
+    }
+
+    private static void Unpatch()
+    {
+        if (!_patched) return;
+        _patched = false;
+        var h = Plugin.Harmony;
+        foreach (var m in Patched)
+        {
+            // 自分の前置きだけを外す (同じ関数のほかのパッチは残す)
+            var mine = AccessTools.Method(typeof(TerrainPark), m.DeclaringType == typeof(RenderTexture) ? nameof(KeepTexture) : nameof(KeepObject));
+            try { h.Unpatch(m, mine); }
+            catch (Exception e) { Plugin.Logger.LogWarning($"[TerrainPark] unpatch {m.Name}: {e.Message}"); }
+        }
+        Patched.Clear();
     }
 
     private static bool KeepObject([HarmonyArgument(0)] Object obj) =>
