@@ -375,6 +375,8 @@ public sealed partial class PortalMaker : RoleBase
         var lp = PlayerControl.LocalPlayer;
         Vector2 me = lp.GetTruePosition();
         int to = 1 - near;
+        // 化物との戦いでスケルドへ船を替えている間は、ポータルは元のマップに残っている
+        if (Flight.ShipSwap.Active) { Refuse("away", near); return; }
         // 壁 (後から立った仕掛け壁・閉じた扉も) の向こうからは入れない。行き先が埋まっていれば飛ばない
         if (!CanEnter(me.x, me.y, _x[near], _y[near])) { Refuse("wall", near); return; }
         if (!FindArrival(_x[to], _y[to], out float tx, out float ty)) { Refuse($"blocked ({_arriveWhy})", near); return; }
@@ -391,7 +393,7 @@ public sealed partial class PortalMaker : RoleBase
     private bool GoAnywhere(int k)
     {
         var lp = PlayerControl.LocalPlayer;
-        if (!_live || !CanPortalFromAnywhere || !lp || lp.inVent || lp.inMovingPlat || lp.onLadder) return false;
+        if (!_live || !CanPortalFromAnywhere || !lp || lp.inVent || lp.inMovingPlat || lp.onLadder || Flight.ShipSwap.Active) return false;
         if (!FindArrival(_x[k], _y[k], out float tx, out float ty)) { Refuse($"blocked ({_arriveWhy})", k); return false; }
         Warp(lp, tx, ty);
         _passedAt = Environment.TickCount64;

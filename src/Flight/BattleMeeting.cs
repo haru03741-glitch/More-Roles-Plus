@@ -24,6 +24,7 @@ internal static class BattleMeeting
     internal static int Used { get; private set; }
     internal static int Seat { get; private set; } = -1;   // 会議が始まった時の席の人
     private static byte _abyss = 255;
+    private static int _fromSwaps;
     private static Vector2 _from, _helm;                    // 自分がいた所・席の人の体があった所
     private static bool _fromOk, _timed, _resultCut, _uiHidden, _closing, _dressed;
     private static float _monster0, _monsterSeen, _hitAt, _openAt;
@@ -76,6 +77,7 @@ internal static class BattleMeeting
         _infoAt = 0;
         var lp = PlayerControl.LocalPlayer;
         _fromOk = lp;
+        _fromSwaps = ShipSwap.Swaps;
         if (_fromOk) _from = lp.transform.position;
         var pilot = Seat < 0 ? null : PortKit.ById((byte)Seat);
         _helm = pilot ? pilot.GetTruePosition() : default;
@@ -310,7 +312,8 @@ internal static class BattleMeeting
         var lp = PlayerControl.LocalPlayer;
         if (!lp) return;
         if (rush && PortKit.Alive(lp) && !Battle.LocalIsAbyss && Battle.SeatRoomSpot(_helm, out var spot)) { Teleport.Self(spot); return; }
-        if (_fromOk) Teleport.Self(_from);
+        // 会議の間に戦いが終わって元のマップへ戻った時は、スケルドで控えた所へは戻さない (戻る道が元の所へ運ぶ)
+        if (_fromOk && _fromSwaps == ShipSwap.Swaps) Teleport.Self(_from);
     }
 
     internal static string Stat() =>
