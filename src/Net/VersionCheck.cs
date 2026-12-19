@@ -157,6 +157,7 @@ internal static class VersionCheck
     {
         Plugin.Logger.LogInfo($"hello from host: {version} fp={fp:X8} abi={abi}");
         VersionBanner.HostSeen();
+        HostSame = version == Plugin.Version && abi == Native.MrpNative.Abi && fp == Registry.Fingerprint;
         if (_notedHost == host.OwnerId) return;
         string reason = null;
         if (version != Plugin.Version) reason = new Text("ModCheck.YouDifferVersion").With("host", version).With("mine", Plugin.Version);
@@ -238,6 +239,9 @@ internal static class VersionCheck
 
     public static bool IsSame(int clientId) => Seen.TryGetValue(clientId, out bool s) && s;
 
+    // 客の側: 今の部屋のホストが同じ版の MRP か (ホストの版の知らせが届いて一致した)
+    internal static bool HostSame { get; private set; }
+
     // 部屋に入る (自分が立てた時も) たびに、前の部屋の照合結果と送った記録を捨てる
     public static void OnJoined()
     {
@@ -249,6 +253,7 @@ internal static class VersionCheck
         _startPendingUntil = 0;
         _host = -1;
         _notedHost = -1;
+        HostSame = false;
         Menu.ChatNotes.Clear();
         VersionBanner.Clear();
         _helloSentFor = System.IntPtr.Zero;
