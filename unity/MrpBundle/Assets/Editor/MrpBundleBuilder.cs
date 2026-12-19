@@ -175,8 +175,8 @@ public static class MrpBundleBuilder
         AssetDatabase.CreateAsset(tree, treePath);
         Tag(treePath);
 
-        // 船の床を走るひびと、揺さぶられた天井から落ちる物
-        foreach (var (shaderName, matName) in new[] { ("HullCrack", "hullcrack"), ("HullDust", "hulldust"), ("OuterCity", "outercity") })
+        // 船の床を走るひびと、揺さぶられた天井から落ちる物・船の外の街・魔界の街へ変わる地面
+        foreach (var (shaderName, matName) in new[] { ("HullCrack", "hullcrack"), ("HullDust", "hulldust"), ("OuterCity", "outercity"), ("MakaiGround", "makaiground"), ("PropMelt", "propmelt") })
         {
             Shader sh = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/" + shaderName + ".shader");
             if (sh == null)

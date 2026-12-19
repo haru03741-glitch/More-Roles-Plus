@@ -130,9 +130,9 @@ internal static class MrpBundle
         }
         catch (Exception e) { Plugin.Logger.LogError($"bundle overgrow: {e}"); _overgrowFailed = true; }
     }
-    // 船がひしむ時の絵: 0 = 床を走るひび・1 = 天井から落ちる物・2 = 船の外に映す街。使う出来事が始まる時に読む
-    public static readonly Material[] HullMaterials = new Material[3];
-    private static readonly string[] HullMatPaths = { "assets/generated/hullcrack.mat", "assets/generated/hulldust.mat", "assets/generated/outercity.mat" };
+    // 船がひしむ時の絵: 0 = 床を走るひび・1 = 天井から落ちる物・2 = 船の外に映す街・3 = マップが魔界の街へ変わる地面・4 = その時に溶けるマップの物。使う出来事が始まる時に読む
+    public static readonly Material[] HullMaterials = new Material[5];
+    private static readonly string[] HullMatPaths = { "assets/generated/hullcrack.mat", "assets/generated/hulldust.mat", "assets/generated/outercity.mat", "assets/generated/makaiground.mat", "assets/generated/propmelt.mat" };
     private static bool _hullWanted, _hullFailed;
     private static AssetBundleRequest _hullReq;
 
@@ -142,7 +142,7 @@ internal static class MrpBundle
     {
         try
         {
-            int i = !HullMaterials[0] ? 0 : !HullMaterials[1] ? 1 : 2;
+            int i = !HullMaterials[0] ? 0 : !HullMaterials[1] ? 1 : !HullMaterials[2] ? 2 : !HullMaterials[3] ? 3 : 4;
             _hullReq ??= _bundle.LoadAssetAsync(HullMatPaths[i], Il2CppInterop.Runtime.Il2CppType.Of<Material>());
             if (!_hullReq.isDone) return;
             var mat = _hullReq.asset ? _hullReq.asset.TryCast<Material>() : null;
@@ -301,7 +301,7 @@ internal static class MrpBundle
             else if (_flightNext < FlightMatPaths.Length && !_flightFailed) TickFlight();
             if (_clipsLeft > 0) TickClips();
             if (_overgrowWanted && !_overgrowFailed && !OvergrowMaterials[2]) TickOvergrow();
-            if (_hullWanted && !_hullFailed && !HullMaterials[2]) TickHull();
+            if (_hullWanted && !_hullFailed && !HullMaterials[4]) TickHull();
             if (_bossSkinWanted && !_bossSkinLoaded && !_bossSkinFailed && FlightMaterials[0]) TickBossSkin();
             return;
         }

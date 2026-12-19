@@ -1252,6 +1252,18 @@ internal static unsafe class FlightCity
         FlightCars.OnCollapse(Math.Min(ax, ex) - w, Math.Min(az, ez) - w, Math.Max(ax, ex) + w, Math.Max(az, ez) + w);
     }
 
+    // 四角 (x0..x1, z0..z1) に足元が掛かる、崩れていない棟のいちばん高い所 (無ければ地面)
+    internal static float TopIn(float x0, float z0, float x1, float z1)
+    {
+        float top = Ground;
+        for (int k = 0; k < _bstate.Length; k++)
+        {
+            if (_bstate[k] == 2 || _box[k * 6 + 3] < x0 || _box[k * 6] > x1 || _box[k * 6 + 5] < z0 || _box[k * 6 + 2] > z1) continue;
+            top = Math.Max(top, _box[k * 6 + 4]);
+        }
+        return top;
+    }
+
     // 足元が (cx, cz) から半径 r にかかる棟を、初めから崩れ落ちた瓦礫にする (化物が根を張った巣・土煙も音も出さない)。
     // 街は全員が同じ形なので、同じ値で呼べば全員の街が同じに崩れる。崩した棟の数を返す
     internal static int Raze(float cx, float cz, float r)

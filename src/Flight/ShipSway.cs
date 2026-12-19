@@ -56,6 +56,7 @@ internal static class ShipSway
     private static void TickCore()
     {
         OuterCity.LateTick(Time.deltaTime);
+        MapMelt.LateTick(Time.deltaTime);
         bool was = ShipMotion.On;
         ShipMotion.Tick(Time.deltaTime);
         if (!ShipMotion.On) { if (was || _tilted) Reset(); if (HullDust.Any) HullDust.Tick(); return; }

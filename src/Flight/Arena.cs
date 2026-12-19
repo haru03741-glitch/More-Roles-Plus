@@ -322,6 +322,7 @@ internal static unsafe class Arena
     {
         if (Active) return "already";
         OuterCity.Stop(); // 街は 1 つしか持てない
+        Fx.MapMelt.ReleaseCity();
         if (!FlightNative.Ready()) return "native not ready";
         if (!MrpBundle.FlightReady || !MrpBundle.FlightMaterials[0]) return "materials not loaded";
         var skeld = ModelBank.Get(0);
