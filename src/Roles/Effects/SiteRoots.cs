@@ -118,12 +118,58 @@ internal static class SiteRoots
     // ホスト: 場の根の部屋を決めて配る
     private static void HostBind(byte id, Vector2 at)
     {
-        if (SiteRoom.ContainsKey(id) || !BattleBlight.SpotNear(at, out var room, out var core)) return;
-        // 場がその部屋の中なら、根は棺の下から出る (廊下なら部屋の置き場から)。棺が家具の脇なら、芯の根が家具に掛からない棺のそばへ
-        var pr = BattleBlight.RoomOf(room);
-        if (pr && pr.roomArea.OverlapPoint(at)) core = CreepField.CoreSpot(at, pr);
+        if (SiteRoom.ContainsKey(id)) return;
+        SystemTypes room;
+        Vector2 core;
+        if (BattleBlight.HasSpots)
+        {
+            if (!BattleBlight.SpotNear(at, out room, out core)) return;
+            // 場がその部屋の中なら、根は棺の下から出る (廊下なら部屋の置き場から)。棺が家具の脇なら、芯の根が家具に掛からない棺のそばへ
+            var pr = BattleBlight.RoomOf(room);
+            if (pr && pr.roomArea.OverlapPoint(at)) core = CreepField.CoreSpot(at, pr);
+        }
+        else if (!RoomNear(at, out room, out core)) return;
         BindCall.Send((id, (byte)room, core.x, core.y));
         OnBind(id, (byte)room, core);
+    }
+
+    // 置き場の表の無いマップ: 場を含む部屋 (廊下や外なら一番近い部屋) と、その部屋で芯を置く所。
+    // 部屋の中なら棺のそば、外なら部屋の縁の場に近い所から 1 だけ内へ入った所のそばで、家具に掛からない所
+    private static bool RoomNear(Vector2 at, out SystemTypes room, out Vector2 core)
+    {
+        room = default;
+        core = at;
+        var ship = ShipStatus.Instance;
+        if (!ship) return false;
+        PlainShipRoom best = null;
+        float bestD = float.MaxValue;
+        Vector2 edge = at;
+        foreach (var pr in ship.AllRooms)
+        {
+            if (!pr || !pr.roomArea || pr.RoomId is SystemTypes.Hallway or SystemTypes.Outside) continue;
+            if (pr.roomArea.OverlapPoint(at)) { best = pr; bestD = 0f; edge = at; break; }
+            // 部屋の枠の矩形へ寄せた点 (Collider2D.ClosestPoint はスマホ版に無い)
+            var b = pr.roomArea.bounds;
+            Vector2 q = FxMath.V2(FxMath.Clamp(at.x, b.min.x, b.max.x), FxMath.Clamp(at.y, b.min.y, b.max.y));
+            float d = (q - at).sqrMagnitude;
+            if (d >= bestD) continue;
+            bestD = d;
+            best = pr;
+            edge = q;
+        }
+        if (!best) return false;
+        room = best.RoomId;
+        Vector2 seed = edge;
+        if (bestD > 0f)
+        {
+            Vector2 c = best.roomArea.bounds.center;
+            Vector2 dir = c - edge;
+            float len = dir.magnitude;
+            if (len > 1e-3f) seed = edge + dir * (System.MathF.Min(1f, len) / len);
+            if (Terrain.StandSpot.TryNear(seed, 1.5f, out var q)) seed = q;
+        }
+        core = CreepField.CoreSpot(seed, best);
+        return true;
     }
 
     private static void OnBind(byte id, byte room, Vector2 core)

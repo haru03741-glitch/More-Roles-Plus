@@ -81,6 +81,16 @@ internal static class BattleBlight
         SystemTypes.Comms, SystemTypes.Electrical, SystemTypes.MedBay, SystemTypes.Security, SystemTypes.Reactor,
     };
 
+    // 置き場の表はスケルド (と反転したスケルド) の物。ほかのマップの船の上では使えない
+    internal static bool HasSpots
+    {
+        get
+        {
+            int map = Rules.MapRules.MapId;
+            return map is 0 or 3;
+        }
+    }
+
     internal static bool CanCreepIn(SystemTypes room) => System.Array.IndexOf(Rooms, room) >= 0;
     internal static SystemTypes[] CreepRooms => Rooms;
 

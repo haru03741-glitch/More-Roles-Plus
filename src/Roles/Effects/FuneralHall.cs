@@ -19,9 +19,25 @@ internal static partial class FuneralHall
     private static readonly string[] StyleNames = { "wa", "modern" };
     internal static string StyleName => StyleNames[_style];   // 最後に開いた会場の設え
 
-    // スケルドの北の外。部屋の絵から 24 より離し (歩ける所の地図・損傷の地図の範囲の外)、
-    // 本編の位置の同期が運べる範囲 (縦横とも ±50) には収める。範囲の外に置くと、他の人の画面でその人が範囲の端に張り付く
-    private const float Cx = 0f, Cy = 37f;
+    // マップの北の外。部屋の絵から 24 より離し (歩ける所の地図・損傷の地図の範囲の外)、
+    // 位置の同期が運べる範囲 (試合の間は縦横とも ±150) には収める。範囲の外に置くと、他の人の画面でその人が範囲の端に張り付く。
+    // 置き場は全員の端末で同じでないと人と会場がずれるので、実行時に測らずマップごとの表から引く
+    private const float Cx = 0f;
+    // マップ番号ごとの会場の中心の高さ (0 Skeld・1 Mira・2 Polus・3 dlekS・4 Airship・5 Fungle)。
+    // 部屋の絵の北の端 (Skeld 約 11・Mira 約 34・Polus 約 6・Airship 約 33・Fungle 約 21) から 24 と会場の下半分より離す
+    private static readonly float[] HallY = { 37f, 64f, 37f, 37f, 64f, 52f };
+    private static object _cyMatch;
+    private static float _cy = HallY[0];
+    private static float Cy
+    {
+        get
+        {
+            if (ReferenceEquals(_cyMatch, RoleState.Match)) return _cy;
+            _cyMatch = RoleState.Match;
+            int map = Rules.MapRules.MapId;
+            return _cy = HallY[map >= 0 && map < HallY.Length ? map : 0];
+        }
+    }
     // 誰もいない会場の、1 つ目からのずれ (同じ位置の同期の範囲の中で、互いの画面に入らないだけ離す)
     private const float EmptyDx = 36f;
     internal const int RiteRoom = 0, EmptyRoom = 1;
@@ -72,7 +88,8 @@ internal static partial class FuneralHall
     private static readonly float[] SidePivotY = { 0.2766f, 0.3368f };
 
     // 深淵が儀式をする所 (棺の前)
-    internal const float RiteX = Cx + SouthX, RiteY = Cy + 1.25f;
+    internal const float RiteX = Cx + SouthX;
+    internal static float RiteY => Cy + 1.25f;
 
     private static Annex.Venue _venue;
     private static readonly Annex.Venue[] Venues = new Annex.Venue[Styles];
@@ -83,7 +100,12 @@ internal static partial class FuneralHall
 
     internal static void Register()
     {
-        if (_venue != null) return;
+        if (_venue != null)
+        {
+            // 置き場はマップごとに違うので、前の試合と違うマップなら外枠と口を今の置き場へ移す
+            if (_placedY != Cy) foreach (var v in Venues) PlaceVenue(v);
+            return;
+        }
         for (int i = 0; i < Styles; i++)
         {
             int style = i;
@@ -93,11 +115,13 @@ internal static partial class FuneralHall
         _venue = Venues[0];
     }
 
+    private static float _placedY = float.NaN;
+
     private static Annex.Venue NewVenue(System.Action<Transform, List<Annex.Door>> build)
     {
         var venue = new Annex.Venue
         {
-            X = Cx, Y = Cy + 0.25f, HalfW = 4.5f + Stub + 0.5f, HalfH = 3.25f + Stub + 0.5f,
+            HalfW = 4.5f + Stub + 0.5f, HalfH = 3.25f + Stub + 0.5f,
             FloorW = R - L, FloorH = T - B,
             Vision = 0.75f, Build = build, View = View, HoldsCritical = true,
             OpenSeconds = OpenSeconds, CloseSeconds = CloseSeconds, CloseReturn = CloseReturn,
@@ -105,11 +129,21 @@ internal static partial class FuneralHall
             FrontZ = FloorZ - 0.02f, // 全景・水面・赤い全景 (FloorZ - 0.01 まで) の手前・人の奥
         };
         venue.Rooms = new Vector2[] { default, new Vector2(EmptyDx, 0f) };
-        venue.Mouths[0] = new Annex.Door { X = Cx + SouthX, Y = Cy + B, Half = MouthHalf, Dir = 0 };
-        venue.Mouths[1] = new Annex.Door { X = Cx + L, Y = Cy + SideY, Half = MouthHalf, Dir = 1 };
-        venue.Mouths[2] = new Annex.Door { X = Cx + NorthX, Y = Cy + T, Half = MouthHalf, Dir = 2 };
-        venue.Mouths[3] = new Annex.Door { X = Cx + R, Y = Cy + SideY, Half = MouthHalf, Dir = 3 };
+        PlaceVenue(venue);
         return venue;
+    }
+
+    // 外枠の中心と向きごとの口を、今のマップの置き場へ
+    private static void PlaceVenue(Annex.Venue venue)
+    {
+        float cy = Cy;
+        _placedY = cy;
+        venue.X = Cx;
+        venue.Y = cy + 0.25f;
+        venue.Mouths[0] = new Annex.Door { X = Cx + SouthX, Y = cy + B, Half = MouthHalf, Dir = 0 };
+        venue.Mouths[1] = new Annex.Door { X = Cx + L, Y = cy + SideY, Half = MouthHalf, Dir = 1 };
+        venue.Mouths[2] = new Annex.Door { X = Cx + NorthX, Y = cy + T, Half = MouthHalf, Dir = 2 };
+        venue.Mouths[3] = new Annex.Door { X = Cx + R, Y = cy + SideY, Half = MouthHalf, Dir = 3 };
     }
 
     // 開いた時と閉じた時に呼ぶ物 (どの設えでも同じ)
@@ -1493,7 +1527,8 @@ internal static partial class FuneralHall
 
     private const int Wisps = 8;
     private const float WispLife = 2.8f, WispEvery = WispLife / Wisps;
-    private const float CenserX = Cx - 1f, CenserY = Cy + 2.3f; // 香炉の口 (絵の上での位置)
+    private const float CenserX = Cx - 1f; // 香炉の口 (絵の上での位置)
+    private static float CenserY => Cy + 2.3f;
     private static readonly Transform[] WispT = new Transform[Wisps];
     private static readonly SpriteRenderer[] WispR = new SpriteRenderer[Wisps];
     private static readonly float[] WispBorn = new float[Wisps], WispSeed = new float[Wisps];
