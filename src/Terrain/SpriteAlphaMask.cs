@@ -30,14 +30,14 @@ internal static class SpriteAlphaMask
 
     internal static Mask Get(Sprite sp)
     {
-        if (Off || _gen != GameClock.ShipGen || !sp) return null;
+        if (Off || _gen != GameClock.TerrainGen || !sp) return null;
         return Masks.TryGetValue(sp.Pointer, out var m) ? m : null;
     }
 
     // 渡された描画物の絵のうち、まだ型の無い物を作る
     internal static void Prepare(List<SpriteRenderer> srs)
     {
-        if (_gen != GameClock.ShipGen) { Masks.Clear(); _gen = GameClock.ShipGen; }
+        if (_gen != GameClock.TerrainGen) { Masks.Clear(); _gen = GameClock.TerrainGen; }
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var todo = new List<(Sprite sp, int w, int h)>();
         var seen = new HashSet<IntPtr>();

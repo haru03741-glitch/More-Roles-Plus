@@ -173,7 +173,7 @@ internal static class TerrainPermits
     // 試合の船が替わったら待ち時間を忘れる
     private static void Reset()
     {
-        int gen = GameClock.ShipGen;
+        int gen = GameClock.TerrainGen;
         if (gen != _shipGen) { _shipGen = gen; LastUse.Clear(); }
     }
 

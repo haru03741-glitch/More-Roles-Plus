@@ -95,8 +95,8 @@ internal static class StrainCracks
 
     private static void Sync()
     {
-        if (_gen == GameClock.ShipGen) return;
-        _gen = GameClock.ShipGen;
+        if (_gen == GameClock.TerrainGen) return;
+        _gen = GameClock.TerrainGen;
         Clear();
     }
 

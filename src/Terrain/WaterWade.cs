@@ -95,7 +95,7 @@ internal static class WaterWade
         long now = Environment.TickCount64;
         if (now < _nextMs) return;
         _nextMs = now + ScanMs;
-        if (GameClock.ShipGen != _shipGen) { Clear(); _shipGen = GameClock.ShipGen; }
+        if (GameClock.TerrainGen != _shipGen) { Clear(); _shipGen = GameClock.TerrainGen; }
         if (!WaterSim.Running || !WaterSim.Ready || !MrpBundle.WadeMaterial) { HideAll(); return; }
 
         var all = PlayerControl.AllPlayerControls;

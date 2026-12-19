@@ -15,11 +15,11 @@ internal static class ShipLadders
     // 上の端のはしご (IsTop) と行き先の位置
     internal static List<(Vector3 Top, Vector3 Bottom)> Of(ShipStatus ship)
     {
-        if (_gen == GameClock.ShipGen && ship.Pointer == _ship) return Tops;
+        if (_gen == GameClock.TerrainGen && ship.Pointer == _ship) return Tops;
         Tops.Clear();
         foreach (var l in ship.GetComponentsInChildren<Ladder>(true))
             if (l && l.IsTop && l.Destination) Tops.Add((l.transform.position, l.Destination.transform.position));
-        _gen = GameClock.ShipGen;
+        _gen = GameClock.TerrainGen;
         _ship = ship.Pointer;
         return Tops;
     }

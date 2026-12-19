@@ -45,10 +45,10 @@ internal static class ShipMotion
     {
         get
         {
-            if (_noseGen == Terrain.GameClock.ShipGen) return _nose;
+            if (_noseGen == Terrain.GameClock.TerrainGen) return _nose;
             var ship = ShipStatus.Instance;
             if (!ship) return 1f;
-            _noseGen = Terrain.GameClock.ShipGen;
+            _noseGen = Terrain.GameClock.TerrainGen;
             return _nose = ship.transform.lossyScale.x < 0f ? -1f : 1f;
         }
     }

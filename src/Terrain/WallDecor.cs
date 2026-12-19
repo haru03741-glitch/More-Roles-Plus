@@ -18,9 +18,9 @@ internal static class WallDecor
     internal static int Hide(Vector2 c, float r, Func<Vector2, bool> gone)
     {
         if (!ShipStatus.Instance) return 0;
-        if (_gen != GameClock.ShipGen)
+        if (_gen != GameClock.TerrainGen)
         {
-            _gen = GameClock.ShipGen;
+            _gen = GameClock.TerrainGen;
             Decor.Clear();
             foreach (var s in ShipStatus.Instance.GetComponentsInChildren<SpriteRenderer>(false))
             {

@@ -27,10 +27,10 @@ internal static partial class PropSim
     private static void DoorSunk(long now)
     {
         int n = Decompression.DoorCount;
-        if (_doorPlateGen != GameClock.ShipGen || _doorPlates.Length != n)
+        if (_doorPlateGen != GameClock.TerrainGen || _doorPlates.Length != n)
         {
             DoorSunkClear();
-            _doorPlateGen = GameClock.ShipGen;
+            _doorPlateGen = GameClock.TerrainGen;
             _doorPlates = new DoorPlate[n][];
             _doorClosedAt = new long[n];
             _doorBox = new float[n * 4];

@@ -33,7 +33,7 @@ internal static class ShipLurch
         _gloom = gloom;
         _power = power;
         _shake = AmongUs.Data.DataManager.Settings.Gameplay.ScreenShake; // 画面の揺れを切っている人には傾けない
-        _shipGen = Terrain.GameClock.ShipGen;
+        _shipGen = Terrain.GameClock.TerrainGen;
         _dark = Roles.FxRoot.NewHud("MrpShipLurchDark");
         if (_dark)
         {
@@ -73,7 +73,7 @@ internal static class ShipLurch
     {
         if (!_on) return;
         float t = Time.time - _from;
-        if (t >= _len || !_follow || MeetingHud.Instance || _shipGen != Terrain.GameClock.ShipGen) { Stop(); return; }
+        if (t >= _len || !_follow || MeetingHud.Instance || _shipGen != Terrain.GameClock.TerrainGen) { Stop(); return; }
         float f = Force(t);
         if (_shake)
         {

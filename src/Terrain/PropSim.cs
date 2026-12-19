@@ -239,7 +239,7 @@ internal static partial class PropSim
     // 船が替わったら片付ける (TerrainStep が刻みを進める前に呼ぶ)
     internal static void CheckShip()
     {
-        if (GameClock.ShipGen != _shipGen) { _shipGen = GameClock.ShipGen; Reset(); _failed = false; }
+        if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Reset(); _failed = false; }
     }
 
     // ── 入口 ───────────────────────────────────────────────────────────
@@ -1461,7 +1461,7 @@ internal static partial class PropSim
 
     private static void TickCore()
     {
-        if (GameClock.ShipGen != _shipGen) { _shipGen = GameClock.ShipGen; Reset(); _failed = false; }
+        if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Reset(); _failed = false; }
         if (!_running) return;
         if (Settled.Count > 0)
         {

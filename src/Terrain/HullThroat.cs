@@ -84,7 +84,7 @@ internal static class HullThroat
     // 開けた喉をメッシュへ書く。1 回の爆発で口がいくつできても、書くのは最後に 1 回だけ
     internal static void Flush()
     {
-        if (GameClock.ShipGen != _shipGen || _failed) return;
+        if (GameClock.TerrainGen != _shipGen || _failed) return;
         try
         {
             foreach (var c in Cuts)
@@ -110,9 +110,9 @@ internal static class HullThroat
 
     private static void OpenCore(Vector2 a, Vector2 b, Vector2 away)
     {
-        if (GameClock.ShipGen != _shipGen)
+        if (GameClock.TerrainGen != _shipGen)
         {
-            _shipGen = GameClock.ShipGen;
+            _shipGen = GameClock.TerrainGen;
             Cuts.Clear();
             Opened.Clear();
             Mouths.Clear();
@@ -271,7 +271,7 @@ internal static class HullThroat
     // 喉は口に沿っていちばん深い所に揃えた矩形なので、口の途中で外が床に当たっても奥まで抜けている
     internal static float DepthOf(Vector2 a, Vector2 b)
     {
-        if (GameClock.ShipGen != _shipGen) return float.NaN;
+        if (GameClock.TerrainGen != _shipGen) return float.NaN;
         const float eps = 0.02f;
         foreach (var m in Mouths)
         {
@@ -285,7 +285,7 @@ internal static class HullThroat
     // 点が開けた喉の中か (壁に付いていた物を穴の中に残さない用)
     internal static bool Contains(Vector2 p)
     {
-        if (GameClock.ShipGen != _shipGen) return false;
+        if (GameClock.TerrainGen != _shipGen) return false;
         var q = new P(p.x, p.y);
         foreach (var h in Opened) if (Inside(h, q)) return true;
         return false;
@@ -301,13 +301,13 @@ internal static class HullThroat
     // 切り抜いた船体の絵の奥行き (まだ切っていなければ NaN)。これより奥に置いた物は切り口から覗く
     internal static float BackZ()
     {
-        if (GameClock.ShipGen != _shipGen) return float.NaN;
+        if (GameClock.TerrainGen != _shipGen) return float.NaN;
         foreach (var c in Cuts) if (c.Go) return c.Go.transform.position.z;
         return _craterZ;
     }
 
     // 穴を開けたのが船体の板 (エアシップ) か
-    internal static bool IsCrater => GameClock.ShipGen == _shipGen && !float.IsNaN(_craterZ);
+    internal static bool IsCrater => GameClock.TerrainGen == _shipGen && !float.IsNaN(_craterZ);
 
     // エアシップの船体の板 (HullBlock) のいちばん奥の z。泡はこれより奥に置き、穴の縁が泡にかぶさるようにする
     private static float HullBlockZ()

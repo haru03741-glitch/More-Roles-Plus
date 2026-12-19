@@ -48,8 +48,8 @@ internal static class PortalLinks
 
     private static void ResetIfNewShip()
     {
-        if (_gen == GameClock.ShipGen) return;
-        _gen = GameClock.ShipGen;
+        if (_gen == GameClock.TerrainGen) return;
+        _gen = GameClock.TerrainGen;
         Log.Clear();
     }
 
@@ -63,7 +63,7 @@ internal static class PortalLinks
     // step の時点で開いている組を buf へ (持ち主ごとに step 以前の最後の記録)。返り値 = 組の数
     internal static int OpenAt(int step, Link[] buf)
     {
-        if (_gen != GameClock.ShipGen || Log.Count == 0) return 0;
+        if (_gen != GameClock.TerrainGen || Log.Count == 0) return 0;
         Owners.Clear();
         for (int i = 0; i < Log.Count && Log[i].Tick <= step; i++)
         {

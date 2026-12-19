@@ -33,7 +33,7 @@ internal static class DummyNav
     {
         if (!SolidMap.Ensure()) return false;
         long now = Environment.TickCount64;
-        if (_free != null && _gen == GameClock.ShipGen && now - _builtMs < RebuildMs) return true;
+        if (_free != null && _gen == GameClock.TerrainGen && now - _builtMs < RebuildMs) return true;
         var o = SolidMap.Origin;
         _ox = o.x; _oy = o.y;
         _w = (int)(SolidMap.W / SolidMap.Ppu / Cell) + 1;
@@ -50,7 +50,7 @@ internal static class DummyNav
                                     && !SolidMap.Solid(x, y + Clear) && !SolidMap.Solid(x, y - Clear);
             }
         }
-        _gen = GameClock.ShipGen;
+        _gen = GameClock.TerrainGen;
         _builtMs = now;
         return true;
     }

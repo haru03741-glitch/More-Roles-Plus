@@ -63,7 +63,7 @@ internal static class ShipSway
         float x = ShipMotion.X, y = ShipMotion.Y, shake = ShipMotion.Shake, t = Time.time;
         Terrain.StrainCracks.SetLoad(x, y, ShipMotion.Load);
         if (HullDust.Any) HullDust.Tick();
-        if (!Shown || _gen != Terrain.GameClock.ShipGen) { if (_tilted || _dark) Reset(); _gen = Terrain.GameClock.ShipGen; if (!Shown) return; }
+        if (!Shown || _gen != Terrain.GameClock.TerrainGen) { if (_tilted || _dark) Reset(); _gen = Terrain.GameClock.TerrainGen; if (!Shown) return; }
         if (!_follow)
         {
             var hud = Vanilla.Hud;

@@ -260,7 +260,7 @@ internal static class BodyCover
     {
         bool water = Water;
         if (!water && Corpses.Count == 0 && Loose.Count == 0) return;
-        if (GameClock.ShipGen != _shipGen) { Clear(); _shipGen = GameClock.ShipGen; }
+        if (GameClock.TerrainGen != _shipGen) { Clear(); _shipGen = GameClock.TerrainGen; }
         float now = Time.time;
         if (water && now < _eagerUntil) Find(now);
         if (now < _nextScan) return;

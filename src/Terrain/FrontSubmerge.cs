@@ -52,7 +52,7 @@ internal static partial class PropSim
     private static void FrontSunk(long now)
     {
         if (_frontOff) { FrontSunkHideAll(); return; }
-        if (_frontGen != GameClock.ShipGen && !FrontCollect()) return;
+        if (_frontGen != GameClock.TerrainGen && !FrontCollect()) return;
         int made = 0;
         float full = WaterSim.Full;
         // 1 回に見る絵は FrontPerTick 枚まで (順番に回す)。絵は 1 マップに 100〜230 枚あり、全部を毎回見ると端末で 1ms を超える
@@ -176,8 +176,8 @@ internal static partial class PropSim
         try
         {
             // 板の更新が船の替わりで前の船の板を片付けるのと同じことを先に済ませる (後で片付けると集めた物も捨てて集め直す)
-            if (GameClock.ShipGen != _sunkGen) { SunkClear(); _sunkGen = GameClock.ShipGen; }
-            if (_frontGen != GameClock.ShipGen) FrontCollect();
+            if (GameClock.TerrainGen != _sunkGen) { SunkClear(); _sunkGen = GameClock.TerrainGen; }
+            if (_frontGen != GameClock.TerrainGen) FrontCollect();
         }
         catch (Exception e) { Plugin.Logger.LogWarning($"[PropSim] front warm: {e.Message}"); }
     }
@@ -188,7 +188,7 @@ internal static partial class PropSim
         FrontSunkClear();
         var ship = ShipStatus.Instance;
         if (!ship || !DamageMap.Ready() || !FloorMask.Active) return false;
-        _frontGen = GameClock.ShipGen;
+        _frontGen = GameClock.TerrainGen;
         FloorCovers.Ensure();
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         string shipName = ship.name.Replace("(Clone)", "");
@@ -233,7 +233,7 @@ internal static partial class PropSim
             }
             FrontArts.Add(a);
         }
-        if (_placedGen != GameClock.ShipGen) Placed.Clear();
+        if (_placedGen != GameClock.TerrainGen) Placed.Clear();
         foreach (var sr in Placed) AddPlaced(sr);
         double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         Plugin.Logger.LogInfo($"[PropSim] front arts={FrontArts.Count} over={FrontOver.Count} tiled={tiled} turned={turned} ({ms:F1}ms)");
@@ -246,9 +246,9 @@ internal static partial class PropSim
 
     internal static void AddFront(SpriteRenderer sr)
     {
-        if (_placedGen != GameClock.ShipGen) { _placedGen = GameClock.ShipGen; Placed.Clear(); }
+        if (_placedGen != GameClock.TerrainGen) { _placedGen = GameClock.TerrainGen; Placed.Clear(); }
         Placed.Add(sr);
-        if (_frontGen == GameClock.ShipGen) AddPlaced(sr); // 集め終えた後に立った物はその場で足す (集める前なら FrontCollect が足す)
+        if (_frontGen == GameClock.TerrainGen) AddPlaced(sr); // 集め終えた後に立った物はその場で足す (集める前なら FrontCollect が足す)
     }
 
     private static void AddPlaced(SpriteRenderer sr)
@@ -491,7 +491,7 @@ internal static partial class PropSim
     {
         var ship = ShipStatus.Instance;
         if (!ship || !DamageMap.Ready()) { reply("ERR props tasks no ship"); return; }
-        if (_frontGen != GameClock.ShipGen) FrontCollect();
+        if (_frontGen != GameClock.TerrainGen) FrontCollect();
         string shipName = ship.name.Replace("(Clone)", "");
         var roomIds = new HashSet<int>();
         foreach (var r in DamageMap.RoomArts) if (r) roomIds.Add(r.GetInstanceID());

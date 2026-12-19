@@ -105,7 +105,7 @@ internal static class CrewBrace
         long now = Environment.TickCount64;
         float dt = FxMath.Clamp((now - _lastMs) / 1000f, 0f, 0.1f);
         _lastMs = now;
-        if (GameClock.ShipGen != _shipGen) { Clear(); _shipGen = GameClock.ShipGen; }
+        if (GameClock.TerrainGen != _shipGen) { Clear(); _shipGen = GameClock.TerrainGen; }
         if (now >= _nextMs)
         {
             _nextMs = now + ScanMs;

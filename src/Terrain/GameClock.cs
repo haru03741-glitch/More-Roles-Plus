@@ -31,6 +31,19 @@ internal static class GameClock
 
     // 船が替わる・消えるたびに 1 進む番号と、今の試合の船があるか (各所の片付けの合図)
     internal static int ShipGen { get; private set; }
+    // 地形の船 (本編の「今の船」) が替わるたびに 1 進む番号。試合の途中で船を替えた時 (ShipSwap) は ShipGen は進めず、
+    // こちらだけ進む (地形は今の船で作り直し、役職・演出・戦いは試合の船のまま続ける)
+    internal static int TerrainGen { get; private set; }
+    private static IntPtr _terrainShip, _hold;
+    private static ShipStatus _holdShip;
+    private static long _holdCheckedMs;
+
+    // 試合の途中で船を替えている間、試合の船として見る元の船 (null = 本編の「今の船」をそのまま見る)
+    internal static void HoldShip(ShipStatus home)
+    {
+        _holdShip = home;
+        _hold = ReferenceEquals(home, null) ? IntPtr.Zero : home.Pointer;
+    }
     internal static bool ShipAlive => _ship != IntPtr.Zero;
 
     // 今の試合の船の寿命。船が消えた・替わった時 (ShipGen が進む時) に切れる。船が無い時は切れた寿命を返す (付けた物はすぐ片付く)。
@@ -97,6 +110,27 @@ internal static class GameClock
     {
         var ship = ShipStatus.Instance;
         IntPtr sp = ReferenceEquals(ship, null) ? IntPtr.Zero : ship.Pointer;
+        if (sp != _terrainShip)
+        {
+            _terrainShip = sp;
+            TerrainGen++;
+        }
+        // 船を替えている間は元の船を試合の船として見る (隠しているだけで生きている)。
+        // 替えたまま試合が終わって元の船が消えたら手放す (握ったままだと次の試合で ShipGen が進まない)
+        if (_hold != IntPtr.Zero)
+        {
+            long nowMs = Environment.TickCount64;
+            if (nowMs - _holdCheckedMs >= AliveCheckMs)
+            {
+                _holdCheckedMs = nowMs;
+                if (!_holdShip) HoldShip(null);
+            }
+        }
+        if (_hold != IntPtr.Zero)
+        {
+            if (_hold == _ship) return;
+            sp = _hold;
+        }
         if (sp != IntPtr.Zero && (sp == _ship || sp == _dead))
         {
             long now = Environment.TickCount64;
@@ -123,5 +157,5 @@ internal static class GameClock
         old?.Release();
     }
 
-    internal static string Describe() => $"tick={Now} offset={_offset} known={_known} observed={Observed} raise={LastRaise} shipGen={ShipGen} alive={ShipAlive} stale={StaleShips}";
+    internal static string Describe() => $"tick={Now} offset={_offset} known={_known} observed={Observed} raise={LastRaise} shipGen={ShipGen} terrainGen={TerrainGen} hold={_hold != IntPtr.Zero} alive={ShipAlive} stale={StaleShips}";
 }

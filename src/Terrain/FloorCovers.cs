@@ -36,7 +36,7 @@ internal static class FloorCovers
     // 船ごとに 1 回。部屋の絵の一覧ができるまでは毎回やり直す
     internal static void Ensure()
     {
-        int gen = GameClock.ShipGen;
+        int gen = GameClock.TerrainGen;
         if (gen == _gen) return;
         var ship = ShipStatus.Instance;
         if (!GameClock.ShipAlive || !ship) { _gen = gen; Rects.Clear(); Orig.Clear(); Stats = "no ship"; return; }

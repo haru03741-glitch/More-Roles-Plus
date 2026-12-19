@@ -34,7 +34,7 @@ internal static class WaterBarrier
 
     internal static void Ensure()
     {
-        int gen = GameClock.ShipGen;
+        int gen = GameClock.TerrainGen;
         if (gen == _gen) return;
         _gen = gen;
         _bits = null;

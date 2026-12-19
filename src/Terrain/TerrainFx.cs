@@ -635,8 +635,8 @@ internal static class TerrainFx
     private static int _deferGen;
     internal static void Defer(Action a)
     {
-        if (Deferred.Count == 0) _deferGen = GameClock.ShipGen;
-        else if (_deferGen != GameClock.ShipGen) { Deferred.Clear(); _deferGen = GameClock.ShipGen; }
+        if (Deferred.Count == 0) _deferGen = GameClock.TerrainGen;
+        else if (_deferGen != GameClock.TerrainGen) { Deferred.Clear(); _deferGen = GameClock.TerrainGen; }
         var owner = TerrainUndo.Token;
         Deferred.Add(owner == null ? a : () => TerrainUndo.RunAs(owner, a));
     }
@@ -646,7 +646,7 @@ internal static class TerrainFx
     internal static void RunDeferred()
     {
         if (Deferred.Count == 0) return;
-        if (_deferGen != GameClock.ShipGen) { Deferred.Clear(); return; }
+        if (_deferGen != GameClock.TerrainGen) { Deferred.Clear(); return; }
         // 走っている間に足された分も同じ回で出す (順は足した順)
         for (int i = 0; i < Deferred.Count; i++)
         {
@@ -935,7 +935,7 @@ internal static class TerrainFx
 
     private static bool Rent(out Transform tr, out SpriteRenderer sr)
     {
-        if (_poolGen != GameClock.ShipGen) { Pool.Clear(); _poolGen = GameClock.ShipGen; }
+        if (_poolGen != GameClock.TerrainGen) { Pool.Clear(); _poolGen = GameClock.TerrainGen; }
         while (Pool.Count > 0)
         {
             (tr, sr) = Pool.Pop();
@@ -948,7 +948,7 @@ internal static class TerrainFx
 
     private static void Release(Transform tr, SpriteRenderer sr)
     {
-        if (_poolGen != GameClock.ShipGen) { Pool.Clear(); _poolGen = GameClock.ShipGen; }
+        if (_poolGen != GameClock.TerrainGen) { Pool.Clear(); _poolGen = GameClock.TerrainGen; }
         if (Pool.Count >= PoolMax) { UnityEngine.Object.Destroy(tr.gameObject); return; }
         sr.enabled = false;
         Pool.Push((tr, sr));
@@ -957,7 +957,7 @@ internal static class TerrainFx
     // 準備の段で使い回しの分を先に作っておく (最初の爆発で作らない)
     internal static void WarmPool(int n)
     {
-        if (_poolGen != GameClock.ShipGen) { Pool.Clear(); _poolGen = GameClock.ShipGen; }
+        if (_poolGen != GameClock.TerrainGen) { Pool.Clear(); _poolGen = GameClock.TerrainGen; }
         while (Pool.Count < n)
         {
             var go = new GameObject("MrpDebris");

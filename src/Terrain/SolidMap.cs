@@ -60,8 +60,8 @@ internal static class SolidMap
     internal static readonly List<Vector2> ExtraSeeds = new(); // テスト用: 扉・出現の中心だけが新しく塗った塊の種
     internal static readonly List<Vector2> LeakedSeeds = new(); // テスト用: 塗りが地図の端に届いて捨てた種
 
-    // 作った船の世代 (GameClock.ShipGen) が今と違えば無効 (次の船の Ensure まで前の船の地図を返さない)
-    public static bool Valid { get => _valid && _gen == GameClock.ShipGen; private set => _valid = value; }
+    // 作った船の世代 (GameClock.TerrainGen) が今と違えば無効 (次の船の Ensure まで前の船の地図を返さない)
+    public static bool Valid { get => _valid && _gen == GameClock.TerrainGen; private set => _valid = value; }
     private static bool _valid;
     private static int _gen;
     public static int IslandCount { get; private set; }
@@ -80,14 +80,14 @@ internal static class SolidMap
     {
         var ship = ShipStatus.Instance;
         if (!ship) return false;
-        if (_ship == ship && _gen == GameClock.ShipGen)
+        if (_ship == ship && _gen == GameClock.TerrainGen)
         {
             if (_half != null && !firstHalf) Finish();
             return Valid;
         }
         _half = null;
         _ship = ship;
-        _gen = GameClock.ShipGen;
+        _gen = GameClock.TerrainGen;
         Valid = false;
         _open = null;
         _leaked = null;

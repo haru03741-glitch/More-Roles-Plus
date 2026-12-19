@@ -136,9 +136,9 @@ internal static class BombFuse
     // 毎フレーム。爆弾もタイマーも無ければ試合の切り替わりを見るだけ
     public static void Tick()
     {
-        if (GameClock.ShipGen != _shipGen)
+        if (GameClock.TerrainGen != _shipGen)
         {
-            _shipGen = GameClock.ShipGen;
+            _shipGen = GameClock.TerrainGen;
             Clear();
         }
         if (Bombs.Count == 0 && Timers.Count == 0) return;

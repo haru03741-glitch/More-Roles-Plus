@@ -2249,7 +2249,7 @@ internal static partial class WaterSim
     // 船が替わったら片付ける。刻みは TerrainStep が減圧・物と揃えて進める (AdvanceOne)
     private static void TickCore()
     {
-        if (GameClock.ShipGen != _shipGen) { _shipGen = GameClock.ShipGen; Reset(); }
+        if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Reset(); }
         PollPlatform();
     }
 

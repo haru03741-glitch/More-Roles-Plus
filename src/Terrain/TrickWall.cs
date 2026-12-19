@@ -243,7 +243,7 @@ internal static class TrickWall
             root.SetActive(false);
             UnityEngine.Object.Destroy(root);
         });
-        _riseGen = GameClock.ShipGen;
+        _riseGen = GameClock.TerrainGen;
         Rising.Add(new Rise { Root = art.Root, ScaleX = art.ScaleX, ScaleY = art.ScaleY, Start = Environment.TickCount64, X = c.x, Y = c.y, Pitch = plate ? 0.85f : 0.6f, Slices = art.Slices });
         BreakNoise.PlayAt("noise_rubble_metal", c.x, c.y, SoundRange, SoundMuffle, 0.55f, plate ? 0.95f : 0.75f);
         string used = "";
@@ -437,7 +437,7 @@ internal static class TrickWall
 
     private static void AddShade(Shade s)
     {
-        if (_shadeGen != GameClock.ShipGen) { Shades.Clear(); _light = null; _shadeGen = GameClock.ShipGen; }
+        if (_shadeGen != GameClock.TerrainGen) { Shades.Clear(); _light = null; _shadeGen = GameClock.TerrainGen; }
         Shades.Add(s);
     }
 
@@ -445,7 +445,7 @@ internal static class TrickWall
     private static void ShadeTick()
     {
         if (Shades.Count == 0) return;
-        if (_shadeGen != GameClock.ShipGen) { Shades.Clear(); _light = null; return; }
+        if (_shadeGen != GameClock.TerrainGen) { Shades.Clear(); _light = null; return; }
         if (!_light)
         {
             var lp = PlayerControl.LocalPlayer;
@@ -467,7 +467,7 @@ internal static class TrickWall
     {
         ShadeTick();
         if (Rising.Count == 0) return;
-        if (_riseGen != GameClock.ShipGen) { Rising.Clear(); return; }
+        if (_riseGen != GameClock.TerrainGen) { Rising.Clear(); return; }
         long now = Environment.TickCount64;
         for (int i = Rising.Count - 1; i >= 0; i--)
         {

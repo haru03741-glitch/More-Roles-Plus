@@ -43,7 +43,7 @@ internal static class SmokeBodies
         _nextMs = now + SampleMs;
         _sampledMs = now;
         _ahead = 0f;
-        if (GameClock.ShipGen != _shipGen) { _shipGen = GameClock.ShipGen; Array.Clear(Had, 0, Had.Length); }
+        if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Array.Clear(Had, 0, Had.Length); }
         _n = 0;
         var all = PlayerControl.AllPlayerControls;
         for (int i = 0; i < all.Count && _n < Max; i++)

@@ -631,7 +631,7 @@ internal static partial class FireSim
     {
         try
         {
-            if (GameClock.ShipGen != _shipGen) { _shipGen = GameClock.ShipGen; Reset(); }
+            if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Reset(); }
             // ホストかどうかは 15 フレームに 1 回だけ見る (Unity の生存確認を毎フレーム重ねない)
             if (_running && (++_decideFrame >= 15 || _decideFrame == 1)) { _decideFrame = 1; _decides = !TerrainSync.IsGuest(); }
         }

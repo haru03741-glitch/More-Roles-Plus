@@ -128,7 +128,7 @@ internal static partial class PropSim
         long now = Environment.TickCount64;
         if (now < _sunkNext) return;
         _sunkNext = now + SunkScanMs;
-        if (GameClock.ShipGen != _sunkGen) { SunkClear(); _sunkGen = GameClock.ShipGen; }
+        if (GameClock.TerrainGen != _sunkGen) { SunkClear(); _sunkGen = GameClock.TerrainGen; }
         if (!_ready || !WaterSim.Running || !WaterSim.Ready || !MrpBundle.WadeMaterial) { SunkHideAll(); return; }
         int made = 0;
         long makeT0 = 0;

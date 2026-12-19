@@ -373,7 +373,7 @@ internal static partial class Decompression
     {
         try
         {
-            if (GameClock.ShipGen != _shipGen) { _shipGen = GameClock.ShipGen; ResetShip(); }
+            if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; ResetShip(); }
             if (_running && tick < _step) LateDoors++;
             AddDoorLog(tick, bits);
         }
@@ -947,7 +947,7 @@ internal static partial class Decompression
     // 船が替わったら片付ける (TerrainStep が刻みを進める前にも呼ぶ)
     internal static void CheckShip()
     {
-        if (GameClock.ShipGen != _shipGen) { _shipGen = GameClock.ShipGen; ResetShip(); }
+        if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; ResetShip(); }
     }
 
     private static void TickCore()

@@ -112,7 +112,7 @@ internal static class WaterFall
 
     private static void TickCore()
     {
-        if (GameClock.ShipGen != _shipGen) { _shipGen = GameClock.ShipGen; Clear(); }
+        if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Clear(); }
         var falls = WaterSim.Falls;
         if (falls.Count == 0 && Edges.Count == 0) { _lastMs = 0; return; }
         if (!WaterSim.Ready) { Clear(); return; }
@@ -572,7 +572,7 @@ internal static class WaterFall
                 JobError = null;
                 throw new InvalidOperationException("fall job", e);
             }
-            if (_jobGen != GameClock.ShipGen || _jobGen != _shipGen) return;
+            if (_jobGen != GameClock.TerrainGen || _jobGen != _shipGen) return;
             if (_jobState == 1) DrawNative(); // 投げられなかった
             Finish();
         }

@@ -39,7 +39,7 @@ internal static class HammerSwing
     private static Vector2 _bodyHit, _bodyDir;
     private const float BodyPad = 0.4f;
     private static readonly float[] BodyNext = new float[256]; // 送り主ごとの、次に受ける時刻
-    private static int _shipGen;           // 試合の切り替わり (GameClock.ShipGen)
+    private static int _shipGen;           // 試合の切り替わり (GameClock.TerrainGen)
     private static string _last = "-";     // 確認用: 最後に見せた振り
 
     // 自分のハンマーを振る。返り値は結果の説明、ok = 振れた (空振りを含まない)
@@ -144,9 +144,9 @@ internal static class HammerSwing
     // 毎フレーム。待っている依頼が無ければ比較 2 つで帰る
     public static void Tick()
     {
-        if (GameClock.ShipGen != _shipGen)
+        if (GameClock.TerrainGen != _shipGen)
         {
-            _shipGen = GameClock.ShipGen;
+            _shipGen = GameClock.TerrainGen;
             _pendingAt = 0f;
             _fixtureAt = 0f;
             _bodyAt = 0f;

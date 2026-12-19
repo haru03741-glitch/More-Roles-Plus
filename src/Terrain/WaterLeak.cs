@@ -904,7 +904,7 @@ internal static class WaterLeak
 
     private static void TickCore()
     {
-        if (GameClock.ShipGen != _shipGen) { _shipGen = GameClock.ShipGen; Clear(); }
+        if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Clear(); }
         if (!WaterSim.Ready && Jets.Count == 0 && _liveDrops == 0 && _liveRings == 0 && _liveMist == 0 && !_anyWet) { _lastMs = 0; return; }
 
         long now = Environment.TickCount64;

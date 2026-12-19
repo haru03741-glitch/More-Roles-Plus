@@ -47,7 +47,7 @@ internal static class AirGauge
     private static void TickCore()
     {
         if (!_shown && _used <= 0f && !WaterSim.Running) return;
-        if (GameClock.ShipGen != _shipGen) { Clear(); _shipGen = GameClock.ShipGen; }
+        if (GameClock.TerrainGen != _shipGen) { Clear(); _shipGen = GameClock.TerrainGen; }
         if (RewindPlayback.Active) return;
         float dt = Time.deltaTime;
         _poll += dt;

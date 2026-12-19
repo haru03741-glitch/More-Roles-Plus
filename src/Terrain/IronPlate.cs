@@ -44,8 +44,8 @@ internal static class IronPlate
 
     private static void Check()
     {
-        if (_gen == GameClock.ShipGen) return;
-        _gen = GameClock.ShipGen;
+        if (_gen == GameClock.TerrainGen) return;
+        _gen = GameClock.TerrainGen;
         Holes.Clear();
         foreach (var p in Plates) Bodies.Remove(p.Body);
         Plates.Clear();

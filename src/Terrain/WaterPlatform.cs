@@ -33,7 +33,7 @@ internal static partial class WaterSim
 
     private static void NewShip()
     {
-        _platShipGen = GameClock.ShipGen;
+        _platShipGen = GameClock.TerrainGen;
         PlatLog.Clear();
         _platSeen = false;
         _pfObj = null;
@@ -81,7 +81,7 @@ internal static partial class WaterSim
 
     private static void PollPlatform()
     {
-        if (GameClock.ShipGen != _platShipGen) NewShip();
+        if (GameClock.TerrainGen != _platShipGen) NewShip();
         int now = GameClock.Now;
         if (_pfObj == null)
         {
@@ -134,7 +134,7 @@ internal static partial class WaterSim
     // 客: ホストから台の記録が届いた
     internal static void OnPlatform(int tick, byte kind, byte off)
     {
-        if (GameClock.ShipGen != _platShipGen) NewShip();
+        if (GameClock.TerrainGen != _platShipGen) NewShip();
         if (_ready && tick < _step + PlatformLead) LatePlatform++;
         AddPlatform(tick, kind, off, false);
     }

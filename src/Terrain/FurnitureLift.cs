@@ -59,7 +59,7 @@ internal static class FurnitureLift
     // 水の絵のタイル (x, y から size 四方を n×n・画素 k = x + k × step) の壁の面の画素のうち、動かさない家具の型の中を面でなくする
     internal static void CutStillFaces(float x, float y, float size, int n, byte[] face)
     {
-        if (_stillGen != GameClock.ShipGen || StillShapes.Count == 0) return;
+        if (_stillGen != GameClock.TerrainGen || StillShapes.Count == 0) return;
         float step = size / (n - 1);
         foreach (var l in StillShapes)
         {
@@ -254,7 +254,7 @@ internal static class FurnitureLift
                 }
             }
             // 板を出すのは水が来てからなので、掛かるタイルの壁の面の高さは作り直す
-            if (_stillGen != GameClock.ShipGen) { StillShapes.Clear(); _stillGen = GameClock.ShipGen; }
+            if (_stillGen != GameClock.TerrainGen) { StillShapes.Clear(); _stillGen = GameClock.TerrainGen; }
             StillShapes.Add(l);
             WaterArt.HeightChanged(world);
             return true;

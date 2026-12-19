@@ -105,7 +105,7 @@ internal static class WaterArt
 
     private static void TickCore()
     {
-        if (_spareGen != GameClock.ShipGen) { _spareGen = GameClock.ShipGen; DropSpare(); }
+        if (_spareGen != GameClock.TerrainGen) { _spareGen = GameClock.TerrainGen; DropSpare(); }
         // 水が出る前 (水の格子が無い) から作り置く: 最初の水が広がる時がいちばん多く要る
         if (!WaterSim.Ready) { if (Tiles.Count > 0) Clear(); _lastMs = 0; FillSpare(); return; }
         if (!MrpBundle.WaterMaterial) return;
@@ -580,7 +580,7 @@ internal static class WaterArt
 
     private static int[] EnsureFill()
     {
-        if (!_fillDirty && _fillGen == GameClock.ShipGen)
+        if (!_fillDirty && _fillGen == GameClock.TerrainGen)
         {
             if (FillPending.Count == 0 || _fillFrom == null) return _fillFrom;
             long p0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -594,7 +594,7 @@ internal static class WaterArt
             return _fillFrom;
         }
         _fillDirty = false;
-        _fillGen = GameClock.ShipGen;
+        _fillGen = GameClock.TerrainGen;
         _fillFrom = null;
         _fillTargets = null;
         FillPending.Clear();
@@ -1014,7 +1014,7 @@ internal static class WaterArt
     {
         int n = Decompression.DoorCount;
         if (n == 0) return;
-        _doorSrGen = GameClock.ShipGen;
+        _doorSrGen = GameClock.TerrainGen;
         _doorSrs = new SpriteRenderer[n][];
         for (int i = 0; i < n; i++)
         {
@@ -1033,14 +1033,14 @@ internal static class WaterArt
     // 扉 i の絵 (船が替わったら作り直す)
     internal static SpriteRenderer[] DoorRenderers(int i)
     {
-        if (_doorSrGen != GameClock.ShipGen) ListDoorSrs();
-        return _doorSrGen == GameClock.ShipGen && i < _doorSrs.Length ? _doorSrs[i] : Array.Empty<SpriteRenderer>();
+        if (_doorSrGen != GameClock.TerrainGen) ListDoorSrs();
+        return _doorSrGen == GameClock.TerrainGen && i < _doorSrs.Length ? _doorSrs[i] : Array.Empty<SpriteRenderer>();
     }
 
     private static void DoorFronts(Rect r, float z, List<SpriteRenderer> into)
     {
-        if (_doorSrGen != GameClock.ShipGen) ListDoorSrs();
-        if (_doorSrGen != GameClock.ShipGen) return;
+        if (_doorSrGen != GameClock.TerrainGen) ListDoorSrs();
+        if (_doorSrGen != GameClock.TerrainGen) return;
         foreach (var srs in _doorSrs)
             foreach (var sr in srs)
             {
@@ -1055,7 +1055,7 @@ internal static class WaterArt
     // 扉の記録が増えた: 開きの変わった扉を、落ち着く頃に作り直す予約へ (比べるのは int と ulong だけ)
     private static void CheckDoors(long now)
     {
-        if (_doorSrGen != GameClock.ShipGen) return;
+        if (_doorSrGen != GameClock.TerrainGen) return;
         int ver = Decompression.DoorVersion;
         if (ver != _doorVer)
         {
@@ -1175,7 +1175,7 @@ internal static class WaterArt
     internal static float TileZ(int tx, int ty)
     {
         FloorCovers.Ensure(); // 床の絵を移す前の値を覚えない
-        if (_tileZGen != GameClock.ShipGen) { TileZs.Clear(); _tileZGen = GameClock.ShipGen; }
+        if (_tileZGen != GameClock.TerrainGen) { TileZs.Clear(); _tileZGen = GameClock.TerrainGen; }
         int key = ty * 65536 + tx;
         if (TileZs.TryGetValue(key, out float cached)) return cached;
         float z = TileZCore(tx, ty);
@@ -1330,8 +1330,8 @@ internal static class WaterArt
     // 本編はベントの位置を 2 次元でしか使わない (入る時の位置合わせも x, y だけ)
     private static void SinkVents()
     {
-        if (_ventGen == GameClock.ShipGen) return;
-        _ventGen = GameClock.ShipGen;
+        if (_ventGen == GameClock.TerrainGen) return;
+        _ventGen = GameClock.TerrainGen;
         var ship = ShipStatus.Instance;
         if (!ship) return;
         foreach (var v in ship.AllVents)

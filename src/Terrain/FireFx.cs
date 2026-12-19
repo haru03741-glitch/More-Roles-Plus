@@ -67,7 +67,7 @@ internal static class FireFx
 
     private static void TickCore()
     {
-        if (GameClock.ShipGen != _shipGen) { _shipGen = GameClock.ShipGen; Clear(); }
+        if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Clear(); }
         long now = Environment.TickCount64;
         float dt = _lastMs == 0 ? 0.016f : Math.Min(0.1f, (now - _lastMs) / 1000f);
         _lastMs = now;
@@ -425,7 +425,7 @@ internal static class FireFx
         {
             var ship = ShipStatus.Instance;
             if (!ship) return;
-            if (GameClock.ShipGen != _shipGen) { _shipGen = GameClock.ShipGen; Clear(); }
+            if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Clear(); }
             EnsureArt(ship);
             EnsureHost();
         }

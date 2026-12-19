@@ -81,9 +81,9 @@ internal static class FoamArt
                 _failedGen = _shipGen;
             }
         }
-        if (GameClock.ShipGen != _shipGen)
+        if (GameClock.TerrainGen != _shipGen)
         {
-            _shipGen = GameClock.ShipGen;
+            _shipGen = GameClock.TerrainGen;
             Foams.Clear();
             Torn.Clear();
             _root = null;
@@ -396,7 +396,7 @@ internal static class FoamArt
                 JobError = null;
                 throw new InvalidOperationException("foam job", e);
             }
-            if (_jobGen != GameClock.ShipGen) return;
+            if (_jobGen != GameClock.TerrainGen) return;
             if (_jobState == 1) RunJobs(); // 投げられなかった
             for (int i = 0; i < _jobN; i++) Finish(Jobs[i].Pl, Jobs[i].Last);
         }
@@ -602,7 +602,7 @@ internal static class FoamArt
     // ShadowPatch から: 影の中の焼いた絵に描き込む物 (固まり終わった泡)
     internal static void CollectCured(List<GameObject> into)
     {
-        if (GameClock.ShipGen != _shipGen) return;
+        if (GameClock.TerrainGen != _shipGen) return;
         foreach (var f in Foams.Values)
         {
             if (!f.Done) continue;

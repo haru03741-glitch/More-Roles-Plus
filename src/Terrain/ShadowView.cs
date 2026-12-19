@@ -24,9 +24,9 @@ internal static class ShadowView
     // 写しを置く z (影の板のすぐ手前)。影のカメラが無い時は false
     internal static bool Ready(out float z)
     {
-        if (GameClock.ShipGen != _shipGen)
+        if (GameClock.TerrainGen != _shipGen)
         {
-            _shipGen = GameClock.ShipGen;
+            _shipGen = GameClock.TerrainGen;
             _ok = false;
             try { _ok = Bind(); }
             catch (Exception e) { Plugin.Logger.LogError($"[ShadowView] {e}"); }

@@ -35,7 +35,7 @@ internal static class OuterCity
     private static bool _has;
     internal static float BuildMs;
 
-    private static bool Want => Enabled && Battle.Active && !Arena.Active && MrpBundle.HullMaterials[2] && MrpBundle.FlightReady && _gen == Terrain.GameClock.ShipGen;
+    private static bool Want => Enabled && Battle.Active && !Arena.Active && MrpBundle.HullMaterials[2] && MrpBundle.FlightReady && _gen == Terrain.GameClock.TerrainGen;
 
     internal static void Stop()
     {
@@ -66,7 +66,7 @@ internal static class OuterCity
                 _readyAt = -1f;
                 return;
             }
-            _gen = Terrain.GameClock.ShipGen;
+            _gen = Terrain.GameClock.TerrainGen;
             if (!Want || MeetingHud.Instance) return;
             // 3D から戻った直後の切り替わりに重ねない
             if (_readyAt < 0f) { _readyAt = Time.time + 0.6f; return; }
@@ -74,7 +74,7 @@ internal static class OuterCity
             if (!FlightCity.Prepare() || Time.time < _readyAt) return;
             if (!Build()) { Enabled = false; return; }
         }
-        if (_gen != Terrain.GameClock.ShipGen || !_root || !_quad) { Stop(); return; }
+        if (_gen != Terrain.GameClock.TerrainGen || !_root || !_quad) { Stop(); return; }
         bool stay = Battle.Active;
         _show = FxMath.MoveTowards(_show, stay ? 1f : 0f, dt / (stay ? ShowFor : HideFor));
         if (!stay && _show <= 0f) { Stop(); return; }

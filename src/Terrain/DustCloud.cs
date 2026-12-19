@@ -349,7 +349,7 @@ internal static class DustCloud
 
     public static void Tick()
     {
-        if (GameClock.ShipGen != _shipGen) { _shipGen = GameClock.ShipGen; Clear(); }
+        if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Clear(); }
         if (Clouds.Count == 0 && !_anyDusty && _livePrints == 0 && VisionMul == 1f) { _lastMs = 0; return; }
 
         long now = Environment.TickCount64;

@@ -225,9 +225,9 @@ internal static class CrewGrip
 
     private static void TickCore()
     {
-        if (GameClock.ShipGen != _shipGen)
+        if (GameClock.TerrainGen != _shipGen)
         {
-            _shipGen = GameClock.ShipGen;
+            _shipGen = GameClock.TerrainGen;
             // 人の体は船より長生きする (ロビーへ戻っても残る) ので、動かしていた見た目を戻してから捨てる
             foreach (var f in Flights) { if (f.Pose.Alive) f.Pose.Restore(); if (f.Pc) CrewFlip.Stop(f.Pc.PlayerId); }
             Flights.Clear();

@@ -54,7 +54,7 @@ internal static class FloorMask
 
     private static void Ensure()
     {
-        int gen = GameClock.ShipGen;
+        int gen = GameClock.TerrainGen;
         if (gen == _gen) return;
         _gen = gen;
         _bits = null;
@@ -112,7 +112,7 @@ internal static class FloorMask
     // 今の場面から作った地図を使う (確かめ用 floorlive apply)。並びは今の場面のまま (左右反転の船でも映し直さない)。次に船が変わるまで
     internal static void Install(byte[] bits, byte[] face, int w, int h, float ox, float oy, float ppu)
     {
-        _gen = GameClock.ShipGen;
+        _gen = GameClock.TerrainGen;
         _bits = bits;
         _bits0 = KeepMaskFloor ? (byte[])bits.Clone() : null;
         _face = face;
@@ -221,7 +221,7 @@ internal static class FloorMask
     {
         float step = size / (n - 1), x0 = x - step * Blur, y0 = y - step * Blur, s = step * (n - 1 + Blur * 2);
         if (WaterSim.PlatformTouches(x0, y0, s)) return true;
-        if (_patchGen != GameClock.ShipGen) return false;
+        if (_patchGen != GameClock.TerrainGen) return false;
         foreach (var p in Patches)
         {
             if (p.Lift == null || p.Dry == null) continue;
@@ -256,7 +256,7 @@ internal static class FloorMask
 
     private static void CutAllMoved(float x, float y, float wstep, int n, byte[] into)
     {
-        if (_patchGen != GameClock.ShipGen) return;
+        if (_patchGen != GameClock.TerrainGen) return;
         foreach (var p in Patches) if (p.Lift != null && p.Dry != null) CutMoved(p, x, y, wstep, n, into);
     }
 
@@ -300,7 +300,7 @@ internal static class FloorMask
     // 世界の四角 world を N×N に割った形 shape (左下原点・true = 床にする) の所を床にする (家具を持ち上げて跡が床になった)
     internal static void AddFloor(Rect world, bool[] shape, int n, FurnitureLift.Lift lift)
     {
-        int gen = GameClock.ShipGen;
+        int gen = GameClock.TerrainGen;
         if (_patchGen != gen) { Patches.Clear(); _patchGen = gen; }
         var p = new Patch { World = world, Shape = shape, N = n, Lift = lift };
         Patches.Add(p);
@@ -586,9 +586,9 @@ internal static class FloorMask
                 KeepMaskFloor = a == "keep on";
                 _gen = -1;
                 Ensure();
-                if (_patchGen == GameClock.ShipGen) foreach (var p in Patches) WaterArt.FloorChanged(p.World);
+                if (_patchGen == GameClock.TerrainGen) foreach (var p in Patches) WaterArt.FloorChanged(p.World);
                 WaterArt.FloorMaskToggled();
-                reply($"OK floormask keep={KeepMaskFloor} patches={(_patchGen == GameClock.ShipGen ? Patches.Count : 0)}");
+                reply($"OK floormask keep={KeepMaskFloor} patches={(_patchGen == GameClock.TerrainGen ? Patches.Count : 0)}");
                 return;
             }
             else if (a.Length > 0)

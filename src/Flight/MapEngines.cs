@@ -102,7 +102,7 @@ internal static class MapEngines
         if (jets[0] == null || jets[1] == null || jets[2] == null) return;
         _jets = jets;
         _jetSet = new[] { _jet, _jet, _hot };
-        _gen = Terrain.GameClock.ShipGen;
+        _gen = Terrain.GameClock.TerrainGen;
         _frame = -1;
     }
 
@@ -135,7 +135,7 @@ internal static class MapEngines
     internal static void Tick()
     {
         if (_jets == null) return;
-        if (_gen != Terrain.GameClock.ShipGen) { _jets = null; return; }
+        if (_gen != Terrain.GameClock.TerrainGen) { _jets = null; return; }
         int f = (int)(Environment.TickCount64 / FrameMs % Frames);
         if (f == _frame) return;
         _frame = f;

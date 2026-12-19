@@ -76,7 +76,7 @@ internal static class BreakableProps
     {
         var ship = ShipStatus.Instance;
         if (!ship || !GameClock.ShipAlive) return false;
-        if (_gen == GameClock.ShipGen && ship.Pointer == _ship) return true;
+        if (_gen == GameClock.TerrainGen && ship.Pointer == _ship) return true;
         Reset();
         try { Collect(ship); }
         catch (Exception e)
@@ -86,7 +86,7 @@ internal static class BreakableProps
             Props.Clear();
             ByCollider.Clear();
         }
-        _gen = GameClock.ShipGen;
+        _gen = GameClock.TerrainGen;
         _ship = ship.Pointer;
         return true;
     }

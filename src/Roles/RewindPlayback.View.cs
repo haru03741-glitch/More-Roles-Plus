@@ -18,13 +18,14 @@ internal static class FxRoot
 
     internal static Transform Get()
     {
-        if (_gen == Terrain.GameClock.ShipGen && _root) return _root;
+        // 試合の途中で船を替えた時 (ShipSwap) は、見えている船の下に別の根を作る (隠した船の下に作ると見えない)
+        if (_gen == Terrain.GameClock.TerrainGen && _root) return _root;
         var ship = ShipStatus.Instance;
         if (!ship) return null;
         var go = new GameObject("MrpFxRoot");
         _root = go.transform;
         _root.SetParent(ship.transform, false);
-        _gen = Terrain.GameClock.ShipGen;
+        _gen = Terrain.GameClock.TerrainGen;
         return _root;
     }
 
@@ -45,7 +46,7 @@ internal static class FxRoot
         if (r) go.transform.SetParent(r, true);
     }
 
-    internal static bool Exists => _gen == Terrain.GameClock.ShipGen && _root;
+    internal static bool Exists => _gen == Terrain.GameClock.TerrainGen && _root;
     internal static Transform Current => Exists ? _root : null;
 
     // 船の外 (世界の座標そのまま) に置く物の置き場。頂点を世界の座標で書くメッシュ・使い回す粒子など。

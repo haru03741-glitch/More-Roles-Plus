@@ -113,8 +113,8 @@ internal static class DecompFx
     internal static bool WarmSome(System.Diagnostics.Stopwatch clock, double budgetMs)
     {
         if (!SolidMap.Breachable) return true;
-        try { return EnsurePool(clock, budgetMs) || _failedGen == GameClock.ShipGen || !ShipStatus.Instance; }
-        catch (Exception e) { Plugin.Logger.LogError($"[DecompFx] warm: {e}"); _failedGen = GameClock.ShipGen; return true; }
+        try { return EnsurePool(clock, budgetMs) || _failedGen == GameClock.TerrainGen || !ShipStatus.Instance; }
+        catch (Exception e) { Plugin.Logger.LogError($"[DecompFx] warm: {e}"); _failedGen = GameClock.TerrainGen; return true; }
     }
 
     private const int PoolSize = Streaks + Scraps + Puffs + Rays + Dusts + Debris + 3 * MaxBursts + 4;
@@ -125,9 +125,9 @@ internal static class DecompFx
 
     private static bool EnsurePool(System.Diagnostics.Stopwatch clock, double budgetMs)
     {
-        if (GameClock.ShipGen != _shipGen) Forget();
+        if (GameClock.TerrainGen != _shipGen) Forget();
         if (_root && _made == PoolSize) return true;
-        if (_failedGen == GameClock.ShipGen || !ShipStatus.Instance) return false;
+        if (_failedGen == GameClock.TerrainGen || !ShipStatus.Instance) return false;
         if (!_root) Begin();
         while (_made < PoolSize)
         {
@@ -140,7 +140,7 @@ internal static class DecompFx
 
     private static void Begin()
     {
-        _shipGen = GameClock.ShipGen;
+        _shipGen = GameClock.TerrainGen;
         _glow ??= Bake(64, (x, y) => { float r2 = (x * x + y * y) * 4f; float a = MathF.Exp(-r2 * 4.5f); return (a, 1f); }, "MrpDecompGlow");
         // 風の筋: 頭 (+x) が明るく尾へ細く薄れる。芯は白・縁は暗い灰 (明るい床でも沈まない)
         _streak ??= Bake(64, (x, y) =>
@@ -353,16 +353,16 @@ internal static class DecompFx
 
     public static void Tick()
     {
-        if (GameClock.ShipGen != _shipGen && _root is not null) Forget();
+        if (GameClock.TerrainGen != _shipGen && _root is not null) Forget();
         bool any = Pre.Count > 0 || (Decompression.Running && Decompression.OpenedBreaches.Count > 0);
         if (!any && _live == 0 && !_shaking && _hitT < 0f) { _lastMs = 0; return; }
-        if (_failedGen == GameClock.ShipGen) return;
+        if (_failedGen == GameClock.TerrainGen) return;
         try { TickCore(any); }
         catch (Exception e)
         {
             // 同じ船では作り直しても同じ所で落ちるので、この試合の演出は止める
             Plugin.Logger.LogError($"[DecompFx] tick: {e}");
-            _failedGen = GameClock.ShipGen;
+            _failedGen = GameClock.TerrainGen;
             HideAll();
         }
     }
@@ -823,7 +823,7 @@ internal static class DecompFx
         _live = 0;
         _meeting = false;
         _haveMe = false;
-        _shipGen = GameClock.ShipGen;
+        _shipGen = GameClock.TerrainGen;
     }
 
     private static bool ReadMe()
