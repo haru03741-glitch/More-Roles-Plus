@@ -161,7 +161,7 @@ public class SelectorActivity extends AppCompatActivity {
                     if (askMicrophoneOnce()) {
                         return;
                     }
-                    if (canLaunch() && signedIn) {
+                    if (canAutoLaunch() && signedIn) {
                         startCountdown();
                     }
                 });
@@ -194,7 +194,7 @@ public class SelectorActivity extends AppCompatActivity {
             return;
         }
         boolean signedIn = refreshItchStatus();
-        if (canLaunch() && signedIn) {
+        if (canAutoLaunch() && signedIn) {
             startCountdown();
         }
     }
@@ -311,7 +311,7 @@ public class SelectorActivity extends AppCompatActivity {
         // Coming back from the itch.io page: the activity already exists, so refresh the row and
         // start the game the same way a fresh launch would once an account is attached.
         boolean signedIn = refreshItchStatus();
-        if (signedIn && canLaunch()) {
+        if (signedIn && canAutoLaunch()) {
             startCountdown();
         }
     }
@@ -382,6 +382,23 @@ public class SelectorActivity extends AppCompatActivity {
 
     private boolean canLaunch() {
         return targetInstalled && selectedAvailable();
+    }
+
+    /**
+     * The countdown starts the game by itself only while there is a single mod to play: with a
+     * second one installed the player may have opened the launcher to switch, so it waits.
+     */
+    private boolean canAutoLaunch() {
+        if (!canLaunch() || catalog == null) {
+            return false;
+        }
+        int playable = 0;
+        for (ModCatalog.Entry entry : catalog.entries()) {
+            if (ModStore.available(this, modsRoot, entry)) {
+                playable++;
+            }
+        }
+        return playable <= 1;
     }
 
     /** Fetches the catalog in the background and redraws the list when it changed. */
@@ -586,7 +603,7 @@ public class SelectorActivity extends AppCompatActivity {
         startActivity(intent);
         handler.postDelayed(() -> {
             Log.i(TAG, "Ending the process to switch mods");
-            Runtime.getRuntime().exit(0);
+            android.os.Process.killProcess(android.os.Process.myPid());
         }, 400);
     }
 

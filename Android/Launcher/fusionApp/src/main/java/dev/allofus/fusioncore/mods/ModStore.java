@@ -3,8 +3,6 @@ package dev.allofus.fusioncore.mods;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.AssetManager;
-import android.system.ErrnoException;
-import android.system.Os;
 import android.util.Log;
 
 import java.io.BufferedInputStream;
@@ -24,9 +22,10 @@ import dev.allofus.fusioncore.tools.Utilities;
 /**
  * Keeps every mod the player has, and puts exactly the chosen one into BepInEx/plugins.
  *
- * Each mod lives in {@code <game data>/mods/<id>/} as its DLL plus {@code installed.properties}
- * (version, sha256, size, source). The BepInEx runtime, the interop assemblies and the .NET
- * runtime are shared; only plugins/ changes when the player switches mods. Plugin config files
+ * Each mod has {@code <game data>/mods/<id>/installed.properties} (version, sha256, size,
+ * source) and one copy of its DLL: in mods/<id>/ while it waits, in BepInEx/plugins/ while it is
+ * the chosen one. The BepInEx runtime, the interop assemblies and the .NET runtime are shared;
+ * only plugins/ changes when the player switches mods. Plugin config files
  * are named after each plugin, so they sit side by side in BepInEx/config.
  *
  * The DLL a mod build carries in the APK ({@code assets/plugins/<file>} with its
@@ -88,14 +87,44 @@ public final class ModStore {
         }
     }
 
+    /** BepInEx/ sits next to mods/ in the game's data directory. */
+    private static File bepInExOf(File modsRoot) {
+        return new File(modsRoot.getParentFile(), "BepInEx");
+    }
+
+    private static File storedDll(File modsRoot, ModCatalog.Entry entry) {
+        return new File(new File(modsRoot, entry.id), entry.file);
+    }
+
+    private static File placedDll(File modsRoot, ModCatalog.Entry entry) {
+        return new File(new File(bepInExOf(modsRoot), "plugins"), entry.file);
+    }
+
+    private static File marker(File modsRoot, ModCatalog.Entry entry) {
+        return new File(bepInExOf(modsRoot), entry.file + MARKER_SUFFIX);
+    }
+
+    /** True when plugins/ holds the build the store records for this mod. */
+    private static boolean placedMatches(File modsRoot, ModCatalog.Entry entry, String sha) {
+        Properties placed = readFileProperties(marker(modsRoot, entry));
+        return placedDll(modsRoot, entry).isFile() && placed != null
+                && sha.equals(placed.getProperty(KEY_SHA256, "").trim().toLowerCase());
+    }
+
+    /**
+     * What the player has for one mod. The DLL is in exactly one place: mods/<id>/ while the mod
+     * waits, or plugins/ while it is the active one (then the plugins/ marker names the build).
+     */
     public static Installed installed(File modsRoot, ModCatalog.Entry entry) {
-        File dir = new File(modsRoot, entry.id);
-        Properties p = readFileProperties(new File(dir, INSTALLED));
-        if (p == null || !new File(dir, entry.file).isFile()) {
+        Properties p = readFileProperties(new File(new File(modsRoot, entry.id), INSTALLED));
+        if (p == null) {
             return null;
         }
-        String sha = p.getProperty(KEY_SHA256, "").trim();
+        String sha = p.getProperty(KEY_SHA256, "").trim().toLowerCase();
         if (sha.isEmpty()) {
+            return null;
+        }
+        if (!storedDll(modsRoot, entry).isFile() && !placedMatches(modsRoot, entry, sha)) {
             return null;
         }
         return new Installed(p.getProperty(KEY_VERSION, "").trim(), sha, p.getProperty(KEY_SOURCE, ""));
@@ -126,10 +155,10 @@ public final class ModStore {
     }
 
     /**
-     * Copies the APK's bundled DLL into the store the first time this APK build is seen, unless
-     * the store already holds a newer build (a download). Blocking.
+     * Extracts the APK's bundled DLL into the store the first time this APK build is seen, unless
+     * the player already has a newer build (a download). Blocking.
      */
-    public static void seedBundled(Context context, File modsRoot, ModCatalog.Entry entry, File bepInExDir) {
+    public static void seedBundled(Context context, File modsRoot, ModCatalog.Entry entry) {
         AssetManager assets = context.getAssets();
         Properties bundled = readAssetProperties(assets, BUNDLED_DIR + "/" + entry.file + ".properties");
         if (bundled == null) {
@@ -153,19 +182,18 @@ public final class ModStore {
             Log.e(TAG, "Failed to create " + dir);
             return;
         }
-        File target = new File(dir, entry.file);
+        if (placedMatches(modsRoot, entry, sha)) {
+            // An earlier launcher extracted this same build straight into plugins/: record it
+            // where it is instead of extracting the DLL a second time.
+            long size = placedDll(modsRoot, entry).length();
+            writeRecord(new File(dir, INSTALLED), sha, version, size, "bundled");
+            writeRecord(seen, sha, version, size, "bundled");
+            Log.i(TAG, "Recorded " + entry.id + " " + version + " already in plugins/");
+            return;
+        }
+        File target = storedDll(modsRoot, entry);
         File temp = new File(dir, entry.file + ".part");
         deleteQuietly(temp);
-        if (adoptFromPlugins(bepInExDir, entry, sha, temp)) {
-            if (temp.renameTo(target)) {
-                long size = target.length();
-                writeRecord(new File(dir, INSTALLED), sha, version, size, "bundled");
-                writeRecord(seen, sha, version, size, "bundled");
-                Log.i(TAG, "Seeded " + entry.id + " " + version + " from the copy already in plugins/");
-                return;
-            }
-            deleteQuietly(temp);
-        }
         long copied;
         try (InputStream in = new BufferedInputStream(assets.open(BUNDLED_DIR + "/" + entry.file));
              FileOutputStream out = new FileOutputStream(temp)) {
@@ -186,37 +214,16 @@ public final class ModStore {
         Log.i(TAG, "Seeded " + entry.id + " " + version + " from the APK (" + copied + " bytes)");
     }
 
-    /**
-     * An earlier launcher extracted this same bundled build straight into plugins/; link that
-     * file into the store instead of extracting the DLL a second time.
-     */
-    private static boolean adoptFromPlugins(File bepInExDir, ModCatalog.Entry entry, String sha, File dest) {
-        if (bepInExDir == null) {
-            return false;
-        }
-        File placed = new File(new File(bepInExDir, "plugins"), entry.file);
-        Properties marker = readFileProperties(new File(bepInExDir, entry.file + MARKER_SUFFIX));
-        if (!placed.isFile() || marker == null || !sha.equals(marker.getProperty(KEY_SHA256, "").trim().toLowerCase())) {
-            return false;
-        }
-        try {
-            Os.link(placed.getAbsolutePath(), dest.getAbsolutePath());
-            return true;
-        } catch (ErrnoException e) {
-            Log.i(TAG, "Could not link the placed " + entry.file + " (" + e.getMessage() + ")");
-            return false;
-        }
-    }
-
-    /** Records a downloaded DLL that already sits at {@code <store>/<id>/<file>}. */
+    /** Records a downloaded DLL that already sits at {@code mods/<id>/<file>}. */
     static void recordDownload(File modsRoot, ModCatalog.Entry entry, long size) {
         writeRecord(new File(new File(modsRoot, entry.id), INSTALLED), entry.sha256, entry.version, size, "download");
     }
 
     /**
-     * Makes plugins/ hold the selected mod and no other mod from the catalog. Files that belong
-     * to no catalog entry are left alone. Returns false when the selected mod could not be put
-     * in place. Blocking.
+     * Makes plugins/ hold the selected mod and no other mod from the catalog. The DLLs are moved
+     * (rename within the app's storage), never copied, so a mod of a few hundred megabytes is
+     * stored once and a switch takes no time. Files that belong to no catalog entry are left
+     * alone. Returns false when the selected mod could not be put in place. Blocking.
      */
     public static boolean activate(Context context, File modsRoot, File bepInExDir, ModCatalog catalog, String selectedId) {
         File pluginsDir = new File(bepInExDir, "plugins");
@@ -225,27 +232,21 @@ public final class ModStore {
             if (other == chosen || (chosen != null && other.file.equals(chosen.file))) {
                 continue;
             }
-            File dll = new File(pluginsDir, other.file);
-            if (dll.exists()) {
-                Log.i(TAG, "Taking " + other.id + " out of plugins/");
-                deleteQuietly(dll);
-            }
-            deleteQuietly(new File(bepInExDir, other.file + MARKER_SUFFIX));
+            putAway(modsRoot, other);
         }
         if (chosen == null) {
             Log.e(TAG, "Selected mod " + selectedId + " is not in the catalog");
             return false;
         }
-        seedBundled(context, modsRoot, chosen, bepInExDir);
+        seedBundled(context, modsRoot, chosen);
         Installed have = installed(modsRoot, chosen);
         if (have == null) {
             Log.e(TAG, chosen.id + " is not installed");
             return false;
         }
-        File target = new File(pluginsDir, chosen.file);
-        File marker = new File(bepInExDir, chosen.file + MARKER_SUFFIX);
-        Properties placed = readFileProperties(marker);
-        if (target.isFile() && placed != null && have.sha256.equals(placed.getProperty(KEY_SHA256, "").trim().toLowerCase())) {
+        File stored = storedDll(modsRoot, chosen);
+        File target = placedDll(modsRoot, chosen);
+        if (!stored.isFile() && placedMatches(modsRoot, chosen, have.sha256)) {
             // Same build as last time (or a DLL pushed by hand over it): leave plugins/ as it is.
             Log.i(TAG, chosen.id + " " + have.version + " already in plugins/");
             sActiveMod = chosen.id;
@@ -255,36 +256,41 @@ public final class ModStore {
             Log.e(TAG, "Failed to create " + pluginsDir);
             return false;
         }
-        File source = new File(new File(modsRoot, chosen.id), chosen.file);
-        File temp = new File(pluginsDir, chosen.file + ".tmp");
-        deleteQuietly(temp);
-        long size = source.length();
-        try {
-            // Both directories are in the app's own storage, so a hard link avoids a second copy
-            // of a DLL that can be hundreds of megabytes. Store files are only ever replaced by
-            // rename, so the linked plugins/ copy never changes under the running game.
-            Os.link(source.getAbsolutePath(), temp.getAbsolutePath());
-        } catch (ErrnoException e) {
-            Log.i(TAG, "Hard link failed (" + e.getMessage() + "); copying " + chosen.file);
-            try (InputStream in = new BufferedInputStream(new FileInputStream(source));
-                 FileOutputStream out = new FileOutputStream(temp)) {
-                copy(in, out);
-                out.getFD().sync();
-            } catch (IOException io) {
-                Log.e(TAG, "Failed to copy " + chosen.file + " into plugins/", io);
-                deleteQuietly(temp);
-                return false;
-            }
-        }
-        if (!temp.renameTo(target)) {
-            Log.e(TAG, "Failed to move " + temp + " into place");
-            deleteQuietly(temp);
+        long size = stored.length();
+        // rename(2) replaces an older build in plugins/ atomically.
+        if (!stored.renameTo(target)) {
+            Log.e(TAG, "Failed to move " + stored + " into plugins/");
             return false;
         }
-        writeRecord(marker, have.sha256, have.version, size, have.source);
+        writeRecord(marker(modsRoot, chosen), have.sha256, have.version, size, have.source);
         Log.i(TAG, "Put " + chosen.id + " " + have.version + " into plugins/ (" + have.source + ")");
         sActiveMod = chosen.id;
         return true;
+    }
+
+    /** Moves a mod that is not chosen out of plugins/ back to its store directory. */
+    private static void putAway(File modsRoot, ModCatalog.Entry entry) {
+        File placed = placedDll(modsRoot, entry);
+        File mark = marker(modsRoot, entry);
+        if (!placed.exists()) {
+            deleteQuietly(mark);
+            return;
+        }
+        Properties record = readFileProperties(new File(new File(modsRoot, entry.id), INSTALLED));
+        String sha = record == null ? "" : record.getProperty(KEY_SHA256, "").trim().toLowerCase();
+        File stored = storedDll(modsRoot, entry);
+        if (!sha.isEmpty() && !stored.exists() && placedMatches(modsRoot, entry, sha)) {
+            File dir = stored.getParentFile();
+            if ((dir.isDirectory() || dir.mkdirs()) && placed.renameTo(stored)) {
+                deleteQuietly(mark);
+                Log.i(TAG, "Moved " + entry.id + " out of plugins/");
+                return;
+            }
+        }
+        // Not a build the store knows (or the store already has its own copy): just remove it.
+        Log.i(TAG, "Taking " + entry.id + " out of plugins/");
+        deleteQuietly(placed);
+        deleteQuietly(mark);
     }
 
     private static void writeRecord(File file, String sha, String version, long size, String source) {
