@@ -24,8 +24,9 @@ internal static class VoyageFilm
 
     internal static bool HoldsArena => On && _entered && !_left;
 
-    // 0 = 普段の小さな船・1 = ファングルの根で継いだ船
-    internal static int KindOf(ShipStatus ship) => ship && ship.Type == ShipStatus.MapType.Fungle ? 1 : 0;
+    // 0 = 普段の小さな船・1 = ファングルの根で継いだ船・2 = エアシップの甲板から見る (小さな船は無い)
+    internal static int KindOf(ShipStatus ship) =>
+        !ship ? 0 : ship.Type == ShipStatus.MapType.Fungle ? 1 : Voyage.IsAirship(ship) ? 2 : 0;
 
     private static readonly RemoteCall<(byte abyss, byte kind, float hx, float hy)> BeginCall = new("VoyageFilm.Begin", Route.HostToAll,
         (w, m) => { w.Write(m.abyss); w.Write(m.kind); w.Write(m.hx); w.Write(m.hy); }, r => (r.ReadByte(), r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
@@ -123,7 +124,7 @@ internal static class VoyageFilm
         _entered = true;
         FilmKit.Black(1f);
         Fx.MapMelt.Stop(); // 溶けたマップは暗くなった所で片付ける
-        byte[] table = _practice && _testTable != null ? _testTable : FilmKit.Table(_kind == 1 ? "voyage_rooted" : "voyage");
+        byte[] table = _practice && _testTable != null ? _testTable : FilmKit.Table(_kind == 1 ? "voyage_rooted" : _kind == 2 ? "voyage_airship" : "voyage");
         Battle.Voyaging = true;
         _staged = true;
         string r = table == null ? "no table" : Battle.EnterFilm(false, true);

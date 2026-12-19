@@ -2635,3 +2635,4 @@ Voyage.Run: マップが魔界に飲まれていく。{s} 秒以内に{room}の�
 Voyage.Left: 船が出るまで残り {s} 秒
 Voyage.Boarded: 小さな船に乗った
 Voyage.Lost: 間に合わなかった。体が崩れていく
+Voyage.RunAirship: 船ごと魔界へ引きずり込まれた。{s} 秒以内に{room}の渡し板からスケルドへ乗り移れ

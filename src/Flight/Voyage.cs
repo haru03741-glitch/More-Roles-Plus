@@ -15,6 +15,7 @@ namespace MoreRolesPlus.Flight;
 internal static class Voyage
 {
     internal const float BoardSec = 20f;   // 乗り込める時間
+    internal const float AirshipSec = 26f; // エアシップは広いので長め
     private const float LostSec = 1.6f;    // 粒になって消え始めてから倒れるまで
     private const float AfterSec = 2.4f;   // 時間が来てから映像を始めるまで (乗り遅れた人が消えきる)
 
@@ -30,6 +31,8 @@ internal static class Voyage
     private static readonly HashSet<byte> Boarded = new();
     private static readonly HashSet<byte> Lost = new();
     private static bool _asked;
+    private static bool _airship;
+    private static float Sec => _airship ? AirshipSec : BoardSec;
 
     // 乗り込む所 (ロビーの船が停まっている部屋)。エアシップとスケルドには無い
     internal static bool Has(out SystemTypes room)
@@ -37,6 +40,8 @@ internal static class Voyage
         room = default;
         var ship = ShipStatus.Instance;
         if (!ship) return false;
+        // エアシップは小さな船が無い: 船ごと魔界へ呼ばれ、展望デッキの外に横付けしたスケルドへ渡し板で乗り移る
+        if (IsAirship(ship)) { room = SystemTypes.ViewingDeck; return true; }
         switch (ship.Type)
         {
             case ShipStatus.MapType.Hq: room = SystemTypes.Launchpad; return true;
@@ -45,6 +50,8 @@ internal static class Voyage
             default: return false;
         }
     }
+
+    internal static bool IsAirship(ShipStatus ship) => ship && ship.TryCast<AirshipStatus>() != null;
 
     // ---- 電文 ----
     private static readonly RemoteCall<(byte abyss, float hx, float hy)> BeginCall = new("Voyage.Begin", Route.HostToAll,
@@ -76,7 +83,8 @@ internal static class Voyage
         _abyss = abyss;
         _husk = husk;
         _room = room;
-        _end = FlightWire.Mono() + BoardSec;
+        _airship = IsAirship(ShipStatus.Instance);
+        _end = FlightWire.Mono() + Sec;
         _closed = false;
         _asked = false;
         _noticed = 0;
@@ -88,12 +96,14 @@ internal static class Voyage
         if (Runs(lp))
         {
             _arrow = new WorldArrow(RoleState.Match, new Color(1f, 0.3f, 0.25f));
-            PortKit.Notice(new Text("Voyage.Run").With("room", RoomName(room)).With("s", (int)BoardSec).ToString());
+            PortKit.Notice(new Text(_airship ? "Voyage.RunAirship" : "Voyage.Run").With("room", RoomName(room)).With("s", (int)Sec).ToString());
         }
         Hearing.Self("hall_orin", 0.7f);
         // マップが外側から魔界の街へ溶けていき、小さな船の所が最後に飲まれる
         var r = Room();
-        if (r && r.roomArea) MapMelt.Begin(r.roomArea.bounds.center, BoardSec + 2.5f);
+        // エアシップは船ごと呼ばれるので、床は溶けず窓の外の空が魔界の街になる
+        if (r && r.roomArea) MapMelt.Begin(r.roomArea.bounds.center, Sec + 2.5f, outside: _airship);
+        if (_airship) Fx.ShipLurch.Begin(1.6f);
         Plugin.Logger.LogInfo($"[Voyage] begin abyss={abyss} room={room}");
     }
 

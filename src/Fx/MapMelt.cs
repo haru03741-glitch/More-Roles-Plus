@@ -32,7 +32,8 @@ internal static class MapMelt
 
     internal static bool On => _go;
 
-    internal static void Begin(Vector2 keep, float seconds)
+    // outside = 部屋の絵の奥 (窓の外の空) だけを変える (エアシップ: 船ごと魔界へ呼ばれる)
+    internal static void Begin(Vector2 keep, float seconds, bool outside = false)
     {
         Stop();
         var ship = ShipStatus.Instance;
@@ -74,9 +75,10 @@ internal static class MapMelt
         var sr = _go.AddComponent<SpriteRenderer>();
         sr.sprite = Sprite.Create(_tex, new Rect(0, 0, W, _h), Vector2.zero, W / wW, 0, SpriteMeshType.FullRect);
         // 敷いた絵より手前の描き物 (家具・小物・手前の壁) も、その場所が溶ける時に薄れて消える
-        float z = FrontZ(ship);
+        float z = outside ? BackZ(ship) : FrontZ(ship);
         _go.transform.position = new Vector3(b.min.x, b.min.y, z);
         Props.Clear();
+        if (!outside)
         foreach (var pr in ship.GetComponentsInChildren<SpriteRenderer>(true))
         {
             if (!pr || !pr.sprite) continue;
@@ -161,6 +163,24 @@ internal static class MapMelt
             }
         }
         return z == float.MaxValue ? 5.5f : Math.Max(MinZ, z - 0.1f);
+    }
+
+    // 部屋の絵のいちばん奥より少し奥 (部屋の外の空や雲より手前)
+    private static float BackZ(ShipStatus ship)
+    {
+        float z = float.MinValue;
+        foreach (var r in ship.AllRooms)
+        {
+            if (!r) continue;
+            foreach (var sr in r.GetComponentsInChildren<SpriteRenderer>(true))
+            {
+                if (!sr || !sr.sprite || sr.gameObject.layer != 9) continue;
+                var bs = sr.bounds.size;
+                if (bs.x * bs.y < 4f) continue;
+                z = Math.Max(z, sr.transform.position.z);
+            }
+        }
+        return z == float.MinValue ? 9f : z + 0.3f;
     }
 
     // 魔界の街の絵を地図の大きさで読む (横 w × 縦 h へ引き伸ばす・RGB)
