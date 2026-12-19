@@ -1,6 +1,5 @@
 using MoreRolesPlus.Fx;
 using UnityEngine;
-using UnityEngine.Experimental.Rendering;
 
 namespace MoreRolesPlus.Flight;
 
@@ -19,15 +18,13 @@ internal static class OuterCity
     private static readonly Vector3 Start0 = new(0f, 40f, -1150f);
 
     internal static bool On { get; private set; }
-    private static GameObject _root, _quad;
-    private static Camera _cam;
-    private static Transform _camT, _sky, _quadT;
+    private static GameObject _quad;
+    private static Transform _quadT;
     private static Material _mat;
     private static Mesh _mesh;
-    private static RenderTexture _rt;
-    private static int _sw, _sh, _gen = -1, _showId, _flipId, _frontId;
+    private static int _gen = -1, _showId, _flipId, _frontId;
     private static float _show, _readyAt = -1f, _checkAt, _noseX, _tailX, _shownSent = -1f;
-    private static bool _seen = true, _skip;
+    private static bool _seen = true;
     private static double _recv;
     // 船の今の姿 (届いた状態の間を速さで進めて滑らかに追う)
     private static Vector3 _p, _v;
@@ -41,19 +38,16 @@ internal static class OuterCity
     {
         if (!On) return;
         On = false;
-        FlightCity.Clear();
-        if (_cam) _cam.targetTexture = null;
-        if (_root) Object.Destroy(_root);
+        CityLens.Close(Owner);
         if (_quad) Object.Destroy(_quad);
-        if (_rt) { _rt.Release(); Object.Destroy(_rt); }
-        _root = _quad = null;
-        _cam = null;
-        _camT = _sky = _quadT = null;
-        _rt = null;
+        _quad = null;
+        _quadT = null;
         _show = 0f;
         _shownSent = -1f;
         _readyAt = -1f;
     }
+
+    private static readonly object Owner = new();
 
     // 毎フレーム (本編のカメラが人に付いた後・揺れを足す前)
     internal static void LateTick(float dt)
@@ -71,10 +65,10 @@ internal static class OuterCity
             // 3D から戻った直後の切り替わりに重ねない
             if (_readyAt < 0f) { _readyAt = Time.time + 0.6f; return; }
             // 形は裏で組む (できるまでは星空のまま)
-            if (!FlightCity.Prepare() || Time.time < _readyAt) return;
+            if (!CityLens.Ready || Time.time < _readyAt) return;
             if (!Build()) { Enabled = false; return; }
         }
-        if (_gen != Terrain.GameClock.TerrainGen || !_root || !_quad) { Stop(); return; }
+        if (_gen != Terrain.GameClock.TerrainGen || !_quad || !ReferenceEquals(CityLens.Owner, Owner)) { Stop(); return; }
         bool stay = Battle.Active;
         _show = FxMath.MoveTowards(_show, stay ? 1f : 0f, dt / (stay ? ShowFor : HideFor));
         if (!stay && _show <= 0f) { Stop(); return; }
@@ -87,12 +81,8 @@ internal static class OuterCity
         {
             _checkAt = Time.time + 0.2f;
             _seen = OutsideInView(cam);
-            if (Screen.width != _sw || Screen.height != _sh) MakeTarget();
         }
-        // スマホは 1 コマおきに描く
-        _skip = !_skip;
-        bool draw = _seen && !MeetingHud.Instance && (!_skip || !System.OperatingSystem.IsAndroid());
-        if (_cam.enabled != draw) _cam.enabled = draw;
+        if (CityLens.Draw(_seen && !MeetingHud.Instance)) _mat.SetTexture("_MainTex", CityLens.Target);
         if (_quad.activeSelf != _seen) _quad.SetActive(_seen);
         if (!_seen) return;
         Place(cam);
@@ -105,40 +95,12 @@ internal static class OuterCity
 
     private static bool Build()
     {
-        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var ship = ShipStatus.Instance;
         if (!ship) return false;
-        int layer = Arena.Layer;
-        _root = new GameObject("MrpOuterCity") { layer = layer };
-        _root.transform.position = Arena.OriginPos;
-        Shader.SetGlobalVector(Shader.PropertyToID("_MrpFltOrg"), new Vector4(Arena.OriginPos.x, 0f, 0f, 0f));
         On = true;
-        if (!FlightCity.Build(_root.transform, layer, 20261118u, System.IntPtr.Zero, true)) { Stop(); return false; }
+        if (!CityLens.Open(Owner, 58f)) { On = false; return false; }
         FlightCity.Raze(Battle.NestPos.x, Battle.NestPos.z, Battle.NestRadius);
         CitySync.ApplyAll();
-        Arena.StageLight(true);
-        Shader.SetGlobalVector(Shader.PropertyToID("_MrpFltBoss"), Vector4.zero);
-
-        var camGo = new GameObject("MrpOuterCityCam") { layer = layer };
-        camGo.transform.SetParent(_root.transform, false);
-        _camT = camGo.transform;
-        _cam = camGo.AddComponent<Camera>();
-        _cam.cullingMask = 1 << layer;
-        _cam.clearFlags = CameraClearFlags.SolidColor;
-        _cam.backgroundColor = new Color(FlightCity.Sky.x, FlightCity.Sky.y, FlightCity.Sky.z, 1f);
-        _cam.orthographic = false;
-        _cam.nearClipPlane = 1f;
-        _cam.farClipPlane = 2600f;
-        _cam.fieldOfView = 58f;
-        var main = Camera.main;
-        _cam.depth = (main ? main.depth : 0f) - 20f;
-
-        var sky = new GameObject("MrpOuterCitySky") { layer = layer };
-        sky.transform.SetParent(_root.transform, false);
-        sky.transform.localScale = new Vector3(2400f, 2400f, 2400f);
-        sky.AddComponent<MeshFilter>().sharedMesh = Arena.SkyMesh();
-        sky.AddComponent<MeshRenderer>().sharedMaterial = MrpBundle.FlightMaterials[6];
-        _sky = sky.transform;
 
         if (!_mat)
         {
@@ -173,25 +135,12 @@ internal static class OuterCity
         _tailX = -30f * nose;
         _mat.SetFloat(_flipId, nose < 0f ? 1f : 0f);
         _mat.SetVector(_frontId, new Vector4(_noseX, _tailX, 0f, 0f));
+        _mat.SetTexture("_MainTex", CityLens.Target);
         _show = 0f;
         _has = false;
-        MakeTarget();
-        BuildMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000f / System.Diagnostics.Stopwatch.Frequency;
-        Plugin.Logger.LogInfo($"outer city: built in {BuildMs:0}ms z={z:0.00} stars={(stars ? stars.gameObject.name : "-")} rt={(_rt ? _rt.width : 0)}x{(_rt ? _rt.height : 0)}");
-        return _rt;
-    }
-
-    private static void MakeTarget()
-    {
-        _sw = Screen.width; _sh = Screen.height;
-        float k = System.OperatingSystem.IsAndroid() ? 0.34f : 0.6f;
-        int w = System.Math.Max(16, (int)(_sw * k)), h = System.Math.Max(16, (int)(_sh * k));
-        var old = _rt;
-        var fmt = SystemInfo.IsFormatSupported(GraphicsFormat.B10G11R11_UFloatPack32, FormatUsage.Render) ? GraphicsFormat.B10G11R11_UFloatPack32 : GraphicsFormat.R8G8B8A8_UNorm;
-        _rt = FlightPost.MakeRt("MrpOuterCityRt", w, h, fmt, GraphicsFormat.D24_UNorm_S8_UInt, System.OperatingSystem.IsAndroid() ? 1 : 2);
-        _cam.targetTexture = _rt;
-        _mat.SetTexture("_MainTex", _rt);
-        if (old) { old.Release(); Object.Destroy(old); }
+        BuildMs = CityLens.BuildMs;
+        Plugin.Logger.LogInfo($"outer city: built in {BuildMs:0}ms z={z:0.00} stars={(stars ? stars.gameObject.name : "-")} rt={CityLens.Target.width}x{CityLens.Target.height}");
+        return true;
     }
 
     // 席の船の姿を進める。席が空いている間は、その場からゆっくり流される
@@ -265,11 +214,8 @@ internal static class OuterCity
         // 船の中で見ている所の分だけ、前後と左右へずらす
         Vector3 at = _p + body * new Vector3(-sy, 0f, sx);
         at -= view * Vector3.forward * (Above + half * PerUnit * 1.6f);
-        _camT.localPosition = at;
         // 画面の傾き (揺れ) を景色にも掛ける
-        _camT.localRotation = view;
-        _sky.localPosition = at;
-        FlightCity.Props(at.x, at.z);
+        CityLens.Aim(at, view);
     }
 
     // 船の座標 (x = 右舷・y = 上・z = 前) で、右 = 前・上 = 左舷 + 上、を向くカメラ

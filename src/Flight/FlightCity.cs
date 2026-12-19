@@ -587,7 +587,7 @@ internal static unsafe class FlightCity
         {
             ApplyDark(0f);
             // 映像の間は、時々の警報を始めない (停電とサイレンが台本と関係なく入る)
-            if (!FlightCine.On && !OuterCity.On) _nextAlarm -= dt;
+            if (!FlightCine.On && !CityLens.On) _nextAlarm -= dt;
             if (_nextAlarm <= 0f) StartAlarm(20f);
             return;
         }
@@ -1477,7 +1477,7 @@ internal static unsafe class FlightCity
 
     // 自分の船からの距離で音の大きさ (1500 で聞こえなくなる)
     // 2D の船内から見ている時 (OuterCity) は、街の音を鳴らさない
-    private static float Volume(Vector3 p) => OuterCity.On ? 0f : Math.Clamp(1f - Vector3.Distance(p, Arena.LocalShipPos) / 1500f, 0f, 1f);
+    private static float Volume(Vector3 p) => CityLens.On ? 0f : Math.Clamp(1f - Vector3.Distance(p, Arena.LocalShipPos) / 1500f, 0f, 1f);
 
     private static void WallNormal(int k, Vector3 p, float* n)
     {
