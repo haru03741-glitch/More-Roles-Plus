@@ -47,6 +47,7 @@ public class JoinLinkActivity extends Activity {
             return;
         }
         Intent start = new Intent(this, SelectorActivity.class);
+        start.putExtra(SelectorActivity.EXTRA_JOIN_ROOM, true);
         start.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         startActivity(start);
         finish();

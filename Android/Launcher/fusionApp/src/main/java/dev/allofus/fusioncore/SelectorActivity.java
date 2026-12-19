@@ -56,6 +56,9 @@ public class SelectorActivity extends AppCompatActivity {
     static final String EXTRA_AFTER_SIGN_IN = "after_sign_in";
     /** Set when the process restarted to switch mods: launch the chosen mod straight away. */
     static final String EXTRA_LAUNCH_NOW = "launch_now";
+    /** Set by a room link: the room belongs to the mod that reads the link, which starts as before. */
+    static final String EXTRA_JOIN_ROOM = "join_room";
+    private boolean joinPending;
     private static final int AUTO_LAUNCH_SECONDS = 3;
 
     private String pendingLaunchPackage;
@@ -92,6 +95,7 @@ public class SelectorActivity extends AppCompatActivity {
         launchProgress = findViewById(R.id.home_launch_progress);
         modList = findViewById(R.id.home_mod_list);
         modsRoot = ModStore.modsRoot(TARGET_PACKAGE);
+        takeJoin(getIntent());
 
         handler = new Handler(getMainLooper());
         findViewById(R.id.selector_itch_button).setOnClickListener(v -> {
@@ -305,6 +309,14 @@ public class SelectorActivity extends AppCompatActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (takeJoin(intent) && catalog != null) {
+            stopCountdown();
+            renderMods();
+            if (refreshItchStatus() && canAutoLaunch()) {
+                startCountdown();
+            }
+            return;
+        }
         if (!intent.getBooleanExtra(EXTRA_AFTER_SIGN_IN, false)) {
             return;
         }
@@ -368,11 +380,29 @@ public class SelectorActivity extends AppCompatActivity {
             return null;
         }
         ModCatalog.Entry entry = catalog.find(ModStore.selected(this));
-        if (entry == null && !catalog.entries().isEmpty()) {
-            entry = catalog.entries().get(0);
-            ModStore.select(this, entry.id);
+        if (entry == null || !selectable(entry)) {
+            // The remembered mod is gone from the list or no longer offered: fall back to one
+            // the player can start, so the launch card never points at nothing.
+            ModCatalog.Entry fallback = null;
+            for (ModCatalog.Entry e : catalog.entries()) {
+                if (ModStore.available(this, modsRoot, e)) {
+                    fallback = e;
+                    break;
+                }
+            }
+            if (fallback != null) {
+                entry = fallback;
+                ModStore.select(this, entry.id);
+            }
         }
         return entry;
+    }
+
+    /** A card can be chosen when the mod is here or can be downloaded by this launcher. */
+    private boolean selectable(ModCatalog.Entry entry) {
+        return ModStore.available(this, modsRoot, entry)
+                || (entry.downloadable() && !entry.launcherTooOld())
+                || entry.id.equals(downloadingId);
     }
 
     private boolean selectedAvailable() {
@@ -392,6 +422,9 @@ public class SelectorActivity extends AppCompatActivity {
         if (!canLaunch() || catalog == null) {
             return false;
         }
+        if (joinPending) {
+            return true;
+        }
         int playable = 0;
         for (ModCatalog.Entry entry : catalog.entries()) {
             if (ModStore.available(this, modsRoot, entry)) {
@@ -399,6 +432,17 @@ public class SelectorActivity extends AppCompatActivity {
             }
         }
         return playable <= 1;
+    }
+
+    /** A room link selects the mod that reads it (room links are that mod's own scheme). */
+    private boolean takeJoin(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra(EXTRA_JOIN_ROOM, false)) {
+            return false;
+        }
+        intent.removeExtra(EXTRA_JOIN_ROOM);
+        joinPending = true;
+        ModStore.select(this, ModStore.DEFAULT_MOD);
+        return true;
     }
 
     /** Fetches the catalog in the background and redraws the list when it changed. */
@@ -441,11 +485,14 @@ public class SelectorActivity extends AppCompatActivity {
                 ((android.widget.RadioButton) row.findViewById(R.id.mod_selected)).setChecked(isChosen);
                 ((com.google.android.material.card.MaterialCardView) row).setStrokeColor(
                         ContextCompat.getColor(this, isChosen ? R.color.lc_ember : R.color.lc_ash_line));
+                boolean selectable = selectable(entry);
+                row.setAlpha(selectable ? 1f : 0.6f);
                 row.setOnClickListener(v -> {
-                    if (entry == selectedEntry()) {
+                    if (!selectable || entry == selectedEntry()) {
                         return;
                     }
                     stopCountdown();
+                    joinPending = false;
                     ModStore.select(this, entry.id);
                     renderMods();
                     refreshItchStatus();
