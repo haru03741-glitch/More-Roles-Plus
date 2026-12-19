@@ -78,7 +78,7 @@ internal static class DefeatShip
         _root = FxRoot.New("MrpDefeatShip");
         // 部屋の入り口 (同じ入り口は隣の部屋からも見つかるので、1 つにまとめる)。遠い所は下ろさない
         Doors.Clear();
-        foreach (var r in SkeldCopy.StageRooms)
+        foreach (var r in ShipSwap.StageRooms)
         {
             if (!r || !r.roomArea) continue;
             Annex.FindDoors(r, DoorTry);

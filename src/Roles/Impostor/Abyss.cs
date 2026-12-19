@@ -27,9 +27,6 @@ public sealed class Abyss : RoleBase
     public override bool AnnounceEpithet => AnnounceSlot;
     public override HelpSection[] HelpSections => new HelpSection[] { new("Abyss.Sacrifice", "abyss_sacrifice"), new("Abyss.Rite", "abyss_sacrifice") };
 
-    // 儀式・化物との戦い・映像はスケルドの船で組んである (ほかのマップでは配らない)。
-    // 左右反転は船の向きだけを裏返して MapId は 0 のままなので配る。本編の反転したスケルド (MapId 3) は座標が違うので配らない
-    public override byte[] OnlyMaps => new byte[] { 0 };
 
     public static readonly IntOpt Needed = new("Abyss.Needed", 3, 1, 6);
     public static readonly IntOpt NeededSmall = new("Abyss.NeededSmall", 2, 1, 6);
@@ -266,7 +263,7 @@ public sealed class Abyss : RoleBase
     private bool AtSite => IsLocal ? _nearSite : NearSite();
 
     // 要る数の生贄の場所が明かされていて、引き剥がされた・やめた後の待ちでない (まだ明かされていない上乗せの分は、待っても待たなくてもよい)
-    private bool CanStartRite() => !_spent && !_riteBlocked && !Flight.Battle.Active && OnSkeld && Captive.ShownBy(PlayerId) >= _needed
+    private bool CanStartRite() => !_spent && !_riteBlocked && !Flight.Battle.Active && Captive.ShownBy(PlayerId) >= _needed
         && !Annex.Busy && !CriticalSabotage();
 
     // 時間切れで負けるサボタージュ (原子炉・酸素・ポーラスの地震・エアシップの墜落) が鳴っているか。
@@ -388,21 +385,6 @@ public sealed class Abyss : RoleBase
             if (!a._botAway) continue;
             a._botAway = false;
             if (a.Player) a.Player.NetTransform.RpcSnapTo(FxMath.V2(a._riteAt.x, a._riteAt.y + BotRootLift));
-        }
-    }
-
-    // 化物の戦いの舞台はスケルドだけ (試合の間は変わらないので 1 回だけ調べる)
-    private static object _mapMatch;
-    private static bool _onSkeld;
-    private static bool OnSkeld
-    {
-        get
-        {
-            if (ReferenceEquals(_mapMatch, RoleState.Match)) return _onSkeld;
-            var ship = ShipStatus.Instance;
-            if (!ship) return false;
-            _mapMatch = RoleState.Match;
-            return _onSkeld = ship.Type == ShipStatus.MapType.Ship;
         }
     }
 
@@ -1139,7 +1121,6 @@ public sealed class Abyss : RoleBase
             Captive.OnFreed -= FreeSite;
             Captive.StepOut = null;
             Flight.Battle.Ended -= OnBattleEnded;
-            _mapMatch = null;
             CoffinArt.Clear();
             _artMatch = null;
         });

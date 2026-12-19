@@ -166,7 +166,9 @@ internal static class Battle
         if (!ship || MeetingHud.Instance) return "no game";
         if (!PortKit.Alive(abyss)) return "not alive";
         // スケルド以外のマップでは、抜け殻はスケルドの複製の倉庫に置く (儀式の所は元のマップにある)
-        Vector2 at = SkeldCopy.Needed ? SkeldCopy.StagePoint(HuskSkeld) : husk ?? abyss.GetTruePosition();
+        // スケルド以外のマップでは、ここで試合の船を本物のスケルドへ替え、抜け殻はスケルドの倉庫に置く (儀式の所は元のマップにある)
+        if (!ShipSwap.HostBegin()) return "swap failed";
+        Vector2 at = ShipSwap.Needed ? HuskSkeld : husk ?? abyss.GetTruePosition();
         float done = TaskShare(), full = MonsterBase * (TaskNone + (TaskAll - TaskNone) * done) * Roles.Impostor.Abyss.StrengthMul;
         Plugin.Logger.LogInfo($"battle: tasks {done:0.00} -> monster {full:0}");
         StartCall.Send((abyss.PlayerId, at.x, at.y, DurationSec, full));
@@ -615,9 +617,9 @@ internal static class Battle
         SystemTypes.Comms, SystemTypes.Electrical, SystemTypes.MedBay, SystemTypes.Security, SystemTypes.UpperEngine, SystemTypes.LowerEngine, SystemTypes.Reactor,
     };
 
-    // 戦いの舞台 (スケルド以外のマップでは置いたスケルドの複製) の部屋
+    // 今の船 (スケルド以外のマップでは替えたスケルド) の部屋
     internal static PlainShipRoom RoomOfSector(int sector) =>
-        sector < 0 || sector >= RoomOf.Length ? null : SkeldCopy.StageRoom(RoomOf[sector]);
+        sector < 0 || sector >= RoomOf.Length ? null : ShipSwap.StageRoom(RoomOf[sector]);
 
     // その所の区画 (部屋の外なら -1)
     private static int SectorAt(Vector2 at)
@@ -667,11 +669,11 @@ internal static class Battle
     internal static bool InNav(Vector2 at)
     {
         // 舞台 (本物の船か複製) が替わった時だけ探し直す
-        int key = SkeldCopy.StageKey;
+        int key = ShipSwap.StageKey;
         if (key != _navKey || !_nav)
         {
             _navKey = key;
-            _nav = SkeldCopy.StageRoom(SystemTypes.Nav);
+            _nav = ShipSwap.StageRoom(SystemTypes.Nav);
         }
         return _nav && _nav.roomArea.OverlapPoint(at);
     }
@@ -745,8 +747,8 @@ internal static class Battle
         Roles.SiteRoots.OnBattleStart();
         BattlePledge.OnStart(abyss);
         ShipMotion.Reset();
-        // スケルド以外のマップ: スケルドの複製を置いて、全員がそこへ移る (抜け殻はホストが決めた所)
-        SkeldCopy.OnBattleStart(abyss, husk);
+        // スケルド以外のマップ: 替えたスケルドへ全員が移る (抜け殻はホストが決めた所)
+        ShipSwap.OnBattleStart(abyss, husk);
         Fx.MrpBundle.WantHull();
         Terrain.SolidMap.Ensure(); // ひびの道筋と落ちる欠片が歩ける所の地図を見る
         _drainAt = FlightWire.Mono() + DrainGrace;
@@ -845,7 +847,7 @@ internal static class Battle
         if (talk) { BattleAftermath.Plan(pilot, film ? RetreatFilm.Total(who == 1) : 0); RestartKillWait(true); }
         if (!film && !lost && (wasAbyss || wasSeat)) LeaveForFilm();
         // スケルド以外のマップ: 映像が無ければ今、元のマップへ戻る (退く映像があれば映像の後 = AfterRetreat)
-        if (!film && !lost) SkeldCopy.ReturnHome();
+        if (!film && !lost) ShipSwap.ReturnHome();
         Monster.Reset();
         Rites.Reset();
         if (wasAbyss && !film && why is EndReason.MonsterDown or EndReason.Touched) MoveSpeed.Add(StunKey, 0f, StunSec);
@@ -871,7 +873,7 @@ internal static class Battle
     // 化物が退く映像が終わった (全員の端末で)
     internal static void AfterRetreat(byte abyss)
     {
-        SkeldCopy.ReturnHome();
+        ShipSwap.ReturnHome();
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) BattlePledge.HostRepelled(abyss);
         var lp = PlayerControl.LocalPlayer;
         if (lp && lp.PlayerId == abyss && PortKit.Alive(lp)) MoveSpeed.Add(StunKey, 0f, StunSec);

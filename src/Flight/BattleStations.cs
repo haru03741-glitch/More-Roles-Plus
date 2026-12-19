@@ -93,7 +93,7 @@ internal static class BattleStations
     {
         int best = -1;
         float near = float.MaxValue;
-        foreach (var r in SkeldCopy.StageRooms)
+        foreach (var r in ShipSwap.StageRooms)
         {
             if (!r || !r.roomArea) continue;
             int k = Of(r.RoomId);

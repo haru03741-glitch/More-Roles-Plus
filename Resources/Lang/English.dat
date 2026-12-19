@@ -2541,7 +2541,7 @@ FlightView.FrameAll: All
 FlightView.Center: Center mark
 Abyss.Name: Encoffiner
 Abyss.Blurb: Gather sacrifices and call the abyss
-Abyss.Summary: An Impostor who takes nearby players as sacrifices instead of killing (Skeld only).
+Abyss.Summary: An Impostor who takes nearby players as sacrifices instead of killing.
 Abyss.Sacrifice: Sacrifice
 Abyss.Sacrifice.Help: Takes a nearby player as a sacrifice. They vanish without a body and are listed as missing in meetings. The place is revealed to everyone after the next meeting. Roots then cover the room around it, and nobody can do tasks or repairs there until the roots are severed. To sever them, press Sever Roots near the core where they broke through the floor, and cut through the four thick roots that pin the core to the floor with a machete (one is enough during a reactor or oxygen sabotage). Severing the roots does not bring the sacrificed player back. Severed roots grow back after a while. If the Encoffiner is ejected or killed, the sacrificed players return alive where they were taken. The Encoffiner cannot kill normally.
 Abyss.Sacrifice.Short: Take a nearby player as a sacrifice

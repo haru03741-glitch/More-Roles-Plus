@@ -34,7 +34,7 @@ internal static class RulesHooks
         RandomSpawn.Tick();
         RandomSpawn.TickAirship();
         SelectSpawn.Tick();
-        Flight.SkeldCopy.Tick();
+        Flight.ShipSwap.Tick();
         MapGimmicks.Tick();
         NoMeetingsHudPatch.Tick();
         if (!_meeting) return;
