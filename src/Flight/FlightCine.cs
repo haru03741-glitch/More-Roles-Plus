@@ -32,7 +32,7 @@ namespace MoreRolesPlus.Flight;
 //   種類 22 = 見ている人の船が内側から弾ける (爆発の大きさ)。船の形は消え、燃える破片と火の玉が残る
 internal static class FlightCine
 {
-    private struct Act { public float T; public int Kind, Slot; public float A, B, C, D, E, F, G; }
+    private struct Act { public float T; public int Kind, Slot, Model; public float A, B, C, D, E, F, G; }
     private const int Stride = 40;
     private static Act[] _acts = Array.Empty<Act>();
     private static int _next;
@@ -158,7 +158,9 @@ internal static class FlightCine
         {
             int o = (int)at + i * Stride;
             float F(int k) => BitConverter.ToSingle(d, o + 12 + k * 4);
-            acts[i] = new Act { T = BitConverter.ToSingle(d, o), Kind = BitConverter.ToInt32(d, o + 4), Slot = BitConverter.ToInt32(d, o + 8), A = F(0), B = F(1), C = F(2), D = F(3), E = F(4), F = F(5), G = F(6) };
+            acts[i] = new Act { T = BitConverter.ToSingle(d, o), Kind = BitConverter.ToInt32(d, o + 4), Slot = BitConverter.ToInt32(d, o + 8), Model = ModelBank.Drone, A = F(0), B = F(1), C = F(2), D = F(3), E = F(4), F = F(5), G = F(6) };
+            // 敵機を出す出来事の枠の欄が 16 以上なら、上の桁が型の番号 (型 × 16 + 枠)
+            if (acts[i].Kind == 1 && acts[i].Slot >= 16) { acts[i].Model = acts[i].Slot >> 4; acts[i].Slot &= 15; }
             // 時刻の順に並んでいない台本は使わない (途中から再生する時に、どこまで済んだかを番号 1 つで持つため)
             if (!(acts[i].T >= last)) return Array.Empty<Act>();
             last = acts[i].T;
@@ -277,7 +279,7 @@ internal static class FlightCine
     {
         if (a.Slot <= 0 || a.Slot >= FlightNative.MaxShips) return;
         Remove(a.Slot, false);
-        if (Arena.CineSpawn(a.Slot, ModelBank.Drone, new Vector3(a.A, a.B, a.C), new Quaternion(a.D, a.E, a.F, a.G))) _mine |= 1u << a.Slot;
+        if (Arena.CineSpawn(a.Slot, a.Model, new Vector3(a.A, a.B, a.C), new Quaternion(a.D, a.E, a.F, a.G))) _mine |= 1u << a.Slot;
     }
 
     private static bool _frontOn;

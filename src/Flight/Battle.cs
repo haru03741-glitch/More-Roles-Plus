@@ -50,6 +50,8 @@ internal static class Battle
     private const int TownStage = 2;
 
     internal static bool Active { get; private set; }
+    // 旅の映像 (スケルド以外のマップ) を流している間: 3D の場面に入る時に小さな船の型も読む
+    internal static bool Voyaging;
     internal static byte AbyssId { get; private set; } = 255;
     internal static int SeatPid { get; private set; } = -1;
     private static double _endsAt;
@@ -704,6 +706,7 @@ internal static class Battle
     {
         if (Active || !ShipStatus.Instance) return;
         RiteFilm.Stop(); // 前の映像がまだ残っていれば (遅れている端末) 打ち切って揃える
+        VoyageFilm.Stop();
         // 練習戦の最中に本番の戦いが始まったら、練習戦を先に片付ける
         if (Spar.On) Spar.Stop();
         RetreatFilm.Stop();

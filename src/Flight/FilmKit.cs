@@ -14,9 +14,9 @@ namespace MoreRolesPlus.Flight;
 internal static class FilmKit
 {
     // 全員が見ている間 (誰も動けず、倒されず、会議も終わりの判定も起きない)
-    internal static bool On => RiteFilm.On || RetreatFilm.On || DefeatFilm.On;
+    internal static bool On => RiteFilm.On || RetreatFilm.On || DefeatFilm.On || VoyageFilm.On;
     // 3D の中にいるのが映像のためか (自分からは出られない・位置の電文を送らない)
-    internal static bool HoldsArena => RiteFilm.HoldsArena || RetreatFilm.HoldsArena || DefeatFilm.HoldsArena;
+    internal static bool HoldsArena => RiteFilm.HoldsArena || RetreatFilm.HoldsArena || DefeatFilm.HoldsArena || VoyageFilm.HoldsArena;
 
     // ---- 画面を覆う黒 (0 = 片付ける) ----
     private static GameObject _black;

@@ -348,6 +348,13 @@ internal static unsafe class Arena
         Register(1, dummy);
         var drone = ModelBank.Get(ModelBank.Drone);
         if (drone != null) Register(ModelBank.Drone, drone);
+        // 映像の小さな船 (乗り込んでスケルドまで逃げる映像だけが出す)
+        if (Battle.Voyaging)
+            foreach (int m in new[] { ModelBank.Dropship, ModelBank.DropshipRooted })
+            {
+                var ds = ModelBank.Get(m);
+                if (ds != null) Register(m, ds);
+            }
         Alloc();
         Build();
         if (city && !FlightCity.Build(_root.transform, Layer, 20261118u, _world, Stage == 2)) city = false;

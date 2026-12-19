@@ -1,0 +1,163 @@
+using MoreRolesPlus.Net;
+using MoreRolesPlus.Roles;
+using UnityEngine;
+
+namespace MoreRolesPlus.Flight;
+
+// スケルド以外のマップで、小さな船へ乗り込んだ後の旅の映像。全員に全画面で流す:
+// 溶けた街の通りから小さな船が飛び立ち、化物の前を逃げる。根に行く手を塞がれて打たれ、化物がのしかかって口を開いた所へ、
+// スケルドが撃ちながら割って入る。化物がのけぞって根がちぎれ、スケルドは小さな船に並んで腹へ収める。
+// ファングルでは壊れた船を深淵の根が継ぎ合わせた姿で飛ぶ。終わるとホストが化物との戦いを始める (スケルドへ船を替える)
+internal static class VoyageFilm
+{
+    private const float FullLen = 17.0f;    // 表の長さ
+    private const float CoverSec = 0.35f;   // 画面が暗くなるまで
+    private const float Margin = 1.0f;      // 場面の読み込みの遅れ
+
+    internal static bool On { get; private set; }
+    private static byte _abyss = 255;
+    private static int _kind;
+    private static Vector2 _husk;
+    private static bool _entered, _staged, _left, _practice;
+    private static double _start, _end;
+    private static int _shipGen;
+
+    internal static bool HoldsArena => On && _entered && !_left;
+
+    // 0 = 普段の小さな船・1 = ファングルの根で継いだ船
+    internal static int KindOf(ShipStatus ship) => ship && ship.Type == ShipStatus.MapType.Fungle ? 1 : 0;
+
+    private static readonly RemoteCall<(byte abyss, byte kind, float hx, float hy)> BeginCall = new("VoyageFilm.Begin", Route.HostToAll,
+        (w, m) => { w.Write(m.abyss); w.Write(m.kind); w.Write(m.hx); w.Write(m.hy); }, r => (r.ReadByte(), r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
+        (_, m) => Begin(m.abyss, m.kind, new Vector2(m.hx, m.hy), false));
+
+    // ホスト: 乗り込みが終わった。映像を流し、終わったら戦いを始める
+    internal static bool HostBegin(byte abyss, Vector2 husk)
+    {
+        var c = AmongUsClient.Instance;
+        if (!c || !c.AmHost) return false;
+        byte kind = (byte)KindOf(ShipStatus.Instance);
+        BeginCall.Send((abyss, kind, husk.x, husk.y));
+        return Begin(abyss, kind, husk, false);
+    }
+
+    // 確かめ用: 自分の端末だけで流す (戦いは始めない)
+    internal static bool Practice(int kind) => Begin(255, kind, default, true);
+
+    private static bool Begin(byte abyss, int kind, Vector2 husk, bool practice)
+    {
+        Stop();
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp || !ShipStatus.Instance) return false;
+        On = true;
+        _abyss = abyss;
+        _kind = kind;
+        _husk = husk;
+        _practice = practice;
+        _entered = _staged = _left = false;
+        _shipGen = Terrain.GameClock.ShipGen;
+        _start = FlightWire.Mono();
+        _end = _start + CoverSec + FullLen + Margin;
+        if (Minigame.Instance) Minigame.Instance.Close();
+        if (Vanilla.Chat is { } chat && chat.IsOpenOrOpening) chat.ForceClosed();
+        if (MapBehaviour.Instance && MapBehaviour.Instance.IsOpen) MapBehaviour.Instance.Close();
+        Fx.MrpBundle.WantBossSkin(4, true);
+        Fx.MrpBundle.WantHull();
+        Arena.HoldHud(true);
+        FilmKit.VoteBegin(Skip, solo: practice);
+        Plugin.Logger.LogInfo($"[VoyageFilm] begin abyss={abyss} kind={kind} practice={practice}");
+        return true;
+    }
+
+    internal static void Stop()
+    {
+        if (!On) return;
+        On = false;
+        FlightCineChain.Stop();
+        Leave();
+        Battle.Voyaging = false;
+        Arena.HoldHud(false);
+        FilmKit.Black(0f);
+        FilmKit.VoteEnd();
+        Fx.MrpBundle.WantBossSkin(4, false);
+        Plugin.Logger.LogInfo("[VoyageFilm] end");
+    }
+
+    private static void Leave()
+    {
+        if (_staged && !_left) Battle.LeaveFilm();
+        _left = true;
+    }
+
+    internal static void Tick()
+    {
+        if (!On) return;
+        var lp = PlayerControl.LocalPlayer;
+        if (!ShipStatus.Instance || _shipGen != Terrain.GameClock.ShipGen || !lp) { Stop(); return; }
+        double now = FlightWire.Mono();
+        float t = (float)(now - _start);
+        if (now >= _end)
+        {
+            // ホストが戦いを始める (客は戦いの始まりが届くまで暗いまま待ち、届かなくても少し後に自分で終える)
+            if (!_practice && AmongUsClient.Instance && AmongUsClient.Instance.AmHost) { HostFinish(); return; }
+            if (_practice || now >= _end + 4.0) { Stop(); return; }
+            FilmKit.Black(1f);
+            return;
+        }
+        if (!_entered)
+        {
+            FilmKit.Black(t / (CoverSec * 0.8f));
+            if (t >= CoverSec) Enter();
+        }
+        else if (!_left && !FlightCineChain.On) Back(); // 表が終わった・途中で出された
+        FilmKit.VoteTick(_entered && !_left);
+    }
+
+    private static void Enter()
+    {
+        _entered = true;
+        FilmKit.Black(1f);
+        byte[] table = FilmKit.Table(_kind == 1 ? "voyage_rooted" : "voyage");
+        Battle.Voyaging = true;
+        _staged = true;
+        string r = table == null ? "no table" : Battle.EnterFilm(false, true);
+        if (r == "ok")
+        {
+            MonsterWeather.ForceStage = 0;
+            if (FlightCineChain.One(table, Back)) { FilmKit.Black(0f); return; }
+            r = "cine";
+        }
+        Plugin.Logger.LogWarning($"[VoyageFilm] stage failed {r}");
+        Leave();
+    }
+
+    // 表を見終えた: 暗いまま戦いの始まりを待つ
+    private static void Back()
+    {
+        Leave();
+        FilmKit.Black(1f);
+    }
+
+    private static void HostFinish()
+    {
+        byte abyss = _abyss;
+        var husk = _husk;
+        Stop();
+        var p = PortKit.ById(abyss);
+        string no = p ? Battle.HostStart(p, husk) : "no abyss";
+        if (no != null) Plugin.Logger.LogWarning($"[VoyageFilm] battle refused: {no}");
+    }
+
+    // 全員が飛ばした
+    private static void Skip()
+    {
+        Plugin.Logger.LogInfo("[VoyageFilm] skipped by all");
+        FlightCineChain.Stop();
+        _entered = true;
+        Leave();
+        FilmKit.Black(1f);
+        _end = FlightWire.Mono() + 0.3;
+    }
+
+    internal static string Stat() => $"on={On} kind={_kind} entered={_entered} left={_left} t={(On ? FlightWire.Mono() - _start : 0):0.0} {FilmKit.VoteStat}";
+}

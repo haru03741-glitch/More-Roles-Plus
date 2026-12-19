@@ -221,6 +221,7 @@ public class Ticker : MonoBehaviour
         Flight.RiteFilm.Tick();
         Flight.RetreatFilm.Tick();
         Flight.DefeatFilm.Tick();
+        Flight.VoyageFilm.Tick();
         Flight.Battle.Tick();
         Flight.BattleMeeting.Tick();
         Flight.BattleAftermath.Tick();

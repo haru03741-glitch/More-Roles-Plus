@@ -199,7 +199,7 @@ internal static class Voyage
         }
     }
 
-    // ホスト: 乗り込みが終わった。化物との戦いへ (スケルドへ船を替えて全員を運ぶ)
+    // ホスト: 乗り込みが終わった。旅の映像を流し、終わったら化物との戦いへ (スケルドへ船を替えて全員を運ぶ)
     private static void HostFinish()
     {
         if (!On) return;
@@ -208,6 +208,7 @@ internal static class Voyage
         FinishCall.Send(0);
         Stop();
         Annex.HostShut();
+        if (VoyageFilm.HostBegin(_abyss, husk)) return;
         string no = abyss ? Battle.HostStart(abyss, husk) : "no abyss";
         if (no != null) Plugin.Logger.LogWarning($"[Voyage] battle refused: {no}");
     }
