@@ -251,17 +251,26 @@ public final class ModCatalog {
         if (sig == null) {
             return false;
         }
-        try {
-            PublicKey publicKey = KeyFactory.getInstance("EC")
-                    .generatePublic(new X509EncodedKeySpec(Base64.decode(key, Base64.DEFAULT)));
-            Signature verifier = Signature.getInstance("SHA256withECDSA");
-            verifier.initVerify(publicKey);
-            verifier.update(bytes);
-            return verifier.verify(sig);
-        } catch (Exception e) {
-            Log.w(TAG, "Catalog signature check failed", e);
-            return false;
+        // Several keys may be listed (comma-separated): the spare ones let the catalog move to a new
+        // signing key without shipping a new launcher.
+        for (String one : key.split(",")) {
+            if (one.trim().isEmpty()) {
+                continue;
+            }
+            try {
+                PublicKey publicKey = KeyFactory.getInstance("EC")
+                        .generatePublic(new X509EncodedKeySpec(Base64.decode(one.trim(), Base64.DEFAULT)));
+                Signature verifier = Signature.getInstance("SHA256withECDSA");
+                verifier.initVerify(publicKey);
+                verifier.update(bytes);
+                if (verifier.verify(sig)) {
+                    return true;
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Catalog signature check failed", e);
+            }
         }
+        return false;
     }
 
     private static List<Entry> parse(byte[] bytes, boolean remote) throws JSONException {

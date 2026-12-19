@@ -462,8 +462,35 @@ public class SelectorActivity extends AppCompatActivity {
                 catalog = loaded;
                 renderMods();
                 refreshItchStatus();
+                autoUpdate();
             });
         }, "catalog-fetch").start();
+    }
+
+    /**
+     * Fetches, one at a time, a newer build of every mod already on this device (bundled or
+     * downloaded before) and the chosen mod when it is not here yet. Not while the game runs in
+     * this process: its DLL is in use.
+     */
+    private void autoUpdate() {
+        if (downloadingId != null || isFinishing() || isDestroyed()
+                || BootstrapActivity.isGameLoaded() || BootstrapActivity.isGameActivityStarted()) {
+            return;
+        }
+        ModCatalog.Entry chosen = selectedEntry();
+        for (ModCatalog.Entry entry : catalog.entries()) {
+            if (!entry.downloadable() || entry.launcherTooOld()) {
+                continue;
+            }
+            boolean update = ModStore.updateAvailable(this, modsRoot, entry);
+            boolean missingChosen = chosen != null && chosen.id.equals(entry.id)
+                    && !ModStore.available(this, modsRoot, entry);
+            if (update || missingChosen) {
+                Log.i(TAG, "Auto-download of " + entry.id + " " + entry.version);
+                startDownload(entry);
+                return;
+            }
+        }
     }
 
     /** Draws one card per mod and updates the launch card for the chosen one. */
@@ -607,6 +634,9 @@ public class SelectorActivity extends AppCompatActivity {
                 }
                 renderMods();
                 refreshItchStatus();
+                if (result == null) {
+                    autoUpdate();
+                }
             });
         }, "mod-download").start();
     }

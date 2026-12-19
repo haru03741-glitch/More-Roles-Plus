@@ -104,15 +104,15 @@ android {
         minSdk = 27
         targetSdk = 36
         applicationId = "dev.waffleful.morerolesplus"
-        versionCode = 2
-        versionName = "0.1.5"
+        versionCode = 3
+        versionName = "0.2.0"
         ndk {
             abiFilters.add("arm64-v8a")
             // abiFilters.add("armeabi-v7a")
         }
         buildConfigField("String", "BUNDLED_UNITY_VERSION", "\"$bundledUnityVersion\"")
         // Where the list of downloadable mods comes from, and the public key its signature is
-        // checked with (base64 X.509, EC P-256). Both empty: the launcher offers only the mods
+        // checked with (base64 X.509, EC P-256; several may be given, comma-separated). Both empty: the launcher offers only the mods
         // bundled in the APK. Set with -PlauncherCatalogUrl=... -PlauncherCatalogKey=...
         val catalogUrl = (project.findProperty("launcherCatalogUrl") as String?) ?: ""
         val catalogKey = (project.findProperty("launcherCatalogKey") as String?) ?: ""

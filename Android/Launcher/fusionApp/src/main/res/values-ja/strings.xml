@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ランチャー</string>
+    <string name="app_name">OpenHost Go</string>
     <string name="home_subtitle">Among Us MOD ランチャー</string>
     <string name="home_launch_title">Among Us を起動</string>
     <string name="home_launch_countdown">%1$d 秒後に自動で起動します。タップするとすぐに起動します。</string>

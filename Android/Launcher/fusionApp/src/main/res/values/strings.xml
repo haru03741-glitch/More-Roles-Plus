@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Launcher</string>
+    <string name="app_name">OpenHost Go</string>
     <string name="home_subtitle">Among Us mod launcher</string>
     <string name="home_launch_title">Launch Among Us</string>
     <string name="home_launch_countdown">Launching in %1$d s… tap to launch now</string>
