@@ -37,7 +37,8 @@ import dev.allofus.fusioncore.tools.Utilities;
 import dev.allofus.fusioncore.tools.InteropInstaller;
 import dev.allofus.fusioncore.tools.GoogleAuth;
 import dev.allofus.fusioncore.tools.ItchAuth;
-import dev.allofus.fusioncore.tools.PluginInstaller;
+import dev.allofus.fusioncore.mods.ModCatalog;
+import dev.allofus.fusioncore.mods.ModStore;
 import dev.allofus.fusioncore.tools.VersionLookup;
 
 public class BootstrapActivity extends AppCompatActivity {
@@ -408,8 +409,12 @@ public class BootstrapActivity extends AppCompatActivity {
         BootTimeline.mark("interop");
 
         setPhaseStatus(getString(R.string.bootstrap_status_installing_plugin));
-        if (!PluginInstaller.installBundledPlugins(appContext, bepInExDir)) {
-            Log.w(TAG, "Bundled plugin install did not complete; continuing with whatever is in plugins/");
+        // plugins/ holds only the mod chosen on the home screen; every other mod waits in mods/.
+        File modsRoot = new File(dataOnSdCard, "mods");
+        ModCatalog catalog = ModCatalog.load(appContext, modsRoot);
+        String selectedMod = ModStore.selected(appContext);
+        if (!ModStore.activate(appContext, modsRoot, bepInExDir, catalog, selectedMod)) {
+            Log.w(TAG, "Could not put " + selectedMod + " into plugins/; the game starts without it");
         }
         BootTimeline.mark("plugin");
 

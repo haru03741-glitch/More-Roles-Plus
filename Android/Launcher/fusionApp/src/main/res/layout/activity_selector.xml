@@ -54,6 +54,21 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- Mods: one card per mod in the catalog; the chosen one is started by the launch card -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="@string/home_mods_header"
+            android:textAppearance="@style/TextAppearance.Launcher.Label" />
+
+        <LinearLayout
+            android:id="@+id/home_mod_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="18dp"
+            android:orientation="vertical" />
+
         <!-- Launch card; the fuse at the bottom shows the auto-launch countdown -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/home_launch_card"

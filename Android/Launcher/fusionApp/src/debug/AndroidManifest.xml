@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: allow plain http to this device's loopback, for a catalog served from the
+     development PC through adb reverse. Release builds keep the platform default (https only). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/debug_network_security_config" />
+</manifest>

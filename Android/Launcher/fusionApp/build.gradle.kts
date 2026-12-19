@@ -111,6 +111,13 @@ android {
             // abiFilters.add("armeabi-v7a")
         }
         buildConfigField("String", "BUNDLED_UNITY_VERSION", "\"$bundledUnityVersion\"")
+        // Where the list of downloadable mods comes from, and the public key its signature is
+        // checked with (base64 X.509, EC P-256). Both empty: the launcher offers only the mods
+        // bundled in the APK. Set with -PlauncherCatalogUrl=... -PlauncherCatalogKey=...
+        val catalogUrl = (project.findProperty("launcherCatalogUrl") as String?) ?: ""
+        val catalogKey = (project.findProperty("launcherCatalogKey") as String?) ?: ""
+        buildConfigField("String", "CATALOG_URL", "\"$catalogUrl\"")
+        buildConfigField("String", "CATALOG_PUBLIC_KEY", "\"$catalogKey\"")
     }
 
     externalNativeBuild {

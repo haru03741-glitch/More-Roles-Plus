@@ -32,18 +32,21 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipFile;
 
 import dev.allofus.fusioncore.tools.CrashDetector;
 import dev.allofus.fusioncore.tools.GoogleAuth;
 import dev.allofus.fusioncore.tools.ItchAuth;
 import dev.allofus.fusioncore.tools.LogBundle;
-import dev.allofus.fusioncore.tools.PluginInstaller;
+import dev.allofus.fusioncore.mods.ModCatalog;
+import dev.allofus.fusioncore.mods.ModDownloader;
+import dev.allofus.fusioncore.mods.ModStore;
 import dev.allofus.fusioncore.tools.Utilities;
 import dev.allofus.fusioncore.ui.FuseView;
 import dev.allofus.fusioncore.ui.Motion;
 
-/** Home screen: one launch card for Among Us, status rows, and the secondary actions. */
+/** Home screen: the mod list, one launch card for the chosen mod, status rows, and the secondary actions. */
 public class SelectorActivity extends AppCompatActivity {
     private static final String TAG = "FusionCore";
     private static final String[] UNITY_ABIS = {"arm64-v8a", "armeabi-v7a", "x86_64", "x86"};
@@ -51,6 +54,8 @@ public class SelectorActivity extends AppCompatActivity {
     /** The web role maker; a role made there is pasted into the game with /role import. */
     /** Set on the intent that brings the player back after the itch.io sign-in page. */
     static final String EXTRA_AFTER_SIGN_IN = "after_sign_in";
+    /** Set when the process restarted to switch mods: launch the chosen mod straight away. */
+    static final String EXTRA_LAUNCH_NOW = "launch_now";
     private static final int AUTO_LAUNCH_SECONDS = 3;
 
     private String pendingLaunchPackage;
@@ -63,6 +68,14 @@ public class SelectorActivity extends AppCompatActivity {
     private TextView launchHint;
     private FuseView launchProgress;
     private ValueAnimator burnAnimator;
+
+    private File modsRoot;
+    private ModCatalog catalog;
+    private android.widget.LinearLayout modList;
+    private final Map<String, View> modRows = new java.util.HashMap<>();
+    /** The mod being downloaded (one at a time) and the flag that cancels it. */
+    private String downloadingId;
+    private AtomicBoolean downloadCancel;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -77,6 +90,8 @@ public class SelectorActivity extends AppCompatActivity {
         launchCard = findViewById(R.id.home_launch_card);
         launchHint = findViewById(R.id.home_launch_hint);
         launchProgress = findViewById(R.id.home_launch_progress);
+        modList = findViewById(R.id.home_mod_list);
+        modsRoot = ModStore.modsRoot(TARGET_PACKAGE);
 
         handler = new Handler(getMainLooper());
         findViewById(R.id.selector_itch_button).setOnClickListener(v -> {
@@ -99,7 +114,7 @@ public class SelectorActivity extends AppCompatActivity {
             }
         });
         launchCard.setOnClickListener(v -> {
-            if (targetInstalled) {
+            if (canLaunch()) {
                 maybeLaunchBootstrap(TARGET_PACKAGE);
             }
         });
@@ -122,11 +137,21 @@ public class SelectorActivity extends AppCompatActivity {
             // touches the Keystore and syncs a file, so it stays off the main thread.
             new Thread(() -> {
                 ItchAuth.reconcile(this, TARGET_PACKAGE);
+                ModCatalog loaded = ModCatalog.load(this, modsRoot);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) {
                         return;
                     }
+                    catalog = loaded;
                     targetInstalled = populateHome();
+                    fetchCatalogAsync();
+                    if (getIntent().getBooleanExtra(EXTRA_LAUNCH_NOW, false)) {
+                        getIntent().removeExtra(EXTRA_LAUNCH_NOW);
+                        if (canLaunch()) {
+                            maybeLaunchBootstrap(TARGET_PACKAGE);
+                            return;
+                        }
+                    }
                     boolean signedIn = refreshItchStatus();
                     CrashDetector.init(this);
                     // Launch by itself only once an itch.io account is attached; otherwise wait for
@@ -136,7 +161,7 @@ public class SelectorActivity extends AppCompatActivity {
                     if (askMicrophoneOnce()) {
                         return;
                     }
-                    if (targetInstalled && signedIn) {
+                    if (canLaunch() && signedIn) {
                         startCountdown();
                     }
                 });
@@ -169,7 +194,7 @@ public class SelectorActivity extends AppCompatActivity {
             return;
         }
         boolean signedIn = refreshItchStatus();
-        if (targetInstalled && signedIn) {
+        if (canLaunch() && signedIn) {
             startCountdown();
         }
     }
@@ -198,6 +223,8 @@ public class SelectorActivity extends AppCompatActivity {
         button.setText(itchSignedIn ? R.string.selector_itch_sign_out : R.string.selector_itch_sign_in);
         if (!targetInstalled) {
             launchHint.setText(R.string.selector_target_not_installed);
+        } else if (!selectedAvailable()) {
+            launchHint.setText(R.string.home_launch_need_mod);
         } else if (!signedIn) {
             launchHint.setText(R.string.home_launch_sign_in_google);
         } else if (countdownLeft <= 0) {
@@ -225,7 +252,9 @@ public class SelectorActivity extends AppCompatActivity {
         if (countdownLeft <= 0) {
             cancelBurn();
             launchProgress.setLit(false);
-            maybeLaunchBootstrap(TARGET_PACKAGE);
+            if (canLaunch()) {
+                maybeLaunchBootstrap(TARGET_PACKAGE);
+            }
             return;
         }
         if (burnAnimator == null) {
@@ -259,7 +288,7 @@ public class SelectorActivity extends AppCompatActivity {
         if (countdownLeft > 0) {
             countdownLeft = 0;
             launchProgress.setLit(false);
-            if (targetInstalled) {
+            if (canLaunch()) {
                 launchHint.setText(R.string.home_launch_tap);
             }
         }
@@ -282,7 +311,7 @@ public class SelectorActivity extends AppCompatActivity {
         // Coming back from the itch.io page: the activity already exists, so refresh the row and
         // start the game the same way a fresh launch would once an account is attached.
         boolean signedIn = refreshItchStatus();
-        if (signedIn && targetInstalled) {
+        if (signedIn && canLaunch()) {
             startCountdown();
         }
     }
@@ -295,6 +324,9 @@ public class SelectorActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (downloadCancel != null) {
+            downloadCancel.set(true);
+        }
         if (handler != null) {
             handler.removeCallbacksAndMessages(null);
         }
@@ -326,9 +358,236 @@ public class SelectorActivity extends AppCompatActivity {
             launchCard.setAlpha(0.6f);
         }
 
-        String bundled = PluginInstaller.bundledVersion(this);
-        modVersion.setText(bundled != null ? "v" + bundled : getString(R.string.home_row_mod_none));
-        return game != null;
+        targetInstalled = game != null;
+        renderMods();
+        return targetInstalled;
+    }
+
+    private ModCatalog.Entry selectedEntry() {
+        if (catalog == null) {
+            return null;
+        }
+        ModCatalog.Entry entry = catalog.find(ModStore.selected(this));
+        if (entry == null && !catalog.entries().isEmpty()) {
+            entry = catalog.entries().get(0);
+            ModStore.select(this, entry.id);
+        }
+        return entry;
+    }
+
+    private boolean selectedAvailable() {
+        ModCatalog.Entry entry = selectedEntry();
+        return entry != null && !entry.id.equals(downloadingId) && ModStore.available(this, modsRoot, entry);
+    }
+
+    private boolean canLaunch() {
+        return targetInstalled && selectedAvailable();
+    }
+
+    /** Fetches the catalog in the background and redraws the list when it changed. */
+    private void fetchCatalogAsync() {
+        if (ModCatalog.catalogUrl(modsRoot) == null) {
+            return;
+        }
+        new Thread(() -> {
+            if (!ModCatalog.fetch(modsRoot)) {
+                return;
+            }
+            ModCatalog loaded = ModCatalog.load(this, modsRoot);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                catalog = loaded;
+                renderMods();
+                refreshItchStatus();
+            });
+        }, "catalog-fetch").start();
+    }
+
+    /** Draws one card per mod and updates the launch card for the chosen one. */
+    private void renderMods() {
+        modList.removeAllViews();
+        modRows.clear();
+        ModCatalog.Entry chosen = selectedEntry();
+        if (catalog != null) {
+            android.view.LayoutInflater inflater = getLayoutInflater();
+            java.util.Locale locale = getResources().getConfiguration().getLocales().get(0);
+            for (ModCatalog.Entry entry : catalog.entries()) {
+                View row = inflater.inflate(R.layout.item_mod, modList, false);
+                ((TextView) row.findViewById(R.id.mod_name)).setText(entry.name != null ? entry.name : entry.id);
+                TextView summary = row.findViewById(R.id.mod_summary);
+                String text = entry.summaryFor(locale);
+                summary.setText(text);
+                summary.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+                boolean isChosen = entry == chosen;
+                ((android.widget.RadioButton) row.findViewById(R.id.mod_selected)).setChecked(isChosen);
+                ((com.google.android.material.card.MaterialCardView) row).setStrokeColor(
+                        ContextCompat.getColor(this, isChosen ? R.color.lc_ember : R.color.lc_ash_line));
+                row.setOnClickListener(v -> {
+                    if (entry == selectedEntry()) {
+                        return;
+                    }
+                    stopCountdown();
+                    ModStore.select(this, entry.id);
+                    renderMods();
+                    refreshItchStatus();
+                });
+                bindModState(row, entry);
+                modRows.put(entry.id, row);
+                modList.addView(row);
+            }
+        }
+
+        TextView title = findViewById(R.id.home_launch_title);
+        TextView modVersion = findViewById(R.id.home_mod_version);
+        if (chosen != null) {
+            title.setText(getString(R.string.home_launch_title_mod, chosen.name != null ? chosen.name : chosen.id));
+            modVersion.setText(statusText(chosen));
+        } else {
+            title.setText(R.string.home_launch_title);
+            modVersion.setText(R.string.home_row_mod_none);
+        }
+        boolean enabled = canLaunch();
+        launchCard.setEnabled(enabled);
+        launchCard.setAlpha(enabled ? 1f : 0.6f);
+    }
+
+    private String statusText(ModCatalog.Entry entry) {
+        ModStore.Installed have = ModStore.installed(modsRoot, entry);
+        String haveVersion = have != null ? have.version : ModStore.bundledVersion(this, entry);
+        if (haveVersion != null) {
+            if (ModStore.updateAvailable(this, modsRoot, entry)) {
+                return getString(R.string.mod_status_update, haveVersion, entry.version);
+            }
+            return have != null && !"bundled".equals(have.source)
+                    ? getString(R.string.mod_status_installed, haveVersion)
+                    : getString(R.string.mod_status_bundled, haveVersion);
+        }
+        if (entry.launcherTooOld()) {
+            return getString(R.string.mod_status_launcher_too_old);
+        }
+        if (entry.downloadable()) {
+            return getString(R.string.mod_status_not_downloaded,
+                    entry.size > 0 ? android.text.format.Formatter.formatShortFileSize(this, entry.size) : "?");
+        }
+        return getString(R.string.mod_status_unavailable);
+    }
+
+    private void bindModState(View row, ModCatalog.Entry entry) {
+        TextView status = row.findViewById(R.id.mod_status);
+        Button action = row.findViewById(R.id.mod_action);
+        android.widget.ProgressBar bar = row.findViewById(R.id.mod_progress);
+        if (entry.id.equals(downloadingId)) {
+            status.setText(getString(R.string.mod_status_downloading, 0));
+            bar.setVisibility(View.VISIBLE);
+            bar.setIndeterminate(true);
+            action.setVisibility(View.VISIBLE);
+            action.setText(R.string.mod_action_cancel);
+            action.setEnabled(true);
+            action.setOnClickListener(v -> {
+                if (downloadCancel != null) {
+                    downloadCancel.set(true);
+                }
+            });
+            return;
+        }
+        status.setText(statusText(entry));
+        bar.setVisibility(View.GONE);
+        boolean canDownload = entry.downloadable() && !entry.launcherTooOld();
+        boolean have = ModStore.available(this, modsRoot, entry);
+        if (canDownload && (!have || ModStore.updateAvailable(this, modsRoot, entry))) {
+            action.setVisibility(View.VISIBLE);
+            action.setText(have ? R.string.mod_action_update : R.string.mod_action_download);
+            action.setEnabled(downloadingId == null);
+            action.setOnClickListener(v -> startDownload(entry));
+        } else {
+            action.setVisibility(View.GONE);
+        }
+    }
+
+    private void startDownload(ModCatalog.Entry entry) {
+        if (downloadingId != null) {
+            return;
+        }
+        stopCountdown();
+        downloadingId = entry.id;
+        AtomicBoolean cancel = new AtomicBoolean(false);
+        downloadCancel = cancel;
+        renderMods();
+        refreshItchStatus();
+        new Thread(() -> {
+            ModDownloader.Failure failure = null;
+            try {
+                ModDownloader.download(modsRoot, entry, (done, total) -> runOnUiThread(() -> showProgress(entry.id, done, total)), cancel);
+            } catch (ModDownloader.Failure f) {
+                Log.w(TAG, "Download of " + entry.id + " failed: " + f.getMessage());
+                failure = f;
+            }
+            ModDownloader.Failure result = failure;
+            runOnUiThread(() -> {
+                if (downloadCancel == cancel) {
+                    downloadingId = null;
+                    downloadCancel = null;
+                }
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (result != null && result.reason != ModDownloader.Reason.CANCELLED) {
+                    int message = switch (result.reason) {
+                        case CHECK -> R.string.mod_download_failed_check;
+                        case SPACE -> R.string.mod_download_failed_space;
+                        default -> R.string.mod_download_failed_network;
+                    };
+                    android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
+                }
+                renderMods();
+                refreshItchStatus();
+            });
+        }, "mod-download").start();
+    }
+
+    private void showProgress(String id, long done, long total) {
+        View row = modRows.get(id);
+        if (row == null || !id.equals(downloadingId)) {
+            return;
+        }
+        android.widget.ProgressBar bar = row.findViewById(R.id.mod_progress);
+        TextView status = row.findViewById(R.id.mod_status);
+        if (total > 0) {
+            int permille = (int) Math.min(1000, done * 1000 / total);
+            bar.setIndeterminate(false);
+            bar.setProgress(permille);
+            status.setText(getString(R.string.mod_status_downloading, permille / 10));
+        }
+    }
+
+    /**
+     * The game of another mod already runs in this process and cannot be unloaded: end the
+     * game task and the process, and come back with the chosen mod launching right away.
+     */
+    private void restartForSwitch() {
+        ModCatalog.Entry entry = selectedEntry();
+        String name = entry != null && entry.name != null ? entry.name : "";
+        android.widget.Toast.makeText(this, getString(R.string.mod_switch_restart, name), android.widget.Toast.LENGTH_SHORT).show();
+        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (am != null) {
+            String stub = StubActivity.class.getName();
+            for (ActivityManager.AppTask task : am.getAppTasks()) {
+                ActivityManager.RecentTaskInfo info = task.getTaskInfo();
+                if (info != null && info.baseActivity != null && stub.equals(info.baseActivity.getClassName())) {
+                    task.finishAndRemoveTask();
+                }
+            }
+        }
+        Intent intent = new Intent(this, SelectorActivity.class);
+        intent.putExtra(EXTRA_LAUNCH_NOW, true);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(intent);
+        handler.postDelayed(() -> {
+            Log.i(TAG, "Ending the process to switch mods");
+            Runtime.getRuntime().exit(0);
+        }, 400);
     }
 
 
@@ -507,6 +766,13 @@ public class SelectorActivity extends AppCompatActivity {
 
     private void maybeLaunchBootstrap(String packageName) {
         stopCountdown();
+
+        String active = ModStore.activeMod();
+        if ((BootstrapActivity.isGameLoaded() || BootstrapActivity.isGameActivityStarted())
+                && active != null && !active.equals(ModStore.selected(this))) {
+            restartForSwitch();
+            return;
+        }
 
         if (BootstrapActivity.isGameActivityStarted()) {
             // The game already runs in this process. Bootstrapping it a second time would

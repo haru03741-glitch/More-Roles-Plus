@@ -316,6 +316,8 @@ public final class LogBundle {
         }
         String mod = PluginInstaller.bundledVersion(context);
         sb.append("bundledMod=").append(mod != null ? mod : "none").append('\n');
+        sb.append("selectedMod=").append(dev.allofus.fusioncore.mods.ModStore.selected(context))
+                .append(" active=").append(dev.allofus.fusioncore.mods.ModStore.activeMod()).append('\n');
         sb.append("device=").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL)
                 .append(" android ").append(android.os.Build.VERSION.RELEASE).append('\n');
         sb.append("time=").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(new Date())).append('\n');

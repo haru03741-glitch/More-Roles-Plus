@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "mods": [
+    {
+      "id": "mrp",
+      "name": "More Roles Plus",
+      "file": "MoreRolesPlus.dll",
+      "summary": {
+        "ja": "全員で入れて遊ぶ MOD。役職と、地形が変わる遊び。",
+        "en": "Everyone installs it. New roles and a map that changes as you play."
+      }
+    },
+    {
+      "id": "tohl",
+      "name": "Town Of Host L",
+      "file": "TownOfHost_L.dll",
+      "summary": {
+        "ja": "ホストだけが入れる MOD。ほかの人は MOD なしで遊べる。",
+        "en": "Only the host installs it. Everyone else plays without a mod."
+      }
+    }
+  ]
+}

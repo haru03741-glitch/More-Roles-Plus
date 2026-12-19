@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">More Roles Plus</string>
+    <string name="app_name">啟動器</string>
     <string name="home_subtitle">Among Us 模組啟動器</string>
     <string name="home_launch_title">啟動 Among Us</string>
     <string name="home_launch_countdown">%1$d 秒後自動啟動。點一下可立即啟動</string>
@@ -8,7 +8,7 @@
     <string name="home_launch_sign_in_first">登入 itch.io 後會自動啟動。點一下可在未登入的情況下啟動。</string>
     <string name="home_row_itch">itch.io</string>
     <string name="home_row_game">Among Us</string>
-    <string name="home_row_mod">More Roles Plus（內建模組）</string>
+    <string name="home_row_mod">模組</string>
     <string name="home_row_mod_none">未內建</string>
     <string name="home_row_game_none">未安裝</string>
     <string name="home_action_share_logs">分享記錄</string>
@@ -45,20 +45,20 @@
     <string name="itch_sign_in_done">已登入 itch.io。</string>
     <string name="itch_sign_in_failed">itch.io 登入未完成，請再試一次。</string>
     <string name="logs_preparing">正在準備記錄…</string>
-    <string name="logs_share_title">分享 More Roles Plus 記錄</string>
+    <string name="logs_share_title">分享啟動器記錄</string>
     <string name="logs_share_failed">無法準備記錄：%1$s</string>
     <string name="logs_share_empty">目前沒有可分享的記錄。</string>
-    <string name="bootstrap_launcher_update_required">此版本的 More Roles Plus 是為 Unity %1$s 建置的，但已安裝的 Among Us 使用 Unity %2$s。請更新 More Roles Plus。</string>
-    <string name="bootstrap_interop_update_required">此版本的 More Roles Plus 是為 Among Us %1$s 建置的，但已安裝的是 %2$s。請更新 More Roles Plus。</string>
-    <string name="bootstrap_game_layout_unsupported">此版本的 More Roles Plus 無法識別已安裝的 Among Us 版本。請更新 More Roles Plus。</string>
+    <string name="bootstrap_launcher_update_required">此版本的啟動器是為 Unity %1$s 建置的，但已安裝的 Among Us 使用 Unity %2$s。請更新啟動器。</string>
+    <string name="bootstrap_interop_update_required">此版本的啟動器是為 Among Us %1$s 建置的，但已安裝的是 %2$s。請更新啟動器。</string>
+    <string name="bootstrap_game_layout_unsupported">此版本的啟動器無法識別已安裝的 Among Us 版本。請更新啟動器。</string>
     <string name="join_link_failed">無法開啟房間連結。</string>
     <string name="join_link_joining">正在加入房間 %1$s…</string>
     <string name="screen_record_channel">螢幕錄影</string>
-    <string name="screen_record_notice">正在錄製螢幕 (More Roles Plus)</string>
+    <string name="screen_record_notice">正在錄製螢幕 (啟動器)</string>
     <string name="home_row_google">Google</string>
     <string name="google_sign_in_done">已使用 Google 登入。</string>
     <string name="google_sign_in_failed">Google 登入未完成。請在 Among Us 帳戶頁面開啟後點一下上方的返回按鈕。</string>
-    <string name="google_return_button">返回 More Roles Plus</string>
+    <string name="google_return_button">返回啟動器</string>
     <string name="google_sign_in_hint">選擇帳戶後，請點一下頁面上方的返回按鈕。</string>
     <string name="selector_google_expires">已登入（剩餘 %1$d 分鐘）</string>
     <string name="selector_google_expired">已過期，請重新登入</string>
