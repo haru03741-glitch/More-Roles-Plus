@@ -256,10 +256,10 @@ internal static class SabotageRulesMapRoomPatch
     }
 
     [HarmonyPatch(nameof(MapRoom.SabotageHeli)), HarmonyPrefix]
-    public static bool Heli() => !InRite() && !SabotageRules.IsOff(SystemTypes.HeliSabotage);
+    public static bool Heli() => !InRite() && !InBattle() && !SabotageRules.IsOff(SystemTypes.HeliSabotage);
 
     [HarmonyPatch(nameof(MapRoom.SabotageSeismic)), HarmonyPrefix]
-    public static bool Seismic() => !InRite() && !SabotageRules.IsOff(SystemTypes.Laboratory);
+    public static bool Seismic() => !InRite() && !InBattle() && !SabotageRules.IsOff(SystemTypes.Laboratory);
 
     [HarmonyPatch(nameof(MapRoom.SabotageOxygen)), HarmonyPrefix]
     public static bool Oxygen() => !InRite() && !InBattle() && !SabotageRules.IsOff(SystemTypes.LifeSupp);
@@ -357,8 +357,8 @@ internal static class SabotageRulesRiteOverlayPatch
             if (r && r.special && (rite || Critical(r.room))) r.special.material.SetFloat(PercentId, 1f);
     }
 
-    // スケルドで時間切れで負けるサボタージュの札がある部屋 (原子炉・酸素)
-    private static bool Critical(SystemTypes room) => room is SystemTypes.Reactor or SystemTypes.LifeSupp;
+    // 時間切れで負けるサボタージュの札がある部屋 (原子炉・酸素・ポーラスの地震の研究室・エアシップの墜落)
+    private static bool Critical(SystemTypes room) => room is SystemTypes.Reactor or SystemTypes.LifeSupp or SystemTypes.Laboratory or SystemTypes.HeliSabotage;
 
     private static void SetCovers(InfectedOverlay overlay, bool on)
     {

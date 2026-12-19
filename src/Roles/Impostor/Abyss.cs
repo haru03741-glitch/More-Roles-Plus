@@ -267,15 +267,19 @@ public sealed class Abyss : RoleBase
     private bool CanStartRite() => !_spent && !_riteBlocked && !Flight.Battle.Active && OnSkeld && Captive.ShownBy(PlayerId) >= _needed
         && !Annex.Busy && !CriticalSabotage();
 
-    // 時間切れで負けるサボタージュ (原子炉・酸素) が鳴っているか。儀式の部屋には幕が掛かって直しに入れなくなるので、その間は始めさせない
+    // 時間切れで負けるサボタージュ (原子炉・酸素・ポーラスの地震・エアシップの墜落) が鳴っているか。
+    // 儀式の部屋には幕が掛かって直しに入れなくなるので、その間は始めさせない
     internal static bool CriticalSabotage()
     {
         var ship = ShipStatus.Instance;
         if (!ship) return false;
         var sys = ship.Systems;
-        if (sys.ContainsKey(SystemTypes.Reactor) && sys[SystemTypes.Reactor].TryCast<ICriticalSabotage>() is { IsActive: true }) return true;
+        foreach (var t in CriticalTypes)
+            if (sys.ContainsKey(t) && sys[t].TryCast<ICriticalSabotage>() is { IsActive: true }) return true;
         return sys.ContainsKey(SystemTypes.LifeSupp) && sys[SystemTypes.LifeSupp].TryCast<LifeSuppSystemType>() is { IsActive: true };
     }
+
+    private static readonly SystemTypes[] CriticalTypes = { SystemTypes.Reactor, SystemTypes.Laboratory, SystemTypes.HeliSabotage };
 
     // ---- 葬式会場 ----
 

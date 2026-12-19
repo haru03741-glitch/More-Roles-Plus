@@ -2463,7 +2463,7 @@ Battle.Severed: The link to the monster is cut
 Battle.Repelled: The monster was driven off
 Battle.RepelledMeeting: The monster was driven off. A meeting is about to begin
 Battle.CommsDown: Comms are down. Your aiming aid and the monster's health bar have stopped (fix them in Communications)
-Battle.NoCritical: The monster's roots are wrapped around the reactor and oxygen systems. They can't be touched
+Battle.NoCritical: The monster's roots are wrapped around the critical systems like the reactor and oxygen. They can't be touched
 Battle.Seat.Pull: Pull off
 Battle.Seat.PullCount: Pull off {n}/{max}
 Battle.Seat.Pulled: {name} was pulled off the helm
