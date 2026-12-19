@@ -104,7 +104,7 @@ internal static class Battle
     // ---- 電文 ----
     private static readonly RemoteCall<(byte abyss, float x, float y, float sec, float full)> StartCall = new("Battle.Start", Route.HostToAll,
         (w, m) => { w.Write(m.abyss); w.Write(m.x); w.Write(m.y); w.Write(m.sec); w.Write(m.full); },
-        r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()), (_, m) => OnStart(m.abyss, m.sec, m.full));
+        r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()), (_, m) => OnStart(m.abyss, m.sec, m.full, new Vector2(m.x, m.y)));
     // 化物が最終形態で立ち直った (耐久は HpCall で届く)
     private static readonly RemoteCall<float> FinalCall = new("Battle.Final", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadSingle(), (_, v) => OnFinal(v));
@@ -164,13 +164,13 @@ internal static class Battle
         if (Active) return "already";
         var ship = ShipStatus.Instance;
         if (!ship || MeetingHud.Instance) return "no game";
-        if (ship.Type != ShipStatus.MapType.Ship) return "skeld only";
         if (!PortKit.Alive(abyss)) return "not alive";
-        Vector2 at = husk ?? abyss.GetTruePosition();
+        // スケルド以外のマップでは、抜け殻はスケルドの複製の倉庫に置く (儀式の所は元のマップにある)
+        Vector2 at = SkeldCopy.Needed ? SkeldCopy.StagePoint(HuskSkeld) : husk ?? abyss.GetTruePosition();
         float done = TaskShare(), full = MonsterBase * (TaskNone + (TaskAll - TaskNone) * done) * Roles.Impostor.Abyss.StrengthMul;
         Plugin.Logger.LogInfo($"battle: tasks {done:0.00} -> monster {full:0}");
         StartCall.Send((abyss.PlayerId, at.x, at.y, DurationSec, full));
-        OnStart(abyss.PlayerId, DurationSec, full);
+        OnStart(abyss.PlayerId, DurationSec, full, at);
         BattleKin.HostOffer(abyss.PlayerId);
         return null;
     }
@@ -606,6 +606,8 @@ internal static class Battle
         if (hp <= 0) HostEnd(EndReason.HullDestroyed);
     }
 
+    private static readonly Vector2 HuskSkeld = new(-0.70f, -15.65f); // スケルドの倉庫の床 (反転していない座標)
+
     // 3D の船の区画 → 2D のスケルドの部屋
     private static readonly SystemTypes[] RoomOf =
     {
@@ -696,7 +698,7 @@ internal static class Battle
     private const float BodyLift = 0.3636f; // 体の根は足元よりこれだけ上
 
     // ---- 全員 ----
-    private static void OnStart(byte abyss, float sec, float full)
+    private static void OnStart(byte abyss, float sec, float full, Vector2 husk)
     {
         if (Active || !ShipStatus.Instance) return;
         RiteFilm.Stop(); // 前の映像がまだ残っていれば (遅れている端末) 打ち切って揃える
@@ -743,6 +745,8 @@ internal static class Battle
         Roles.SiteRoots.OnBattleStart();
         BattlePledge.OnStart(abyss);
         ShipMotion.Reset();
+        // スケルド以外のマップ: スケルドの複製を置いて、全員がそこへ移る (抜け殻はホストが決めた所)
+        SkeldCopy.OnBattleStart(abyss, husk);
         Fx.MrpBundle.WantHull();
         Terrain.SolidMap.Ensure(); // ひびの道筋と落ちる欠片が歩ける所の地図を見る
         _drainAt = FlightWire.Mono() + DrainGrace;
@@ -840,6 +844,8 @@ internal static class Battle
         bool talk = why == EndReason.MonsterDown && BattleAftermath.Wanted;
         if (talk) { BattleAftermath.Plan(pilot, film ? RetreatFilm.Total(who == 1) : 0); RestartKillWait(true); }
         if (!film && !lost && (wasAbyss || wasSeat)) LeaveForFilm();
+        // スケルド以外のマップ: 映像が無ければ今、元のマップへ戻る (退く映像があれば映像の後 = AfterRetreat)
+        if (!film && !lost) SkeldCopy.ReturnHome();
         Monster.Reset();
         Rites.Reset();
         if (wasAbyss && !film && why is EndReason.MonsterDown or EndReason.Touched) MoveSpeed.Add(StunKey, 0f, StunSec);
@@ -865,6 +871,7 @@ internal static class Battle
     // 化物が退く映像が終わった (全員の端末で)
     internal static void AfterRetreat(byte abyss)
     {
+        SkeldCopy.ReturnHome();
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) BattlePledge.HostRepelled(abyss);
         var lp = PlayerControl.LocalPlayer;
         if (lp && lp.PlayerId == abyss && PortKit.Alive(lp)) MoveSpeed.Add(StunKey, 0f, StunSec);
