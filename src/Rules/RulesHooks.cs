@@ -62,7 +62,13 @@ internal static class RulesHooks
 [HarmonyPatch(typeof(ShipStatus), nameof(ShipStatus.Start))]
 internal static class RulesShipStartPatch
 {
-    public static void Postfix() => RulesHooks.OnShipStart();
+    // 化物との戦いのために試合の途中で替えたスケルドの Start は試合の始めではない
+    // (走らせると初キルの盾が外れ、止めた端末の一覧がスケルドの端末で作り直されて、戻った後に元のマップの端末が使える)
+    public static void Postfix()
+    {
+        if (Flight.ShipSwap.Active) return;
+        RulesHooks.OnShipStart();
+    }
 }
 
 [HarmonyPatch(typeof(MeetingHud), nameof(MeetingHud.Start))]
