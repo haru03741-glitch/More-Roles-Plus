@@ -66,3 +66,7 @@ gradlew     text eol=lf
 *.kt linguist-vendored
 *.kts linguist-vendored
 
+
+# The launcher checks a signature over the exact bytes of the catalog: never convert line endings
+catalog/catalog.json -text
+catalog/catalog.json.sig -text
