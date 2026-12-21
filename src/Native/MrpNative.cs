@@ -11,7 +11,7 @@ namespace MoreRolesPlus.Native;
 // 読めない時は mod ごと起動しない (Plugin.Load が最初に Loaded を見る)
 internal static unsafe class MrpNative
 {
-    internal const int Abi = 46;
+    internal const int Abi = 47;
 #if ANDROID
     private const string FileName = "libmrpnative.so";
 #else
@@ -73,6 +73,11 @@ internal static unsafe class MrpNative
     internal static delegate* unmanaged[Cdecl]<int, void*> OpusDecOpen;
     internal static delegate* unmanaged[Cdecl]<void*, byte*, int, float*, int, int, int> OpusDec;
     internal static delegate* unmanaged[Cdecl]<void*, void> OpusDecClose;
+    internal static delegate* unmanaged[Cdecl]<char*, int, int, int, int, int, int, int, int, void*> RecStartBuffer;
+    internal static delegate* unmanaged[Cdecl]<void*, char*, int, int> RecClip;
+    internal static delegate* unmanaged[Cdecl]<void*, int> RecClipState;
+    internal static delegate* unmanaged[Cdecl]<byte*, int, int*, int> SfxInfo;
+    internal static delegate* unmanaged[Cdecl]<byte*, int, float*, int, int> SfxUnpack;
     internal static delegate* unmanaged[Cdecl]<char*, int, int, int, int, int, int, void*> RecStart;
     internal static delegate* unmanaged[Cdecl]<void*, void*, int, void> RecTexture;
     internal static delegate* unmanaged[Cdecl]<void*> RecRenderEvent;
@@ -246,6 +251,11 @@ internal static unsafe class MrpNative
         OpusDecOpen = (delegate* unmanaged[Cdecl]<int, void*>)NativeLibrary.GetExport(_lib, "mrp_opus_dec_open");
         OpusDec = (delegate* unmanaged[Cdecl]<void*, byte*, int, float*, int, int, int>)NativeLibrary.GetExport(_lib, "mrp_opus_dec");
         OpusDecClose = (delegate* unmanaged[Cdecl]<void*, void>)NativeLibrary.GetExport(_lib, "mrp_opus_dec_close");
+        RecStartBuffer = (delegate* unmanaged[Cdecl]<char*, int, int, int, int, int, int, int, int, void*>)NativeLibrary.GetExport(_lib, "mrp_rec_start_buffer");
+        RecClip = (delegate* unmanaged[Cdecl]<void*, char*, int, int>)NativeLibrary.GetExport(_lib, "mrp_rec_clip");
+        RecClipState = (delegate* unmanaged[Cdecl]<void*, int>)NativeLibrary.GetExport(_lib, "mrp_rec_clip_state");
+        SfxInfo = (delegate* unmanaged[Cdecl]<byte*, int, int*, int>)NativeLibrary.GetExport(_lib, "mrp_sfx_info");
+        SfxUnpack = (delegate* unmanaged[Cdecl]<byte*, int, float*, int, int>)NativeLibrary.GetExport(_lib, "mrp_sfx_unpack");
         RecStart = (delegate* unmanaged[Cdecl]<char*, int, int, int, int, int, int, void*>)NativeLibrary.GetExport(_lib, "mrp_rec_start");
         RecTexture = (delegate* unmanaged[Cdecl]<void*, void*, int, void>)NativeLibrary.GetExport(_lib, "mrp_rec_texture");
         RecRenderEvent = (delegate* unmanaged[Cdecl]<void*>)NativeLibrary.GetExport(_lib, "mrp_rec_render_event");

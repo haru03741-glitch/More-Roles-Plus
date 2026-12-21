@@ -67,6 +67,32 @@
     <Target Name="RequireNative" BeforeTargets="BeforeBuild" AfterTargets="BuildNative" Condition="'$(DesignTimeBuild)' != 'true'">
         <Error Text="C++ の部品がありません ($(NativeBinary))。tools/build-native.ps1 を回してください" Condition="!Exists('$(NativeBinary)')" />
     </Target>
+    <!-- 効果音は WAV のままだと DLL が重い (約 47MB) ので、PC の C++ の部品で Opus に詰めて (build/sounds/*.mrps) 埋める。
+         3D の模型 (Resources/Flight/*.mrpm・約 12MB) は gzip にして埋める (build/flight)。
+         詰められない時 (PC の部品が無い) は WAV をそのまま埋める (PortSound はどちらも読める) -->
+    <Target Name="PackSounds" BeforeTargets="BeforeBuild" AfterTargets="RequireNative" Condition="'$(DesignTimeBuild)' != 'true'">
+        <PropertyGroup>
+            <_MrpPackNative>$(MSBuildProjectDirectory)/build/native/win-x64/MrpNative.dll</_MrpPackNative>
+            <_MrpPackExit>1</_MrpPackExit>
+        </PropertyGroup>
+        <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/tools/pack-sounds.ps1&quot; -Native &quot;$(_MrpPackNative)&quot;" Condition="Exists('$(_MrpPackNative)')" ContinueOnError="true">
+            <Output TaskParameter="ExitCode" PropertyName="_MrpPackExit" />
+        </Exec>
+        <!-- 中で %(Filename) をそのまま書くと EmbeddedResource 全体で分けて回されて重なるので、一度別の名前に入れてから足す -->
+        <ItemGroup Condition="'$(_MrpPackExit)' == '0'">
+            <_MrpSound Include="build\sounds\*.mrps" />
+            <_MrpFlight Include="build\flight\*.mrpm" />
+        </ItemGroup>
+        <ItemGroup Condition="'$(_MrpPackExit)' != '0'">
+            <_MrpSound Include="Resources\Sounds\*.wav" />
+            <_MrpFlight Include="Resources\Flight\*.mrpm" />
+        </ItemGroup>
+        <ItemGroup>
+            <EmbeddedResource Include="@(_MrpSound)" LogicalName="MoreRolesPlus.Resources.Sounds.%(_MrpSound.Filename)%(_MrpSound.Extension)" />
+            <EmbeddedResource Include="@(_MrpFlight)" LogicalName="MoreRolesPlus.Resources.Flight.%(_MrpFlight.Filename)%(_MrpFlight.Extension)" />
+        </ItemGroup>
+        <Warning Text="効果音を詰められなかったので WAV のまま埋める" Condition="'$(_MrpPackExit)' != '0'" />
+    </Target>
     <!-- Unity の値型の小さなメソッド (Vector2 の四則・Rect.xMin など) の呼び出しを、コンパイルの直後に mod の中の同じ計算
          (src/Fx/UnityStructs.cs) へ差し替える。interop 経由だと 1 回ごとに il2cpp_runtime_invoke とゲーム側のごみになる -->
     <PropertyGroup>
@@ -131,7 +157,6 @@
         <EmbeddedResource Include="Resources\Illus\*.jpg" LogicalName="MoreRolesPlus.Resources.Illus.%(Filename)%(Extension)" />
         <EmbeddedResource Include="Resources\Cinema\*.*" LogicalName="MoreRolesPlus.Resources.Cinema.%(Filename)%(Extension)" />
         <EmbeddedResource Include="Resources\Annex\*.height" LogicalName="MoreRolesPlus.Resources.Annex.%(Filename)%(Extension)" />
-        <EmbeddedResource Include="Resources\Sounds\*.wav" LogicalName="MoreRolesPlus.Resources.Sounds.%(Filename)%(Extension)" />
         <!-- 3D の場面の焼いた街 (自前の生成器で組んだ川と橋のある街並み・deflate) -->
         <EmbeddedResource Include="Resources\City\*.mrpcity" LogicalName="MoreRolesPlus.Resources.City.%(Filename)%(Extension)" />
         <!-- 役職の説明の「From:」に出す mod の名前 (<鍵>.txt) と絵 (<鍵>.png)。鍵は役職のコードの Origin => "鍵" -->
@@ -140,7 +165,6 @@
         <EmbeddedResource Include="Resources\Lang\*.dat" LogicalName="MoreRolesPlus.Resources.Lang.%(Filename)%(Extension)" />
         <!-- 床マスクはゲームの絵から tools/make-floor-mask.py で作る (リポジトリには入れない・無ければ当たり判定で切る) -->
         <EmbeddedResource Include="Resources\FloorMasks\*.bin" LogicalName="MoreRolesPlus.Resources.FloorMasks.%(Filename)%(Extension)" />
-        <EmbeddedResource Include="Resources\Flight\*.mrpm" LogicalName="MoreRolesPlus.Resources.Flight.%(Filename)%(Extension)" />
         <EmbeddedResource Include="Resources\Flight\*.mrpc" LogicalName="MoreRolesPlus.Resources.Flight.%(Filename)%(Extension)" />
         <EmbeddedResource Include="Resources\Heights\*.bin" LogicalName="MoreRolesPlus.Resources.Heights.%(Filename)%(Extension)" />
         <EmbeddedResource Include="Resources\WaterOpen\*.bin" LogicalName="MoreRolesPlus.Resources.WaterOpen.%(Filename)%(Extension)" />

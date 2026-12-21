@@ -1953,6 +1953,20 @@ Recorder.NotSupported: Recording is not supported on this device (graphics: {api
 Keybinds.Record: Start / stop recording
 Recorder.StartedTouch: Recording started (stop it from Record in the MRP settings)
 Recorder.Where: Recordings are saved in: {path}
+Keybinds.ReplaySave: Save instant replay
+ClientOptions.InstantReplay: Instant replay (keep recording, save the last moments)
+ClientOptions.InstantReplaySeconds: Instant replay length
+Recorder.ReplayOnLabel: ON (buffering, {key} to save)
+Recorder.ReplayOffLabel: OFF
+Recorder.Seconds: {sec}s
+Recorder.ReplayStarted: Instant replay is on (press {key} to save the last {sec}s)
+Recorder.ReplayOff: Instant replay is off (turn it on in MRP settings > Recording)
+Recorder.ReplayNotReady: Instant replay is getting ready. Try again in a moment
+Recorder.ReplayWhileRecording: Can't save an instant replay while recording (it resumes when you stop)
+Recorder.ReplayBusy: Still saving the previous instant replay
+Recorder.ReplaySaving: Saving the last {sec}s…
+Recorder.ReplaySaved: Instant replay saved: {name}
+Recorder.ReplayPcOnly: Instant replay is PC only
 Recorder.Denied: Screen recording was not allowed
 Recorder.OldLauncher: The launcher is too old to record. Please install the new APK
 Home.JoinLink: Join by link / code

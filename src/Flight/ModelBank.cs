@@ -96,6 +96,14 @@ internal static unsafe class ModelBank
             s.CopyTo(ms);
             data = ms.ToArray();
         }
+        // ビルドで gzip にして埋めてある (tools/pack-sounds.ps1)
+        if (data.Length > 2 && data[0] == 0x1f && data[1] == 0x8b)
+        {
+            using var gz = new System.IO.Compression.GZipStream(new MemoryStream(data), System.IO.Compression.CompressionMode.Decompress);
+            using var ms = new MemoryStream();
+            gz.CopyTo(ms);
+            data = ms.ToArray();
+        }
         int o = 0;
         uint Magic() { uint v = BitConverter.ToUInt32(data, o); o += 4; return v; }
         int I() { int v = BitConverter.ToInt32(data, o); o += 4; return v; }
