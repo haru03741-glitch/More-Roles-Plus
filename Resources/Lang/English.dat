@@ -996,6 +996,8 @@ ClientOptions.SabotageAlarm: Sabotage alarm sound
 ClientOptions.SummaryToChat: Post the results to the lobby chat after a game
 ClientOptions.TaskOnName: Show task progress next to names
 ClientOptions.CopyRoomCode: Copy the room code when hosting
+ClientOptions.SaveCpuInBackground: Run lighter while another window is focused (30fps)
+ClientOptions.TrimMemory: Give unused memory back in the menu and lobby
 ClientOptions.PreciseCooldown: Show decimals in the last 10s of cooldowns
 ClientOptions.GhostSeeRoles: See others' roles and tasks as a ghost
 ClientOptions.KeyHints: Show keys on buttons

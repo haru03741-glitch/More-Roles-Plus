@@ -107,6 +107,11 @@ internal static class ClientOptions
         // その他
         Items.Add(new Item { Key = "RoleDictionary", Cat = Cat.Other, Label = new Text("RoleDictionary.Open"), Click = RoleDictionary.Open });
         Items.Add(new Item { Key = "JoinLists", Cat = Cat.Other, Label = new Text("JoinPanel.Open"), Click = JoinListPanel.Open, Visible = () => JoinListPanel.CanOpen });
+        // 軽くする (PC だけ)
+        Boot.Lightweight.SaveCpu = Add(Cat.Other, "SaveCpuInBackground", true, new Text("ClientOptions.SaveCpuInBackground"), null);
+        Items[^1].Visible = () => !OperatingSystem.IsAndroid();
+        Boot.Lightweight.TrimMemory = Add(Cat.Other, "TrimMemory", true, new Text("ClientOptions.TrimMemory"), null);
+        Items[^1].Visible = () => !OperatingSystem.IsAndroid();
         Items.Add(new Item { Key = "BugReport", Cat = Cat.Other, Label = new Text("Report.Open"), Click = Report.ReportWindow.Open, Visible = () => MatchInfoExtension.InLobby });
     }
 

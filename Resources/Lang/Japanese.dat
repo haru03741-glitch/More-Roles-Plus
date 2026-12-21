@@ -996,6 +996,8 @@ ClientOptions.SabotageAlarm: サボタージュの警報音
 ClientOptions.SummaryToChat: 試合の後、ロビーのチャットに結果を出す
 ClientOptions.TaskOnName: 名前の横にタスクの進み具合を出す
 ClientOptions.CopyRoomCode: 部屋を立てたらコードをコピーする
+ClientOptions.SaveCpuInBackground: ほかの窓を見ている時は軽くする (30fps)
+ClientOptions.TrimMemory: ロビーやメニューで使っていないメモリを返す
 ClientOptions.PreciseCooldown: 残り 10 秒からクールダウンを小数で出す
 ClientOptions.GhostSeeRoles: 幽霊の時に他の人の役職とタスクを見る
 ClientOptions.KeyHints: ボタンに操作のキーを出す
