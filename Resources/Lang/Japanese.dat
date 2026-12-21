@@ -1953,18 +1953,16 @@ Recorder.NotSupported: この端末では録画できません (描画: {api})
 Keybinds.Record: 録画を始める・止める
 Recorder.StartedTouch: 録画を始めました (MRP の設定の「録画」で止める)
 Recorder.Where: 録画の保存先: {path}
-Keybinds.ReplaySave: インスタントリプレイを保存 (直前の録画)
-ClientOptions.InstantReplay: インスタントリプレイ (録りためて直前を保存)
-ClientOptions.InstantReplaySeconds: インスタントリプレイの長さ
+Keybinds.ReplaySave: インスタントリプレイを保存 (試合の始まりから)
+ClientOptions.InstantReplay: インスタントリプレイ (録りためて試合をイントロから保存)
 Recorder.ReplayOnLabel: ON (録りため中・{key} で保存)
 Recorder.ReplayOffLabel: OFF
-Recorder.Seconds: {sec} 秒
-Recorder.ReplayStarted: インスタントリプレイを始めました ({key} で直前 {sec} 秒を保存)
+Recorder.ReplayStarted: インスタントリプレイを始めました ({key} で今の試合 (終わった後は前の試合) をイントロから保存)
 Recorder.ReplayOff: インスタントリプレイが OFF です (MRP の設定の「録画」で ON にできます)
 Recorder.ReplayNotReady: インスタントリプレイの準備中です。少し待ってからもう一度押してください
 Recorder.ReplayWhileRecording: 録画中はインスタントリプレイを保存できません (録画を止めると再開します)
 Recorder.ReplayBusy: 前のインスタントリプレイをまだ保存しています
-Recorder.ReplaySaving: 直前 {sec} 秒を保存しています…
+Recorder.ReplaySaving: 試合をイントロから保存しています…
 Recorder.ReplaySaved: インスタントリプレイを保存しました: {name}
 Recorder.ReplayPcOnly: インスタントリプレイは PC だけです
 Recorder.Denied: 画面の録画が許可されませんでした

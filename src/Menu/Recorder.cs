@@ -25,8 +25,7 @@ internal static unsafe class Recorder
     internal static ConfigEntry<bool> RecordVoice { get; private set; }
     internal static ConfigEntry<int> Quality { get; private set; }
     internal static ConfigEntry<bool> ReplayOn { get; private set; }
-    internal static ConfigEntry<int> ReplaySeconds { get; private set; }
-    private static readonly int[] ReplayLengths = { 15, 30, 60, 120 };
+    internal static ConfigEntry<int> ReplayMaxMinutes { get; private set; }
 
     private static readonly (int H, int Fps, int Bitrate, string Name)[] Qualities =
     {
@@ -39,8 +38,8 @@ internal static unsafe class Recorder
     {
         RecordVoice = cfg.Bind("Client", "RecordVoice", true, "録画にボイスチャットの声も入れる");
         Quality = cfg.Bind("Client", "RecordQuality", Android ? 0 : 1, "録画の画質 (0 = 720p30 / 1 = 1080p30 / 2 = 1080p60)");
-        ReplayOn = cfg.Bind("Client", "InstantReplay", false, "インスタントリプレイ (録りためて、キーで直前を保存する・PC だけ)");
-        ReplaySeconds = cfg.Bind("Client", "InstantReplaySeconds", 30, "インスタントリプレイで保存する長さ (秒)");
+        ReplayOn = cfg.Bind("Client", "InstantReplay", false, "インスタントリプレイ (録りためて、キーで試合をイントロから保存する・PC だけ)");
+        ReplayMaxMinutes = cfg.Bind("Client", "InstantReplayMaxMinutes", 60, "インスタントリプレイで残す最長の分 (試合がこれより長い時は、終わりの方だけ残す・10 - 180)");
     }
 
     internal static void NextQuality()
@@ -59,7 +58,13 @@ internal static unsafe class Recorder
 
     internal static bool Buffering => _h != null && _buffer;
 
-    private static int ReplayLength() => Math.Clamp(ReplaySeconds.Value, 5, 600);
+    private static int ReplayKeepSeconds() => Math.Clamp(ReplayMaxMinutes.Value, 10, 180) * 60;
+
+    /// <summary>試合のイントロが始まった: ここからを 1 試合分として録りためる (前の試合の分は消す)</summary>
+    internal static void MarkMatchStart()
+    {
+        if (Buffering) MrpNative.RecMark(_h);
+    }
 
     internal static void ToggleReplay()
     {
@@ -84,14 +89,6 @@ internal static unsafe class Recorder
         return new Text("Recorder.ReplayOnLabel").With("key", Keybinds.Key(Keybinds.Slot.ReplaySave).ToString());
     }
 
-    internal static void NextReplayLength()
-    {
-        int i = Array.IndexOf(ReplayLengths, ReplaySeconds.Value);
-        ReplaySeconds.Value = ReplayLengths[(i + 1) % ReplayLengths.Length];
-        RestartBuffer(); // 残す長さが変わるので作り直す
-    }
-
-    internal static string ReplayLengthLabel() => new Text("Recorder.Seconds").With("sec", ReplayLength().ToString());
 
     // 設定が変わった時: 録りためを止めて、Tick で作り直す
     private static void RestartBuffer()
@@ -148,7 +145,7 @@ internal static unsafe class Recorder
         return $"OK buffer stopped res={res}";
     }
 
-    // キー: 直前を保存する
+    // キー: 今の試合 (終わった後なら前の試合) をイントロから保存する
     internal static string SaveReplay()
     {
         if (Android) return Toast(new Text("Recorder.ReplayPcOnly"));
@@ -163,14 +160,13 @@ internal static unsafe class Recorder
             path = Path.Combine(Folder, $"MRP_Replay_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
         }
         catch (Exception e) { return Fail(e.Message); }
-        int sec = ReplayLength();
         int r;
-        fixed (char* p = path) r = MrpNative.RecClip(_h, p, sec);
+        fixed (char* p = path) r = MrpNative.RecClip(_h, p, 0); // 0 = 試合の始まりから
         if (r == 1) return Toast(new Text("Recorder.ReplayBusy"));
         if (r != 0) return Fail($"clip {r}");
         _clipPath = path;
-        Plugin.Logger.LogInfo($"recorder: replay clip {sec}s -> {path}");
-        return Toast(new Text("Recorder.ReplaySaving").With("sec", sec.ToString()));
+        Plugin.Logger.LogInfo($"recorder: replay clip (from match start) -> {path}");
+        return Toast(new Text("Recorder.ReplaySaving"));
     }
 
     private static string Toast(string msg)
@@ -346,7 +342,7 @@ internal static unsafe class Recorder
             _rt.Create();
 #endif
             fixed (char* p = _path)
-                _h = buffer ? MrpNative.RecStartBuffer(p, 8, ReplayLength() + 10, w, h, q.Fps, q.Bitrate, rate, 2)
+                _h = buffer ? MrpNative.RecStartBuffer(p, 8, ReplayKeepSeconds(), w, h, q.Fps, q.Bitrate, rate, 2)
                     : MrpNative.RecStart(p, w, h, q.Fps, q.Bitrate, rate, 2);
             if (_h == null) throw new Exception("start failed");
             _buffer = buffer;
@@ -382,7 +378,7 @@ internal static unsafe class Recorder
         if (buffer)
         {
             if (announce)
-                Options.SettingNotice.Toast(new Text("Recorder.ReplayStarted").With("key", Keybinds.Key(Keybinds.Slot.ReplaySave).ToString()).With("sec", ReplayLength().ToString()));
+                Options.SettingNotice.Toast(new Text("Recorder.ReplayStarted").With("key", Keybinds.Key(Keybinds.Slot.ReplaySave).ToString()));
             return "OK buffer " + _path;
         }
         Options.SettingNotice.Toast(Android ? new Text("Recorder.StartedTouch") : new Text("Recorder.Started").With("key", Keybinds.Key(Keybinds.Slot.Record).ToString()));
@@ -623,15 +619,15 @@ internal static unsafe class Recorder
         if (head == "flip") { Flip = !Flip; return $"OK flip={Flip} (次の録画から)"; }
         if (head == "voice") { RecordVoice.Value = !RecordVoice.Value; return $"OK voice={RecordVoice.Value}"; }
         if (head == "peek") return Peek();
-        // インスタントリプレイ: rec replay [on | off | clip | len N]
+        // インスタントリプレイ: rec replay [on | off | clip | mark]
         if (head == "replay")
         {
             string sub = a.Length > 1 ? a[1] : "";
             if (sub == "on" && !ReplayOn.Value) ToggleReplay();
             else if (sub == "off" && ReplayOn.Value) ToggleReplay();
             else if (sub == "clip") return SaveReplay();
-            else if (sub == "len" && a.Length > 2 && int.TryParse(a[2], out int len)) { ReplaySeconds.Value = len; RestartBuffer(); }
-            return $"OK replay on={ReplayOn.Value} buffering={Buffering} len={ReplayLength()} saving={_clipPath ?? "-"} dir={(Buffering ? _path : "-")}";
+            else if (sub == "mark") MarkMatchStart();
+            return $"OK replay on={ReplayOn.Value} buffering={Buffering} keep={ReplayKeepSeconds()}s saving={_clipPath ?? "-"} dir={(Buffering ? _path : "-")}";
         }
         if (_h == null) return $"OK idle quality={QualityLabel()} voice={RecordVoice.Value} replay={ReplayOn.Value}";
         var info = stackalloc int[6];

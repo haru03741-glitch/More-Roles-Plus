@@ -49,6 +49,7 @@ internal static class GcOnIntroPatch
 {
     public static void Prefix()
     {
+        Menu.Recorder.MarkMatchStart(); // インスタントリプレイはここから (試合のイントロから保存する)
         Terrain.TerrainWarm.OnIntro(); // 船の準備のまとめ (ごみは続く GC が回収する)
         GcPrepass.Collect("intro");
     }

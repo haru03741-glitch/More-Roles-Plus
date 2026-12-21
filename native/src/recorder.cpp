@@ -8,6 +8,7 @@
 // - 書き込み (符号化) は専用のスレッドで行い、溜まりすぎたら画面の方を捨てる
 // - インスタントリプレイ (mrp_rec_start_buffer): 同じ書き方で、数秒ごとに別のファイル (区切り) に書き、Keep より古い区切りは消す。
 //   mrp_rec_clip で今の区切りを閉じ、直前の区切りを符号のまま (作り直さずに) 1 本の MP4 につなぐ (別のスレッド)
+//   mrp_rec_mark (試合の始まり) で区切りを切り替え、それより前の区切りは消す。秒を 0 で頼むと、試合の始まりからをつなぐ
 // Android の作りは recorder_android.cpp (同じ関数の形)
 
 #if defined(_WIN32)
@@ -93,9 +94,10 @@ namespace
         std::deque<Seg> Segs; // 書き終えた区切り (古い順)
         int SegNo = 0;
         // 保存の頼み (M の中で読み書き)
-        bool ClipWant = false;
+        bool ClipWant = false, MarkWant = false;
         std::wstring ClipPath;
         int64_t ClipLen = 0;
+        int64_t Mark = -1; // 試合の始まり (書き手の時計)。まだ無ければ -1
         std::atomic<int> ClipState{0}; // 0 = 無し / 1 = つないでいる / 2 = 書けた / 負 = 失敗の HRESULT
         std::thread ClipTh;
     };
@@ -322,10 +324,15 @@ namespace
         r->ClipState = SUCCEEDED(hr) ? 2 : (hr < 0 ? (int)hr : -1);
     }
 
-    // Keep より古い区切りを消す (つないでいる最中の物は残す)
+    // 試合の始まりより前の区切りと、Keep より古い区切りを消す (つないでいる最中の物は残す)
     void Prune(Rec* r)
     {
         std::lock_guard<std::mutex> lk(r->SegM);
+        while (!r->Segs.empty() && r->Mark >= 0 && r->Segs.front().End <= r->Mark && r->Segs.front().Use == 0)
+        {
+            DeleteFileW(r->Segs.front().Path.c_str());
+            r->Segs.pop_front();
+        }
         while (r->Segs.size() > 1 && r->Segs.back().End - r->Segs[1].Start >= r->Keep && r->Segs.front().Use == 0)
         {
             DeleteFileW(r->Segs.front().Path.c_str());
@@ -381,7 +388,7 @@ namespace
         while (true)
         {
             Item it;
-            bool cut = false;
+            bool cut = false, newMark = false;
             std::wstring clipPath;
             int64_t clipLen = 0;
             {
@@ -398,19 +405,30 @@ namespace
                     clipPath = r->ClipPath;
                     clipLen = r->ClipLen;
                 }
+                if (it.Kind == 0 && r->MarkWant)
+                {
+                    r->MarkWant = false;
+                    newMark = true;
+                }
             }
             if (r->State < 0) continue;
-            if (seg && it.Kind == 0 && (cut || !w || it.Time - segStart >= r->SegLen))
+            if (seg && it.Kind == 0 && (cut || newMark || !w || it.Time - segStart >= r->SegLen))
             {
                 close(it.Time);
+                if (newMark)
+                {
+                    r->Mark = it.Time;
+                    Prune(r);
+                }
                 if (cut)
                 {
-                    // 今までの区切りのうち、直前 clipLen にかかる物をつなぐ
+                    // 今までの区切りのうち、直前 clipLen (0 なら試合の始まりから・始まりがまだ無ければ全部) にかかる物をつなぐ
+                    int64_t from = clipLen > 0 ? it.Time - clipLen : r->Mark >= 0 ? r->Mark : INT64_MIN;
                     std::vector<std::pair<std::wstring, int64_t>> list;
                     {
                         std::lock_guard<std::mutex> lk(r->SegM);
                         for (auto& s : r->Segs)
-                            if (s.End > it.Time - clipLen)
+                            if (s.End > from)
                             {
                                 s.Use++;
                                 list.push_back({ s.Path, s.Start });
@@ -631,8 +649,17 @@ MRP_API int32_t mrp_rec_clip(void* h, const wchar_t* out, int32_t seconds)
     r->ClipState = 1;
     r->ClipWant = true;
     r->ClipPath = out;
-    r->ClipLen = (int64_t)(seconds > 0 ? seconds : 30) * 10000000LL;
+    r->ClipLen = seconds > 0 ? (int64_t)seconds * 10000000LL : 0; // 0 = 試合の始まりから
     return 0;
+}
+
+// 試合が始まった: 次の画面で区切りを切り替え、それより前の区切りは消す
+MRP_API void mrp_rec_mark(void* h)
+{
+    auto* r = (Rec*)h;
+    if (!r || r->SegLen <= 0) return;
+    std::lock_guard<std::mutex> lk(r->M);
+    r->MarkWant = true;
 }
 
 // 保存の様子: 0 = 無し / 1 = つないでいる / 2 = 書けた / 負 = 失敗 (読むと 2 と失敗は 0 に戻す)
@@ -760,4 +787,5 @@ MRP_API int32_t mrp_rec_stop(void*, int32_t) { return -1; }
 MRP_API void* mrp_rec_start_buffer(const char16_t*, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t) { return nullptr; }
 MRP_API int32_t mrp_rec_clip(void*, const char16_t*, int32_t) { return -1; }
 MRP_API int32_t mrp_rec_clip_state(void*) { return 0; }
+MRP_API void mrp_rec_mark(void*) { }
 #endif

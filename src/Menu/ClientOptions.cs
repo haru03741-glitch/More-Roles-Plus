@@ -94,7 +94,6 @@ internal static class ClientOptions
         Items.Add(new Item { Key = "RecordVoice", Cat = Cat.Record, Entry = Recorder.RecordVoice, Label = new Text("ClientOptions.RecordVoice") });
         Items.Add(new Item { Key = "RecordQuality", Cat = Cat.Record, Label = new Text("ClientOptions.RecordQuality"), Click = Recorder.NextQuality, Value = Recorder.QualityLabel });
         Items.Add(new Item { Key = "InstantReplay", Cat = Cat.Record, Label = new Text("ClientOptions.InstantReplay"), Click = Recorder.ToggleReplay, Value = Recorder.ReplayLabel });
-        Items.Add(new Item { Key = "InstantReplaySeconds", Cat = Cat.Record, Label = new Text("ClientOptions.InstantReplaySeconds"), Click = Recorder.NextReplayLength, Value = Recorder.ReplayLengthLabel });
         Items.Add(new Item { Key = "RecordFolder", Cat = Cat.Record, Label = new Text("ClientOptions.RecordFolder"), Click = Recorder.OpenFolder });
         // 3D の戦いの見え方 (酔い対策)
         Flight.FlightView.Bind(cfg);
