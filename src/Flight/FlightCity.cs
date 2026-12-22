@@ -22,6 +22,7 @@ internal static unsafe class FlightCity
     private static delegate* unmanaged[Cdecl]<IntPtr, int, int*, int*, float*, int> _info;
     private static delegate* unmanaged[Cdecl]<IntPtr, int*, void> _props;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, byte*, int*, void> _fill;
+    private static delegate* unmanaged[Cdecl]<IntPtr, int*, int, int> _reset;
     private static delegate* unmanaged[Cdecl]<IntPtr, void> _destroy;
     private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr> _col;
     private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr, void> _lend;
@@ -93,6 +94,7 @@ internal static unsafe class FlightCity
             _shatter = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, float, int, int>)Need("mrp_flt_city_shatter");
             _cut = (delegate* unmanaged[Cdecl]<IntPtr, int*, void>)Need("mrp_flt_city_cut");
             _cutOn = (delegate* unmanaged[Cdecl]<int, void>)Need("mrp_flt_city_cut_on");
+            _reset = (delegate* unmanaged[Cdecl]<IntPtr, int*, int, int>)Need("mrp_flt_city_reset");
             _debrisVerts = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int, int>)Need("mrp_flt_debris_verts");
             _debrisTop = (delegate* unmanaged[Cdecl]<IntPtr, int, float>)Need("mrp_flt_debris_top");
             _debrisStat = (delegate* unmanaged[Cdecl]<IntPtr, float*, void>)Need("mrp_flt_debris_stat");
@@ -419,18 +421,91 @@ internal static unsafe class FlightCity
         return p;
     }
 
-    // 焼いた街の形を裏の作業で先に組む (組む間は画面を止めない)。できた物は次の Build が使う。戻り値 = もう使える
+    // ---- 焼いた街の先の準備と使い回し ----
+    // 街は 1 本の流れ (マップが溶ける → 旅の映像 → 戦いの船外 → 席に着く…) の中で何度も出し入れされる。
+    // 組むのは 1 回だけにして、片付ける時は壊した棟を元へ戻して控えておき、次の Build がそのまま使う。
+    // 最初の 1 回も、形は裏の作業で、メッシュは数フレームに分けて先に作る
+    private struct Spare { public Mesh M; public Bounds Rest; public float X, Z; public int Kind, Verts; }
     private static System.Threading.Tasks.Task<IntPtr> _prep;
+    private static IntPtr _spare;                   // 控えの街 (無傷)
+    private static Spare[] _spareMesh = Array.Empty<Spare>();
+    private static int _spareNext;                  // ここまでメッシュを作ってある
+    private static float _spareIdle;
+    private const double WarmMs = 2.0;              // 1 フレームにメッシュを作る時間
+    private const float SpareKeep = 8f;             // 使う予定が無くなってから捨てるまで
+
+    // 焼いた街を先に組む (画面を止めない)。使えるようになるまで毎フレーム呼ぶ。戻り値 = もう使える
     internal static bool Prepare()
     {
         if (!Ready()) return true; // 作れない時は Build が理由を出す
-        _prep ??= System.Threading.Tasks.Task.Run(() =>
+        _spareIdle = 0f;
+        if (_spare == IntPtr.Zero)
         {
-            byte[] data = LoadRealData();
-            if (data == null) return IntPtr.Zero;
-            fixed (byte* dp = data) return _createReal(dp, data.Length, Ground);
-        });
-        return _prep.IsCompleted;
+            _prep ??= System.Threading.Tasks.Task.Run(() =>
+            {
+                byte[] data = LoadRealData();
+                if (data == null) return IntPtr.Zero;
+                fixed (byte* dp = data) return _createReal(dp, data.Length, Ground);
+            });
+            if (!_prep.IsCompleted) return false;
+            IntPtr c = TakePrepared();
+            if (c == IntPtr.Zero) return true; // Build が作り直して理由を出す
+            SetSpare(c);
+        }
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp(), max = (long)(WarmMs * 0.001 * System.Diagnostics.Stopwatch.Frequency);
+        while (_spareNext < _spareMesh.Length)
+        {
+            MakeSpare(_spareNext++);
+            if (System.Diagnostics.Stopwatch.GetTimestamp() - t0 > max) break;
+        }
+        return _spareNext >= _spareMesh.Length;
+    }
+
+    private static void SetSpare(IntPtr c)
+    {
+        _spare = c;
+        _spareMesh = new Spare[_count(c)];
+        _spareNext = 0;
+        _spareIdle = 0f;
+    }
+
+    // 控えの街の区画 k のメッシュを作る
+    private static void MakeSpare(int k)
+    {
+        float* b = stackalloc float[6];
+        int vn, inN;
+        int kind = _info(_spare, k, &vn, &inN, b);
+        if (kind < 0 || vn == 0 || inN == 0) return;
+        // 16 ビットの添字に収める (超えた区画は描かない・作る側で収まるよう升を切ってある)
+        if (vn > 65535) { Plugin.Logger.LogError($"flight city chunk {k} too big: {vn}"); return; }
+        var idx = new Il2CppStructArray<int>((long)inN);
+        _fill(_spare, k, null, (int*)Il2Array.Data(idx));
+        var mesh = new Mesh { name = "MrpFlightCity" + k };
+        // 控えの間は場面のどこからも指されないので、船の入れ替えの時の片付けで消されないようにする
+        mesh.hideFlags = HideFlags.DontUnloadUnusedAsset;
+        _cityLayout ??= CityLayout();
+        mesh.SetVertexBufferParamsFromArray(vn, _cityLayout);
+        mesh.InternalSetVertexBufferData(0, (IntPtr)_verts(_spare, k), 0, 0, vn, Stride, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
+        mesh.triangles = idx;
+        // 崩れる棟は傾いて瓦礫が外へ広がり、高い棟は折れて上の塊が最大で約 330 先まで倒れるので、横に余白を足す
+        // (区画の端の棟の倒れた塊が、区画が画面の外にある時に消えないように)
+        // 小物 (種類 2 = 形・3 = 灯の板) は崩れないので余白は要らない
+        var mn = new Vector3(b[0], b[1], b[2]);
+        var mx = new Vector3(b[3], b[4], b[5]);
+        var rest = new Bounds((mn + mx) * 0.5f, mx - mn + (kind >= 2 ? new Vector3(8f, 8f, 8f) : new Vector3(700f, 2f, 700f)));
+        _spareMesh[k] = new Spare { M = mesh, Rest = rest, X = (b[0] + b[3]) * 0.5f, Z = (b[2] + b[5]) * 0.5f, Kind = kind, Verts = vn };
+    }
+
+    private static Il2CppStructArray<VertexAttributeDescriptor> _cityLayout;
+    private static Il2CppStructArray<VertexAttributeDescriptor> CityLayout()
+    {
+        var attrs = new Il2CppStructArray<VertexAttributeDescriptor>((long)5);
+        attrs[0] = new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0);
+        attrs[1] = new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.SNorm8, 4, 0);
+        attrs[2] = new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4, 0);
+        attrs[3] = new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2, 0);
+        attrs[4] = new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.Float32, 4, 0);
+        return attrs;
     }
 
     // 先に組んだ街を受け取る (組んでいる途中なら終わりを待つ)。無ければ 0
@@ -443,12 +518,51 @@ internal static unsafe class FlightCity
         catch (Exception e) { Plugin.Logger.LogError($"flight city prepare: {e.Message}"); return IntPtr.Zero; }
     }
 
-    // 組んだまま使わなかった街を捨てる (まだ組んでいる途中なら、次の Build が使うので残す)
-    internal static void DropPrepared()
+    // 街を片付ける時: 壊した棟を元へ戻して控えにする。戻せなければ false (呼ぶ側が捨てる)
+    private static bool Recycle()
     {
-        if (_prep is not { IsCompleted: true }) return;
-        var c = TakePrepared();
-        if (c != IntPtr.Zero) _destroy(c);
+        if (!Real || _spare != IntPtr.Zero || _live.Length != _chunk.Length) return false;
+        int n = _reset(_city, null, 0);
+        if (n > 0)
+        {
+            var ids = new int[n];
+            fixed (int* p = ids) _reset(_city, p, n);
+            foreach (int k in ids) Rewrite(k, true);
+        }
+        foreach (var s in _live)
+            if (s.Verts > 0 && !s.M) return false; // メッシュが場面ごと消えていた
+        _spare = _city;
+        _spareMesh = _live;
+        _spareNext = _live.Length;
+        _spareIdle = 0f;
+        _live = Array.Empty<Spare>();
+        return true;
+    }
+    private static Spare[] _live = Array.Empty<Spare>(); // 今出している街の区画 (焼いた街だけ)
+
+    // 毎フレーム: 使う予定が無くなった控えを捨てる。soon = この後に街を使う
+    internal static void TickSpare(bool soon, float dt)
+    {
+        if (soon || Active) { _spareIdle = 0f; return; }
+        if (_spare == IntPtr.Zero && _prep == null) return;
+        _spareIdle += dt;
+        if (_spareIdle >= SpareKeep) DropPrepared();
+    }
+
+    // 組んだまま使わなかった街を捨てる (まだ組んでいる途中なら、次の Build が使うので残す)
+    private static void DropPrepared()
+    {
+        if (_prep is { IsCompleted: true })
+        {
+            var c = TakePrepared();
+            if (c != IntPtr.Zero) _destroy(c);
+        }
+        if (_spare == IntPtr.Zero) return;
+        _destroy(_spare);
+        _spare = IntPtr.Zero;
+        foreach (var s in _spareMesh) if (s.M) UnityEngine.Object.Destroy(s.M);
+        _spareMesh = Array.Empty<Spare>();
+        _spareNext = 0;
     }
 
     // 場面の root の子に街を作る。layer = 3D の場面の層
@@ -457,78 +571,69 @@ internal static unsafe class FlightCity
         Clear();
         if (!Ready() || !MrpBundle.FlightMaterials[4] || !MrpBundle.FlightMaterials[5]) return false;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-        IntPtr c;
-        IntPtr ready = TakePrepared(); // 使わない時も、組んでいる途中の物を残さない
-        if (real && ready != IntPtr.Zero) c = ready;
-        else if (real)
+        if (_spare == IntPtr.Zero)
         {
-            byte[] data = LoadRealData();
-            if (data == null) { Plugin.Logger.LogError("flight city: real city data missing"); return false; }
-            fixed (byte* dp = data) c = _createReal(dp, data.Length, Ground);
+            IntPtr c0 = TakePrepared(); // 使わない時も、組んでいる途中の物を残さない
+            if (real && c0 == IntPtr.Zero)
+            {
+                byte[] data = LoadRealData();
+                if (data == null) { Plugin.Logger.LogError("flight city: real city data missing"); return false; }
+                fixed (byte* dp = data) c0 = _createReal(dp, data.Length, Ground);
+            }
+            else if (!real)
+            {
+                if (c0 != IntPtr.Zero) _destroy(c0);
+                c0 = _create(seed, Ground);
+            }
+            if (c0 == IntPtr.Zero) return false;
+            SetSpare(c0);
         }
-        else
+        else if (!real)
         {
-            if (ready != IntPtr.Zero) _destroy(ready);
-            c = _create(seed, Ground);
+            DropPrepared();
+            IntPtr c0 = _create(seed, Ground);
+            if (c0 == IntPtr.Zero) return false;
+            SetSpare(c0);
         }
-        if (c == IntPtr.Zero) return false;
         double nativeMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-        int n = _count(c), verts = 0, chunks = 0;
-        _chunk = new Mesh[n];
-        _lampChunk = n - 1;
-        float* b = stackalloc float[6];
+        IntPtr c = _spare;
+        int warm = _spareNext;
+        int n = _spareMesh.Length, verts = 0, chunks = 0;
         try
         {
+            while (_spareNext < n) MakeSpare(_spareNext++);
+            _chunk = new Mesh[n];
+            _lampChunk = n - 1;
             for (int k = 0; k < n; k++)
             {
-                int vn, inN;
-                int kind = _info(c, k, &vn, &inN, b);
-                if (kind < 0 || vn == 0 || inN == 0) continue;
-                // 16 ビットの添字に収める (超えた区画は描かない・作る側で収まるよう升を切ってある)
-                if (vn > 65535) { Plugin.Logger.LogError($"flight city chunk {k} too big: {vn}"); continue; }
-                var vbuf = new byte[vn * Stride];
-                var ibuf = new int[inN];
-                fixed (byte* vp = vbuf)
-                fixed (int* ip = ibuf)
-                    _fill(c, k, vp, ip);
-                var mesh = new Mesh { name = "MrpFlightCity" + k };
-                var attrs = new Il2CppStructArray<VertexAttributeDescriptor>((long)5);
-                attrs[0] = new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0);
-                attrs[1] = new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.SNorm8, 4, 0);
-                attrs[2] = new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4, 0);
-                attrs[3] = new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2, 0);
-                attrs[4] = new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.Float32, 4, 0);
-                mesh.SetVertexBufferParamsFromArray(vn, attrs);
-                fixed (byte* vp = vbuf)
-                    mesh.InternalSetVertexBufferData(0, (IntPtr)vp, 0, 0, vn, Stride, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
-                mesh.triangles = ibuf;
-                var mn = new Vector3(b[0], b[1], b[2]);
-                var mx = new Vector3(b[3], b[4], b[5]);
-                // 崩れる棟は傾いて瓦礫が外へ広がり、高い棟は折れて上の塊が最大で約 330 先まで倒れるので、横に余白を足す
-                // (区画の端の棟の倒れた塊が、区画が画面の外にある時に消えないように)
-                // 小物 (種類 2 = 形・3 = 灯の板) は崩れないので余白は要らない
-                var rest = new Bounds((mn + mx) * 0.5f, mx - mn + (kind >= 2 ? new Vector3(8f, 8f, 8f) : new Vector3(700f, 2f, 700f)));
-                mesh.bounds = rest;
-                Meshes.Add(mesh);
-                SlideMeshes.Add((mesh, rest));
+                var s = _spareMesh[k];
+                if (s.Verts == 0) continue;
+                var mesh = s.M;
+                mesh.bounds = s.Rest;
+                SlideMeshes.Add((mesh, s.Rest));
                 _chunk[k] = mesh;
-                var go = new GameObject(mesh.name) { layer = layer };
+                var go = new GameObject("MrpFlightCity") { layer = layer };
                 go.transform.SetParent(root, false);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var mr = go.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = MrpBundle.FlightMaterials[kind == 1 || kind == 3 ? 5 : 4];
+                mr.sharedMaterial = MrpBundle.FlightMaterials[s.Kind == 1 || s.Kind == 3 ? 5 : 4];
                 mr.shadowCastingMode = ShadowCastingMode.Off;
                 mr.receiveShadows = false;
-                if (kind >= 2) PropSlots.Add(new PropSlot { R = mr, X = (b[0] + b[3]) * 0.5f, Z = (b[2] + b[5]) * 0.5f, Lamp = kind == 3, On = true });
-                verts += vn;
+                if (s.Kind >= 2) PropSlots.Add(new PropSlot { R = mr, X = s.X, Z = s.Z, Lamp = s.Kind == 3, On = true });
+                verts += s.Verts;
                 chunks++;
             }
         }
         catch
         {
-            _destroy(c);
+            DropPrepared();
             throw;
         }
+        // 控えから出す
+        _live = _spareMesh;
+        _spareMesh = Array.Empty<Spare>();
+        _spare = IntPtr.Zero;
+        _spareNext = 0;
         _city = c;
         if (world != IntPtr.Zero) _lend(world, _col(c));
         _world = world;
@@ -561,7 +666,7 @@ internal static unsafe class FlightCity
         int* pn = stackalloc int[18];
         _props(c, pn);
         for (int k = 0; k < 6; k++) PropFirst[k] = new Vector2(pn[6 + k * 2], pn[7 + k * 2]);
-        Plugin.Logger.LogInfo($"flight city: chunks={chunks} verts={verts} props={PropSlots.Count} lamp/tree/vend/bench/park/car={pn[0]}/{pn[1]}/{pn[2]}/{pn[3]}/{pn[4]}/{pn[5]} native={nativeMs:0.0}ms total={ms:0.0}ms");
+        Plugin.Logger.LogInfo($"flight city: chunks={chunks} verts={verts} props={PropSlots.Count} lamp/tree/vend/bench/park/car={pn[0]}/{pn[1]}/{pn[2]}/{pn[3]}/{pn[4]}/{pn[5]} warm={warm}/{n} native={nativeMs:0.0}ms total={ms:0.0}ms");
         // 焼いた街は切る線で割ってある: 割った回数・断面の板・頂点の数 (前 → 後)・一番大きい網目・棟の範囲を付け替えられなかった面 (0 のはず)
         if (real)
         {
@@ -1556,7 +1661,12 @@ internal static unsafe class FlightCity
     {
         if (_roofRectId != 0) Shader.SetGlobalVector(_roofRectId, Vector4.zero);
         SetTowerDown(false);
-        if (_city != IntPtr.Zero) _destroy(_city);
+        if (_city != IntPtr.Zero && !Recycle())
+        {
+            _destroy(_city);
+            foreach (var s in _live) if (s.M) UnityEngine.Object.Destroy(s.M);
+            _live = Array.Empty<Spare>();
+        }
         _city = IntPtr.Zero;
         _world = IntPtr.Zero;
         _chunk = Array.Empty<Mesh>();

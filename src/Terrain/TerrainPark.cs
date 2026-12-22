@@ -49,7 +49,6 @@ internal static class TerrainPark
     private static readonly HashSet<object> Seen = new(ReferenceEqualityComparer.Instance);
     private static readonly List<Object> Found = new();
     private static int _homeGen;
-    private static bool _patched;
     private static readonly List<MethodBase> Patched = new();
 
     // 預けている (替えている間)
@@ -321,6 +320,18 @@ internal static class TerrainPark
         foreach (var x in items) { arg[0] = x; add.Invoke(v, arg); }
     }
 
+    // その型の値の中に、辿る先 (参照) があり得るか。数だけの構造体は false
+    private static readonly Dictionary<Type, bool> Holding = new();
+    private static bool Holds(Type t)
+    {
+        if (t.IsPrimitive || t.IsEnum || t.IsPointer || t == typeof(string) || t == typeof(decimal)) return false;
+        if (!t.IsValueType) return true;
+        if (Holding.TryGetValue(t, out bool h)) return h;
+        foreach (var f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+            if (Holds(f.FieldType)) { h = true; break; }
+        return Holding[t] = h;
+    }
+
     // 値から辿れる Unity の物を集める (入れ物の中・この mod の型の中は 3 段まで)
     private static void Walk(object v, int depth)
     {
@@ -339,10 +350,17 @@ internal static class TerrainPark
         if (v is Array a)
         {
             var et = t.GetElementType();
-            if (et.IsPrimitive || et.IsEnum) return;
+            if (!Holds(et)) return;
             int n = Math.Min(a.Length, 1 << 16);
             for (int i = 0; i < n; i++) Walk(a.GetValue(i), depth + 1);
             return;
+        }
+        // 数だけの入れ物 (升の番号の一覧など) は 1 つずつ箱に入れて見ても何も出ない
+        if (t.IsGenericType && !t.IsValueType && t.Namespace == "System.Collections.Generic")
+        {
+            bool any = false;
+            foreach (var g in t.GetGenericArguments()) any |= Holds(g);
+            if (!any) return;
         }
         if (v is IDictionary d)
         {
@@ -371,28 +389,45 @@ internal static class TerrainPark
     // ---- 替えている間は預けた物を壊させない ----
 
     // 預けている間だけ当てる (普段の Destroy に余計な道を通さない)
-    private static void Patch()
+    // 儀式や乗り込みの間に、1 フレームに 1 つずつ先に当てておく (まとめて当てると 70ms ほど止まり、船の入れ替えに重なる)
+    internal static void Warm()
     {
-        if (_patched) return;
-        _patched = true;
-        var h = Plugin.Harmony;
-        var pre = new HarmonyMethod(typeof(TerrainPark), nameof(KeepObject)) { priority = Priority.First };
+        foreach (var m in Targets()) Fx.Preload.Step(() => PatchOne(m));
+        Fx.Preload.Step(() => Fields());
+    }
+
+    // 預けないまま終わった (儀式が破れたなど): 先に当てた分を外す
+    internal static void Cool()
+    {
+        if (!Active && Patched.Count > 0) Unpatch();
+    }
+
+    private static List<MethodInfo> Targets()
+    {
+        var list = new List<MethodInfo>();
         foreach (var m in typeof(Object).GetMethods(BindingFlags.Static | BindingFlags.Public))
             if ((m.Name == nameof(Object.Destroy) || m.Name == nameof(Object.DestroyImmediate)) && m.GetParameters().Length >= 1
-                && m.GetParameters()[0].ParameterType == typeof(Object))
-            {
-                h.Patch(m, prefix: pre);
-                Patched.Add(m);
-            }
-        var rel = AccessTools.Method(typeof(RenderTexture), nameof(RenderTexture.Release));
-        h.Patch(rel, prefix: new HarmonyMethod(typeof(TerrainPark), nameof(KeepTexture)) { priority = Priority.First });
-        Patched.Add(rel);
+                && m.GetParameters()[0].ParameterType == typeof(Object)) list.Add(m);
+        list.Add(AccessTools.Method(typeof(RenderTexture), nameof(RenderTexture.Release)));
+        return list;
+    }
+
+    private static void PatchOne(MethodInfo m)
+    {
+        if (Patched.Contains(m)) return;
+        string keep = m.DeclaringType == typeof(RenderTexture) ? nameof(KeepTexture) : nameof(KeepObject);
+        Plugin.Harmony.Patch(m, prefix: new HarmonyMethod(typeof(TerrainPark), keep) { priority = Priority.First });
+        Patched.Add(m);
+    }
+
+    private static void Patch()
+    {
+        foreach (var m in Targets()) PatchOne(m);
     }
 
     private static void Unpatch()
     {
-        if (!_patched) return;
-        _patched = false;
+        if (Patched.Count == 0) return;
         var h = Plugin.Harmony;
         foreach (var m in Patched)
         {

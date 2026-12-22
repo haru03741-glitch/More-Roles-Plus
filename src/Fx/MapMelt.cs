@@ -261,8 +261,16 @@ internal static class MapMelt
                 int w = _w, h = _h;
                 float x0 = _x0, y0 = _y0, ppu = Ppu;
                 // 作業スレッドからは本編の型 (Vector2・Rect の読み取り) に触らないので、数だけを渡す
+                if (!LoadTiles()) { Stop(); return; }
+                var tw = new Twin { Roof = _roofPx, Facade = _facadePx, Rw = _roof.width, Rh = _roof.height, Fw = _facade.width, Fh = _facade.height, Outside = _outside };
                 float kx = _keep.x, ky = _keep.y, k0 = _keepRect.xMin, k1 = _keepRect.yMin, k2 = _keepRect.xMax, k3 = _keepRect.yMax;
-                _work = Task.Run(() => Classify(fl, fa, w, h, x0, y0, ppu, kx, ky, k0, k1, k2, k3));
+                _work = Task.Run(() =>
+                {
+                    var r = Classify(fl, fa, w, h, x0, y0, ppu, kx, ky, k0, k1, k2, k3);
+                    tw.Paint(r.px, r.at, r.mh, w, h, x0, y0, ppu);
+                    return r;
+                });
+                _twin = tw;
                 _stage = 1;
                 return;
             case 1:
@@ -535,42 +543,58 @@ internal static class MapMelt
             _meltId = Shader.PropertyToID("_Melt");
         }
         MakeStands(r.stands);
-        MakeTwin(ship.transform, r.px);
+        MakeTwin(ship.transform);
         Plugin.Logger.LogInfo($"map melt: ship scale=({ls.x:0.##},{ls.y:0.##}) quad=({_go.transform.position.x:0.0},{_go.transform.position.y:0.0}) size=({ww:0.0},{hh:0.0}) {_w}x{_h} ppu={Ppu} stands={Stands.Count} z={_z:0.00} props={Props.Count} outside={_outside} baked in {(Time.time - _start) * 1000f:0}ms");
         return true;
     }
 
-    private static void MakeTwin(Transform ship, byte[] mask)
+    // 影の層に敷く写しの色と溶ける時刻 (作業スレッドで塗る・配列と数だけを使う)
+    private sealed class Twin
     {
-        _roofPx ??= Pixels(_roof);
-        _facadePx ??= Pixels(_facade);
-        if (_roofPx == null || _facadePx == null) return;
-        float ww = _w / Ppu, hh = _h / Ppu;
-        _twinW = Math.Max(8, (int)(ww * TwinPpu));
-        _twinH = Math.Max(8, (int)(hh * TwinPpu));
-        _twinPx = new byte[_twinW * _twinH * 4];
-        _twinAt = new float[_twinW * _twinH];
-        int rw = _roof.width, rh = _roof.height, fw = _facade.width, fh = _facade.height;
-        for (int j = 0; j < _twinH; j++)
-            for (int i = 0; i < _twinW; i++)
-            {
-                float wx = _x0 + (i + 0.5f) / TwinPpu, wy = _y0 + (j + 0.5f) / TwinPpu;
-                int mx = Math.Min(_w - 1, (int)((wx - _x0) * Ppu)), my = Math.Min(_h - 1, (int)((wy - _y0) * Ppu));
-                int mi = (my * _w + mx) * 4, o = (j * _twinW + i) * 4;
-                byte fl = mask[mi], g = mask[mi + 1], face = mask[mi + 2], solid = mask[mi + 3];
-                int ru = Mod((int)(wx / RoofW * rw), rw), rv = Mod((int)(wy / RoofD * rh), rh), ri = (rv * rw + ru) * 4;
-                float r = _roofPx[ri], gg = _roofPx[ri + 1], b = _roofPx[ri + 2], k = 1f;
-                if (solid < 128 || _outside) { r = 34f; gg = 5f; b = 7f; } // 建物の外 = 足元の街 (暗い赤)。エアシップは窓の外の空だけ
-                else if (fl >= 128) { }                                     // 屋上の床
-                else if (face >= 192)
+        public byte[] Roof, Facade, Px;
+        public float[] At;
+        public int Rw, Rh, Fw, Fh, W, H;
+        public bool Outside;
+
+        public void Paint(byte[] mask, float[] at, int mh, int w, int h, float x0, float y0, float ppu)
+        {
+            float ww = w / ppu, hh = h / ppu;
+            W = Math.Max(8, (int)(ww * TwinPpu));
+            H = Math.Max(8, (int)(hh * TwinPpu));
+            Px = new byte[W * H * 4];
+            At = new float[W * H];
+            for (int j = 0; j < H; j++)
+                for (int i = 0; i < W; i++)
                 {
-                    int fu = Mod((int)(wx / FacadeW * fw), fw), fv = Math.Min(fh - 1, g * fh / 256), fi = (fv * fw + fu) * 4;
-                    r = _facadePx[fi]; gg = _facadePx[fi + 1]; b = _facadePx[fi + 2];
+                    float wx = x0 + (i + 0.5f) / TwinPpu, wy = y0 + (j + 0.5f) / TwinPpu;
+                    int mx = Math.Min(w - 1, (int)((wx - x0) * ppu)), my = Math.Min(h - 1, (int)((wy - y0) * ppu));
+                    int mi = (my * w + mx) * 4, o = (j * W + i) * 4;
+                    byte fl = mask[mi], g = mask[mi + 1], face = mask[mi + 2], solid = mask[mi + 3];
+                    int ru = Mod((int)(wx / RoofW * Rw), Rw), rv = Mod((int)(wy / RoofD * Rh), Rh), ri = (rv * Rw + ru) * 4;
+                    float r = Roof[ri], gg = Roof[ri + 1], b = Roof[ri + 2], k = 1f;
+                    if (solid < 128 || Outside) { r = 34f; gg = 5f; b = 7f; } // 建物の外 = 足元の街 (暗い赤)。エアシップは窓の外の空だけ
+                    else if (fl >= 128) { }                                     // 屋上の床
+                    else if (face >= 192)
+                    {
+                        int fu = Mod((int)(wx / FacadeW * Fw), Fw), fv = Math.Min(Fh - 1, g * Fh / 256), fi = (fv * Fw + fu) * 4;
+                        r = Facade[fi]; gg = Facade[fi + 1]; b = Facade[fi + 2];
+                    }
+                    else k = face >= 64 ? 0.35f : 0.62f;                       // 机の側面・壁や机の上
+                    Px[o] = (byte)(r * k); Px[o + 1] = (byte)(gg * k); Px[o + 2] = (byte)(b * k); Px[o + 3] = 0;
+                    int ax = (int)((wx - x0) / ww * MeltW), ay = (int)((wy - y0) / hh * mh);
+                    At[j * W + i] = ax < 0 || ay < 0 || ax >= MeltW || ay >= mh ? 1f : at[ay * MeltW + ax];
                 }
-                else k = face >= 64 ? 0.35f : 0.62f;                       // 机の側面・壁や机の上
-                _twinPx[o] = (byte)(r * k); _twinPx[o + 1] = (byte)(gg * k); _twinPx[o + 2] = (byte)(b * k); _twinPx[o + 3] = 0;
-                _twinAt[j * _twinW + i] = AtLow(wx, wy);
-            }
+        }
+    }
+    private static Twin _twin;
+
+    private static void MakeTwin(Transform ship)
+    {
+        _twinW = _twin.W;
+        _twinH = _twin.H;
+        _twinPx = _twin.Px;
+        _twinAt = _twin.At;
+        _twin = null;
         _twinTex = new Texture2D(_twinW, _twinH, TextureFormat.RGBA32, false) { name = "MrpMakaiTwin", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.HideAndDontSave };
         _twinGo = new GameObject("MrpMapMeltShadowTwin") { layer = ShadowOnlyLayer };
         _twinGo.transform.SetParent(ship, false);
@@ -596,16 +620,6 @@ internal static class MapMelt
         fixed (byte* p = _twinPx) _twinTex.LoadRawTextureData((IntPtr)p, _twinPx.Length);
         _twinTex.Apply(false, false);
         if (last) _twinPx = null; // 溶けきった: もう書き換えない
-    }
-
-    private static unsafe byte[] Pixels(Texture2D tex)
-    {
-        if (!tex) return null;
-        var pix = tex.GetPixels32();
-        var ptr = (Color32*)Il2Array.Data(pix);
-        var o = new byte[tex.width * tex.height * 4];
-        for (int i = 0; i < tex.width * tex.height; i++) { o[i * 4] = ptr[i].r; o[i * 4 + 1] = ptr[i].g; o[i * 4 + 2] = ptr[i].b; o[i * 4 + 3] = 255; }
-        return o;
     }
 
     private static int Mod(int a, int m) { int r = a % m; return r < 0 ? r + m : r; }
@@ -819,22 +833,50 @@ internal static class MapMelt
 
     private static bool LoadTiles()
     {
-        _roof = _roof ? _roof : Load("makai_roof");
-        _facade = _facade ? _facade : Load("makai_facade");
+        if (!_roof || _roofPx == null) _roof = Load("makai_roof", out _roofPx);
+        if (!_facade || _facadePx == null) _facade = Load("makai_facade", out _facadePx);
         return _roof && _facade;
     }
 
-    private static Texture2D Load(string name)
+    // 溶けた後の屋上と壁の絵を先に展開しておく
+    internal static void Warm()
     {
-        using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("MoreRolesPlus.Resources.MapArt." + name + ".png");
-        if (s == null) { Plugin.Logger.LogError($"map melt: {name}.png missing"); return null; }
-        using var ms = new MemoryStream();
-        s.CopyTo(ms);
-        var bytes = ms.ToArray();
-        var data = new Il2CppStructArray<byte>((long)bytes.Length);
-        System.Runtime.InteropServices.Marshal.Copy(bytes, 0, Il2Array.Data(data), bytes.Length);
-        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "MrpMakai_" + name, hideFlags = HideFlags.HideAndDontSave };
-        if (!tex.LoadImage(data, false)) { Object.Destroy(tex); return null; }
+        if (_roof && _facade) return;
+        Preload.Image("MapArt", "makai_roof", null);
+        Preload.Image("MapArt", "makai_facade", null);
+        Preload.Step(() => LoadTiles());
+    }
+
+    // px = 同じ絵の中身 (RGBA・下の行から)
+    private static unsafe Texture2D Load(string name, out byte[] px)
+    {
+        px = null;
+        string res = "MoreRolesPlus.Resources.MapArt." + name + ".png";
+        Texture2D tex;
+        if (Preload.Take(res) is { } it)
+        {
+            px = new byte[it.W * it.H * 4];
+            System.Runtime.InteropServices.Marshal.Copy(it.P, px, 0, px.Length);
+            tex = new Texture2D(it.W, it.H, TextureFormat.RGBA32, false) { name = "MrpMakai_" + name, hideFlags = HideFlags.HideAndDontSave };
+            tex.LoadRawTextureData(it.P, px.Length);
+            tex.Apply(false, true);
+            Preload.Free(it);
+        }
+        else
+        {
+            using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(res);
+            if (s == null) { Plugin.Logger.LogError($"map melt: {name}.png missing"); return null; }
+            using var ms = new MemoryStream();
+            s.CopyTo(ms);
+            var bytes = ms.ToArray();
+            var data = new Il2CppStructArray<byte>((long)bytes.Length);
+            System.Runtime.InteropServices.Marshal.Copy(bytes, 0, Il2Array.Data(data), bytes.Length);
+            tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "MrpMakai_" + name, hideFlags = HideFlags.HideAndDontSave };
+            if (!tex.LoadImage(data, false)) { Object.Destroy(tex); return null; }
+            var pix = tex.GetPixels32();
+            px = new byte[tex.width * tex.height * 4];
+            System.Runtime.InteropServices.Marshal.Copy(Il2Array.Data(pix), px, 0, px.Length);
+        }
         tex.wrapMode = TextureWrapMode.Repeat;
         tex.filterMode = FilterMode.Bilinear;
         return tex;

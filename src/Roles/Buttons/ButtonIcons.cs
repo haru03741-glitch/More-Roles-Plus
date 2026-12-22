@@ -51,6 +51,7 @@ internal static class ButtonIcons
     public static Sprite Decode(string folder, string name, float pixelsPerUnit, Vector2 pivot, string ext = "png")
     {
         string res = $"MoreRolesPlus.Resources.{folder}.{name}.{ext}";
+        if (Fx.Preload.Take(res) is { } ready) return FromPixels(ready, name, pixelsPerUnit, pivot);
         using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(res);
         if (s == null) { Plugin.Logger.LogError($"icon missing: {res}"); return null; }
         using var ms = new MemoryStream();
@@ -74,6 +75,21 @@ internal static class ButtonIcons
             Object.Destroy(tex);
             return null;
         }
+        return Whole(tex, name, pixelsPerUnit, pivot);
+    }
+
+    // 裏で展開してある中身から (転送だけ)
+    private static Sprite FromPixels(Fx.Preload.Item it, string name, float pixelsPerUnit, Vector2 pivot)
+    {
+        var tex = new Texture2D(it.W, it.H, TextureFormat.RGBA32, false) { name = "MrpIcon_" + name, wrapMode = TextureWrapMode.Clamp };
+        tex.LoadRawTextureData(it.P, it.W * it.H * 4);
+        tex.Apply(false, true);
+        Fx.Preload.Free(it);
+        return Whole(tex, name, pixelsPerUnit, pivot);
+    }
+
+    private static Sprite Whole(Texture2D tex, string name, float pixelsPerUnit, Vector2 pivot)
+    {
         tex.hideFlags = HideFlags.HideAndDontSave;
         // 読み出し不可のテクスチャは Tight の形を作れないので FullRect
         var sp = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), pivot, pixelsPerUnit, 0, SpriteMeshType.FullRect);

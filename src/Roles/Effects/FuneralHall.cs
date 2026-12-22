@@ -154,18 +154,27 @@ internal static partial class FuneralHall
         foreach (var v in Venues) { v.Opened = opened; v.Closed = closed; }
     }
 
-    // 絵は儀式が始まった瞬間ではなく、試合の始めに設えが決まった時に読んでおく (始まった時に読むと 40ms ほど止まる)
+    // 絵は儀式が始まった瞬間ではなく、試合の始めに設えが決まった時に、裏で展開して 1 枚ずつ読んでおく (まとめて読むと 400ms ほど止まる)
     internal static void Prepare(int style)
     {
         if (style < 0 || style >= Styles) return;
         Register();
-        MeltSprites(style);
-        Art(style, "a"); Art(style, "b"); PropSprites(style, false); PropSprites(style, true); GlowSprite(style); RedSprite();
-        _creep ??= ButtonIcons.Frames("abyss_rite_creep", CreepFrames, Ppu);
-        for (int k = 0; k < FrontWidth.Length; k++) VeilSprite($"abyss_veil_f{k}", FrontPivotX[k], FrontPivotY[k]);
-        for (int k = 0; k < SideLength.Length; k++) VeilSprite($"abyss_veil_s{k}", SidePivotX[k], SidePivotY[k]);
-        ButtonIcons.Load("abyss_hall_portrait", Ppu, FxMath.V2(0.5f, PortraitPivotY));
+        if (_prepared[style]) return;
+        _prepared[style] = true;
+        string n = $"abyss_hall_{StyleNames[style]}_";
+        Preload.Image("Icons", n + "melt", () => MeltSprites(style));
+        Preload.Image("Icons", n + "a", () => Art(style, "a"));
+        Preload.Image("Icons", n + "b", () => Art(style, "b"));
+        Preload.Image("Icons", n + "props_a", () => PropSprites(style, false));
+        Preload.Image("Icons", n + "props_b", () => PropSprites(style, true));
+        Preload.Image("Icons", n + "glow", () => GlowSprite(style));
+        Preload.Image("Icons", "abyss_hall_red", () => RedSprite());
+        Preload.Image("Icons", "abyss_rite_creep", () => _creep ??= ButtonIcons.Frames("abyss_rite_creep", CreepFrames, Ppu));
+        for (int k = 0; k < FrontWidth.Length; k++) Preload.Icon($"abyss_veil_f{k}", Ppu, FxMath.V2(FrontPivotX[k], FrontPivotY[k]));
+        for (int k = 0; k < SideLength.Length; k++) Preload.Icon($"abyss_veil_s{k}", Ppu, FxMath.V2(SidePivotX[k], SidePivotY[k]));
+        Preload.Icon("abyss_hall_portrait", Ppu, FxMath.V2(0.5f, PortraitPivotY));
     }
+    private static readonly bool[] _prepared = new bool[Styles];
 
     private static Sprite Art(int style, string part) => ButtonIcons.Load($"abyss_hall_{StyleNames[style]}_{part}", Ppu, FxMath.V2(BasePivotX, BasePivotY));
     private static Sprite GlowSprite(int style) => ButtonIcons.Load($"abyss_hall_{StyleNames[style]}_glow", Ppu / 4f, FxMath.V2(BasePivotX, BasePivotY));

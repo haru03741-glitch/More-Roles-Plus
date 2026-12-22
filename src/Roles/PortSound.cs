@@ -88,10 +88,31 @@ public static unsafe class PortSound
         }
     }
 
+    internal static string PackedRes(string name) => $"MoreRolesPlus.Resources.Sounds.{name}.mrps";
+    internal static bool Cached(string name) => Cache.TryGetValue(name, out var c) && c || Missing.Contains(name);
+
+    // data = ch 本が交互に並んだ点 (frames × ch 以上)
+    private static AudioClip Make(string name, Il2CppStructArray<float> data, int frames, int ch, int rate)
+    {
+        var clip = AudioClip.Create("MrpSound_" + name, frames, ch, rate, false);
+        clip.SetData(data, 0);
+        clip.hideFlags = HideFlags.HideAndDontSave;
+        return clip;
+    }
+
     private static AudioClip LoadPacked(string name)
     {
         if (!Native.MrpNative.Loaded) return null;
-        using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream($"MoreRolesPlus.Resources.Sounds.{name}.mrps");
+        string res = PackedRes(name);
+        if (Preload.Take(res) is { } ready)
+        {
+            var d = new Il2CppStructArray<float>((long)ready.W * ready.H);
+            long bytes = (long)ready.W * ready.H * sizeof(float);
+            Buffer.MemoryCopy((void*)ready.P, (void*)Il2Array.Data(d), bytes, bytes);
+            Preload.Free(ready);
+            return Make(name, d, ready.W, ready.H, 48000);
+        }
+        using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(res);
         if (s == null) return null;
         try
         {
@@ -106,18 +127,12 @@ public static unsafe class PortSound
             int ch = 0, frames;
             fixed (byte* p = b) frames = Native.MrpNative.SfxInfo(p, b.Length, &ch);
             if (frames <= 0 || ch < 1) return null;
-            var f = new float[frames * ch];
+            var data = new Il2CppStructArray<float>((long)frames * ch);
             int got;
+            // 本編側の配列へ直に戻す (1 点ずつの添字は 1 回ごとに interop を通る)
             fixed (byte* p = b)
-            fixed (float* o = f)
-                got = Native.MrpNative.SfxUnpack(p, b.Length, o, frames);
-            if (got <= 0) return null;
-            var data = new Il2CppStructArray<float>((long)got * ch);
-            for (int i = 0; i < got * ch; i++) data[i] = f[i];
-            var clip = AudioClip.Create("MrpSound_" + name, got, ch, 48000, false);
-            clip.SetData(data, 0);
-            clip.hideFlags = HideFlags.HideAndDontSave;
-            return clip;
+                got = Native.MrpNative.SfxUnpack(p, b.Length, (float*)Il2Array.Data(data), frames);
+            return got > 0 ? Make(name, data, got, ch, 48000) : null;
         }
         catch (Exception e)
         {
@@ -146,13 +161,9 @@ public static unsafe class PortSound
         }
         if (dataAt < 0 || bits != 16 || channels < 1) return null;
         int count = dataLen / 2;
-        var f = new float[count];
-        for (int i = 0; i < count; i++) f[i] = BitConverter.ToInt16(b, dataAt + i * 2) / 32768f;
         var data = new Il2CppStructArray<float>((long)count);
-        for (int i = 0; i < count; i++) data[i] = f[i];
-        var clip = AudioClip.Create("MrpSound_" + name, count / channels, channels, rate, false);
-        clip.SetData(data, 0);
-        clip.hideFlags = HideFlags.HideAndDontSave;
-        return clip;
+        float* f = (float*)Il2Array.Data(data);
+        for (int i = 0; i < count; i++) f[i] = BitConverter.ToInt16(b, dataAt + i * 2) / 32768f;
+        return Make(name, data, count / channels, channels, rate);
     }
 }

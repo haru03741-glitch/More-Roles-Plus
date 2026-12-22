@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_JPEG
@@ -153,6 +154,21 @@ MRP_API void mrp_cine_light(CineLightArgs* a)
     stbi_image_free(px);
     a->ok = 1;
 }
+
+// PNG / JPEG を展開する (4ch・下の行から = Unity のテクスチャの並び)。返り値は mrp_img_free で放す。読めなければ null
+MRP_API uint8_t* mrp_img_decode(const uint8_t* data, int32_t len, int32_t* w, int32_t* h)
+{
+    int iw, ih, n;
+    uint8_t* px = data && len > 0 ? stbi_load_from_memory(data, len, &iw, &ih, &n, 4) : nullptr;
+    if (!px) return nullptr;
+    const size_t row = (size_t)iw * 4;
+    for (int y = 0; y < ih / 2; y++) std::swap_ranges(px + y * row, px + (y + 1) * row, px + (ih - 1 - y) * row);
+    *w = iw;
+    *h = ih;
+    return px;
+}
+
+MRP_API void mrp_img_free(uint8_t* px) { stbi_image_free(px); }
 
 // 1 チャンネルの PNG (コマの一部を切り抜いた物) を全画面の 1 バイトの面へ広げる。切り抜きの外は fill。
 // 使い道 = 事前に描いたコマの不透明度・被害者より手前の物の割合 (Unity の R8 テクスチャへそのまま渡す・下の行から)

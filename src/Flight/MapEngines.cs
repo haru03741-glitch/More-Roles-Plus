@@ -28,6 +28,20 @@ internal static class MapEngines
     private static SpriteRenderer _src;
     private static int _gen = -1, _frame = -1;
 
+    // 絵を先に展開しておく (戦いの始まりは船の入れ替えと重なる)
+    internal static void Warm()
+    {
+        if (_engine && _hot[3]) return;
+        Fx.Preload.Image("MapArt", "skeld_engine", null);
+        Fx.Preload.Image("MapArt", "skeld_reactor", null);
+        for (int i = 0; i < 4; i++)
+        {
+            Fx.Preload.Image("MapArt", "skeld_jet_" + i, null);
+            Fx.Preload.Image("MapArt", "skeld_jet_hot_" + i, null);
+        }
+        Fx.Preload.Step(() => Load());
+    }
+
     private static bool Load()
     {
         if (_engine) return true;

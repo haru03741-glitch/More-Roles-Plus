@@ -101,7 +101,28 @@ struct City
     float propAt[6][2] = {}; // 種類ごとの最初の 1 つの位置 (確かめ用)
     int32_t towerMesh = -1;  // 電波塔の網目 (焼いた街だけ)
     int32_t cutStat[8] = {}; // 切る線で割った結果 (割った回数・断面の板・前の頂点・後の頂点・一番大きい網目・順の崩れ・割った面)
+    // 壊した棟の元の姿 (棟ごとに最初に触る時に 1 回だけ控える)。mrp_flt_city_reset がこれで無傷の街へ戻す
+    struct Saved { int32_t k; Bld bld; std::vector<V> v, lamp; std::vector<std::pair<int32_t, flt::CityBox>> box; };
+    std::vector<Saved> saved;
+    std::vector<uint8_t> touched;
 };
+
+// 棟 k を書き換える前に呼ぶ
+void Touch(City& c, int32_t k)
+{
+    if (c.touched.size() != c.bld.size()) c.touched.assign(c.bld.size(), 0);
+    if (c.touched[k]) return;
+    c.touched[k] = 1;
+    City::Saved s;
+    s.k = k;
+    s.bld = c.bld[k];
+    const std::vector<V>& v = c.mesh[s.bld.mesh].v;
+    s.v.assign(v.begin() + s.bld.v0, v.begin() + s.bld.v1);
+    if (s.bld.l1 > s.bld.l0) s.lamp.assign(c.lampMesh->v.begin() + s.bld.l0, c.lampMesh->v.begin() + s.bld.l1);
+    for (int32_t i = 0; i < (int32_t)c.box.size(); i++)
+        if (c.box[i].bld == k) s.box.push_back({ i, c.box[i] });
+    c.saved.push_back(std::move(s));
+}
 
 void AddBox(City& c, float x0, float z0, float x1, float z1, float y0, float y1, int bld)
 {
@@ -2616,6 +2637,7 @@ MRP_API int32_t mrp_flt_city_mark(void* p, int32_t k, int32_t burn, float t0)
 {
     City* c = (City*)p;
     if (!c || k < 0 || k >= (int32_t)c->bld.size()) return 0;
+    Touch(*c, k);
     const Bld& b = c->bld[k];
     Mesh& m = c->mesh[b.mesh];
     float cx = (b.mn[0] + b.mx[0]) * 0.5f, cz = (b.mn[2] + b.mx[2]) * 0.5f, H = b.mx[1] - b.mn[1];
@@ -2655,6 +2677,7 @@ MRP_API int32_t mrp_flt_city_topple(void* p, int32_t k, float t0, float hfrac, i
     if (!c || k < 0 || k >= (int32_t)c->bld.size()) return 0;
     Bld& b = c->bld[k];
     if (b.seam == 0) return 0;
+    Touch(*c, k);
     Mesh& m = c->mesh[b.mesh];
     float G = b.mn[1];
     float hb = b.seamY;
@@ -2822,6 +2845,7 @@ MRP_API int32_t mrp_flt_city_shatter(void* p, flt::World* w, int32_t k, float hf
     sh.dir[0] = cosf(ang); sh.dir[1] = sinf(ang);
     sh.layerH = layerH; sh.bld = k; sh.c0 = base; sh.c1 = base + total; sh.alive = 1; sh.splitLeft = (int)(total * 2.5f * ds); // 割れて増えるのは最初の数まで (余裕の小さい端末は減らす)
     sh.bitsLeft = (int)(total * 1.5f * ds);   // 地面を打った塊がまく細かい欠片と鉄筋の数の上限
+    Touch(*c, k);
     // 棟の元の形は隠す (k.w = -0.75 の頂点をシェーダが地面の下へ送る)・障害灯も消す
     for (int32_t i = b.v0; i < b.v1; i++) { V& v = c->mesh[b.mesh].v[i]; v.k[0] = 1; v.k[3] = -0.75f; }
     for (int32_t i = b.l0; i < b.l1; i++) c->lampMesh->v[i].uv[0] = 0;
@@ -2833,6 +2857,7 @@ MRP_API int32_t mrp_flt_city_flatten(void* p, int32_t k, float cut)
 {
     City* c = (City*)p;
     if (!c || k < 0 || k >= (int32_t)c->bld.size()) return 0;
+    Touch(*c, k);
     const Bld& b = c->bld[k];
     float H = b.mx[1] - b.mn[1];
     {
@@ -2893,8 +2918,8 @@ MRP_API void mrp_flt_city_fill(void* p, int32_t k, uint8_t* verts, int32_t* idx)
     City* c = (City*)p;
     if (!c || k < 0 || k >= (int32_t)c->mesh.size()) return;
     Mesh& m = c->mesh[k];
-    memcpy(verts, m.v.data(), m.v.size() * sizeof(V));
-    memcpy(idx, m.i.data(), m.i.size() * sizeof(int32_t));
+    if (verts) memcpy(verts, m.v.data(), m.v.size() * sizeof(V));
+    if (idx) memcpy(idx, m.i.data(), m.i.size() * sizeof(int32_t));
 }
 
 // 切る線で割った結果 (8 個: 割った回数・断面の板・前の頂点の数・後の頂点の数・一番大きい網目の頂点の数・順の崩れた面・割った面・予備)。確かめ用
@@ -2906,5 +2931,27 @@ MRP_API void mrp_flt_city_cut(void* p, int32_t* out)
 
 // 確かめ用: 次に作る焼いた街を切る線で割るか (0 = 割らない)
 MRP_API void mrp_flt_city_cut_on(int32_t on) { cut::g_on = on != 0; }
+
+// 壊した棟を全部元の姿へ戻す (街を組み直さずに使い回す)。out = 戻した棟の番号 (max 個まで)・戻り値 = 戻した棟の数。
+// 呼ぶ側は out の棟の頂点の範囲をメッシュへ写し直す。out が null なら数だけ返して何もしない
+MRP_API int32_t mrp_flt_city_reset(void* p, int32_t* out, int32_t max)
+{
+    City* c = (City*)p;
+    if (!c) return 0;
+    int32_t n = (int32_t)c->saved.size();
+    if (!out || max < n) return n;
+    for (int32_t i = 0; i < n; i++)
+    {
+        City::Saved& s = c->saved[i];
+        c->bld[s.k] = s.bld;
+        std::copy(s.v.begin(), s.v.end(), c->mesh[s.bld.mesh].v.begin() + s.bld.v0);
+        std::copy(s.lamp.begin(), s.lamp.end(), c->lampMesh->v.begin() + s.bld.l0);
+        for (auto& b : s.box) c->box[b.first] = b.second;
+        c->touched[s.k] = 0;
+        out[i] = s.k;
+    }
+    c->saved.clear();
+    return n;
+}
 
 MRP_API void mrp_flt_city_destroy(void* p) { delete (City*)p; }

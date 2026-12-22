@@ -49,14 +49,29 @@ internal static class OuterCity
 
     private static readonly object Owner = new();
 
+    private static bool _soon;
+
     // 毎フレーム (本編のカメラが人に付いた後・揺れを足す前)
     internal static void LateTick(float dt)
     {
+        // この後すぐ街を使う間 (儀式・乗り込み・映像・戦い) は、街を裏で組んで控えておく (使う時に画面を止めない)
+        bool soon = Battle.Active || Voyage.On || VoyageFilm.On || RiteFilm.On || Roles.Impostor.Abyss.RiteOn;
+        FlightCity.TickSpare(soon, dt);
+        if (soon != _soon)
+        {
+            _soon = soon;
+            if (!soon) Terrain.TerrainPark.Cool();
+            else
+            {
+                BattleWarm.Begin();
+                if (ShipSwap.Needed) Terrain.TerrainPark.Warm();
+            }
+        }
+        if (soon && !FlightCity.Active && MrpBundle.FlightReady) FlightCity.Prepare();
         if (!On)
         {
             if (!Battle.Active || Arena.Active)
             {
-                if (_readyAt >= 0f) FlightCity.DropPrepared();
                 _readyAt = -1f;
                 return;
             }

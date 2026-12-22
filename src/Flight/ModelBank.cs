@@ -85,25 +85,50 @@ internal static unsafe class ModelBank
         return Loaded[id];
     }
 
+    // 形の中身を裏の作業でほどいておき、できたら読む
+    internal static void Warm(int id)
+    {
+        if (id < 0 || id >= Names.Length || Failed[id] || Loaded[id] != null && Loaded[id].Mesh) return;
+        Warm(Names[id], () => Get(id));
+    }
+
+    // 大技の物を持つ形 (初めて大技を出した瞬間に読むと止まる)
+    internal static void WarmRite()
+    {
+        if (_rite == null || !_rite.Mesh) Warm("rite", () => GetRite());
+    }
+
+    private static void Warm(string name, Action use)
+    {
+        if (Reading.ContainsKey(name)) return;
+        var task = System.Threading.Tasks.Task.Run(() => Read(name));
+        Reading[name] = task;
+        Fx.Preload.Step(use, () => task.IsCompleted);
+    }
+    private static readonly System.Collections.Generic.Dictionary<string, System.Threading.Tasks.Task<byte[]>> Reading = new();
+
+    // 埋め込みの形の中身 (無ければ null)。ビルドで gzip にしてある (tools/pack-sounds.ps1)
+    private static byte[] Read(string name)
+    {
+        using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream($"MoreRolesPlus.Resources.Flight.{name}.mrpm");
+        if (s == null) return null;
+        using var raw = new MemoryStream((int)s.Length);
+        s.CopyTo(raw);
+        byte[] data = raw.ToArray();
+        if (data.Length <= 2 || data[0] != 0x1f || data[1] != 0x8b) return data;
+        using var gz = new System.IO.Compression.GZipStream(new MemoryStream(data), System.IO.Compression.CompressionMode.Decompress);
+        using var ms = new MemoryStream();
+        gz.CopyTo(ms);
+        return ms.ToArray();
+    }
+
     private static Model Load(string name)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         byte[] data;
-        using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream($"MoreRolesPlus.Resources.Flight.{name}.mrpm"))
-        {
-            if (s == null) { Plugin.Logger.LogError($"flight model not found: {name}"); return null; }
-            using var ms = new MemoryStream();
-            s.CopyTo(ms);
-            data = ms.ToArray();
-        }
-        // ビルドで gzip にして埋めてある (tools/pack-sounds.ps1)
-        if (data.Length > 2 && data[0] == 0x1f && data[1] == 0x8b)
-        {
-            using var gz = new System.IO.Compression.GZipStream(new MemoryStream(data), System.IO.Compression.CompressionMode.Decompress);
-            using var ms = new MemoryStream();
-            gz.CopyTo(ms);
-            data = ms.ToArray();
-        }
+        if (Reading.Remove(name, out var early)) data = early.GetAwaiter().GetResult();
+        else data = Read(name);
+        if (data == null) { Plugin.Logger.LogError($"flight model not found: {name}"); return null; }
         int o = 0;
         uint Magic() { uint v = BitConverter.ToUInt32(data, o); o += 4; return v; }
         int I() { int v = BitConverter.ToInt32(data, o); o += 4; return v; }
@@ -137,7 +162,8 @@ internal static unsafe class ModelBank
                 // CoffinPartBase は化物の周りの棺 (部品に乗らず、シェーダが棺ごとに動かす・版 8 だけ)
                 if (part < 0 || (part > partN && !(ver == 8 && part >= CoffinPartBase && part < RitePartEnd))) { Plugin.Logger.LogError($"flight model {name}: vertex part {part} > {partN}"); return null; }
             }
-            var tri = new int[inN];
+            var tris = new Il2CppStructArray<int>((long)inN);
+            int* tri = (int*)Il2Array.Data(tris);
             ushort* ix = (ushort*)(p + iOff);
             uint* ix32 = (uint*)(p + iOff);
             for (int i = 0; i < inN; i++)
@@ -164,7 +190,7 @@ internal static unsafe class ModelBank
             mesh.InternalSetVertexBufferData(0, (IntPtr)(p + vOff), 0, 0, vn, stride, MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices);
             if (vn > 65535) mesh.indexFormat = IndexFormat.UInt32;
             // 添字は一度だけなので Mesh.triangles で渡す (添字バッファの直書きと SetSubMesh は削られた本編に無いことがある)
-            mesh.triangles = tri;
+            mesh.triangles = tris;
             // 動く部品 (開く翼・回る板) が外へ出ても消えないよう、範囲を広めに取る
             mesh.bounds = new Bounds((mn + mx) * 0.5f, (mx - mn) * 1.4f);
             // 版 8 (棺の編隊・大技の物を持つ形): 普段は巣の上の編隊 (形の座標で上へ約 1000・横へ約 700) まで。

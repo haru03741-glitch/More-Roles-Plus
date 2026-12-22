@@ -112,7 +112,8 @@ internal static class TerrainWarm
         if (_ship != ship) { Begin(ship); if (!need) _stage = GcStage; }
         var client = AmongUsClient.Instance;
         bool freePlay = client && client.NetworkMode == NetworkModes.FreePlay; // フリープレイはイントロが無い
-        if (freePlay || UnityEngine.Time.unscaledDeltaTime >= LongFrameSec) RunAll();
+        // 化物との戦いで船を替えた時もイントロは無い: 映像から切り替わる所 (もともと止まる所) でまとめて済ませる
+        if (freePlay || Flight.ShipSwap.Active || UnityEngine.Time.unscaledDeltaTime >= LongFrameSec) RunAll();
     }
 
     // イントロの頭 (IntroCutscene.CoBegin の前置き・GC の先回しの直前) から呼ぶ

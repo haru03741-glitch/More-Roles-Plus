@@ -494,6 +494,14 @@ internal static partial class CrewFlip
         return null;
     }
 
+    // 絵を先に読んでおく (初めて動く瞬間に読むと止まる)
+    internal static void Warm(string name)
+    {
+        foreach (var c in Clips)
+            if (c.Name == name && c.Prefix == null && !(c.Sprites != null && c.Sprites.Length > 0 && c.Sprites[0]))
+                Preload.Image("Icons", "crewflip_" + name, () => Load(c));
+    }
+
     private static bool Load(Clip c)
     {
         if (c.Sprites != null && c.Sprites.Length > 0 && c.Sprites[0]) return true;
