@@ -30,7 +30,8 @@ internal static class Voyage
     private static int _noticed;
     private static readonly HashSet<byte> Boarded = new();
     private static readonly HashSet<byte> Lost = new();
-    private static bool _asked;
+    private const double AskEvery = 0.4;   // 乗った扱いが届くまで申し出直す間隔
+    private static double _askAt;
     private static bool _airship;
     private static float Sec => _airship ? AirshipSec : BoardSec;
 
@@ -86,7 +87,7 @@ internal static class Voyage
         _airship = IsAirship(ShipStatus.Instance);
         _end = FlightWire.Mono() + Sec;
         _closed = false;
-        _asked = false;
+        _askAt = 0;
         _noticed = 0;
         _shipGen = Terrain.GameClock.ShipGen;
         Boarded.Clear();
@@ -129,10 +130,11 @@ internal static class Voyage
         if (_shipGen != Terrain.GameClock.ShipGen || !ShipStatus.Instance) { Stop(); MapMelt.Stop(); return; }
         double now = FlightWire.Mono();
         var lp = PlayerControl.LocalPlayer;
-        // 自分が乗り込む所に入った: ホストへ申し出る (ホストが決めて配る)
-        if (lp && Runs(lp) && !Boarded.Contains(lp.PlayerId) && !_asked && now < _end && Inside(lp))
+        // 自分が乗り込む所に入った: ホストへ申し出る (ホストが決めて配る)。
+        // 入った瞬間は、ホストの画面の自分がまだ外にいて断られるので、乗った扱いが届くまで申し出直す
+        if (lp && Runs(lp) && !Boarded.Contains(lp.PlayerId) && now >= _askAt && now < _end && Inside(lp))
         {
-            _asked = true;
+            _askAt = now + AskEvery;
             if (AmongUsClient.Instance.AmHost) HostBoard(lp);
             else BoardAsk.Send(lp.PlayerId);
         }
@@ -157,6 +159,8 @@ internal static class Voyage
             foreach (var p in PlayerControl.AllPlayerControls)
             {
                 if (!Runs(p) || Boarded.Contains(p.PlayerId)) continue;
+                // 締め切りの間際に入って申し出が届いていない人も、船の中にいれば乗せる
+                if (Inside(p)) { BoardCall.Send(p.PlayerId); OnBoard(p.PlayerId); continue; }
                 LostCall.Send(p.PlayerId);
                 OnLost(p.PlayerId);
             }
@@ -169,7 +173,11 @@ internal static class Voyage
     private static void HostBoard(PlayerControl p)
     {
         if (!On || _closed || !Runs(p) || Boarded.Contains(p.PlayerId)) return;
-        if (!Inside(p) && !(p.isDummy)) return;
+        if (!Inside(p) && !p.isDummy)
+        {
+            Plugin.Logger.LogInfo($"[Voyage] board refused {p.PlayerId}: outside on host");
+            return;
+        }
         BoardCall.Send(p.PlayerId);
         OnBoard(p.PlayerId);
     }
