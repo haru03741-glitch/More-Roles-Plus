@@ -328,6 +328,8 @@ struct World
     float debrisMs;                 // 確かめ用: 最後の刻みの塊の物理の時間
     float debrisAcc;                // 塊の物理は 30 Hz で回す (刻みを溜める)
     int32_t dirtyLo, dirtyHi;       // このフレームに頂点を書き直す塊の範囲 [lo, hi) (変わった塊だけを上げる)
+    uint8_t dirty[MaxChunks];       // 塊ごとの印 (範囲の中でも、変わった塊だけを書く)
+    uint32_t debrisId;              // 場面ごとの番号 (形の控えが前の場面の物でないか)
     int32_t cornerN;                // 角を控えた塊の数 (動かない塊の角は作った時と割った時だけ控える)
     CarFire carFire[MaxCarFires];
     int32_t carFireNext;
@@ -378,6 +380,7 @@ inline void MarkChunks(World* w, int lo, int hi)
 {
     if (lo < w->dirtyLo) w->dirtyLo = lo;
     if (hi > w->dirtyHi) w->dirtyHi = hi;
+    for (int i = lo; i < hi; i++) w->dirty[i] = 1;
     w->chunkDirty = 1;
 }
 

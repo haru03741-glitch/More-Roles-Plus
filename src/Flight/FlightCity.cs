@@ -34,7 +34,7 @@ internal static unsafe class FlightCity
     private static delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, float, int, int> _shatter;
     private static delegate* unmanaged[Cdecl]<IntPtr, int*, void> _cut;
     private static delegate* unmanaged[Cdecl]<int, void> _cutOn;
-    private static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int> _debrisVerts;
+    private static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int, int> _debrisVerts;
     private static delegate* unmanaged[Cdecl]<IntPtr, int, float> _debrisTop;
     private static delegate* unmanaged[Cdecl]<IntPtr, float*, void> _debrisStat;
     private static delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int> _debrisBake;
@@ -93,7 +93,7 @@ internal static unsafe class FlightCity
             _shatter = (delegate* unmanaged[Cdecl]<IntPtr, IntPtr, int, float, int, int>)Need("mrp_flt_city_shatter");
             _cut = (delegate* unmanaged[Cdecl]<IntPtr, int*, void>)Need("mrp_flt_city_cut");
             _cutOn = (delegate* unmanaged[Cdecl]<int, void>)Need("mrp_flt_city_cut_on");
-            _debrisVerts = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int>)Need("mrp_flt_debris_verts");
+            _debrisVerts = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int, int>)Need("mrp_flt_debris_verts");
             _debrisTop = (delegate* unmanaged[Cdecl]<IntPtr, int, float>)Need("mrp_flt_debris_top");
             _debrisStat = (delegate* unmanaged[Cdecl]<IntPtr, float*, void>)Need("mrp_flt_debris_stat");
             _debrisBake = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int*, int>)Need("mrp_flt_debris_bake");
@@ -1062,6 +1062,7 @@ internal static unsafe class FlightCity
     // 16 ビットの添字に収めるため、網目は MeshChunks 個の塊ごとに分ける。
     // 塊の動きは端末ごとの物理なので、どの塊がどこへ落ちるかは画面ごとに少し違う (当たりの箱は残った切り株の高さへ下げるだけ)
     private const int DebrisCap = 1536; // C++ の MaxChunks と同じ
+    private const int DebrisRuns = 32;  // 1 フレームに分けて上げる区間の数
     // 1 枚の網目の塊の数 (塊 1 つの頂点の数は C++ が決める・16 ビットの添字に収まる 65535 頂点まで)
     private static int MeshChunks => 65535 / _vpc;
     private static int _vpc, _faceV; // 塊 1 つの頂点の数・面 1 枚の枠の頂点の数 (C++ が決める)
@@ -1153,15 +1154,18 @@ internal static unsafe class FlightCity
     private static void TickDebris(float dt)
     {
         if (_debrisMeshes == null || _world == IntPtr.Zero) return;
-        // 変わった塊の範囲だけを、かかる網目ごとに上げる (止まった塊と建った塊の頂点は上げ直さない)
-        int lo = 0;
-        int hi = _debrisVerts(_world, _debrisBuf, DebrisCap, &lo);
-        for (int m = 0; hi > lo && m < _debrisMeshes.Length; m++)
+        // 変わった塊の区間だけを、かかる網目ごとに上げる (止まった塊と建った塊の頂点は上げ直さない)
+        int* runs = stackalloc int[DebrisRuns * 2];
+        int rn = _debrisVerts(_world, _debrisBuf, DebrisCap, runs, DebrisRuns);
+        for (int r = 0; r < rn; r++)
         {
-            int c0 = m * MeshChunks, a = Math.Max(lo, c0), b = Math.Min(hi, c0 + MeshChunks);
-            if (b <= a) continue;
-            _debrisMeshes[m].InternalSetVertexBufferData(0, (IntPtr)(_debrisBuf + (long)a * _vpc * Stride), 0, (a - c0) * _vpc, (b - a) * _vpc, Stride,
-                MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers | MeshUpdateFlags.DontResetBoneBounds);
+            int lo = runs[r * 2], hi = runs[r * 2 + 1];
+            for (int m = lo / MeshChunks; m < _debrisMeshes.Length && m * MeshChunks < hi; m++)
+            {
+                int c0 = m * MeshChunks, a = Math.Max(lo, c0), b = Math.Min(hi, c0 + MeshChunks);
+                _debrisMeshes[m].InternalSetVertexBufferData(0, (IntPtr)(_debrisBuf + (long)a * _vpc * Stride), 0, (a - c0) * _vpc, (b - a) * _vpc, Stride,
+                    MeshUpdateFlags.DontRecalculateBounds | MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontNotifyMeshUsers | MeshUpdateFlags.DontResetBoneBounds);
+            }
         }
         _debrisCutT -= dt;
         if (_debrisCutT > 0f) return;

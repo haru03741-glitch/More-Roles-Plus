@@ -3978,6 +3978,9 @@ void DebrisWorld(World* w, int ai)
     if (c)
     {
         float R = len(ld(a.h));
+        // 角 cs は元の中心 o から R の所にある: 中心が箱から R より離れていれば、どの角も箱に入らない (少し余裕を足して丸めの分を逃がす)
+        const V3 o = (cs[0] + cs[7]) * 0.5f;
+        const float far = R * 1.001f + 0.05f;
         int i0, j0, i1, j1;
         if (a.p[1] - R < c->top && CityCells(c, a.p[0] - R, a.p[2] - R, a.p[0] + R, a.p[2] + R, i0, j0, i1, j1))
             for (int j = j0; j <= j1; j++)
@@ -3989,6 +3992,8 @@ void DebrisWorld(World* w, int ai)
                         const CityBox& bx = c->box[c->item[t]];
                         if (bx.bld == a.bld || bx.bld == -2) continue;
                         if (bx.mx[1] < a.p[1] - R) continue;
+                        float ox, oz; CityToBox(bx, o.x, o.z, ox, oz);
+                        if (ox < bx.mn[0] - far || ox > bx.mx[0] + far || oz < bx.mn[2] - far || oz > bx.mx[2] + far || o.y < bx.mn[1] - far || o.y > bx.mx[1] + far) continue;
                         for (int q = 0; q < 8; q++)
                         {
                             float lx, lz; CityToBox(bx, cs[q].x, cs[q].z, lx, lz);
@@ -4159,6 +4164,10 @@ void StepDebris(World* w, float dt)
                     for (int j = head[key(x, y, z)]; j >= 0; j = next[j])
                     {
                         if (j == i) continue;
+                        // 囲いの箱が重ならない塊 (ほとんど) を、塊の中身を読む前に落とす。a の箱は割れると変わるので毎回読む
+                        const float* ba = g_aabb[i];
+                        const float* bb = g_aabb[j];
+                        if (ba[0] > bb[3] || bb[0] > ba[3] || ba[1] > bb[4] || bb[1] > ba[4] || ba[2] > bb[5] || bb[2] > ba[5]) continue;
                         Chunk& b = w->chunk[j];
                         // 動く塊どうしは片方 (番号の小さい方) からだけ見る
                         if (b.state == 1 && j < i) continue;
@@ -5168,6 +5177,8 @@ MRP_API World* mrp_flt_create(uint32_t seed)
     World* w = new (std::nothrow) World;
     if (!w) return nullptr;
     memset(w, 0, sizeof(World));
+    static uint32_t worlds = 0;
+    w->debrisId = ++worlds;
     w->rng = seed ? seed : 1u;
     w->camQ[3] = 1;
     w->fxScale = 1.0f;
@@ -5195,7 +5206,6 @@ MRP_API void mrp_flt_ruin(World* w, const float* c, float hx, float hz, float H,
 // 塊の頂点を街の頂点と同じ 44 バイトの形で書く (1 塊 6 面 × 4 頂点・添字は C# が四角ごとに 0 1 2 0 2 3 で張る)。
 // 外に面した壁は窓の壁 (uv = 割れた時の向きで測った壁に沿った長さ・地面からの高さ × 窓の縦の倍率)・屋上は屋上・
 // 割れ目と底は焼けた瓦礫の色 (崩れ k.x = -2)。窓は建っている塊と落ちている塊で点き (k.x = -0.5)、止まると消える (-1.2)。
-// 変わった塊の範囲 [*lo, 戻り値) だけを書く (残りの頂点は前に書いた物のまま)。変わった塊が無いフレームは -1 を返す
 // 塊 1 つの頂点 (街と同じ 44 バイト)。面の枠 DebrisFaces 個 × 頂点 DebrisFaceV 個で、各面は枠の 0 番を要にした扇で描く
 // (添字は決まった形なので毎フレーム書き直さない・使わない枠の頂点は最後の頂点に重ねて潰す)。
 // 建っている塊は箱のまま (割れる前の棟と見た目がつながる)。外れた塊は、内側だった面 (棟の中に面していた面) の側を
@@ -5317,11 +5327,49 @@ static int DebrisShape(const Chunk& c, DebrisPoly* out)
     return pn;
 }
 
-static void ChunkVerts(const Chunk& c, DebrisCV* v)
+// 塊の形の控え: 落ちている塊は位置と向きしか変わらないので、欠け方・模様の座標・材質は作り直さない。
+// key = 頂点の中身を決める値のうち位置と向き以外の全部。同じなら、前に書いた頂点の位置と法線だけを書き直す
+struct DebrisKey { float h[3], p0[3], rc, rs, vs, ground; int32_t state; uint8_t col[4], faces, seed[3]; };
+static_assert(sizeof(DebrisKey) == 52, "no padding (memcmp)");
+struct DebrisForm { DebrisKey key; uint8_t valid, pn, n[DebrisFaces]; V3 nl[DebrisFaces], lc[DebrisFaces][DebrisFaceV]; };
+static DebrisForm g_form[MaxChunks];
+static uint32_t g_formOwner = 0;
+
+static DebrisKey KeyOf(const Chunk& c)
+{
+    DebrisKey k;
+    memcpy(k.h, c.h, 12); memcpy(k.p0, c.p0, 12);
+    k.rc = c.rc; k.rs = c.rs; k.vs = c.vs; k.ground = c.ground; k.state = c.state;
+    memcpy(k.col, c.col, 4); k.faces = c.faces; memcpy(k.seed, c.seed, 3);
+    return k;
+}
+
+// 控えの形を今の位置と向きへ置く (計算は ChunkVerts と同じ式)
+static void MoveVerts(const Chunk& c, const DebrisForm& f, DebrisCV* v)
+{
+    Q4 q = ldq(c.q);
+    V3 p = ld(c.p);
+    for (int fi = 0; fi < f.pn; fi++)
+    {
+        DebrisCV* fv = v + fi * DebrisFaceV;
+        V3 nw = rot(q, f.nl[fi]), wp = p;
+        int8_t nx = (int8_t)(nw.x * 127), ny = (int8_t)(nw.y * 127), nz = (int8_t)(nw.z * 127);
+        for (int k = 0; k < DebrisFaceV; k++)
+        {
+            if (k < f.n[fi]) wp = p + rot(q, f.lc[fi][k]); // 使わない枠は最後の角に重ねる
+            DebrisCV& x = fv[k];
+            x.p[0] = wp.x; x.p[1] = wp.y; x.p[2] = wp.z;
+            x.n[0] = nx; x.n[1] = ny; x.n[2] = nz;
+        }
+    }
+}
+
+static void ChunkVerts(const Chunk& c, DebrisCV* v, DebrisForm* form = nullptr)
 {
     if (c.state == 3) { memset(v, 0, sizeof(DebrisCV) * DebrisVPC); return; }
     DebrisPoly poly[DebrisFaces + 3];
     int pn = DebrisShape(c, poly);
+    if (form) form->pn = (uint8_t)(pn < DebrisFaces ? pn : DebrisFaces);
     Q4 q = ldq(c.q);
     V3 p = ld(c.p), h = ld(c.h);
     bool loose = c.state != 0, still = c.state == 2;
@@ -5330,9 +5378,11 @@ static void ChunkVerts(const Chunk& c, DebrisCV* v)
         DebrisCV* fv = v + fi * DebrisFaceV;
         if (fi >= pn) { memset(fv, 0, sizeof(DebrisCV) * DebrisFaceV); continue; }
         const DebrisPoly& P = poly[fi];
+        if (form) form->n[fi] = (uint8_t)P.n;
         // 面の向き (塊の中・割れた時の向き)。大きさで割った座標の面なので、法線は大きさで割り戻す
         V3 nl = norm(v3(P.nrm.x / h.x, P.nrm.y / h.y, P.nrm.z / h.z), v3(0, 1, 0));
         V3 nw = rot(q, nl);
+        if (form) form->nl[fi] = nl;
         V3 np = v3(c.rc * nl.x - c.rs * nl.z, nl.y, c.rs * nl.x + c.rc * nl.z);
         bool outside = P.face < 6 && ((c.faces >> P.face) & 1);
         bool flat = fabsf(nl.y) > 0.7f;
@@ -5352,6 +5402,7 @@ static void ChunkVerts(const Chunk& c, DebrisCV* v)
         {
             V3 lc = P.p[k < P.n ? k : P.n - 1];
             lc = v3(lc.x * h.x, lc.y * h.y, lc.z * h.z);
+            if (form) form->lc[fi][k] = lc;
             V3 wp = p + rot(q, lc);
             V3 c0 = v3(c.p0[0] + c.rc * lc.x - c.rs * lc.z, c.p0[1] + lc.y, c.p0[2] + c.rs * lc.x + c.rc * lc.z);
             DebrisCV& x = fv[k];
@@ -5375,9 +5426,11 @@ static void ChunkVerts(const Chunk& c, DebrisCV* v)
 MRP_API int32_t mrp_flt_debris_vpc() { return DebrisVPC; }
 MRP_API int32_t mrp_flt_debris_facev() { return DebrisFaceV; }
 
-MRP_API int32_t mrp_flt_debris_verts(World* w, uint8_t* out, int32_t cap, int32_t* lo)
+// 変わった塊の頂点だけを out へ書き、書いた区間を runs へ [始め, 終わり) の組で返す (間が狭い区間はまとめる・maxRuns 組まで)。
+// 戻り値 = 区間の数 (変わった塊が無ければ 0)。out は場面の間ずっと同じ場所を渡す (書かない塊は前の中身のまま使う)
+MRP_API int32_t mrp_flt_debris_verts(World* w, uint8_t* out, int32_t cap, int32_t* runs, int32_t maxRuns)
 {
-    if (!w || !w->chunkDirty) return -1;
+    if (!w || !w->chunkDirty || maxRuns < 1) return 0;
     w->chunkDirty = 0;
     int i0 = w->dirtyLo < 0 ? 0 : w->dirtyLo, i1 = w->dirtyHi;
     w->dirtyLo = MaxChunks; w->dirtyHi = 0;
@@ -5385,14 +5438,36 @@ MRP_API int32_t mrp_flt_debris_verts(World* w, uint8_t* out, int32_t cap, int32_
     int n = w->chunkN < cap ? w->chunkN : cap;
     // 瓦礫へ移して詰めた後は、空いた後ろの枠も消す (範囲は前の数まで)
     if (i1 > cap) i1 = cap;
-    if (i0 >= i1) return -1;
-    *lo = i0;
+    if (g_formOwner != w->debrisId)
+    {
+        g_formOwner = w->debrisId;
+        for (DebrisForm& f : g_form) f.valid = 0;
+    }
+    const int Gap = 6; // 1 区間の転送の手間は、塊いくつか分の転送と同じくらい
+    int rn = 0;
     for (int i = i0; i < i1; i++)
     {
-        if (i >= n) { memset(o + i * DebrisVPC, 0, sizeof(DebrisCV) * DebrisVPC); continue; }
-        ChunkVerts(w->chunk[i], o + i * DebrisVPC);
+        if (!w->dirty[i]) continue;
+        w->dirty[i] = 0;
+        DebrisCV* v = o + i * DebrisVPC;
+        DebrisForm& f = g_form[i];
+        if (i >= n) { memset(v, 0, sizeof(DebrisCV) * DebrisVPC); f.valid = 0; }
+        else
+        {
+            const Chunk& c = w->chunk[i];
+            DebrisKey key = KeyOf(c);
+            if (f.valid && memcmp(&key, &f.key, sizeof(key)) == 0) MoveVerts(c, f, v);
+            else
+            {
+                ChunkVerts(c, v, &f);
+                f.key = key;
+                f.valid = c.state != 3;
+            }
+        }
+        if (rn > 0 && (i - runs[rn * 2 - 1] < Gap || rn == maxRuns)) runs[rn * 2 - 1] = i + 1;
+        else { runs[rn * 2] = i; runs[rn * 2 + 1] = i + 1; rn++; }
     }
-    return i1;
+    return rn;
 }
 
 // 崩れ終わった棟の塊を、動かない瓦礫の網目へ移して枠を空ける。棟のどの塊も落ちていない (止まった・建ったまま・地面の下へ消えた)
@@ -5466,9 +5541,7 @@ MRP_API int32_t mrp_flt_debris_bake(World* w, uint8_t* out, int32_t cap, int32_t
     if (freed) *freed = n - m;
     w->chunkN = m;
     w->cornerN = 0;
-    w->chunkDirty = 1;
-    w->dirtyLo = 0;
-    w->dirtyHi = n;
+    MarkChunks(w, 0, n);
     return take;
 }
 
