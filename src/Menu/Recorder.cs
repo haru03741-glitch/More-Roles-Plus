@@ -151,7 +151,7 @@ internal static unsafe class Recorder
             Directory.CreateDirectory(Folder);
             _path = Path.Combine(Folder, $"MRP_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
 #if !ANDROID
-            _rt = new RenderTexture(w, h, 0, RenderTextureFormat.BGRA32) { name = "MrpRecord" };
+            _rt = new RenderTexture(w, h, 0, RenderTextureFormat.BGRA32) { name = "MrpRecord", hideFlags = HideFlags.HideAndDontSave };
             _rt.Create();
 #endif
             fixed (char* p = _path)
