@@ -13,6 +13,7 @@ internal static class RulesHooks
     internal static void OnShipStart()
     {
         _meeting = false;
+        Net.SlowStart.Drop(); // 船が出たので、先に読み込んだ分は手放す (選ぶ画面などが同じ船を読み込む前に)
         MapRules.ShipMap = MapRules.MapId;
         Run("devices", Devices.OnShipStart);
         Run("sabotage rules", SabotageRules.OnShipStart);
@@ -34,6 +35,7 @@ internal static class RulesHooks
         RandomSpawn.Tick();
         RandomSpawn.TickAirship();
         SelectSpawn.Tick();
+        Net.SlowStart.Tick();
         Flight.ShipSwap.Tick();
         Flight.Voyage.Tick();
         MapGimmicks.Tick();
