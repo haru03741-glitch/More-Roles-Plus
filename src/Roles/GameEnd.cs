@@ -812,6 +812,13 @@ internal static class NeutralTaskPatch
 {
     public static void Prefix()
     {
+        // 前の役職で外した印を戻す (第三陣営からクルーへ替わっても、本編の役職が同じなら入れ物が作り直されず、数えないままになる)
+        foreach (var role in RoleState.All)
+        {
+            if (!role.TasksCount || !role.Player) continue;
+            var rb = role.Player.Data?.Role;
+            if (rb && rb.TeamType == RoleTeamTypes.Crewmate) rb.TasksCountTowardProgress = true;
+        }
         foreach (var role in RoleState.All)
         {
             if (role.TasksCount || !role.Player) continue;
