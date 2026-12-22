@@ -80,6 +80,11 @@ internal static class ShipSwap
         {
             foreach (var a in _ambientShip.GetComponentsInChildren<AmbientSoundPlayer>(true))
                 if (a && a.isActiveAndEnabled) a.Start();
+            // 壁で遮られる音 (ポーラスの掘削機など) と、決まった床の上だけの音 (屋外・溶岩) は別の部品が鳴らしている
+            foreach (var a in _ambientShip.GetComponentsInChildren<RaycastAmbientSoundPlayer>(true))
+                if (a && a.isActiveAndEnabled) a.Start();
+            foreach (var a in _ambientShip.GetComponentsInChildren<TagAmbientSoundPlayer>(true))
+                if (a && a.isActiveAndEnabled) a.Start();
             Plugin.Logger.LogInfo("[ShipSwap] ambient sounds restarted");
             _ambientShip = null;
         }
