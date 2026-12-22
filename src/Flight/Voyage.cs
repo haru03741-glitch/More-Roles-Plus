@@ -16,6 +16,7 @@ internal static class Voyage
 {
     internal const float BoardSec = 20f;   // 乗り込める時間
     internal const float AirshipSec = 26f; // エアシップは広いので長め
+    private const double CloseSlack = 0.4; // 時間が来てから、ホストが締め切るまで
     private const float LostSec = 1.6f;    // 粒になって消え始めてから倒れるまで
     private const float AfterSec = 2.4f;   // 時間が来てから映像を始めるまで (乗り遅れた人が消えきる)
 
@@ -116,7 +117,7 @@ internal static class Voyage
     private static bool Inside(PlayerControl p)
     {
         var r = Room();
-        return p && r && r.roomArea && r.roomArea.OverlapPoint(p.GetTruePosition());
+        return p && r && PortKit.InRoom(r, p);
     }
 
     private static string RoomName(SystemTypes room) =>
@@ -152,8 +153,11 @@ internal static class Voyage
             else if (left <= 5 && _noticed < 2) { _noticed = 2; PortKit.Notice(new Text("Voyage.Left").With("s", left).ToString()); Hearing.Self("hall_orin", 0.5f); }
         }
         if (!AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
+        // ホスト: 深淵がいなくなった (切断など)。呼ぶ化物がいないので、乗り込みをやめてマップを元に戻す
+        if (!PortKit.Alive(PortKit.ById(_abyss))) { HostCancel(); return; }
         // ホスト: 時間が来たら、乗っていない人を粒にする
-        if (!_closed && now >= _end)
+        // (間際に入った人の申し出が届くまで少し待ってから締め切る)
+        if (!_closed && now >= _end + CloseSlack)
         {
             _closed = true;
             foreach (var p in PlayerControl.AllPlayerControls)
@@ -227,16 +231,40 @@ internal static class Voyage
         if (!On) return;
         var abyss = PortKit.ById(_abyss);
         var husk = _husk;
+        // 誰も乗れなかった: 戦う人がいないので、旅の映像と戦いを通さずに化物の勝ちで終える
+        bool nobody = !GameEnd.Held && !Battle.AnyFighter(_abyss);
         FinishCall.Send(0);
         Stop();
         Annex.HostShut();
+        if (nobody)
+        {
+            Plugin.Logger.LogInfo("[Voyage] nobody boarded -> monster wins");
+            GameEnd.WinBySabotage(BattlePledge.MonsterResult());
+            return;
+        }
         if (VoyageFilm.HostBegin(_abyss, husk)) return;
         string no = abyss ? Battle.HostStart(abyss, husk) : "no abyss";
         if (no != null) Plugin.Logger.LogWarning($"[Voyage] battle refused: {no}");
     }
 
     private static readonly RemoteCall<byte> FinishCall = new("Voyage.Finish", Route.HostToAll,
-        (w, v) => w.Write(v), r => r.ReadByte(), (_, _) => Stop());
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => { if (v == 1) Cancel(); else Stop(); });
+
+    private static void HostCancel()
+    {
+        FinishCall.Send(1);
+        Cancel();
+        Annex.HostShut();
+    }
+
+    // 戦いへ進まずにやめる: 溶けたマップも元に戻す
+    private static void Cancel()
+    {
+        Stop();
+        MapMelt.Stop();
+        Rules.GameRules.ShowReport();
+        Plugin.Logger.LogInfo("[Voyage] canceled");
+    }
 
     // 乗り込みを終える (戦いが始まる・試合が替わった)。乗った人の姿と動きを戻す (戦いは全員をスケルドへ運ぶ)
     internal static void Stop()

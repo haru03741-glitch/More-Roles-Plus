@@ -504,6 +504,23 @@ public static class PortKit
 
     public static bool Alive(PlayerControl p) => p && p.Data != null && !p.Data.IsDead && !p.Data.Disconnected;
 
+    // その部屋の中にいるか。ほかの人の体は手元では少し遅れて動くので、本人が中にいても外に見えることがある
+    // (本人の申し出をホストが確かめる時に断らないよう、ほかの人は部屋の縁から RoomSlack まで中と見る)
+    private const float RoomSlack = 0.6f;
+    public static bool InRoom(PlainShipRoom room, PlayerControl p)
+    {
+        if (!room || !room.roomArea || !p) return false;
+        var at = p.GetTruePosition();
+        if (room.roomArea.OverlapPoint(at)) return true;
+        if (p.AmOwner) return false;
+        for (int i = 0; i < 8; i++)
+        {
+            float x = i is 0 or 1 or 7 ? 1f : i is 3 or 4 or 5 ? -1f : 0f, y = i is 1 or 2 or 3 ? 1f : i is 5 or 6 or 7 ? -1f : 0f;
+            if (room.roomArea.OverlapPoint(at + new Vector2(x, y) * (x != 0f && y != 0f ? RoomSlack * 0.7071f : RoomSlack))) return true;
+        }
+        return false;
+    }
+
     // 勝敗で生きている人として数えるか (囚われの人は後で戻るので数える)。能力・見え方・狙えるかは Alive のまま
     public static bool Counted(PlayerControl p) => p && p.Data != null && !p.Data.Disconnected && (!p.Data.IsDead || Captive.Is(p.PlayerId));
 }

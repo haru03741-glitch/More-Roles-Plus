@@ -655,7 +655,7 @@ internal static class Battle
     }
 
     private static bool CanSit(PlayerControl p) =>
-        SeatPid < 0 && PortKit.Alive(p) && p.PlayerId != AbyssId && !p.inVent && InNav(p.GetTruePosition());
+        SeatPid < 0 && PortKit.Alive(p) && p.PlayerId != AbyssId && !p.inVent && InNav(p);
 
     private static bool CanTouch(PlayerControl p)
     {
@@ -668,6 +668,7 @@ internal static class Battle
 
     private static PlainShipRoom _nav;
     private static int _navKey = -1;
+    internal static bool InNav(PlayerControl p) => InNav(p.GetTruePosition()) || (!p.AmOwner && _nav && PortKit.InRoom(_nav, p));
     internal static bool InNav(Vector2 at)
     {
         // 舞台 (本物の船か複製) が替わった時だけ探し直す
@@ -685,7 +686,7 @@ internal static class Battle
     internal static bool SeatRoomSpot(Vector2 from, out Vector2 root)
     {
         root = default;
-        InNav(default);
+        InNav(default(Vector2));
         if (!_nav) return false;
         var b = _nav.roomArea.bounds;
         for (int i = 0; i < 40; i++)
@@ -756,6 +757,7 @@ internal static class Battle
         Fx.MrpBundle.WantHull();
         Terrain.SolidMap.Ensure(); // ひびの道筋と落ちる欠片が歩ける所の地図を見る
         _drainAt = FlightWire.Mono() + DrainGrace;
+        _emptyAt = FlightWire.Mono() + DrainGrace;
         Plugin.Logger.LogInfo($"battle: start abyss={abyss} sec={sec}");
         _alarmAt = 0;
         PortKit.Notice(new Text("Battle.Started"));
@@ -1083,11 +1085,25 @@ internal static class Battle
         if (!PortKit.Alive(PortKit.ById(AbyssId))) { HostEnd(EndReason.AbyssGone); return; }
         if (SeatPid >= 0 && !PortKit.Alive(PortKit.ById((byte)SeatPid))) HostSeat(-1);
         if (now >= _endsAt) { HostEnd(EndReason.Timeout); return; }
+        // 戦える人が 1 人もいなくなったら、船体が尽きるのを待たずに化物の勝ち (棺から起き上がる途中の人がいる間は待つ)
+        if (GameEnd.Held || MeetingHud.Instance || Captive.AnyRising || AnyFighter(AbyssId)) _emptyAt = now + EmptyGrace;
+        else if (now >= _emptyAt) { HostEnd(EndReason.HullDestroyed); return; }
         BattleSeat.HostTick();
         BattleBlight.HostTick(now);
         HullStress.HostTick(now);
         HostDrain(now);
         HostGun(now);
+    }
+
+    private static double _emptyAt;
+    private const double EmptyGrace = 3.0;
+
+    // 化物と戦える人 (生きていて、深淵でも化物に与した人でもない) がいるか
+    internal static bool AnyFighter(byte abyss)
+    {
+        foreach (var p in PlayerControl.AllPlayerControls)
+            if (p && p.PlayerId != abyss && PortKit.Alive(p) && !BattlePledge.IsAllied(p.PlayerId)) return true;
+        return false;
     }
 
     // ホスト: 誰も操縦していない船は傷み続ける (席を空けておくのが得にならないように)

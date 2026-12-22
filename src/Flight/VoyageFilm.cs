@@ -32,6 +32,18 @@ internal static class VoyageFilm
         (w, m) => { w.Write(m.abyss); w.Write(m.kind); w.Write(m.hx); w.Write(m.hy); }, r => (r.ReadByte(), r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
         (_, m) => Begin(m.abyss, m.kind, new Vector2(m.hx, m.hy), false));
 
+    // ホスト → 全員: 深淵がいなくなった (切断など)。戦う相手がいないので、映像をやめて元のマップへ戻る
+    private static readonly RemoteCall<byte> AbortCall = new("VoyageFilm.Abort", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, _) => Abort());
+    private static void Abort()
+    {
+        if (!On) return;
+        Stop();
+        Fx.MapMelt.Stop();
+        Rules.GameRules.ShowReport();
+        Plugin.Logger.LogInfo("[VoyageFilm] aborted (no abyss)");
+    }
+
     // ホスト: 乗り込みが終わった。映像を流し、終わったら戦いを始める
     internal static bool HostBegin(byte abyss, Vector2 husk)
     {
@@ -102,6 +114,12 @@ internal static class VoyageFilm
         if (!ShipStatus.Instance || _shipGen != Terrain.GameClock.ShipGen || !lp) { Stop(); return; }
         double now = FlightWire.Mono();
         float t = (float)(now - _start);
+        if (!_practice && AmongUsClient.Instance && AmongUsClient.Instance.AmHost && !PortKit.Alive(PortKit.ById(_abyss)))
+        {
+            AbortCall.Send(0);
+            Abort();
+            return;
+        }
         if (now >= _end)
         {
             // ホストが戦いを始める (客は戦いの始まりが届くまで暗いまま待ち、届かなくても少し後に自分で終える)

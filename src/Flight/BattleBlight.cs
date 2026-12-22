@@ -226,13 +226,13 @@ internal static class BattleBlight
 
     // 窓を拭ける人: 航行の部屋にいる・席の人でない
     private static bool CanWipe(PlayerControl p) =>
-        SludgeOn && PortKit.Alive(p) && p.PlayerId != Battle.AbyssId && p.PlayerId != Battle.SeatPid && !p.inVent && Battle.InNav(p.GetTruePosition());
+        SludgeOn && PortKit.Alive(p) && p.PlayerId != Battle.AbyssId && p.PlayerId != Battle.SeatPid && !p.inVent && Battle.InNav(p);
 
     private static void HostWork(PlayerControl sender, byte kind, bool on)
     {
         if (!sender || !Battle.Active) return;
         var set = kind == Sludge ? Wiping : Working;
-        if (on && (kind == Sludge ? CanWipe(sender) : kind == Creep && CanCut(sender, CutReach))) set.Add(sender.PlayerId);
+        if (on && (kind == Sludge ? CanWipe(sender) : kind == Creep && CanCut(sender, CutLeave))) set.Add(sender.PlayerId);
         else if (!on) set.Remove(sender.PlayerId);
     }
 
