@@ -842,15 +842,23 @@ internal static class RoleCommands
             {
                 var sb = new System.Text.StringBuilder();
                 var list = new System.Collections.Generic.List<Annex.Door>();
+                long took = 0;
                 foreach (var room in ShipStatus.Instance.AllRooms)
                 {
                     if (!room || !room.roomArea) continue;
+                    long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                     Annex.FindDoors(room, list);
+                    took += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
                     var b = room.roomArea.bounds;
                     sb.Append($" | DOORS {room.RoomId} ({b.min.x:F1},{b.min.y:F1})-({b.max.x:F1},{b.max.y:F1})");
-                    foreach (var d in list) sb.Append($" [{d.X:F2},{d.Y:F2} dir={d.Dir} w={d.Half * 2f:F2}]");
+                    foreach (var d in list)
+                    {
+                        // SOLID = 口の真ん中のすぐ外が歩けない (出る時に近くへずらす口)
+                        bool open = Terrain.StandSpot.Open(Annex.OnLine(d, 0f, -0.12f));
+                        sb.Append($" [{d.X:F2},{d.Y:F2} dir={d.Dir} w={d.Half * 2f:F2}{(open ? "" : " SOLID")}]");
+                    }
                 }
-                reply($"OK annex doors{sb}");
+                reply($"OK annex doors ms={took * 1000.0 / System.Diagnostics.Stopwatch.Frequency:F1}{sb}");
                 return;
             }
             if (args.StartsWith("style ") && byte.TryParse(args[6..].Trim(), out byte hallStyle))

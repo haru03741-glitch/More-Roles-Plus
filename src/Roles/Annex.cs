@@ -64,6 +64,8 @@ internal static class Annex
     private const float CrossReach = 1.0f;   // 幕の線からこの距離の中で越えた時だけ通す (ベントで出た人を通さない)
     private const float EdgeInset = 0.25f;   // 口の端からこの内側へ寄せる (壁にめり込まない)
     private const float BackStep = 0.7f;     // 閉じた時に戻す所 (入り口の内側へこれだけ)
+    private const float ClearBody = 0.12f;   // 体の芯がこれだけ収まれば、そのまま置く (扉の枠に肩が掛かるだけではずらさない)
+    private const float ClearStep = 0.2f, ClearDeep = 0.4f; // 置く所が壁の中の時に、線に沿ってずらす幅と、線から離す幅
     private const float OutStep = 0.12f;     // 出る時に置く所 (入り口の線の外へこれだけ)
     private const int StrandedEvery = 32;
     private const int ViewEvery = 3;
@@ -639,6 +641,25 @@ internal static class Annex
         return true;
     }
 
+    // 屋外の部屋の縁は曲がっていて、入り口の線の上でも岩や壁の中のことがある。その時は線の同じ側で、線に沿って近い順に歩ける所へずらす
+    private static bool Clear(in Door d, ref float x, ref float y)
+    {
+        if (!SolidMap.Valid || StandSpot.Open(FxMath.V2(x, y), ClearBody)) return false;
+        float along = Along(d, x, y), depth = Depth(d, x, y), side = depth < 0f ? -1f : 1f;
+        for (int deep = 0; deep < 4; deep++)
+            for (float o = 0f; o <= d.Half * 2f; o += ClearStep)
+                for (int s = -1; s <= 1; s += 2)
+                {
+                    float a = along + o * s;
+                    if (a < -d.Half || a > d.Half) continue;
+                    Point(d, a, depth + side * deep * ClearDeep, out float tx, out float ty);
+                    if (!StandSpot.Open(FxMath.V2(tx, ty))) continue;
+                    x = tx; y = ty;
+                    return true;
+                }
+        return false;
+    }
+
     private static void Enter(byte index, in Door d, Vector2 foot, float depth)
     {
         _lastPass = Time.time;
@@ -684,6 +705,9 @@ internal static class Annex
             Point(d, along, depth, out tx, out ty);
         }
         else Point(d, 0f, -OutStep, out tx, out ty);
+        float ox = tx, oy = ty;
+        // 大きくずれた時は歩きがつながらないので、画面を切り替える
+        if (Clear(d, ref tx, ref ty) && (tx - ox) * (tx - ox) + (ty - oy) * (ty - oy) > 0.25f) cut = true;
         _localIn = false;
         Shift(foot, tx, ty);
         if (cut) Cut(false);
@@ -737,6 +761,7 @@ internal static class Annex
             // 同じ入り口へ何人も戻るので、番号で横にずらす
             float spread = FxMath.Clamp(((lp.PlayerId % 5) - 2) * 0.3f, -(d.Half - EdgeInset), d.Half - EdgeInset);
             Point(d, spread, outside ? -OutStep : BackStep, out tx, out ty);
+            Clear(d, ref tx, ref ty);
         }
         _localIn = false;
         Shift(lp.GetTruePosition(), tx, ty);
@@ -804,6 +829,7 @@ internal static class Annex
             var d = Inside.TryGetValue(id, out byte door) && door < Doors.Count ? Doors[door] : Doors[0];
             float spread = FxMath.Clamp(((id % 5) - 2) * 0.3f, -(d.Half - EdgeInset), d.Half - EdgeInset);
             Point(d, spread, BackStep + 0.3f, out float tx, out float ty);
+            Clear(d, ref tx, ref ty);
             body.transform.position = FxMath.V3(tx, ty, ty / 1000f);
         }
     }
@@ -814,6 +840,27 @@ internal static class Annex
     private const float MinDoorWidth = 0.6f;
     private static readonly List<(float x, float y, byte dir)> Edge = new();
     private static readonly List<int> Group = new();
+
+    private static readonly System.Comparison<int> ByX = (a, b) => Edge[a].x.CompareTo(Edge[b].x), ByY = (a, b) => Edge[a].y.CompareTo(Edge[b].y);
+    private const int TableLayer = 1 << 12; // 机・緊急ボタンの台 (ShipAndObjectsMask に入っていない)
+    private const float BodyFit = 0.2f, BodyReach = 0.25f; // 体の大きさと、線の手前と奥で体が収まるかを見る所
+
+    // 縁のその点を、体ごと越えられるか。歩ける所の地図は壁の線しか知らず、柵の内側や岩の絵の中にも床が残るので、当たり判定で確かめる
+    private static bool Crossable((float x, float y, byte dir) e)
+    {
+        bool flat = (e.dir & 1) == 0;
+        for (int k = -1; k <= 1; k++)
+            if (!Fits(FxMath.V2(flat ? e.x : e.x + k * BodyReach, flat ? e.y + k * BodyReach : e.y))) return false;
+        return true;
+    }
+
+    // 閉じた扉は開く物なので、塞がっているうちに入れない
+    private static bool Fits(Vector2 at)
+    {
+        foreach (var c in Physics2D.OverlapCircleAll(at, BodyFit, Constants.ShipAndObjectsMask | TableLayer))
+            if (c && !c.isTrigger && !c.GetComponentInParent<OpenableDoor>()) return false;
+        return true;
+    }
 
     // 部屋の範囲の縁のうち、歩いて越えられる所をまとめて入り口にする (Dir = 部屋へ入る向き)
     internal static void FindDoors(PlainShipRoom room, List<Door> into)
@@ -869,18 +916,31 @@ internal static class Annex
                 }
             }
             float minA = float.MaxValue, maxA = float.MinValue, sumN = 0f;
+            int count = 0;
             byte dir = Edge[s].dir;
+            // 入り口は、体の通る所とその両隣 (壁際の升は体が壁に掛かる) まで。通る所が無ければ入り口ではない
+            // 当たり判定は重いので、両端から内側へ最初に通れる所だけを探す
+            Group.Sort((dir & 1) == 0 ? ByX : ByY);
+            int first = 0, last = Group.Count - 1;
+            while (first <= last && !Crossable(Edge[Group[first]])) first++;
+            if (first > last) continue;
+            while (last > first && !Crossable(Edge[Group[last]])) last--;
+            float passA = (dir & 1) == 0 ? Edge[Group[first]].x : Edge[Group[first]].y;
+            float passB = (dir & 1) == 0 ? Edge[Group[last]].x : Edge[Group[last]].y;
             foreach (int g in Group)
             {
                 var e = Edge[g];
+                float at = (dir & 1) == 0 ? e.x : e.y;
+                if (at < passA - Cell * 1.01f || at > passB + Cell * 1.01f) continue;
                 float al = (dir & 1) == 0 ? e.x : e.y, nm = (dir & 1) == 0 ? e.y : e.x;
                 if (al < minA) minA = al;
                 if (al > maxA) maxA = al;
                 sumN += nm;
+                count++;
             }
             float width = maxA - minA + Cell;
             if (width < MinDoorWidth) continue;
-            float mid = (minA + maxA) * 0.5f, line = sumN / Group.Count;
+            float mid = (minA + maxA) * 0.5f, line = sumN / count;
             into.Add((dir & 1) == 0
                 ? new Door { X = mid, Y = line, Half = width * 0.5f, Dir = dir }
                 : new Door { X = line, Y = mid, Half = width * 0.5f, Dir = dir });

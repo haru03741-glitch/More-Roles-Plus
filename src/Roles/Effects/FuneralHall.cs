@@ -80,12 +80,14 @@ internal static partial class FuneralHall
     private const float VeilTint = 0.62f;   // 会場の中の幕は暗い部屋に合わせて沈める
 
     // 正面から見る幕の布の幅と、横から見る幕の長さ (絵ごと)
-    private static readonly float[] FrontWidth = { 1.4f, 1.7f, 2.0f, 2.6f };
-    private static readonly float[] FrontPivotX = { 0.5f, 0.5f, 0.5f, 0.5f };
-    private static readonly float[] FrontPivotY = { 0.0236f, 0.0236f, 0.0236f, 0.0236f };
-    private static readonly float[] SideLength = { 1.6f, 2.6f };
-    private static readonly float[] SidePivotX = { 0.4478f, 0.5165f };
-    private static readonly float[] SidePivotY = { 0.2766f, 0.3368f };
+    // (NarrowFronts から先は、発着場・降下船・屋外のような広い口に掛ける分)
+    private const int NarrowFronts = 4;
+    private static readonly float[] FrontWidth = { 1.4f, 1.7f, 2.0f, 2.6f, 3.4f, 4.6f, 6.3f, 7.5f };
+    private static readonly float[] FrontPivotX = { 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f };
+    private static readonly float[] FrontPivotY = { 0.0236f, 0.0236f, 0.0236f, 0.0236f, 0.0236f, 0.0236f, 0.0236f, 0.0236f };
+    private static readonly float[] SideLength = { 1.6f, 2.6f, 3.6f, 5.2f, 7.0f };
+    private static readonly float[] SidePivotX = { 0.4478f, 0.5165f, 0.5135f, 0.5f, 0.5f };
+    private static readonly float[] SidePivotY = { 0.2766f, 0.3368f, 0.3693f, 0.4009f, 0.4234f };
 
     // 深淵が儀式をする所 (棺の前)
     internal const float RiteX = Cx + SouthX;
@@ -455,10 +457,11 @@ internal static partial class FuneralHall
         }
         else
         {
-            int k = need + 0.2f > SideLength[0] * 1.15f ? 1 : 0;
+            int k = 0;
+            while (k < SideLength.Length - 1 && SideLength[k] * 1.15f < need + 0.2f) k++;
             art = $"abyss_veil_s{k}"; px = SidePivotX[k]; py = SidePivotY[k];
         }
-        Cloth(root, v, art, px, py, inHall);
+        Cloth(root, v, art, px, py, inHall, need);
         (into ?? Veils).Add(v);
     }
 
@@ -584,6 +587,8 @@ internal static partial class FuneralHall
     private static Material _spriteMat;
 
     private const float ClothStep = 0.11f;   // 布の点の間隔
+    private const int MaxPoints = 64;        // 線に沿う点の上限 (これより広い布は間隔を広げる)
+    private static int Points(float length) => FxMath.Clamp((int)(length / ClothStep) + 1, 3, MaxPoints);
     private const int ClothRows = 11;
     private const float PushReach = 0.5f;    // 幕の線からこの距離で体が布に触れる
     private const float PartWide = 0.5f, PartBy = 0.24f; // 体の左右へ布が分かれる幅と量
@@ -597,7 +602,7 @@ internal static partial class FuneralHall
     private const float Fall = 2.0f, LiftHang = 10f, Flop = 0.15f;
     private const float GhostSeconds = 0.45f;
     private const int MaxGusts = 4;
-    private static readonly float[] AccA = new float[64], AccB = new float[64];
+    private static readonly float[] AccA = new float[MaxPoints], AccB = new float[MaxPoints];
     private const float SwayBy = 0.012f, SwayNear = 7f;
 
     private static Material ClothMaterial(string art, Sprite sprite)
@@ -611,15 +616,17 @@ internal static partial class FuneralHall
         return m;
     }
 
-    private static void Cloth(Transform root, Veil v, string art, float pivotX, float pivotY, bool inHall)
+    private static void Cloth(Transform root, Veil v, string art, float pivotX, float pivotY, bool inHall, float need)
     {
         var sprite = VeilSprite(art, pivotX, pivotY);
         var tex = sprite.texture;
         v.W = tex.width / Ppu; v.H = tex.height / Ppu;
+        // 広い口の幕は大きさの刻みが粗いので、口の幅まで縮めて脇の壁に被せない
+        if (v.Across && need > FrontWidth[NarrowFronts - 1] && need < v.W) v.W = need;
         v.Left = -pivotX * v.W; v.Bottom = -pivotY * v.H;
         v.Z = (v.Y + BodyLift) / 1000f;
-        if (v.Across) { v.Along = FxMath.Max(3, (int)(v.W / ClothStep) + 1); v.Other = ClothRows; }
-        else { v.Along = FxMath.Max(3, (int)(v.H / ClothStep) + 1); v.Other = 3; }
+        if (v.Across) { v.Along = Points(v.W); v.Other = ClothRows; }
+        else { v.Along = Points(v.H); v.Other = 3; }
         int n = v.Along * v.Other;
         v.Off = new float[v.Along]; v.Vel = new float[v.Along]; v.Lift = new float[v.Along];
         v.LiftVel = new float[v.Along]; v.Tgt = new float[v.Along]; v.LiftTgt = new float[v.Along];
@@ -713,7 +720,7 @@ internal static partial class FuneralHall
         }
     }
 
-    private static readonly float[] MeltCol = new float[64];
+    private static readonly float[] MeltCol = new float[MaxPoints];
 
     // 列 i の溶けた割合 (布全体の溶け具合 Melt を、列ごとの遅れと速さで散らす。速い列が筋になって先に垂れる)
     private static float VeilMelt(Veil v, int i)
