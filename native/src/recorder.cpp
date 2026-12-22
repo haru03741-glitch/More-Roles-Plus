@@ -6,6 +6,9 @@
 //   決めたフレームの速さより速く呼ばれた分は写さない
 // - 音: C# がゲームの音の出口 (AudioListener) で受けた音を 16bit にして渡す
 // - 書き込み (符号化) は専用のスレッドで行い、溜まりすぎたら画面の方を捨てる
+// - インスタントリプレイ (mrp_rec_start_buffer): 同じ書き方で、数秒ごとに別のファイル (区切り) に書き、Keep より古い区切りは消す。
+//   mrp_rec_clip で今の区切りを閉じ、直前の区切りを符号のまま (作り直さずに) 1 本の MP4 につなぐ (別のスレッド)
+//   mrp_rec_mark (試合の始まり) で区切りを切り替え、それより前の区切りは消す。秒を 0 で頼むと、試合の始まりからをつなぐ
 // Android の作りは recorder_android.cpp (同じ関数の形)
 
 #if defined(_WIN32)
@@ -26,6 +29,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #pragma comment(lib, "mfplat.lib")
@@ -76,6 +80,26 @@ namespace
         std::vector<uint8_t> Peek; // 確かめ用: 最後に読んだ画面 (BGRA・上から)
         bool Flip = false;
         HRESULT Error = S_OK;
+
+        // インスタントリプレイ (SegLen > 0 の時だけ)
+        int64_t SegLen = 0, Keep = 0; // 100ns
+        std::wstring Dir;
+        struct Seg
+        {
+            std::wstring Path;
+            int64_t Start, End;
+            int Use; // つないでいる最中の数 (0 になるまで消さない)
+        };
+        std::mutex SegM;
+        std::deque<Seg> Segs; // 書き終えた区切り (古い順)
+        int SegNo = 0;
+        // 保存の頼み (M の中で読み書き)
+        bool ClipWant = false, MarkWant = false;
+        std::wstring ClipPath;
+        int64_t ClipLen = 0;
+        int64_t Mark = -1; // 試合の始まり (書き手の時計)。まだ無ければ -1
+        std::atomic<int> ClipState{0}; // 0 = 無し / 1 = つないでいる / 2 = 書けた / 負 = 失敗の HRESULT
+        std::thread ClipTh;
     };
 
     std::mutex g_m;
@@ -104,14 +128,14 @@ namespace
         r->Cv.notify_one();
     }
 
-    HRESULT Setup(Rec* r, IMFSinkWriter** out, DWORD* vs, DWORD* as)
+    HRESULT Setup(Rec* r, const std::wstring& path, IMFSinkWriter** out, DWORD* vs, DWORD* as)
     {
         IMFAttributes* attr = nullptr;
         HRESULT hr = MFCreateAttributes(&attr, 3);
         if (SUCCEEDED(hr)) attr->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
         if (SUCCEEDED(hr)) attr->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE);
         IMFSinkWriter* w = nullptr;
-        if (SUCCEEDED(hr)) hr = MFCreateSinkWriterFromURL(r->Path.c_str(), nullptr, attr, &w);
+        if (SUCCEEDED(hr)) hr = MFCreateSinkWriterFromURL(path.c_str(), nullptr, attr, &w);
         if (attr) attr->Release();
 
         IMFMediaType* t = nullptr;
@@ -192,19 +216,181 @@ namespace
         return hr;
     }
 
+    // 区切りを 1 本の MP4 につなぐ (符号のまま・作り直さない)。segs = (ファイル, 録画の中の始まりの時刻)
+    HRESULT Remux(const std::vector<std::pair<std::wstring, int64_t>>& segs, const std::wstring& out)
+    {
+        if (segs.empty()) return E_INVALIDARG;
+        IMFAttributes* attr = nullptr;
+        HRESULT hr = MFCreateAttributes(&attr, 1);
+        if (SUCCEEDED(hr)) attr->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, TRUE);
+        IMFSinkWriter* w = nullptr;
+        if (SUCCEEDED(hr)) hr = MFCreateSinkWriterFromURL(out.c_str(), nullptr, attr, &w);
+        if (attr) attr->Release();
+        if (FAILED(hr)) return hr;
+        DWORD outV = MAXDWORD, outA = MAXDWORD;
+        bool begun = false;
+        int64_t base = segs[0].second;
+        int written = 0;
+        for (auto& s : segs)
+        {
+            IMFSourceReader* rd = nullptr;
+            HRESULT rhr = MFCreateSourceReaderFromURL(s.first.c_str(), nullptr, &rd);
+            if (FAILED(rhr)) continue; // 壊れた区切りは飛ばす
+            DWORD map[8];
+            int streams = 0;
+            for (DWORD i = 0; i < 8; i++)
+            {
+                map[i] = MAXDWORD;
+                IMFMediaType* t = nullptr;
+                if (FAILED(rd->GetNativeMediaType(i, 0, &t))) break;
+                streams++;
+                GUID major = GUID_NULL;
+                t->GetMajorType(&major);
+                rd->SetStreamSelection(i, TRUE);
+                DWORD* slot = major == MFMediaType_Video ? &outV : major == MFMediaType_Audio ? &outA : nullptr;
+                if (slot && !begun && *slot == MAXDWORD)
+                {
+                    DWORD o = 0;
+                    if (SUCCEEDED(w->AddStream(t, &o))) *slot = o;
+                }
+                if (slot) map[i] = *slot;
+                t->Release();
+            }
+            if (!begun)
+            {
+                hr = w->BeginWriting();
+                if (FAILED(hr)) { rd->Release(); break; }
+                begun = true;
+            }
+            int64_t off = s.second - base;
+            int ended = 0;
+            while (ended < streams)
+            {
+                DWORD si = 0, flags = 0;
+                LONGLONG ts = 0;
+                IMFSample* smp = nullptr;
+                if (FAILED(rd->ReadSample(MF_SOURCE_READER_ANY_STREAM, 0, &si, &flags, &ts, &smp))) break;
+                if (smp)
+                {
+                    if (si < 8 && map[si] != MAXDWORD)
+                    {
+                        // 読み出した物をそのまま渡すと、2 本目の区切りからの音が捨てられる (区切りの頭の印などが付いている)。
+                        // 中身だけを新しい物に入れ直し、時刻・長さ・切り替えられる所かだけを付ける
+                        IMFSample* n = nullptr;
+                        IMFMediaBuffer* b = nullptr;
+                        LONGLONG dur = 0;
+                        UINT32 clean = 0;
+                        HRESULT shr = MFCreateSample(&n);
+                        if (SUCCEEDED(shr)) shr = smp->ConvertToContiguousBuffer(&b);
+                        if (SUCCEEDED(shr)) shr = n->AddBuffer(b);
+                        if (SUCCEEDED(shr)) shr = n->SetSampleTime(ts + off);
+                        if (SUCCEEDED(shr) && SUCCEEDED(smp->GetSampleDuration(&dur))) n->SetSampleDuration(dur);
+                        if (SUCCEEDED(shr) && SUCCEEDED(smp->GetUINT32(MFSampleExtension_CleanPoint, &clean))) n->SetUINT32(MFSampleExtension_CleanPoint, clean);
+                        if (SUCCEEDED(shr) && SUCCEEDED(w->WriteSample(map[si], n))) written++;
+                        if (b) b->Release();
+                        if (n) n->Release();
+                    }
+                    smp->Release();
+                }
+                if (flags & MF_SOURCE_READERF_ENDOFSTREAM) ended++;
+                if (flags & MF_SOURCE_READERF_ERROR) break;
+            }
+            rd->Release();
+        }
+        if (begun)
+        {
+            HRESULT fhr = w->Finalize();
+            if (SUCCEEDED(hr)) hr = fhr;
+        }
+        w->Release();
+        if (SUCCEEDED(hr) && written == 0) hr = E_FAIL;
+        return hr;
+    }
+
+    void ClipWorker(Rec* r, std::vector<std::pair<std::wstring, int64_t>> segs, std::wstring out)
+    {
+        bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
+        bool mf = SUCCEEDED(MFStartup(MF_VERSION));
+        HRESULT hr = mf ? Remux(segs, out) : E_FAIL;
+        if (FAILED(hr)) DeleteFileW(out.c_str());
+        if (mf) MFShutdown();
+        if (com) CoUninitialize();
+        {
+            std::lock_guard<std::mutex> lk(r->SegM);
+            for (auto& s : r->Segs)
+                for (auto& p : segs)
+                    if (s.Path == p.first && s.Use > 0) s.Use--;
+        }
+        r->ClipState = SUCCEEDED(hr) ? 2 : (hr < 0 ? (int)hr : -1);
+    }
+
+    // 試合の始まりより前の区切りと、Keep より古い区切りを消す (つないでいる最中の物は残す)
+    void Prune(Rec* r)
+    {
+        std::lock_guard<std::mutex> lk(r->SegM);
+        while (!r->Segs.empty() && r->Mark >= 0 && r->Segs.front().End <= r->Mark && r->Segs.front().Use == 0)
+        {
+            DeleteFileW(r->Segs.front().Path.c_str());
+            r->Segs.pop_front();
+        }
+        while (r->Segs.size() > 1 && r->Segs.back().End - r->Segs[1].Start >= r->Keep && r->Segs.front().Use == 0)
+        {
+            DeleteFileW(r->Segs.front().Path.c_str());
+            r->Segs.pop_front();
+        }
+    }
+
     void Worker(Rec* r)
     {
         bool com = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
         bool mf = SUCCEEDED(MFStartup(MF_VERSION));
         IMFSinkWriter* w = nullptr;
         DWORD vs = 0, as = 0;
-        HRESULT hr = mf ? Setup(r, &w, &vs, &as) : E_FAIL;
-        r->Error = hr;
-        r->State = SUCCEEDED(hr) ? 1 : -1;
+        bool seg = r->SegLen > 0;
+        int64_t segStart = 0, lastTime = 0;
+        std::wstring segPath;
+        auto open = [&](int64_t start) -> bool
+        {
+            segPath = seg ? r->Dir + L"\\seg_" + std::to_wstring(r->SegNo++) + L".mp4" : r->Path;
+            HRESULT hr = mf ? Setup(r, segPath, &w, &vs, &as) : E_FAIL;
+            if (FAILED(hr))
+            {
+                w = nullptr;
+                if (SUCCEEDED(r->Error)) r->Error = hr;
+                r->State = -1;
+                return false;
+            }
+            segStart = start;
+            return true;
+        };
+        auto close = [&](int64_t end)
+        {
+            if (!w) return;
+            HRESULT fhr = w->Finalize();
+            if (FAILED(fhr) && SUCCEEDED(r->Error)) r->Error = fhr;
+            w->Release();
+            w = nullptr;
+            if (seg)
+            {
+                if (SUCCEEDED(fhr))
+                {
+                    std::lock_guard<std::mutex> lk(r->SegM);
+                    r->Segs.push_back({ segPath, segStart, end, 0 });
+                }
+                else DeleteFileW(segPath.c_str());
+                Prune(r);
+            }
+        };
+        // 1 本に書く時は始めに開く。区切る時は最初の画面で開く (区切りは画面から始める)
+        if (!seg) open(0);
+        if (r->State == 0) r->State = mf ? 1 : -1;
         int64_t lastVideo = -1;
         while (true)
         {
             Item it;
+            bool cut = false, newMark = false;
+            std::wstring clipPath;
+            int64_t clipLen = 0;
             {
                 std::unique_lock<std::mutex> lk(r->M);
                 r->Cv.wait(lk, [r] { return r->Stop || !r->Q.empty(); });
@@ -212,22 +398,75 @@ namespace
                 it = std::move(r->Q.front());
                 r->Q.pop_front();
                 r->Bytes -= it.Data.size();
+                if (it.Kind == 0 && r->ClipWant)
+                {
+                    r->ClipWant = false;
+                    cut = true;
+                    clipPath = r->ClipPath;
+                    clipLen = r->ClipLen;
+                }
+                if (it.Kind == 0 && r->MarkWant)
+                {
+                    r->MarkWant = false;
+                    newMark = true;
+                }
+            }
+            if (r->State < 0) continue;
+            if (seg && it.Kind == 0 && (cut || newMark || !w || it.Time - segStart >= r->SegLen))
+            {
+                close(it.Time);
+                if (newMark)
+                {
+                    r->Mark = it.Time;
+                    Prune(r);
+                }
+                if (cut)
+                {
+                    // 今までの区切りのうち、直前 clipLen (0 なら試合の始まりから・始まりがまだ無ければ全部) にかかる物をつなぐ
+                    int64_t from = clipLen > 0 ? it.Time - clipLen : r->Mark >= 0 ? r->Mark : INT64_MIN;
+                    std::vector<std::pair<std::wstring, int64_t>> list;
+                    {
+                        std::lock_guard<std::mutex> lk(r->SegM);
+                        for (auto& s : r->Segs)
+                            if (s.End > from)
+                            {
+                                s.Use++;
+                                list.push_back({ s.Path, s.Start });
+                            }
+                    }
+                    if (r->ClipTh.joinable()) r->ClipTh.join();
+                    if (list.empty()) r->ClipState = (int)E_FAIL;
+                    else r->ClipTh = std::thread(ClipWorker, r, std::move(list), clipPath);
+                }
+                if (!open(it.Time)) continue;
+                lastVideo = -1;
             }
             if (!w) continue;
+            int64_t t = it.Time - segStart;
+            if (t < 0) continue; // 区切りより前の音
             if (it.Kind == 0)
             {
-                if (it.Time <= lastVideo) continue; // 時刻が戻る物は書けない
-                lastVideo = it.Time;
+                if (t <= lastVideo) continue; // 時刻が戻る物は書けない
+                lastVideo = t;
             }
-            HRESULT whr = Write(w, it.Kind == 0 ? vs : as, it);
+            Item rel;
+            rel.Kind = it.Kind;
+            rel.Time = t;
+            rel.Dur = it.Dur;
+            rel.Data = std::move(it.Data);
+            HRESULT whr = Write(w, it.Kind == 0 ? vs : as, rel);
             if (FAILED(whr) && SUCCEEDED(r->Error)) r->Error = whr;
+            lastTime = it.Time + it.Dur;
         }
-        if (w)
+        close(lastTime);
+        if (r->State == 1) r->State = 2;
+        if (r->ClipTh.joinable()) r->ClipTh.join();
+        if (seg)
         {
-            HRESULT fhr = w->Finalize();
-            if (FAILED(fhr) && SUCCEEDED(r->Error)) r->Error = fhr;
-            w->Release();
-            if (r->State == 1) r->State = 2;
+            // 録りためた物は保存しなければ捨てる
+            std::lock_guard<std::mutex> lk(r->SegM);
+            for (auto& s : r->Segs) DeleteFileW(s.Path.c_str());
+            r->Segs.clear();
         }
         if (mf) MFShutdown();
         if (com) CoUninitialize();
@@ -358,12 +597,17 @@ namespace
     }
 }
 
-// 録画を始める。path は UTF-16。戻り = 録画の手 (失敗は null)
-MRP_API void* mrp_rec_start(const wchar_t* path, int32_t w, int32_t h, int32_t fps, int32_t videoBitrate, int32_t rate, int32_t channels)
+static Rec* StartRec(const wchar_t* path, const wchar_t* dir, int32_t segSec, int32_t keepSec, int32_t w, int32_t h, int32_t fps, int32_t videoBitrate, int32_t rate, int32_t channels)
 {
-    if (!path || w <= 0 || h <= 0 || fps <= 0 || (rate != 44100 && rate != 48000) || channels < 1 || channels > 2) return nullptr;
+    if ((!path && !dir) || w <= 0 || h <= 0 || fps <= 0 || (rate != 44100 && rate != 48000) || channels < 1 || channels > 2) return nullptr;
     auto* r = new Rec();
-    r->Path = path;
+    if (path) r->Path = path;
+    if (dir)
+    {
+        r->Dir = dir;
+        r->SegLen = (int64_t)(segSec > 0 ? segSec : 8) * 10000000LL;
+        r->Keep = (int64_t)(keepSec > 0 ? keepSec : 60) * 10000000LL;
+    }
     r->W = w;
     r->H = h;
     r->Fps = fps;
@@ -379,6 +623,53 @@ MRP_API void* mrp_rec_start(const wchar_t* path, int32_t w, int32_t h, int32_t f
         g_active = r;
     }
     return r;
+}
+
+// 録画を始める。path は UTF-16。戻り = 録画の手 (失敗は null)
+MRP_API void* mrp_rec_start(const wchar_t* path, int32_t w, int32_t h, int32_t fps, int32_t videoBitrate, int32_t rate, int32_t channels)
+{
+    return StartRec(path, nullptr, 0, 0, w, h, fps, videoBitrate, rate, channels);
+}
+
+// インスタントリプレイを始める。dir = 区切りを置くフォルダー (UTF-16)・segSec 秒ごとに区切り、keepSec 秒より古い区切りを消す
+MRP_API void* mrp_rec_start_buffer(const wchar_t* dir, int32_t segSec, int32_t keepSec, int32_t w, int32_t h, int32_t fps, int32_t videoBitrate, int32_t rate, int32_t channels)
+{
+    return StartRec(nullptr, dir, segSec, keepSec, w, h, fps, videoBitrate, rate, channels);
+}
+
+// 直前 seconds 秒を out (UTF-16) へ保存するよう頼む (次の画面で区切って、別のスレッドでつなぐ)。
+// 戻り = 0 頼んだ / 1 前の保存がまだ / -1 区切って録っていない
+MRP_API int32_t mrp_rec_clip(void* h, const wchar_t* out, int32_t seconds)
+{
+    auto* r = (Rec*)h;
+    if (!r || !out || r->SegLen <= 0 || r->State < 0) return -1;
+    if (r->ClipState == 1) return 1;
+    std::lock_guard<std::mutex> lk(r->M);
+    if (r->ClipWant) return 1;
+    r->ClipState = 1;
+    r->ClipWant = true;
+    r->ClipPath = out;
+    r->ClipLen = seconds > 0 ? (int64_t)seconds * 10000000LL : 0; // 0 = 試合の始まりから
+    return 0;
+}
+
+// 試合が始まった: 次の画面で区切りを切り替え、それより前の区切りは消す
+MRP_API void mrp_rec_mark(void* h)
+{
+    auto* r = (Rec*)h;
+    if (!r || r->SegLen <= 0) return;
+    std::lock_guard<std::mutex> lk(r->M);
+    r->MarkWant = true;
+}
+
+// 保存の様子: 0 = 無し / 1 = つないでいる / 2 = 書けた / 負 = 失敗 (読むと 2 と失敗は 0 に戻す)
+MRP_API int32_t mrp_rec_clip_state(void* h)
+{
+    auto* r = (Rec*)h;
+    if (!r) return 0;
+    int s = r->ClipState;
+    if (s == 2 || s < 0) r->ClipState.compare_exchange_strong(s, 0);
+    return s;
 }
 
 // 画面を写す元 (C# の RT の ID3D11Texture2D)。flip = 上下を入れ替えて読む
@@ -489,4 +780,12 @@ MRP_API void mrp_rec_info(void*, int32_t* out) { if (out) out[0] = -1; }
 MRP_API int32_t mrp_rec_peek(void*, uint8_t*, int32_t) { return 0; }
 MRP_API int32_t mrp_rec_stop(void*, int32_t) { return -1; }
 
+#endif
+
+#if !defined(_WIN32)
+// インスタントリプレイは PC だけ
+MRP_API void* mrp_rec_start_buffer(const char16_t*, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t) { return nullptr; }
+MRP_API int32_t mrp_rec_clip(void*, const char16_t*, int32_t) { return -1; }
+MRP_API int32_t mrp_rec_clip_state(void*) { return 0; }
+MRP_API void mrp_rec_mark(void*) { }
 #endif

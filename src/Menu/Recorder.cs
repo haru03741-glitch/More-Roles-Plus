@@ -18,10 +18,14 @@ namespace MoreRolesPlus.Menu;
 // - 音: ゲームの音の出口 (AudioListener) に部品を付けて、鳴っている音をそのまま受け取る。
 //   ボイスチャットの声を入れない時は、声の鳴らし手を出口の部品の手前を通らないようにする (bypassListenerEffects。自分には今まで通り聞こえる)
 // 保存先は PC = ビデオのフォルダーの MoreRolesPlus / Android = 端末の Movies/MoreRolesPlus (書けなければアプリの中)
+// インスタントリプレイ (PC だけ): ON の間は同じ作りで録りためておき (8 秒ごとの区切りを一時フォルダーへ・古い物は消す)、
+// キー (F10) で直前の数十秒を 1 本の MP4 にして保存する。録画を始めると録りためは止め、録画を止めたらまた録りためる
 internal static unsafe class Recorder
 {
     internal static ConfigEntry<bool> RecordVoice { get; private set; }
     internal static ConfigEntry<int> Quality { get; private set; }
+    internal static ConfigEntry<bool> ReplayOn { get; private set; }
+    internal static ConfigEntry<int> ReplayMaxMinutes { get; private set; }
 
     private static readonly (int H, int Fps, int Bitrate, string Name)[] Qualities =
     {
@@ -34,12 +38,181 @@ internal static unsafe class Recorder
     {
         RecordVoice = cfg.Bind("Client", "RecordVoice", true, "録画にボイスチャットの声も入れる");
         Quality = cfg.Bind("Client", "RecordQuality", Android ? 0 : 1, "録画の画質 (0 = 720p30 / 1 = 1080p30 / 2 = 1080p60)");
+        ReplayOn = cfg.Bind("Client", "InstantReplay", false, "インスタントリプレイ (録りためて、キーで試合をイントロから保存する・PC だけ)");
+        ReplayMaxMinutes = cfg.Bind("Client", "InstantReplayMaxMinutes", 60, "インスタントリプレイで残す最長の分 (試合がこれより長い時は、終わりの方だけ残す・10 - 180)");
     }
 
     internal static void NextQuality()
     {
         if (Active) return; // 録画中は変えない (次の録画から)
         Quality.Value = (Quality.Value + 1) % Qualities.Length;
+        RestartBuffer();
+    }
+
+    // ---- インスタントリプレイ ----
+    private static bool _buffer;        // 今の録画の手が録りため (インスタントリプレイ) か
+    private static float _bufferRetry;  // 録りためを (また) 始めてよい時刻
+    private static bool _bufferAnnounce; // 次に始めた時に知らせる (自分で ON にした時だけ)
+    private static string _clipPath;    // 保存を頼んで、まだ書き終えていないファイル
+    private static bool _bootDone;      // メニューの起動処理が済んだ (録りためを始めてよい)
+
+    internal static bool Buffering => _h != null && _buffer;
+
+    private static int ReplayKeepSeconds() => Math.Clamp(ReplayMaxMinutes.Value, 10, 180) * 60;
+
+    /// <summary>試合のイントロが始まった: ここからを 1 試合分として録りためる (前の試合の分は消す)</summary>
+    internal static void MarkMatchStart()
+    {
+        if (Buffering) MrpNative.RecMark(_h);
+    }
+
+    internal static void ToggleReplay()
+    {
+        if (Android)
+        {
+            Options.SettingNotice.Toast(new Text("Recorder.ReplayPcOnly"));
+            return;
+        }
+        ReplayOn.Value = !ReplayOn.Value;
+        if (!ReplayOn.Value)
+        {
+            if (Buffering) StopBuffer(false);
+            return;
+        }
+        _bufferAnnounce = true;
+        _bufferRetry = 0f;
+    }
+
+    internal static string ReplayLabel()
+    {
+        if (!ReplayOn.Value || Android) return new Text("Recorder.ReplayOffLabel");
+        return new Text("Recorder.ReplayOnLabel").With("key", Keybinds.Key(Keybinds.Slot.ReplaySave).ToString());
+    }
+
+
+    // 設定が変わった時: 録りためを止めて、Tick で作り直す
+    private static void RestartBuffer()
+    {
+        if (!Buffering) return;
+        StopBuffer(false);
+        _bufferRetry = 0f;
+    }
+
+    private static string BufferRoot => Path.Combine(Path.GetTempPath(), "MoreRolesPlus");
+
+    // 区切りを置くフォルダー (同じ PC で 2 つ動かしても重ならないよう、プロセスごと)。もう動いていないプロセスの残りは消す
+    private static string PrepareBufferDir()
+    {
+        string dir = Path.Combine(BufferRoot, $"Replay_{Environment.ProcessId}");
+        try
+        {
+            if (Directory.Exists(BufferRoot))
+                foreach (var d in Directory.GetDirectories(BufferRoot, "Replay_*"))
+                {
+                    if (string.Equals(d, dir, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (int.TryParse(Path.GetFileName(d).Substring(7), out int pid) && Alive(pid)) continue;
+                    try { Directory.Delete(d, true); } catch { }
+                }
+            Directory.CreateDirectory(dir);
+            foreach (var f in Directory.GetFiles(dir, "seg_*.mp4"))
+                try { File.Delete(f); } catch { }
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"recorder: replay dir {e.Message}"); }
+        return dir;
+    }
+
+    private static bool Alive(int pid)
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById(pid);
+            return !p.HasExited;
+        }
+        catch { return false; }
+    }
+
+    private static string StopBuffer(bool wait)
+    {
+        if (!Buffering) return "not buffering";
+        void* h = _h;
+        Detach();
+        lock (AudioLock) _h = null;
+        _buffer = false;
+        int res = MrpNative.RecStop(h, wait ? 1 : 0); // 録りためた区切りは部品が消す
+        Cleanup();
+        _clipPath = null;
+        Plugin.Logger.LogInfo($"recorder: replay buffer stop res={res}");
+        return $"OK buffer stopped res={res}";
+    }
+
+    // キー: 今の試合 (終わった後なら前の試合) をイントロから保存する
+    internal static string SaveReplay()
+    {
+        if (Android) return Toast(new Text("Recorder.ReplayPcOnly"));
+        if (!ReplayOn.Value) return Toast(new Text("Recorder.ReplayOff"));
+        if (Active) return Toast(new Text("Recorder.ReplayWhileRecording"));
+        if (!Buffering) return Toast(new Text("Recorder.ReplayNotReady"));
+        if (_clipPath != null) return Toast(new Text("Recorder.ReplayBusy"));
+        string path;
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            path = Path.Combine(Folder, $"MRP_Replay_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+        }
+        catch (Exception e) { return Fail(e.Message); }
+        int r;
+        fixed (char* p = path) r = MrpNative.RecClip(_h, p, 0); // 0 = 試合の始まりから
+        if (r == 1) return Toast(new Text("Recorder.ReplayBusy"));
+        if (r != 0) return Fail($"clip {r}");
+        _clipPath = path;
+        Plugin.Logger.LogInfo($"recorder: replay clip (from match start) -> {path}");
+        return Toast(new Text("Recorder.ReplaySaving"));
+    }
+
+    private static string Toast(string msg)
+    {
+        Options.SettingNotice.Toast(msg);
+        return "OK " + msg;
+    }
+
+    // 毎フレーム (Tick から): 録りためを始める・保存の終わりを知らせる
+    private static void TickReplay()
+    {
+        if (Android) return;
+        if (_clipPath != null && Buffering)
+        {
+            int s = MrpNative.RecClipState(_h);
+            if (s == 2)
+            {
+                Plugin.Logger.LogInfo($"recorder: replay saved {_clipPath}");
+                Options.SettingNotice.Toast(new Text("Recorder.ReplaySaved").With("name", Path.GetFileName(_clipPath)));
+                _clipPath = null;
+            }
+            else if (s < 0)
+            {
+                Plugin.Logger.LogError($"recorder: replay save failed 0x{s:X8}");
+                Fail(Why(s));
+                _clipPath = null;
+            }
+        }
+        if (_h != null || !ReplayOn.Value || Time.realtimeSinceStartup < _bufferRetry) return;
+        // 起動の途中 (最初の場面の切り替え) で録り始めるとゲームが落ちるので、メニューの起動処理が済むまで待つ
+        if (!_bootDone)
+        {
+            _bufferRetry = Time.realtimeSinceStartup + 1f;
+            var mm = Object.FindObjectOfType<MainMenuManager>();
+            if (mm && mm.finishStartup || AmongUsClient.Instance && AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.NotJoined)
+            {
+                _bootDone = true;
+                _bufferRetry = Time.realtimeSinceStartup + 3f;
+            }
+            return;
+        }
+        string res = Start(true, _bufferAnnounce);
+        _bufferAnnounce = false;
+        // 始められない時 (描画の種類が違う など) は 1 分おきに試す
+        if (!Buffering) _bufferRetry = Time.realtimeSinceStartup + 60f;
+        else Plugin.Logger.LogInfo($"recorder: replay buffer {res}");
     }
 
     internal static string QualityLabel() => Qualities[Math.Clamp(Quality.Value, 0, Qualities.Length - 1)].Name;
@@ -66,10 +239,11 @@ internal static unsafe class Recorder
     // 写した画面の上下を入れ替えて読むか (D3D11 では入れ替えない: 写した RT は上から並ぶ。GL は下から並ぶので入れ替える)
     internal static bool Flip = Android;
 
-    internal static bool Active => _h != null;
+    // 録画中か (インスタントリプレイの録りためは入れない)
+    internal static bool Active => _h != null && !_buffer;
 
-    // ボイスチャットの声を録画に入れないか (声の鳴らし手が見る)
-    internal static bool HideVoice => Active && !RecordVoice.Value;
+    // ボイスチャットの声を録画に入れないか (声の鳴らし手が見る)。録りためも同じ
+    internal static bool HideVoice => _h != null && !RecordVoice.Value;
 
     internal static string StateLabel()
     {
@@ -125,20 +299,28 @@ internal static unsafe class Recorder
         else Start();
     }
 
-    internal static string Start()
+    internal static string Start() => Start(false, true);
+
+    // buffer = インスタントリプレイの録りため。announce = 始めたことを知らせる
+    private static string Start(bool buffer, bool announce)
     {
         if (Active) return "already";
+        if (Buffering)
+        {
+            if (buffer) return "already";
+            StopBuffer(false); // 録画を始める時は録りためを止める (止めた後に Tick がまた始める)
+        }
 #if !ANDROID
         var api = SystemInfo.graphicsDeviceType;
         if (Android ? api != GraphicsDeviceType.OpenGLES3 : api != GraphicsDeviceType.Direct3D11)
-            return Fail(new Text("Recorder.NotSupported").With("api", api.ToString()));
+            return announce ? Fail(new Text("Recorder.NotSupported").With("api", api.ToString())) : "ERR api " + api;
 #endif
 #if ANDROID
         if (_rate == 0) return MeasureRate();
         int rate = _rate;
 #else
         int rate = AudioSettings.outputSampleRate;
-        if (rate != 44100 && rate != 48000) return Fail($"{rate}Hz");
+        if (rate != 44100 && rate != 48000) return announce ? Fail($"{rate}Hz") : $"ERR {rate}Hz";
 #endif
         var q = Qualities[Math.Clamp(Quality.Value, 0, Qualities.Length - 1)];
         int sw = Math.Max(Screen.width, 16), sh = Math.Max(Screen.height, 16);
@@ -148,15 +330,22 @@ internal static unsafe class Recorder
         int w = (int)Math.Round((double)sw * h / sh) & ~align;
         try
         {
-            Directory.CreateDirectory(Folder);
-            _path = Path.Combine(Folder, $"MRP_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+            if (buffer) _path = PrepareBufferDir();
+            else
+            {
+                Directory.CreateDirectory(Folder);
+                _path = Path.Combine(Folder, $"MRP_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+            }
 #if !ANDROID
+            // 場面が変わる時の「使っていない物の片付け」で消されないようにする (消されると部品が消えた絵を写し続け、録画が真っ黒になる)
             _rt = new RenderTexture(w, h, 0, RenderTextureFormat.BGRA32) { name = "MrpRecord", hideFlags = HideFlags.HideAndDontSave };
             _rt.Create();
 #endif
             fixed (char* p = _path)
-                _h = MrpNative.RecStart(p, w, h, q.Fps, q.Bitrate, rate, 2);
+                _h = buffer ? MrpNative.RecStartBuffer(p, 8, ReplayKeepSeconds(), w, h, q.Fps, q.Bitrate, rate, 2)
+                    : MrpNative.RecStart(p, w, h, q.Fps, q.Bitrate, rate, 2);
             if (_h == null) throw new Exception("start failed");
+            _buffer = buffer;
 #if ANDROID
             _w = w;
             _h2 = h;
@@ -179,12 +368,19 @@ internal static unsafe class Recorder
                 Detach();
                 lock (AudioLock) _h = null;
                 MrpNative.RecStop(started, 1);
-                try { File.Delete(_path); } catch { }
+                if (!buffer) try { File.Delete(_path); } catch { }
             }
+            _buffer = false;
             Cleanup();
-            return Fail(e.Message);
+            return announce ? Fail(e.Message) : "ERR " + e.Message;
         }
-        Plugin.Logger.LogInfo($"recorder: start {w}x{h} {q.Fps}fps {rate}Hz {_path}");
+        Plugin.Logger.LogInfo($"recorder: start {(buffer ? "replay buffer " : "")}{w}x{h} {q.Fps}fps {rate}Hz {_path}");
+        if (buffer)
+        {
+            if (announce)
+                Options.SettingNotice.Toast(new Text("Recorder.ReplayStarted").With("key", Keybinds.Key(Keybinds.Slot.ReplaySave).ToString()));
+            return "OK buffer " + _path;
+        }
         Options.SettingNotice.Toast(Android ? new Text("Recorder.StartedTouch") : new Text("Recorder.Started").With("key", Keybinds.Key(Keybinds.Slot.Record).ToString()));
         return "OK " + _path;
     }
@@ -296,7 +492,8 @@ internal static unsafe class Recorder
 #if ANDROID
             if (_measuring && Time.realtimeSinceStartup >= _measureUntil) FinishMeasure();
 #endif
-            if (!Active) return;
+            TickReplay();
+            if (_h == null) return;
             if (Time.realtimeSinceStartup >= _nextCheck)
             {
                 _nextCheck = Time.realtimeSinceStartup + 0.5f;
@@ -307,6 +504,14 @@ internal static unsafe class Recorder
                 {
                     // 端末の側 (通知や画面録画の停止) で止められた: ここまでを保存する
                     Stop(false);
+                    return;
+                }
+                if (info[0] < 0 && _buffer)
+                {
+                    // 録りためが止まった: 黙って止め、少し後にまた試す
+                    Plugin.Logger.LogError($"recorder: replay buffer failed hr=0x{info[5]:X8} frames={info[1]}");
+                    StopBuffer(false);
+                    _bufferRetry = Time.realtimeSinceStartup + 60f;
                     return;
                 }
                 if (info[0] < 0)
@@ -402,6 +607,7 @@ internal static unsafe class Recorder
     internal static void OnQuit()
     {
         if (Active) Stop(true);
+        else if (Buffering) StopBuffer(true);
     }
 
     // 確かめ用 (ブリッジ): rec [start | stop | info | peek | flip]
@@ -413,7 +619,17 @@ internal static unsafe class Recorder
         if (head == "flip") { Flip = !Flip; return $"OK flip={Flip} (次の録画から)"; }
         if (head == "voice") { RecordVoice.Value = !RecordVoice.Value; return $"OK voice={RecordVoice.Value}"; }
         if (head == "peek") return Peek();
-        if (!Active) return $"OK idle quality={QualityLabel()} voice={RecordVoice.Value}";
+        // インスタントリプレイ: rec replay [on | off | clip | mark]
+        if (head == "replay")
+        {
+            string sub = a.Length > 1 ? a[1] : "";
+            if (sub == "on" && !ReplayOn.Value) ToggleReplay();
+            else if (sub == "off" && ReplayOn.Value) ToggleReplay();
+            else if (sub == "clip") return SaveReplay();
+            else if (sub == "mark") MarkMatchStart();
+            return $"OK replay on={ReplayOn.Value} buffering={Buffering} keep={ReplayKeepSeconds()}s saving={_clipPath ?? "-"} dir={(Buffering ? _path : "-")}";
+        }
+        if (_h == null) return $"OK idle quality={QualityLabel()} voice={RecordVoice.Value} replay={ReplayOn.Value}";
         var info = stackalloc int[6];
         MrpNative.RecInfo(_h, info);
         double rms;
@@ -423,7 +639,7 @@ internal static unsafe class Recorder
             _energy = 0;
             _energyN = 0;
         }
-        return $"OK rec rms={rms:0.00000} state={info[0]} frames={info[1]} dropped={info[2]} queuedMB={info[3]} audioPeak={info[4]} ch={_channels} hr=0x{info[5]:X8} cam={(_cam ? _cam.name : "-")} size={Size()} path={_path}";
+        return $"OK {(_buffer ? "buffer" : "rec")} rms={rms:0.00000} state={info[0]} frames={info[1]} dropped={info[2]} queuedMB={info[3]} audioPeak={info[4]} ch={_channels} hr=0x{info[5]:X8} cam={(_cam ? _cam.name : "-")} size={Size()} path={_path}";
     }
 
 #if ANDROID
@@ -436,10 +652,10 @@ internal static unsafe class Recorder
     private static string Peek()
     {
 #if ANDROID
-        if (!Active) return "ERR not recording";
+        if (_h == null) return "ERR not recording";
         int w = _w, h = _h2;
 #else
-        if (!Active || !_rt) return "ERR not recording";
+        if (_h == null || !_rt) return "ERR not recording";
         int w = _rt.width, h = _rt.height;
 #endif
         var buf = new byte[w * h * 4];

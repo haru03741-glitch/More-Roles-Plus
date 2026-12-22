@@ -9,8 +9,9 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Roles;
 
-// 移した役職の効果音。Resources/Sounds/<名前>.wav (16bit PCM) があればそれを、無ければ本編の音で代わりに鳴らす
-public static class PortSound
+// 移した役職の効果音。Resources/Sounds/<名前>.wav (16bit PCM) があればそれを、無ければ本編の音で代わりに鳴らす。
+// DLL を軽くするため、ビルドの時に WAV を Opus に詰めた <名前>.mrps を埋める (tools/pack-sounds.ps1)。C++ の部品で戻して鳴らす
+public static unsafe class PortSound
 {
     private static readonly Dictionary<string, AudioClip> Cache = new();
     private static readonly HashSet<string> Missing = new();
@@ -69,6 +70,8 @@ public static class PortSound
 
     private static AudioClip Load(string name)
     {
+        var packed = LoadPacked(name);
+        if (packed) return packed;
         string res = $"MoreRolesPlus.Resources.Sounds.{name}.wav";
         using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(res);
         if (s == null) return null;
@@ -81,6 +84,44 @@ public static class PortSound
         catch (Exception e)
         {
             Plugin.Logger.LogWarning($"sound {name}: {e.Message}");
+            return null;
+        }
+    }
+
+    private static AudioClip LoadPacked(string name)
+    {
+        if (!Native.MrpNative.Loaded) return null;
+        using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream($"MoreRolesPlus.Resources.Sounds.{name}.mrps");
+        if (s == null) return null;
+        try
+        {
+            var b = new byte[s.Length];
+            int n = 0;
+            while (n < b.Length)
+            {
+                int r = s.Read(b, n, b.Length - n);
+                if (r <= 0) break;
+                n += r;
+            }
+            int ch = 0, frames;
+            fixed (byte* p = b) frames = Native.MrpNative.SfxInfo(p, b.Length, &ch);
+            if (frames <= 0 || ch < 1) return null;
+            var f = new float[frames * ch];
+            int got;
+            fixed (byte* p = b)
+            fixed (float* o = f)
+                got = Native.MrpNative.SfxUnpack(p, b.Length, o, frames);
+            if (got <= 0) return null;
+            var data = new Il2CppStructArray<float>((long)got * ch);
+            for (int i = 0; i < got * ch; i++) data[i] = f[i];
+            var clip = AudioClip.Create("MrpSound_" + name, got, ch, 48000, false);
+            clip.SetData(data, 0);
+            clip.hideFlags = HideFlags.HideAndDontSave;
+            return clip;
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogWarning($"sound {name} (packed): {e.Message}");
             return null;
         }
     }

@@ -27,7 +27,10 @@ internal static class UnityAllocatorSetup
     [
         ("memorysetup-bucket-allocator-block-count", "8"),
         ("memorysetup-main-allocator-block-size", "4194304"),
-        ("memorysetup-thread-allocator-block-size", "4194304")
+        ("memorysetup-thread-allocator-block-size", "4194304"),
+        // Unity は CPU のコアの数だけ作業用スレッドを立てて待たせ続ける (16 コアなら 15 本)。
+        // Among Us は作業用スレッドをほとんど使わないので 2 本に減らす (TOH_L の実測で試合中の CPU が 4 割ほど減った)
+        ("job-worker-count", "2")
     ];
 
     private static readonly BepInEx.Logging.ManualLogSource Log = BepInEx.Logging.Logger.CreateLogSource("MRP.UnityAllocator");
