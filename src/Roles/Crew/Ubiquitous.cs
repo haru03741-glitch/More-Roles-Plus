@@ -553,7 +553,7 @@ public sealed partial class Ubiquitous : RoleBase
         }
         var near = new List<PlayerControl>();
         // 死んだ後は置いたドローンの見張りも止める (幽霊は全員が見えるので、印だけが残って混ざる)
-        if (!PortKit.Alive(Player)) { foreach (var hp in _herePoints) if (hp) hp.gameObject.SetActive(false); return; }
+        if (!PortKit.Alive(Player) || Flight.ShipSwap.Active) { foreach (var hp in _herePoints) if (hp) hp.gameObject.SetActive(false); return; }
         float range = ShipStatus.Instance.MaxLightRadius * VisibilityRange;
         foreach (var p in PlayerControl.AllPlayerControls)
         {

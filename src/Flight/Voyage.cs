@@ -131,6 +131,8 @@ internal static class Voyage
         if (_shipGen != Terrain.GameClock.ShipGen || !ShipStatus.Instance) { Stop(); MapMelt.Stop(); return; }
         double now = FlightWire.Mono();
         var lp = PlayerControl.LocalPlayer;
+        // 時間が来る時に通気口の中にいると、替えたスケルドの同じ番号の通気口に入ったままになるので、その前に出す
+        if (lp && lp.inVent && now >= _end - 0.5 && lp.MyPhysics && Vent.currentVent) lp.MyPhysics.RpcExitVent(Vent.currentVent.Id);
         // 自分が乗り込む所に入った: ホストへ申し出る (ホストが決めて配る)。
         // 入った瞬間は、ホストの画面の自分がまだ外にいて断られるので、乗った扱いが届くまで申し出直す
         if (lp && Runs(lp) && !Boarded.Contains(lp.PlayerId) && now >= _askAt && now < _end && Inside(lp))

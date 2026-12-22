@@ -58,7 +58,7 @@ public sealed class Sonar : RoleBase
     [LocalOnly]
     private void OnMurdered(PlayerMurderedEvent e)
     {
-        if (!e.Target || MeetingHud.Instance) return;
+        if (!e.Target || MeetingHud.Instance || Flight.ShipSwap.Active) return; // アンテナは元のマップに残っている
         Vector2 dead = e.Target.GetTruePosition();
         foreach (var a in _antennas)
         {
@@ -93,7 +93,7 @@ public sealed class Sonar : RoleBase
 
     private void Hear(Vector2 at, string what)
     {
-        if (_antennas.Count == 0 || MeetingHud.Instance || !Player || Player.Data == null || Player.Data.IsDead) return;
+        if (_antennas.Count == 0 || Flight.ShipSwap.Active || MeetingHud.Instance || !Player || Player.Data == null || Player.Data.IsDead) return;
         float now = Time.time;
         for (int i = _heard.Count - 1; i >= 0; i--)
         {

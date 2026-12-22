@@ -2636,3 +2636,4 @@ Voyage.Left: {s} seconds until the ship leaves
 Voyage.Boarded: You boarded the small ship
 Voyage.Lost: Too late. Your body is crumbling away
 Voyage.RunAirship: The whole ship has been dragged into the underworld. Cross the gangplank at {room} to the Skeld within {s} seconds
+ShipSwap.NoPlace: You cannot place anything until you return from the underworld

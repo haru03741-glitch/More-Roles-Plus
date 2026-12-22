@@ -186,11 +186,19 @@ public sealed partial class Phosphorus : RoleBase
     }
 
     private int _tick;
+    private bool _away;
 
     public override void OnFixedUpdate()
     {
         FlushSpills();
         if (_lanterns.Count == 0) return;
+        // 船を替えている間、ランタンは元のマップに残っている (絵は HomeThings が隠す・視界の光はここで消す)
+        if (_away != Flight.ShipSwap.Swapped)
+        {
+            _away = !_away;
+            foreach (var l in _lanterns) if (l.LightR) l.LightR.enabled = !_away && l.Shown && _lightMat;
+        }
+        if (_away) return;
         _tick++;
         float now = Time.time;
         for (int i = 0; i < _lanterns.Count; i++)
@@ -305,6 +313,7 @@ public sealed partial class Phosphorus : RoleBase
     // 全員の端末で (地形の壊れた知らせは全員に同じ順で届く): 爆発・打撃がランタンに届いたら倒す
     private void OnTerrainBroken(TerrainBrokenEvent e)
     {
+        if (Flight.ShipSwap.Active) return; // ランタンは元のマップに残っている
         float reach = e.Kind == DamageKind.Explosion ? e.Radius + BlastSlack : e.Kind is DamageKind.Blunt or DamageKind.Gunfire ? StrikeReach : -1f;
         if (reach <= 0f) return;
         for (int i = 0; i < _lanterns.Count; i++)

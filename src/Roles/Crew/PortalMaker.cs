@@ -353,7 +353,7 @@ public sealed partial class PortalMaker : RoleBase
     {
         pm = null; near = -1;
         var lp = PlayerControl.LocalPlayer;
-        if (!lp) return false;
+        if (!lp || Flight.ShipSwap.Active) return false; // ポータルは元のマップに残っている
         Vector2 me = lp.GetTruePosition();
         float best = 1f;
         foreach (var p in Active)
@@ -531,7 +531,7 @@ public sealed partial class PortalMaker : RoleBase
     // 爆発が装置に掛かると壊れて 2 つとも閉じる (置き直せる)。地形の結果と同じ順に全員の端末へ届くので、全員が同じ所で壊す
     private void OnTerrainBroken(TerrainBrokenEvent e)
     {
-        if (!_live || e.Kind != DamageKind.Explosion || e.Radius <= 0f) return;
+        if (!_live || e.Kind != DamageKind.Explosion || e.Radius <= 0f || Flight.ShipSwap.Active) return;
         Vector2 c = e.Position;
         float r = e.Radius + PortalArt.MachineW * 0.5f;
         for (int i = 0; i < _count; i++)
@@ -547,6 +547,7 @@ public sealed partial class PortalMaker : RoleBase
     internal static bool HammerTarget(Vector2 at, Vector2 aim, float maxDist, out byte owner, out Vector2 face, out Vector2 toward)
     {
         owner = 0; face = toward = default;
+        if (Flight.ShipSwap.Active) return false;
         float best = float.MaxValue;
         foreach (var pm in Active)
         {

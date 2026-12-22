@@ -389,8 +389,9 @@ internal sealed class DoppelPuppet
     public bool Moving => _path != null;
 
     internal static DoppelPuppet Of(byte owner) => All.TryGetValue(owner, out var m) ? m : null;
-    internal static IEnumerable<DoppelPuppet> Each => All.Values;
-    internal static bool Any => All.Count > 0;
+    // 船を替えている間、分身は元のマップに残っている (見えず、触れられず、動かない)
+    internal static IEnumerable<DoppelPuppet> Each => Flight.ShipSwap.Active ? System.Array.Empty<DoppelPuppet>() : All.Values;
+    internal static bool Any => All.Count > 0 && !Flight.ShipSwap.Active;
 
     private DoppelPuppet(PlayerControl owner, Vector2 root, bool flip)
     {
@@ -618,7 +619,7 @@ internal sealed class DoppelPuppet
 
     internal static void TickAll(float dt)
     {
-        if (All.Count == 0 || RewindPlayback.Active) return; // 逆再生の間は止める (見えるのは録画の逆再生)
+        if (All.Count == 0 || RewindPlayback.Active || Flight.ShipSwap.Active) return; // 逆再生の間は止める (見えるのは録画の逆再生)
         foreach (var m in All.Values) m.Tick(dt);
     }
 

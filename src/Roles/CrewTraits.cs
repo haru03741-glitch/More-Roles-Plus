@@ -59,6 +59,7 @@ internal static class CrewTraits
     internal static bool Steady(byte id, Vector2 pos)
     {
         if (Has(id, Trait.Steady)) return true;
+        if (Flight.ShipSwap.Active) return false; // 掴まれる場所は元のマップの物
         for (int i = 0; i < Holds.Count; i++)
         {
             float dx = Holds[i].x - pos.x, dy = Holds[i].y - pos.y;

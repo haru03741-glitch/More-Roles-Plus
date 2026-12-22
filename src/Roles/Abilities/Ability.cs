@@ -285,6 +285,8 @@ internal static class Abilities
             if (Placement.Active(a))
             {
                 if (lp.inVent || lp.onLadder || lp.inMovingPlat) return false;
+                // 船をスケルドへ替えている間は置けない (戻った時に、元のマップの同じ座標へ残ってしまう)
+                if (Flight.ShipSwap.Active) { Placement.Cancel(); PortKit.Notice(new Text("ShipSwap.NoPlace").ToString()); return false; }
                 if (!Placement.Press(a, lp)) return false;
             }
             else if (a.OnUse == null || !a.OnUse()) return false;
@@ -359,7 +361,7 @@ internal static class Abilities
         }
         else if (Placement.Active(a))
         {
-            if (user.inVent || user.onLadder || user.inMovingPlat || !Placement.DefaultSpot(a, user, out var spot)) return "no spot";
+            if (user.inVent || user.onLadder || user.inMovingPlat || Flight.ShipSwap.Active || !Placement.DefaultSpot(a, user, out var spot)) return "no spot";
             if (a.Place.OnPlace == null || !a.Place.OnPlace(spot)) return "refused";
         }
         else if (a.OnUse == null || !a.OnUse()) return "refused";

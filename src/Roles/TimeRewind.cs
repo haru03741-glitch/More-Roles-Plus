@@ -210,7 +210,8 @@ internal static class TimeRewind
 
     private static bool Recording()
     {
-        if (!Terrain.GameClock.ShipAlive || MeetingHud.Instance || ExileController.Instance) return false;
+        // 船を替えている間は録らない (座標がスケルドの物で、元のマップへは戻せない)
+        if (!Terrain.GameClock.ShipAlive || MeetingHud.Instance || ExileController.Instance || Flight.ShipSwap.Active) return false;
         var client = AmongUsClient.Instance;
         // フリープレイは本編の試合の状態が「始まった」にならない
         if (!client || !(client.IsGameStarted || client.NetworkMode == NetworkModes.FreePlay)) return false;

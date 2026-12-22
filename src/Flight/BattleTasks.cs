@@ -39,6 +39,27 @@ internal static class BattleTasks
         return null;
     }
 
+    // 船を替えている間に段が進んだタスク (元のマップへ戻ったら、次の台と部屋の名前を本編に探させる)
+    private static readonly List<NormalPlayerTask> Moved = new();
+    internal static void Later(NormalPlayerTask t)
+    {
+        if (!t) return;
+        foreach (var m in Moved) if (m && m.Pointer == t.Pointer) return;
+        Moved.Add(t);
+    }
+
+    // 元のマップへ戻った (今の船が元の船になった後)
+    internal static void OnHome()
+    {
+        foreach (var t in Moved)
+        {
+            if (!t || t.IsComplete) continue;
+            try { t.UpdateArrowAndLocation(); }
+            catch (System.Exception e) { Plugin.Logger.LogWarning($"[BattleTasks] {t.TaskType}: {e.Message}"); }
+        }
+        Moved.Clear();
+    }
+
     // そのタスクに割り当てた台 (無ければ null)
     internal static Console ConsoleOf(PlayerTask task)
     {
@@ -128,36 +149,72 @@ internal static class BattleTasksFindPatch
     }
 }
 
-// 矢印を割り当てた台へ向ける
-[HarmonyPatch(typeof(NormalPlayerTask), nameof(NormalPlayerTask.UpdateArrowAndLocation))]
+// 矢印を割り当てた台へ向ける。本編は、段が進むと次の台を今の船の中から探して部屋の名前まで書き換える (スケルドには無い台なら落ちる)。
+// 船を替えている間は探させず、元のマップへ戻った時に改めて探させる
+[HarmonyPatch]
 internal static class BattleTasksArrowPatch
 {
-    public static void Postfix(NormalPlayerTask __instance)
+    public static IEnumerable<System.Reflection.MethodBase> TargetMethods()
     {
-        if (!BattleTasks.On || !__instance || __instance.IsComplete || !__instance.Arrow) return;
+        yield return AccessTools.DeclaredMethod(typeof(NormalPlayerTask), nameof(NormalPlayerTask.UpdateArrowAndLocation));
+        yield return AccessTools.DeclaredMethod(typeof(AirshipUploadTask), nameof(AirshipUploadTask.UpdateArrowAndLocation));
+    }
+
+    public static bool Prefix(NormalPlayerTask __instance)
+    {
+        if (!BattleTasks.On) return true;
+        BattleTasks.Later(__instance);
+        if (!__instance || __instance.IsComplete || !__instance.Arrow) return false;
         var c = BattleTasks.ConsoleOf(__instance);
-        if (!c) return;
+        if (!c) return false;
         __instance.Arrow.target = c.transform.position;
         __instance.Arrow.gameObject.SetActive(true);
+        return false;
     }
 }
 
-// タスク一覧の部屋の名前を割り当てた台の部屋にする
-[HarmonyPatch(typeof(NormalPlayerTask), nameof(NormalPlayerTask.AppendTaskText))]
+// タスク一覧の部屋の名前を割り当てた台の部屋にする (自分で文を作る種類のタスクも)
+[HarmonyPatch]
 internal static class BattleTasksTextPatch
 {
-    public static void Prefix(NormalPlayerTask __instance, out SystemTypes? __state)
+    public static IEnumerable<System.Reflection.MethodBase> TargetMethods()
     {
-        __state = null;
-        if (!BattleTasks.On || !__instance) return;
-        var c = BattleTasks.ConsoleOf(__instance);
-        if (!c) return;
-        __state = __instance.StartAt;
-        __instance.StartAt = c.Room;
+        foreach (var t in new[] { typeof(NormalPlayerTask), typeof(AirshipUploadTask), typeof(DivertPowerTask), typeof(TowelTask), typeof(UploadDataTask), typeof(WeatherNodeTask) })
+            yield return AccessTools.DeclaredMethod(t, nameof(NormalPlayerTask.AppendTaskText));
     }
 
-    public static void Postfix(NormalPlayerTask __instance, SystemTypes? __state)
+    // 戻す値: 始めの部屋・後の段の部屋 (電力の送り先・データの送り先)
+    public static bool Prefix(NormalPlayerTask __instance, [HarmonyArgument(0)] Il2CppSystem.Text.StringBuilder sb, out (SystemTypes Start, SystemTypes End)? __state)
     {
-        if (__state.HasValue && __instance) __instance.StartAt = __state.Value;
+        __state = null;
+        if (!BattleTasks.On || !__instance) return true;
+        var c = BattleTasks.ConsoleOf(__instance);
+        if (!c) return true;
+        // 気象ノードは部屋でなくノードの名前を書くので、行ごと書く (色は本編と同じ: 途中 = 黄・済み = 緑)
+        if (__instance.TryCast<WeatherNodeTask>() && TranslationController.Instance)
+        {
+            var tr = TranslationController.Instance;
+            string line = $"{tr.GetString(c.Room)}: {tr.GetString(__instance.TaskType)} ({__instance.TaskStep}/{__instance.MaxStep})";
+            sb.AppendLine(__instance.IsComplete ? $"<color=#00DD00FF>{line}</color>" : __instance.TaskStep > 0 ? $"<color=#FFFF00FF>{line}</color>" : line);
+            return false;
+        }
+        var end = __instance.StartAt;
+        if (__instance.TaskStep > 0)
+        {
+            if (__instance.TryCast<DivertPowerTask>() is { } power) { end = power.TargetSystem; power.TargetSystem = c.Room; }
+            else if (__instance.TryCast<UploadDataTask>() is { } data) { end = data.EndAt; data.EndAt = c.Room; }
+        }
+        __state = (__instance.StartAt, end);
+        __instance.StartAt = c.Room;
+        return true;
+    }
+
+    public static void Postfix(NormalPlayerTask __instance, (SystemTypes Start, SystemTypes End)? __state)
+    {
+        if (!__state.HasValue || !__instance) return;
+        __instance.StartAt = __state.Value.Start;
+        if (__instance.TaskStep <= 0) return;
+        if (__instance.TryCast<DivertPowerTask>() is { } power) power.TargetSystem = __state.Value.End;
+        else if (__instance.TryCast<UploadDataTask>() is { } data) data.EndAt = __state.Value.End;
     }
 }

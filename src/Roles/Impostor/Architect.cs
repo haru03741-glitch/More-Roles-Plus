@@ -265,7 +265,7 @@ public sealed partial class Architect : RoleBase
         if (IsLocal) ArchitectPlan.MarkDirty();
         if (e.PlayerId == PlayerId && e.Kind == DamageKind.Water) DroneTo(e.Position.x, e.Position.y);
         // 爆発が台に掛かると壊れる。地形の結果と同じ順に全員の端末へ届くので、全員が同じ台を壊す
-        if (e.Kind != DamageKind.Explosion || e.Radius <= 0f) return;
+        if (e.Kind != DamageKind.Explosion || e.Radius <= 0f || Flight.ShipSwap.Active) return;
         Vector2 c = e.Position;
         for (int i = 0; i < _desks.Count; i++)
         {
@@ -375,7 +375,7 @@ public sealed partial class Architect : RoleBase
         desk = -1;
         var lp = PlayerControl.LocalPlayer;
         if (!lp || lp.Data == null || lp.Data.IsDead || !lp.CanMove || lp.inVent || lp.onLadder || lp.inMovingPlat) return false;
-        if (MeetingHud.Instance || ArchitectPlan.IsOpen) return false;
+        if (MeetingHud.Instance || ArchitectPlan.IsOpen || Flight.ShipSwap.Active) return false; // 設計台は元のマップに残っている
         Vector2 me = lp.GetTruePosition();
         float bestD = float.MaxValue;
         foreach (var a in All)
@@ -501,6 +501,7 @@ public sealed partial class Architect : RoleBase
     internal static bool HammerTarget(Vector2 at, Vector2 aim, float maxDist, out byte owner, out byte desk, out Vector2 face, out Vector2 toward)
     {
         owner = 0; desk = 0; face = toward = default;
+        if (Flight.ShipSwap.Active) return false;
         float best = float.MaxValue;
         foreach (var a in All)
         {
@@ -757,7 +758,7 @@ public sealed partial class Architect : RoleBase
     private bool CanPlan(PlayerControl lp)
     {
         if (!lp || lp.Data == null || lp.Data.IsDead || !lp.CanMove || lp.inVent || lp.onLadder || lp.inMovingPlat) return false;
-        if (MeetingHud.Instance || ArchitectPlan.IsOpen) return false;
+        if (MeetingHud.Instance || ArchitectPlan.IsOpen || Flight.ShipSwap.Active) return false; // 設計台は元のマップに残っている
         Vector2 me = lp.GetTruePosition();
         return DeskInReach(me.x, me.y) != null;
     }
@@ -937,7 +938,8 @@ public sealed partial class Architect : RoleBase
     // ホスト: この構築士の壁で、立ってから時間が経った物を崩す (先に壊れていれば崩す依頼は何もしない)
     private void CrumbleOld()
     {
-        if (_wallsGen != GameClock.ShipGen || Walls.Count == 0 || MeetingHud.Instance) return;
+        // 船を替えている間は壁が今の船に無い (壊れたと見て忘れると、戻った後に崩れなくなる)
+        if (_wallsGen != GameClock.ShipGen || Walls.Count == 0 || MeetingHud.Instance || Flight.ShipSwap.Active) return;
         float now = Time.time, life = WallLife;
         for (int i = Walls.Count - 1; i >= 0; i--)
         {

@@ -64,6 +64,7 @@ public sealed class Survivor : RoleBase
     private float _scatterLeft = -1f;
     private readonly Vector2[] _spots = new Vector2[3];
     private int _spotCount;
+    private int _stage;
     private float _suicideAt = -999f;
     private HudReadout _readout;
     private int _shownSec = -1, _warnSec = -1;
@@ -75,7 +76,10 @@ public sealed class Survivor : RoleBase
         if (!ScatterOn) { _readout?.Set(false); return; }
         var hud = Vanilla.Hud;
         bool play = PortKit.Alive(Player) && ShipStatus.Instance && !MeetingHud.Instance && !ExileController.Instance
-            && !(hud && hud.IsIntroDisplayed);
+            && !(hud && hud.IsIntroDisplayed)
+            // 小さな船の中・映像・3D の席では動けないので数えない
+            && !Flight.Voyage.On && !Flight.FilmKit.On && !Flight.Arena.Active;
+        if (_stage != Flight.ShipSwap.StageKey) { _stage = Flight.ShipSwap.StageKey; _spotCount = 0; } // 別の船の座標とは比べない
         float total = ScatterTime;
         if (!play)
         {

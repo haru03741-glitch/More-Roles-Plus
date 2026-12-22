@@ -51,12 +51,15 @@ public sealed partial class Eclipse : RoleBase
         if (IsLocal) Lifespan.OnRelease(EclipseFx.HideMark);
     }
 
+    private int _markStage; // 印を付けた時の船
+
     private bool PlaceMark()
     {
         var lp = PlayerControl.LocalPlayer;
         Vector2 at = lp.transform.position;
         ClearMark();
         _mark = at;
+        _markStage = Terrain.GameClock.TerrainGen;
         EclipseFx.ShowMark(at, Size);
         MoveSpeed.Add("EclipseStop", 0f, MarkStop);
         if (MarkSound) PortSound.PlayAll("eclipse_mark", at, SoundRange, 0.6f);
@@ -68,6 +71,12 @@ public sealed partial class Eclipse : RoleBase
     private bool Blast()
     {
         if (_mark is not Vector2 at) return false;
+        // 印を付けた後で船が替わった: 同じ座標でも別の船の別の部屋なので撃たない。元のマップの印は、戻ればまた使える
+        if (_markStage != Terrain.GameClock.TerrainGen)
+        {
+            if (!Flight.ShipSwap.Active) ClearMark();
+            return false;
+        }
         BlastCall.Send((at.x, at.y, Size));
         OnBlast(this, at, Size);
         _markAbility?.Button?.StartCooldown();

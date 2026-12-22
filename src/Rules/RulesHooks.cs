@@ -51,7 +51,7 @@ internal static class RulesHooks
             Run("random spawn", RandomSpawn.AfterMeeting);
             Run("select spawn", SelectSpawn.AfterMeeting);
         }
-        Run("map gimmicks", MapGimmicks.AfterMeeting);
+        if (!Flight.ShipSwap.Active) Run("map gimmicks", MapGimmicks.AfterMeeting); // 替えたスケルドに元のマップの設定を掛けない
     }
 
     private static void Run(string what, Action a)

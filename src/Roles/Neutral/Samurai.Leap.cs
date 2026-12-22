@@ -44,8 +44,8 @@ public sealed partial class Samurai
     private static void EnsureLinks()
     {
         var ship = ShipStatus.Instance;
-        if (!ship || _linksGen == GameClock.ShipGen) return;
-        _linksGen = GameClock.ShipGen;
+        if (!ship || _linksGen == GameClock.TerrainGen) return; // 試合の途中で船が替わると、はしごの所も替わる
+        _linksGen = GameClock.TerrainGen;
         Links.Clear();
         foreach (var (top, bottom) in ShipLadders.Of(ship)) AddLink(top, bottom, LeapMax);
         foreach (var mp in ship.GetComponentsInChildren<MovingPlatformBehaviour>(true))

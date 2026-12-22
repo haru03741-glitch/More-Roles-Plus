@@ -184,6 +184,8 @@ internal static class Bodies
         if (b.Until > 0f && Time.time > b.Until) { b.Gone = true; return; }
         if (b.Fixed) return;
         if (!b.Tf) { b.Gone = true; return; }
+        // 船を替えている間、元のマップに隠した物には当たらない
+        if (Flight.ShipSwap.Active && !b.Tf.gameObject.activeInHierarchy) { b.X = b.Y = 9999f; return; }
         Vector3 p = b.Tf.position;
         b.X = p.x + b.OffX;
         b.Y = p.y + b.OffY;

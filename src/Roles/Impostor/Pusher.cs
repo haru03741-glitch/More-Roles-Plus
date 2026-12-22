@@ -134,7 +134,8 @@ public sealed class Pusher : RoleBase
     // その点に体が収まるか (壁・台・瓦礫・家具の当たりに掛からない)
     internal static bool CanStand(Vector2 at) => Terrain.StandSpot.Roomy(at, Terrain.StandSpot.Body);
 
-    private static byte MapId => GameManager.Instance ? GameManager.Instance.LogicOptions.MapId : (byte)255;
+    // 船をスケルドへ替えている間は、スケルドの突き落とせる所
+    private static byte MapId => Flight.ShipSwap.Swapped ? (byte)0 : GameManager.Instance ? GameManager.Instance.LogicOptions.MapId : (byte)255;
 
     // 船を左右反転している時は、場所を鏡に映して左右の向きを入れ替える (突き落とす時だけ呼ぶ)
     private static (Vector2 push, Dir dir) Spot(int i)

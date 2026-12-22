@@ -76,6 +76,7 @@ internal static class ShipSwap
             Terrain.TerrainPark.Drop();
         }
         if (_pending) Arrive();
+        HomeThings.Tick();
         if (_ambientShip && Time.time >= _ambientAt)
         {
             foreach (var a in _ambientShip.GetComponentsInChildren<AmbientSoundPlayer>(true))
@@ -163,6 +164,7 @@ internal static class ShipSwap
         _spawnRadius = now.SpawnRadius > 0f ? now.SpawnRadius : 1.55f;
         _swaps++;
         Terrain.GameClock.Tick(); // 絵の根 (FxRoot) を替えた船の下に作らせる
+        HomeThings.Leave();
         StageCaskets();
         Plugin.Logger.LogInfo($"[ShipSwap] arrived {now.name} net={now.NetId}");
         // 届く前に始まった戦いの移動 (届いてから運ぶ)
@@ -218,6 +220,9 @@ internal static class ShipSwap
         }
         else Terrain.TerrainPark.Drop();
         Terrain.GameClock.Tick();
+        HomeThings.Back();
+        BattleTasks.OnHome();
+        Roles.TimeRewind.Clear(); // スケルドの上の位置を、元のマップで巻き戻さない
         UnstageCaskets();
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) SiteRoots.HostRebind();
         // 映像が先に終わって「戻す」を待っていた客は、船が戻ってから元の所へ
@@ -425,6 +430,7 @@ internal static class ShipSwap
         _moveWhenArrived = false;
         Terrain.GameClock.HoldShip(null);
         Terrain.TerrainPark.Drop();
+        HomeThings.Drop();
         var prefabs = AmongUsClient.Instance ? AmongUsClient.Instance.ShipPrefabs : null;
         if (prefabs != null && prefabs.Count > SkeldMap && prefabs[SkeldMap].IsValid()) prefabs[SkeldMap].ReleaseAsset();
         Plugin.Logger.LogInfo("[ShipSwap] released the Skeld");

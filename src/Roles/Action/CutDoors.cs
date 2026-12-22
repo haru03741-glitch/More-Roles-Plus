@@ -46,7 +46,7 @@ internal static class CutDoors
         });
     }
 
-    internal static bool IsBroken(OpenableDoor door) => Broken.Count > 0 && door && Broken.Contains(IndexOf(door));
+    internal static bool IsBroken(OpenableDoor door) => Broken.Count > 0 && !Flight.ShipSwap.Active && door && Broken.Contains(IndexOf(door));
 
     private static int IndexOf(OpenableDoor door)
     {
@@ -83,6 +83,8 @@ internal static class CutDoors
     // 扉は長いので真ん中の 1 点でなく扉の線の上を何点か見て、刀の届く所に入った点があれば斬る
     internal static void HostCut(Vector2 from, float a0, float sweep, float reach, bool thrust, byte by)
     {
+        // 壊れた扉は今の船の番号で覚えるので、船を替えている間は斬らない (元のマップの扉と番号が混ざる)
+        if (Flight.ShipSwap.Active) return;
         var ship = ShipStatus.Instance;
         var all = ship ? ship.AllDoors : null;
         if (all == null) return;
@@ -181,7 +183,7 @@ internal static class CutDoors
     // ホスト: 戻す時刻の来た扉を戻す (毎フレーム・サムライが死んでも回す)
     internal static void HostTick()
     {
-        if (Broken.Count == 0 || Restore.Value != 1 || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
+        if (Broken.Count == 0 || Flight.ShipSwap.Active || Restore.Value != 1 || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
         // ホストが替わった: 前のホストの戻す時刻は届いていないので、壊れている扉をここから数え直す
         if (RestoreAt.Count < Broken.Count)
             foreach (int i in Broken) RestoreAt.TryAdd(i, Time.time + RestoreSeconds.Value);
@@ -203,7 +205,7 @@ internal static class CutDoors
 
     private static void OnMeeting()
     {
-        if (Restore.Value != 0 || Broken.Count == 0 || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
+        if (Restore.Value != 0 || Broken.Count == 0 || Flight.ShipSwap.Active || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
         Due.Clear();
         Due.AddRange(Broken);
         foreach (int i in Due) HostRestore(i);

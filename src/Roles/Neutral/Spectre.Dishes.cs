@@ -201,6 +201,7 @@ internal static class SpectreDishes
     // 自分のいちばん近くの、条件に合う皿 (壁越しは除く)
     internal static Dish Nearest(Vector2 from, Func<Dish, bool> ok, bool throughWalls = false, float range = UseDistance)
     {
+        if (Flight.ShipSwap.Active) return null; // 皿は元のマップに残っている
         Dish best = null;
         float bd = range;
         foreach (var d in All)
