@@ -1462,7 +1462,7 @@ internal static partial class PropSim
     private static void TickCore()
     {
         if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Reset(); _failed = false; }
-        if (!_running) return;
+        if (!_running || TerrainPark.Waiting) return;
         if (Settled.Count > 0)
         {
             long ms = Environment.TickCount64;

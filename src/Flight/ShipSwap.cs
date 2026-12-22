@@ -123,6 +123,7 @@ internal static class ShipSwap
         if (!src) return false;
         uint homeNet = ShipStatus.Instance.NetId;
         Terrain.TerrainSync.FlushAll(); // 元の船で決めた破壊は、客が船を替える前に届ける
+        Remote.FlushToAll();
         BeginCall.Send(homeNet);
         OnBegin(homeNet);
         var ship = Object.Instantiate(src).GetComponent<ShipStatus>();
@@ -175,6 +176,7 @@ internal static class ShipSwap
         if (!c || !c.AmHost || !Active) return;
         var swapped = _swapped;
         Terrain.TerrainSync.FlushAll(); // 替えた船で決めた破壊は、客が元の船へ戻る前に届ける
+        Remote.FlushToAll();
         EndCall.Send(0);
         OnEnd();
         if (swapped)

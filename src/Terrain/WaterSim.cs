@@ -212,6 +212,7 @@ internal static partial class WaterSim
     // 扉の噴き出し (絵だけ・見せる側が毎フレーム読んで TerrainStep が消す): 扉の真ん中・噴く向き・扉の幅 (単位)・水位の差 (Full = 1 単位)
     internal static readonly List<(Vector2 At, int Dx, int Dy, float Width, int Diff)> GushFx = new();
     private static int _step;
+    internal static int DigestEvery = 300;    // 指紋を記録へ出す間隔 (刻み)
     private static bool _running;
 
     // 確認用
@@ -1681,7 +1682,7 @@ internal static partial class WaterSim
         Prof(7);
 
         Steps++;
-        if (step % 300 == 0) { LastDigest = Digest(step); Plugin.Logger.LogInfo($"[WaterSim] step={step} digest={LastDigest:x8} active={_actN} volume={Volume()}"); }
+        if (step % DigestEvery == 0) { LastDigest = Digest(step); Plugin.Logger.LogInfo($"[WaterSim] step={step} digest={LastDigest:x8} active={_actN} volume={Volume()}"); }
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]

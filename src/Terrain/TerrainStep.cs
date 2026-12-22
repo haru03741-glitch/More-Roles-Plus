@@ -33,6 +33,7 @@ internal static class TerrainStep
 
     public static void Tick()
     {
+        if (TerrainPark.Waiting) return;
         _profT = System.Diagnostics.Stopwatch.GetTimestamp();
         long t0 = _profT, steps0 = WaterSim.ProfSteps;
         if (SpikeMs > 0) SpikeBegin();

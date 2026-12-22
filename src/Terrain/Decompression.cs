@@ -953,6 +953,7 @@ internal static partial class Decompression
     private static void TickCore()
     {
         CheckShip();
+        if (TerrainPark.Waiting) return;
         PollDoors();
         // 物や水が動いている間は TerrainStep がそれらと 1 刻みずつ揃えて進める (物が口をふさいだ刻み・水が読む場を全員で同じにする)
         if (!_running || PropSim.Drives || WaterSim.Running) return;

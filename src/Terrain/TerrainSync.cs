@@ -558,7 +558,8 @@ internal static class TerrainSync
             TestHoldShipUntil = 0f;
         }
         GameClock.Tick();
-        return GameClock.ShipAlive;
+        // 試合の途中で替える船を待っている間も「まだ無い」と見る (替えた船の破壊を元の船へ入れない)
+        return GameClock.ShipAlive && !TerrainPark.Waiting;
     }
 
     // 船ができる前に届いた物を、届いた順に読み直す。船ができないまま試合を抜けたら捨てる

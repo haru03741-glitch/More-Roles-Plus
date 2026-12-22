@@ -11,7 +11,8 @@ namespace MoreRolesPlus.Terrain;
 // 試合の途中で船を替える間 (ShipSwap)、元の船の地形をまるごと預けて、戻した時にそのまま書き戻す。
 // 地形の各部品は「今の船」が替わると static の中身を捨てて作り直し、前の物を Destroy する。替えた船の地形は今まで通り作らせ、
 // 元の船の分は次のように守る:
-// - 預ける (替える前): 地形の型の static を全部控える。配列は中身の写し・一覧/辞書は要素の写し・それ以外は参照。
+// - 預ける (替える前): 地形の型の static を全部控える。配列は中身の写し・一覧/辞書は要素の写し・
+//   この mod の型の入れ物は中の欄の写し・それ以外は参照。
 //   控えから辿れる Unity の物 (絵・テクスチャ・GameObject) を覚え、替えている間はそれらの Destroy と RenderTexture.Release を止める。
 //   親の無い GameObject (船の子でない水のタイルなど) は替えている間だけ隠す (元の船の子は船ごと隠れている)。
 // - 戻す (元の船へ戻した時): 替えた船の分の親の無い GameObject と大きなテクスチャを消し、控えを書き戻し、地形の世代を預けた時の番号へ戻す。
@@ -53,6 +54,9 @@ internal static class TerrainPark
 
     // 預けている (替えている間)
     internal static bool Active { get; private set; }
+    // 預けたが、替える船がまだ届いていない (客)。この間に元の船の計算を進めると、控えに入らない値 (噴き出し口の乱数など) だけが
+    // 先へ進み、戻した後の結果が端末ごとにずれるので、刻みを止める (戻した時に今の刻みまで追いつく)
+    internal static bool Waiting => Active && GameClock.TerrainGen == _homeGen;
     internal static string LastNote = "-";
 
     // ---- 預ける ----
@@ -69,6 +73,8 @@ internal static class TerrainPark
             return;
         }
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        // 途中まで進めた水の刻みと、その刻みの火を終わらせる (途中のまま預けない)
+        TerrainStep.Settle();
         WaterSim.EnsureIdle();
         // 絵の仕事 (作業スレッドで描いてメインで転送する) を済ませてから預ける。仕事の入れ物は使い回しで、途中のまま預けると
         // 替えている間に替えた船の仕事で中身が書き換わり、戻した時に描きかけのタイルを指さなくなる
@@ -102,7 +108,7 @@ internal static class TerrainPark
         Seen.Clear();
         Found.Clear();
         Active = true;
-        LastNote = $"parked fields={Slots.Count} objects={Parked.Count} hidden={Hidden.Count} gen={_homeGen} ms={sw.Elapsed.TotalMilliseconds:0.0}";
+        LastNote = $"parked step={WaterSim.Step} fields={Slots.Count} objects={Parked.Count} hidden={Hidden.Count} gen={_homeGen} ms={sw.Elapsed.TotalMilliseconds:0.0}";
         Plugin.Logger.LogInfo("[TerrainPark] " + LastNote);
     }
 
@@ -161,6 +167,11 @@ internal static class TerrainPark
         Slots.Clear();
         Parked.Clear();
         Unpatch();
+        // 時戻し用の刻みの記録は捨てる (枠を使い回すので、中身が替えた船の記録で書き換わっている。戦いの前へは戻さない)
+        WaterSim.RewindClear();
+        FireSim.RewindClear();
+        Decompression.RewindClear();
+        PropSim.RewindClear();
         GameClock.RestoreTerrain(home, _homeGen);
         DamageMap.Rebind();
         FractureSites.Rebind();
@@ -234,7 +245,30 @@ internal static class TerrainPark
             foreach (var x in en) items.Add(x);
             return items.ToArray();
         }
-        return null;
+        return IsOwn(v.GetType()) ? InnerOf(v) : null;
+    }
+
+    // この mod の型の入れ物 (家具の計算の進んだ刻みと動いている物の一覧など)。1 個を使い回すので、中の欄まで控えないと、
+    // 戻した後に替えた船の分の刻みから続けてしまい、端末ごとに結果がずれる
+    private static bool IsOwn(Type t) =>
+        t.IsClass && t.Namespace == typeof(TerrainPark).Namespace && !typeof(Delegate).IsAssignableFrom(t);
+
+    private sealed class Inner
+    {
+        public readonly List<(FieldInfo Field, object Ref, object Copy)> Fields = new();
+    }
+
+    private static Inner InnerOf(object v)
+    {
+        var inner = new Inner();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        foreach (var f in v.GetType().GetFields(flags))
+        {
+            if (f.FieldType.IsPointer) continue;
+            object x = f.GetValue(v);
+            inner.Fields.Add((f, x, x == null || IsOwn(x.GetType()) ? null : CopyOf(x)));
+        }
+        return inner;
     }
 
     private static void Put(Slot s)
@@ -242,16 +276,31 @@ internal static class TerrainPark
         var f = s.Field;
         object v = s.Ref;
         if (!f.IsInitOnly) f.SetValue(null, v);
-        if (v == null || s.Copy == null) return;
+        Refill(v, s.Copy);
+    }
+
+    // 入れ物の中身を控えへ戻す
+    private static void Refill(object v, object copy)
+    {
+        if (v == null || copy == null) return;
+        if (copy is Inner inner)
+        {
+            foreach (var (f, x, c) in inner.Fields)
+            {
+                if (!f.IsInitOnly) f.SetValue(v, x);
+                Refill(x, c);
+            }
+            return;
+        }
         if (v is Array a)
         {
-            var c = (Array)s.Copy;
+            var c = (Array)copy;
             if (a.Length == c.Length) Array.Copy(c, a, a.Length);
             return;
         }
         if (v is IDictionary d)
         {
-            var (keys, vals) = ((object[], object[]))s.Copy;
+            var (keys, vals) = ((object[], object[]))copy;
             d.Clear();
             for (int i = 0; i < keys.Length; i++) d[keys[i]] = vals[i];
             return;
@@ -259,14 +308,14 @@ internal static class TerrainPark
         if (v is IList l)
         {
             l.Clear();
-            foreach (var x in (object[])s.Copy) l.Add(x);
+            foreach (var x in (object[])copy) l.Add(x);
             return;
         }
         var t = v.GetType();
         t.GetMethod("Clear", Type.EmptyTypes)?.Invoke(v, null);
         var add = t.GetMethod("Add") ?? t.GetMethod("Enqueue") ?? t.GetMethod("Push");
         if (add == null) return;
-        var items = (object[])s.Copy;
+        var items = (object[])copy;
         if (add.Name == "Push") Array.Reverse(items);
         var arg = new object[1];
         foreach (var x in items) { arg[0] = x; add.Invoke(v, arg); }

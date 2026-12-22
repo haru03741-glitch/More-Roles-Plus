@@ -497,6 +497,28 @@ internal static class Remote
         if (waited) Deferred++;
     }
 
+    // 全員宛ての待ち行列を今すぐ全部出す。待ち行列の物は、後から送ったすぐ出す電文に追い越されるので、
+    // 受け手の読み方が切り替わる知らせ (試合の途中で船を替えるなど) の前に呼ぶ。少ない数の時だけ使う (1 秒の本数の上限を待たない)
+    internal static void FlushToAll()
+    {
+        if (!AmongUsClient.Instance || !PlayerControl.LocalPlayer) return;
+        for (int i = 0; i < Lanes.Count; i++)
+        {
+            var lane = Lanes[i];
+            if (lane.Target != -1) continue;
+            while (lane.Ready.Count > 0)
+            {
+                var w = lane.Ready[0];
+                lane.Ready.RemoveAt(0);
+                Finish(w);
+            }
+            if (lane.Open == null) continue;
+            var open = lane.Open;
+            lane.Open = null;
+            Finish(open);
+        }
+    }
+
     // 待ち行列に残っている通数 (計器)
     public static int QueuedPackets()
     {
