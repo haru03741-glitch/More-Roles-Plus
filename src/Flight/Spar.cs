@@ -55,7 +55,6 @@ internal static unsafe class Spar
     private const float ChargeDmg = 48f, ChargeAfter = 1.45f;    // 撃たずにいると溜まる (chargeDelay + chargeTime)
     private const float FireCone = 0.951f;                       // 機首と化物の向きの差 18 度以内で撃つ (体は 600 離れても半分の角度が約 29 度ある)
     private const float OrbitR = 760f, FireDist = 820f;
-    private const float BodyR = 429f; // 化物の体の半径 150 × 大きさ 2.2 × 花びらの分 1.3
 
     private enum Phase { Orbit, Run, Break }
     private static Phase _phase;
@@ -231,8 +230,8 @@ internal static unsafe class Spar
                 if (_phaseT <= 0f)
                 {
                     _phase = Phase.Run;
-                    // 寄る深さ: 噛みつきの届く所 (中心から 530 ほど) の少し外で切り返す。腕前が低いと時々踏み込みすぎる
-                    _breakAt = 545f + 90f * (float)_rnd.NextDouble() - (_rnd.NextDouble() > 0.35 + 0.6 * Skill ? 90f : 0f);
+                    // 寄る深さ: 噛みつきの届く所 (中心から 450 ほど) の少し外で切り返す。腕前が低いと時々踏み込みすぎる
+                    _breakAt = 465f + 90f * (float)_rnd.NextDouble() - (_rnd.NextDouble() > 0.35 + 0.6 * Skill ? 90f : 0f);
                     _alt = 40f + 200f * (float)_rnd.NextDouble();
                 }
                 break;
@@ -360,7 +359,7 @@ internal static unsafe class Spar
             if (FlightNative.Seg(world, a, b, 26f, &bld) >= 0f) { want = Unit(want.x * 0.4f, 1f, want.z * 0.4f); _tUp += dt; }
         }
         // 化物の体 (花びらの外) へは入らない
-        if (dist < 440f && _phase != Phase.Break) { _phase = Phase.Break; _phaseT = 1.2f; }
+        if (dist < 400f && _phase != Phase.Break) { _phase = Phase.Break; _phaseT = 1.2f; }
 
         if (Pilot) { PilotSteer(world, want, boost, now); return; }
         bool stunned = now < _stunUntil;
@@ -395,12 +394,20 @@ internal static unsafe class Spar
             float d = Math.Max(0f, 1f - 2.2f * dt);
             _push = new Vector3(_push.x * d, _push.y * d, _push.z * d);
         }
-        // 化物の体 (開いた花びらの外まで) に入ったら外へ押し返す (本物の船の Monster.Repel と同じ半径と速さ)
-        if (dist < BodyR && dist > 1e-3f)
+        // 化物の体 (見えている花びらと幹) に触れたら、触れた所から押し返す (本物の船は C++ が同じ形で当てる)
         {
-            float k = 90f * Arena.DrawScale(1) * (1f + (BodyR - dist) / BodyR) / dist;
-            _push = new Vector3(rx * k, ry * k, rz * k);
-            _pullUntil = 0;
+            float* c = stackalloc float[3] { _p.x, _p.y, _p.z };
+            float* n = stackalloc float[3];
+            float deep = FlightNative.BodyNear(world, Arena.LocalSlot, c, 22f, n);
+            if (deep > 0f)
+            {
+                float step = Math.Min(deep, 600f * dt);
+                _p = new Vector3(_p.x + n[0] * step, _p.y + n[1] * step, _p.z + n[2] * step);
+                var mv = Lunge.Vel;
+                float k = Cruise + Math.Max(0f, -(_f.x * n[0] + _f.y * n[1] + _f.z * n[2]) * _speed);
+                _push = new Vector3(mv.x + n[0] * k, mv.y + n[1] * k, mv.z + n[2] * k);
+                _pullUntil = 0;
+            }
         }
         _p = new Vector3(_p.x + (_f.x * _speed + _push.x) * dt, _p.y + (_f.y * _speed + _push.y) * dt, _p.z + (_f.z * _speed + _push.z) * dt);
         float floor = FlightCity.FloorY + 20f;
@@ -741,7 +748,7 @@ internal static unsafe class Spar
         }
         attack:
         // 噛める所にいれば噛む・柱の届く所なら柱
-        if (td < 500f) { Monster.PressAttack(0.15f); _bites++; _autoAtkAt = now + 1.2; }
+        if (td < Monster.StrikeRange(1)) { Monster.PressAttack(0.15f); _bites++; _autoAtkAt = now + 1.2; }
         else if (AutoBloom && Bloom.Cool >= 1f && Monster.BeamCool < 1f) { Monster.PressAttack(0.15f); _blooms++; _autoAtkAt = now + 1.0; }
         else if (td < Monster.AimRange + 60f) { Monster.PressAttack(0.6f); _beams++; _autoAtkAt = now + 2.5; }
         else return;

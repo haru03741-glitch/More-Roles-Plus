@@ -116,6 +116,11 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, int, void> Anchor;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, void> Drive;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int*, float> Seg;
+    // 化物の体の当たり: 形から作る・ぶつかる相手の番号 (-1 = なし)・船が触れているか・球の重なりの深さ
+    internal static delegate* unmanaged[Cdecl]<byte*, int, int, uint*, int, int> BodyBuild;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, void> Body;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, int> BodyTouching;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, float, float*, float> BodyNear;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float*, float, void> CitySlide;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, int> AbyssSeg;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, int> AbyssBite;
@@ -171,6 +176,10 @@ internal static unsafe class FlightNative
             Anchor = (delegate* unmanaged[Cdecl]<IntPtr, int, int, void>)Need("mrp_flt_anchor");
             Drive = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, void>)Need("mrp_flt_drive");
             Seg = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int*, float>)Need("mrp_flt_seg");
+            BodyBuild = (delegate* unmanaged[Cdecl]<byte*, int, int, uint*, int, int>)Need("mrp_flt_body_build");
+            Body = (delegate* unmanaged[Cdecl]<IntPtr, int, void>)Need("mrp_flt_body");
+            BodyTouching = (delegate* unmanaged[Cdecl]<IntPtr, int, int>)Need("mrp_flt_body_touching");
+            BodyNear = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float, float*, float>)Need("mrp_flt_body_near");
             CitySlide = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float*, float, void>)Need("mrp_flt_city_slide");
             AbyssSeg = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, int>)Need("mrp_flt_abyss_seg");
             AbyssBite = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, int>)Need("mrp_flt_abyss_bite");

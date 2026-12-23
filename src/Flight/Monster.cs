@@ -10,7 +10,7 @@ namespace MoreRolesPlus.Flight;
 //   噛みつき (押している間に口が開き、離すと閉じる): 十分に開いてから閉じた時、口の前にスケルドがいれば大きな傷。
 //   怯み: 目に当たるとホストが配る。口が閉じ、少しの間は技が出ない。
 // 顎の開きと光の柱の値 (Tongue: 0..0.3 = 溜め・0.3..1 = 柱の伸び。伸び切った後に下がる分は柱の薄れ) は状態の電文に載り、受け手は部品を動かし、ホストは弱点の倍率に使う。
-// 光の柱の付け根・噛む点・体の半径は化物の形 (monster.mrpm) の印から読む (無ければ下の値)
+// 光の柱の付け根・噛む点は化物の形 (monster.mrpm) の印から読む (無ければ下の値)
 internal static unsafe class Monster
 {
     // 値 (確かめ用に flight battle set で替える)
@@ -52,7 +52,6 @@ internal static unsafe class Monster
     private static float _tongueReach = 160f;  // 光の柱の伸び
     private static float _tongueBaseY = 0f, _tongueBaseZ = -6f, _tongueDirY = 0f, _tongueDirZ = 1f, _tongueRest = 63.8f;
     private static float _biteY = 0f, _biteZ = 124f;
-    private static float _bodyRadius = 150f;   // 席の船がこれより化物の中心に寄ると外へ押し返す (花びらの冠の中へ入らない)
     private static float _shapeK = -1f; // 読んだ時の大きさの倍率 (街の戦いでは化物を大きく描く)
     internal static float TongueReach { get { ReadShape(); return _tongueReach; } }
     // 化物の中心から技が届く一番遠い所 (ホストが申告を確かめる・形の倍率込み)
@@ -64,8 +63,8 @@ internal static unsafe class Monster
             : MathF.Sqrt(_biteY * _biteY + _biteZ * _biteZ) + BiteRadius;
     }
 
-    // 噛む点から届く距離 (根を張った花は押し返しを広げた分だけ伸ばす = 押し返された所の船に届く)
-    private static float BiteRadius => BiteReach * _shapeK + (Arena.MonsterRooted ? _bodyRadius * (AnchoredRepelK - 1f) : 0f);
+    // 噛む点から船の中心までの、噛める距離 (顎の届く所 + 船の幅の半分)
+    private static float BiteRadius => BiteReach * _shapeK + SkeldRadius;
 
     private static void ReadShape()
     {
@@ -73,7 +72,7 @@ internal static unsafe class Monster
         if (_shapeK == K) return;
         _shapeK = K;
         _tongueReach = 160f * K; _tongueBaseY = 0f; _tongueBaseZ = -6f * K; _tongueDirY = 0f; _tongueDirZ = 1f; _tongueRest = 63.8f * K;
-        _biteY = 0f; _biteZ = 124f * K; _bodyRadius = 150f * K;
+        _biteY = 0f; _biteZ = 124f * K;
         var m = ModelBank.Get(1);
         if (m?.Markers == null) { Plugin.Logger.LogWarning("flight monster shape: no markers, using built-in values"); return; }
         bool tip = false;
@@ -88,14 +87,11 @@ internal static unsafe class Monster
                 if (k.Id > 0) _tongueReach = k.Id * K;
             }
             else if (k.Kind == MkTongueTip) { tip = true; tipY = k.Py * K; tipZ = k.Pz * K; }
-            else if (k.Kind == MkBite) { _biteY = k.Py * K; _biteZ = k.Pz * K; if (k.Id > 0) _bodyRadius = k.Id * K; }
+            else if (k.Kind == MkBite) { _biteY = k.Py * K; _biteZ = k.Pz * K; }
         }
         if (tip) _tongueRest = MathF.Max(1f, (tipY - _tongueBaseY) * _tongueDirY + (tipZ - _tongueBaseZ) * _tongueDirZ);
-        Plugin.Logger.LogInfo($"flight monster shape (x{K:0.##}): tongue base=({_tongueBaseY:F1},{_tongueBaseZ:F1}) rest={_tongueRest:F1} reach={_tongueReach:F0} bite=({_biteY:F1},{_biteZ:F1}) body={_bodyRadius:F0}");
+        Plugin.Logger.LogInfo($"flight monster shape (x{K:0.##}): tongue base=({_tongueBaseY:F1},{_tongueBaseZ:F1}) rest={_tongueRest:F1} reach={_tongueReach:F0} bite=({_biteY:F1},{_biteZ:F1})");
     }
-    private const float RepelSpeed = 90f;
-    private const float AnchoredRepelK = 1.3f;
-    private const float UnderRadius = 236f, UnderDepth = 45f; // 巣の底 (形の倍率の前の値・2.2 倍で水平 520・花の中心より 100 下)
 
     internal static float Jaw { get; private set; }
     internal static float Tongue { get; private set; }
@@ -163,8 +159,8 @@ internal static unsafe class Monster
             // 船側の練習戦では、相手の化物の技を同じ手元で進めている (Spar が番号を変えて呼ぶ) ので値を消さない
             if (!Spar.Pilot) { Jaw = Tongue = 0f; _tongueAt = -1; _openT = 0f; }
             if (now < _pullUntil) Pull(world, local);
-            if (Battle.Active) Lunge.TickForeign();
-            if (Battle.Active || Spar.Pilot) Repel(world, local);
+            if (Battle.Active) Lunge.TickForeign(world);
+            Collide(world, local, (Battle.Active || Spar.Pilot) && !FilmKit.HoldsArena);
             return;
         }
         // 化物は横転でかわさない (右は大技に使う)
@@ -462,40 +458,28 @@ internal static unsafe class Monster
         FlightNative.Bump(world, local, v);
     }
 
-    // 化物の体に入った席の船を外へ押し返す (前へ飛び続けても抜けないよう、巡航より速く)
-    private static void Repel(IntPtr world, int local)
+    // 席の船がぶつかる化物を C++ へ渡す (当たりは見えている体の形・押し返しは C++)。体に触れたら引き寄せは終わる
+    private static void Collide(IntPtr world, int local, bool on)
     {
-        int slot = Spar.Pilot ? Spar.Slot : Arena.SlotOf(Battle.AbyssId);
+        FlightNative.Body(world, !on ? -1 : Spar.Pilot ? Spar.Slot : Arena.SlotOf(Battle.AbyssId));
+        if (on && FlightNative.BodyTouching(world, local) != 0) _pullUntil = 0;
+    }
+
+    // 確認用: 船 (練習戦の相手の船も) が体に触れているか・化物の真ん中からの距離・中心から体の面までの隙間
+    internal static string BodyStat()
+    {
+        var world = Arena.World;
+        int slot = Spar.Pilot ? Spar.Slot : Spar.On ? Arena.LocalSlot : Arena.SlotOf(Battle.AbyssId);
         float* m = stackalloc float[10];
-        if (slot < 0 || !Arena.SlotState(slot, m)) return;
-        float* me = stackalloc float[10];
-        FlightNative.Get(world, local, me);
-        float dx = me[0] - m[0], dy = me[1] - m[1], dz = me[2] - m[2];
-        // 根を張った花の真下 (俯ける角度より下) は柱も噛みつきも届かないので、根の這う巣の底からは外へ押し出す (安全地帯を作らない)
-        if (Arena.MonsterRooted)
-        {
-            float h2 = dx * dx + dz * dz, under = UnderRadius * _shapeK;
-            if (dy < -UnderDepth * _shapeK && h2 < under * under)
-            {
-                float h = MathF.Sqrt(h2);
-                float ux = h > 1e-3f ? dx / h : 0f, uz = h > 1e-3f ? dz / h : 1f;
-                float push = RepelSpeed * _shapeK * (1f + (under - h) / under);
-                float* pv = stackalloc float[3] { ux * push, 0.25f * push, uz * push };
-                FlightNative.Bump(world, local, pv);
-                _pullUntil = 0;
-                return;
-            }
-        }
-        float d2 = dx * dx + dy * dy + dz * dz;
-        // 根を張った大きな花は開いた花びらが体の半径より外へ広がるので、その分外で押し返す (花びらの中へ入らない)
-        float R = Arena.MonsterRooted ? _bodyRadius * AnchoredRepelK : _bodyRadius;
-        if (d2 >= R * R) return;
-        float d = MathF.Sqrt(d2);
-        if (d < 1e-3f) { dx = 0f; dy = 1f; dz = 0f; d = 1f; }
-        float k = RepelSpeed * _shapeK * (1f + (R - d) / R) / d;
-        float* v = stackalloc float[3] { dx * k, dy * k, dz * k };
-        FlightNative.Bump(world, local, v);
-        _pullUntil = 0;
+        if (world == IntPtr.Zero || slot < 0 || !Arena.SlotState(slot, m)) return "none";
+        float x, y, z;
+        if (Spar.On && !Spar.Pilot) Spar.BotState(out x, out y, out z, out _, out _, out _);
+        else { var p = Arena.LocalShipPos; x = p.x; y = p.y; z = p.z; }
+        float* c = stackalloc float[3] { x, y, z };
+        float gap = 0f;
+        while (gap < 600f && FlightNative.BodyNear(world, slot, c, gap, null) <= 0f) gap += 4f;
+        float dx = x - m[0], dy = y - m[1], dz = z - m[2];
+        return $"touch={FlightNative.BodyTouching(world, Arena.LocalSlot)} dist={MathF.Sqrt(dx * dx + dy * dy + dz * dz):0} gap={gap:0} at=({dx:0},{dy:0},{dz:0})";
     }
 
     // 向き s[6..9] (四元数 x, y, z, w) で (vx, vy, vz) を回す

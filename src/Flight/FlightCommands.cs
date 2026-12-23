@@ -100,6 +100,10 @@ internal static class FlightCommands
                         reply(Arena.DebugPlace(new UnityEngine.Vector3(G(1, 0), G(2, 0), G(3, 0)), G(4, 0), G(5, 0)) ? "OK flight place" : "ERR flight not active");
                         return;
                     }
+                case "body":
+                    // body: 自分の船が化物の体に触れているか・真ん中からの距離・見えている体までの隙間 (確かめ用)
+                    reply("OK flight body " + Monster.BodyStat());
+                    return;
                 case "hold":
                     {
                         // hold <x> <y> <z> [yaw] [pitch] | hold off: 確かめ用。自分の船を毎フレームそこへ置き直す

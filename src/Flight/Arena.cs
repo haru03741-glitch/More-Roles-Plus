@@ -270,6 +270,7 @@ internal static unsafe class Arena
     }
 
     private static IntPtr _world;
+    internal static IntPtr World => _world;
     private static GameObject _root;
     private static Camera _cam;
     private static Transform _camT, _skyT, _ret1, _ret2, _gaugeBack, _gaugeFill, _coolBack, _coolFill, _foeMark, _pressBack, _pressFill, _pressTick1, _pressTick2;

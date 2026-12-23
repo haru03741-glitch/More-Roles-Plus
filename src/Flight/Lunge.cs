@@ -26,7 +26,7 @@ internal static unsafe class Lunge
     internal static float OpenMul = 1.5f;                                // 根が抜けている間に受ける傷の倍率
     internal static float FieldR = 800f;                                 // 巣の真ん中からこれより外へは出ない
     internal static float CrushR = 230f, CrushAhead = 170f, HeightCost = 0.12f; // 棟を割る円・崩した棟の高さ 1 につき減る移動量
-    private const float ChargeTurn = 0.6f, ShipR = 22f, MinDist = 60f, BrakeDist = 90f, BrakeMin = 0.25f;
+    private const float ChargeTurn = 0.6f, ShipR = 22f, MinDist = 60f, BrakeDist = 90f, BrakeMin = 0.25f, TouchSlack = 14f;
     private const float TowerGap = 360f; // 電波塔の脚の台の角 (193) + 化物の胴
     private static readonly float[] DmgK = { 1f, 1.2f, 1.4f };
 
@@ -286,7 +286,7 @@ internal static unsafe class Lunge
         _left = Math.Max(0f, _left - tall * HeightCost);
         // 根が路面を割って進む跡
         Rip(move);
-        if (Spar.On) Touch();
+        if (Spar.On) Touch(world);
         if (_left > 0.5f) return;
         Now = Step.Land;
         _at = FlightWire.Mono();
@@ -319,7 +319,7 @@ internal static unsafe class Lunge
     }
 
     // 席の人の画面 (毎フレーム・Monster.TickLocal から): 知らせの控えと、状態で届く化物の位置から、予告・跡・当たりを出す
-    internal static void TickForeign()
+    internal static void TickForeign(IntPtr world)
     {
         var st = NotedStep;
         if (st == Step.None && Now == Step.None) return;
@@ -354,19 +354,19 @@ internal static unsafe class Lunge
             case Step.Dash:
                 _left = Math.Max(0f, _left - MathF.Sqrt(mx * mx + mz * mz));
                 Rip(MathF.Sqrt(mx * mx + mz * mz));
-                Touch();
+                Touch(world);
                 if (turned) FlightSound.Lunge(2, _px, _py, _pz, false);
                 break;
             case Step.Land:
                 // 状態は遅れて届くので、体はもう少し進む
-                if (t < 0.6f) { Rip(MathF.Sqrt(mx * mx + mz * mz)); Touch(); }
+                if (t < 0.6f) { Rip(MathF.Sqrt(mx * mx + mz * mz)); Touch(world); }
                 if (turned) { FlightSound.Lunge(3, _px, _py, _pz, false); LandRip(); }
                 break;
         }
     }
 
-    // 船との当たり: 線の幅の中で、体の前の面に届いた時に 1 回
-    private static void Touch()
+    // 船との当たり: 線の幅の中で、見えている体が船に届いた時に 1 回
+    private static void Touch(IntPtr world)
     {
         if (_hit) return;
         float x, y, z;
@@ -374,6 +374,10 @@ internal static unsafe class Lunge
         else { var sp = Arena.LocalShipPos; x = sp.x; y = sp.y; z = sp.z; }
         float dx = x - _px, dz = z - _pz, a = dx * _fx + dz * _fz, b = dx * _fz - dz * _fx, h = y - _py;
         if (a < 0f || a > 450f || MathF.Abs(b) > HalfWidth + ShipR || h < -340f || h > 330f) return;
+        // 線の幅の中でも、見えている体が船に届くまでは当たらない (体に押される船は表面のすぐ外にいるので、少し広く見る)
+        float* c = stackalloc float[3] { x, y, z };
+        int slot = !Spar.On ? Arena.SlotOf(Battle.AbyssId) : Spar.Pilot ? Spar.Slot : Arena.LocalSlot;
+        if (slot < 0 || FlightNative.BodyNear(world, slot, c, ShipR + TouchSlack, null) <= 0f) return;
         _hit = true;
         if (!Spar.On) { Battle.LungeTouched(); return; }
         if (!Spar.LungeHit(DmgAt(Battle.MonsterStage))) return;

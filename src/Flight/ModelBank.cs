@@ -213,6 +213,8 @@ internal static unsafe class ModelBank
                 mesh.bounds = name == "rite" ? m.Wide : b;
             }
             m.Mesh = mesh;
+            if (name == "monster" && ver == 8 && FlightNative.Ready())
+                Plugin.Logger.LogInfo($"flight monster body: {FlightNative.BodyBuild(p + vOff, stride, vn, ix32, inN)} spheres");
         }
         int sn = I();
         m.Spheres = new FlightNative.Sphere[sn];

@@ -4415,6 +4415,230 @@ static void DebrisShip(World* w, Ship& s, int idx, V3& p, Q4 q, V3 v, float dt)
     }
 }
 
+// ---- 化物の体の当たり ----
+// 体の面を小さな升に分け、面の通る升ごとに球を 1 つ置く。球は面の付いた部品と一緒に動くので、花びらが開いても閉じても、
+// 見えている形にぶつかる (大きな球や円柱で包むと、離れて飛んでいる船まで弾かれる)
+const float SolidCell = 10.0f;   // 升の大きさ (形のファイルの長さ)
+const float SolidR = 5.0f;       // 球の半径
+const float SolidReach = 260.0f; // 中心からこれより遠い所には置かない (後ろの大きな飾りと棺の編隊は体ではない)
+const int MaxSolids = 9000;
+const float BodyPushMax = 10.0f; // 1 刻みに押し出す量の上限 (深く重なっても船が飛ばない)
+struct Solid { V3 c; };
+struct SolidPart { int first, n; V3 c; float r; }; // 0 = 体・k = 部品 k-1。c と r = その部品の球を全部包む球
+static Solid g_solid[MaxSolids];
+static SolidPart g_solidPart[MaxParts + 1];
+static int g_solidN;
+
+static int BuildSolids(const uint8_t* verts, int stride, int vn, const uint32_t* idx, int inN)
+{
+    struct Slot { uint64_t key; V3 sum; int n; };
+    const int Cap = 1 << 15;
+    Slot* tab = (Slot*)calloc(Cap, sizeof(Slot));
+    g_solidN = 0;
+    memset(g_solidPart, 0, sizeof(g_solidPart));
+    if (!tab) return 0;
+    int used = 0;
+    for (int i = 0; i + 2 < inN && used < MaxSolids; i += 3)
+    {
+        if (idx[i] >= (uint32_t)vn || idx[i + 1] >= (uint32_t)vn || idx[i + 2] >= (uint32_t)vn) continue;
+        const uint8_t* rec = verts + (size_t)idx[i] * stride;
+        int part = (int8_t)rec[23];
+        if (part < 0 || part > MaxParts) continue;
+        V3 t[3];
+        for (int k = 0; k < 3; k++) { float f[3]; memcpy(f, verts + (size_t)idx[i + k] * stride, 12); t[k] = ld(f); }
+        float e = fmaxf(len(t[0] - t[1]), fmaxf(len(t[1] - t[2]), len(t[2] - t[0])));
+        int m = (int)ceilf(e / (SolidCell * 0.5f));
+        m = m < 1 ? 1 : m > 24 ? 24 : m;
+        for (int a = 0; a <= m; a++)
+            for (int b = 0; a + b <= m; b++)
+            {
+                V3 p = (t[0] * (float)a + t[1] * (float)b + t[2] * (float)(m - a - b)) * (1.0f / m);
+                if (dot(p, p) > SolidReach * SolidReach) continue;
+                uint64_t cx = (uint64_t)((int)floorf(p.x / SolidCell) + 64), cy = (uint64_t)((int)floorf(p.y / SolidCell) + 64), cz = (uint64_t)((int)floorf(p.z / SolidCell) + 64);
+                uint64_t key = ((uint64_t)part << 24 | cx << 16 | cy << 8 | cz) + 1;
+                uint32_t h = (uint32_t)((key * 0x9E3779B97F4A7C15ull) >> 49);
+                while (tab[h].n && tab[h].key != key) h = (h + 1) & (Cap - 1);
+                if (!tab[h].n) { if (used >= MaxSolids) continue; used++; tab[h].key = key; }
+                tab[h].sum = tab[h].sum + p;
+                tab[h].n++;
+            }
+    }
+    // 部品ごとに並べ、包む球を付ける
+    for (int part = 0; part <= MaxParts; part++)
+    {
+        SolidPart& sp = g_solidPart[part];
+        sp.first = g_solidN;
+        V3 sum = v3(0, 0, 0);
+        for (int h = 0; h < Cap; h++)
+            if (tab[h].n && (int)((tab[h].key - 1) >> 24) == part) { V3 c = tab[h].sum * (1.0f / tab[h].n); g_solid[g_solidN++].c = c; sum = sum + c; sp.n++; }
+        if (!sp.n) continue;
+        sp.c = sum * (1.0f / sp.n);
+        for (int i = 0; i < sp.n; i++) sp.r = fmaxf(sp.r, len(g_solid[sp.first + i].c - sp.c) + SolidR);
+    }
+    free(tab);
+    return g_solidN;
+}
+
+// 船 (中心 p・包む半径 R・球 sc/sr を n 個) が、描いている化物 o の体に重なっているか。
+// deep = 一番深い重なり・nOut = 体から船への向き・at = 触れた所
+static bool BodyTouch(const World* w, const Ship& o, V3 p, float R, const V3* sc, const float* sr, int n, float& deep, V3& nOut, V3& at)
+{
+    const Model& m = w->model[o.model];
+    float k = m.drawK > 0 ? m.drawK : 1.0f;
+    V3 dp = ld(o.drawP), rel = p - dp;
+    float far_ = SolidReach * k * 1.3f + R; // 部品の動きで外へ出る分
+    if (g_solidN == 0 || dot(rel, rel) > far_ * far_) return false;
+    Q4 dq = ldq(o.drawQ), di = { -dq.x, -dq.y, -dq.z, dq.w };
+    V3 l = rot(di, rel);
+    deep = 0;
+    // 体の芯の中 (船の真ん中が入った): 一番近い外へ出す。芯は軸の上の球だけ (花びらの球は部品と一緒に動かない)
+    for (int j = 0; j < m.sphN; j++)
+    {
+        if (m.sph[j].sector != 0 || fabsf(m.sph[j].c[0]) + fabsf(m.sph[j].c[1]) > k) continue;
+        V3 d = l - ld(m.sph[j].c);
+        float in = m.sph[j].r - len(d);
+        if (in > deep) { deep = in; nOut = rot(dq, norm(d, v3(0, 1, 0))); at = p; }
+    }
+    if (deep > 0) return true;
+    Xf xf[MaxParts];
+    PartXfs(w, o, xf);
+    V3 near_[256]; float nr[256]; int nn = 0;
+    for (int pi = 0; pi <= m.partN && pi <= MaxParts; pi++)
+    {
+        const SolidPart& sp = g_solidPart[pi];
+        if (!sp.n) continue;
+        Xf x = { { 0, 0, 0, 1 }, { 0, 0, 0 }, 1.0f };
+        if (pi > 0) x = xf[pi - 1];
+        if (x.s < 0.01f) continue; // 縮めて隠した部品
+        Q4 xi = { -x.q.x, -x.q.y, -x.q.z, x.q.w };
+        V3 pl = rot(xi, l - x.t) * (1.0f / (x.s * k)); // 船を部品の、形のファイルの長さの座標へ
+        float rl = R / (x.s * k);
+        V3 dc = pl - sp.c;
+        if (dot(dc, dc) > (sp.r + rl) * (sp.r + rl)) continue;
+        float lim = (SolidR + rl) * (SolidR + rl);
+        for (int i = 0; i < sp.n && nn < 256; i++)
+        {
+            V3 c = g_solid[sp.first + i].c, d = pl - c;
+            if (dot(d, d) > lim) continue;
+            near_[nn] = dp + rot(dq, rot(x.q, c * (k * x.s)) + x.t);
+            nr[nn++] = SolidR * k * x.s;
+        }
+    }
+    // 向きは重なりの深さで重みを付けた平均 (球の凸凹で跳ね返る向きが散らない)
+    V3 sum = v3(0, 0, 0), hit = p;
+    for (int i = 0; i < nn; i++)
+        for (int j = 0; j < n; j++)
+        {
+            V3 d = sc[j] - near_[i];
+            float r = nr[i] + sr[j], d2 = dot(d, d);
+            if (d2 >= r * r) continue;
+            float dl = sqrtf(d2), pen = r - dl;
+            sum = sum + (dl > 1e-3f ? d * (1.0f / dl) : norm(rel, v3(0, 1, 0))) * pen;
+            if (pen > deep) { deep = pen; hit = near_[i]; }
+        }
+    if (deep <= 0) return false;
+    // 薄い花びらを挟んで両側から押された時は、触れた所から船の真ん中への向き
+    nOut = norm(sum, v3(0, 1, 0));
+    V3 c2 = norm(p - hit, norm(rel, v3(0, 1, 0)));
+    if (dot(nOut, c2) < 0.1f) nOut = c2;
+    at = hit;
+    return true;
+}
+
+// 自分の船と化物の体: 見えている花びらや幹に触れた時だけ、触れた所から押し返す。
+// 正面からは軽く跳ね返り、浅い角度は体に沿って滑る (傷は付かない。傷は噛みつき・柱・突進が決める)
+static void BodyShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
+{
+    if (s.bodyT > 0) s.bodyT -= dt;
+    if (s.bodyFxT > 0) s.bodyFxT -= dt;
+    int bi = w->bodyShip - 1;
+    if (bi < 0 || bi >= MaxShips || bi == idx || !w->ship[bi].alive) return;
+    const Ship& o = w->ship[bi];
+    const Model& m = w->model[s.model];
+    const float* P = w->prm;
+    float far_ = SolidReach * 1.3f * fmaxf(w->model[o.model].drawK, 1.0f) + m.bound;
+    V3 rel = p - ld(o.drawP);
+    if (dot(rel, rel) > far_ * far_) return;
+    V3 sc[MaxSpheres]; float sr[MaxSpheres];
+    for (int j = 0; j < m.sphN; j++) { sc[j] = p + rot(q, ld(m.sph[j].c)); sr[j] = m.sph[j].r; }
+    float deep; V3 n, hp;
+    if (!BodyTouch(w, o, p, m.bound, sc, sr, m.sphN, deep, n, hp)) return;
+    bool fresh = s.bodyT <= 0;
+    s.bodyT = 0.25f;
+    p = p + n * fminf(deep, BodyPushMax);
+    V3 fwd = rot(q, v3(0, 0, 1)), bodyV = ld(o.v);
+    V3 v = fwd * s.speed + ld(s.bumpV) + ld(s.slipV) - bodyV; // 突進してくる体から見た速さ
+    float vn = dot(v, n);
+    if (vn >= 0) return;
+    float impact = -vn, k = clampf(impact / (P[PBoost] > 1 ? P[PBoost] : 1), 0, 1);
+    float jn = (1.0f + (fresh ? P[PCrashBounce] : 0.0f)) * impact;
+    V3 vt = v - n * vn;
+    float vtl = len(vt);
+    V3 J = n * jn;
+    if (fresh && vtl > 1e-4f) J = J - vt * (fminf(P[PCrashFriction] * jn, vtl) / vtl);
+    V3 v2 = v + J + bodyV;
+    s.speed = clampf(dot(v2, fwd), 0, s.speed);
+    st(s.bumpV, v2 - fwd * s.speed);
+    s.slipV[0] = s.slipV[1] = s.slipV[2] = 0;
+    // 触れている間は機首が体に沿う向きへ回る (押しつけたまま止まらない)
+    V3 tf = fwd - n * dot(fwd, n);
+    if (dot(fwd, n) < 0)
+    {
+        if (dot(tf, tf) < 0.01f) tf = rot(q, v3(0, 1, 0)) - n * dot(rot(q, v3(0, 1, 0)), n);
+        tf = norm(tf, fwd);
+        float ang = acosf(clampf(dot(fwd, tf), -1, 1));
+        if (ang > 1e-3f) q = qnorm(qmul(qaxis(norm(cross(fwd, tf), v3(0, 1, 0)), fminf(ang, P[PScrapeTurn] * Deg * dt)), q));
+    }
+    if (fresh && impact > 2.0f)
+    {
+        bool hard = impact > P[PCrashSpeed];
+        Jolt(s, v3(rnd(w) - 0.5f, rnd(w) - 0.5f, (rnd(w) - 0.5f) * 2.0f) * (3.0f * k));
+        w->shake += P[PShakeHit] * (0.5f + 2.5f * k);
+        FxScrape(w, hp, n, v, k);
+        Emit(w, EvScrape, idx, 0, hard ? 1 : 0, hp, hard ? k * 0.7f : k);
+        s.bodyFxT = 0.2f;
+    }
+    else if (s.bodyFxT <= 0 && impact > 1.0f)
+    {
+        s.bodyFxT = 0.1f;
+        FxScrape(w, hp, n, v, k * 0.5f);
+        Emit(w, EvScrape, idx, 0, 0, hp, k);
+    }
+}
+
+// 船とカメラの間に化物の花びらや幹があれば、その手前までカメラを寄せる (花びらの間を飛ぶと自分の船が隠れる)
+static V3 BodyCamera(const World* w, V3 from, V3 cam)
+{
+    const float R = 5.0f, Near = 34.0f, StepL = 8.0f; // カメラの周りの余裕・これより船へ寄せない・調べる刻み
+    int bi = w->bodyShip - 1;
+    if (bi < 0 || bi >= MaxShips || !w->ship[bi].alive) return cam;
+    const Ship& o = w->ship[bi];
+    V3 d = cam - from, mid = (from + cam) * 0.5f, n, at;
+    float L = len(d), r = L * 0.5f + R, deep;
+    if (L <= Near || !BodyTouch(w, o, mid, r, &mid, &r, 1, deep, n, at)) return cam;
+    d = d * (1.0f / L);
+    for (float t = Near; t < L + StepL; t += StepL)
+    {
+        V3 c = from + d * fminf(t, L);
+        if (BodyTouch(w, o, c, R, &c, &R, 1, deep, n, at)) return from + d * fmaxf(t - StepL, Near);
+    }
+    return cam;
+}
+
+// 花の真下は柱も噛みつきも届かないので、柱の届く角度より下にいる間だけ外へ流す (深いほど強く、縁では 0 = 弾かれた手応えは出さない)
+static V3 UnderFlow(const World* w, V3 p)
+{
+    int bi = w->bodyShip - 1;
+    if (bi < 0 || bi >= MaxShips || !w->ship[bi].alive || !w->ship[bi].anchored) return v3(0, 0, 0);
+    V3 d = p - ld(w->ship[bi].p);
+    float h = sqrtf(d.x * d.x + d.z * d.z);
+    float below = atan2f(-d.y, h) / Deg - (w->prm[PAnchorPitchDown] + 8.0f);
+    if (below <= 0) return v3(0, 0, 0);
+    float u = clampf(below / 20.0f, 0, 1);
+    float k = 120.0f * u * u * (3.0f - 2.0f * u) * clampf((620.0f - h) / 100.0f, 0, 1);
+    return h > 1e-3f ? v3(d.x / h * k, 0, d.z / h * k) : v3(0, 0, k);
+}
+
 void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
 {
     if (s.anchored) { StepAnchored(w, s, idx, in, dt); return; }
@@ -4602,7 +4826,9 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
             s.pitchV += bf * 0.15f * (sinf(t * 3.3f + 0.4f) + 0.5f * sinf(t * 7.9f + 2.1f)) * dt * 9.0f;
         }
     }
+    if (w->bodyShip) v = v + UnderFlow(w, p);
     p = p + v * dt;
+    if (w->bodyShip) BodyShip(w, s, idx, p, q, dt);
     if (w->city) CityShip(w, s, idx, p, q, dt);
     DebrisShip(w, s, idx, p, q, v, dt);
     // 下限 (街の地面のすぐ上) を抜けない
@@ -4921,6 +5147,7 @@ void Camera(World* w, int local, float dt)
         if (t >= 0) cp = lerp(from, cp, fmaxf(t - 0.04f, 0.05f));
         if (P[PFloorY] > -1e5f && cp.y < P[PFloorY] - 10.0f) cp.y = P[PFloorY] - 10.0f;
     }
+    if (w->bodyShip && !s.anchored) cp = BodyCamera(w, p + cu * 4.0f, cp);
     // 曲がる向きへ注視点を少しずらす (狙う先を見せる)
     float steerX = s.sig[SgYaw], steerY = s.sig[SgPitch];
     V3 lu = (s.anchored && P[PAnchorCam] < 0.999f) ? v3(0, 1, 0) : cu;
@@ -5751,7 +5978,7 @@ MRP_API int32_t mrp_flt_model(World* w, int32_t id, const Sphere* sph, int32_t n
 }
 
 // 形 id を k 倍の大きさで使う (mrp_flt_model と mrp_flt_parts の後に 1 回)。当たりの球・印・部品の軸を k 倍にし、
-// 長さを持つ印 (光の柱の届く距離・押し返す半径) も合わせる。描く側は Transform を k 倍にし、部品の動きと跡は形のファイルの大きさで受け取る
+// 長さを持つ印 (光の柱の届く距離など) も合わせる。描く側は Transform を k 倍にし、部品の動きと跡は形のファイルの大きさで受け取る
 MRP_API void mrp_flt_model_scale(World* w, int32_t id, float k)
 {
     if (!w || id < 0 || id >= MaxModels || !(k > 0.01f && k < 100.0f)) return;
@@ -5766,6 +5993,35 @@ MRP_API void mrp_flt_model_scale(World* w, int32_t id, float k)
     for (int i = 0; i < md.partN; i++) for (int a = 0; a < 3; a++) md.part[i].pivot[a] *= r;
     md.bound *= r;
     md.drawK = k;
+}
+
+// 化物の体の当たりを、描く形の頂点と面から作る (形を読んだ時に 1 回)。戻り = 置いた球の数
+MRP_API int32_t mrp_flt_body_build(const uint8_t* verts, int32_t stride, int32_t vn, const uint32_t* idx, int32_t inN)
+{
+    return verts && idx && stride >= 24 ? BuildSolids(verts, stride, vn, idx, inN) : 0;
+}
+
+// 船がぶつかる化物の番号 (-1 = 体に当たりを持たない)
+MRP_API void mrp_flt_body(World* w, int32_t idx)
+{
+    if (w) w->bodyShip = idx >= 0 && idx < MaxShips ? idx + 1 : 0;
+}
+
+// 船 idx が化物の体に触れている (または触れたばかり) か
+MRP_API int32_t mrp_flt_body_touching(World* w, int32_t idx)
+{
+    return w && idx >= 0 && idx < MaxShips && w->ship[idx].bodyT > 0 ? 1 : 0;
+}
+
+// 点 p の周り r の球が、描いている化物 idx の体にどれだけ重なるか (0 = 触れていない)。n = 体から外への向き
+MRP_API float mrp_flt_body_near(World* w, int32_t idx, const float* p, float r, float* n)
+{
+    if (!w || idx < 0 || idx >= MaxShips || !w->ship[idx].alive) return 0;
+    V3 c = ld(p), nn = v3(0, 1, 0), at;
+    float deep;
+    if (!BodyTouch(w, w->ship[idx], c, r, &c, &r, 1, deep, nn, at)) return 0;
+    if (n) st(n, nn);
+    return deep;
 }
 
 // 線分 a→b (太さ r) が街の物に当たる所 (0..1・当たらなければ -1)。bld = 当たった棟 (-1 = 壊れない物か無し)

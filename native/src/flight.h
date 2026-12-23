@@ -183,7 +183,8 @@ struct Ship
     float mzAge, mzBig;          // 主砲を撃ってからの時間 (砲口の閃光)・溜め撃ちなら 1
     uint32_t mzSeed;             // 撃つごとに変わる閃光の形の種
     float tzAge[2];              // 砲台の砲身ごとの撃ってからの時間
-    float bumpV[3];              // ビルにぶつかって跳ね返る速さ (世界の向き・すぐ減る)
+    float bumpV[3];              // ビルや化物の体にぶつかって跳ね返る速さ (世界の向き・すぐ減る)
+    float bodyT, bodyFxT;        // 化物の体に触れてからの残り (0 より大きい間は触れ続けている扱い)・次に擦れる火花と音を出すまでの残り
     float scrapeT;               // 擦った火花と削れの出来事の間隔
     float touchT;                // ビルに触れてからの残り (0 より大きい間は触れ続けている扱い・新しくぶつかったとしない)
     float slideHitT;             // 動く街に当たってからの残り (0 より大きい間は、動く街の傷を重ねない)
@@ -314,6 +315,7 @@ struct World
     float dust[MaxDust][3];
     FlashLight light[MaxLights];
     const CityCol* city;            // 街の当たり (無い場面は null)
+    int32_t bodyShip;               // 船がぶつかる化物の番号 + 1 (0 = 体に当たりを持たない場面)
     // 街の帯のずれと升の上下 (描く側と同じ値・添字 = 帯 + 12・升 = (z の帯 + 4) × 9 + (x の帯 + 4))。V = その速さ。slideOn = どれかが 0 でない
     float slideRow[24], slideCol[24], slideLift[81], slideRowV[24], slideColV[24], slideLiftV[81];
     uint8_t slideRise[81];           // 升が上がっている最中だった (止まった瞬間の土煙に使う)
