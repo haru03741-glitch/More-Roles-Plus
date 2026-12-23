@@ -1057,6 +1057,7 @@ void StepExhaust(World* w, Ship& s, int idx, bool local, float dt)
     float b = s.sig[SgBoost], br = s.sig[SgBrake];
     if (s.anchored && s.model == 1) b = br = 0; // 根を張った化物はこの欄を体の動きの合図に使う (噴射は無い)
     float target = clampf(0.45f + 0.55f * b - 0.37f * br, 0.08f, 1.0f);
+    if (s.cineThrOn) target = s.cineThr;
     bool lit = b > 0.06f && s.boostPrev <= 0.06f;
     s.boostPrev = b;
     if (lit)
@@ -1068,7 +1069,8 @@ void StepExhaust(World* w, Ship& s, int idx, bool local, float dt)
     }
     if (br > 0.06f && s.brakePrev <= 0.06f) Jolt(s, v3(P[PKickBoost] * 0.6f, 0, 0)); // 逆噴射で前へつんのめる
     s.brakePrev = br;
-    s.thr = approach(s.thr, target, 8.0f, dt);
+    s.thr = approach(s.thr, target, s.cineThrOn ? 22.0f : 8.0f, dt);
+    if (s.cineThrOn && s.thr < 0.04f) return; // 火が消えている間は粒も出さない
     s.ignite *= expf(-3.2f * dt);
     float rate = P[PExhRate] * (0.3f + s.thr) * (1.0f + 1.5f * s.ignite);
     s.exhAcc += rate * dt;
@@ -1275,12 +1277,14 @@ int WriteFlames(World* w, FrameArgs* a, V3 cam, V3 cr, V3 cu)
         if (dot(ld(s.drawP) - cam, cf) < -(w->model[s.model].bound + P[PFlameLen] * 2.0f)) continue;
         V3 np[8], nd[8]; int nid[8];
         int nn = Nozzles(w, s, ld(s.drawP), ldq(s.drawQ), np, nd, nid, 8);
+        float out01 = s.cineThrOn ? clampf((s.thr - 0.03f) / 0.2f, 0, 1) : 1.0f; // 映像で火が消えかける間は炎ごと縮む
+        if (out01 <= 0.0f) continue;
         for (int j = 0; j < nn; j++)
         {
             float R = (nid[j] == 1 ? 0.55f : 1.0f) * P[PFlameWidth];
             float c[3]; FlameColor(s, nid[j], c);
-            float I = (0.5f + 0.5f * s.thr + 0.6f * s.ignite) * P[PFlameGlow];
-            float L = P[PFlameLen] * (0.3f + 0.9f * s.thr + 0.35f * s.ignite) * (nid[j] == 1 ? 0.6f : 1.0f);
+            float I = (0.5f + 0.5f * s.thr + 0.6f * s.ignite) * P[PFlameGlow] * out01;
+            float L = P[PFlameLen] * (0.3f + 0.9f * s.thr + 0.35f * s.ignite) * (nid[j] == 1 ? 0.6f : 1.0f) * (0.25f + 0.75f * out01);
             float h = clampf(s.thr + s.ignite * 0.3f, 0, 1);
             V3 rel = np[j] - cam;
             n = PutFlameShell(out, n, cap, cam, cu, np[j], nd[j], L, R, c, I, h, dot(rel, rel) > 700.0f * 700.0f);
@@ -6139,6 +6143,112 @@ MRP_API void mrp_flt_ground_rip(World* w, const float* p, const float* dir, floa
              rr(w, 5.0f, 9.0f) * (0.7f + 0.4f * k), rr(w, 20.0f, 32.0f) * (0.6f + 0.45f * k), 0.5f, dust0, dust1);
 }
 
+// 太い根に締められた船体 (映像・見た目だけ): 擦れた所から火花が散り、剥がれた塗装と樹皮の欠片が落ちる。
+// p = 場面の位置・dir = 船体から外への向き・k = 強さ
+MRP_API void mrp_flt_hull_grip(World* w, const float* p, const float* dir, float k)
+{
+    if (!w || !(k > 0.0f) || k > 4.0f) return;
+    static const uint8_t sp0[4] = { 255, 236, 190, 0 }, sp1[4] = { 255, 96, 30, 0 };
+    static const uint8_t chip0[4] = { 120, 138, 140, 250 }, chip1[4] = { 52, 58, 62, 230 };
+    static const uint8_t bark0[4] = { 92, 66, 64, 250 }, bark1[4] = { 40, 28, 30, 230 };
+    static const uint8_t dust0[4] = { 120, 104, 100, 110 }, dust1[4] = { 34, 28, 30, 0 };
+    V3 c = ld(p), d = norm(ld(dir), v3(0, 1, 0));
+    float fx = w->fxScale;
+    int sparks = (int)(16.0f * k * fx + 2.0f);
+    for (int i = 0; i < sparks; i++)
+    {
+        V3 u = norm(d * rr(w, 0.2f, 1.0f) + rdir(w), d);
+        Particle* q = Emit(w, 1, c + rdir(w) * rr(w, 0.0f, 1.0f), u * rr(w, 7.0f, 24.0f), rr(w, 0.18f, 0.5f), rr(w, 0.18f, 0.42f), 0.08f, 0.8f, sp0, sp1);
+        if (q) q->g = Gravity;
+    }
+    int chips = (int)(5.0f * k * fx + 1.0f);
+    for (int i = 0; i < chips; i++)
+    {
+        V3 u = norm(d + rdir(w) * 0.8f, d);
+        float sz = rr(w, 0.08f, 0.22f);
+        bool bark = (i & 1) != 0;
+        Particle* q = Emit(w, 2, c, u * rr(w, 3.0f, 9.0f), rr(w, 1.0f, 2.0f), sz, sz * 0.9f, 0.1f, bark ? bark0 : chip0, bark ? bark1 : chip1);
+        if (q) q->g = Gravity;
+    }
+    int puffs = (int)(1.5f * k * fx + 0.5f);
+    for (int i = 0; i < puffs; i++)
+        Emit(w, 7, c, d * rr(w, 3.0f, 9.0f) + rdir(w) * 3.0f, rr(w, 0.7f, 1.4f), rr(w, 0.7f, 1.3f), rr(w, 2.2f, 4.0f), 0.8f, dust0, dust1);
+}
+
+// 縒った太い根を、芯の点の並びに沿った 1 本のつながった網で書く (曲げても節の切れ目が出ない)。
+// 芯の点の間は滑らかな曲線で 2 つに分け、輪ごとに 3 本の蔓の断面を置く。頂点は船の形と同じ並び (28 バイト)。
+// pts = n 個 (2..RootMaxPts) × 4 (位置 3・太さ)・k = 太さの倍率・out = 頂点。返り値 = 頂点の数 (輪の数 × RootRing)
+const int RootMaxPts = 96, RootSub = 2, RootCores = 3, RootSides = 11, RootRing = RootCores * RootSides;
+MRP_API int32_t mrp_flt_root_ring() { return RootRing; }
+MRP_API int32_t mrp_flt_root_tube(const float* pts, int32_t n, float rk, uint8_t* out, int32_t cap)
+{
+    if (!pts || !out || n < 2 || n > RootMaxPts) return 0;
+    const int rings = (n - 1) * RootSub + 1;
+    if (rings * RootRing > cap) return 0;
+    static thread_local V3 line[(RootMaxPts - 1) * RootSub + 1];
+    auto at = [&](int i) { return ld(pts + (i < 0 ? 0 : i > n - 1 ? n - 1 : i) * 4); };
+    for (int i = 0; i < n - 1; i++)
+    {
+        V3 a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2);
+        line[i * RootSub] = b;
+        // 中点 (前後の点の向きを引き継ぐ曲線)
+        line[i * RootSub + 1] = (b + c) * 0.5625f - (a + d) * 0.0625f;
+    }
+    line[rings - 1] = at(n - 1);
+    V3 tip = line[rings - 1];
+    V3 t = norm(line[1] - line[0], v3(0, 1, 0));
+    V3 u = norm(cross(fabsf(t.y) < 0.9f ? v3(0, 1, 0) : v3(1, 0, 0), t), v3(1, 0, 0));
+    float turn = 0.0f;   // 太さで割った道のり (蔓の縒りと節の間隔は太さに合わせる)
+    const float tipR = fmaxf(pts[(n - 1) * 4 + 3] * rk, 1e-3f);
+    float ca[RootSides], sa[RootSides];
+    for (int j = 0; j < RootSides; j++) { ca[j] = cosf(6.2831853f * j / RootSides); sa[j] = sinf(6.2831853f * j / RootSides); }
+    uint8_t* o = out;
+    auto s8 = [](float x) { return (uint8_t)(int8_t)clampf(x * 127.0f, -127.0f, 127.0f); };
+    for (int i = 0; i < rings; i++)
+    {
+        V3 nt = norm(line[i + 1 < rings ? i + 1 : i] - line[i > 0 ? i - 1 : 0], t);
+        const float* rp = pts + (i / RootSub) * 4;
+        float r = fmaxf(((i % RootSub) ? (rp[3] + rp[7]) * 0.5f : rp[3]) * rk, 1e-3f);
+        if (i > 0) turn += len(line[i] - line[i - 1]) / r;
+        t = nt;
+        u = norm(u - t * dot(u, t), u); // 前の輪の向きを引き継いで、捩れを出さない
+        V3 v = cross(t, u);
+        float toTip = len(line[i] - tip) / (tipR * 5.0f);
+        // 伸び切っていない間は、先に重なった点の分だけ先を尖らせる
+        float rad = r * (toTip >= 1.0f ? 1.0f : sqrtf(clampf(toTip, 0.0004f, 1.0f)));
+        for (int q = 0; q < RootCores; q++)
+        {
+            float an = turn * 0.48f + 2.0943951f * q, ac = cosf(an), as = sinf(an);
+            V3 off = u * ac + v * as;             // 束の芯から蔓の芯への向き
+            float knot = sinf(turn * 0.43f + q * 2.1f);
+            knot = knot > 0 ? knot * knot * knot : 0;
+            float cr = rad * (0.56f + 0.10f * knot + 0.05f * sinf(turn * 1.1f + q * 4.0f));
+            V3 cc = line[i] + off * (rad * 0.48f);
+            float tone = 0.5f + 0.5f * sinf(turn * 0.32f + q * 1.9f);
+            for (int j = 0; j < RootSides; j++)
+            {
+                // 樹皮の縦の筋: 角ごとに決まった太さと色が、長さに沿ってゆっくり変わる。つやは出さない
+                float f0 = sinf(j * 2.4f + q * 1.7f), f1 = sinf(turn * (0.21f + 0.05f * (j % 3)) + j * 4.1f + q);
+                V3 nn = u * ca[j] + v * sa[j];
+                V3 p = cc + nn * (cr * (1.0f + 0.10f * f0 + 0.05f * f1));
+                float bark = 0.86f + 0.24f * f0 * (0.6f + 0.4f * f1);
+                float open = clampf(0.62f + 0.38f * dot(nn, off), 0, 1); // 蔓どうしの谷は暗い
+                memcpy(o, &p, 12);
+                V3 sn = norm(nn + (v * ca[j] - u * sa[j]) * (0.30f * f0), nn);
+                o[12] = s8(sn.x); o[13] = s8(sn.y); o[14] = s8(sn.z); o[15] = 0; // 材質 0 = つやの無い面
+                o[16] = (uint8_t)((86.0f + 30.0f * tone) * open * bark);
+                o[17] = (uint8_t)((60.0f + 24.0f * tone) * open * bark);
+                o[18] = (uint8_t)((58.0f + 22.0f * tone) * open * bark);
+                o[19] = 255;
+                o[20] = s8(nn.x * 0.75f); o[21] = s8(nn.y * 0.75f); o[22] = s8(nn.z * 0.75f); o[23] = 0;
+                memset(o + 24, 0, 4);
+                o += 28;
+            }
+        }
+    }
+    return rings * RootRing;
+}
+
 // 見た目だけの粒の数の倍率 (端末ごと)。当たり・潰れ・ひびの大きさは変えない
 MRP_API void mrp_flt_fx_scale(World* w, float s) { w->fxScale = clampf(s, 0.1f, 1.0f); }
 
@@ -6174,6 +6284,7 @@ MRP_API void mrp_flt_get(World* w, int32_t idx, float* out)
 //   'MRPA'・版 (1)・刻み (Hz)・コマ数・軌道の数・出来事の数
 //   軌道ごと: 種類 (0 = カメラ / 1 = 船)・相手 (船の番号・-1 = 自分の船)・足す数値の数 → コマ数 × (位置 3 + 向き 4 + 足す数値)
 //     カメラの足す数値: 0 = 縦の画角 (度)・1 = このコマがカットの頭なら 1 (前のコマとの間を補わない)
+//     船の足す数値 (無くてもよい): 0 = 噴射の強さ (0..1・0 で火が消える・負 = 速さの信号に任せる)
 //   出来事ごと: 時刻 (秒)・番号
 // 船は 1 本の続いた飛行として動かし、切り替わるのはカメラだけ (炎・軌跡・部品のばねがカットをまたいで飛ばない)
 struct CineHead { uint32_t magic, ver; float rate; int32_t frames, tracks, events; };
@@ -6246,6 +6357,8 @@ static int CineApply(World* w, int local, float dt)
             s.speed = len(v);
             // 向きは表が全部決める: 操縦の回る速さ・回避・宙返りの残りを消して、描く姿が勝手に傾かないようにする
             s.yawV = s.pitchV = s.rollV = 0; s.dodgeT = 0; s.uturnT = 0;
+            s.cineThrOn = tr.extra >= 1 && a[7] >= 0.0f ? 1 : 0;
+            if (s.cineThrOn) s.cineThr = clampf(a[7] + (b[7] - a[7]) * u, 0, 1);
             w->cineShip |= 1 << idx;
         }
     }

@@ -15,16 +15,20 @@ namespace MoreRolesPlus.Flight;
 internal static class Voyage
 {
     internal const float BoardSec = 20f;   // 乗り込める時間
-    internal const float AirshipSec = 26f; // エアシップは広いので長め
+    internal const float AirshipSec = 28f; // エアシップは広く、スケルドが横付けするまで乗れないので長め
     private const double CloseSlack = 0.4; // 時間が来てから、ホストが締め切るまで
     private const float LostSec = 1.6f;    // 粒になって消え始めてから倒れるまで
     private const float AfterSec = 2.4f;   // 時間が来てから映像を始めるまで (乗り遅れた人が消えきる)
+    private const float LiftWait = 2.4f;   // 小さな船のあるマップで、時間が来てから船が飛び立つ演出を始めるまで (乗り遅れた人が消えてから)
+    private const float DockWait = 3.4f;   // エアシップで、時間が来てからスケルドが離れ始めるまで (締め切りの間際に乗った人が板を渡り切る)
+    private const float LiftTail = 0.35f;  // 飛び立ち終えて暗くなってから、ホストが次へ進むまで (遅れて始まった端末を待つ)
 
     internal static bool On { get; private set; }
     private static byte _abyss;
     private static Vector2 _husk;
     private static double _end;
-    private static bool _closed;
+    private static bool _closed, _lifted, _finished;
+    private static float _liftSec;         // このマップの飛び立ちの演出の長さ (無ければ 0)
     private static SystemTypes _room;
     private static WorldArrow _arrow;
     private static int _shipGen;
@@ -34,6 +38,7 @@ internal static class Voyage
     private const double AskEvery = 0.4;   // 乗った扱いが届くまで申し出直す間隔
     private static double _askAt;
     private static bool _airship;
+    private static float Wait => _airship ? DockWait : LiftWait;
     private static float Sec => _airship ? AirshipSec : BoardSec;
 
     // 乗り込む所 (ロビーの船が停まっている部屋)。エアシップとスケルドには無い
@@ -87,7 +92,8 @@ internal static class Voyage
         _room = room;
         _airship = IsAirship(ShipStatus.Instance);
         _end = FlightWire.Mono() + Sec;
-        _closed = false;
+        _closed = _lifted = _finished = false;
+        _liftSec = _airship ? SkeldDock.Length(ShipStatus.Instance) : DropshipLift.Length(ShipStatus.Instance);
         _askAt = 0;
         _noticed = 0;
         _shipGen = Terrain.GameClock.ShipGen;
@@ -108,6 +114,8 @@ internal static class Voyage
         // エアシップは船ごと呼ばれるので、床は溶けず窓の外の空が魔界の街になる
         if (r && r.roomArea) MapMelt.Begin(r.roomArea.bounds.center, Sec + 2.5f, outside: _airship);
         if (_airship) Fx.ShipLurch.Begin(1.6f);
+        DropshipLift.Open();
+        if (_airship) SkeldDock.Begin();
         Plugin.Logger.LogInfo($"[Voyage] begin abyss={abyss} room={room}");
     }
 
@@ -115,6 +123,9 @@ internal static class Voyage
     private static bool Runs(PlayerControl p) => PortKit.Alive(p) && p.PlayerId != _abyss && !Captive.Is(p.PlayerId);
 
     private static PlainShipRoom Room() => ShipSwap.StageRoom(_room);
+
+    // 乗り込めるようになったか (エアシップはスケルドが横付けして渡し板が掛かってから)
+    private static bool Ready => !_airship || FlightWire.Mono() >= _end - Sec + SkeldDock.ReadySec;
 
     private static bool Inside(PlayerControl p)
     {
@@ -129,15 +140,16 @@ internal static class Voyage
     internal static void Tick()
     {
         MapMelt.Tick();
+        SkeldDock.Walk();
         if (!On) return;
-        if (_shipGen != Terrain.GameClock.ShipGen || !ShipStatus.Instance) { Stop(); MapMelt.Stop(); return; }
+        if (_shipGen != Terrain.GameClock.ShipGen || !ShipStatus.Instance) { Stop(); DropshipLift.Stop(); SkeldDock.Stop(); MapMelt.Stop(); return; }
         double now = FlightWire.Mono();
         var lp = PlayerControl.LocalPlayer;
         // 時間が来る時に通気口の中にいると、替えたスケルドの同じ番号の通気口に入ったままになるので、その前に出す
         if (lp && lp.inVent && now >= _end - 0.5 && lp.MyPhysics && Vent.currentVent) lp.MyPhysics.RpcExitVent(Vent.currentVent.Id);
         // 自分が乗り込む所に入った: ホストへ申し出る (ホストが決めて配る)。
         // 入った瞬間は、ホストの画面の自分がまだ外にいて断られるので、乗った扱いが届くまで申し出直す
-        if (lp && Runs(lp) && !Boarded.Contains(lp.PlayerId) && now >= _askAt && now < _end && Inside(lp))
+        if (lp && Runs(lp) && !Boarded.Contains(lp.PlayerId) && now >= _askAt && now < _end && Ready && Inside(lp))
         {
             _askAt = now + AskEvery;
             if (AmongUsClient.Instance.AmHost) HostBoard(lp);
@@ -156,6 +168,8 @@ internal static class Voyage
             if (left <= 10 && _noticed < 1) { _noticed = 1; PortKit.Notice(new Text("Voyage.Left").With("s", left).ToString()); Hearing.Self("hall_orin", 0.5f); }
             else if (left <= 5 && _noticed < 2) { _noticed = 2; PortKit.Notice(new Text("Voyage.Left").With("s", left).ToString()); Hearing.Self("hall_orin", 0.5f); }
         }
+        // 蓋が閉まって船が飛び立つ (全員の端末で・電文は要らない)
+        if (!_lifted && _liftSec > 0f && now >= _end + Wait) { _lifted = true; if (_airship) SkeldDock.Leave(); else DropshipLift.Begin(); }
         if (!AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
         // ホスト: 深淵がいなくなった (切断など)。呼ぶ化物がいないので、乗り込みをやめてマップを元に戻す
         if (!PortKit.Alive(PortKit.ById(_abyss))) { HostCancel(); return; }
@@ -173,14 +187,16 @@ internal static class Voyage
                 OnLost(p.PlayerId);
             }
             PortKit.After(LostSec, HostVanishLost);
-            PortKit.After(AfterSec, HostFinish);
         }
+        // 途中でホストが替わっても、新しいホストが同じ時刻に次へ進める
+        if (_closed && !_finished && now >= _end + (_liftSec > 0f ? Wait + _liftSec + LiftTail : AfterSec)) { _finished = true; HostFinish(); }
     }
 
     // ホスト: 乗り込む所に入った人を乗せる (本当に入っているかを見る)
     private static void HostBoard(PlayerControl p)
     {
         if (!On || _closed || !Runs(p) || Boarded.Contains(p.PlayerId)) return;
+        if (!Ready) return; // 申し出直しが次の間隔で届く
         if (!Inside(p) && !p.isDummy)
         {
             Plugin.Logger.LogInfo($"[Voyage] board refused {p.PlayerId}: outside on host");
@@ -195,12 +211,14 @@ internal static class Voyage
         if (!On || !Boarded.Add(id)) return;
         var p = PortKit.ById(id);
         if (!p) return;
-        p.Visible = false;
+        if (_airship) SkeldDock.Embark(p, FlightWire.Mono() > _end - 2.5); // 渡し板を下って船体の向こうへ消える
+        else p.Visible = false;
         if (p.AmOwner)
         {
             p.moveable = false;
-            PortKit.Notice(new Text("Voyage.Boarded").ToString());
+            PortKit.Notice(new Text(_airship ? "Voyage.BoardedAirship" : "Voyage.Boarded").ToString());
             Hearing.Self("station_up", 0.5f);
+            if (_airship && p == PlayerControl.LocalPlayer) SkeldDock.Watch();
         }
         Plugin.Logger.LogInfo($"[Voyage] boarded {id}");
     }
@@ -235,6 +253,8 @@ internal static class Voyage
         if (!On) return;
         var abyss = PortKit.ById(_abyss);
         var husk = _husk;
+        // 締め切りの直後にホストを引き継いだ時は、乗り遅れた人を倒す予約がまだ来ていない (もう倒れた人は飛ばす)
+        HostVanishLost();
         // 誰も乗れなかった: 戦う人がいないので、旅の映像と戦いを通さずに化物の勝ちで終える
         bool nobody = !GameEnd.Held && !Battle.AnyFighter(_abyss);
         FinishCall.Send(0);
@@ -261,10 +281,12 @@ internal static class Voyage
         Annex.HostShut();
     }
 
-    // 戦いへ進まずにやめる: 溶けたマップも元に戻す
+    // 戦いへ進まずにやめる: 溶けたマップと小さな船も元に戻す
     private static void Cancel()
     {
         Stop();
+        DropshipLift.Stop();
+        SkeldDock.Stop();
         MapMelt.Stop();
         Rules.GameRules.ShowReport();
         Plugin.Logger.LogInfo("[Voyage] canceled");
@@ -277,6 +299,7 @@ internal static class Voyage
         On = false;
         _arrow?.Destroy();
         _arrow = null;
+        SkeldDock.Land();
         foreach (byte id in Boarded)
         {
             var p = PortKit.ById(id);

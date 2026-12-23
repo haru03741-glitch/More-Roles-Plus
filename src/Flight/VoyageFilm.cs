@@ -5,12 +5,14 @@ using UnityEngine;
 namespace MoreRolesPlus.Flight;
 
 // スケルド以外のマップで、小さな船へ乗り込んだ後の旅の映像。全員に全画面で流す:
-// 溶けた街の通りから小さな船が飛び立ち、化物の前を逃げる。根に行く手を塞がれて打たれ、化物がのしかかって口を開いた所へ、
-// スケルドが撃ちながら割って入る。化物がのけぞって根がちぎれ、スケルドは小さな船に並んで腹へ収める。
-// ファングルでは壊れた船を深淵の根が継ぎ合わせた姿で飛ぶ。終わるとホストが化物との戦いを始める (スケルドへ船を替える)
+// マップから飛び去った船を見下ろした絵から、船の後ろへ降りて棟の谷を抜け、化物の前を逃げる。根に巻かれて引き戻され、締め上げられて噴射が止まり、
+// 化物がのしかかって口を開いた所へ、スケルドが撃ちながら割って入る。化物がのけぞって根がちぎれ、
+// 小さな船はスケルドと並んで離れ、腹の下へ収まる。
+// ファングルの壊れた船は飛べない: 化物の幹にさらわれ、噴射で抗いながら後ろ向きに引きずられていく。壁に叩きつけられ、締め上げられ、
+// 口元まで運ばれた所でスケルドが幹を撃ち切り、落ちる船を腹の下に受け止める。終わるとホストが化物との戦いを始める (スケルドへ船を替える)
 internal static class VoyageFilm
 {
-    private const float FullLen = 17.0f;    // 表の長さ
+    private const float RunLen = 22.6f, SnatchLen = 24.0f, DeckLen = 17.0f;    // 表の長さ (小さな船・ファングルの船・エアシップの甲板)
     private const float CoverSec = 0.35f;   // 画面が暗くなるまで
     private const float Margin = 1.0f;      // 場面の読み込みの遅れ
 
@@ -19,12 +21,13 @@ internal static class VoyageFilm
     private static int _kind;
     private static Vector2 _husk;
     private static bool _entered, _staged, _left, _practice;
+    private static bool _dark;              // 飛び立ちの演出が暗く終えた所から続ける
     private static double _start, _end;
     private static int _shipGen;
 
     internal static bool HoldsArena => On && _entered && !_left;
 
-    // 0 = 普段の小さな船・1 = ファングルの根で継いだ船・2 = エアシップの甲板から見る (小さな船は無い)
+    // 0 = 普段の小さな船・1 = ファングルの幹にさらわれる船・2 = エアシップの甲板から見る (小さな船は無い)
     internal static int KindOf(ShipStatus ship) =>
         !ship ? 0 : ship.Type == ShipStatus.MapType.Fungle ? 1 : Voyage.IsAirship(ship) ? 2 : 0;
 
@@ -39,6 +42,8 @@ internal static class VoyageFilm
     {
         if (!On) return;
         Stop();
+        Fx.DropshipLift.Stop();
+        Fx.SkeldDock.Stop();
         Fx.MapMelt.Stop();
         Rules.GameRules.ShowReport();
         Plugin.Logger.LogInfo("[VoyageFilm] aborted (no abyss)");
@@ -67,6 +72,8 @@ internal static class VoyageFilm
         Stop();
         var lp = PlayerControl.LocalPlayer;
         if (!lp || !ShipStatus.Instance) return false;
+        _dark = Fx.DropshipLift.Holding || Fx.SkeldDock.Holding;
+        if (!_dark) { Fx.DropshipLift.Stop(); Fx.SkeldDock.Stop(); } // 遅れて始まった端末: 飛び立ちの途中でも映像へ移る
         On = true;
         _abyss = abyss;
         _kind = kind;
@@ -75,7 +82,7 @@ internal static class VoyageFilm
         _entered = _staged = _left = false;
         _shipGen = Terrain.GameClock.ShipGen;
         _start = FlightWire.Mono();
-        _end = _start + CoverSec + FullLen + Margin;
+        _end = _start + CoverSec + (kind == 2 ? DeckLen : kind == 1 ? SnatchLen : RunLen) + Margin;
         if (Minigame.Instance) Minigame.Instance.Close();
         if (Vanilla.Chat is { } chat && chat.IsOpenOrOpening) chat.ForceClosed();
         if (MapBehaviour.Instance && MapBehaviour.Instance.IsOpen) MapBehaviour.Instance.Close();
@@ -130,7 +137,7 @@ internal static class VoyageFilm
         }
         if (!_entered)
         {
-            FilmKit.Black(t / (CoverSec * 0.8f));
+            FilmKit.Black(_dark ? 1f : t / (CoverSec * 0.8f));
             if (t >= CoverSec) Enter();
         }
         else if (!_left && !FlightCineChain.On) Back(); // 表が終わった・途中で出された
@@ -142,7 +149,7 @@ internal static class VoyageFilm
         _entered = true;
         FilmKit.Black(1f);
         Fx.MapMelt.Stop(); // 溶けたマップは暗くなった所で片付ける
-        byte[] table = _practice && _testTable != null ? _testTable : FilmKit.Table(_kind == 1 ? "voyage_rooted" : _kind == 2 ? "voyage_airship" : "voyage");
+        byte[] table = _practice && _testTable != null ? _testTable : FilmKit.Table(_kind == 1 ? "voyage_snatch" : _kind == 2 ? "voyage_airship" : "voyage");
         Battle.Voyaging = true;
         _staged = true;
         string r = table == null ? "no table" : Battle.EnterFilm(false, true);

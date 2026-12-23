@@ -59,6 +59,7 @@ internal static class FxMath
         return v;
     }
 
+    public static Vector4 V4(float x, float y, float z, float w) { Vector4 v; v.x = x; v.y = y; v.z = z; v.w = w; return v; }
     public static Vector3 V3(float x, float y, float z = 0f)
     {
         Vector3 v = default;

@@ -58,6 +58,7 @@ internal static class ShipSway
         float dt = Time.deltaTime;
         OuterCity.LateTick(dt);
         MapMelt.LateTick(dt);
+        SkeldDock.LateTick(dt);
         bool was = ShipMotion.On;
         ShipMotion.Tick(Time.deltaTime);
         if (!ShipMotion.On) { if (was || _tilted) Reset(); if (HullDust.Any) HullDust.Tick(); return; }

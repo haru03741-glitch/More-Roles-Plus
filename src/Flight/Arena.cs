@@ -53,7 +53,7 @@ internal static unsafe class Arena
         if (!Active || slot < 0 || slot >= FlightNative.MaxShips || slot == _local || SlotPid[slot] >= 0) return false;
         // 空いている枠にだけ出す (的や他の人の船が入っている枠は触らない)
         if (ShipT[slot] is not null || ModelBank.Get(model) == null) return false;
-        Spawn(slot, model, p, q, 1e9f, 1);
+        Spawn(slot, model, p, q, 1e9f, model is ModelBank.Dropship or ModelBank.DropshipWreck ? 0 : 1); // 小さな船は味方 (噴射の色が敵の赤紫にならない)
         return true;
     }
 
@@ -148,20 +148,8 @@ internal static unsafe class Arena
             if (!vis) return;
             var m = ModelBank.GetProp(model);
             if (m == null) return;
-            var go = new GameObject("MrpFlightCineProp" + h) { layer = Layer };
-            go.transform.SetParent(_root.transform, false);
-            go.AddComponent<MeshFilter>().sharedMesh = m.Mesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = model == ModelBank.Gate ? ClothMat() : model == ModelBank.GateView ? MrpBundle.FlightMaterials[12] : model == ModelBank.GateCity ? MrpBundle.FlightMaterials[13] : MrpBundle.FlightMaterials[0];
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-            _mpb.SetFloat(_shieldId, 0f);
-            _mpb.SetFloat(_partBaseId, -1f);
-            _mpb.SetFloat(_scarBaseId, -1f);
-            _mpb.SetFloat(_dentBaseId, -1f);
-            _mpb.SetFloat(_mirageId, 0f);
-            _mpb.SetFloat(_riteId, 0f);
-            mr.SetPropertyBlock(_mpb);
+            var go = CineObject("MrpFlightCineProp" + h, m.Mesh,
+                model == ModelBank.Gate ? ClothMat() : model == ModelBank.GateView ? MrpBundle.FlightMaterials[12] : model == ModelBank.GateCity ? MrpBundle.FlightMaterials[13] : MrpBundle.FlightMaterials[0]);
             CinePropT[h] = t = go.transform;
             CinePropOn[h] = true;
         }
@@ -171,6 +159,29 @@ internal static unsafe class Arena
         t.localRotation = q;
         t.localScale = s;
     }
+
+    // 船の形の材質で描く物を場面の親の下に置く
+    private static GameObject CineObject(string name, Mesh mesh, Material mat)
+    {
+        var go = new GameObject(name) { layer = Layer };
+        go.transform.SetParent(_root.transform, false);
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var mr = go.AddComponent<MeshRenderer>();
+        mr.sharedMaterial = mat;
+        mr.shadowCastingMode = ShadowCastingMode.Off;
+        mr.receiveShadows = false;
+        _mpb.SetFloat(_shieldId, 0f);
+        _mpb.SetFloat(_partBaseId, -1f);
+        _mpb.SetFloat(_scarBaseId, -1f);
+        _mpb.SetFloat(_dentBaseId, -1f);
+        _mpb.SetFloat(_mirageId, 0f);
+        _mpb.SetFloat(_riteId, 0f);
+        mr.SetPropertyBlock(_mpb);
+        return go;
+    }
+
+    // 映像の根の網を置く (場面が無ければ null)
+    internal static GameObject CineRoot(Mesh mesh) => Active && _root ? CineObject("MrpFlightCineRoot", mesh, MrpBundle.FlightMaterials[0]) : null;
 
     internal static void CinePropHide(int h)
     {
@@ -239,6 +250,15 @@ internal static unsafe class Arena
         float* pp = stackalloc float[3] { px, py, pz };
         float* dd = stackalloc float[3] { dx, dy, dz };
         FlightNative.GroundRip(_world, pp, dd, k);
+    }
+
+    // 太い根が船体を締める: 火花と剥がれた欠片
+    internal static void CineGrip(float px, float py, float pz, float dx, float dy, float dz, float k)
+    {
+        if (!Active || _world == IntPtr.Zero) return;
+        float* pp = stackalloc float[3] { px, py, pz };
+        float* dd = stackalloc float[3] { dx, dy, dz };
+        FlightNative.HullGrip(_world, pp, dd, k);
     }
 
     internal static void CineBolt(int owner, Vector3 p, Vector3 v, float life)
@@ -352,7 +372,7 @@ internal static unsafe class Arena
         if (drone != null) Register(ModelBank.Drone, drone);
         // 映像の小さな船 (乗り込んでスケルドまで逃げる映像だけが出す)
         if (Battle.Voyaging)
-            foreach (int m in new[] { ModelBank.Dropship, ModelBank.DropshipRooted })
+            foreach (int m in new[] { ModelBank.Dropship, ModelBank.DropshipWreck })
             {
                 var ds = ModelBank.Get(m);
                 if (ds != null) Register(m, ds);
@@ -1185,7 +1205,7 @@ internal static unsafe class Arena
         if (!hud)
         {
             // 3D の途中で試合が終わった・部屋を出た: HUD ごと消えている。印を残すと、次の試合の HUD を隠さなくなる
-            if (!hide) { _hudHidden = false; HiddenExtra.Clear(); }
+            if (!hide) { _hudHidden = false; HiddenExtra.Clear(); _roomName = null; }
             return;
         }
         if (hide && !_hudHidden)
@@ -1207,6 +1227,9 @@ internal static unsafe class Arena
             HideExtra(hud.transform.Find("Friends List Button"), hud);
             // 右下の段も段ごと隠す (ベントの中では、本編が「使用」を毎回出し直す)
             HideExtra(hud.UseButton ? hud.UseButton.transform.parent : null, hud);
+            // 下の真ん中の部屋の名前は、出し入れを本編のコルーチンが受け持つので、物ごと止めずに字だけを見せない
+            _roomName = hud.roomTracker ? hud.roomTracker.text : null;
+            if (_roomName) _roomName.enabled = false;
             _hudHidden = true;
             FlightHijack.HudHidden();
         }
@@ -1215,12 +1238,15 @@ internal static unsafe class Arena
             // 本編が HUD を出し直した直後 (_hudHidden が下りている) に出ても、隠した段は必ず戻す
             foreach (var go in HiddenExtra) if (go) go.SetActive(true);
             HiddenExtra.Clear();
+            if (_roomName) _roomName.enabled = true;
+            _roomName = null;
             if (!_hudHidden) return;
             _hudHidden = false;
             if (!MeetingHud.Instance && PlayerControl.LocalPlayer) hud.SetHudActive(true);
         }
     }
 
+    private static TMPro.TextMeshPro _roomName;
     private static readonly System.Collections.Generic.List<GameObject> HiddenExtra = new();
     private static void HideExtra(Transform t, HudManager hud)
     {

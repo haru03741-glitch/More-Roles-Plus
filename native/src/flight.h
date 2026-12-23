@@ -172,6 +172,8 @@ struct Ship
     float aux[AuxCount];         // 船の中から決める部品の目標 (砲台の向き・ゴミの口)
     float shotPulse[2];          // 砲台の砲身ごとの撃った揺れ
     float prevQ[4]; int32_t prevInit; // 遠くの船の回る速さを向きの差から出す
+    float cineThr;               // 映像の表が決める噴射の強さ (0..1・0 で火が消える)。cineThrOn が 0 なら速さの信号から決める
+    int32_t cineThrOn;
     float thr, ignite, exhAcc, boostPrev; // 噴射の出力 (0..1・目で見る値)・加速の点火の光 (1→0)・噴射の粒の端数・前の刻みの加速の信号
     float bankV, lean, leanV;    // 描く姿の傾きの速さ・機首の上下の寄せ (機体の慣性をばねで追う)
     float jolt[3], joltV[3];     // 被弾・溜め撃ち・点火で受けた回りの揺れ (船の中の軸 x/y/z・描く姿だけ)

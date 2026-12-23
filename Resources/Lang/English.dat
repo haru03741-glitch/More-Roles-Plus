@@ -2674,5 +2674,6 @@ Voyage.Boarded: You boarded the small ship
 Voyage.Watch: The crew is fleeing to the small ship at {room}. It leaves in {s} seconds
 Voyage.WatchAirship: The crew is fleeing across the gangplank at {room} to the Skeld. {s} seconds left
 Voyage.Lost: Too late. Your body is crumbling away
-Voyage.RunAirship: The whole ship has been dragged into the underworld. Cross the gangplank at {room} to the Skeld within {s} seconds
+Voyage.RunAirship: The whole ship has been dragged into the underworld. The Skeld is docking outside {room}. Cross the gangplank within {s} seconds
+Voyage.BoardedAirship: You made it aboard the Skeld
 ShipSwap.NoPlace: You cannot place anything until you return from the underworld

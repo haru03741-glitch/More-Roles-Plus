@@ -109,6 +109,9 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, void> WindAt;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int, int, void> AddCrack;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, void> GroundRip;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, void> HullGrip;
+    internal static delegate* unmanaged[Cdecl]<int> RootRing;
+    internal static delegate* unmanaged[Cdecl]<float*, int, float, byte*, int, int> RootTube;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float, void> ModelScale;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, int, void> Anchor;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int*, float> Seg;
@@ -172,6 +175,9 @@ internal static unsafe class FlightNative
             FreeBeam = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, float*, float, float, void>)Need("mrp_flt_free_beam");
             FreeBeamSeg = (delegate* unmanaged[Cdecl]<IntPtr, float*, int>)Need("mrp_flt_free_beam_seg");
             GroundRip = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, void>)Need("mrp_flt_ground_rip");
+            HullGrip = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, void>)Need("mrp_flt_hull_grip");
+            RootRing = (delegate* unmanaged[Cdecl]<int>)Need("mrp_flt_root_ring");
+            RootTube = (delegate* unmanaged[Cdecl]<float*, int, float, byte*, int, int>)Need("mrp_flt_root_tube");
             CineLoad = (delegate* unmanaged[Cdecl]<IntPtr, byte*, int, int>)Need("mrp_flt_cine_load");
             CineCtl = (delegate* unmanaged[Cdecl]<IntPtr, int, float, float>)Need("mrp_flt_cine_ctl");
             Petals = (delegate* unmanaged[Cdecl]<IntPtr, float*, int, void>)Need("mrp_flt_petals");

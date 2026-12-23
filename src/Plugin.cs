@@ -252,6 +252,7 @@ public class Ticker : MonoBehaviour
     private void LateUpdate()
     {
         long t = Bridge.Perf.Begin();
+        Fx.DropshipLift.Tick(); // 船の寄せ先を決めてからカメラを動かす
         Fx.CameraLean.Tick();
         Fx.ShipLurch.Tick(); // 本編のカメラが人に付いた後
         Flight.ShipSway.LateTick();

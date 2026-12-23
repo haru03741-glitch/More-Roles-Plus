@@ -106,7 +106,7 @@ internal static class FilmKit
     }
 
     // 直前まで出ていた知らせの字を片付ける (HUD を隠しても左下に残り、映像の頭に重なる)
-    private static void ClearNotices()
+    internal static void ClearNotices()
     {
         var hud = Vanilla.Hud;
         if (!hud || !hud.Notifier) return;

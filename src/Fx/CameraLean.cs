@@ -15,6 +15,7 @@ internal static class CameraLean
     private static float _baseSize, _setSize, _x, _y, _size, _from, _len;
     private static float _x0, _y0, _size0, _k0;      // 狙いを替えた時に居た所 (そこから滑らかに移る)
     private static bool _on;
+    internal static bool On => _on;
     private static readonly List<AspectPosition> Pinned = new();
     private static int _shipGen;
     private static Transform _shadow;

@@ -7,6 +7,7 @@ namespace MoreRolesPlus.Flight;
 // (敵機を船の枠へ出す・消す・爆発させる・弾を出す) を、表の時刻に合わせて実行する。
 // 軌道の種類 2 = 置き物 (相手 = 形の番号・行 = 姿勢 7 + 大きさ 3 + 見えるか)。C++ は読み飛ばし、ここが毎フレーム当てる。
 // 曲がって伸びる物の芯 = 'MRPC'・本数 → 本ごとに (始まりのコマ・コマ数・点の数・太さ) とコマごとの点。点の間に根の節を並べる。
+// 点が 22 を超える本は点ごとに太さも持ち (位置 3 + 太さ)、節でなく 1 本のつながった網で描く (船に巻き付く根。曲がりがきつく、節では切れ目が出る)。
 // 台本の出来事 = 'MRPX'・個数 → 個数 × (時刻・種類・船の枠・数値 7 つ)。
 //   種類 1 = 出す (位置 3・向き 4) / 2 = 消す / 3 = 爆発させて消す / 4 = 弾 (出た所 3・速度 3・寿命)。枠 -1 = 見ている人の船
 //   種類 5 = 霧の値 (濃さ・掛かり始める距離・掛かり切るまでの距離・街の霞む距離・1 なら前の値から補わずに切り替える・
@@ -29,6 +30,7 @@ namespace MoreRolesPlus.Flight;
 //   種類 21 = 電波塔が折れて倒れる (曲がった角 (ラジアン)・折れ目より上の溶け 0..1・下の溶け 0..1・倒れる向き (度・+x から +z へ)・折れ目の高さ)。値の間は時刻で補う。
 //            戦いの間に塔がもう倒れていれば、倒れた姿のまま溶けの値だけを使い、枠の欄が 21 の出来事 (塔に当たる音や破片) は起こさない
 //   種類 14 = 化物が吠える (技の番号: 戦いで技が出た時と同じ衝撃波・突風・雲の放電を出す)。途中から流す時は出さない
+//   種類 23 = 太い根が船体を締める (場所 3・船体から外への向き 3・強さ): 火花と剥がれた欠片。途中から流す時は出さない
 //   種類 22 = 見ている人の船が内側から弾ける (爆発の大きさ)。船の形は消え、燃える破片と火の玉が残る
 internal static class FlightCine
 {
@@ -44,14 +46,15 @@ internal static class FlightCine
     private static Prop[] _props = Array.Empty<Prop>();
     private static byte[] _data;
     // 根の芯 (出ているコマだけを持つ)。節の置き物は TrackProps 番から、1 本に CurveSegs 個まで
-    // Body = 化物の体に付ける幹 (表の 'MRPB'): A = 付け根・D = 付け根から出る向き (描く姿の手元の軸 = 右・上・前・場面の単位)
-    private struct Curve { public int Start, Frames, Points, At; public float Radius, Ax, Ay, Az, Dx, Dy, Dz; public bool Shown, Body; }
+    // Body = 化物の体に付ける幹 (表の 'MRPB'): A = 付け根・D = 付け根から出る向き (描く姿の手元の軸 = 右・上・前・場面の単位・船を掴む太い幹は使わない)
+    private struct Curve { public int Start, Frames, Points, At, Props; public float Radius, Ax, Ay, Az, Dx, Dy, Dz; public bool Shown, Body; public RootTube Tube; }
     private static Curve[] _curves = Array.Empty<Curve>();
-    private static readonly float[] _pts = new float[(CurveSegs + 1) * 3];
+    private static readonly float[] _pts = new float[RootTube.MaxPoints * 4];
     // このフレームに描いた化物の位置と向き (Arena が体を置いた時に入れ、幹を置いたら使い終える)
     private static bool _drawn;
     private static float _dpx, _dpy, _dpz, _dqx, _dqy, _dqz, _dqw;
-    private const int TrackProps = 12, CurveSegs = 21, MaxCurves = 8;
+    private const int TrackProps = 12, CurveSegs = 21, MaxCurves = 16, MaxSegCurves = 8; // 節で描く根は 8 本まで (置き物の枠の数)
+    private static int Comps(int points) => points > CurveSegs + 1 ? 4 : 3;
     private static int _frames;
     private static float _rate;
     // 見ている人の船の軌道 (表の中の行の始まりと 1 コマの長さ)。噴射の音をカメラとの位置で変えるのに読む
@@ -104,6 +107,7 @@ internal static class FlightCine
         Ctl(0, 0f);
         _acts = Array.Empty<Act>();
         _props = Array.Empty<Prop>();
+        FreeTubes();
         _curves = Array.Empty<Curve>();
         _fog = Array.Empty<FogKey>();
         _fx = Array.Empty<FxKey>();
@@ -190,11 +194,13 @@ internal static class FlightCine
             int cn = BitConverter.ToInt32(d, (int)at + 4);
             at += 8;
             var cs = new System.Collections.Generic.List<Curve>();
+            int segs = 0;
             for (int i = 0; i < cn && i < MaxCurves && at + 16 <= d.Length; i++)
             {
                 var c = new Curve { Start = BitConverter.ToInt32(d, (int)at), Frames = BitConverter.ToInt32(d, (int)at + 4), Points = BitConverter.ToInt32(d, (int)at + 8), Radius = Math.Max(BitConverter.ToSingle(d, (int)at + 12), 1e-3f), At = (int)at + 16 };
-                long size = (long)c.Frames * c.Points * 12;
-                if (c.Start < 0 || c.Frames < 1 || c.Points < 2 || c.Points > CurveSegs + 1 || at + 16 + size > d.Length) break;
+                long size = (long)c.Frames * c.Points * Comps(c.Points) * 4;
+                if (c.Start < 0 || c.Frames < 1 || c.Points < 2 || c.Points > RootTube.MaxPoints || at + 16 + size > d.Length) break;
+                if (c.Points <= CurveSegs + 1) { if (segs >= MaxSegCurves) break; c.Props = TrackProps + segs++ * CurveSegs; }
                 cs.Add(c);
                 at += 16 + size;
             }
@@ -327,6 +333,7 @@ internal static class FlightCine
             else if (a.Kind == 7) FrontEnd(_next - 1, t);
             else if (a.Kind == 8) FlightSound.Cue((int)a.A, a.B);
             else if (a.Kind == 10) Arena.CineRip(a.A, a.B, a.C, a.D, a.E, a.F, a.G);
+            else if (a.Kind == 23) Arena.CineGrip(a.A, a.B, a.C, a.D, a.E, a.F, a.G);
             else if (a.Kind == 12) MonsterQuake.Kick(Math.Clamp(a.A, 0f, 3f));
             else if (a.Kind == 14) MonsterFx.CineRoar((int)a.A);
             else if (a.Kind == 17) MournPhotos.Sway(Math.Clamp(a.A, 0f, 2f));
@@ -362,7 +369,13 @@ internal static class FlightCine
     {
         if (!_curves[c].Shown) return;
         _curves[c].Shown = false;
-        for (int i = 0; i < CurveSegs; i++) Arena.CinePropHide(TrackProps + c * CurveSegs + i);
+        if (_curves[c].Tube != null) { _curves[c].Tube.Hide(); return; }
+        for (int i = 0; i < CurveSegs; i++) Arena.CinePropHide(_curves[c].Props + i);
+    }
+
+    private static void FreeTubes()
+    {
+        for (int c = 0; c < _curves.Length; c++) { _curves[c].Tube?.Free(); _curves[c].Tube = null; }
     }
 
     // 根: 芯の点の間に節を 1 つずつ置く (付け根は太く、先へ細る)。節の形は縦 (y) に長さ 1
@@ -378,11 +391,18 @@ internal static class FlightCine
             cv.Shown = true;
             int i0 = Math.Min((int)lf, Math.Max(cv.Frames - 2, 0));
             float u = cv.Frames > 1 ? lf - i0 : 0f;
-            int a = cv.At + i0 * cv.Points * 12, b = cv.Frames > 1 ? a + cv.Points * 12 : a;
-            for (int k = 0; k < cv.Points * 3; k++)
+            int comps = Comps(cv.Points), row = cv.Points * comps * 4;
+            int a = cv.At + i0 * row, b = cv.Frames > 1 ? a + row : a;
+            for (int k = 0; k < cv.Points * comps; k++)
             {
                 float x = BitConverter.ToSingle(d, a + k * 4);
                 pt[k] = x + (BitConverter.ToSingle(d, b + k * 4) - x) * u;
+            }
+            if (comps == 4)
+            {
+                if (cv.Body && _drawn) AttachTube(ref cv, pt);
+                (cv.Tube ??= new RootTube()).Pose(pt, cv.Points, cv.Radius);
+                continue;
             }
             if (cv.Body && _drawn) Attach(ref cv, pt);
             float x0 = pt[0], y0 = pt[1], z0 = pt[2];
@@ -393,7 +413,7 @@ internal static class FlightCine
                 float x1 = pt[k * 3 + 3], y1 = pt[k * 3 + 4], z1 = pt[k * 3 + 5];
                 float dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
                 float len = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
-                int h = TrackProps + c * CurveSegs + k;
+                int h = cv.Props + k;
                 if (len < 0.01f) Arena.CinePropHide(h);
                 else
                 {
@@ -414,13 +434,13 @@ internal static class FlightCine
         _drawn = false;
     }
 
-    // 時刻 t に体に付ける幹を出しているか (化物の模型の幹を隠す)
+    // 時刻 t に体に付ける幹を出しているか (化物の模型の幹を隠す)。船を掴む太い幹は、模型の幹の脇から別に生えるので数えない
     internal static bool TrunkAt(float t)
     {
         if (!On || t < 0f) return false;
         float f = Math.Min(t, Length) * _rate;
         for (int c = 0; c < _curves.Length; c++)
-            if (_curves[c].Body && f >= _curves[c].Start && f <= _curves[c].Start + _curves[c].Frames - 1) return true;
+            if (_curves[c].Body && Comps(_curves[c].Points) == 3 && f >= _curves[c].Start && f <= _curves[c].Start + _curves[c].Frames - 1) return true;
         return false;
     }
 
@@ -442,6 +462,23 @@ internal static class FlightCine
             float w = 1f - (k - 1) * 0.25f;
             w *= w;
             pt[k * 3] += ex * w; pt[k * 3 + 1] += ey * w; pt[k * 3 + 2] += ez * w;
+        }
+    }
+
+    // 船を掴む太い幹の付け根も描いた体へ合わせ、ずれを花の下をくぐる間に抜く (先の点は船に巻いているので動かさない)。
+    // 付け根は模型の幹の正面。模型の幹は体が反っても立ったままなので、体の縦の軸の向きだけで回す
+    private const int TubeEase = 10;
+    private static void AttachTube(ref Curve cv, float[] pt)
+    {
+        Rot(0f, 0f, 1f, out float fx, out _, out float fz);
+        float fl = MathF.Max(MathF.Sqrt(fx * fx + fz * fz), 1e-4f);
+        fx /= fl; fz /= fl;
+        float ex = cv.Ax * fz + cv.Az * fx + _dpx - pt[0], ey = cv.Ay + _dpy - pt[1], ez = cv.Az * fz - cv.Ax * fx + _dpz - pt[2];
+        for (int k = 0; k < cv.Points && k < TubeEase; k++)
+        {
+            float w = 1f - (float)k / TubeEase;
+            w *= w;
+            pt[k * 4] += ex * w; pt[k * 4 + 1] += ey * w; pt[k * 4 + 2] += ez * w;
         }
     }
 
@@ -726,6 +763,7 @@ internal static class FlightCine
         Arena.CinePropForget();
         for (int i = 0; i < _props.Length; i++) _props[i].Sent = false;
         for (int c = 0; c < _curves.Length; c++) _curves[c].Shown = false;
+        FreeTubes();
         _drawn = false;
     }
 }

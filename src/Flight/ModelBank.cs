@@ -36,13 +36,13 @@ internal static unsafe class ModelBank
         public Bounds Rest, Wide;
     }
 
-    internal static readonly string[] Names = { "skeld", "monster", "drone", "dropship", "dropship_rooted" };
+    internal static readonly string[] Names = { "skeld", "monster", "drone", "dropship", "dropship_wreck" };
     internal static int Count => Names.Length;
     // 人が操縦する船の形の数 (先頭から)。後ろの形 (映像の敵機) は、自分の船や遠くの船の形の番号として受け付けない
     internal const int Piloted = 2;
     internal const int Drone = 2;
-    // 映像の小さな船 (マップのロビーの船・根で継いだファングルの船)
-    internal const int Dropship = 3, DropshipRooted = 4;
+    // 映像の小さな船 (マップのロビーの船・ファングルの壊れた船)
+    internal const int Dropship = 3, DropshipWreck = 4;
     private static readonly Model[] Loaded = new Model[Names.Length];
     // 中身が壊れていて読めなかった形は、呼ばれるたびに読み直さない
     private static readonly bool[] Failed = new bool[Names.Length];
@@ -83,6 +83,18 @@ internal static unsafe class ModelBank
         Loaded[id] = Load(Names[id]);
         if (Loaded[id] == null) Failed[id] = true;
         return Loaded[id];
+    }
+
+    // 船の形の頂点の並び (頭の 5 つは版 7・8 で同じ)。後ろの 3 つは呼ぶ側が埋める
+    internal static Il2CppStructArray<VertexAttributeDescriptor> Layout(int count = 5)
+    {
+        var attrs = new Il2CppStructArray<VertexAttributeDescriptor>((long)count);
+        attrs[0] = new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0);
+        attrs[1] = new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.SNorm8, 4, 0);
+        attrs[2] = new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4, 0);
+        attrs[3] = new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.SNorm8, 4, 0);
+        attrs[4] = new VertexAttributeDescriptor(VertexAttribute.TexCoord2, VertexAttributeFormat.SNorm16, 2, 0);
+        return attrs;
     }
 
     // 形の中身を裏の作業でほどいておき、できたら読む
@@ -174,12 +186,7 @@ internal static unsafe class ModelBank
             }
             var mesh = new Mesh { name = "MrpFlight_" + name };
             mesh.hideFlags |= HideFlags.DontUnloadUnusedAsset;
-            var attrs = new Il2CppStructArray<VertexAttributeDescriptor>((long)(ver == 8 ? 8 : 5));
-            attrs[0] = new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3, 0);
-            attrs[1] = new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.SNorm8, 4, 0);
-            attrs[2] = new VertexAttributeDescriptor(VertexAttribute.Color, VertexAttributeFormat.UNorm8, 4, 0);
-            attrs[3] = new VertexAttributeDescriptor(VertexAttribute.TexCoord1, VertexAttributeFormat.SNorm8, 4, 0);
-            attrs[4] = new VertexAttributeDescriptor(VertexAttribute.TexCoord2, VertexAttributeFormat.SNorm16, 2, 0);
+            var attrs = Layout(ver == 8 ? 8 : 5);
             if (ver == 8)
             {
                 attrs[5] = new VertexAttributeDescriptor(VertexAttribute.TexCoord3, VertexAttributeFormat.Float16, 4, 0);

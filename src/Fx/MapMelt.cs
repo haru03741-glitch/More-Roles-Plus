@@ -22,6 +22,7 @@ internal static class MapMelt
     private static readonly float Ppu = OperatingSystem.IsAndroid() ? 16f : 24f; // 形の地図の画素/単位
     private const int Sq = 128, SqPerFrame = 6;  // 床の地図を読む四角 (画素) と 1 フレームに読む数
     private const float Margin = 4f;             // 部屋の外の余白 (世界の単位)
+    private const float SkyMargin = 10f, SkyOut = 40f; // エアシップ: 溶ける形を作る余白と、その外へ板を広げる幅 (引いたカメラでも空の端が出ない)
     private const float Ledge = 0.45f;           // 床と壁の面のまわりの、建物の外のうち笠木 (壁の上) にする幅
     private const int VoidMin = 400;             // 床でも面でもない所のかたまりのうち、これより狭い物は机の上の物の穴 (建物の中)
     private const int MeltW = 256;               // 溶ける時刻の地図の横の画素
@@ -93,6 +94,9 @@ internal static class MapMelt
     private static int _atW, _atH;
 
     internal static bool On => _stage >= 0;
+    private static float _clearAt = -1f, _clearSec; // 船のために残していた所が魔界へ替わり始めた時刻 (負 = まだ) と、替わり切るまでの長さ
+    private static bool _padOn;                      // 船の足元を屋上の床にする (船の絵があるマップだけ)
+    private static float _padX0, _padY0, _padX1, _padY1;
     internal static float Hold = -1f; // 確かめ用: 進みをこの値で止める (負 = 止めない)
     internal static float Progress => _stage < 0 ? 0f : Hold >= 0f ? Hold : FxMath.Clamp01((Time.time - _start) / _dur);
 
@@ -111,10 +115,22 @@ internal static class MapMelt
             var rb = r.roomArea.bounds;
             if (!any) { b = rb; any = true; } else b.Encapsulate(rb);
             // 乗り込む部屋 (小さな船) は最後まで溶かさない
-            if (r.roomArea.OverlapPoint(keep)) _keepRect = new Rect(rb.min.x, rb.min.y, rb.size.x, rb.size.y);
+            // (エアシップは空だけが替わり、部屋は溶けないので残す所は無い)
+            if (!outside && r.roomArea.OverlapPoint(keep)) _keepRect = new Rect(rb.min.x, rb.min.y, rb.size.x, rb.size.y);
         }
         if (!any) return;
-        b.Expand(Margin * 2f);
+        // 船の絵は部屋の外へはみ出した所 (屋根・噴射機) も残す
+        _padOn = !outside && DropshipLift.Hull(out _hull);
+        if (_padOn)
+        {
+            var hull = _hull;
+            _padX0 = hull.min.x; _padY0 = hull.min.y; _padX1 = hull.max.x; _padY1 = hull.max.y;
+            b.Encapsulate(hull);
+            var k = _keepRect;
+            float kx = Math.Min(k.xMin, hull.min.x), ky = Math.Min(k.yMin, hull.min.y);
+            _keepRect = new Rect(kx, ky, Math.Max(k.xMax, hull.max.x) - kx, Math.Max(k.yMax, hull.max.y) - ky);
+        }
+        b.Expand((outside ? SkyMargin : Margin) * 2f);
         _b = b;
         _w = (int)MathF.Ceiling(b.size.x * Ppu / Sq) * Sq;
         _h = (int)MathF.Ceiling(b.size.y * Ppu / Sq) * Sq;
@@ -148,6 +164,8 @@ internal static class MapMelt
             if (p.Melt) Object.Destroy(p.Melt);
             p.Melt = null;
         }
+        ClearClouds();
+        ClearSnow();
         foreach (var r in Hidden) if (r) r.enabled = true;
         Hidden.Clear();
         Meshes.Clear();
@@ -159,6 +177,12 @@ internal static class MapMelt
         Stands.Clear();
         CityLens.Close(Owner);
         if (_go) Object.Destroy(_go);
+        if (_around) Object.Destroy(_around);
+        if (_aroundMesh) Object.Destroy(_aroundMesh);
+        if (_aroundMat) Object.Destroy(_aroundMat);
+        _around = null;
+        _aroundMesh = null;
+        _aroundMat = null;
         if (_standRoot) Object.Destroy(_standRoot);
         _standRoot = null;
         if (_twinSprite) Object.Destroy(_twinSprite);
@@ -179,6 +203,7 @@ internal static class MapMelt
         _work = null;
         _atLow = null;
         _stage = -1;
+        _clearAt = -1f;
         _cam = null;
     }
 
@@ -189,7 +214,122 @@ internal static class MapMelt
         _noCity = true;
         CityLens.Close(Owner);
         if (_mat) _mat.SetTexture("_City", Texture2D.blackTexture);
+        if (_aroundMat) _aroundMat.SetTexture("_City", Texture2D.blackTexture);
     }
+
+    // 船の絵が手前へ移った (飛び立つ演出の頭): 船のために残していた床と物を、まわりから船の真下へ向かって
+    // seconds (蓋が閉まり切るまで) の間に全部魔界へ替える。船が離れた時には、停まっていた所も赤い屋上になっている。
+    // 溶ける時刻の地図を作り直す (もう溶けた所 = 0・残っていた所 = 0.24〜0.92・船の真下に近いほど遅い)
+    internal static unsafe void ClearShip(Vector2 center, float seconds)
+    {
+        if (_stage != 3 || _clearAt >= 0f || _outside || _atLow == null) return;
+        _clearAt = Time.time;
+        _clearSec = Math.Max(0.5f, seconds);
+        float ww = _w / Ppu, hh = _h / Ppu, cx = center.x, cy = center.y;
+        float reach = 1f;
+        for (int i = 0; i < _atLow.Length; i++)
+        {
+            if (_atLow[i] < 0.995f) continue;
+            float dx = _x0 + (i % _atW + 0.5f) / _atW * ww - cx, dy = _y0 + (i / _atW + 0.5f) / _atH * hh - cy;
+            reach = Math.Max(reach, MathF.Sqrt(dx * dx + dy * dy));
+        }
+        _padX = cx; _padY = cy; _padReach = reach;
+        bool r8 = _meltTex.format == TextureFormat.R8;
+        int step = r8 ? 1 : 4;
+        var px = new byte[_atLow.Length * step];
+        for (int i = 0; i < _atLow.Length; i++)
+        {
+            byte v = 0;
+            if (_atLow[i] >= 0.995f)
+            {
+                float wx = _x0 + (i % _atW + 0.5f) / _atW * ww, wy = _y0 + (i / _atW + 0.5f) / _atH * hh;
+                v = (byte)(255f * (0.24f + 0.68f * Inward(wx, wy)));
+            }
+            for (int k = 0; k < step; k++) px[i * step + k] = v;
+        }
+        var tex = new Texture2D(_atW, _atH, _meltTex.format, false) { name = "MrpMakaiSwallow", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear, hideFlags = HideFlags.HideAndDontSave };
+        fixed (byte* p = px) tex.LoadRawTextureData((IntPtr)p, px.Length);
+        tex.Apply(false, true);
+        Object.Destroy(_meltTex);
+        _meltTex = tex;
+        _mat.SetTexture("_Melt", tex);
+        Surround();
+        MeltLate();
+    }
+    private static Bounds _hull;
+    private static float _padX, _padY, _padReach;
+
+    // 残していた所の外側 0 → 船の真下 1 (ゆらぎ付き)
+    private static float Inward(float wx, float wy)
+    {
+        float dx = wx - _padX, dy = wy - _padY, nz = Noise(wx * 0.55f, wy * 0.55f) - 0.5f;
+        return FxMath.Clamp01(1f - MathF.Sqrt(dx * dx + dy * dy) / _padReach + 0.25f * nz);
+    }
+
+    private static void MeltLate()
+    {
+        // 船の所に残っていた物 (箱・燃料の口) も、前線が届いた時に溶ける
+        var late = new List<Prop>();
+        foreach (var pr in ShipStatus.Instance.GetComponentsInChildren<SpriteRenderer>(false))
+        {
+            if (!pr || !pr.enabled || !pr.sprite || pr.transform.position.z >= _z) continue;
+            var c = pr.bounds.center;
+            if (AtLow(c.x, c.y) < 0.995f || !InMask(c.x, c.y) || pr.transform.IsChildOf(_standRoot.transform)) continue;
+            if (Roles.FxRoot.Current && pr.transform.IsChildOf(Roles.FxRoot.Current)) continue;
+            late.Add(new Prop { Sr = pr, C = pr.color, At = 1f + (0.04f + 0.68f * Inward(c.x, c.y)) / 0.795f * _clearSec / _dur });
+        }
+        // 同じ奥行きの網目 (ファングルの砂浜の縁など) は板の手前に出ることがある。まわりはもう溶けているので、前線が半ばを過ぎた所で消す
+        var own = _go.GetComponent<MeshRenderer>();
+        foreach (var mr in ShipStatus.Instance.GetComponentsInChildren<MeshRenderer>(false))
+        {
+            if (!mr || !mr.enabled || mr == own || mr.transform.position.z >= _z + 0.01f || !MapMesh(mr) || mr.transform.IsChildOf(_standRoot.transform)) continue;
+            for (int i = Meshes.Count - 1; i >= 0; i--) if (Meshes[i].r == mr) Meshes.RemoveAt(i);
+            Meshes.Add((mr, 1f + 0.45f * _clearSec / _dur));
+        }
+        late.Sort((a, b) => a.At.CompareTo(b.At));
+        Props.AddRange(late);
+    }
+
+    // 船を追うカメラがマップの外へ出ても街が続くように、板のまわりを足元の街だけの額縁で囲む
+    private static void Surround()
+    {
+        const float Out = 46f;
+        float ww = _w / Ppu, hh = _h / Ppu, x0 = _x0 - Out, x1 = _x0 + ww + Out, y0 = _y0 - Out, y1 = _y0 + hh + Out;
+        _aroundMat = new Material(_mat) { name = "MrpMakaiAround", hideFlags = HideFlags.HideAndDontSave };
+        _aroundMat.SetTexture("_Melt", Texture2D.blackTexture);
+        _aroundMat.SetTexture("_Mask", Texture2D.blackTexture);
+        _aroundMat.SetFloat("_Outside", 1f);
+        _aroundMat.SetFloat(_tId, 1f);
+        _aroundMesh = new Mesh { name = "MrpMakaiAround", hideFlags = HideFlags.HideAndDontSave };
+        var v = new Vector3[16];
+        var tri = new int[24];
+        void Box(int i, float ax, float ay, float bx, float by)
+        {
+            v[i * 4] = new Vector3(ax, ay, 0f); v[i * 4 + 1] = new Vector3(bx, ay, 0f); v[i * 4 + 2] = new Vector3(bx, by, 0f); v[i * 4 + 3] = new Vector3(ax, by, 0f);
+            int o = i * 6, b = i * 4;
+            tri[o] = b; tri[o + 1] = b + 2; tri[o + 2] = b + 1; tri[o + 3] = b; tri[o + 4] = b + 3; tri[o + 5] = b + 2;
+        }
+        Box(0, x0, _y0 + hh, x1, y1);
+        Box(1, x0, y0, x1, _y0);
+        Box(2, x0, _y0, _x0, _y0 + hh);
+        Box(3, _x0 + ww, _y0, x1, _y0 + hh);
+        _aroundMesh.vertices = v;
+        _aroundMesh.triangles = tri;
+        _around = new GameObject("MrpMapMeltAround");
+        _around.transform.SetParent(_standRoot.transform, false);
+        _around.transform.position = new Vector3(0f, 0f, _z);
+        _around.AddComponent<MeshFilter>().sharedMesh = _aroundMesh;
+        var mr = _around.AddComponent<MeshRenderer>();
+        var main = _go.GetComponent<MeshRenderer>();
+        mr.sharedMaterial = _aroundMat;
+        mr.sortingLayerID = main.sortingLayerID;
+        mr.sortingOrder = main.sortingOrder;
+    }
+    private static GameObject _around;
+    private static Mesh _aroundMesh;
+    private static Material _aroundMat;
+
+    private static bool InMask(float x, float y) => x > _x0 && y > _y0 && x < _x0 + _w / Ppu && y < _y0 + _h / Ppu;
 
     // FixedUpdate (Voyage から): 形を読む段を進める
     internal static void Tick()
@@ -206,8 +346,16 @@ internal static class MapMelt
         // 船が消えた (部屋を出た・試合が終わった) か、地形が作り直された: 街のカメラごと片付ける
         if (!_go || _gen != GameClock.TerrainGen) { Stop(); return; }
         float t = Progress;
-        _mat.SetFloat(_tId, t);
-        MeltProps(t);
+        if (_clearAt < 0f) { _mat.SetFloat(_tId, t); MeltProps(t); }
+        else
+        {
+            float s = Time.time - _clearAt;
+            _mat.SetFloat(_tId, 0.2f + 0.795f * FxMath.Clamp01(s / _clearSec));
+            t = 1f + s / _dur; // ここから先は残していた所の時刻 (網目・行灯も同じ時計で進める)
+            MeltProps(t);
+        }
+        TintClouds(t);
+        TintSnow(t);
         for (int i = Meshes.Count - 1; i >= 0; i--)
         {
             var (r, at) = Meshes[i];
@@ -224,7 +372,7 @@ internal static class MapMelt
         if (!CityLens.On && !_noCity && !Arena.Active && CityLens.Ready) OpenCity();
         if (!ReferenceEquals(CityLens.Owner, Owner)) return;
         bool want = !MeetingHud.Instance && t > 0.01f;
-        if (CityLens.Draw(want, dt)) _mat.SetTexture("_City", CityLens.Target);
+        if (CityLens.Draw(want, dt)) { _mat.SetTexture("_City", CityLens.Target); if (_aroundMat) _aroundMat.SetTexture("_City", CityLens.Target); }
         if (!want) return;
         FlightCity.Tick(FxMath.Min(dt, 0.05f));
         Aim(_cam);
@@ -256,6 +404,7 @@ internal static class MapMelt
                     }
                 }
                 if (_next < sqW * sqH) return;
+                if (_padOn) Pad();
                 // 分け方は作業スレッドで (配列だけを読む)
                 byte[] fl = _floor, fa = _face;
                 int w = _w, h = _h;
@@ -505,8 +654,9 @@ internal static class MapMelt
         // 船が左右反転していても、板は世界の座標で敷く (親の縮尺を打ち消して、世界で +ww × +hh にする)
         var ls = ship.transform.lossyScale;
         float sx = Math.Abs(ls.x) < 0.01f ? 1f : ls.x, sy = Math.Abs(ls.y) < 0.01f ? 1f : ls.y;
-        _go.transform.localScale = new Vector3(ww / sx, hh / sy, 1f);
-        _go.transform.position = new Vector3(_x0, _y0, _z);
+        float ext = _outside ? SkyOut : 0f;
+        _go.transform.localScale = new Vector3((ww + ext * 2f) / sx, (hh + ext * 2f) / sy, 1f);
+        _go.transform.position = new Vector3(_x0 - ext, _y0 - ext, _z);
         Props.Clear();
         if (!_outside)
             foreach (var pr in ship.GetComponentsInChildren<SpriteRenderer>(true))
@@ -517,12 +667,15 @@ internal static class MapMelt
                 if (pat >= 0.995f) continue; // 乗り込む部屋の物は溶かさない
                 Props.Add(new Prop { Sr = pr, C = pr.color, At = pat });
             }
+        if (_outside) FindClouds(ship);
+        _snow = ship.Type == ShipStatus.MapType.Pb ? Object.FindObjectOfType<SnowManager>() : null;
+        _snowMat = null;
         // 手前の網目 (マップの外周の崖など): 範囲のうちいちばん早く溶ける所で消す (絵の部品でないので溶ける材質を掛けられない)
         Meshes.Clear();
         if (!_outside)
             foreach (var mr2 in ship.GetComponentsInChildren<MeshRenderer>(true))
             {
-                if (!mr2 || mr2 == mr || !mr2.enabled || mr2.transform.position.z >= _z || mr2.gameObject.layer != 9) continue;
+                if (!mr2 || mr2 == mr || !mr2.enabled || mr2.transform.position.z >= _z || !MapMesh(mr2)) continue;
                 var bb = mr2.bounds;
                 float first = 1f;
                 for (int gx = 0; gx <= 8; gx++)
@@ -624,6 +777,31 @@ internal static class MapMelt
 
     private static int Mod(int a, int m) { int r = a % m; return r < 0 ? r + m : r; }
 
+    // 船の足元 (元の絵では崖や空のこともある) を、船より少し広い角の丸い屋上の床にする。船が離れた後に穴が見えないように
+    private static void Pad()
+    {
+        float cx = (_padX0 + _padX1) * 0.5f, cy = (_padY0 + _padY1) * 0.5f, rx = (_padX1 - _padX0) * 0.5f + 0.3f, ry = (_padY1 - _padY0) * 0.5f + 0.3f;
+        int i0 = Math.Max(0, (int)((cx - rx - _x0) * Ppu)), i1 = Math.Min(_w - 1, (int)((cx + rx - _x0) * Ppu));
+        int j0 = Math.Max(0, (int)((cy - ry - _y0) * Ppu)), j1 = Math.Min(_h - 1, (int)((cy + ry - _y0) * Ppu));
+        for (int j = j0; j <= j1; j++)
+            for (int i = i0; i <= i1; i++)
+            {
+                float ex = (_x0 + (i + 0.5f) / Ppu - cx) / rx, ey = (_y0 + (j + 0.5f) / Ppu - cy) / ry;
+                ex *= ex; ey *= ey;
+                if (ex * ex * ex + ey * ey * ey > 1f) continue;
+                _floor[j * _w + i] = 255;
+                _face[j * _w + i] = 255;
+            }
+    }
+
+    // 本編のマップの網目か (層 9 = 地形・層 0 = ミラHQの原子炉の光など)。自分たちが描いた物は除く
+    private static bool MapMesh(MeshRenderer r)
+    {
+        int layer = r.gameObject.layer;
+        if (layer != 9 && (layer != 0 || r.name.StartsWith("Mrp", StringComparison.Ordinal))) return false;
+        return !Roles.FxRoot.Current || !r.transform.IsChildOf(Roles.FxRoot.Current);
+    }
+
     private static float AtLow(float x, float y)
     {
         if (_atLow == null) return 1f;
@@ -645,7 +823,7 @@ internal static class MapMelt
         _standRoot.transform.localScale = new Vector3(1f / (Math.Abs(ls.x) < 0.01f ? 1f : ls.x), 1f / (Math.Abs(ls.y) < 0.01f ? 1f : ls.y), 1f);
         _glow ??= FxSprites.Rect(64, 40, (u, v) =>
         {
-            float dx = u * 2f - 1f, dy = v * 2f - 1f, d = FxMath.Clamp01(1f - MathF.Sqrt(dx * dx + dy * dy));
+            float dx = u * 2f, dy = v * 2f, d = FxMath.Clamp01(1f - MathF.Sqrt(dx * dx + dy * dy));
             return d * d * (3f - 2f * d);
         }, "MrpMakaiLanternPool");
         int max = OperatingSystem.IsAndroid() ? 28 : 48;
@@ -761,6 +939,82 @@ internal static class MapMelt
         }
     }
 
+    // ---- 手前を流れる雲 (エアシップ) ----
+    // 空が魔界へ替わるにつれて、白い雲が赤黒い煙の色へ染まって薄くなる
+    private static readonly List<(MeshRenderer r, Material was, Material mine, Color c)> Clouds = new();
+    private static float _cloudShown;
+
+    private static void FindClouds(ShipStatus ship)
+    {
+        ClearClouds();
+        foreach (var g in ship.GetComponentsInChildren<CloudGenerator>(true))
+        {
+            var r = g ? g.GetComponent<MeshRenderer>() : null;
+            if (!r || !r.sharedMaterial || r.transform.position.z >= _z) continue;
+            // 本編の雲の材質は色を変えられないので、同じ絵を色の付けられる材質で描く
+            var was = r.sharedMaterial;
+            var mine = new Material(Shader.Find("Sprites/Default")) { name = "MrpMeltCloud", mainTexture = was.mainTexture, renderQueue = was.renderQueue, hideFlags = HideFlags.HideAndDontSave };
+            r.sharedMaterial = mine;
+            Clouds.Add((r, was, mine, new Color(1f, 1f, 1f, 1f)));
+        }
+        _cloudShown = -1f;
+        Plugin.Logger.LogInfo($"map melt: clouds={Clouds.Count}");
+    }
+
+    private static void TintClouds(float t)
+    {
+        if (Clouds.Count == 0) return;
+        float k = FxMath.Clamp01(t / 0.6f);
+        if (FxMath.Abs(k - _cloudShown) < 0.01f) return;
+        _cloudShown = k;
+        foreach (var (r, _, mine, c) in Clouds)
+            if (r) mine.color = FxMath.Rgba(c.r * (1f - 0.72f * k), c.g * (1f - 0.93f * k), c.b * (1f - 0.92f * k), c.a * (1f - 0.35f * k));
+    }
+
+    // ---- 降る雪 (ポーラス) ----
+    // 赤い街へ替わるにつれて、雪が火葬の灰の色へ褪せていく。本編は建物の出入りに合わせて濃さだけを書くので、色だけを替える
+    private static SnowManager _snow;
+    private static Material _snowMat;
+    private static Color _snowWas;
+
+    private static void TintSnow(float t)
+    {
+        if (!_snow) return;
+        if (!_snowMat)
+        {
+            var r = _snow.rend;
+            if (!r) return;
+            _snowMat = r.material; // 本編も同じ写しへ書く
+            _snowWas = _snowMat.color;
+        }
+        float k = FxMath.Clamp01((t - 0.1f) / 0.6f);
+        var c = _snowMat.color;
+        float want = 1f - 0.58f * k;
+        if (FxMath.Abs(c.r - want) < 0.004f) return;
+        _snowMat.color = FxMath.Rgba(want, 1f - 0.65f * k, 1f - 0.65f * k, c.a);
+    }
+
+    private static void ClearSnow()
+    {
+        if (_snowMat)
+        {
+            var c = _snowMat.color;
+            _snowMat.color = FxMath.Rgba(_snowWas.r, _snowWas.g, _snowWas.b, c.a);
+        }
+        _snow = null;
+        _snowMat = null;
+    }
+
+    private static void ClearClouds()
+    {
+        foreach (var (r, was, mine, _) in Clouds)
+        {
+            if (r) r.sharedMaterial = was;
+            if (mine) Object.Destroy(mine);
+        }
+        Clouds.Clear();
+    }
+
     // ---- 足元の街 ----
     private static void OpenCity()
     {
@@ -812,23 +1066,25 @@ internal static class MapMelt
         return z == float.MaxValue ? 5.5f : Math.Max(MinZ, z - 0.1f);
     }
 
-    // 部屋の絵のいちばん奥より少し奥 (部屋の外の空や雲より手前)
+    // 船体の外側の絵 (部屋の絵よりずっと奥にある) のいちばん奥より少し奥・空の遠い雲より手前
     private static float BackZ(ShipStatus ship, out SpriteRenderer sample)
     {
+        float far = 60f;
+        foreach (var g in ship.GetComponentsInChildren<CloudGenerator>(true))
+            if (g && g.transform.position.z > 20f) far = FxMath.Min(far, g.transform.position.z);
         float z = float.MinValue;
         sample = null;
-        foreach (var r in ship.AllRooms)
+        foreach (var sr in ship.GetComponentsInChildren<SpriteRenderer>(true))
         {
-            if (!r) continue;
-            foreach (var sr in r.GetComponentsInChildren<SpriteRenderer>(true))
-            {
-                if (!sr || !sr.sprite || sr.gameObject.layer != 9) continue;
-                var bs = sr.bounds.size;
-                if (bs.x * bs.y < 4f) continue;
-                if (sr.transform.position.z > z) { z = sr.transform.position.z; sample = sr; }
-            }
+            if (!sr || !sr.sprite || sr.gameObject.layer != 9) continue;
+            float at = sr.transform.position.z;
+            if (at <= z || at >= far - 1f) continue;
+            var bs = sr.bounds.size;
+            if (bs.x * bs.y < 4f) continue;
+            z = at;
+            sample = sr;
         }
-        return z == float.MinValue ? 9f : z + 0.3f;
+        return z == float.MinValue ? 20f : FxMath.Min(z + 0.3f, far - 0.5f);
     }
 
     private static bool LoadTiles()
