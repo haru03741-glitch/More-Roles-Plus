@@ -416,6 +416,7 @@ internal static unsafe class Arena
         if (was) FlightQuality.Exit();
         Rites.Reset();
         Bloom.Reset();
+        Lunge.OnArenaExit();
         FlightCine.Reset();
         Spar.OnArenaExit();
         FlightTouch.Reset();

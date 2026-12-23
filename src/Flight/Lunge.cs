@@ -8,7 +8,10 @@ namespace MoreRolesPlus.Flight;
 // 危険と見返り: 溜め始めから根を張り終えるまで (Open) は、離れた弾もよく効き、傷が増える。目を撃たれると溜めが半分こぼれる。
 //   離れるための突進は、減らされるはずの遠い弾を満額より重く受けるので、逃げ続けても得にならない。
 // 進む速さは船の加速より速いが、線は固まってから動くので、離れているほど横へ抜けられる。
-// 今は練習戦だけ (何も送らない)。位置は、自分の化物なら C++ (FlightNative.Drive)、相手の化物なら Spar が Vel を積んで動かす
+// 位置は、自分の化物なら C++ (FlightNative.Drive)、練習戦の相手の化物なら Spar が Vel を積んで動かす。
+// 本番の戦い: 化物の人が段の変わり目ごとに全員へ知らせ (Battle.Lunge)、位置は状態の電文で届く。
+//   ホストは知らせの控えから傷の倍率を決め、席の人は控えから予告を出し、当たりを自分の画面で決めてホストへ申告する
+//   (化物の人の画面で決めると、席の人にはまだ離れて見える化物に当てられる)
 internal static unsafe class Lunge
 {
     internal enum Step { None, Charge, Lock, Dash, Land }
@@ -28,9 +31,11 @@ internal static unsafe class Lunge
     private static readonly float[] DmgK = { 1f, 1.2f, 1.4f };
 
     internal static Step Now { get; private set; }
-    internal static bool Usable => Enabled && Spar.On && Arena.MonsterRooted;
+    internal static bool Usable => Enabled && Arena.MonsterRooted && (Spar.On || (Battle.Active && Battle.LocalIsAbyss));
     internal static bool Busy => Now != Step.None;
-    internal static bool Open => Now != Step.None;
+    // 根が抜けている (傷が増える)。本番の戦いでは、3D の外にいるホストも知らせの控えから同じに決める
+    internal static bool Open => Spar.On ? Now != Step.None : NotedStep != Step.None;
+    private static bool Own => Spar.On ? !Spar.Pilot : Battle.LocalIsAbyss; // 自分が化物 (音は真ん中から・カメラが揺れる)
     internal static bool Moving => Now == Step.Dash;
     internal static Vector3 Vel { get; private set; }
     internal static int Casts { get; private set; } // 溜め始めた回数 (避ける側が新しい突進に気づく印)
@@ -39,7 +44,65 @@ internal static unsafe class Lunge
 
     private static double _at, _ready, _forceUntil;
     private static float _left, _total, _charge, _ripAcc, _px, _py, _pz, _fx, _fz = 1f;
-    private static bool _prev, _hit;
+    private static bool _prev, _hit, _driving;
+    private static readonly System.Collections.Generic.HashSet<int> Broken = new(); // この突進で割った棟 (本番は崩れがホストから配られるまで立ったまま)
+    private static Vector3? _home; // 本番の戦い: 最後に根を張った所 (化物の人が 3D へ入り直した時に出る所)
+    internal static Vector3 Home => _home ?? Battle.NestPos;
+
+    // ---- 本番の戦い: 全員が持つ、知らせの控え ----
+    private static Step _nStep;
+    private static double _nAt, _nLockAt = -1e9;
+    private static float _nDir, _nDist;
+    private static bool _nHit, _nOk;
+    private static readonly double[] StepMax = { 0, HoldMax + 1.5, 2.0, 5.0, 2.5 }; // 次の知らせが届かなくても、この秒で終わった扱い
+    private const float HoldMax = 3f; // 溜め切ってもこれより長くは持てない (勝手に飛び出す)
+    internal static Step NotedStep => _nStep != Step.None && FlightWire.Mono() - _nAt <= StepMax[(int)_nStep] ? _nStep : Step.None;
+
+    // 化物の人の知らせを控える (全員)。確かめは送り手だけ (Battle)
+    internal static void Note(byte step, ushort dir, ushort dist)
+    {
+        if (step > (byte)Step.Land) return;
+        double now = FlightWire.Mono();
+        _nStep = (Step)step;
+        _nAt = now;
+        if (_nStep == Step.Charge) { if (!Own) Casts++; }
+        else if (_nStep == Step.Lock)
+        {
+            _nDir = dir / 65536f * 2f * MathF.PI;
+            _nDist = Math.Min((float)dist, Far);
+            // 待ちより早い突進は当たりを数えない (電文の揺れの分だけ短く見る)
+            _nOk = now - _nLockAt >= Wait * 0.8;
+            _nLockAt = now;
+            _nHit = false;
+        }
+    }
+
+    // ホスト: 席の人の「当たった」を、今の突進で 1 回だけ通す
+    internal static bool HostTakeHit()
+    {
+        var st = NotedStep;
+        // 席の画面の化物は遅れて動くので、根を張り直した後も少しの間は当たりうる
+        if (_nHit || !_nOk || st is not (Step.Dash or Step.Land)) return false;
+        _nHit = true;
+        return true;
+    }
+
+    internal static float DmgAt(int stage) => Dmg * DmgK[Math.Clamp(stage, 0, 2)];
+
+    private static void Say(Step step)
+    {
+        if (Spar.On || !Battle.Active) return;
+        float a = MathF.Atan2(_fx, _fz) / (2f * MathF.PI);
+        Battle.SendLunge((byte)step, (ushort)((int)MathF.Round((a - MathF.Floor(a)) * 65536f) & 0xFFFF), (ushort)Math.Clamp((int)MathF.Round(_total), 0, 65535));
+    }
+
+    // 3D を出た: 手元の動きを止める (化物の人が突進の途中で出たら、全員にも終わりを知らせる)
+    internal static void OnArenaExit()
+    {
+        if (Now != Step.None && Battle.Active && Battle.LocalIsAbyss) Say(Step.None);
+        Halt();
+        _driving = false; // C++ の場ごと消える
+    }
 
     // 確かめ用と自動の化物: ボタンを sec 秒押す
     internal static void Press(float sec) => _forceUntil = FlightWire.Mono() + sec;
@@ -104,8 +167,11 @@ internal static unsafe class Lunge
         Vel = default;
         _ready = _forceUntil = 0;
         _prev = _hit = false;
-        _charge = _left = _total = FovAdd = LookK = 0f;
+        _charge = _left = _total = _ripAcc = FovAdd = LookK = 0f;
         Casts = Hits = Crushed = 0;
+        _nStep = Step.None; _nLockAt = -1e9; _nHit = _nOk = false;
+        _home = null;
+        Broken.Clear();
     }
 
     // 目を撃たれた: 溜めが半分こぼれる。押した突進は必ず出す (根が抜けている間は傷も増えるので、消すと罰が重なる)
@@ -113,7 +179,7 @@ internal static unsafe class Lunge
     {
         if (Now != Step.Charge) return;
         _at = FlightWire.Mono() - Math.Min(_charge, TFar) * 0.5f;
-        FlightSound.Lunge(4, _px, _py, _pz, !Spar.Pilot);
+        FlightSound.Lunge(4, _px, _py, _pz, Own);
     }
 
     // 毎フレーム (Monster.TickLocal から)。down = 突進のボタン・blocked = ほかの技の途中で始められない
@@ -122,7 +188,9 @@ internal static unsafe class Lunge
         double now = FlightWire.Mono();
         if (!Usable)
         {
-            if (Now != Step.None) { Now = Step.None; Stop(world, local); }
+            // 突進の途中で戦いが終わった時も、C++ に入れた速さを必ず 0 へ戻す
+            Now = Step.None;
+            if (_driving) Stop(world, local);
             _prev = false;
             FovAdd = 0f;
             return;
@@ -145,25 +213,29 @@ internal static unsafe class Lunge
                 if (down && !blocked && now >= _ready)
                 {
                     Now = Step.Charge; _at = now; _charge = 0f; _hit = false;
+                    Say(Step.Charge);
                     Casts++;
-                    FlightSound.Lunge(0, _px, _py, _pz, !Spar.Pilot);
+                    FlightSound.Lunge(0, _px, _py, _pz, Own);
                 }
-                else if (down && !_prev) FlightSound.Lunge(4, _px, _py, _pz, !Spar.Pilot);
+                else if (down && !_prev) FlightSound.Lunge(4, _px, _py, _pz, Own);
                 break;
             case Step.Charge:
                 _charge = t;
                 input.Yaw *= ChargeTurn;
                 _total = Reach(DistOf(_charge));
+                if (t > HoldMax) down = false;
                 if (!down && _total < MinDist)
                 {
                     // 場の端か電波塔の前で、その向きへは進めない: 隙も待ちも取らずに解ける
                     Now = Step.None;
-                    FlightSound.Lunge(4, _px, _py, _pz, !Spar.Pilot);
+                    Say(Step.None);
+                    FlightSound.Lunge(4, _px, _py, _pz, Own);
                 }
                 else if (!down)
                 {
                     Now = Step.Lock; _at = now;
-                    FlightSound.Lunge(1, _px, _py, _pz, !Spar.Pilot);
+                    Say(Step.Lock);
+                    FlightSound.Lunge(1, _px, _py, _pz, Own);
                 }
                 break;
             case Step.Lock:
@@ -173,9 +245,11 @@ internal static unsafe class Lunge
                     _left = _total;
                     _at = now;
                     _ripAcc = 0f;
+                    Broken.Clear();
                     Now = Step.Dash;
-                    FlightSound.Lunge(2, _px, _py, _pz, !Spar.Pilot);
-                    if (!Spar.Pilot) MonsterQuake.Kick(1f);
+                    Say(Step.Dash);
+                    FlightSound.Lunge(2, _px, _py, _pz, Own);
+                    if (Own) MonsterQuake.Kick(1f);
                 }
                 break;
             case Step.Dash:
@@ -184,7 +258,7 @@ internal static unsafe class Lunge
                 break;
             case Step.Land:
                 input.Yaw *= 0.3f;
-                if (t >= LandSec) { Now = Step.None; _ready = now + Wait; }
+                if (t >= LandSec) { Now = Step.None; Say(Step.None); _ready = now + Wait; }
                 break;
         }
         _prev = down;
@@ -204,27 +278,39 @@ internal static unsafe class Lunge
         Vector3 vel;
         vel.x = _fx * v; vel.y = 0f; vel.z = _fz * v;
         Vel = vel;
-        if (!Spar.Pilot) { float* d = stackalloc float[3] { vel.x, 0f, vel.z }; FlightNative.Drive(world, local, d); }
+        if (!Spar.Pilot) { float* d = stackalloc float[3] { vel.x, 0f, vel.z }; FlightNative.Drive(world, local, d); _driving = true; }
         // 進む先の棟を割る。崩した高さの分だけ手前で止まる
         Vector3 from;
         from.x = _px; from.y = _py; from.z = _pz;
-        Crushed += FlightCity.Crush(_px + _fx * CrushAhead, _pz + _fz * CrushAhead, CrushR, from, 30f, 3, out float tall);
+        Crushed += FlightCity.Crush(_px + _fx * CrushAhead, _pz + _fz * CrushAhead, CrushR, from, 30f, 3, Broken, out float tall);
         _left = Math.Max(0f, _left - tall * HeightCost);
         // 根が路面を割って進む跡
-        _ripAcc += move;
-        if (_ripAcc >= 34f)
-        {
-            _ripAcc = 0f;
-            for (int i = -1; i <= 1; i++)
-                Arena.CineRip(_px + _fx * 90f - _fz * i * 105f, FlightCity.Ground, _pz + _fz * 90f + _fx * i * 105f, _fx, 0f, _fz, i == 0 ? 2.2f : 1.5f);
-        }
-        Touch();
+        Rip(move);
+        if (Spar.On) Touch();
         if (_left > 0.5f) return;
         Now = Step.Land;
         _at = FlightWire.Mono();
         Stop(world, local);
-        FlightSound.Lunge(3, _px, _py, _pz, !Spar.Pilot);
-        if (!Spar.Pilot) MonsterQuake.Kick(1.3f);
+        Say(Step.Land);
+        if (!Spar.On) { Vector3 h; h.x = _px; h.y = _py; h.z = _pz; _home = h; }
+        FlightSound.Lunge(3, _px, _py, _pz, Own);
+        if (Own) MonsterQuake.Kick(1.3f);
+        LandRip();
+    }
+
+    // 根が路面を割って進む跡 (move = 進んだ量)
+    private static void Rip(float move)
+    {
+        _ripAcc += move;
+        if (_ripAcc < 34f) return;
+        _ripAcc = 0f;
+        for (int i = -1; i <= 1; i++)
+            Arena.CineRip(_px + _fx * 90f - _fz * i * 105f, FlightCity.Ground, _pz + _fz * 90f + _fx * i * 105f, _fx, 0f, _fz, i == 0 ? 2.2f : 1.5f);
+    }
+
+    // 根を張り直した所のまわりがめくれる
+    private static void LandRip()
+    {
         for (int i = 0; i < 8; i++)
         {
             float a = i * (MathF.PI / 4f), c = MathF.Cos(a), n = MathF.Sin(a);
@@ -232,14 +318,65 @@ internal static unsafe class Lunge
         }
     }
 
+    // 席の人の画面 (毎フレーム・Monster.TickLocal から): 知らせの控えと、状態で届く化物の位置から、予告・跡・当たりを出す
+    internal static void TickForeign()
+    {
+        var st = NotedStep;
+        if (st == Step.None && Now == Step.None) return;
+        float* s = stackalloc float[10];
+        if (!Arena.SlotState(Arena.SlotOf(Battle.AbyssId), s)) { Now = Step.None; return; }
+        float mx = s[0] - _px, mz = s[2] - _pz;
+        _px = s[0]; _py = s[1]; _pz = s[2];
+        float t = (float)(FlightWire.Mono() - _nAt);
+        bool turned = st != Now;
+        Now = st;
+        _at = _nAt;
+        if (turned && st == Step.Charge) _hit = false;
+        switch (st)
+        {
+            case Step.Charge:
+                float fx = 2f * (s[6] * s[8] + s[9] * s[7]), fz = 1f - 2f * (s[6] * s[6] + s[7] * s[7]), l = MathF.Sqrt(fx * fx + fz * fz);
+                if (l > 1e-4f) { _fx = fx / l; _fz = fz / l; }
+                _charge = t;
+                _total = Reach(DistOf(_charge));
+                if (turned) FlightSound.Lunge(0, _px, _py, _pz, false);
+                break;
+            case Step.Lock:
+                if (turned)
+                {
+                    _hit = false;
+                    _fx = MathF.Sin(_nDir); _fz = MathF.Cos(_nDir);
+                    _total = _left = _nDist;
+                    _ripAcc = 0f;
+                    FlightSound.Lunge(1, _px, _py, _pz, false);
+                }
+                break;
+            case Step.Dash:
+                _left = Math.Max(0f, _left - MathF.Sqrt(mx * mx + mz * mz));
+                Rip(MathF.Sqrt(mx * mx + mz * mz));
+                Touch();
+                if (turned) FlightSound.Lunge(2, _px, _py, _pz, false);
+                break;
+            case Step.Land:
+                // 状態は遅れて届くので、体はもう少し進む
+                if (t < 0.6f) { Rip(MathF.Sqrt(mx * mx + mz * mz)); Touch(); }
+                if (turned) { FlightSound.Lunge(3, _px, _py, _pz, false); LandRip(); }
+                break;
+        }
+    }
+
     // 船との当たり: 線の幅の中で、体の前の面に届いた時に 1 回
     private static void Touch()
     {
-        if (_hit || !Spar.BotState(out float x, out float y, out float z, out _, out _, out _)) return;
+        if (_hit) return;
+        float x, y, z;
+        if (Spar.On) { if (!Spar.BotState(out x, out y, out z, out _, out _, out _)) return; }
+        else { var sp = Arena.LocalShipPos; x = sp.x; y = sp.y; z = sp.z; }
         float dx = x - _px, dz = z - _pz, a = dx * _fx + dz * _fz, b = dx * _fz - dz * _fx, h = y - _py;
         if (a < 0f || a > 450f || MathF.Abs(b) > HalfWidth + ShipR || h < -340f || h > 330f) return;
         _hit = true;
-        if (!Spar.LungeHit(Dmg * DmgK[Math.Clamp(Battle.MonsterStage, 0, 2)])) return;
+        if (!Spar.On) { Battle.LungeTouched(); return; }
+        if (!Spar.LungeHit(DmgAt(Battle.MonsterStage))) return;
         Hits++;
         Rites.Feed(1.5f);
     }
@@ -256,7 +393,8 @@ internal static unsafe class Lunge
     private static void Stop(IntPtr world, int local)
     {
         Vel = default;
-        if (Spar.Pilot || world == IntPtr.Zero) return;
+        if (!_driving || world == IntPtr.Zero) return;
+        _driving = false;
         float* z = stackalloc float[3] { 0f, 0f, 0f };
         FlightNative.Drive(world, local, z);
     }

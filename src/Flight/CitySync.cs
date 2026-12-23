@@ -79,6 +79,11 @@ internal static class CitySync
         Pending[k] = (e.Dmg + dmg, max, h != 0 ? h : e.H, h != 0 ? dir : e.Dir);
     }
 
+    // 急ぎの削り (突進で割る棟): 溜める間を短くする。前に送ってから HurrySec は空ける (1 秒の本数の上限に掛からないように)
+    private const float HurrySec = 0.2f;
+    internal static void Hurry() => _flushAt = System.Math.Min(_flushAt, _sentAt + HurrySec);
+    private static double _sentAt;
+
     // 毎フレーム (戦いの間・3D の中)。溜めた削りを決まった間隔で送る
     internal static void Tick()
     {
@@ -86,6 +91,7 @@ internal static class CitySync
         double now = FlightWire.Mono();
         if (now < _flushAt) return;
         _flushAt = now + FlushSec;
+        _sentAt = now;
         var list = new List<(int, float, float, byte, byte)>(System.Math.Min(Pending.Count, MaxPerMessage));
         var sent = new List<int>(list.Capacity);
         foreach (var kv in Pending)

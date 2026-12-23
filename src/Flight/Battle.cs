@@ -152,6 +152,13 @@ internal static class Battle
     // 席の人 → ホスト: 大技が自分の船に触れた (当たりは避ける側の画面で決める)
     private static readonly RemoteCall<byte> RiteHitCall = new("Battle.RiteHit", Route.ToHost,
         (w, v) => w.Write(v), r => r.ReadByte(), (s, v) => HostRiteHit(s, v), perSecond: 2);
+    // 化物の人 → 全員: 突進の段が変わった (段・固まった向き 1/65536 周・移動量)
+    private static readonly RemoteCall<(byte step, ushort dir, ushort dist)> LungeCall = new("Battle.Lunge", Route.Anyone,
+        (w, m) => { w.Write(m.step); w.Write(m.dir); w.Write(m.dist); }, r => (r.ReadByte(), r.ReadUInt16(), r.ReadUInt16()),
+        (s, m) => { if (Active && s && s.PlayerId == AbyssId) Lunge.Note(m.step, m.dir, m.dist); }, perSecond: 6);
+    // 席の人 → ホスト: 突進が自分の船に当たった (当たりは避ける側の画面で決める)
+    private static readonly RemoteCall<byte> LungeHitCall = new("Battle.LungeHit", Route.ToHost,
+        (w, v) => w.Write(v), r => r.ReadByte(), (s, _) => HostLungeHit(s), perSecond: 2);
     // ホスト → 全員: 化物が目を撃たれて怯んだ (化物の人が技を止める)
     private static readonly RemoteCall<byte> FlinchCall = new("Battle.Flinch", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnFlinch(v));
@@ -351,7 +358,7 @@ internal static class Battle
         if (!Active) return dmg;
         if (model == 0 && shooter == AbyssId) return dmg * SpitMul * Roles.Impostor.Abyss.StrengthMul;
         if (model != 1 || pid != AbyssId) return dmg;
-        dmg *= RangeMul(dist) * BattleStations.GunMul / BattlePledge.HpDiv; // 与した人の数だけ化物は傷を受けにくい
+        dmg *= Lunge.DamageMul(dist) * BattleStations.GunMul / BattlePledge.HpDiv; // 与した人の数だけ化物は傷を受けにくい
         if (Final && Captive.ShownBy(AbyssId) > 0 && !FlightWire.PilotJawWithin(pid, true, 1.0)) dmg *= FinalArmor;
         if (sector is >= 0 and < 3) MonsterSectorDmg[sector] += dmg;
         // 口か目かは撃った人の画面の顎で決めて送られる (届いた時のホストの顎で決めると、短い噛みつきの間の当たりが閉じた後に届く)。
@@ -438,6 +445,41 @@ internal static class Battle
     {
         if (!Active) return;
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostRiteHit(PlayerControl.LocalPlayer, kind); else RiteHitCall.Send(kind);
+    }
+
+    internal static void SendLunge(byte step, ushort dir, ushort dist)
+    {
+        if (!Active || !LocalIsAbyss) return;
+        Lunge.Note(step, dir, dist);
+        LungeCall.Send((step, dir, dist));
+    }
+
+    // 自分 (席の人) の船に突進が届いた。横転していれば抜ける
+    internal static void LungeTouched()
+    {
+        if (!Active || !LocalSeated) return;
+        if (Arena.LocalDodging)
+        {
+            var p = Arena.LocalShipPos;
+            FlightSound.Whiz(p.x, p.y, p.z, 1f, true);
+            return;
+        }
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostLungeHit(PlayerControl.LocalPlayer); else LungeHitCall.Send(0);
+    }
+
+    public static int LungesTaken, LungesRefused; // 確認用
+    private const float LungeReach = 900f; // 体の前の面 (450) + 状態の遅れの間に化物と船が動く分
+    private static void HostLungeHit(PlayerControl sender)
+    {
+        if (!Active || !sender || sender.PlayerId != SeatPid || SeatPid < 0 || SeatPid >= 0x80 || MonsterHp <= 0 || HullHp <= 0f
+            || !FlightWire.HostPilotPos(AbyssId, out var mp) || !FlightWire.HostPilotPos(SeatPid, out var sp)
+            || (mp - sp).sqrMagnitude > LungeReach * LungeReach || !Lunge.HostTakeHit()) { LungesRefused++; return; }
+        if (!FlightWire.HostStrike((byte)SeatPid, Lunge.DmgAt(MonsterStage) * Roles.Impostor.Abyss.StrengthMul)) { LungesRefused++; return; }
+        LungesTaken++;
+        byte hit = (byte)(SeatPid | 0x80); // 弾き飛ばす (噛みつきと同じ印)
+        GrabCall.Send(hit);
+        OnGrab(hit);
+        BattleBlight.HostOnHit();
     }
 
     // ホストが覚える最後の大技 (1 回の大技で当たりは 1 回まで)
@@ -574,11 +616,12 @@ internal static class Battle
         bool mine = Active && lp && lp.PlayerId == pid && Arena.Active && Arena.LocalModel == 0;
         if (Active) ShipMotion.Struck(pid, AbyssId, bite ? 1f : 0.75f);
         if (!Active || !Arena.Active) return;
-        if (LocalIsAbyss) Monster.HitConfirm(bite ? 1f : 0.6f);
+        bool lunge = Lunge.NotedStep is Lunge.Step.Dash or Lunge.Step.Land;
+        if (LocalIsAbyss) { Monster.HitConfirm(bite ? 1f : 0.6f); if (lunge) Rites.Feed(1.5f); }
         // 噛まれた船は引き寄せを切って弾き飛ばす (引き寄せは毎フレーム押す速さを入れ直すので、残すと押し出しが消える)
         if (mine) { if (bite) Monster.Released(); else Monster.Grabbed(); }
         // 音の種類は受けた側で決める: 大技の最中なら叩かれる音・噛みつきは噛み砕かれる音・柱は焼かれる音
-        int kind = Rites.Kind != 0 ? 2 : bite ? 1 : 0;
+        int kind = Rites.Kind != 0 || lunge ? 2 : bite ? 1 : 0;
         Arena.StrikeImpact(pid, AbyssId, bite ? 1.2f : 0.4f, mine && bite, kind);
     }
 
@@ -740,6 +783,8 @@ internal static class Battle
         Flinches = 0;
         Monster.Reset();
         Rites.Reset();
+        Lunge.Reset();
+        LungesTaken = LungesRefused = 0;
         CitySync.Clear();
         ShowMourned(abyss);
         _crashDmg = 0f; _crashSector = 255; _crashWindow = 0f;
@@ -857,6 +902,7 @@ internal static class Battle
         if (!film && !lost) ShipSwap.ReturnHome();
         Monster.Reset();
         Rites.Reset();
+        Lunge.Reset();
         if (wasAbyss && !film && why is EndReason.MonsterDown or EndReason.Touched) MoveSpeed.Add(StunKey, 0f, StunSec);
         if (lp && who == lp.PlayerId && why == EndReason.Touched)
         {
@@ -915,7 +961,7 @@ internal static class Battle
         Arena.LocalTeam = team;
         Arena.MonsterScale = MonsterScale;
         Arena.MonsterAnchored = true;
-        Arena.SpawnAt = model == 1 ? NestPos : SeatSpawn;
+        Arena.SpawnAt = model == 1 ? Lunge.Home : SeatSpawn; // 入り直した化物は、突進で動いた先から
         Arena.SpawnRot = model == 1 ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
         string r;
         try { r = Arena.Enter(0); }
@@ -1236,7 +1282,7 @@ internal static class Battle
 
     // 確認用
     internal static string Stat() =>
-        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} {BattleMeeting.Stat()} after={BattleAftermath.Last} {BattleSeat.Stat()} {PilotChair.Stat()} final={Final} gun={GunPct}/{GunAgo:0} {BattleStations.Stat()} {CabinView.Stat()} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} rite(refused)={RitesRefused} {Monster.Stat()} {Rites.Stat()}";
+        $"active={Active} abyss={AbyssId} seat={SeatPid} left={Left:0.0} hull={HullHp:0.0}/{HullMax} monster={MonsterHp:0.0}/{MonsterMax} blasts={Blasts} inArena={_inArena} last={LastEnd} button={_buttonKind} refused={StrikesRefused} {BattleMeeting.Stat()} after={BattleAftermath.Last} {BattleSeat.Stat()} {PilotChair.Stat()} final={Final} gun={GunPct}/{GunAgo:0} {BattleStations.Stat()} {CabinView.Stat()} sec(body/mouth/eye)={MonsterSectorDmg[0]:0}/{MonsterSectorDmg[1]:0}/{MonsterSectorDmg[2]:0} flinches={Flinches} crash(sent/taken/refused)={CrashSent}/{CrashTaken}/{CrashRefused} rite(refused)={RitesRefused} lunge={LungesTaken}/{LungesRefused} {Lunge.Stat()} noted={Lunge.NotedStep} {Monster.Stat()} {Rites.Stat()}";
 
     // 確かめ用: 自分の端末から頼む (0 = 席・1 = 立つ・2 = 触る)
     internal static void DebugAsk(byte kind)

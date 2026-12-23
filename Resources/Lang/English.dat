@@ -2511,12 +2511,12 @@ Battle.Hud.Monster: Monster
 Battle.Hud.Hull: Hull
 Battle.Hud.GoalAbyss: Hold out until time runs out
 Battle.Hud.GoalSeat: Drive the monster off in time
-Battle.Hud.HintAbyss: Left click  tap = Bite  hold = Beam  keep holding = Sweep   /   Right click = Ultimate   /   V = View
+Battle.Hud.HintAbyss: Left click  tap = Bite  hold = Beam  keep holding = Sweep   /   Right click = Ultimate   /   Hold Shift, release = Charge   /   V = View
 Battle.Hud.HintAbyssBloom: Left click  tap = Bite (petal barrage on distant ships)  hold = Beam  keep holding = Sweep   /   Right click = Ultimate   /   Hold Shift, release = Charge   /   V = View
 Battle.Hud.HintAbyssGrip: Left click  tap = Thrust the aimed block up  hold and move the aim = Drag a strip of the city   /   Right click = Ultimate   /   Hold Shift, release = Charge   /   V = View
 Battle.Hud.HintSeat: Mouse = Aim   Left click = Fire (hold off to charge)   Right click = Dodge   Shift = Boost   S = Look back   /   Closer hits harder
 Battle.Hud.HintSeatTouch: Left stick = Aim   Fire (hold off to charge)   Dodge   Boost   Look back   /   Closer hits harder
-Battle.Hud.HintAbyssTouch: Left stick = Turn / aim up and down   /   Attack  tap = Bite  hold = Beam  keep holding = Sweep   /   Ultimate   /   View
+Battle.Hud.HintAbyssTouch: Left stick = Turn / aim up and down   /   Attack  tap = Bite  hold = Beam  keep holding = Sweep   /   Ultimate   /   Charge  hold, release   /   View
 Battle.Hud.HintAbyssBloomTouch: Left stick = Turn / aim up and down   /   Attack  tap = Bite (petal barrage on distant ships)  hold = Beam  keep holding = Sweep   /   Ultimate   /   Charge  hold, release   /   View
 Battle.Hud.HintAbyssGripTouch: Attack  tap = Thrust the aimed block up  hold and move the aim with the stick = Drag a strip of the city   /   Ultimate   /   Charge  hold, release   /   View
 Battle.Touch.Fire: Fire

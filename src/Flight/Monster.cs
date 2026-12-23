@@ -163,6 +163,7 @@ internal static unsafe class Monster
             // 船側の練習戦では、相手の化物の技を同じ手元で進めている (Spar が番号を変えて呼ぶ) ので値を消さない
             if (!Spar.Pilot) { Jaw = Tongue = 0f; _tongueAt = -1; _openT = 0f; }
             if (now < _pullUntil) Pull(world, local);
+            if (Battle.Active) Lunge.TickForeign();
             if (Battle.Active || Spar.Pilot) Repel(world, local);
             return;
         }

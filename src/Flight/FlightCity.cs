@@ -1376,8 +1376,9 @@ internal static unsafe class FlightCity
     }
 
     // 足元が (cx, cz) から半径 r にかかる立っている棟を、その場で崩す (化物の突進)。土煙も音も普段の崩れと同じ。
+    // 本番の戦いでは自分では崩さず、削りをホストへ申告する (崩れは全員に配られる・broken = もう申告した棟)。
     // 1 回に崩すのは max 棟まで (残りは次のフレーム)。minH より低い棟は数えずに残す。tall = 崩した棟の高さの合計
-    internal static int Crush(float cx, float cz, float r, Vector3 from, float minH, int max, out float tall)
+    internal static int Crush(float cx, float cz, float r, Vector3 from, float minH, int max, System.Collections.Generic.HashSet<int> broken, out float tall)
     {
         tall = 0f;
         if (!Active || _city == IntPtr.Zero) return 0;
@@ -1388,10 +1389,16 @@ internal static unsafe class FlightCity
             float nx = Math.Clamp(cx, _box[k * 6], _box[k * 6 + 3]), nz = Math.Clamp(cz, _box[k * 6 + 2], _box[k * 6 + 5]);
             if ((nx - cx) * (nx - cx) + (nz - cz) * (nz - cz) > r * r) continue;
             float h = _box[k * 6 + 4] - _box[k * 6 + 1];
-            if (h < minH) continue;
+            if (h < minH || !broken.Add(k)) continue;
             Vector3 hit;
             hit.x = nx; hit.y = _box[k * 6 + 1] + h * 0.35f; hit.z = nz;
-            Damage(k, 1e6f, hit, from);
+            if (Battle.Active)
+            {
+                HitCode(k, hit, from, out byte hh, out byte hd);
+                CitySync.Note(k, Math.Min(_hpMax[k] * 1.1f + 5f, 4999f), hh, hd);
+                CitySync.Hurry();
+            }
+            else Damage(k, 1e6f, hit, from);
             tall += h;
             n++;
         }
