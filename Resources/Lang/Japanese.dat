@@ -2675,4 +2675,5 @@ Voyage.Lost: 間に合わなかった。体が崩れていく
 Voyage.RunAirship: 船ごと魔界へ引きずり込まれた。スケルドが{room}の外へ横付けする。{s} 秒以内に渡し板から乗り移れ
 Voyage.BoardedAirship: スケルドに乗り移った
 Hangar.Started: 警報: 巨大な化物が船を襲っている。黄色い矢印の先の階段から船内へ出て、航行の席でスケルドを操るか、どこかにある抜け殻を探せ
+Hangar.DoorBlocked: 扉の上に人がいるので開けられない
 ShipSwap.NoPlace: 魔界から戻るまで物は置けない

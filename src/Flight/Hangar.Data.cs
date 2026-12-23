@@ -15,9 +15,16 @@ internal static partial class Hangar
     private static readonly Vector2 OutPivot = new(0.5f, 0.034f), InPivot = new(0.499f, 0.976f);
     private const float LampLX = -15.89f, LampRX = -2.25f, LampY = 3.61f;
     private const float StairX = 6.4f, StairHalf = 0.78f, StairY = 1.7f, StairTop = 4.215f;
-    private const float ViewX0 = -17.2f, ViewY1 = 11.9f, CabinX = -11.537f, CabinY = 1.575f, PivotX = 0.642f, PivotY = 0.399f;
+    private const float ViewX0 = -17.2f, ViewY1 = 11.9f, CabinX = -11.537f, CabinY = 1.575f, PivotX = 0.642f, PivotY = 0.556f, BasePivotY = 0.275f;
     private const int DoorFrames = 6;
     private const float DoorPivotY = 0.077f;
+
+    // 発着口 (床の大扉) と観測窓: 船の区画の手前の端・扉の四隅・窓・柵。絵の置き場 = 左下の角 (部屋の真ん中から)
+    private const float Front = -14f, WellX0 = -15.27f, WellX1 = -2.87f, WellY0 = -11.3f, WellY1 = -4.5f;
+    private const float PaneX0 = -13.9f, PaneX1 = -4.24f, PaneY0 = -13.25f, PaneY1 = -12.1f, PaneIn0 = -10.5f, PaneIn1 = -7.64f;
+    private const float DockTop = -4.5f, LeafX = -15.57f, LeafY = -11.6f, ShutX = -14.2f, ShutY = -13.55f;
+    private const float RailX = -15.57f, SideX = -15.57f, SideY = -11.6f;
+    private const int RailFrames = 5;
 
     // 当たりの箱 (X0・X1・Y0・Y1・Solid が偽なら当たりなし)・並び順の足元・絵の左上 (Ax, Ay) と大きさ・全景での左上 (画素)・どちらの船の時に出すか (0 = いつも・1 = 普段・2 = 壊れた船)
     private readonly record struct Thing(string Name, float X0, float X1, float Y0, float Y1, bool Solid, float Sort, int Ax, int Ay, int W, int H, int Vx, int Vy, byte Only);
@@ -34,15 +41,21 @@ internal static partial class Hangar
         new("pumpL", 4.95f, 5.45f, 1.9f, 3.3f, true, 1.9f, 1143, 0, 42, 222, 1771, 578, 0),
         new("lock", 7.45f, 8.95f, 2.2f, 3.3f, true, 2.2f, 1283, 0, 116, 176, 1974, 592, 0),
         new("rack", 8.1f, 8.95f, -2.3f, 1.2f, true, -2.3f, 153, 0, 80, 356, 2011, 772, 0),
-        new("bench", 4.3f, 7.4f, -3.65f, -2.95f, true, -3.65f, 0, 475, 250, 116, 1719, 1120, 0),
-        new("drum", 3.95f, 4.75f, -1.5f, -0.95f, true, -1.5f, 764, 475, 68, 81, 1690, 983, 0),
-        new("crates", -16.45f, -15.1f, -3.6f, -2.75f, true, -3.6f, 252, 475, 102, 106, 63, 1126, 0),
-        new("cart", -13.2f, -11.8f, -3.75f, -3.2f, true, -3.75f, 356, 475, 106, 98, 323, 1148, 0),
-        new("bottles", -5.2f, -4f, -3.95f, -3.5f, true, -3.95f, 464, 475, 102, 90, 959, 1166, 0),
-        new("barrels", -2.3f, -1.35f, -4f, -3.55f, true, -4f, 906, 475, 75, 62, 1191, 1199, 0),
-        new("south", 3.3f, 4.25f, -4f, -3.5f, true, -4f, 834, 475, 70, 69, 1643, 1194, 0),
+        new("bench", 4.3f, 7.4f, -3.65f, -2.95f, true, -3.65f, 224, 475, 250, 116, 1719, 1120, 0),
+        new("drum", 3.95f, 4.75f, -1.5f, -0.95f, true, -1.5f, 1218, 475, 68, 81, 1690, 983, 0),
+        new("crates", -16.45f, -15.1f, -3.6f, -2.75f, true, -3.6f, 643, 475, 102, 106, 63, 1126, 0),
+        new("cart", -13.2f, -11.8f, -3.4f, -2.85f, true, -3.4f, 810, 475, 106, 98, 323, 1120, 0),
+        new("bottles", -16.4f, -15.2f, -13.85f, -13.4f, true, -13.85f, 918, 475, 102, 90, 63, 1958, 0),
+        new("ctlDoor", -5f, -4f, -2.61f, -2.25f, true, -2.61f, 476, 475, 82, 111, 975, 1050, 0),
+        new("ctlPane", -9.57f, -8.57f, -12.96f, -12.6f, true, -12.96f, 560, 475, 81, 111, 610, 1878, 0),
+        new("cargo", -4f, -2.2f, -13.85f, -13f, true, -13.85f, 84, 475, 138, 118, 1059, 1935, 0),
+        new("scope", -11.27f, -10.67f, -13.75f, -13.4f, true, -13.75f, 747, 475, 61, 105, 468, 1945, 0),
+        new("sigL", -14.82f, -14.42f, -3.37f, -3.13f, true, -3.37f, 0, 475, 40, 119, 186, 1104, 0),
+        new("sigR", -3.72f, -3.32f, -3.37f, -3.13f, true, -3.37f, 42, 475, 40, 119, 1074, 1104, 0),
+        new("barrels", -1.45f, -0.5f, -4f, -3.55f, true, -4f, 0, 596, 75, 62, 1259, 1199, 0),
+        new("south", 3.3f, 4.25f, -4f, -3.5f, true, -4f, 1288, 475, 70, 69, 1643, 1194, 0),
         new("engine", 5.75f, 7.35f, -1.75f, -0.75f, true, -1.75f, 738, 0, 133, 249, 1833, 948, 0),
-        new("bridge", 0f, 1.6f, -0.95f, -0.6f, false, -0.95f, 568, 475, 194, 89, 1351, 850, 0),
+        new("bridge", 0f, 1.6f, -0.95f, -0.6f, false, -0.95f, 1022, 475, 194, 89, 1351, 850, 0),
         new("ship_wreck", -15.07f, -3.07f, -1.05f, 6.3f, false, -0.26f, 0, 0, 987, 781, 157, 210, 2),
     };
 }

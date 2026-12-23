@@ -8,8 +8,8 @@ namespace MoreRolesPlus.Flight;
 
 // ロビー (本編の小さな船の中) を、格納庫に停まっている船にする。後ろの蓋に近づくと渡し板になって下り、そのまま歩いて格納庫へ出られる。
 // 船は本編のロビーの絵のまま動かさず、格納庫の方を船に合わせて置く (大きさは同じ)。場面の切り替えも読み込みの画面も無い。
-// 手前の搬入口の外は、裏で組んだ 3D の夜の街 (スマホは星空のまま)。
-// 当たりと絵は自分の端末だけで、電文は出さない: 蓋は「誰かが口のそばか外にいる」で開くので、どの端末でも同じように開く。
+// 床の発着口と観測窓の外は、裏で組んだ 3D の夜の街 (スマホは星空のまま)。
+// 絵と当たりは自分の端末だけで作る。蓋には電文が要らない:「誰かが口のそばか外にいる」で開くので、どの端末でも同じように開く。発着口と窓の戸は操作盤で動かす (Hangar.Dock)。
 // MOD なしのホストの部屋では何もしない (その部屋では外を歩けない人がいる)
 internal static partial class Hangar
 {
@@ -41,19 +41,20 @@ internal static partial class Hangar
     // 毎フレーム (本編のカメラが人に付いた後)
     internal static void LobbyTick(float dt)
     {
+        if (!Core.Season.LobbyInHangar) return;
         var lobby = LobbyBehaviour.Instance;
         if (!lobby || ShipStatus.Instance)
         {
             if (_lobbyRoot || _lobbyWarm) LobbyEnd();
             return;
         }
-        if (_lobby != lobby) { LobbyEnd(); _lobby = lobby; }
+        if (_lobby != lobby) { if (_lobbyWarm) LobbyEnd(); _lobby = lobby; }
         if (!_lobbyRoot)
         {
             var c = AmongUsClient.Instance;
             if (!c || !(c.AmHost || VersionCheck.HostSame) || !PlayerControl.LocalPlayer) return;
             if (!_lobbyWarm) { _lobbyWarm = true; LobbyWarm(); return; }
-            if (!_base || _things == null || !_glowArt || !_inArt) return;
+            if (!_base || _things == null || !_glowArt || !_inArt || !DockReady) return;
             LobbyBuild();
         }
         if (_lobbyShow < 1f)
@@ -68,6 +69,7 @@ internal static partial class Hangar
         if (_lobbyTick % 3 == 0 && _lobbyShow >= 1f) Glimmer(Time.time);
         HangarSound.Tick(Time.time, _lobbyOut, false, Cx, Cy);
         LobbyLid(dt);
+        DockTick(dt);
         LobbyCity(dt);
     }
 
@@ -75,6 +77,7 @@ internal static partial class Hangar
     {
         Preload.Image("MapArt", "hangar_base", () => Base());
         Preload.Image("MapArt", "hangar_props", () => Cuts());
+        DockWarm();
         Preload.Image("MapArt", "hangar_glow", () => GlowArt());
         Preload.Image("MapArt", "hangar_hatch_in", () => InArt());
         Preload.Image("MapArt", "dropship_rear", null);
@@ -90,7 +93,7 @@ internal static partial class Hangar
         _lobbyRoot = FxRoot.New("MrpLobbyHangar", 0, _lobby.transform);
         Lit.Clear();
         Voids.Clear();
-        Room(_lobbyRoot.transform, null);
+        Room(_lobbyRoot.transform, null, _shutMask);
         Walls(_lobbyRoot.transform, false);
         _lobbyShow = _lobbyT = _cityT = 0f;
         _lobbyOpen = _lobbyOut = false;
@@ -118,7 +121,8 @@ internal static partial class Hangar
         _lobby = null;
         _lobbyWarm = _lobbyOpen = _lobbyOut = false;
         HangarSound.Stop();
-        if (!_open) { Lit.Clear(); Voids.Clear(); _glow = _core = null; }
+        _shutMask = 0;
+        if (!_open) { DockClear(); Lit.Clear(); Voids.Clear(); _glow = _core = null; }
     }
 
     // 誰かが口のそばか外にいるか・自分が船の外にいるか
@@ -209,7 +213,7 @@ internal static partial class Hangar
         _lobbyT = -1f;
     }
 
-    // ---- 搬入口の外の街 ----
+    // ---- 発着口の下の街 ----
     private static void LobbyCity(float dt)
     {
         if (!CityHere || _lobbyShow < 1f || !FlightQuality.OuterOn || Arena.Active)
@@ -233,8 +237,8 @@ internal static partial class Hangar
             _cityQuad.name = "MrpLobbyCity";
             Object.Destroy(_cityQuad.GetComponent<Collider>());
             _cityQuad.transform.SetParent(_lobbyRoot.transform, true);
-            _cityQuad.transform.position = FxMath.V3(Cx + (L + SplitX) * 0.5f, Cy + (B + MouthY) * 0.5f, FloorZ + 1f);
-            _cityQuad.transform.localScale = FxMath.V3(SplitX - L + 0.4f, B - MouthY + 0.4f, 1f);
+            _cityQuad.transform.position = FxMath.V3(Cx + (L + SplitX) * 0.5f, Cy + (WellY1 + PaneY0) * 0.5f, FloorZ + 1f);
+            _cityQuad.transform.localScale = FxMath.V3(SplitX - L + 0.4f, WellY1 - PaneY0 + 0.4f, 1f);
             _cityMat = new Material(MrpBundle.HullMaterials[2]) { name = "MrpLobbyCity", hideFlags = HideFlags.HideAndDontSave };
             _cityMat.SetVector("_Front", new Vector4(Cx + SplitX, Cx + L, 0f, 0f));
             _cityQuad.GetComponent<MeshRenderer>().sharedMaterial = _cityMat;
@@ -242,13 +246,13 @@ internal static partial class Hangar
             Plugin.Logger.LogInfo($"[Hangar] lobby city open in {CityLens.BuildMs:0}ms");
         }
         if (!ReferenceEquals(CityLens.Owner, CityOwner)) { LobbyCityOff(); return; }
-        bool seen = MouthInView(cam);
+        bool seen = AnyOpen && MouthInView(cam);
         if (_cityT < 1f && seen) _cityT = FxMath.Min(1f, _cityT + dt / CityShow);
         _cityMat.SetFloat("_Show", _cityT);
-        FlightCity.Tick(dt);
+        if (AnyOpen) FlightCity.Tick(dt); // どちらも閉じている間は街を動かさない
         if (CityLens.Draw(seen, dt) || !_cityMat.GetTexture("_MainTex")) _cityMat.SetTexture("_MainTex", CityLens.Target);
         if (!seen) return;
-        // 2D の床の面と、3D の搬入口の高さの面が、同じ大きさで重なる置き方
+        // 2D の床の面と、3D の発着口の高さの面が、同じ大きさで重なる置き方
         var c = cam.transform.position;
         float d = cam.orthographicSize * CityUnit / System.MathF.Tan(CityFov * 0.5f * FxMath.Deg2Rad);
         float gx = CityX + c.x * CityUnit, gz = CityZ + c.y * CityUnit / SinE;
@@ -266,5 +270,5 @@ internal static partial class Hangar
         _cityMat = null;
     }
 
-    internal static string LobbyDescribe() => $"root={(bool)_lobbyRoot} show={_lobbyShow:0.00} open={_lobbyOpen} lid={_lobbyT:0.00} out={_lobbyOut} city={(bool)_cityQuad}:{_cityT:0.00} at=({Cx:0.00},{Cy:0.00})";
+    internal static string LobbyDescribe() => $"root={(bool)_lobbyRoot} show={_lobbyShow:0.00} open={_lobbyOpen} lid={_lobbyT:0.00} out={_lobbyOut} city={(bool)_cityQuad}:{_cityT:0.00} at=({Cx:0.00},{Cy:0.00}) dock[{DockDescribe()}]";
 }

@@ -219,7 +219,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-native.ps1 -Skip
 * **[Freesound](https://freesound.org/) の録音 (CC0)**  
   化物の攻撃・船体を打つ音・棺へ引き込まれる音・根を断つ音・体が崩れる音・窓のヘドロ・儀式が成った時の映像の音。上の欄の作者の録音に加えて、Gammelsmurfen778・GreatNate98 (骨が折れる・砕ける)、ProductionNow・ThefitzyG (肉を裂く・潰れる)、sillygrizzlies・breiti・1urker (粘る液と肉)、KieranKeegan・Duisterwho (枝と木が折れる)、JohnsonBrandEditing・Aerny・carlsburgh (木槌と机を叩く)、NahuelMartinez (石の扉を擦る)、nikerk・LPA134 (鉄の箱と金属を打つ)、modusmogulus・GO_s0unds123・Daleonfire・DylanTheFish (弾が抜ける)、jokallset・pryanic・el_boss (プラズマ切断・放電)、ImAFoley・surrey_film (ロケットの噴射・アフターバーナー)、Autobot8299・DanJFilms (油圧)、whalesofjupiter・fthgurdy・Aquafeniz・bbrocer (花びらと紙のはためき)、03Thib (氷)、jzielke011・bitkar (雨) の録音を切り出して重ねています
 * **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  スケルドの格納庫の音。SoftDistortionFX・Oilcan03・nate_asdfg (鉄の床と格子を歩く足音)、DanJFilms・Autobot8299 (油圧の扉)、kyles・Nox_Sound (留め金と鉄の当たり)、brunoboselli (蒸気)、Robo9418 (金属のきしみ)、blaukreuz・gis_sweden・kyles (船の機関室と変圧器の唸り)、phonoflora (綱と船のきしみ) の録音を切り出して重ねています
+  スケルドの格納庫の音。SoftDistortionFX・Oilcan03・nate_asdfg (鉄の床と格子を歩く足音)、DanJFilms・Autobot8299 (油圧の扉)、kyles・Nox_Sound (留め金と鉄の当たり)、brunoboselli (蒸気)、Robo9418 (金属のきしみ)、blaukreuz・gis_sweden・kyles (船の機関室と変圧器の唸り)、phonoflora (綱と船のきしみ)、ThabzMalik (窓のシャッター)、j0rd4nkzf (吹き上げる風) の録音を切り出して重ねています
 * **[Poly Haven](https://polyhaven.com/) と [ambientCG](https://ambientcg.com/) の写真測量の材質 (CC0)**  
   3D の艦隊戦で崩れたビルの瓦礫と塊の表面。Poly Haven の「concrete_debris」と ambientCG の「Concrete044D」の色・法線・粗さ・くぼみ・高さの地図を、それぞれ 2 枚に詰め直して使っています
 

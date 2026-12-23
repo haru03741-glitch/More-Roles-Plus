@@ -140,7 +140,11 @@ internal static class VersionCheck
         if (bad != null)
             Menu.ChatNotes.Post(new Text("ModCheck.Bad").With("name", sender.Data != null ? sender.Data.PlayerName : $"#{sender.PlayerId}").With("mod", bad));
         WriteHello(sender.OwnerId, false);
-        if (same) OptionSync.SendAll(sender.OwnerId);
+        if (same)
+        {
+            OptionSync.SendAll(sender.OwnerId);
+            Flight.Hangar.SendShutters(sender.OwnerId);
+        }
         if (_startPendingUntil != 0 && Blockers(out _).Count == 0 && _startPendingUntil != 0) // Blockers が期限切れを消す
         {
             _startPendingUntil = 0;
@@ -276,6 +280,7 @@ internal static class VersionCheck
     {
         Roles.Spectate.ForgetRoom();
         Rules.VanillaTweaks.ForgetRoom();
+        Flight.Hangar.ForgetRoom();
     }
 
     public static void ForgetClient(int clientId) { Seen.Remove(clientId); SeenVersion.Remove(clientId); SeenAbi.Remove(clientId); SeenMods.Remove(clientId); JoinedAt.Remove(clientId); }

@@ -2675,4 +2675,5 @@ Voyage.Lost: Too late. Your body is crumbling away
 Voyage.RunAirship: The whole ship has been dragged into the underworld. The Skeld is docking outside {room}. Cross the gangplank within {s} seconds
 Voyage.BoardedAirship: You made it aboard the Skeld
 Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow arrows up the stairs, then take the Navigation seat to fly the Skeld, or find the empty husk somewhere aboard
+Hangar.DoorBlocked: Someone is standing on the bay doors
 ShipSwap.NoPlace: You cannot place anything until you return from the underworld

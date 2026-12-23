@@ -9,7 +9,7 @@ namespace MoreRolesPlus.Flight;
 // 続く音 (換気・発電機・炉心) は中にいる間だけ、立っている所からの近さで混ぜる
 internal static class HangarSound
 {
-    private const float AirVol = 0.34f, GenVol = 0.42f, CoreVol = 0.38f;
+    private const float AirVol = 0.34f, GenVol = 0.42f, CoreVol = 0.38f, WindVol = 0.62f;
     private const float FadeIn = 1.6f, FadeOut = 0.3f;      // 続く音が立ち上がる・消えるまで
     private const float FarMin = 4.5f, FarMax = 9f;         // 遠くの音の間
     private const int StepEvery = 3;
@@ -26,6 +26,7 @@ internal static class HangarSound
         new() { Clip = "hangar_air", Vol = AirVol },
         new() { Clip = "hangar_gen", X = -0.87f, Y = 0.6f, Range = 9f, Vol = GenVol },
         new() { Clip = "hangar_core", X = 2.6f, Y = 2.2f, Range = 6.5f, Vol = CoreVol },
+        new() { Clip = "hangar_wind", X = -9.07f, Y = -8.6f, Range = 13f, Vol = WindVol }, // 開いた発着口から吹き上げる風
     };
 
     private static ShipStatus _ship;
@@ -38,6 +39,7 @@ internal static class HangarSound
         foreach (var l in Loops) Hearing.Clip(l.Clip);
         Hearing.Clip("hangar_hatch");
         Hearing.Clip("hangar_hatch_rough");
+        foreach (string s in new[] { "hangar_dock_open", "hangar_dock_close", "hangar_pane", "hangar_lever" }) Hearing.Clip(s);
     }
 
     // 床の種類を船に足す (船ごとに 1 回)。先に並べた物が優先
@@ -146,6 +148,7 @@ internal static class HangarSound
             {
                 float dx = cx + l.X - me.x, dy = cy + l.Y - me.y, near = 1f - FxMath.Sqrt(dx * dx + dy * dy) / l.Range;
                 vol = near > 0f ? vol * near * near : 0f;
+                if (l == Loops[3]) vol *= Hangar.Draught;
                 pan = FxMath.Clamp(dx / 8f, -0.6f, 0.6f);
             }
             int qv = (int)(vol * sfx * 128f + 0.5f), qp = (int)(pan * 16f);
@@ -199,5 +202,5 @@ internal static class HangarSound
         foreach (var l in Loops) l.Src = null;
     }
 
-    internal static string Describe() => $"level={_level:0.00} air={Loops[0].QVol} gen={Loops[1].QVol} core={Loops[2].QVol} floors={(_ship ? 1 : 0)}";
+    internal static string Describe() => $"level={_level:0.00} air={Loops[0].QVol} gen={Loops[1].QVol} core={Loops[2].QVol} wind={Loops[3].QVol} floors={(_ship ? 1 : 0)}";
 }
