@@ -48,7 +48,11 @@ internal static class HomeThings
         if (!_away) return;
         int gone = 0;
         foreach (var b in Object.FindObjectsOfType<DeadBody>())
-            if (b) { Object.Destroy(b.gameObject); gone++; }
+        {
+            if (!b) continue;
+            PortKit.RemoveBody(b);
+            gone++;
+        }
         foreach (var go in Bodies)
         {
             if (!go) continue;

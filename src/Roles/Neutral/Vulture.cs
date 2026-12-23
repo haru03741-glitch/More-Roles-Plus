@@ -84,7 +84,7 @@ public sealed class Vulture : RoleBase
             if (b && b.ParentId == bodyId)
             {
                 if (v.Player) BodyConsume.Start(b, BodyConsume.Kind.Devour, v.Player.GetTruePosition(), v.Player);
-                Object.Destroy(b.gameObject);
+                PortKit.RemoveBody(b);
             }
         v._eaten++;
         if (v.IsLocal) StatusEffects.ShowUntil("Vulture", new Text("Vulture.Count").With("n", v._eaten).With("max", RequiredBodies.Value), v.Color, Text.Raw(""));

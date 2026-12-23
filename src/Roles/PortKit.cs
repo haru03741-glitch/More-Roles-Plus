@@ -333,6 +333,16 @@ public static class PortKit
         return n;
     }
 
+    // 死体を消す (全員の端末で)。キルの演出 (倒した人の動きを止めて、終わりに返す) が死体を持ったまま続いていることがあり、
+    // すぐ消すと演出が途中で落ちて倒した人が動けないままになるので、見えなくしてから後で消す
+    internal static void RemoveBody(DeadBody body)
+    {
+        if (!body) return;
+        body.gameObject.SetActive(false);
+        Object.Destroy(body.gameObject, KillAnimSec);
+    }
+    private const float KillAnimSec = 3f; // 本編のキルの演出が終わるまで (長めに)
+
     // ---- 生き返る ----
 
     // ホストの端末でだけ: その人を生き返らせ、死体を消して死体のあった所 (無ければ今の所) に立たせる
@@ -355,7 +365,7 @@ public static class PortKit
         {
             if (!b || b.ParentId != id) continue;
             at = b.TruePosition;
-            Object.Destroy(b.gameObject);
+            RemoveBody(b);
         }
         try { p.Revive(); }
         catch (System.Exception e) { Plugin.Logger.LogWarning($"PortKit.Revive: {e.Message}"); }

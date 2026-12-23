@@ -800,7 +800,7 @@ internal static class TimeRewind
         try
         {
             foreach (var body in UnityEngine.Object.FindObjectsOfType<DeadBody>())
-                if (body && body.ParentId == pid) UnityEngine.Object.Destroy(body.gameObject);
+                if (body && body.ParentId == pid) PortKit.RemoveBody(body);
         }
         catch (Exception e) { Plugin.Logger.LogError($"TimeRewind gone {pid}: {e}"); }
     }

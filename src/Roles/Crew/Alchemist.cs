@@ -129,7 +129,7 @@ public sealed class Alchemist : RoleBase
             if (b && b.ParentId == bodyId)
             {
                 if (a.Player) BodyConsume.Start(b, BodyConsume.Kind.Transmute, a.Player.GetTruePosition());
-                Object.Destroy(b.gameObject);
+                PortKit.RemoveBody(b);
             }
         a._bullets += PerAlchemy;
         if (a.IsLocal) PortKit.After(0f, a.ShowCount);

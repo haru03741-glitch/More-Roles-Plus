@@ -100,7 +100,7 @@ internal static class TerrainPark
         foreach (var o in Found)
         {
             var go = o ? o.TryCast<GameObject>() : null;
-            if (!go || !go.activeSelf || go.transform.parent) continue;
+            if (!go || !go.activeSelf || go.transform.parent || Asset(go)) continue;
             // 音を鳴らす係と焼き込み用のカメラは船の物でなく、替えた船でも使う (隠すと、替えている間の効果音が全部鳴らない)
             if (go.GetComponent<AudioSource>() || go.GetComponent<Camera>()) continue;
             go.SetActive(false);
@@ -137,13 +137,15 @@ internal static class TerrainPark
             var go = o.TryCast<GameObject>();
             if (go)
             {
-                if (go.transform.parent) continue; // 船の子は船と一緒に消える
+                if (Asset(go) || go.transform.parent) continue; // 船の子は船と一緒に消える
+                // 水や火の部品は人と死体も控えている。人は船の物でなく、死体は HomeThings が片付ける
+                if (go.GetComponent<PlayerControl>() || go.GetComponent<DeadBody>()) continue;
                 Object.Destroy(go);
                 dropped++;
                 continue;
             }
             var tex = o.TryCast<Texture>();
-            if (tex && tex.width * tex.height >= 256 * 256)
+            if (tex && !Asset(tex) && tex.width * tex.height >= 256 * 256)
             {
                 var rt = tex.TryCast<RenderTexture>();
                 if (rt) rt.Release();
@@ -182,6 +184,10 @@ internal static class TerrainPark
         LastNote = $"restored dropped={dropped} bad={bad} gen={_homeGen} ms={sw.Elapsed.TotalMilliseconds:0.0}";
         Plugin.Logger.LogInfo("[TerrainPark] " + LastNote);
     }
+
+    // 読み込んだ素材 (水越しに見せる本編の体の絵・本編の矢印の原本など)。控えていても船の物ではないので、隠しも消しもしない。
+    // 実行中に作った物は番号が負になる
+    private static bool Asset(Object o) => o.GetInstanceID() > 0;
 
     // 替えたまま試合が終わった (元の船ごと消える): 控えを捨てる
     internal static void Drop()
