@@ -2671,6 +2671,8 @@ Blight.SludgeWiping: 操縦席の窓にヘドロ 拭いている {n}%
 Voyage.Run: マップが魔界に飲まれていく。{s} 秒以内に{room}の小さな船へ乗れ
 Voyage.Left: 船が出るまで残り {s} 秒
 Voyage.Boarded: 小さな船に乗った
+Voyage.Watch: クルーが{room}の小さな船へ逃げていく。船が出るまで {s} 秒
+Voyage.WatchAirship: クルーが{room}の渡し板からスケルドへ逃げていく。あと {s} 秒
 Voyage.Lost: 間に合わなかった。体が崩れていく
 Voyage.RunAirship: 船ごと魔界へ引きずり込まれた。{s} 秒以内に{room}の渡し板からスケルドへ乗り移れ
 ShipSwap.NoPlace: 魔界から戻るまで物は置けない

@@ -100,6 +100,8 @@ internal static class Voyage
             _arrow = new WorldArrow(RoleState.Match, new Color(1f, 0.3f, 0.25f));
             PortKit.Notice(new Text(_airship ? "Voyage.RunAirship" : "Voyage.Run").With("room", RoomName(room)).With("s", (int)Sec).ToString());
         }
+        // 乗らない人 (深淵・幽霊) にも、人が消えていく訳を知らせる
+        else if (lp) PortKit.Notice(new Text(_airship ? "Voyage.WatchAirship" : "Voyage.Watch").With("room", RoomName(room)).With("s", (int)Sec).ToString());
         Hearing.Self("hall_orin", 0.7f);
         // マップが外側から魔界の街へ溶けていき、小さな船の所が最後に飲まれる
         var r = Room();

@@ -78,7 +78,7 @@ internal static class Shortcuts
     private static void Report(HudManager hud, string result)
     {
         Plugin.Logger.LogInfo($"shortcut: {result}");
-        if (hud) Dev.DevChat.Notice(hud.Chat, result);
+        if (hud) Roles.PortKit.Notice(result);
     }
 }
 

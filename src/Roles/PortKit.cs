@@ -245,7 +245,12 @@ public static class PortKit
     {
         var chat = Vanilla.Chat;
         var btn = chat ? chat.chatButton : null;
-        if (btn && btn.gameObject.activeInHierarchy) Dev.DevChat.Notice(chat, text);
+        if (btn && btn.gameObject.activeInHierarchy)
+        {
+            Dev.DevChat.Notice(chat, text); // 後から読み返せるようにチャットへ
+            // チャットのボタンがある人 (幽霊・陣営チャットのある人) も、チャットを閉じている間は中の文が見えない。急ぐ知らせもあるので画面にも出す
+            if (!chat.IsOpenOrOpening && !MeetingHud.Instance) Options.SettingNotice.Toast(text);
+        }
         else Options.SettingNotice.Toast(text); // 本編の抜けた人の知らせ (赤い矢印) は誤解を招くので、設定の知らせと同じ枠へ
     }
 

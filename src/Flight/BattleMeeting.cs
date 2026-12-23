@@ -287,7 +287,7 @@ internal static class BattleMeeting
         if (rush && Battle.LocalInShip) PortKit.After(0.4f, () => { if (Battle.LocalInShip) Fx.Hearing.Self("battle_pilot_lost", 0.55f); });
         string said = exiled != null ? new Text("Battle.Meeting.Exiled").With("name", exiled.PlayerName) : new Text("Battle.Meeting.NoExile");
         if (rush) said += "\n" + new Text("Battle.Meeting.Rush");
-        if (!out3D) PortKit.Notice(said);
+        if (!out3D) PortKit.After(0.3f, () => PortKit.Notice(said)); // 会議の画面が消えてから (残っている間は画面に出ない)
         Last = $"exiled={(exiled != null ? exiled.PlayerId : 255)} rush={rush}";
         Plugin.Logger.LogInfo($"battle meeting: close {Last}");
         Clear();

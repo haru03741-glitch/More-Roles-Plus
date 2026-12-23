@@ -119,10 +119,10 @@ internal static class SandboxCommands
         if (hammer == null || bomb == null || fire == null || water == null || flood == null || wall == null) { _buttons.Release(); _buttons = null; }
     }
 
-    // ボタンで使えなかった時だけ理由をチャット欄に出す (使えた時は画面の破壊で分かる)
+    // ボタンで使えなかった時だけ理由を出す (使えた時は画面の破壊で分かる)
     private static bool Report(TerrainResult result)
     {
-        if (!result.Ok && Vanilla.Chat is { } chat) chat.AddChatWarning(result.Why);
+        if (!result.Ok) Roles.PortKit.Notice(result.Why);
         return result.Ok;
     }
 }
