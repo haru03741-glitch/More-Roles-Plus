@@ -57,6 +57,10 @@ internal static class Annex
         public string CutIn, CutOut;
         // 歩いて幕を越える時も溶かす。偽なら幕の向こうへそのまま歩いて入る (同じ向きの口へ出られない時だけは溶かす)
         public bool WalkCut;
+        // 使い手が置いた人 (OwnerDoor) を外へ出す時も、元の所でなく 1 つ目の入り口の外へ出す (閉じた時も)
+        public bool OwnerExit;
+        public bool ExitOnly;                    // 入り口は出る時にだけ使う (外から越えても入らない)
+        public float ExitStep = OutStep;         // 外へ戻す時に置く所 (入り口の線の外へこれだけ)
     }
 
     internal const byte OwnerDoor = 255; // 入り口を通らずに置かれた人 (使い手が運んだ人)
@@ -277,6 +281,19 @@ internal static class Annex
         OpenCall.Send((kind, arr));
         Raise(kind, arr);
         return true;
+    }
+
+    // 全員の端末が同じ合図 (戦いの始まりなど) から自分で開く時の口。電文は出さない
+    internal static bool LocalOpen(byte kind, Door[] doors)
+    {
+        Raise(kind, doors);
+        return _open && _venue == Kinds[kind];
+    }
+
+    // LocalOpen で開いた空間を、この端末だけですぐ片付ける (中の人は動かさない)
+    internal static void LocalShut(byte kind)
+    {
+        if (_phase != Phase.None && Kinds.TryGetValue(kind, out var v) && _venue == v) Shut(false, true);
     }
 
     // instant = 絵を動かさずにすぐ片付ける (画面がすぐ別の物へ切り替わる時)
@@ -508,6 +525,7 @@ internal static class Annex
         bool pass = _phase == Phase.Open;
         if (!_localIn)
         {
+            if (_venue.ExitOnly) return;
             for (int i = 0; i < Doors.Count; i++)
             {
                 var d = Doors[i];
@@ -749,18 +767,29 @@ internal static class Annex
         Announce(OwnerDoor, true);
     }
 
+    // 使い手が決めた所から外へ出す (口の線を越えるのを待たない)
+    internal static void LocalLeave()
+    {
+        if (!_open || !_localIn) return;
+        _lastPass = Time.time;
+        Return(true);
+        Passes++;
+    }
+
     // 外へ戻す。outside = 入り口の外 (自分で出た時)・偽 = 入り口の内側 (閉じた時)
     private static void Return(bool outside)
     {
         var lp = PlayerControl.LocalPlayer;
         if (!lp) { _localIn = false; return; }
         float tx = _backX, ty = _backY;
-        if (_localDoor < Doors.Count)
+        int door = _localDoor < Doors.Count ? _localDoor : _venue.OwnerExit && Doors.Count > 0 ? 0 : -1;
+        if (_venue.OwnerExit) outside = true;
+        if (door >= 0)
         {
-            var d = Doors[_localDoor];
+            var d = Doors[door];
             // 同じ入り口へ何人も戻るので、番号で横にずらす
             float spread = FxMath.Clamp(((lp.PlayerId % 5) - 2) * 0.3f, -(d.Half - EdgeInset), d.Half - EdgeInset);
-            Point(d, spread, outside ? -OutStep : BackStep, out tx, out ty);
+            Point(d, spread, outside ? -_venue.ExitStep : BackStep, out tx, out ty);
             Clear(d, ref tx, ref ty);
         }
         _localIn = false;

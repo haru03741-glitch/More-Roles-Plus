@@ -78,7 +78,8 @@ internal static class BattleMeeting
         var lp = PlayerControl.LocalPlayer;
         _fromOk = lp;
         _fromSwaps = ShipSwap.Swaps;
-        if (_fromOk) _from = lp.transform.position;
+        // 格納庫は会議で閉じるので、中にいた人は廊下の扉の前へ戻す
+        if (_fromOk) _from = Hangar.LocalInside ? Hangar.Outside(lp.PlayerId) + new Vector2(0f, 0.3636f) : (Vector2)lp.transform.position;
         var pilot = Seat < 0 ? null : PortKit.ById((byte)Seat);
         _helm = pilot ? pilot.GetTruePosition() : default;
         Plugin.Logger.LogInfo($"battle meeting: open {Used}/{Max} seat={Seat} abyss={_abyss} keeps3d={Keeps3D}");

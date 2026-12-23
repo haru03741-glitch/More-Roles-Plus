@@ -29,6 +29,7 @@ internal static class BattleWarm
         {
             MapMelt.Warm();
             DropshipLift.Warm();
+            Hangar.Warm();
             SkeldDock.Warm();
             Preload.Step(MapEngines.Warm); // 噴射の絵は DropshipLift と同じ物も使うので、そちらが受け取ってから頼む
         }
