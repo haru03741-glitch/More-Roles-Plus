@@ -38,7 +38,7 @@ internal static unsafe class Rites
     internal const float CurHalf0 = 560f, CurHalf1 = 170f, CurOver = 260f; // 幕の四角の半分の幅 (始め → 終わり)・狙いより上の幕の上端
     internal const float CofHalf0 = 700f, CofHalf1 = 330f, CofHalfH = 130f; // 棺の四方の半分の幅・閉じた時の高さの半分
     internal const float ProGap = 140f, ProWide = 90f, ProOver = 900f, ProRise = 300f; // 葬列の 2 列の棺の前後の間・左右の間・狙いの先へ行く分・出だしの高さ (化物の中心から)
-    private const float ShipR = 22f;
+    private const float ShipR = 22f, ShipHalfH = 13f, ProThick = 31f; // 船の横と上下の半分・棺の列の上下の半分 (厚みと揺れ)
 
     // 傷と待ち (ホストが使う)
     internal static float Dmg(int k) => k switch { Roots => 28f, Curtain => 18f, Encoffin => 55f, Procession => 32f, _ => 0f };
@@ -388,7 +388,7 @@ internal static unsafe class Rites
                         if (al < 0f) continue;
                         float bw = MathF.Sin(sj * MathF.PI) * bowK;
                         float qx = ax + dx * al + xx * bw, qy = g + dy * al + xy * bw, qz = az + dz * al;
-                        if (have && SegDist2(p, px, py, pz, qx, qy, qz) < Sq(RootR[i] * 1.6f + ShipR)) return true;
+                        if (have && SegDist2(p, px, py, pz, qx, qy, qz) < Sq(RootR[i] + ShipR)) return true;
                         px = qx; py = qy; pz = qz; have = true;
                     }
                 }
@@ -402,7 +402,7 @@ internal static unsafe class Rites
                 Frame(out float ux, out float uz);
                 float rx = p.x - _target.x, rz = p.z - _target.z;
                 float a = rx * ux + rz * uz, b = -rx * uz + rz * ux;
-                float r = 60f + ShipR; // 幕の波とはらみ (シェーダの ±30・内へ 40) の分も含める
+                float r = 30f + ShipR; // 布の波の分 (幕は船の手前 48 まで船に押されて逃げるので、これで触れて見える)
                 // 壁 4 枚 (向き a = ±h・b = ±h)
                 if (MathF.Abs(MathF.Abs(a) - h) < r && MathF.Abs(b) < h + r) return true;
                 if (MathF.Abs(MathF.Abs(b) - h) < r && MathF.Abs(a) < h + r) return true;
@@ -422,7 +422,13 @@ internal static unsafe class Rites
             {
                 if (t < ProForm || t > ProForm + ProCharge) return false;
                 ProLine(t, out var head, out var tail);
-                return SegDist2(p, tail.x, tail.y, tail.z, head.x, head.y, head.z) < Sq(ProWide * 0.5f + 30f + ShipR);
+                // 棺の 2 列 (横に広く、上下は薄い)。列の線に垂直なずれを、横と上下に分けて見る
+                float ux = head.x - tail.x, uy = head.y - tail.y, uz = head.z - tail.z, l2 = ux * ux + uy * uy + uz * uz;
+                float u = l2 > 1e-4f ? Math.Clamp(((p.x - tail.x) * ux + (p.y - tail.y) * uy + (p.z - tail.z) * uz) / l2, 0f, 1f) : 0f;
+                float dx = p.x - tail.x - ux * u, dy = p.y - tail.y - uy * u, dz = p.z - tail.z - uz * u;
+                float l = MathF.Sqrt(l2), h = MathF.Sqrt(ux * ux + uz * uz);
+                float up = h > 1e-3f ? (dy * h - (dx * ux + dz * uz) * uy / h) / l : dy;
+                return MathF.Abs(up) < ProThick + ShipHalfH && dx * dx + dy * dy + dz * dz - up * up < Sq(ProWide * 0.5f + 30f + ShipR);
             }
         }
         return false;
