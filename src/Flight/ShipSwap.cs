@@ -46,6 +46,8 @@ internal static class ShipSwap
     // 替えている間の元の船 (試合の船)。替えていなければ null
     internal static ShipStatus Home => _home;
     internal static int Swaps => _swaps;
+    // 戻した後、ほかの人の位置が元のマップの物に揃うまでの時刻
+    internal static float SettleAt { get; private set; }
     internal static bool Away => _away;
 
     // スケルドでは替えない (本編の反転したスケルドは部屋の座標が違うので、本物のスケルドへ替える)
@@ -92,6 +94,7 @@ internal static class ShipSwap
         if (_restore && Time.time < _restoreUntil)
         {
             if (!ShipStatus.Instance) ShipStatus.Instance = _restore;
+            if (_homeMap && !MapBehaviour.Instance) MapBehaviour.Instance = _homeMap;
         }
         else _restore = null;
         if (!ShipStatus.Instance && !_home)
@@ -143,6 +146,7 @@ internal static class ShipSwap
         if (!_home) _home = ShipStatus.Instance;
         if (!_home) return;
         _pending = true;
+        _restore = null; // 前に戻した時の見張りが残っていても、替えた船の上へ元の地図を差し戻さない
         _swaps++;
         Terrain.GameClock.HoldShip(_home);
         Terrain.TerrainPark.Park(_home); // 元の船の地形を預ける (替えた船が今の船になると各部品が捨てるので、その前に)
@@ -156,6 +160,9 @@ internal static class ShipSwap
         if (!_pending || !now || !_home || now.Pointer == _home.Pointer) return;
         _pending = false;
         _swapped = now;
+        // 着せ替えの絵の控えは船ごとで、本編は試合の始めにしか読み込まない。空のままだと、キルの演出と会議の名札が途中で落ちる
+        if (now.CosmeticsCache != null) now.StartCoroutine(now.CosmeticsCache.PopulateFromPlayers());
+        SetAsideMap();
         Unlight(_home);
         _home.gameObject.SetActive(false);
         // 湧く所は反転していない向きで控える (本編の反転は ShipStatus.Start で湧く所も裏返す。届いた時はまだ前のことがある)
@@ -164,6 +171,7 @@ internal static class ShipSwap
         _spawnRadius = now.SpawnRadius > 0f ? now.SpawnRadius : 1.55f;
         _swaps++;
         Terrain.GameClock.Tick(); // 絵の根 (FxRoot) を替えた船の下に作らせる
+        BattleTasks.Refresh();
         HomeThings.Leave();
         StageCaskets();
         Plugin.Logger.LogInfo($"[ShipSwap] arrived {now.name} net={now.NetId}");
@@ -202,6 +210,8 @@ internal static class ShipSwap
         {
             home.gameObject.SetActive(true);
             ShipStatus.Instance = home;
+            if (_swapped) RestoreMap(); // 替えた船が届く前に戻る時は、地図も替わっていない
+            SettleAt = Time.time + 2f;
             _restore = home;
             _restoreUntil = Time.time + 5f;
         }
@@ -222,12 +232,38 @@ internal static class ShipSwap
         Terrain.GameClock.Tick();
         HomeThings.Back();
         BattleTasks.OnHome();
+        BattleTasks.Refresh();
         Roles.TimeRewind.Clear(); // スケルドの上の位置を、元のマップで巻き戻さない
         UnstageCaskets();
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) SiteRoots.HostRebind();
         // 映像が先に終わって「戻す」を待っていた客は、船が戻ってから元の所へ
         if (_returnWhenEnded) { _returnWhenEnded = false; GoBack(); }
         Plugin.Logger.LogInfo("[ShipSwap] end");
+    }
+
+    // 本編の地図は初めて開いた時の船の絵で 1 度だけ作られ、船が替わっても使い回される。
+    // 元の船の地図 (会議のメモの書き込みごと) は脇へ置いて、替えた船では新しく作らせ、戻る時に入れ替える
+    private static MapBehaviour _homeMap;
+
+    private static void SetAsideMap()
+    {
+        var map = MapBehaviour.Instance;
+        _homeMap = map ? map : null;
+        if (!map) return;
+        if (map.IsOpen) map.Close();
+        map.gameObject.SetActive(false);
+        MapBehaviour.Instance = null;
+    }
+
+    private static void RestoreMap()
+    {
+        var map = MapBehaviour.Instance;
+        if (map && (!_homeMap || map.Pointer != _homeMap.Pointer))
+        {
+            if (map.IsOpen) map.Close();
+            Object.Destroy(map.gameObject);
+        }
+        MapBehaviour.Instance = _homeMap;
     }
 
     // 隠す船の通気口の光を消す (本編は近くの通気口を光らせたまま覚えていて、隠した後も毎フレーム光らせようとして落ちる)
@@ -278,7 +314,7 @@ internal static class ShipSwap
     }
 
     // 今の船の向き (反転していれば -1)。替えた船は届いた後で反転が掛かることがあるので、読むたびに見る
-    private static float FlipX => _swapped && _swapped.transform.localScale.x < 0f ? -1f : 1f;
+    internal static float FlipX => _swapped && _swapped.transform.localScale.x < 0f ? -1f : 1f;
 
     // 抜け殻の足元 (配られた値は反転していない向き)
     private static Vector2 Husk() => new(_husk.x * FlipX, _husk.y);

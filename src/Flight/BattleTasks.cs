@@ -60,6 +60,18 @@ internal static class BattleTasks
         Moved.Clear();
     }
 
+    // 船が替わった・戻った: 本編がタスクごとに覚えている台の位置 (地図の印) を探し直させる
+    internal static void Refresh()
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp || lp.myTasks == null) return;
+        for (int i = 0; i < lp.myTasks.Count; i++)
+        {
+            var t = lp.myTasks[i];
+            if (t && t.TryCast<NormalPlayerTask>()) t.LocationDirty = true;
+        }
+    }
+
     // そのタスクに割り当てた台 (無ければ null)
     internal static Console ConsoleOf(PlayerTask task)
     {
@@ -169,6 +181,21 @@ internal static class BattleTasksArrowPatch
         if (!c) return false;
         __instance.Arrow.target = c.transform.position;
         __instance.Arrow.gameObject.SetActive(true);
+        return false;
+    }
+}
+
+// 地図の印を割り当てた台に出す。本編は元のマップの台をスケルドの中から探し、見つからないと例外で残りの印まで出さない
+[HarmonyPatch(typeof(PlayerTask), nameof(PlayerTask.FindConsolesPos))]
+internal static class BattleTasksMapPatch
+{
+    public static bool Prefix(PlayerTask __instance, ref Il2CppSystem.Collections.Generic.List<Vector2> __result)
+    {
+        if (!BattleTasks.On || !__instance) return true;
+        var c = BattleTasks.ConsoleOf(__instance);
+        if (!c) return true;
+        __result = new Il2CppSystem.Collections.Generic.List<Vector2>();
+        __result.Add(c.transform.position);
         return false;
     }
 }

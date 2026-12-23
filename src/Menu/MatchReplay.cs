@@ -260,6 +260,7 @@ internal static class MatchReplay
         var data = GameData.Instance;
         if (data && data.AllPlayers.Count > r.Players.Count) AddPlayers(r, data);
         int n = r.Players.Count;
+        bool away = (Flight.ShipSwap.Active || now < Flight.ShipSwap.SettleAt) && r.X.Count > 0 && r.X[^1].Length == n;
         var xs = new float[n];
         var ys = new float[n];
         var fs = new byte[n];
@@ -273,9 +274,11 @@ internal static class MatchReplay
                 if (r.X.Count > 0) { xs[i] = r.X[^1][i]; ys[i] = r.Y[^1][i]; }
                 continue;
             }
-            var pos = pc.GetTruePosition();
+            // 化物との戦いで船を替えている間の位置はスケルドの座標なので、元のマップの絵の上では最後にいた所に留める
+            if (away) { xs[i] = r.X[^1][i]; ys[i] = r.Y[^1][i]; }
+            var pos = away ? new Vector2(xs[i], ys[i]) : pc.GetTruePosition();
             // マップの外の空間 (会場) の中の人は、つながる入り口の部屋に置く (地図の外へ出さない)
-            if (Roles.Annex.MapPoint(info.PlayerId, out var mapAt)) pos = mapAt;
+            if (!away && Roles.Annex.MapPoint(info.PlayerId, out var mapAt)) pos = mapAt;
             xs[i] = pos.x;
             ys[i] = pos.y;
             byte f = 0;
@@ -301,6 +304,10 @@ internal static class MatchReplay
         if (r == null || !target) return;
         bool self = !killer || killer.PlayerId == target.PlayerId;
         var where = target.GetTruePosition();
+        // 船を替えている間 (Sample と同じ) は、最後にいた所で倒れたことにする
+        if (Flight.ShipSwap.Active && r.X.Count > 0)
+            for (int i = 0; i < r.X[^1].Length; i++)
+                if (r.Players[i].Id == target.PlayerId) where = new Vector2(r.X[^1][i], r.Y[^1][i]);
         if (Roles.Annex.MapPointAt(where, out var mapAt)) where = mapAt; // マップの外の空間 (会場) で倒れた人は、つながる入り口の部屋に
         r.Events.Add(new Ev { T = Time.time - r.Start, Kind = EvKind.Kill, A = self ? (byte)255 : killer.PlayerId, B = target.PlayerId, Where = where });
     }
