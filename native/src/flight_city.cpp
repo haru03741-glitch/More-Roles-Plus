@@ -157,11 +157,21 @@ void BoxWorldXZ(const flt::CityBox& b, float& x0, float& z0, float& x1, float& z
     }
 }
 
-// 細い角柱 (a→b・太さ r) を包む箱
+// 細い角柱 (a→b・太さ r) を包む箱。斜めの柱は 1 つの箱で包むと何も無い所まで塞ぐので、
+// 2 番目に長い軸の伸びが太さと同じくらいになるまで短く分ける
 void AddBeamBox(City& c, const float* a, const float* b, float r)
 {
-    AddBox(c, fminf(a[0], b[0]) - r, fminf(a[2], b[2]) - r, fmaxf(a[0], b[0]) + r, fmaxf(a[2], b[2]) + r,
-           fminf(a[1], b[1]) - r, fmaxf(a[1], b[1]) + r, -1);
+    float ex = fabsf(b[0] - a[0]), ey = fabsf(b[1] - a[1]), ez = fabsf(b[2] - a[2]);
+    float mid = fmaxf(fminf(ex, ey), fminf(fmaxf(ex, ey), ez));
+    int n = r > 0 ? (int)ceilf(mid / (2.0f * r)) : 1;
+    n = n < 1 ? 1 : n > 16 ? 16 : n;
+    for (int i = 0; i < n; i++)
+    {
+        float p[3], q[3];
+        for (int e = 0; e < 3; e++) { p[e] = a[e] + (b[e] - a[e]) * i / n; q[e] = a[e] + (b[e] - a[e]) * (i + 1) / n; }
+        AddBox(c, fminf(p[0], q[0]) - r, fminf(p[2], q[2]) - r, fmaxf(p[0], q[0]) + r, fmaxf(p[2], q[2]) + r,
+               fminf(p[1], q[1]) - r, fmaxf(p[1], q[1]) + r, -1);
+    }
 }
 
 void Grow(Mesh& m, const float* p)
