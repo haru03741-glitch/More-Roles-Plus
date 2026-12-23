@@ -6,20 +6,24 @@ using UnityEngine;
 namespace MoreRolesPlus.Flight;
 
 // スケルドの腹の中の格納庫。小さな船で逃げてきたマップ (ミラHQ・ポーラス・ファングル) では、化物との戦いはここから始まる:
-// 係留台に収まった小さな船の渡し板の前に立ち、機械の間を抜けて奥の階段を上がると、倉庫の東の廊下の扉から船内へ出る (一方通行)。
+// 係留台に収まった小さな船 (マップに停まっている船と同じ大きさ) の船室に立ち、後ろの蓋が渡し板になって下りたら歩いて降りる。
+// 機械の間を抜けて奥の階段を上がると、倉庫の東の廊下の扉から船内へ出る (一方通行)。
 // 空間はマップの外 (Annex)。戦いの始まりの合図で全員の端末が自分で開くので、電文は要らない
 internal static partial class Hangar
 {
-    internal const float WalkSec = 8f;      // 操縦席が空いたまま船体が減り始めるまでに足す、格納庫を抜ける時間
+    internal const float WalkSec = 14f;      // 操縦席が空いたまま船体が減り始めるまでに足す、格納庫を抜ける時間
     private const byte Kind = 9;            // Annex の空間の種類 (会場と重ならない番号)
-    private const float Cx = -40f, Cy = 40f; // マップの外・会場の置き場からも離す
+    private const float Cx = -32f, Cy = 40f; // マップの外・会場の置き場からも離す
     // 廊下の扉 (反転していないスケルドの座標・北の壁の足元)
     private const float DoorX = 2.84f, DoorY = -11.73f, DoorHalf = 0.52f, DoorZ = 7.9f;
-    private const float FloorZ = 5f, GlowZ = -1.5f, Ppu = 100f, BodyLift = 0.3636f;
+    private const float FloorZ = 5f, GlowZ = -1.5f, Ppu = 80f, BodyLift = 0.3636f, HullY = -1.05f;
     private const int ShipLayer = 9, ShadowLayer = 10, GlowOrder = 150;
     private const float FadeOut = 0.24f, FadeIn = 0.4f;      // 階段を抜ける時の暗転
-    private const float ArriveDark = 0.35f, ArriveFade = 0.8f; // 着いた時の暗転
+    private const float ArriveDark = 0.3f, ArriveFade = 0.6f; // 着いた時の暗転
     private const float DoorMove = 0.28f, DoorHold = 1.3f;
+    private const float HatchAt = 0.75f, HatchSec = 1.55f, RoughSec = 2.2f; // 船の後ろの蓋: 下り始め・下りきるまで・壊れた船は引っ掛かりながら
+    private const float LampAt = 1.5f;      // 格納庫の灯りが点き始める
+    private const float HatchTurn = 1.955f, SeeUp = 0.8146f, SeeDown = 0.58f; // 蓋の回る角度 (立っている所から床まで)・斜め上から見た縦と奥行きの縮み
     private const int StartWait = 2;        // 替えた船の反転が掛かるのを待つコマ
 
     private static Annex.Venue _venue;
@@ -32,8 +36,18 @@ internal static partial class Hangar
     private static SpriteRenderer _core;
     private static float _lamp = -1f;
     private static int _doorFrame = -1, _tick, _lampStep;
-    private static Sprite _base, _wreck, _glowArt, _soft, _dark;
+    private static Sprite _base, _ship, _wreck, _outArt, _inArt, _glowArt, _soft, _dark;
     private static Sprite[] _things, _doors;
+
+    // 足音の変わる所 (部屋の真ん中から): 渡し板・階段・部屋全体
+    internal static Rect RampArea => new(HatchX - HatchHalf, RampFoot, HatchHalf * 2f, SillY - RampFoot);
+    internal static Rect StairArea => new(StairX - StairHalf, StairY, StairHalf * 2f, StairTop + 0.5f - StairY);
+    internal static Rect WholeArea => new(L, B, R - L, BayT - B);
+
+    private static SpriteRenderer _hatchOut, _hatchIn;
+    private static GameObject _gate;        // 蓋が下りるまで口を塞ぐ当たり
+    private static float _hatch;
+    private static bool _rough;
 
     // 自分が格納庫の中にいるか
     internal static bool LocalInside => _open && Annex.LocalInside && Annex.Current == _venue;
@@ -61,7 +75,11 @@ internal static partial class Hangar
         Preload.Image("MapArt", "hangar_props", () => Cuts());
         Preload.Image("MapArt", "hangar_glow", () => GlowArt());
         Preload.Image("MapArt", "hangar_door", () => DoorArt());
-        if (Wrecked) Preload.Image("MapArt", "hangar_wreck", () => WreckArt());
+        if (Wrecked) Preload.Image("MapArt", "hangar_ship_wreck", () => ShipArt(true));
+        else Preload.Image("MapArt", "hangar_ship", () => ShipArt(false));
+        Preload.Image("MapArt", "hangar_hatch_out", () => OutArt());
+        Preload.Image("MapArt", "hangar_hatch_in", () => InArt());
+        HangarSound.Warm();
     }
 
     private static bool Wrecked
@@ -74,9 +92,14 @@ internal static partial class Hangar
     }
 
     // 全景の原点 = 部屋の中心
-    private static Sprite Base() => _base ? _base : _base = ButtonIcons.Decode("MapArt", "hangar_base", Ppu, new Vector2(0.5f, 0.4454545f));
-    private static Sprite WreckArt() => _wreck ? _wreck : _wreck = ButtonIcons.Decode("MapArt", "hangar_wreck", Ppu, new Vector2(0.5f, 0.5f));
-    private static Sprite GlowArt() => _glowArt ? _glowArt : _glowArt = ButtonIcons.Decode("MapArt", "hangar_glow", Ppu / 4f, new Vector2(0.5f, 0.4454545f));
+    private static Sprite Base() => _base ? _base : _base = ButtonIcons.Decode("MapArt", "hangar_base", Ppu, new Vector2(PivotX, PivotY));
+    private static Sprite ShipArt(bool wreck) => wreck
+        ? _wreck ? _wreck : _wreck = ButtonIcons.Decode("MapArt", "hangar_ship_wreck", Ppu, new Vector2(0f, 1f))
+        : _ship ? _ship : _ship = ButtonIcons.Decode("MapArt", "hangar_ship", Ppu, new Vector2(0f, 1f));
+    // 蓋の絵の基準点 = 敷居の真ん中 (蝶番)
+    private static Sprite OutArt() => _outArt ? _outArt : _outArt = ButtonIcons.Decode("MapArt", "hangar_hatch_out", Ppu, OutPivot);
+    private static Sprite InArt() => _inArt ? _inArt : _inArt = ButtonIcons.Decode("MapArt", "hangar_hatch_in", Ppu, InPivot);
+    private static Sprite GlowArt() => _glowArt ? _glowArt : _glowArt = ButtonIcons.Decode("MapArt", "hangar_glow", Ppu / 4f, new Vector2(PivotX, PivotY));
 
     private static Sprite Cut(Texture2D tex, float x, float yTop, float w, float h, Vector2 pivot)
     {
@@ -91,7 +114,7 @@ internal static partial class Hangar
         var sheet = ButtonIcons.Decode("MapArt", "hangar_props", Ppu, new Vector2(0.5f, 0.5f));
         if (!sheet) return _things = new Sprite[Things.Length];
         var list = new Sprite[Things.Length];
-        for (int i = 0; i < list.Length; i++) list[i] = Cut(sheet.texture, Things[i].Ax, Things[i].Ay, Things[i].W, Things[i].H, new Vector2(0f, 1f));
+        for (int i = 0; i < list.Length; i++) if (Things[i].Only == 0) list[i] = Cut(sheet.texture, Things[i].Ax, Things[i].Ay, Things[i].W, Things[i].H, new Vector2(0f, 1f));
         return _things = list;
     }
 
@@ -108,8 +131,8 @@ internal static partial class Hangar
         return _doors = list;
     }
 
-    // 渡し板の前に 5 人ずつ 3 列
-    internal static Vector2 SpawnFoot(byte id) => new(Cx - 6.9f + id % 5 * 0.9f, Cy - 2.35f - id / 5 % 3 * 0.42f);
+    // 船室の中に 5 人ずつ 3 列
+    internal static Vector2 SpawnFoot(byte id) => new(Cx + HatchX + (id % 5 - 2) * 0.5f, Cy + SillY + 0.26f + id / 5 % 3 * 0.32f);
 
     // 全員: 替えたスケルドへ移る時に呼ぶ。mine = 自分もここから始める
     internal static void Begin(bool mine)
@@ -125,10 +148,10 @@ internal static partial class Hangar
     private static void Register()
     {
         if (_venue != null) return;
-        float midY = (B + WallTop) * 0.5f;
+        float midY = (B + BayTop) * 0.5f, midX = (L + R) * 0.5f;
         _venue = new Annex.Venue
         {
-            X = Cx, Y = Cy + midY, HalfW = R + 0.6f, HalfH = (WallTop - B) * 0.5f + 0.6f,
+            X = Cx + midX, Y = Cy + midY, HalfW = (R - L) * 0.5f + 0.6f, HalfH = (BayTop - B) * 0.5f + 0.6f,
             Build = Build, OwnerExit = true, ExitOnly = true, ExitStep = 0.34f, FrontZ = FloorZ - 0.02f, Passed = Passed,
         };
         // 口は使わない (階段の上で Annex.LocalLeave を呼ぶ)。越えられない遠くに置く
@@ -146,6 +169,9 @@ internal static partial class Hangar
         if (_venue != null) Annex.LocalShut(Kind);
         if (_door) Object.Destroy(_door.gameObject);
         _door = null;
+        _hatchOut = _hatchIn = null;
+        _gate = null;
+        HangarSound.Stop();
         Lit.Clear();
     }
 
@@ -159,15 +185,17 @@ internal static partial class Hangar
         _doorUntil = -1f;
         _doorT = 0f;
         _doorFrame = -1;
+        _hatch = -1f;
+        _rough = Wrecked;
+        _hatchHeard = false;
         BuildDoor();
+        HangarSound.Floors(Cx, Cy);
         bool ok = Annex.LocalOpen(Kind, new[] { new Annex.Door { X = DoorX * ShipSwap.FlipX, Y = DoorY, Half = DoorHalf, Dir = 0 } });
         var lp = PlayerControl.LocalPlayer;
         if (ok && _mine && lp)
         {
             var at = SpawnFoot(lp.PlayerId);
             Annex.LocalPlace(at.x, at.y);
-            Hearing.Self("noise_steam", 0.4f, 0.8f);
-            Hearing.Self("grip_stop", 0.7f, 0.9f);
         }
         else if (_mine)
         {
@@ -188,9 +216,11 @@ internal static partial class Hangar
         if (!_open) return;
         float now = Time.time;
         MoveDoor(now);
+        MoveHatch(now - _at);
         var lp = PlayerControl.LocalPlayer;
         if (!lp) return;
         bool inside = LocalInside;
+        HangarSound.Tick(now, inside, _leaveAt >= 0f, Cx, Cy);
         if (_mine) Fade(now, lp, inside);
         if (inside) Live(now);
     }
@@ -260,6 +290,40 @@ internal static partial class Hangar
         _door.sprite = DoorArt()[f];
     }
 
+    private static bool _hatchHeard;
+
+    // 船の後ろの蓋: 下の縁を蝶番に手前へ倒れ、伸びながら床に付いて渡し板になる。
+    // 斜め上から見ているので、途中で板はほぼ真横から見え、そこで外の面から内の面へ替わる
+    private static void MoveHatch(float t)
+    {
+        if (_hatch >= 1f || !_hatchOut || !_hatchIn) return;
+        if (!_hatchHeard && t >= HatchAt)
+        {
+            _hatchHeard = true;
+            // 口を塞ぐ当たりがあるので、場所のある音にすると壁の向こうの音としてこもる
+            if (LocalInside) Hearing.Self(_rough ? "hangar_hatch_rough" : "hangar_hatch", 0.8f);
+        }
+        float k = FxMath.Clamp((t - HatchAt) / (_rough ? RoughSec : HatchSec), 0f, 1f);
+        // 壊れた船は途中で二度引っ掛かる
+        if (_rough) k = k < 0.25f ? k * 1.2f : k < 0.42f ? 0.3f : k < 0.58f ? 0.3f + (k - 0.42f) * 1.9f : k < 0.7f ? 0.604f : 0.604f + (k - 0.7f) * 1.32f;
+        else k = k * k * (3f - 2f * k);
+        if (k == _hatch) return;
+        _hatch = k;
+        float a = k * HatchTurn, tip = FxMath.Cos(a) * SeeUp - FxMath.Sin(a) * SeeDown;
+        bool outer = tip > 0f;
+        _hatchOut.enabled = outer;
+        _hatchIn.enabled = !outer;
+        if (outer) _hatchOut.transform.localScale = FxMath.V3(1f, tip / SeeUp, 1f);
+        else
+        {
+            float grow = FxMath.Clamp((k - 0.5f) * 2f, 0f, 1f);
+            _hatchIn.transform.localScale = FxMath.V3(1f, -tip * (1f + (RampLong - 1f) * grow) * HatchHigh / SeeUp / (SillY - RampFoot), 1f);
+        }
+        if (k < 0.96f || !_gate) return;
+        Object.Destroy(_gate);
+        _gate = null;
+    }
+
     private static void BuildDoor()
     {
         var go = FxRoot.New("MrpHangarDoor", ShipLayer);
@@ -291,22 +355,26 @@ internal static partial class Hangar
         var dark = Put(root, "MrpHangarVoid", _dark, 0f, 0f, FloorZ + 0.5f, 0, null);
         dark.color = Color.black;
         var ds = _dark.bounds.size;
-        dark.transform.localScale = FxMath.V3(46f / ds.x, 32f / ds.y, 1f);
+        dark.transform.localScale = FxMath.V3(64f / ds.x, 44f / ds.y, 1f);
         Lit.Add(Put(root, "MrpHangarBase", Base(), 0f, 0f, FloorZ, ShipLayer, mat));
         bool wreck = Wrecked;
-        if (wreck) Lit.Add(Put(root, "MrpHangarWreck", WreckArt(), WreckX, WreckY, FloorZ - 0.002f, ShipLayer, mat));
         var cuts = Cuts();
         for (int i = 0; i < Things.Length; i++)
         {
             ref readonly var p = ref Things[i];
             if (p.Only != 0 && p.Only != (wreck ? 2 : 1)) continue;
-            Lit.Add(Put(root, "MrpHangarProp", cuts[i], ViewX0 + p.Vx / Ppu, ViewY1 - p.Vy / Ppu, (Cy + p.Sort + BodyLift) / 1000f, ShipLayer, mat));
+            Lit.Add(Put(root, "MrpHangarProp", p.Only == 0 ? cuts[i] : ShipArt(wreck), ViewX0 + p.Vx / Ppu, ViewY1 - p.Vy / Ppu, (Cy + p.Sort + BodyLift) / 1000f, ShipLayer, mat));
         }
+        float sill = (Cy + SillY + BodyLift) / 1000f;
+        Lit.Add(_hatchOut = Put(root, "MrpHangarHatch", OutArt(), HatchX, SillY, sill - 0.00002f, ShipLayer, mat)); // 船室の人の手前
+        Lit.Add(_hatchIn = Put(root, "MrpHangarRamp", InArt(), HatchX, SillY, FloorZ - 0.003f, ShipLayer, mat));     // 渡し板は人の下
+        _hatchIn.enabled = false;
+        _hatch = -1f;
         _glow = Put(root, "MrpHangarGlow", GlowArt(), 0f, 0f, GlowZ, 0, null);
         _glow.sortingOrder = GlowOrder;
         if (!_soft) _soft = FxSprites.Rect(64, 64, FxSprites.Soft, "MrpHangarSoft");
-        Beacon[0] = Light(root, -7.05f, 4.7f, 3.4f);
-        Beacon[1] = Light(root, -3.55f, 4.7f, 3.4f);
+        Beacon[0] = Light(root, LampLX, LampY, 3.8f);
+        Beacon[1] = Light(root, LampRX, LampY, 3.8f);
         _core = Light(root, 2.6f, 3.4f, 4.2f);
         Walls(root);
     }
@@ -326,14 +394,21 @@ internal static partial class Hangar
         float sl = StairX - StairHalf, sr = StairX + StairHalf, b = B + 0.22f, l = L + 0.2f, up = StairTop + 0.35f;
         // 名前で壊す処理から守る (boundary)
         var solid = FxRoot.New("MrpAnnexBoundary", ShipLayer, root);
-        Edge(solid, l, b, R, b, R, T, sr, T, sr, up, sl, up, sl, T, l, T, l, b);
+        Edge(solid, l, b, R, b, R, T, sr, T, sr, up, sl, up, sl, T, SplitX, T, SplitX, BayT, l, BayT, l, b);
+        // 船体 (口の所だけ開ける)・船室の中 (両側の腰掛けの内側)・渡し板の上の方の両脇
+        float hl = HatchX - HatchHalf, hr = HatchX + HatchHalf, seat = HatchHalf - 0.42f, back = CabinBack - 0.55f, rail = RampFoot + 0.55f;
+        Edge(solid, LampLX, HullY, hl, HullY);
+        Edge(solid, hr, HullY, LampRX, HullY);
+        Edge(solid, hl, rail, hl, SillY, HatchX - seat, SillY + 0.12f, HatchX - seat, back, HatchX + seat, back, HatchX + seat, SillY + 0.12f, hr, SillY, hr, rail);
+        _gate = FxRoot.New("MrpAnnexBoundary", ShipLayer, root);
+        Edge(_gate, hl, SillY + 0.1f, hr, SillY + 0.1f);
         Edge(solid, sl, StairY, sl, T);
         Edge(solid, sr, StairY, sr, T);
         foreach (var p in Things)
-            if (p.Solid && p.Only != 2) Edge(solid, p.X0, p.Y0, p.X1, p.Y0, p.X1, p.Y1, p.X0, p.Y1, p.X0, p.Y0);
+            if (p.Solid) Edge(solid, p.X0, p.Y0, p.X1, p.Y0, p.X1, p.Y1, p.X0, p.Y1, p.X0, p.Y0);
         // 視界は壁の絵の上の端で切る (正面の壁の絵が影に沈まない)
         var shade = FxRoot.New("MrpAnnexBoundary", ShadowLayer, root);
-        Edge(shade, L, B, R, B, R, WallTop, L, WallTop, L, B);
+        Edge(shade, L, B, R, B, R, WallTop, SplitX, WallTop, SplitX, BayTop, L, BayTop, L, B);
     }
 
     private static void Edge(GameObject go, params float[] xy)
@@ -348,8 +423,8 @@ internal static partial class Hangar
     private static void Live(float now)
     {
         if ((++_tick % 3) != 0) return;
-        float t = now - _at, lamp = t < 0.9f ? 0.32f : t < 1.0f ? 0.8f : t < 1.12f ? 0.45f : t < 1.7f ? 0.7f : 1f;
-        int step = t < 0.9f ? 0 : t < 1.7f ? 1 : 2;
+        float t = now - _at - LampAt, lamp = t < 0f ? 0.36f : t < 0.1f ? 0.8f : t < 0.22f ? 0.48f : t < 0.8f ? 0.72f : 1f;
+        int step = t < 0f ? 0 : t < 0.8f ? 1 : 2;
         if (step != _lampStep)
         {
             _lampStep = step;
@@ -370,5 +445,5 @@ internal static partial class Hangar
     }
 
     internal static string Describe() =>
-        $"used={Used} pending={_pending} open={_open} mine={_mine} leave={_leaveAt >= 0f} door={_doorT:0.00} lamp={_lamp:0.00} at={(_door ? $"{_door.transform.position.x:0.##},{_door.transform.position.y:0.##}" : "-")}";
+        $"used={Used} pending={_pending} open={_open} mine={_mine} leave={_leaveAt >= 0f} hatch={_hatch:0.00} door={_doorT:0.00} lamp={_lamp:0.00} sound[{HangarSound.Describe()}] at={(_door ? $"{_door.transform.position.x:0.##},{_door.transform.position.y:0.##}" : "-")}";
 }
