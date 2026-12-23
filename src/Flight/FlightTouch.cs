@@ -110,6 +110,7 @@ internal static class FlightTouch
         i.Fire = Slots[(int)Btn.Main].Held ? 1 : 0;
         if (monster)
         {
+            i.Boost = Slots[(int)Btn.Third].Held ? 1 : 0; // 突進の溜め
             if (Slots[(int)Btn.Second].Down) Rites.Press = true;
             if (Slots[(int)Btn.Fourth].Down) Arena.ToggleMonsterView();
             CabinView.TouchHeld = false;
@@ -384,7 +385,7 @@ internal static class FlightTouch
         // 船と化物で主ボタンは同じ場所・同じ大きさ (どちらに乗っても親指の覚えた所で押せる)
         Place(Btn.Main, ww - 1.25f, -hh + 1.25f, 0.78f, monster ? "Battle.Touch.Attack" : "Battle.Touch.Fire", monster ? "flt_touch_attack" : "flt_touch_fire", true);
         Place(Btn.Second, ww - 2.85f, -hh + 0.85f, 0.55f, monster ? "Battle.Touch.Ult" : "Battle.Touch.Boost", monster ? "flt_touch_ult" : "flt_touch_boost", true);
-        Place(Btn.Third, ww - 0.9f, -hh + 2.85f, 0.55f, "Battle.Touch.Dodge", "flt_touch_dodge", !monster);
+        Place(Btn.Third, ww - 0.9f, -hh + 2.85f, 0.55f, monster ? "Battle.Touch.Lunge" : "Battle.Touch.Dodge", monster ? "flt_touch_boost" : "flt_touch_dodge", !monster || Lunge.Usable);
         Place(Btn.Fourth, ww - 2.55f, -hh + 2.35f, 0.48f, monster ? "Battle.Touch.View" : "Battle.Touch.Back", monster ? "flt_touch_view" : "flt_touch_back", true);
         Place(Btn.Leave, ww - 0.75f, hh - 1.85f, 0.42f, "Battle.Touch.Leave", "flt_touch_leave", leaveOn);
     }
@@ -433,7 +434,7 @@ internal static class FlightTouch
         {
             ref var s = ref Slots[k];
             if (!s.On) continue;
-            bool dim = monster && k == (int)Btn.Second && (Rites.Gauge < 1f || Rites.Casting);
+            bool dim = monster && (k == (int)Btn.Second ? Rites.Gauge < 1f || Rites.Casting : k == (int)Btn.Third && !Lunge.Ready && !Lunge.Busy);
             int tint = dim ? 1 : 0;
             if (tint != s.Tint) // 今の塗りは手元に持つ (毎フレーム色を書かない)
             {

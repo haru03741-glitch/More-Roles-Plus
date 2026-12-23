@@ -203,6 +203,7 @@ struct Ship
     float rear, rearV, jawPrev, beamPrev, chargePrev; int32_t snapped, stagePrev; // 根を張った化物の描く姿: のけぞり (度)・前の刻みの顎と柱・噛んだ突き出しを出したか
     int32_t anchored;            // 根を張って動かない (向きだけ回る)
     float anchorYaw, anchorPitch; // 根を張った形の向き (ラジアン)
+    float driveV[3];             // 根を抜いて動く速さ (世界の向き・化物の突進。0 = その場)
     float lagYaw, lagYawV, lagPitch, lagPitchV; // 根を張った形の描く体が狙いに遅れて付いてくる分 (ラジアン・ばね)
     float slipV[3];              // 曲がった後も残る横滑りの速さ (世界の向き・横の摩擦で減る)
     float cruiseK;               // 曲がっている間の巡航の速さの割合 (減速の見た目を出さない基準)

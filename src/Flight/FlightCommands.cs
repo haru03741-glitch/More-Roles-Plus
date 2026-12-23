@@ -53,7 +53,7 @@ internal static class FlightCommands
                         // spar [腕前 0..1] [秒]: 化物の練習戦 (自動で飛ぶスケルドと戦う・何も送らない) / spar off / spar stat / spar auto <0|1> (化物も自動 = 釣り合いを測る)
                         string op = args.Length > 1 ? args[1] : "";
                         if (op == "off") { Spar.Stop(); reply("OK flight spar off"); return; }
-                        if (op == "stat") { reply("OK flight spar " + Spar.Stat() + " | " + Monster.Stat() + " " + Rites.Stat() + " " + Bloom.Stat()); return; }
+                        if (op == "stat") { reply("OK flight spar " + Spar.Stat() + " | " + Monster.Stat() + " " + Rites.Stat() + " " + Bloom.Stat() + " " + Lunge.Stat()); return; }
                         if (op == "hp" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float shp)) { Spar.DebugMonsterHp(shp); reply($"OK flight spar hp stage={Spar.Stage}"); return; }
                         if (op == "final") { Spar.EnterFinal(FlightWire.Mono()); reply($"OK flight spar final={(Spar.Final ? 1 : 0)}"); return; }
                         if (op == "grip")
@@ -77,6 +77,9 @@ internal static class FlightCommands
                             reply(pr == null ? $"OK flight spar ship monster={Spar.MonsterSkill:0.00} auto={(Spar.PilotAuto ? 1 : 0)}" : "ERR flight " + pr);
                             return;
                         }
+                        // spar lunge [秒]: 突進のボタンをその秒だけ押す / spar autolunge <0|1>: 自動の化物が突進を使うか
+                        if (op == "lunge") { if (args.Length > 2) { if (!float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float lh)) { reply("ERR flight spar lunge [sec]"); return; } Lunge.Press(lh); } reply("OK flight spar " + Lunge.Stat() + $" pos=({Spar.MonsterPos.x:0},{Spar.MonsterPos.z:0})"); return; }
+                        if (op == "autolunge") { Spar.AutoLunge = args.Length > 2 && args[2] == "1"; reply($"OK flight spar autolunge={(Spar.AutoLunge ? 1 : 0)}"); return; }
                         if (op == "slip") { Spar.SlipBeam = args.Length > 2 && args[2] == "1"; reply($"OK flight spar slip={(Spar.SlipBeam ? 1 : 0)}"); return; }
                         if (op == "human") { Spar.HumanDodge = args.Length > 2 && args[2] == "1"; reply($"OK flight spar human={(Spar.HumanDodge ? 1 : 0)}"); return; }
                         if (op == "chase") { Arena.ChaseBot = args.Length > 2 && args[2] == "1"; reply($"OK flight spar chase={(Arena.ChaseBot ? 1 : 0)}"); return; }
@@ -276,6 +279,14 @@ internal static class FlightCommands
                                 case "bitereach": Monster.BiteReach = bv; break;
                                 case "bitewait": Monster.BiteWait = bv; break;
                                 case "tongue": Monster.TongueDmg = bv; break;
+                                case "lunge": Lunge.Enabled = bv > 0f; break;
+                                case "lungespeed": Lunge.Speed = bv; break;
+                                case "lungefar": Lunge.Far = bv; break;
+                                case "lungelock": Lunge.LockSec = bv; break;
+                                case "lungeland": Lunge.LandSec = bv; break;
+                                case "lungewait": Lunge.Wait = bv; break;
+                                case "lungedmg": Lunge.Dmg = bv; break;
+                                case "lungeopen": Lunge.OpenMul = bv; break;
                                 case "bloomwait": Bloom.Wait = bv; break;
                                 case "sange": Bloom.SangeDmg = bv; break;
                                 case "higan": Bloom.HiganDmg = bv; break;
@@ -295,6 +306,8 @@ internal static class FlightCommands
                                 case "camlook": Arena.TurretLook = bv; break;
                                 case "camback": Arena.TurretBack = bv; break;
                                 case "camside": Arena.TurretSide = bv; break;
+                                case "eyeup": Arena.EyeUp = bv; break;
+                                case "eyeback": Arena.EyeBack = bv; break;
                                 default: reply("ERR flight battle set " + args[2]); return;
                             }
                         }

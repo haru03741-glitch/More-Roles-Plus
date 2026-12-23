@@ -4348,7 +4348,8 @@ static void StepAnchored(World* w, Ship& s, int idx, const Input& in, float dt)
     s.anchorPitch = clampf(s.anchorPitch + s.pitchV * dt, -down, up);
     if (s.anchorPitch >= up - 1e-4f || s.anchorPitch <= -down + 1e-4f) s.pitchV = 0;
     Q4 q = qnorm(qmul(qaxis(v3(0, 1, 0), s.anchorYaw), qaxis(v3(1, 0, 0), -s.anchorPitch)));
-    V3 p = ld(s.p), v = v3(0, 0, 0);
+    V3 v = ld(s.driveV), p = ld(s.p) + v * dt;
+    st(s.p, p);
     s.speed = P[PCruise];
     s.dodgeT = s.uturnT = 0;
     s.bumpV[0] = s.bumpV[1] = s.bumpV[2] = 0;
@@ -5846,6 +5847,13 @@ MRP_API int32_t mrp_flt_abyss_bite(World* w, int32_t idx, float* out)
     return 1;
 }
 
+// 根を張った化物が根を抜いて動く速さ (突進)。止める時は 0 を入れる (入れた値のまま動き続ける)
+MRP_API void mrp_flt_drive(World* w, int32_t idx, const float* v)
+{
+    if (!w || idx < 0 || idx >= MaxShips) return;
+    memcpy(w->ship[idx].driveV, v, 12);
+}
+
 // 船 idx を今の位置に根付かせる (on = 0 で外す)。向きは今の向きから始め、左右と上下だけ回る
 MRP_API void mrp_flt_anchor(World* w, int32_t idx, int32_t on)
 {
@@ -5858,6 +5866,7 @@ MRP_API void mrp_flt_anchor(World* w, int32_t idx, int32_t on)
     s.v[0] = s.v[1] = s.v[2] = 0;
     s.bumpV[0] = s.bumpV[1] = s.bumpV[2] = 0;
     s.slipV[0] = s.slipV[1] = s.slipV[2] = 0;
+    s.driveV[0] = s.driveV[1] = s.driveV[2] = 0;
     s.lagYaw = s.lagYawV = s.lagPitch = s.lagPitchV = 0;
 }
 

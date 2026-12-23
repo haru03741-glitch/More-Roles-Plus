@@ -857,6 +857,8 @@ internal static unsafe class FlightCity
     private static Mesh _towerMesh;
     private static readonly int _twAtId = Shader.PropertyToID("_MrpTowerAt"), _twId = Shader.PropertyToID("_MrpTower"), _tw2Id = Shader.PropertyToID("_MrpTower2");
     internal static bool TowerDown { get; private set; }
+    // 立っている電波塔の足元 (地面を行く化物が避ける・倒れていれば偽)
+    internal static bool TowerStands(out float x, out float z) { x = TowerX; z = TowerZ; return Active && !TowerDown; }
 
     internal static void SetTowerDown(bool down)
     {
@@ -1371,6 +1373,29 @@ internal static unsafe class FlightCity
             top = Math.Max(top, _box[k * 6 + 4]);
         }
         return top;
+    }
+
+    // 足元が (cx, cz) から半径 r にかかる立っている棟を、その場で崩す (化物の突進)。土煙も音も普段の崩れと同じ。
+    // 1 回に崩すのは max 棟まで (残りは次のフレーム)。minH より低い棟は数えずに残す。tall = 崩した棟の高さの合計
+    internal static int Crush(float cx, float cz, float r, Vector3 from, float minH, int max, out float tall)
+    {
+        tall = 0f;
+        if (!Active || _city == IntPtr.Zero) return 0;
+        int n = 0;
+        for (int k = 0; k < _bstate.Length && n < max; k++)
+        {
+            if (_bstate[k] == 2) continue;
+            float nx = Math.Clamp(cx, _box[k * 6], _box[k * 6 + 3]), nz = Math.Clamp(cz, _box[k * 6 + 2], _box[k * 6 + 5]);
+            if ((nx - cx) * (nx - cx) + (nz - cz) * (nz - cz) > r * r) continue;
+            float h = _box[k * 6 + 4] - _box[k * 6 + 1];
+            if (h < minH) continue;
+            Vector3 hit;
+            hit.x = nx; hit.y = _box[k * 6 + 1] + h * 0.35f; hit.z = nz;
+            Damage(k, 1e6f, hit, from);
+            tall += h;
+            n++;
+        }
+        return n;
     }
 
     // 足元が (cx, cz) から半径 r にかかる棟を、初めから崩れ落ちた瓦礫にする (化物が根を張った巣・土煙も音も出さない)。

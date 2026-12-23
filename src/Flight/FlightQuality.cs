@@ -46,6 +46,7 @@ internal static class FlightQuality
     private static ConfigEntry<int> _level, _target, _res, _edge, _fx, _detail, _outer;
     private static ConfigEntry<string> _learned;
     internal static ConfigEntry<bool> MotionBlur { get; private set; }
+    internal static ConfigEntry<int> MonsterView { get; private set; } // 化物の見え方 (最後に選んだ物を覚える)
 
     private static readonly float[] ResK = { 0f, 0.5f, 0.65f, 0.8f, 1f };
     private static readonly int[] EdgeK = { 0, 1, 2, 4 };
@@ -62,6 +63,7 @@ internal static class FlightQuality
         _detail = cfg.Bind("Client", "FlightDetail", 0, "3D の戦いのひびと傷の細かさ (0 おまかせ / 1 省く / 2 細かい)");
         _outer = cfg.Bind("Client", "FlightOuterCity", 0, "船の外に見える街 (0 おまかせ / 1 なし / 2 粗い / 3 細かい)");
         MotionBlur = cfg.Bind("Client", "FlightMotionBlur", true, "3D の映像で速い動きをぼかす");
+        MonsterView = cfg.Bind("Client", "FlightMonsterView", 0, "3D の戦いで化物になった時の見え方 (0 肩越し / 1 化物の目)");
         _learned = cfg.Bind("Client", "FlightAutoLevel", "", "自動の画質が前の戦いで落ち着いた段 (自動で書き換わる)");
     }
 

@@ -216,6 +216,14 @@ internal static class FlightSound
         if (kind == 0) { Duck = System.Math.Min(Duck, 0.4f); _duckHold = System.Math.Max(_duckHold, 2.2f); }
     }
 
+    // 化物の突進 (0 = 根が抜け始める・1 = 狙いが固まる・2 = 飛び出す・3 = 根を張り直す・4 = 出せない / 溜めがこぼれた)
+    private static readonly string[] LungeNames = { "rite_roots_crawl", "rite_root_tear", "rite_roots_burst", "abyss_quake", "rootcut_glance" };
+    internal static void Lunge(int kind, float x, float y, float z, bool own)
+    {
+        if (kind < 0 || kind >= LungeNames.Length || (kind == 4 && !own) || !Ensure()) return;
+        Shot(Hearing.Clip(LungeNames[kind]), kind == 4 ? 0.5f : 0.95f, own ? float.NaN : x, y, z);
+    }
+
     // 帯が横へ動いている間の擦れ (k = 大きさ 0..1・0 で止める)。値が変わった時だけ書く
     private static AudioSource _gripSlide;
     private static float _gripVol = -1f;

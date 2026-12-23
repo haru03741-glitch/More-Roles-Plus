@@ -114,6 +114,7 @@ internal static unsafe class FlightNative
     internal static delegate* unmanaged[Cdecl]<float*, int, float, byte*, int, int> RootTube;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float, void> ModelScale;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, int, void> Anchor;
+    internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, void> Drive;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int*, float> Seg;
     internal static delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float*, float, void> CitySlide;
     internal static delegate* unmanaged[Cdecl]<IntPtr, int, float*, int> AbyssSeg;
@@ -168,6 +169,7 @@ internal static unsafe class FlightNative
             AddCrack = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int, int, void>)Need("mrp_flt_add_crack");
             ModelScale = (delegate* unmanaged[Cdecl]<IntPtr, int, float, void>)Need("mrp_flt_model_scale");
             Anchor = (delegate* unmanaged[Cdecl]<IntPtr, int, int, void>)Need("mrp_flt_anchor");
+            Drive = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, void>)Need("mrp_flt_drive");
             Seg = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float, int*, float>)Need("mrp_flt_seg");
             CitySlide = (delegate* unmanaged[Cdecl]<IntPtr, float*, float*, float*, float, void>)Need("mrp_flt_city_slide");
             AbyssSeg = (delegate* unmanaged[Cdecl]<IntPtr, int, float*, int>)Need("mrp_flt_abyss_seg");

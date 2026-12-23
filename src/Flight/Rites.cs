@@ -141,7 +141,7 @@ internal static unsafe class Rites
         bool press = Press;
         Press = false;
         bool key = force > 0 || (Kind == 0 && now >= _ready && !flinched && (press || (!Spar.Pilot && ((!FlightTouch.Wanted && Input.GetMouseButtonDown(1)) || Input.GetKeyDown(KeyCode.R)))));
-        if (key && Kind == 0 && !flinched && Arena.MonsterRooted)
+        if (key && Kind == 0 && !flinched && !Lunge.Busy && Arena.MonsterRooted)
         {
             float* m = stackalloc float[10];
             FlightNative.Get(world, local, m);

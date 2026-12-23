@@ -124,6 +124,7 @@ internal static unsafe class Monster
         get
         {
             double now = FlightWire.Mono();
+            if (Lunge.Meter >= 0f) return Lunge.Meter;
             if (_sweep != 0 && _tongueAt >= 0) return 1f;
             if (_atkMode == 1 && _atkPrev) return (float)Math.Clamp((now - _atkAt) / TapMax, 0.0, 1.0) / 3f;
             if (_atkMode == 2 && _atkPrev && _tongueAt >= 0) return 1f / 3f + (float)Math.Clamp((now - _tongueAt) / (TongueCharge + TongueOut), 0.0, 1.0) / 3f;
@@ -171,7 +172,10 @@ internal static unsafe class Monster
         bool flinched = now < _flinchUntil;
         Rites.TickCaster(world, local, ref input, flinched);
         Bloom.TickCaster(world, local);
-        bool busy = Rites.Casting;
+        // 突進 (加速のボタン): 溜めから根を張り直すまで、ほかの技は出ない
+        Lunge.Tick(world, local, input.Boost != 0, flinched || Rites.Casting || _tongueAt >= 0 || _atkMode != 0 || CityGrip.Busy, ref input, dt);
+        input.Boost = 0;
+        bool busy = Rites.Casting || Lunge.Busy;
         // 最終形態: 攻撃のボタンは街を掴む (噛みつき・柱・花の弾幕の代わり)
         bool grip = CityGrip.Usable;
         if (grip)
@@ -321,6 +325,7 @@ internal static unsafe class Monster
         double now = FlightWire.Mono();
         _flinchUntil = now + FlinchSec;
         _openT = 0f;
+        Lunge.Flinch();
         FlightSound.Flinch();
         if (_tongueAt >= 0)
         {

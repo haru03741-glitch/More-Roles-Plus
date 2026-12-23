@@ -1116,13 +1116,17 @@ internal static unsafe class Arena
 
     // 化物の人の画面の見え方 (V で切り替え): 0 = 砲台 (冠の上の後ろから、狙う先の街と船を見る)・1 = 目 (柱頭の目から見る)。
     // C++ のカメラを元に、ここで置き直す。切り替えは少しの間で滑らかに移る
-    internal static int MonsterView;
+    internal static int MonsterView => FlightQuality.MonsterView?.Value == 1 ? 1 : 0;
     internal static bool ChaseBot; // 確かめ用: 練習戦の相手の船を追うカメラ
     internal static float MonsterViewShownAt = -99f; // 切り替えた時刻 (画面に見え方の名前を少し出す)
     internal static float TurretLift = 900f;  // 砲台: 化物の根元からの高さ (照準の線が自分の花びらの上を通る)
     internal static float TurretBack = 300f;  // 砲台: 化物の根元から後ろへの距離
     internal static float TurretSide = 1300f; // 砲台: 右へずらす距離 (肩越し・高さ 1500 の花が狙う先をふさがない)
     internal static float TurretLook = 1.0f;  // 砲台: 狙いの線の上の、柱の届く所のこの割合の点を見る
+    // 目: 噛む点からの高さと後ろへの距離 (形の倍率の前)。普段は自分の顎が画面の下を縁取る所 (動く時の酔い止めの枠にもなる)。
+    // 柱・口・突進で体が大きく動く間は、顎が前をふさぐので少し前の上へ出る
+    internal static float EyeUp = 48f, EyeBack = 72f, EyeUpMove = 60f, EyeBackMove = 50f;
+    private static float _eyeMove;
     private static bool _mvInit;
     private static Vector3 _mvP, _ncpSlow;
     private static Quaternion _mvQ;
@@ -1152,7 +1156,9 @@ internal static unsafe class Arena
             float* b = stackalloc float[3];
             Vector3 eye = FlightNative.AbyssBite(_world, _local, b) != 0 ? new Vector3(b[0], b[1], b[2]) : p + Vector3.up * (124f * MonsterScale);
             float k = MonsterScale;
-            want = eye + Vector3.up * (34f * k) - hf * (8f * k);
+            bool moving = Monster.Tongue > 0.01f || Monster.Jaw > 0.1f || Lunge.Now is Lunge.Step.Lock or Lunge.Step.Dash or Lunge.Step.Land;
+            _eyeMove = _mvInit ? _eyeMove + ((moving ? 1f : 0f) - _eyeMove) * (1f - MathF.Exp((moving ? -14f : -3f) * dt)) : 0f;
+            want = eye + Vector3.up * ((EyeUp + (EyeUpMove - EyeUp) * _eyeMove) * k) - hf * ((EyeBack + (EyeBackMove - EyeBack) * _eyeMove) * k);
             look = want + af * 400f;
         }
         else
@@ -1162,18 +1168,31 @@ internal static unsafe class Arena
             want = p + Vector3.up * TurretLift - hf * TurretBack + hr * TurretSide;
             look = p + af * (Monster.AimRange * TurretLook);
         }
+        // 突進の溜め: 止まる所の輪が見えるよう、見る先を地面へ下ろす (目の視点は酔わないよう控えめに)。飛び出すと前へ戻る
+        if (Lunge.Drawing && Lunge.LookAt(out float lx, out float ly, out float lz))
+        {
+            var ld = new Vector3(lx, ly, lz) - want;
+            var cur = look - want;
+            float lk = Lunge.LookK * (MonsterView == 1 ? 0.45f : 0.8f);
+            look = want + cur.normalized * (1f - lk) + ld.normalized * lk;
+        }
         // C++ のカメラの速い揺れ (当たりの突き上げ・地面の揺れ) だけを取り出して乗せる (ゆっくりした動きは捨てる)
-        if (!_mvInit) _ncpSlow = ncp;
+        // 突進の間は C++ のカメラごと大きく動くので、揺れとしては拾わない (根を張る時の沈みは Lunge が出す)
+        if (!_mvInit || Lunge.Now is Lunge.Step.Dash or Lunge.Step.Land) _ncpSlow = ncp;
         _ncpSlow = Vector3.Lerp(_ncpSlow, ncp, 1f - MathF.Exp(-4f * dt));
         var shake = ncp - _ncpSlow;
         // 化物が向きを変えると C++ のカメラは大きく回るので、その分は揺れとして拾わない (揺れは数十までの小さな物)
         if (shake.sqrMagnitude > 30f * 30f) shake = shake.normalized * 30f;
         var wq = Quaternion.LookRotation(look - want, Vector3.up);
         if (!_mvInit) { _mvP = want; _mvQ = wq; _mvInit = true; }
-        float kp = 1f - MathF.Exp(-18f * dt);
+        // 突進の頭でカメラが置いていかれ、体が画面の先へ飛び出す
+        float kp = 1f - MathF.Exp((Lunge.Moving && MonsterView == 0 ? -5f : -18f) * dt);
         _mvP = Vector3.Lerp(_mvP, want, kp);
-        _mvQ = NLerp(_mvQ, wq, 1f - MathF.Exp(-14f * dt));
+        _mvQ = NLerp(_mvQ, wq, 1f - MathF.Exp((Lunge.Busy ? -6f : -14f) * dt));
+        float fxK = FlightParams.Get("shakeK");
         var outP = _mvP + shake;
+        outP.y += Lunge.CamDip * fxK;
+        _camOut[7] += Lunge.FovAdd * fxK;
         _camOut[0] = outP.x; _camOut[1] = outP.y; _camOut[2] = outP.z;
         _camOut[3] = _mvQ.x; _camOut[4] = _mvQ.y; _camOut[5] = _mvQ.z; _camOut[6] = _mvQ.w;
     }
@@ -1190,7 +1209,8 @@ internal static unsafe class Arena
 
     internal static void ToggleMonsterView()
     {
-        MonsterView ^= 1;
+        if (FlightQuality.MonsterView == null) return;
+        FlightQuality.MonsterView.Value = MonsterView ^ 1;
         MonsterViewShownAt = Time.time;
     }
 
@@ -1332,7 +1352,7 @@ internal static unsafe class Arena
         };
         if (_dummyBeamT >= 0f) DummyBeam(Time.deltaTime);
         // 化物の大技の反り (どの画面でも大技の経過時間から)。化物の番号は前のフレームの描く所で見つけた物
-        if (_bossK >= 0) FlightNative.Aux(_world, _bossK, FlightNative.AuxRear, FlightCine.BodyOn ? FlightCine.BodyRear : Rites.BodyRear);
+        if (_bossK >= 0) FlightNative.Aux(_world, _bossK, FlightNative.AuxRear, FlightCine.BodyOn ? FlightCine.BodyRear : Rites.BodyRear + Lunge.BodyRear);
         if (_bossK >= 0 && FlightCine.BodyOn) FlightNative.Aux(_world, _bossK, FlightNative.AuxHatch, FlightCine.BodyJaw);
         // 映像が体に付けた幹を出している間は、模型の幹と地を這う根を隠す。C++ がこの刻みで進める時刻で決める
         // (前のフレームに置いた幹で決めると、出し始めのコマに両方の幹が写る)
@@ -1522,7 +1542,7 @@ internal static unsafe class Arena
                 // 船の練習戦: 化物を画面の外へ見失った時に、いる向きの縁へ矢印を出す (技の予告は化物の体に出るので、見えていないと避けられない)
                 if (Spar.Pilot)
                 {
-                    var np = Battle.NestPos;
+                    var np = Spar.MonsterPos;
                     PlaceFoeMark(true, np.x, np.y + 110f * MonsterScale, np.z, cp, cq, true, ThreatColor);
                 }
                 else if (_foeShown) { _foeShown = false; _foeMark.gameObject.SetActive(false); }
@@ -1532,7 +1552,7 @@ internal static unsafe class Arena
                     float* bo = _shipOut + _bossK * 8;
                     float rx = bo[0] - o[0], ry = bo[1] - o[1], rz = bo[2] - o[2];
                     // 通信が落ちている間は、この合図 (照準の補助) を出さない
-                    SetRetTint(!BattleComms.Down && rx * rx + ry * ry + rz * rz > Battle.RangeDim * Battle.RangeDim ? 4 : 0);
+                    SetRetTint(!BattleComms.Down && !Lunge.Open && rx * rx + ry * ry + rz * rz > Battle.RangeDim * Battle.RangeDim ? 4 : 0);
                 }
                 else SetRetTint(0);
                 // 溜めの輪: 溜まるほど濃く、手前の輪の大きさへ締まる。満ちたら白

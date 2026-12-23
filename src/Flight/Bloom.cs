@@ -193,7 +193,8 @@ internal static unsafe class Bloom
     // 毎フレーム (Arena.Tick・シムの前)。花びらと筋を閉じた式から出して C++ へ渡し、練習戦では相手の船の当たりを見る
     internal static void Tick(IntPtr world)
     {
-        if (!Any)
+        bool lunge = Lunge.Drawing;
+        if (!Any && !lunge)
         {
             if (_pushed) { FlightNative.Petals(world, null, 0); FlightNative.Rays(world, null, 0); _pushed = false; }
             return;
@@ -230,6 +231,7 @@ internal static unsafe class Bloom
                 Spar.BloomHit(v.Kind, dmg * DmgK(Battle.MonsterStage));
             }
         }
+        if (lunge) Lunge.Draw(ref rn);
         FlightNative.Petals(world, _petal, pn);
         FlightNative.Rays(world, _ray, rn);
         _pushed = true;
@@ -766,7 +768,7 @@ internal static unsafe class Bloom
         o[7] = size; o[8] = wide; o[9] = curl; o[10] = glow; o[11] = tint;
     }
 
-    private static void PutRay(ref int rn, float x, float y, float z, float dx, float dy, float dz, float len, float r, float bright, int tint)
+    internal static void PutRay(ref int rn, float x, float y, float z, float dx, float dy, float dz, float len, float r, float bright, int tint)
     {
         if (rn >= MaxRays || len < 1f || bright < 0.01f) return;
         float* o = _ray + rn++ * RayStride;

@@ -14,7 +14,9 @@ namespace MoreRolesPlus.Flight;
 // 部品は HudManager の子なので、場面が替わると壊れ、次に要る時に作り直す (_top が null に見える)。
 internal static class FlightHud
 {
-    private const float HintSec = 20f, GoalSec = 6f, ViewSec = 2f;
+    private const float HintSec = 20f, GoalSec = 6f, ViewSec = 3f, ViewFirstSec = 10f;
+    private static float _viewSec = ViewSec;
+    private static int _viewKey = -1;
     private static float _hintAt;
     private static bool _gripHint;
     private static float _stationsAt;
@@ -53,6 +55,8 @@ internal static class FlightHud
         {
             _asAbyss = abyss;
             _enteredAt = _hintAt = Time.time;
+            // 入ってすぐは、今の見え方と切り替え方を長めに見せる
+            if (abyss) { Arena.MonsterViewShownAt = Time.time; _viewSec = ViewFirstSec; _viewKey = -1; }
             _gripHint = false;
             _sec = _topK = _lowK = -1;
             _goal.text = new Text(abyss ? "Battle.Hud.GoalAbyss" : "Battle.Hud.GoalSeat");
@@ -102,8 +106,14 @@ internal static class FlightHud
         }
         SetAlpha(_hint, Fade(Time.time - _hintAt, HintSec));
         float tv = Time.time - Arena.MonsterViewShownAt;
-        if (abyss && tv < ViewSec) _view.text = new Text(Arena.MonsterView == 1 ? "Battle.Hud.ViewEye" : "Battle.Hud.ViewTurret");
-        SetAlpha(_view, abyss ? Fade(tv, ViewSec) : 0f);
+        if (abyss && tv < _viewSec)
+        {
+            // 字を作るのは見え方が変わった時だけ (操作の形でも言葉が変わる)
+            int vk = Arena.MonsterView + (FlightTouch.Wanted ? 2 : 0);
+            if (vk != _viewKey) { _viewKey = vk; _view.text = new Text(Hint(Arena.MonsterView == 1 ? "Battle.Hud.ViewEye" : "Battle.Hud.ViewTurret")); }
+        }
+        else _viewSec = ViewSec;
+        SetAlpha(_view, abyss ? Fade(tv, _viewSec) : 0f);
     }
 
     // スマホでは右下にボタンの扇があるので、案内はその左の空いた所に収めて折り返す (下の行に揃えて上へ伸ばす)
