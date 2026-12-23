@@ -31,6 +31,7 @@ internal static class OuterCity
     private static float _yaw, _roll, _pitch, _tYaw, _tRoll, _tPitch;
     private static bool _has;
     internal static float BuildMs;
+    private static bool _hangar; // 現れる線を格納庫の口に合わせてある
 
     private static bool Want => Enabled && FlightQuality.OuterOn && Battle.Active && !Arena.Active && MrpBundle.HullMaterials[2] && MrpBundle.FlightReady && _gen == Terrain.GameClock.TerrainGen;
 
@@ -102,6 +103,12 @@ internal static class OuterCity
         if (_quad.activeSelf != _seen) _quad.SetActive(_seen);
         if (!_seen) return;
         Place(cam);
+        bool hangar = Hangar.LocalInside;
+        if (hangar != _hangar)
+        {
+            _hangar = hangar;
+            _mat.SetVector(_frontId, hangar ? new Vector4(500f, -500f, 0f, 0f) : new Vector4(_noseX, _tailX, 0f, 0f));
+        }
         if (_show != _shownSent)
         {
             _shownSent = _show;
@@ -153,6 +160,7 @@ internal static class OuterCity
         _mat.SetVector(_frontId, new Vector4(_noseX, _tailX, 0f, 0f));
         _mat.SetTexture("_MainTex", CityLens.Target);
         _show = 0f;
+        _hangar = false;
         _has = false;
         BuildMs = CityLens.BuildMs;
         Plugin.Logger.LogInfo($"outer city: built in {BuildMs:0}ms z={z:0.00} stars={(stars ? stars.gameObject.name : "-")} rt={CityLens.Target.width}x{CityLens.Target.height}");
@@ -226,7 +234,9 @@ internal static class OuterCity
         float yawDeg = _yaw * 57.29578f, pitch = -_pitch * 57.29578f * Follow, roll = _roll * 57.29578f * Follow;
         var body = Quaternion.Euler(pitch, yawDeg, roll);
         var view = body * ViewRest;
-        float sx = c.x * ShipMotion.Nose * PerUnit, sy = c.y * PerUnit;
+        // 格納庫はマップの外にあるので、船の腹の真ん中から見下ろす
+        var o = Hangar.LocalInside ? Hangar.Origin : Vector2.zero;
+        float sx = (c.x - o.x) * ShipMotion.Nose * PerUnit, sy = (c.y - o.y) * PerUnit;
         // 船の中で見ている所の分だけ、前後と左右へずらす
         Vector3 at = _p + body * new Vector3(-sy, 0f, sx);
         at -= view * Vector3.forward * (Above + half * PerUnit * 1.6f);
@@ -247,6 +257,7 @@ internal static class OuterCity
     // 画面の中に船の外があるか (粗い格子で見る)
     private static bool OutsideInView(Camera cam)
     {
+        if (Hangar.LocalInside) return Hangar.MouthInView(cam);
         if (!Terrain.SolidMap.Valid) return true;
         Vector3 c = cam.transform.position;
         float hh = cam.orthographicSize * 1.1f, hw = hh * cam.aspect;

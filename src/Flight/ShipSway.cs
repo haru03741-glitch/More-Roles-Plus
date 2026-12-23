@@ -57,6 +57,7 @@ internal static class ShipSway
     {
         float dt = Time.deltaTime;
         OuterCity.LateTick(dt);
+        Hangar.LobbyTick(dt);
         MapMelt.LateTick(dt);
         SkeldDock.LateTick(dt);
         bool was = ShipMotion.On;

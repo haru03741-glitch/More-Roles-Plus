@@ -52,8 +52,8 @@ internal static class HangarSound
         var add = new[]
         {
             Floor(ramp, cx, cy, Hangar.RampArea),
-            Floor(grate, cx, cy, new Rect(0.35f, -3.3f, 0.8f, 4.2f)),
-            Floor(grate, cx, cy, new Rect(3.6f, -2f, 1.5f, 2.2f)),
+            Floor(grate, cx, cy, Hangar.GrateA),
+            Floor(grate, cx, cy, Hangar.GrateB),
             Floor(grate, cx, cy, Hangar.StairArea),
             Floor(plate, cx, cy, Hangar.WholeArea),
         };
@@ -63,6 +63,43 @@ internal static class HangarSound
         for (int i = 0; i < n; i++) all[i] = old[i];
         for (int i = 0; i < add.Length; i++) all[n + i] = new IStepWatcher(add[i].Pointer);
         ship.AllStepWatchers = all;
+    }
+
+    // ロビーの足音は LobbyBehaviour.AllRooms (部屋ごとの床) から選ばれるので、部屋として足す
+    internal static void LobbyFloors(LobbyBehaviour lobby, float cx, float cy)
+    {
+        var grate = Group("hangar_grate_", 4);
+        var plate = Group("hangar_step_", 4);
+        var ramp = Group("hangar_ramp_", 3);
+        var add = new[]
+        {
+            Room(lobby, ramp, cx, cy, Hangar.RampArea),
+            Room(lobby, grate, cx, cy, Hangar.GrateA),
+            Room(lobby, grate, cx, cy, Hangar.GrateB),
+            Room(lobby, grate, cx, cy, Hangar.StairArea),
+            Room(lobby, plate, cx, cy, Hangar.DeckArea),
+            Room(lobby, plate, cx, cy, Hangar.AisleArea),
+        };
+        var old = lobby.AllRooms;
+        int n = old == null ? 0 : old.Length;
+        var all = new Il2CppReferenceArray<SkeldShipRoom>((long)(n + add.Length));
+        for (int i = 0; i < n; i++) all[i] = old[i];
+        for (int i = 0; i < add.Length; i++) all[n + i] = add[i];
+        lobby.AllRooms = all;
+    }
+
+    private static SkeldShipRoom Room(LobbyBehaviour lobby, SoundGroup sounds, float cx, float cy, Rect r)
+    {
+        var go = FxRoot.New("MrpHangarFloor", 0, lobby.transform);
+        go.transform.position = FxMath.V3(cx + r.x + r.width * 0.5f, cy + r.y + r.height * 0.5f, 0f);
+        var box = go.AddComponent<BoxCollider2D>();
+        box.isTrigger = true;
+        box.size = FxMath.V2(r.width, r.height);
+        var room = go.AddComponent<SkeldShipRoom>();
+        room.RoomId = SystemTypes.Hallway;
+        room.roomArea = box;
+        room.FootStepSounds = sounds;
+        return room;
     }
 
     private static SoundGroup Group(string name, int n)
