@@ -17,6 +17,7 @@ internal static class Lightweight
     internal static ConfigEntry<bool> SaveCpu, TrimMemory;
 
     private static int _saved = -1;
+    internal static bool Capped => _saved >= 0; // 裏の窓なので 30fps に落としている間
     private static float _dueAt = -1, _unfocusedSince = -1;
     private static bool _wasInMatch, _bootTrimmed, _bgTrimmed;
 

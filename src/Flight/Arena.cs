@@ -331,6 +331,7 @@ internal static unsafe class Arena
 
         _world = FlightNative.Create((uint)Environment.TickCount);
         _detailId = Shader.PropertyToID("_MrpFltDetail");
+        FlightQuality.Enter();
         ApplyQuality();
         if (_world == IntPtr.Zero) return "create failed";
         bool city = Stage >= 1 && MrpBundle.FlightMaterials[4] && MrpBundle.FlightMaterials[6];
@@ -392,6 +393,7 @@ internal static unsafe class Arena
         Active = false;
         if (was) _exitFrame = Time.frameCount;
         if (was) FlightWire.OnExit();
+        if (was) FlightQuality.Exit();
         Rites.Reset();
         Bloom.Reset();
         FlightCine.Reset();
@@ -1254,6 +1256,7 @@ internal static unsafe class Arena
         if (!_hudHidden) HideHud(true);
         var input = FlightInput.Read(out bool leave);
         if (leave && !Battle.LocksLeave) { Exit(); return; }
+        FlightQuality.Tick(Health.LastModMs, FlightCine.On);
         CabinView.Steer(ref input);
         if (MonsterRooted && LocalModel == 1) AimToRate(ref input);
         Monster.TickLocal(_world, _local, LocalModel, ref input, Time.deltaTime);
@@ -1442,7 +1445,7 @@ internal static unsafe class Arena
             if (FlightPost.On) FlightPost.Tick(_camOut[0], _camOut[1], _camOut[2], _camOut[3], _camOut[4], _camOut[5], _camOut[6], _fov);
             if (FlightPost.On && (FlightPost.Blur || FlightCine.On))
             {
-                FlightPost.Blur = FlightCine.On && FlightPost.BlurInCine;
+                FlightPost.Blur = FlightCine.On && FlightPost.BlurInCine && FlightQuality.MotionBlur.Value;
                 uint live = 0;
                 for (int k = 0; k < _shipN; k++) if (ShipT[k] is not null) live |= 1u << k;
                 FlightPost.TickBlur(_camOut, _fov, _shipOut, live, _local, fdt);

@@ -43,7 +43,7 @@ Shader "MRP/FlightPost"
         float4 _Rain;   // 雨の幕: xyz = カメラから見た雨粒の速さ (落ちる速さ = 1・x 右 y 上 z 奥) / w = 降り方 (0 = 無し)
         float4 _Rain2;  // y = tan(画角 / 2) / z = 縦横比
         float4 _Tone;   // 階調の圧縮: x = 掛ける (0 = 前の仕上げ)・y = コントラスト a・z = b・w = c (曲線 y = x^a / ((x^a)^d · b + c))
-        float4 _Tone2;  // x = 肩 d・y = 露出・z = 明るい所が白へ寄る強さ
+        float4 _Tone2;  // x = 肩 d・y = 露出・z = 明るい所が白へ寄る強さ・w = 輪郭の段をならす (1 = する)
 
         struct appdata { float4 vertex : POSITION; };
         struct v2f { float4 pos : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -243,9 +243,35 @@ Shader "MRP/FlightPost"
                 return v * min(1.0, _Mb.y / max(l, 1e-5));
             }
 
+            // 明るさの幅を 0..1 に畳んだ色 (1 画素だけの強い光が、まわりの平均を引きずらない)。戻すのは Unfold
+            half3 Fold(float2 uv) { half3 c = Sane(tex2Dlod(_MainTex, float4(uv, 0, 0)).rgb); return c / (1.0 + Luma(c)); }
+            half3 Unfold(half3 c) { return c / max(1.0 - Luma(c), 0.015); }
+
+            // 輪郭の段を画面の上でならす: 斜め 4 点の明るさの差から輪郭の向きを求め、その向きに沿って平均する。
+            // 差が小さい所 (壁の模様・霞) は元のまま返す。edge = 1 なら輪郭 (縁を立てない)
+            half3 Soften(float2 uv, half3 c0, out half edge)
+            {
+                float2 t = _MainTex_TexelSize.xy;
+                half lm = Luma(c0) / (1.0 + Luma(c0));
+                half nw = Luma(Fold(uv + t * float2(-0.5, -0.5))), ne = Luma(Fold(uv + t * float2(0.5, -0.5)));
+                half sw = Luma(Fold(uv + t * float2(-0.5, 0.5))), se = Luma(Fold(uv + t * float2(0.5, 0.5)));
+                half lo = min(lm, min(min(nw, ne), min(sw, se))), hi = max(lm, max(max(nw, ne), max(sw, se)));
+                edge = 0.0;
+                if (hi - lo < max(0.012, hi * 0.11)) return c0;
+                edge = 1.0;
+                float2 d = float2((sw + se) - (nw + ne), (nw + sw) - (ne + se));
+                float inv = 1.0 / (min(abs(d.x), abs(d.y)) + max((nw + ne + sw + se) * 0.03, 0.002));
+                d = clamp(d * inv, -8.0, 8.0) * t;
+                half3 a = (Fold(uv - d / 6.0) + Fold(uv + d / 6.0)) * 0.5;
+                half3 b = a * 0.5 + (Fold(uv - d * 0.5) + Fold(uv + d * 0.5)) * 0.25;
+                half lb = Luma(b);
+                return Unfold(lb < lo || lb > hi ? a : b);
+            }
+
             half4 frag(v2f i) : SV_Target
             {
                 float2 uv = i.uv;
+                half edge = 0.0;
                 if (_Post5.x > 0.0 || _Post5.w > 0.0) uv += Warp(uv);
                 half3 c;
                 float2 mv = _Mb.x > 0.0 ? Motion(uv) : float2(0.0, 0.0);
@@ -274,7 +300,11 @@ Shader "MRP/FlightPost"
                     }
                     c = acc / ws;
                 }
-                else c = Sane(tex2D(_MainTex, uv).rgb);
+                else
+                {
+                    c = Sane(tex2D(_MainTex, uv).rgb);
+                    if (_Tone2.w > 0.5) c = Soften(uv, c, edge);
+                }
                 if (_Fx.y > 0.0)
                 {
                     // 強い衝撃でレンズの色がずれる: 赤は外へ、青は内へ (縁ほど大きい)
@@ -283,7 +313,7 @@ Shader "MRP/FlightPost"
                     half b2 = Sane(tex2Dlod(_MainTex, float4(uv + d, 0, 0)).rgb).b;
                     c = half3(lerp(c.r, r2, 0.7), c.g, lerp(c.b, b2, 0.7));
                 }
-                if (_Post2.w > 0.0 && !blur)
+                if (_Post2.w > 0.0 && !blur && edge < 0.5)
                 {
                     // 低い解像度で描いた時の縁を立てる: 十字の 4 画素との差を足し、4 画素の上限と下限の間に収める
                     float2 t = _MainTex_TexelSize.xy;

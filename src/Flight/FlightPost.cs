@@ -28,9 +28,11 @@ internal static class FlightPost
     internal static bool On { get; private set; }
     internal static string Info = "";
 
-    // 描く解像度の倍率 (1 = 画面と同じ)。スマホは 0.8 で描いて縁を立てて広げる
+    // 描く解像度の倍率 (1 = 画面と同じ)。端末の画質で決まる (FlightQuality)。低い時は縁を立てて広げる
     internal static float Override = -1f;
-    internal static float Scale => Override > 0f ? Math.Min(Override, 1f) : (OperatingSystem.IsAndroid() ? 0.8f : 1f);
+    internal static int MsaaOverride; // 確かめ用 (bridge の flight post msaa)・0 = 画質に従う
+    private static float _scale = 1f;
+    private static int _msaa = 1;
     internal static bool Enabled = true; // 確かめ用 (bridge の flight post off)
 
     // 光の筋の元 (化物の光)。毎フレーム Arena が入れる。w = 0 なら筋を出さない
@@ -60,16 +62,26 @@ internal static class FlightPost
         }
     }
 
+    // 画質が変わった・画面の大きさが変わった: 描き先だけを作り直す (画面へ出していない間に作り直しても、出さないまま)
+    internal static void Resize()
+    {
+        if (!On || !_cam) return;
+        bool shown = !_out || _out.enabled;
+        Begin(_cam);
+        if (!shown) Present(false);
+    }
+
     private static bool Build()
     {
         int sw = Math.Max(Screen.width, 16), sh = Math.Max(Screen.height, 16);
         _w = sw; _h = sh;
-        float k = Scale;
+        float k = _scale = Override > 0f ? Math.Min(Override, 1f) : FlightQuality.SceneScale(sh);
+        _msaa = MsaaOverride > 0 ? MsaaOverride : FlightQuality.Msaa;
         int w = Math.Max((int)(sw * k), 16), h = Math.Max((int)(sh * k), 16);
         // 3D の描き先は α (化物の光より奥か手前か) も持つ形式。にじみの段は色だけ
         var sceneFmt = PickSceneFormat();
         var fmt = PickFormat(sceneFmt);
-        _scene = MakeRt("MrpFlightScene", w, h, sceneFmt, GraphicsFormat.D24_UNorm_S8_UInt, OperatingSystem.IsAndroid() ? 1 : 4);
+        _scene = MakeRt("MrpFlightScene", w, h, sceneFmt, GraphicsFormat.D24_UNorm_S8_UInt, _msaa);
         if (!_scene) return false;
         // にじみの段: 1/2 から半分ずつ。小さい画面では段を減らす (最後の段が 8 画素を割らない)
         _levels = 0;
@@ -126,7 +138,7 @@ internal static class FlightPost
         _present = new CommandBuffer { name = "MrpFlightPresent" };
         _present.DrawMesh(_quad, Matrix4x4.identity, _composite, 0, 4);
         _out.AddCommandBuffer(CameraEvent.AfterEverything, _present);
-        Info = $"{w}x{h} {sceneFmt}/{fmt} levels={_levels}";
+        Info = $"{w}x{h} msaa={_msaa} {sceneFmt}/{fmt} levels={_levels}";
         Plugin.Logger.LogInfo($"flight post: {Info}");
         return true;
     }
@@ -149,8 +161,9 @@ internal static class FlightPost
     {
         var d = new RenderTextureDescriptor(w, h, fmt, depth) { msaaSamples = msaa };
         var rt = new RenderTexture(d) { name = name, hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
-        if (!rt.Create()) { UnityEngine.Object.Destroy(rt); return null; }
-        return rt;
+        if (rt.Create()) return rt;
+        UnityEngine.Object.Destroy(rt);
+        return msaa > 1 ? MakeRt(name, w, h, fmt, depth, 1) : null; // 縁の処理つきで作れない端末では、縁の処理なしで作る
     }
 
     private static void Draw(CommandBuffer cb, RenderTexture dst, Material mat, int pass)
@@ -185,6 +198,7 @@ internal static class FlightPost
 
     // 階調の圧縮 (フィルムの曲線)。コントラスト・肩・白になる明るさ・中間の灰 (0.18) を出す明るさから曲線の b と c を決める
     internal static bool Tone = true;
+    internal static bool EdgeSoft = true; // 輪郭の段を画面の上でならす (MSAA が 2 倍以下の時・確かめ用に切れる)
     internal static float ToneContrast = 1.3f, ToneShoulder = 0.97f, ToneMax = 10f, ToneMid = 0.18f, ToneExposure = 1f, ToneWhite = 0.6f;
     // 写真測量の材質: x = 周りの光・y = 照り・z = 粉・w = 使う (シェーダの _MrpMatK)
     internal static Vector4 MatK = new(6f, 1f, 1f, 1f);
@@ -226,14 +240,14 @@ internal static class FlightPost
             double den = (maxAd - midAd) * mo;
             float b = (float)((-midA + maxA * mo) / den), c = (float)((maxAd * midA - maxA * midAd * mo) / den);
             _composite.SetVector(_toneId, new Vector4(Tone ? 1f : 0f, ToneContrast, b, c));
-            _composite.SetVector(_tone2Id, new Vector4(ToneShoulder, ToneExposure, ToneWhite, 0f));
+            _composite.SetVector(_tone2Id, new Vector4(ToneShoulder, ToneExposure, ToneWhite, EdgeSoft && _msaa <= 2 ? 1f : 0f));
         }
     }
 
     internal static void ApplyLook()
     {
         if (!_composite) return;
-        float sharp = Scale < 0.99f ? Sharpen : 0f;
+        float sharp = _scale < 0.99f ? Sharpen : 0f;
         foreach (var m in _mats) m.SetVector("_Post", new Vector4(Threshold, Knee, Bloom, Exposure));
         _composite.SetVector("_Post", new Vector4(Threshold, Knee, Bloom / _levels, Exposure));
         _sharp = sharp;
@@ -282,7 +296,7 @@ internal static class FlightPost
         if (Time.time >= _nextCheck)
         {
             _nextCheck = Time.time + 1f;
-            if (Screen.width != _w || Screen.height != _h) { var cam = _cam; Begin(cam); if (!On) return; }
+            if (Screen.width != _w || Screen.height != _h) { Resize(); if (!On) return; }
         }
         float sx = 0.5f, sy = 0.5f, k = 0f, rad = 0.3f;
         if (SunWorld.w > 0f)
@@ -566,6 +580,8 @@ internal static class FlightPost
         _warpWritten = false;
         _mbHave = _mbWritten = false;
         _fxWritten = false;
+        _rainWritten = false; // 作り直した材質へ、雨の値を 2 つとも送り直す
+        _rainFov = -1f;
         Array.Clear(_fxSent, 0, FxChannels);
         _beamOn = false;
         On = false;

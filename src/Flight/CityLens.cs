@@ -17,7 +17,7 @@ internal static class CityLens
     private static Camera _cam;
     private static Transform _camT, _sky;
     private static int _sw, _sh;
-    private static bool _skip;
+    private static bool _skip, _half, _stale;
     private static float _checkIn;
     private static bool _drawing = true; // カメラの enabled の控え (毎フレーム本編側を読まない)
 
@@ -93,7 +93,7 @@ internal static class CityLens
 
     internal static float Fov { set { if (_cam) _cam.fieldOfView = value; } }
 
-    // この フレームに描くか。スマホは 1 コマおきに描く。画面の大きさが変わったら描き先を作り直す (戻り値 = 作り直した)。
+    // この フレームに描くか。画質が低い時は 1 コマおきに描く。画面の大きさが変わったら描き先を作り直す (戻り値 = 作り直した)。
     // 画面の大きさは 0.2 秒ごとにだけ読む
     internal static bool Draw(bool want, float dt)
     {
@@ -103,22 +103,31 @@ internal static class CityLens
         if (_checkIn <= 0f)
         {
             _checkIn = 0.2f;
-            if (Screen.width != _sw || Screen.height != _sh) { MakeTarget(); remade = true; }
+            if (_stale || Screen.width != _sw || Screen.height != _sh) { MakeTarget(); remade = true; }
         }
         _skip = !_skip;
-        bool draw = want && (!_skip || !System.OperatingSystem.IsAndroid());
+        bool draw = want && (!_skip || !_half);
         if (draw != _drawing) { _drawing = draw; _cam.enabled = draw; }
         return remade;
     }
 
+    // 画質が変わった: 次に描く時に描き先を作り直す (使い手へは Draw の戻り値で伝わる)
+    internal static void Resize()
+    {
+        _stale = true;
+        _checkIn = 0f;
+    }
+
     private static void MakeTarget()
     {
+        _stale = false;
+        _half = FlightQuality.OuterHalfRate;
         _sw = Screen.width; _sh = Screen.height;
-        float k = System.OperatingSystem.IsAndroid() ? 0.34f : 0.6f;
+        float k = FlightQuality.OuterScale;
         int w = System.Math.Max(16, (int)(_sw * k)), h = System.Math.Max(16, (int)(_sh * k));
         var old = Target;
         var fmt = SystemInfo.IsFormatSupported(GraphicsFormat.B10G11R11_UFloatPack32, FormatUsage.Render) ? GraphicsFormat.B10G11R11_UFloatPack32 : GraphicsFormat.R8G8B8A8_UNorm;
-        Target = FlightPost.MakeRt("MrpCityLensRt", w, h, fmt, GraphicsFormat.D24_UNorm_S8_UInt, System.OperatingSystem.IsAndroid() ? 1 : 2);
+        Target = FlightPost.MakeRt("MrpCityLensRt", w, h, fmt, GraphicsFormat.D24_UNorm_S8_UInt, FlightQuality.OuterMsaa);
         _cam.targetTexture = Target;
         if (old) { old.Release(); Object.Destroy(old); }
     }

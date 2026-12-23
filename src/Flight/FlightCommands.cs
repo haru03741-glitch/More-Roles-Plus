@@ -455,7 +455,19 @@ internal static class FlightCommands
                     return;
                 case "quality":
                     {
-                        // quality <倍率 0.1〜1 | auto>: 確かめ用。見た目だけの粒の数の倍率を上書きする (auto = 端末の既定)
+                        // quality [stat] | <倍率 0.1〜1 | auto> | level <0 自動 | 1〜5> | set <画素の段 1〜5> <粒の段 1〜5> | guess <RAM> <VRAM> <コア> <幅> <高さ> <スマホ 0|1>:
+                        // 確かめ用。倍率 = 見た目だけの粒の数を上書き・level = 設定の段・set = 自動の今の段・guess = その性能の端末の始めの段
+                        int I(int k) => args.Length > k && int.TryParse(args[k], out int iv) ? iv : 0;
+                        string qop = args.Length > 1 ? args[1] : "stat";
+                        if (qop == "level") FlightQuality.DebugLevel(I(2));
+                        else if (qop == "set") FlightQuality.DebugAuto(I(2), I(3));
+                        else if (qop == "guess")
+                        {
+                            FlightQuality.Guess(I(2), I(3), I(4), I(5) * (long)I(6), I(7) != 0, out int gg, out int gc);
+                            reply($"OK flight quality guess {gg + 1}/{gc + 1}");
+                            return;
+                        }
+                        if (qop is "stat" or "level" or "set") { reply("OK flight quality " + FlightQuality.Stat() + " | " + FlightPost.Info); return; }
                         FlightQuality.Override = args.Length > 1 && float.TryParse(args[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float qv) ? qv : -1f;
                         Arena.ApplyQuality();
                         reply($"OK flight quality fx={FlightQuality.FxScale:0.00}");
@@ -477,6 +489,8 @@ internal static class FlightCommands
                             switch (n)
                             {
                                 case "scale": FlightPost.Override = ok ? f : -1f; rebuild = true; break;
+                                case "msaa": FlightPost.MsaaOverride = (int)f; rebuild = true; break;
+                                case "aa": FlightPost.EdgeSoft = f > 0.5f; break;
                                 case "thr": FlightPost.Threshold = f; break;
                                 case "knee": FlightPost.Knee = f; break;
                                 case "bloom": FlightPost.Bloom = f; break;

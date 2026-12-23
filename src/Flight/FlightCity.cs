@@ -1643,7 +1643,7 @@ internal static unsafe class FlightCity
         float mx = camX - _propX, mz = camZ - _propZ;
         if (mx * mx + mz * mz < 40f * 40f) return;
         _propX = camX; _propZ = camZ;
-        bool phone = OperatingSystem.IsAndroid();
+        bool phone = !FlightQuality.FarProps;
         float rGeo = (phone ? 650f : 950f) + PropHalfDiag, rLamp = (phone ? 1700f : 2600f) + PropHalfDiag;
         for (int i = 0; i < PropSlots.Count; i++)
         {

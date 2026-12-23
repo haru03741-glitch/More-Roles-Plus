@@ -407,7 +407,7 @@ internal static class ReportClient
 
 #if ANDROID
     // /proc/meminfo の MemTotal (kB) を MB で。読めなければ -1
-    private static long AndroidMemTotalMb()
+    internal static long AndroidMemTotalMb()
     {
         try
         {

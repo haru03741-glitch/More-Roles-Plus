@@ -87,6 +87,9 @@ internal static class Health
     // この mod の処理時間 (Ticker の入口ごと)
     public static void AddMod(long ticks) => _modTicks += ticks;
 
+    // 前のフレームでこの mod の処理に掛かった時間 (ミリ秒)
+    internal static double LastModMs { get; private set; }
+
     // Ticker.Update の先頭で毎フレーム 1 回
     public static void Frame()
     {
@@ -94,6 +97,7 @@ internal static class Health
         long mod = _modTicks;
         if (TestErrorFrames > 0) { TestErrorFrames--; UnityEngine.Debug.LogError("MRP health test error"); }
         _modTicks = 0;
+        LastModMs = mod * MsPerTick;
         if (_lastFrame == 0) { _lastFrame = now; _lastSecond = now; return; }
         double gap = (now - _lastFrame) * MsPerTick;
         _lastFrame = now;

@@ -32,7 +32,7 @@ internal static class OuterCity
     private static bool _has;
     internal static float BuildMs;
 
-    private static bool Want => Enabled && Battle.Active && !Arena.Active && MrpBundle.HullMaterials[2] && MrpBundle.FlightReady && _gen == Terrain.GameClock.TerrainGen;
+    private static bool Want => Enabled && FlightQuality.OuterOn && Battle.Active && !Arena.Active && MrpBundle.HullMaterials[2] && MrpBundle.FlightReady && _gen == Terrain.GameClock.TerrainGen;
 
     internal static void Stop()
     {
@@ -84,7 +84,7 @@ internal static class OuterCity
             if (CityLens.On || !CityLens.Ready || Time.time < _readyAt) return;
             if (!Build()) { Enabled = false; return; }
         }
-        if (_gen != Terrain.GameClock.TerrainGen || !_quad || !ReferenceEquals(CityLens.Owner, Owner)) { Stop(); return; }
+        if (_gen != Terrain.GameClock.TerrainGen || !_quad || !ReferenceEquals(CityLens.Owner, Owner) || !FlightQuality.OuterOn) { Stop(); return; }
         bool stay = Battle.Active;
         _show = FxMath.MoveTowards(_show, stay ? 1f : 0f, dt / (stay ? ShowFor : HideFor));
         if (!stay && _show <= 0f) { Stop(); return; }
