@@ -77,6 +77,7 @@ internal static class FlightTouch
         {
             Show(false);
             ResetFingers();
+            if (FlightGear.MenuOpen) leave = false; // 端末の「戻る」は設定画面を閉じるキー
             return true; // 映像や会議の間: 3D の操作は無し (指は映像を飛ばす・会議の画面へ渡す)
         }
         var hud = Vanilla.Hud;
@@ -125,7 +126,7 @@ internal static class FlightTouch
     }
 
     // 映像・会議・窓 (取引の窓・本編の Minigame = 始まりの部屋選びなど) の間は出さない
-    private static bool Usable => Arena.Active && !FilmKit.On && !MeetingHud.Instance && !OfferWindow.Open && !Minigame.Instance;
+    private static bool Usable => Arena.Active && !FilmKit.On && !MeetingHud.Instance && !OfferWindow.Open && !Minigame.Instance && !FlightGear.MenuOpen;
 
     // 3D を出た時 (Arena.Exit)
     internal static void Reset()

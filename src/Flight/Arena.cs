@@ -419,6 +419,7 @@ internal static unsafe class Arena
         FlightCine.Reset();
         Spar.OnArenaExit();
         FlightTouch.Reset();
+        FlightGear.Reset();
         for (int i = 0; i < SlotPid.Length; i++) SlotPid[i] = -1;
         _respawnAt = -1;
         FlightPost.End();
@@ -1127,7 +1128,7 @@ internal static unsafe class Arena
     private static Quaternion _mvQ;
     private static void MonsterViewCam(float dt)
     {
-        if (Input.GetKeyDown(KeyCode.V)) ToggleMonsterView();
+        if (Input.GetKeyDown(KeyCode.V) && !FlightGear.MenuOpen) ToggleMonsterView();
         float* g = stackalloc float[10];
         FlightNative.Get(_world, _local, g);
         var p = new Vector3(g[0], g[1], g[2]);
@@ -1280,8 +1281,10 @@ internal static unsafe class Arena
         if (!Active) return;
         if ((MeetingHud.Instance && !BattleMeeting.Keeps3D) || !ShipStatus.Instance || !PlayerControl.LocalPlayer || _world == IntPtr.Zero) { Exit(); return; }
         if (!_hudHidden) HideHud(true);
+        FlightGear.Tick();
         var input = FlightInput.Read(out bool leave);
         if (leave && !Battle.LocksLeave) { Exit(); return; }
+        if (leave) FlightGear.Press(); // 自分では出られない間の Esc は、普段と同じく設定
         FlightQuality.Tick(Health.LastModMs, FlightCine.On);
         CabinView.Steer(ref input);
         if (MonsterRooted && LocalModel == 1) AimToRate(ref input);

@@ -652,6 +652,7 @@ internal static class DevCommands
         TestBridge.Register("memo", "[meeting | open | line x1 y1 x2 y2 | mark <番号> x y | undo | clear] 会議の地図のメモ (自分だけ): 書いた線と印の数 / meeting = ホストの道で会議を始める・open = 会議中に地図を開く・座標はメモの層の中", (args, reply) => reply(Menu.MeetingMemo.Describe(args.Trim())));
         TestBridge.Register("update", "[state | check | fake <版> [url|file:<パス>] | press | popup | reset] メインメニューの更新ボタン: check = GitHub を見直す・fake = その版が出たことにする (file: なら手元の DLL で入れ替える)・press = ボタンを本編の押下の道で押す・reset = 知らせた版を忘れる", (args, reply) => reply(Menu.ModUpdate.Command(args.Trim())));
         TestBridge.Register("sabalert", "サボタージュの点滅と警報音 (端末ごとの設定) の状態・自前で回している数", (args, reply) => reply(Menu.SabotageAlert.Describe()));
+        TestBridge.Register("qtab", "[open | slide <0〜1> | press <番号>] 本編の設定画面の「3D の画質」のタブ (先に client menu)", (args, reply) => reply(Menu.QualityTab.Command(args.Trim())));
         TestBridge.Register("client","[設定の名前 | menu | open | close] 端末ごとの設定 (Esc の「MRP の設定」) の一覧。名前を付けるとそれを切り替える・menu = 本編の設定画面を開く・open / close = MRP の設定の板を開く / 閉じる", (args, reply) => reply(Menu.ClientOptions.Describe(args.Trim())));
         TestBridge.Register("minigame", "[sys [名前の一部] | close] 自分の終わっていない最初のタスクの端末へ移って作業画面を開く / sys = 機器の端末 (カメラなど) を開く / close = 開いている作業画面を閉じる (待ち時間が作業中に進むかの確かめ用)", (args, reply) =>
         {

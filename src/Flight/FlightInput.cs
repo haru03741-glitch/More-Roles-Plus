@@ -30,6 +30,7 @@ internal static class FlightInput
         }
         var i = new FlightNative.Input();
         if (FlightTouch.Read(ref i, ref leave)) return i;
+        if (FlightGear.MenuOpen) { leave = false; return i; } // 設定画面の間は手を離した扱い (Esc は設定画面を閉じるキー)
         float w = Screen.width, h = Screen.height;
         float r = Mathf.Min(w, h) * 0.32f;
         var m = Input.mousePosition;
@@ -41,6 +42,7 @@ internal static class FlightInput
         else if (i.Yaw < -0.05f) _lastSide = -1;
         i.Boost = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.W) ? 1 : 0;
         i.Fire = Input.GetMouseButton(0) || Input.GetKey(KeyCode.Space) ? 1 : 0;
+        if (i.Fire == 1 && FlightGear.Covers(m.x, m.y, w, h)) i.Fire = 0;
         i.Dodge = Input.GetMouseButtonDown(1) ? _lastSide : Input.GetKeyDown(KeyCode.Q) ? -1 : Input.GetKeyDown(KeyCode.E) ? 1 : 0;
         return i;
     }

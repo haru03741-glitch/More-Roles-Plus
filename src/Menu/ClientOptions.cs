@@ -16,7 +16,7 @@ namespace MoreRolesPlus.Menu;
 // 値は BepInEx の設定ファイル ([Client] 節) に残る。部屋の設定 (ホストが決めて全員に配る物) とは別
 internal static class ClientOptions
 {
-    private enum Cat { Display, Match, Ghost, Voice, Record, Flight, Quality, Other }
+    private enum Cat { Display, Match, Ghost, Voice, Record, Flight, Other }
 
     private sealed class Item
     {
@@ -104,16 +104,8 @@ internal static class ClientOptions
         Items.Add(new Item { Key = "FlightSpeedFx", Cat = Cat.Flight, Label = new Text("FlightView.SpeedFx"), Click = Flight.FlightView.NextSpeedFx, Value = Flight.FlightView.SpeedFxLabel });
         Items.Add(new Item { Key = "FlightFrame", Cat = Cat.Flight, Label = new Text("FlightView.Frame"), Click = Flight.FlightView.NextFrame, Value = Flight.FlightView.FrameLabel });
         Items.Add(new Item { Key = "FlightCenter", Cat = Cat.Flight, Entry = Flight.FlightView.Center, Label = new Text("FlightView.Center"), Changed = Flight.FlightView.Changed });
-        // 3D の戦いの画質
+        // 3D の画質の項目は、本編の設定画面のタブにある (QualityTab)
         Flight.FlightQuality.Bind(cfg);
-        Items.Add(new Item { Key = "QLevel", Cat = Cat.Quality, Label = new Text("FlightQuality.Level"), Click = Flight.FlightQuality.NextLevel, Value = Flight.FlightQuality.LevelLabel });
-        Items.Add(new Item { Key = "QTarget", Cat = Cat.Quality, Label = new Text("FlightQuality.Target"), Click = Flight.FlightQuality.NextTarget, Value = Flight.FlightQuality.TargetLabel, Visible = () => Flight.FlightQuality.Auto });
-        Items.Add(new Item { Key = "QRes", Cat = Cat.Quality, Label = new Text("FlightQuality.Resolution"), Click = Flight.FlightQuality.NextRes, Value = Flight.FlightQuality.ResLabel });
-        Items.Add(new Item { Key = "QEdge", Cat = Cat.Quality, Label = new Text("FlightQuality.Edge"), Click = Flight.FlightQuality.NextEdge, Value = Flight.FlightQuality.EdgeLabel });
-        Items.Add(new Item { Key = "QParticles", Cat = Cat.Quality, Label = new Text("FlightQuality.Particles"), Click = Flight.FlightQuality.NextFx, Value = Flight.FlightQuality.FxLabel });
-        Items.Add(new Item { Key = "QDetail", Cat = Cat.Quality, Label = new Text("FlightQuality.Detail"), Click = Flight.FlightQuality.NextDetail, Value = Flight.FlightQuality.DetailLabel });
-        Items.Add(new Item { Key = "QOuter", Cat = Cat.Quality, Label = new Text("FlightQuality.Outer"), Click = Flight.FlightQuality.NextOuter, Value = Flight.FlightQuality.OuterLabel });
-        Items.Add(new Item { Key = "QBlur", Cat = Cat.Quality, Entry = Flight.FlightQuality.MotionBlur, Label = new Text("FlightQuality.MotionBlur") });
         // その他
         Items.Add(new Item { Key = "RoleDictionary", Cat = Cat.Other, Label = new Text("RoleDictionary.Open"), Click = RoleDictionary.Open });
         Items.Add(new Item { Key = "JoinLists", Cat = Cat.Other, Label = new Text("JoinPanel.Open"), Click = JoinListPanel.Open, Visible = () => JoinListPanel.CanOpen });
@@ -140,7 +132,7 @@ internal static class ClientOptions
     private static readonly Color TabOff = new Color32(55, 58, 70, 255);
 
     // 板の中の置き場所 (板の大きさ基準)
-    private const float TabY = 1.95f, TabStep = 0.98f, TabW = 0.93f; // 8 つのタブが前の 7 つと同じ幅に収まる
+    private const float TabY = 1.95f, TabStep = 1.12f, TabW = 1.06f;
     private const float RowY = 1.2f, RowStep = 0.56f, ColX = 1.95f, ItemW = 3.75f;
 
     private static SpriteRenderer _panel; // 開いた板 (本編の設定画面の子なので画面と一緒に消える)
@@ -394,8 +386,7 @@ internal static class ClientOptions
         {
             try { it.Click?.Invoke(); }
             catch (Exception e) { Plugin.Logger.LogError($"client option {it.Key}: {e}"); }
-            if (it.Cat == Cat.Quality) Layout(); // 画質を自分で選ぶと、自動だけの項目が隠れる
-            else Paint(it);
+            Paint(it);
             return;
         }
         it.Entry.Value = !it.Entry.Value;
@@ -463,6 +454,8 @@ internal static class ClientOptionsPatch
     {
         try { ClientOptions.Build(__instance); }
         catch (Exception e) { Plugin.Logger.LogError($"client options: {e}"); }
+        try { QualityTab.Build(__instance); }
+        catch (Exception e) { Plugin.Logger.LogError($"quality tab: {e}"); }
     }
 }
 
@@ -470,9 +463,10 @@ internal static class ClientOptionsPatch
 [HarmonyPatch(typeof(OptionsMenuBehaviour), nameof(OptionsMenuBehaviour.Open))]
 internal static class ClientOptionsOpenPatch
 {
-    public static void Postfix()
+    public static void Postfix(OptionsMenuBehaviour __instance)
     {
-        try { ClientOptions.OnMenuClosed(); }
+        Flight.FlightGear.Opened(__instance);
+        try { ClientOptions.OnMenuClosed(); QualityTab.Arrange(); }
         catch (Exception e) { Plugin.Logger.LogError($"client options: {e}"); }
     }
 }

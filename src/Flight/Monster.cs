@@ -184,7 +184,7 @@ internal static unsafe class Monster
         bool atk = !grip && !flinched && !busy && (now < _forceAtkUntil || input.Fire != 0); // 撃つ入力 = 左クリック / Space (FlightInput が読んだ物)
         input.Fire = 0;
         if (atk && !_atkPrev) { _atkAt = now; _atkMode = 1; }
-        bool tongueKey = !busy && (ForceTongue || (!Spar.Pilot && Input.GetKeyDown(KeyCode.F)));
+        bool tongueKey = !busy && (ForceTongue || (!Spar.Pilot && !FlightGear.MenuOpen && Input.GetKeyDown(KeyCode.F)));
         ForceTongue = false;
         if (_atkMode == 1 && atk && now - _atkAt >= TapMax && _tongueAt < 0 && now >= _tongueReady)
         {

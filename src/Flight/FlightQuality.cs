@@ -330,23 +330,24 @@ internal static class FlightQuality
     private static string T(string key) => new Text("FlightQuality." + key).ToString();
     private static string LevelName(int i) => T(i switch { 0 => "VeryLow", 1 => "Low", 2 => "Normal", 3 => "High", _ => "VeryHigh" });
 
-    internal static void NextLevel() => Next(_level, Levels + 1);
+    internal static int LevelIndex => Pick(_level, Levels + 1); // 0 = 自動
+    internal static void SetLevel(int v) { _level.Value = Math.Clamp(v, 0, Levels); Changed(); }
     internal static string LevelLabel() => Auto ? new Text("FlightQuality.AutoNow").With("level", LevelName(Level)).ToString() : LevelName(Level);
     internal static void NextTarget() => Next(_target, TargetFps.Length);
     internal static string TargetLabel() => TargetFps[Pick(_target, TargetFps.Length)] + "fps";
     internal static void NextRes() => Next(_res, ResK.Length);
     internal static string ResLabel() => Pick(_res, ResK.Length) is > 0 and var i ? (int)Math.Round(ResK[i] * 100f) + "%" : T("Follow");
     internal static void NextEdge() => Next(_edge, EdgeK.Length);
-    internal static string EdgeLabel() => Pick(_edge, EdgeK.Length) switch { 1 => T("EdgeLight"), 2 => "2x", 3 => "4x", _ => T("Follow") };
+    internal static string EdgeLabel() => Pick(_edge, EdgeK.Length) switch { 1 => T("Low"), 2 => T("Normal"), 3 => T("High"), _ => T("Follow") };
     internal static void NextFx() => Next(_fx, FxPick.Length);
-    internal static string FxLabel() => T(Pick(_fx, FxPick.Length) switch { 1 => "Few", 2 => "Normal", 3 => "Many", _ => "Follow" });
+    internal static string FxLabel() => T(Pick(_fx, FxPick.Length) switch { 1 => "Low", 2 => "Normal", 3 => "High", _ => "Follow" });
     internal static void NextDetail() => Next(_detail, 3);
-    internal static string DetailLabel() => T(Pick(_detail, 3) switch { 1 => "Simple", 2 => "Fine", _ => "Follow" });
+    internal static string DetailLabel() => T(Pick(_detail, 3) switch { 1 => "Low", 2 => "High", _ => "Follow" });
     internal static void NextOuter() => Next(_outer, 4);
-    internal static string OuterLabel() => T(Pick(_outer, 4) switch { 1 => "None", 2 => "Rough", 3 => "Fine", _ => "Follow" });
+    internal static string OuterLabel() => T(Pick(_outer, 4) switch { 1 => "None", 2 => "Low", 3 => "High", _ => "Follow" });
 
     // 確かめ用 (bridge): 段を直接選ぶ (0 = 自動)・自動の段を置く・今の値
-    internal static void DebugLevel(int v) { _level.Value = Math.Clamp(v, 0, Levels); Changed(); }
+    internal static void DebugLevel(int v) => SetLevel(v);
     internal static void DebugAuto(int gpu, int cpu) { Start(); _level.Value = 0; Set(gpu - 1, cpu - 1); }
     internal static string Stat() => string.Create(CultureInfo.InvariantCulture,
         $"level={(Auto ? "auto" : "set")}:{Level + 1}/{CpuLevel + 1} scale={SceneScale(Screen.height):0.00} msaa={Msaa} fx={FxScale:0.00} detail={Detail:0} outer={(OuterOn ? OuterScale : 0f):0.00} good={_good}/{_need} changes={Changes} played={_played:0} stuck={_stuck} seen={_seen} learned={_learned?.Value}");

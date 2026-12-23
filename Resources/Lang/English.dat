@@ -2553,29 +2553,24 @@ FlightView.FrameOuter: Outer
 FlightView.FrameCross: Outer + center lines
 FlightView.FrameAll: All
 FlightView.Center: Center mark
-ClientOptions.CatQuality: 3D quality
+FlightQuality.Tab: 3D Quality
+FlightQuality.More: Advanced
 FlightQuality.Level: Quality
 FlightQuality.AutoNow: Auto ({level})
-FlightQuality.VeryLow: Very low
+FlightQuality.VeryLow: Very Low
 FlightQuality.Low: Low
-FlightQuality.Normal: Normal
+FlightQuality.Normal: Medium
 FlightQuality.High: High
-FlightQuality.VeryHigh: Very high
-FlightQuality.Target: Auto frame rate goal
-FlightQuality.Resolution: Render resolution
-FlightQuality.Edge: Edge smoothing
-FlightQuality.EdgeLight: Light
-FlightQuality.Particles: Sparks and debris
-FlightQuality.Few: Few
-FlightQuality.Many: Many
-FlightQuality.Detail: Cracks and damage
-FlightQuality.Simple: Simple
-FlightQuality.Fine: Fine
-FlightQuality.Outer: City outside the ship
-FlightQuality.None: None
-FlightQuality.Rough: Rough
-FlightQuality.Follow: Match quality
-FlightQuality.MotionBlur: Motion blur in films
+FlightQuality.VeryHigh: Very High
+FlightQuality.Target: Target Frame Rate
+FlightQuality.Resolution: Resolution Scale
+FlightQuality.Edge: Anti-Aliasing
+FlightQuality.Particles: Effects
+FlightQuality.Detail: Damage Detail
+FlightQuality.Outer: Background City
+FlightQuality.None: Off
+FlightQuality.Follow: Auto
+FlightQuality.MotionBlur: Motion Blur
 Abyss.Name: Encoffiner
 Abyss.Blurb: Gather sacrifices and call the abyss
 Abyss.Summary: An Impostor who takes nearby players as sacrifices instead of killing.

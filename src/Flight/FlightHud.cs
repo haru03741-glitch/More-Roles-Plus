@@ -46,6 +46,8 @@ internal static class FlightHud
         }
         bool abyss = (Spar.On && !Spar.Pilot) || Battle.LocalIsAbyss;
         FlightHijack.Tick(abyss ? FlightHijack.Off : FlightHijack.Seat, Time.time);
+        // 残り時間などの字は設定画面より手前に描かれるので、開いている間は隠す
+        if (FlightGear.MenuOpen) { if (_shown) Show(false); return; }
         if (!_top && !Build()) return;
         if (!_shown || abyss != _asAbyss)
         {

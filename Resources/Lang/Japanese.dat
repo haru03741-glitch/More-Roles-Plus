@@ -2553,29 +2553,24 @@ FlightView.FrameOuter: 外枠
 FlightView.FrameCross: 外枠と中央線
 FlightView.FrameAll: すべて
 FlightView.Center: 中央の印
-ClientOptions.CatQuality: 3D の画質
+FlightQuality.Tab: 3D の画質
+FlightQuality.More: 詳細設定
 FlightQuality.Level: 画質
 FlightQuality.AutoNow: 自動 ({level})
-FlightQuality.VeryLow: とても低い
-FlightQuality.Low: 低い
-FlightQuality.Normal: 普通
-FlightQuality.High: 高い
-FlightQuality.VeryHigh: とても高い
-FlightQuality.Target: 自動で目指すなめらかさ
-FlightQuality.Resolution: 描く解像度
-FlightQuality.Edge: 輪郭のなめらかさ
-FlightQuality.EdgeLight: 軽い
-FlightQuality.Particles: 火花と破片
-FlightQuality.Few: 少なめ
-FlightQuality.Many: 多め
-FlightQuality.Detail: ひびと傷
-FlightQuality.Simple: 簡単
-FlightQuality.Fine: 細かい
-FlightQuality.Outer: 船の外の街
-FlightQuality.None: なし
-FlightQuality.Rough: 粗い
-FlightQuality.Follow: 画質に合わせる
-FlightQuality.MotionBlur: 映像の動きのぼけ
+FlightQuality.VeryLow: 最低
+FlightQuality.Low: 低
+FlightQuality.Normal: 中
+FlightQuality.High: 高
+FlightQuality.VeryHigh: 最高
+FlightQuality.Target: 目標フレームレート
+FlightQuality.Resolution: 解像度スケール
+FlightQuality.Edge: アンチエイリアス
+FlightQuality.Particles: エフェクト
+FlightQuality.Detail: ダメージ表現
+FlightQuality.Outer: 背景の街
+FlightQuality.None: オフ
+FlightQuality.Follow: 自動
+FlightQuality.MotionBlur: モーションブラー
 Abyss.Name: 納棺師
 Abyss.Blurb: 生贄を集め、深淵を呼べ
 Abyss.Summary: キルの代わりに、近くの人を生贄として囚えるインポスターです。

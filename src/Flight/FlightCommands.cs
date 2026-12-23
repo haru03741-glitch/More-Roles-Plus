@@ -586,7 +586,7 @@ internal static class FlightCommands
                             FlightTouch.SynT = G(5);
                             FlightTouch.SynStart = true;
                         }
-                        reply("OK flight " + FlightTouch.Stat() + $" force={(FlightTouch.ForceShow ? 1 : 0)}");
+                        reply("OK flight " + FlightTouch.Stat() + $" force={(FlightTouch.ForceShow ? 1 : 0)} " + FlightGear.Stat());
                         return;
                     }
                 case "dodge":
