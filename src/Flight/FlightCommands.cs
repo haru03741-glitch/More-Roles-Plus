@@ -582,9 +582,9 @@ internal static class FlightCommands
                     return;
                 case "input":
                     {
-                        if (args.Length < 8) { reply("ERR flight input <pitch> <yaw> <roll> <fire> <boost> <brake> <sec>"); return; }
+                        if (args.Length < 8) { reply("ERR flight input <pitch> <yaw> <roll> <fire> <boost> <brake> <sec> [dodge]"); return; }
                         float F(int k) => float.Parse(args[k], CultureInfo.InvariantCulture);
-                        FlightInput.Forced = new FlightNative.Input { Pitch = F(1), Yaw = F(2), Roll = F(3), Fire = (int)F(4), Boost = (int)F(5), Brake = (int)F(6) };
+                        FlightInput.Forced = new FlightNative.Input { Pitch = F(1), Yaw = F(2), Roll = F(3), Fire = (int)F(4), Boost = (int)F(5), Brake = (int)F(6), Dodge = args.Length > 8 ? (int)F(8) : 0 };
                         FlightInput.ForcedT = F(7);
                         reply("OK flight input");
                         return;

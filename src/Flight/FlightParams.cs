@@ -45,6 +45,8 @@ internal static class FlightParams
         ("boltBldMul", 0.25f),
         // 煙・土煙・火の玉の描き方 (1 = 流体シミュレーションを焼いた連番・0 = 前の球の描き方。確かめの見比べ用)
         ("smokeLook", 1f),
+        // 突進にはね飛ばされる: 飛ばす速さ (強さ 1 あたり)・勢いが減る割合 (1/秒・小さいほど遠くへ飛ぶ)・宙を飛んでいる秒 (横転で早く立て直せる)
+        ("ramLaunch", 640f), ("ramDrag", 1.9f), ("ramTime", 1.1f),
     };
 
     internal static readonly float[] Values = MakeValues();

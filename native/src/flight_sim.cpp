@@ -3121,8 +3121,24 @@ static int DebColor(World* w, int model, const uint8_t*& c0, const uint8_t*& c1)
     return 5;
 }
 
+// 重い一撃で機体がきりもみになる (描く姿だけ)。d = 押された向き (船の中の軸)・w = 角速度 (rad/秒)・hold = 勢いのまま回る秒。
+// 押された向きへ前後につんのめる回りを主に、横転を混ぜる (1 本の軸で回ると、投げられた物でなく技の回転に見える)
+static void Ragdoll(World* w, Ship& s, V3 d, float spin, float hold)
+{
+    V3 ax = norm(cross(v3(0, 1, 0), d), v3(1, 0, 0));
+    float side = d.x >= 0 ? 1.0f : -1.0f;
+    V3 a = norm(ax * 0.8f + v3(0, 0, side * 0.75f) + v3(rr(w, -0.25f, 0.25f), rr(w, -0.35f, 0.35f), rr(w, -0.2f, 0.2f)), ax);
+    V3 v = ld(s.ragW) + a * spin;
+    float l = len(v);
+    if (l > 22.0f) v = v * (22.0f / l);
+    st(s.ragW, v);
+    if (!s.ragOn) { s.ragOn = 1; s.ragQ[0] = s.ragQ[1] = s.ragQ[2] = 0; s.ragQ[3] = 1; }
+    s.ragT = fmaxf(s.ragT, hold);
+}
+
 // 大きな一撃 (化物の噛みつき・舌) を受けた船: 当たった側で外板が裂けて欠片が飛び、中の空気が白く噴き出し、
-// ちぎれた破片が燃えながら離れる。船は当たった向きへ押されて大きく揺れる (push = 自分の船なら本当に押し出す)
+// ちぎれた破片が燃えながら離れる。船は当たった向きへ押されて大きく揺れる (push = 自分の船なら本当に押し出す・
+// 4 のビット = 突進にはね飛ばされた (dir は飛ばす向き))
 void FxBreach(World* w, int idx, V3 dir, float power, int push)
 {
     Ship& s = w->ship[idx];
@@ -3199,10 +3215,10 @@ void FxBreach(World* w, int idx, V3 dir, float power, int push)
     st(s.knockV, ld(s.knockV) + dir * (18.0f * k));
     const float* P = w->prm;
     bool launch = (push & 1) != 0, mine = (push & 3) != 0;
-    bool heavy = power >= 0.8f;
-    // 重い一撃は機体が前後の軸で回る (右から押されたら右へ転がる)。自分の船は止めの後に入れる
+    bool heavy = power >= 0.8f, ram = (push & 4) != 0;
+    // 重い一撃は機体がきりもみになる (右へ押されたら右へ転がる)。自分の船は止めの後に入れる
     float side = dot(ld_, v3(1, 0, 0)) >= 0 ? 1.0f : -1.0f;
-    if (heavy && !launch && s.model != 1) s.tumbleV += side * P[PStrikeSpin] * k;
+    if (heavy && !launch && s.model != 1) Ragdoll(w, s, ld_, P[PStrikeSpin] * k, ram ? P[PRamTime] : 0.35f);
     if (heavy && s.model != 1)
     {
         // 剥がれた外板と火花が、押された向きへ尾を引いて散る
@@ -3217,10 +3233,11 @@ void FxBreach(World* w, int idx, V3 dir, float power, int push)
     if (launch)
     {
         // 当たった瞬間は震えて止まり、その後に押し出す (押す速さは毎秒 5 の割合で減るので、動く距離 = 速さ / 5)
-        st(s.strikeV, dir * (P[PStrikeLaunch] * k));
+        st(s.strikeV, dir * ((ram ? P[PRamLaunch] : P[PStrikeLaunch]) * k));
+        s.ramNext = ram ? 1 : 0;
         s.strikeK = k * side;
         s.strikeT = fmaxf(P[PStrikeStop], 1e-3f);
-        w->shake += 0.9f * k;
+        w->shake += (ram ? 1.6f : 0.9f) * k;
     }
     else if (mine)
     {
@@ -3508,12 +3525,15 @@ static void CityShipAt(World* w, Ship& s, int idx, V3& p, Q4& q, float dt, V3 wa
         float k = clampf(impact / (P[PBoost] > 1 ? P[PBoost] : 1), 0, 1);
         // 壁が押し返す撃力 (質量 1 あたり): 垂直な速さを打ち消して係数の分だけ跳ね返る。
         // 斜めに当たった分は摩擦で壁に沿う速さが減る (撃力 × 摩擦係数まで)。触れ続けている間は跳ね返らない
-        float e = fresh ? P[PCrashBounce] : 0.0f;
+        // はね飛ばされた勢いで当たった船は、擦って止まらずに跳ねてまた回る
+        bool flung = s.ramT > 0;
+        float e = fresh ? (flung ? 0.45f : P[PCrashBounce]) : 0.0f;
         float jn = (1.0f + e) * impact;
         V3 vt = v - n * vn;
         float vtl = len(vt);
         V3 J = n * jn;
-        if (fresh && vtl > 1e-4f) J = J - vt * (fminf(P[PCrashFriction] * jn, vtl) / vtl);
+        if (fresh && vtl > 1e-4f) J = J - vt * (fminf(P[PCrashFriction] * (flung ? 0.3f : 1.0f) * jn, vtl) / vtl);
+        if (flung && fresh && impact > P[PCrashSpeed]) Ragdoll(w, s, rot(Q4{ -q.x, -q.y, -q.z, q.w }, n), 9.0f * k, 0.5f);
         V3 v2 = v + J + wallV; // 世界の速さへ戻す (壁に押された分が残る)
         if (fresh)
         {
@@ -4563,7 +4583,7 @@ static void BodyShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
     for (int j = 0; j < m.sphN; j++) { sc[j] = p + rot(q, ld(m.sph[j].c)); sr[j] = m.sph[j].r; }
     float deep; V3 n, hp;
     if (!BodyTouch(w, o, p, m.bound, sc, sr, m.sphN, deep, n, hp)) return;
-    bool fresh = s.bodyT <= 0;
+    bool fresh = s.bodyT <= 0, flung = s.ramT > 0 || s.strikeT > 0;
     s.bodyT = 0.25f;
     p = p + n * fminf(deep, BodyPushMax);
     V3 fwd = rot(q, v3(0, 0, 1)), bodyV = ld(o.v);
@@ -4575,14 +4595,21 @@ static void BodyShip(World* w, Ship& s, int idx, V3& p, Q4& q, float dt)
     V3 vt = v - n * vn;
     float vtl = len(vt);
     V3 J = n * jn;
-    if (fresh && vtl > 1e-4f) J = J - vt * (fminf(P[PCrashFriction] * jn, vtl) / vtl);
+    if (fresh && !flung && vtl > 1e-4f) J = J - vt * (fminf(P[PCrashFriction] * jn, vtl) / vtl);
     V3 v2 = v + J + bodyV;
+    // 突進してくる体に押された船は、正面に張り付いたまま運ばれず横へこぼれる
+    float bl = len(bodyV);
+    if (bl > 100.0f)
+    {
+        V3 bd = bodyV * (1.0f / bl), out = rel - bd * dot(rel, bd);
+        v2 = v2 + norm(out, rot(q, v3(1, 0, 0))) * (900.0f * dt);
+    }
     s.speed = clampf(dot(v2, fwd), 0, s.speed);
     st(s.bumpV, v2 - fwd * s.speed);
     s.slipV[0] = s.slipV[1] = s.slipV[2] = 0;
     // 触れている間は機首が体に沿う向きへ回る (押しつけたまま止まらない)
     V3 tf = fwd - n * dot(fwd, n);
-    if (dot(fwd, n) < 0)
+    if (!flung && dot(fwd, n) < 0)
     {
         if (dot(tf, tf) < 0.01f) tf = rot(q, v3(0, 1, 0)) - n * dot(rot(q, v3(0, 1, 0)), n);
         tf = norm(tf, fwd);
@@ -4649,24 +4676,29 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
 
     float inPitch = clampf(in.pitch, -1, 1), inYaw = clampf(in.yaw, -1, 1), inRoll = clampf(in.roll, -1, 1);
     if (s.thrownT > 0) s.thrownT -= dt;
+    if (s.ramT > 0) s.ramT -= dt;
     if (s.strikeT > 0)
     {
         s.strikeT -= dt;
         if (s.strikeT <= 0)
         {
             float k = fabsf(s.strikeK), side = s.strikeK >= 0 ? 1.0f : -1.0f;
-            st(s.bumpV, ld(s.bumpV) + ld(s.strikeV));
-            s.tumbleV += side * P[PStrikeSpin] * k;
+            bool ram = s.ramNext != 0;
+            s.ramNext = 0;
+            // 突進: 推力が途切れ、体に押されていた速さごと飛ばす向きへ入れ替わる
+            st(s.bumpV, ram ? ld(s.strikeV) : ld(s.bumpV) + ld(s.strikeV));
+            if (ram) { s.ramT = P[PRamTime]; s.speed *= 0.2f; s.slipV[0] = s.slipV[1] = s.slipV[2] = 0; }
+            Ragdoll(w, s, rot(Q4{ -q.x, -q.y, -q.z, q.w }, norm(ld(s.strikeV), v3(0, 0, 1))), P[PStrikeSpin] * k, ram ? P[PRamTime] : 0.35f);
             // 機首も本当に振られる (狙いが外れる)。舵を奪いすぎないよう 3 rad/s まで
             s.yawV = clampf(s.yawV + side * 1.5f * k, -3.0f, 3.0f);
             s.pitchV = clampf(s.pitchV + (rnd(w) - 0.5f) * 1.6f * k, -3.0f, 3.0f);
-            s.stagger = P[PStrikeStagger] * k;
-            s.thrownT = 1.2f;
+            s.stagger = fmaxf(P[PStrikeStagger] * k, s.ramT);
+            s.thrownT = 1.2f + s.ramT;
             float ck = clampf(P[PShakeK], 0, 1) * P[PStrikeCam];
             V3 d = norm(ld(s.strikeV), v3(0, 0, 1));
             st(w->camKickV, ld(w->camKickV) + d * (150.0f * k * ck));
             w->camRollV += side * 1.5f * k * ck;
-            w->camLoose = 0.55f * (ck > 0 ? 1.0f : 0.0f);
+            w->camLoose = (ram ? 1.1f : 0.55f) * (ck > 0 ? 1.0f : 0.0f);
             w->camFov += 7.0f * k * ck;
             w->shake += 1.2f * k;
         }
@@ -4678,6 +4710,8 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
         inPitch *= a; inYaw *= a; inRoll *= a;
         s.stagger -= dt;
     }
+    // はね飛ばされた船は姿勢制御で水平へ戻る (上下を見失ったまま操縦を返さない)
+    if (s.ramT > 0) inRoll = clampf(right.y * 1.5f + (up.y < 0 ? (right.y >= 0 ? 0.6f : -0.6f) : 0.0f), -1, 1);
     // 場の外に出たら中へ向けて自動で曲げる (操作は効かない)
     float distC = len(p);
     if (distC > P[PArena])
@@ -4731,7 +4765,8 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
     {
         s.dodgeT = P[PDodgeTime];
         // 吹き飛ばされている最中の横転は立て直し (舵が戻り、回りが収まる)
-        s.stagger = 0; s.tumbleV *= 0.25f;
+        s.stagger = 0; s.ragT = 0; st(s.ragW, ld(s.ragW) * 0.25f);
+        s.ramT = 0; // 勢いも殺す (飛ばされる距離が縮む)
         s.dodgeDir = wantDodge > 0 ? 1 : -1;
         s.grazed = 0;
         s.dodgeCd = P[PDodgeCool];
@@ -4809,7 +4844,7 @@ void StepLocal(World* w, Ship& s, int idx, const Input& in, float dt)
     // ぶつかって跳ね返る速さ (すぐ減る)
     V3 bump = ld(s.bumpV);
     v = v + bump;
-    st(s.bumpV, bump * expf(-5.0f * dt));
+    st(s.bumpV, bump * expf(-(s.ramT > 0 ? P[PRamDrag] : 5.0f) * dt));
     st(s.slipV, slip);
     // 化物の力の風: 船を流し、乱れで機体を揺さぶる。速さ (s.speed) へは入れない = 壁への当たりの強さと傷みは風で増えない。
     // 動きの速さ (s.v) には入る (遠くの画面の先読みと弾の初速は実際の動きに合わせる)
@@ -5136,6 +5171,17 @@ void Camera(World* w, int local, float dt)
         // 吹き飛ばされた直後はカメラが置いていかれ、船が画面の中を飛んでいく
         float loose = clampf(w->camLoose / 0.55f, 0, 1);
         cp = lerp(cp, want, 1.0f - expf(-P[PCamLag] * (1.0f - 0.8f * loose) * dt));
+        // 突進にはね飛ばされた船は速いので、置いていかれても船の姿が読める距離までにする
+        if (loose > 0 || s.ramT > 0)
+        {
+            V3 gap = cp - want;
+            float gl = len(gap), gm = P[PCamDist] * 1.5f;
+            if (gl > gm) cp = want + gap * (gm / gl);
+            // 手前へ飛んできた船がカメラを突き抜けない
+            V3 sep = cp - p;
+            float sl = len(sep), sm = P[PCamDist] * 0.9f;
+            if (sl < sm) cp = p + norm(sep, want - p) * sm;
+        }
     }
     if (w->camLoose > 0) w->camLoose -= dt;
     for (int k = 0; k < 3; k++) Spring(w->camKick[k], w->camKickV[k], 0, 9.0f, 0.5f, dt);
@@ -5152,6 +5198,12 @@ void Camera(World* w, int local, float dt)
     float steerX = s.sig[SgYaw], steerY = s.sig[SgPitch];
     V3 lu = (s.anchored && P[PAnchorCam] < 0.999f) ? v3(0, 1, 0) : cu;
     V3 cr = norm(cross(lu, cf), right);
+    // 突進にはね飛ばされた間は、前でなく飛んでいく船そのものを見る (前を見たままだと船が画面の外へ出る)
+    if (s.ramT > 0 || w->camRam > 0.001f)
+    {
+        w->camRam = approach(w->camRam, s.ramT > 0.25f ? 1.0f : 0.0f, s.ramT > 0.25f ? 14.0f : 4.0f, dt);
+        lookK *= 1.0f - 0.92f * w->camRam * clampf(P[PShakeK], 0, 1);
+    }
     V3 look = p + cf * (P[PCamLook] * sizeK * lookK) + (cr * steerX + lu * steerY) * (P[PCamSteer] * sizeK);
     Q4 cq = qlook(look - cp, lu);
     st(w->camP, cp);
@@ -5197,15 +5249,20 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
         Spring(s.jolt[k], s.joltV[k], 0, P[PJoltFreq], P[PJoltDamp], dt);
         Spring(s.knock[k], s.knockV[k], 0, P[PJoltFreq], P[PJoltDamp] > 1 ? P[PJoltDamp] : 1.0f, dt);
     }
-    if (s.tumble != 0 || s.tumbleV != 0)
+    if (s.ragOn && dt > 0)
     {
-        s.tumble += s.tumbleV * dt;
-        s.tumbleV *= expf(-2.2f * dt);
-        float av = fabsf(s.tumbleV);
+        V3 rw = ld(s.ragW);
+        float av = len(rw);
+        Q4 rq = ldq(s.ragQ);
+        if (av > 1e-4f) rq = qnorm(qmul(qaxis(rw * (1.0f / av), av * dt), rq));
+        // 勢いのある間はほとんど減らずに回り、その後は姿勢制御が効いて収まる
+        s.ragT = s.ragT > dt ? s.ragT - dt : 0;
+        rw = rw * expf(-(s.ragT > 0 ? 0.6f : 3.5f) * dt);
         if (av > 3.0f)
         {
-            // 回っている間は裂け目から火花が散り続ける
+            // 回っている間は裂け目から火花が散り、黒い煙を引き続ける (煙の筋で飛ばされた道が読める)
             static const uint8_t tr0[4] = { 255, 215, 150, 0 }, tr1[4] = { 255, 90, 30, 0 };
+            static const uint8_t sm0[4] = { 46, 42, 44, 150 }, sm1[4] = { 20, 18, 20, 0 };
             s.trailAcc += dt * 3.0f * av;
             V3 tp = ld(s.p), tv = ld(s.v);
             float tb = w->model[s.model].bound;
@@ -5213,16 +5270,21 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
             {
                 s.trailAcc -= 1.0f;
                 Emit(w, 1, tp + rdir(w) * (tb * 0.35f), tv * 0.3f + rdir(w) * rr(w, 20, 60), rr(w, 0.3f, 0.7f), 0.5f, 0.2f, 2.5f, tr0, tr1);
+                if (rnd(w) < 0.6f)
+                    Emit(w, 7, tp + rdir(w) * (tb * 0.25f), tv * 0.12f + rdir(w) * rr(w, 2, 8), rr(w, 0.9f, 1.7f), rr(w, 2.5f, 4.0f), rr(w, 8, 14), 1.2f, sm0, sm1, rr(w, 0, 0.12f));
             }
         }
         else
         {
-            // 遅くなったら一番近い水平の姿へ収める
-            float tgt = roundf(s.tumble / (2 * Pi)) * (2 * Pi);
-            s.tumble = tgt + (s.tumble - tgt) * expf(-5.0f * dt);
-            s.tumbleV *= expf(-6.0f * dt);
-            if (fabsf(s.tumble - tgt) < 0.003f && av < 0.05f) { s.tumble = 0; s.tumbleV = 0; }
+            // 遅くなったら近い方の回りで元の姿へ戻す
+            Q4 id = { 0, 0, 0, 1 };
+            if (rq.w < 0) rq = Q4{ -rq.x, -rq.y, -rq.z, -rq.w };
+            rq = qslerp(rq, id, 1.0f - expf(-5.0f * dt));
+            rw = rw * expf(-6.0f * dt);
+            if (rq.w > 0.99999f && av < 0.05f) { s.ragOn = 0; rw = v3(0, 0, 0); s.trailAcc = 0; }
         }
+        st(s.ragW, rw);
+        stq(s.ragQ, rq);
     }
     // 真っすぐの間も姿勢を保つ噴射の小さなぶれ (曲がっている間は消える)
     s.idleT += dt;
@@ -5346,7 +5408,8 @@ void DrawPose(World* w, Ship& s, int idx, float dt)
     }
     float lean = s.anchored ? 0.0f : s.lean; // 根を張った形の体は上下を向かない (上下は照準と技の向きだけ)
     Q4 d = qmul(qaxis(v3(0, 1, 0), dyaw + s.jolt[1] + s.lagYaw + headYaw), qaxis(v3(1, 0, 0), -lean + swayP + s.jolt[0] - rearRad));
-    d = qmul(d, qaxis(v3(0, 0, 1), s.bank + spin + swayR + s.jolt[2] + s.tumble));
+    d = qmul(d, qaxis(v3(0, 0, 1), s.bank + spin + swayR + s.jolt[2]));
+    if (s.ragOn) d = qmul(ldq(s.ragQ), d);
     stq(s.poseQ, qnorm(qmul(q, d)));
     stq(s.drawQ, ldq(s.poseQ));
 }

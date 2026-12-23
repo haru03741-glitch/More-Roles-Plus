@@ -52,6 +52,7 @@ enum Param
     PAnchorAim, PAnchorAimResp, PAnchorCam,
     PStrikeLaunch, PStrikeSpin, PStrikeStop, PStrikeStagger, PStrikeCrash, PStrikeCam,
     PBoltBldMul, PSmokeLook,
+    PRamLaunch, PRamDrag, PRamTime,
     ParamCount
 };
 
@@ -221,7 +222,10 @@ struct Ship
     int32_t chargeSide;          // 溜めで首を傾ける向き (±1・溜めのたびに替わる)
     // 化物の技で吹き飛ばされる: 当たった瞬間は震えて止まり (strikeT)、その後に押し出しと回りが入る
     float strikeT, strikeK, strikeV[3]; // 押し出しまでの残り・強さ・押し出す速さ (世界の向き)
-    float tumble, tumbleV;       // 吹き飛ばされて機体が回る角度と速さ (前後の軸・描く姿だけ)
+    // 吹き飛ばされた機体のきりもみ (描く姿だけ・船の中の軸): 向きのずれ・角速度・勢いのまま回り続ける残り。ragOn = 0 なら出していない
+    float ragQ[4], ragW[3], ragT; int32_t ragOn;
+    float ramT;                  // 突進にはね飛ばされて宙を飛んでいる残り (勢いがすぐには減らず、ビルで跳ねる・自分の船だけ)
+    int32_t ramNext;             // 次の押し出しは突進のはね飛ばし
     float stagger;               // 舵が効きにくい残り (横転で立て直せる)
     float thrownT;               // 吹き飛ばされている残り (この間にビルへ当たった傷は軽い)
     float trailAcc;              // 回っている間に散る火花の端数
@@ -360,6 +364,7 @@ struct World
     float camSide;                  // 根を張った化物が柱を溜めて吐く間、カメラが横へ回り込んでいる量 (-1..1)
     // 自分の船が吹き飛ばされた時のカメラ: 押された向きへの揺り戻し・傾き・船を追う遅れ (残り秒)
     float camKick[3], camKickV[3], camRoll, camRollV, camLoose;
+    float camRam;                   // 突進にはね飛ばされた船そのものを見ている割合 (0..1)
     // 台本どおりの映像: 軌道の表 (カメラと船の姿勢を決まった刻みで並べた物) を読んで動かす。表は World が写しを持つ
     uint8_t* cine; int32_t cineLen;
     int32_t cineOn;                 // 0 = 無し / 1 = 再生 / 2 = 止めて同じ時刻を見せ続ける

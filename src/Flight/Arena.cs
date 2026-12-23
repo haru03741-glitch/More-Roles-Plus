@@ -1745,7 +1745,8 @@ internal static unsafe class Arena
 
     // 化物の技が当たった船 (pid = 受けた人・from = 化物の人): 当たった側が裂け、化物から離れる向きへ押されて揺れる。
     // push = 自分の船を本当に押し出す (受けた本人の画面だけ)
-    internal static void StrikeImpact(int pid, int from, float power, bool push, int kind)
+    // ram = 突進にはね飛ばされた (突進の線の外へ飛び、きりもみになる)
+    internal static void StrikeImpact(int pid, int from, float power, bool push, int kind, bool ram = false)
     {
         if (!Active || _world == IntPtr.Zero) return;
         var lp = PlayerControl.LocalPlayer;
@@ -1758,7 +1759,8 @@ internal static unsafe class Arena
         if (l < 1e-3f) return;
         float* d = stackalloc float[3] { dx / l, dy / l, dz / l };
         // 1 = 自分の船を押し出す・2 = 押し出さないが自分の船 (画面が揺れて傾く)
-        FlightNative.Breach(_world, ts, d, power, push ? 1 : pid == me ? 2 : 0);
+        if (ram) RamDir(a, d);
+        FlightNative.Breach(_world, ts, d, power, (push ? 1 : pid == me ? 2 : 0) | (ram ? 4 : 0));
         // 技ごとの船体の音: 船に乗る人には中で聞く音・ほかの人 (化物の人) には当たった所から届くこもった音
         FlightSound.Struck(kind, power > 1f ? 1f : 0.6f + 0.4f * power, pid == me, push, a[0], a[1], a[2]);
     }
@@ -1897,7 +1899,7 @@ internal static unsafe class Arena
     }
 
     // 船側の練習戦: 自分の船が相手の化物 (番号 from) の技を受けた。化物から離れる向きへ裂けて揺れ、push なら本当に押し出される
-    internal static void SparStruck(int from, float power, bool push, int kind)
+    internal static void SparStruck(int from, float power, bool push, int kind, bool ram = false)
     {
         if (!Active || _world == IntPtr.Zero || from < 0 || from == _local || ShipT[from] is null) return;
         float* a = _shipOut + _local * 8, b = _shipOut + from * 8;
@@ -1905,10 +1907,17 @@ internal static unsafe class Arena
         float l = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
         if (l < 1e-3f) return;
         float* d = stackalloc float[3] { dx / l, dy / l, dz / l };
-        FlightNative.Breach(_world, _local, d, power, push ? 1 : 2);
+        if (ram) RamDir(a, d);
+        FlightNative.Breach(_world, _local, d, power, (push ? 1 : 2) | (ram ? 4 : 0));
         FlightSound.Struck(kind, power > 1f ? 1f : 0.6f + 0.4f * power, true, push);
     }
-    internal static void SparImpact(int slot, float power, int kind)
+
+    private static void RamDir(float* ship, float* d)
+    {
+        if (Lunge.ThrowDir(ship[0], ship[1], ship[2], out float x, out float y, out float z)) { d[0] = x; d[1] = y; d[2] = z; }
+    }
+
+    internal static void SparImpact(int slot, float power, int kind, bool ram = false)
     {
         if (!Active || _world == IntPtr.Zero || slot < 0 || slot == _local || ShipT[slot] is null) return;
         float* a = _shipOut + slot * 8, b = _shipOut + _local * 8;
@@ -1916,7 +1925,8 @@ internal static unsafe class Arena
         float l = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
         if (l < 1e-3f) return;
         float* d = stackalloc float[3] { dx / l, dy / l, dz / l };
-        FlightNative.Breach(_world, slot, d, power, 0);
+        if (ram) RamDir(a, d);
+        FlightNative.Breach(_world, slot, d, power, ram ? 4 : 0);
         FlightSound.Struck(kind, power > 1f ? 1f : 0.6f + 0.4f * power, false, false, a[0], a[1], a[2]);
     }
 

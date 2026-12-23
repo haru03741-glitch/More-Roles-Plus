@@ -377,12 +377,26 @@ internal static unsafe class Lunge
         // 線の幅の中でも、見えている体が船に届くまでは当たらない (体に押される船は表面のすぐ外にいるので、少し広く見る)
         float* c = stackalloc float[3] { x, y, z };
         int slot = !Spar.On ? Arena.SlotOf(Battle.AbyssId) : Spar.Pilot ? Spar.Slot : Arena.LocalSlot;
-        if (slot < 0 || FlightNative.BodyNear(world, slot, c, ShipR + TouchSlack, null) <= 0f) return;
+        // 自分で操る船は、船首でも翼でも触れた瞬間に当たる。中心からの近さだけで見ると、船首を押されたまま運ばれて当たりが遅れる
+        bool hull = (!Spar.On || Spar.Pilot) && FlightNative.BodyTouching(world, Arena.LocalSlot) != 0;
+        if (slot < 0 || (!hull && FlightNative.BodyNear(world, slot, c, ShipR + TouchSlack, null) <= 0f)) return;
         _hit = true;
         if (!Spar.On) { Battle.LungeTouched(); return; }
         if (!Spar.LungeHit(DmgAt(Battle.MonsterStage))) return;
         Hits++;
         Rites.Feed(1.5f);
+    }
+
+    // 突進に当たった船 (x, y, z) を飛ばす向き: 進む先へ押されながら、線の外と上へはね上がる。
+    // 化物の中心から離れる向きだけで飛ばすと、突進の方が速いのですぐ追いつかれ、体に張り付いて見える
+    internal static bool ThrowDir(float x, float y, float z, out float dx, out float dy, out float dz)
+    {
+        float px = x - _px, pz = z - _pz, b = px * _fz - pz * _fx;
+        float side = b >= 0f ? 1f : -1f;
+        dx = _fx + _fz * side * 0.8f; dy = y < _py - 60f ? 0.3f : 0.5f; dz = _fz - _fx * side * 0.8f;
+        float l = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+        dx /= l; dy /= l; dz /= l;
+        return _fx * _fx + _fz * _fz > 0.5f;
     }
 
     // 決着がついた: その場で止める (船の練習戦では、決着の後に突進の処理が呼ばれない)

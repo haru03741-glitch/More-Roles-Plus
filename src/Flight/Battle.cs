@@ -464,9 +464,15 @@ internal static class Battle
             FlightSound.Whiz(p.x, p.y, p.z, 1f, true);
             return;
         }
+        // 自分の船はここではね飛ばす。ホストの返事を待つと、その間は化物が船にめり込んで進む (傷はホストが決める)
+        Monster.Released();
+        _rammedAt = FlightWire.Mono();
+        Arena.StrikeImpact(SeatPid, AbyssId, RamPower, true, 2, true);
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostLungeHit(PlayerControl.LocalPlayer); else LungeHitCall.Send(0);
     }
 
+    private const float RamPower = 1.3f;
+    private static double _rammedAt = -1e9; // 自分の船を先にはね飛ばした時刻 (ホストの返事で 2 回飛ばさない)
     public static int LungesTaken, LungesRefused; // 確認用
     private const float LungeReach = 900f; // 体の前の面 (450) + 状態の遅れの間に化物と船が動く分
     private static void HostLungeHit(PlayerControl sender)
@@ -614,15 +620,17 @@ internal static class Battle
         bool bite = (v & 0x80) != 0;
         var lp = PlayerControl.LocalPlayer;
         bool mine = Active && lp && lp.PlayerId == pid && Arena.Active && Arena.LocalModel == 0;
-        if (Active) ShipMotion.Struck(pid, AbyssId, bite ? 1f : 0.75f);
+        bool lunge = Rites.Kind == 0 && bite && Lunge.NotedStep is Lunge.Step.Dash or Lunge.Step.Land;
+        if (Active) ShipMotion.Struck(pid, AbyssId, lunge ? 1.5f : bite ? 1f : 0.75f);
         if (!Active || !Arena.Active) return;
-        bool lunge = Lunge.NotedStep is Lunge.Step.Dash or Lunge.Step.Land;
         if (LocalIsAbyss) { Monster.HitConfirm(bite ? 1f : 0.6f); if (lunge) Rites.Feed(1.5f); }
+        // 突進で先に飛ばした船には、ホストの返事でもう一度は当てない (返事が遅れると突進の段は終わっているので、段では見分けない)
+        if (mine && bite && FlightWire.Mono() - _rammedAt < 2.0) { _rammedAt = -1e9; return; }
         // 噛まれた船は引き寄せを切って弾き飛ばす (引き寄せは毎フレーム押す速さを入れ直すので、残すと押し出しが消える)
         if (mine) { if (bite) Monster.Released(); else Monster.Grabbed(); }
         // 音の種類は受けた側で決める: 大技の最中なら叩かれる音・噛みつきは噛み砕かれる音・柱は焼かれる音
         int kind = Rites.Kind != 0 || lunge ? 2 : bite ? 1 : 0;
-        Arena.StrikeImpact(pid, AbyssId, bite ? 1.2f : 0.4f, mine && bite, kind);
+        Arena.StrikeImpact(pid, AbyssId, lunge ? RamPower : bite ? 1.2f : 0.4f, mine && bite, kind, lunge);
     }
 
     private static void OnFlinch(byte pid)
@@ -785,6 +793,7 @@ internal static class Battle
         Rites.Reset();
         Lunge.Reset();
         LungesTaken = LungesRefused = 0;
+        _rammedAt = -1e9;
         CitySync.Clear();
         ShowMourned(abyss);
         _crashDmg = 0f; _crashSector = 255; _crashWindow = 0f;

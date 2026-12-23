@@ -129,7 +129,7 @@ internal static unsafe class Spar
         _startAt = now;
         _endsAt = now + (Duration > 0f ? Duration : Battle.DurationSec);
         _volleyAt = _lastFireAt = now;
-        _pullUntil = _stunUntil = _evadeUntil = 0; _flinchAt = -1e9;
+        _pullUntil = _stunUntil = _evadeUntil = _flungUntil = 0; _flinchAt = -1e9;
         _endShownAt = -1;
         _beamSeen = _riteSeen = _riteHit = _bloomSeen = 0;
         _dBeam = _dBite = _dRite = _dBloom = _dBody = _dMouth = _dEye = _fireT = _distSum = _distN = 0f;
@@ -391,7 +391,7 @@ internal static unsafe class Spar
         }
         else
         {
-            float d = Math.Max(0f, 1f - 2.2f * dt);
+            float d = Math.Max(0f, 1f - (now < _flungUntil ? FlightParams.Get("ramDrag") : 2.2f) * dt);
             _push = new Vector3(_push.x * d, _push.y * d, _push.z * d);
         }
         // 化物の体 (見えている花びらと幹) に触れたら、触れた所から押し返す (本物の船は C++ が同じ形で当てる)
@@ -405,7 +405,7 @@ internal static unsafe class Spar
                 _p = new Vector3(_p.x + n[0] * step, _p.y + n[1] * step, _p.z + n[2] * step);
                 var mv = Lunge.Vel;
                 float k = Cruise + Math.Max(0f, -(_f.x * n[0] + _f.y * n[1] + _f.z * n[2]) * _speed);
-                _push = new Vector3(mv.x + n[0] * k, mv.y + n[1] * k, mv.z + n[2] * k);
+                if (now >= _flungUntil) _push = new Vector3(mv.x + n[0] * k, mv.y + n[1] * k, mv.z + n[2] * k);
                 _pullUntil = 0;
             }
         }
@@ -536,6 +536,7 @@ internal static unsafe class Spar
     private static bool _lungeDodge;
     private static double _lungeReactAt, _lungeRollAt;
     private static float _dLunge;
+    private static double _flungUntil; // 突進にはね飛ばされている間 (勢いがゆっくり減る)
 
     // 突進の口が船に届いた (Lunge.Touch から)。横転でかわしていれば偽
     internal static bool LungeHit(float dmg)
@@ -548,9 +549,21 @@ internal static unsafe class Spar
             return false;
         }
         _dLunge += dmg; _nLunge++;
-        if (Pilot) Monster.Released(); else Knock(FlightWire.Mono(), 260f);
+        if (Pilot) Monster.Released();
+        else
+        {
+            double now = FlightWire.Mono();
+            Knock(now, 0f);
+            if (Lunge.ThrowDir(_p.x, _p.y, _p.z, out float tx, out float ty, out float tz))
+            {
+                float v = FlightParams.Get("ramLaunch") * 1.3f;
+                _push = new Vector3(tx * v, ty * v, tz * v);
+                _flungUntil = now + FlightParams.Get("ramTime");
+                _stunUntil = _flungUntil;
+            }
+        }
         Monster.HitConfirm(1f);
-        Hurt(dmg, 1.3f, true, 2);
+        Hurt(dmg, 1.3f, true, 2, true);
         return true;
     }
 
@@ -618,18 +631,18 @@ internal static unsafe class Spar
     }
 
     // push = 船の練習戦で、自分の船を化物から離れる向きへ本当に押し出す (噛みつき・大技)
-    private static void Hurt(float dmg, float power, bool push, int kind)
+    private static void Hurt(float dmg, float power, bool push, int kind, bool ram = false)
     {
         if (Pilot)
         {
             HullHp = Math.Max(0f, Arena.LocalHp - dmg);
-            Arena.SparStruck(Slot, power, push, kind);
+            Arena.SparStruck(Slot, power, push, kind, ram);
             if (HullHp > 0f) Arena.SparLocalHp(HullHp);
             else End("hull destroyed");
             return;
         }
         HullHp = Math.Max(0f, HullHp - dmg);
-        Arena.SparImpact(Slot, power, kind);
+        Arena.SparImpact(Slot, power, kind, ram);
         Arena.RemoteHp(Slot, HullHp);
         if (HullHp <= 0f) End("hull destroyed");
     }
