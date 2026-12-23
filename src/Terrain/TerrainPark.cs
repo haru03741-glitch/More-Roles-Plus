@@ -101,6 +101,8 @@ internal static class TerrainPark
         {
             var go = o ? o.TryCast<GameObject>() : null;
             if (!go || !go.activeSelf || go.transform.parent) continue;
+            // 音を鳴らす係と焼き込み用のカメラは船の物でなく、替えた船でも使う (隠すと、替えている間の効果音が全部鳴らない)
+            if (go.GetComponent<AudioSource>() || go.GetComponent<Camera>()) continue;
             go.SetActive(false);
             Hidden.Add(go);
         }
@@ -163,6 +165,9 @@ internal static class TerrainPark
         }
         foreach (var go in Hidden) if (go) go.SetActive(true);
         Hidden.Clear();
+        // 続く音は替えている間に止まっている。「鳴っている」という控えだけが戻ると、鳴らし直されずに黙る
+        DecompSound.Forget();
+        FireFx.ForgetLoop();
         Slots.Clear();
         Parked.Clear();
         Unpatch();

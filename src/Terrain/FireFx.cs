@@ -390,6 +390,14 @@ internal static class FireFx
         _loopMuffled = muffle;
     }
 
+    // 音を止めた事にして、次のコマで今の様子から鳴らし直させる
+    internal static void ForgetLoop()
+    {
+        _loopPlaying = false;
+        _loopVol = 0f;
+        if (_loop) _loop.Stop();
+    }
+
     private static void TickLoop(float dt)
     {
         if (!EnsureHost()) return;

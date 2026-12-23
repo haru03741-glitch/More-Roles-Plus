@@ -132,6 +132,9 @@ internal static class DecompSound
         if (qn != v.QPan && v.Want > 0f) { v.QPan = qn; v.Src.panStereo = qn / 32f; }
     }
 
+    // 音を止めた事にして、次のコマで今の様子から鳴らし直させる
+    internal static void Forget() => StopAll();
+
     private static void StopAll()
     {
         foreach (var v in new[] { Roar, Whistle })
