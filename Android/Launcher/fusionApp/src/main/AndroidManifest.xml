@@ -9,6 +9,7 @@
   <!-- Screen recording from the mod's menu (the system asks for consent every time) -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
   <!-- Package visibility is limited to what the launcher actually touches: the game it hosts,
        and a browser for the itch.io sign-in page. -->
   <queries>
@@ -116,6 +117,8 @@
         android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
         android:hardwareAccelerated="true"
         android:launchMode="singleTask"
+        android:resizeableActivity="true"
+        android:supportsPictureInPicture="true"
         android:exported="false" />
     <!-- Standard-launch stub for the game's secondary activities (ads, web sign-in) -->
     <activity
@@ -135,6 +138,16 @@
         android:name="dev.allofus.fusioncore.ScreenRecorder$CaptureService"
         android:foregroundServiceType="mediaProjection"
         android:exported="false" />
+    <!-- Keeps a phone host's room alive while the host is in another app (HostKeepAlive) -->
+    <service
+        android:name="dev.allofus.fusioncore.HostKeepAlive$KeepRoomService"
+        android:foregroundServiceType="specialUse"
+        android:stopWithTask="false"
+        android:exported="false">
+      <property
+          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+          android:value="Keeps the game's network session to its players alive while the hosting player is in another app" />
+    </service>
     <!-- Read-only handle for the log bundle handed to the share sheet (cache/share only). -->
     <provider
         android:name="androidx.core.content.FileProvider"

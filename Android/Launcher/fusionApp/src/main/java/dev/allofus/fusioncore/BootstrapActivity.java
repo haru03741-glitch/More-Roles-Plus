@@ -430,6 +430,7 @@ public class BootstrapActivity extends AppCompatActivity {
             Log.i(TAG, "No fresh Google sign-in stored");
         }
         GoogleAuth.watchRequests(appContext, targetPackage, GoogleSignInStartActivity.class);
+        HostKeepAlive.watch(appContext, appDataDir);
         BootTimeline.mark("token");
 
         return new FusionConfig(

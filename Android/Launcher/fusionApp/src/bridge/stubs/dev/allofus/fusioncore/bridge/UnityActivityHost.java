@@ -5,4 +5,8 @@ public final class UnityActivityHost {
     public static void onCreate(android.app.Activity activity, android.os.Bundle icicle) {
         throw new UnsupportedOperationException("stub");
     }
+
+    public static boolean keepRunningInBackground() {
+        throw new UnsupportedOperationException("stub");
+    }
 }

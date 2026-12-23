@@ -54,6 +54,9 @@
     <string name="join_link_failed">部屋のリンクを開けませんでした。</string>
     <string name="join_link_joining">部屋 %1$s に入ります…</string>
     <string name="screen_record_channel">画面の録画</string>
+    <string name="keep_room_channel">部屋を保つ</string>
+    <string name="keep_room_title">部屋を開いています</string>
+    <string name="keep_room_text">ほかのアプリを使っている間も、部屋はそのまま開いています。押すとゲームに戻ります。</string>
     <string name="screen_record_notice">画面を録画しています (ランチャー)</string>
     <string name="home_row_google">Google</string>
     <string name="google_sign_in_done">Google でログインしました。</string>

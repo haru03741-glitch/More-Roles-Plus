@@ -168,6 +168,22 @@ public final class UnityActivityHost {
         }
     }
 
+    private static volatile boolean keepRunning;
+
+    /**
+     * While true the game keeps running when its activity leaves the screen (see the bridge's
+     * isInMultiWindowMode): a phone host's room keeps answering players who join or act while the
+     * host is in another app. {@link HostKeepAlive} switches it together with its foreground service.
+     */
+    public static void setKeepRunning(boolean value) {
+        keepRunning = value;
+    }
+
+    /** Read by the bridge subclass through the parent class loader. */
+    public static boolean keepRunningInBackground() {
+        return keepRunning;
+    }
+
     public static boolean isActive() {
         return bridgeLoader != null;
     }
