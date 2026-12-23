@@ -16,8 +16,9 @@ internal static partial class Hangar
     private const float LampLX = -15.89f, LampRX = -2.25f, LampY = 3.61f;
     private const float StairX = 6.4f, StairHalf = 0.78f, StairY = 1.7f, StairTop = 4.215f;
     private const float ViewX0 = -17.2f, ViewY1 = 11.9f, CabinX = -11.537f, CabinY = 1.575f, PivotX = 0.642f, PivotY = 0.556f, BasePivotY = 0.275f;
-    private const int DoorFrames = 6;
-    private const float DoorPivotY = 0.077f;
+    // 倉庫の床の昇降口: コマの数・穴の半分の幅と長さ・絵の基準点 (穴の北の縁の真ん中)
+    private const int FloorFrames = 7;
+    private const float FloorHalf = 0.66f, FloorLong = 1.3f, FloorPivotY = 0.76f;
 
     // 発着口 (床の大扉) と観測窓: 船の区画の手前の端・扉の四隅・窓・柵。絵の置き場 = 左下の角 (部屋の真ん中から)
     private const float Front = -14f, WellX0 = -15.27f, WellX1 = -2.87f, WellY0 = -11.3f, WellY1 = -4.5f;

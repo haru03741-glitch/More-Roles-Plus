@@ -845,7 +845,7 @@ internal static class Annex
         SnapCamera();
     }
 
-    // 中に残った死体を、その人が入った入り口の内側へ出す (全員の端末で同じ所)
+    // 中に残った死体を、その人が入った入り口の内側 (人を外へ出す空間では外側) へ出す (全員の端末で同じ所)
     private static void MoveBodiesOut(Venue v)
     {
         if (v == null || Doors.Count == 0) return;
@@ -857,7 +857,7 @@ internal static class Annex
             byte id = body.ParentId;
             var d = Inside.TryGetValue(id, out byte door) && door < Doors.Count ? Doors[door] : Doors[0];
             float spread = FxMath.Clamp(((id % 5) - 2) * 0.3f, -(d.Half - EdgeInset), d.Half - EdgeInset);
-            Point(d, spread, BackStep + 0.3f, out float tx, out float ty);
+            Point(d, spread, v.OwnerExit ? -v.ExitStep : BackStep + 0.3f, out float tx, out float ty);
             Clear(d, ref tx, ref ty);
             body.transform.position = FxMath.V3(tx, ty, ty / 1000f);
         }

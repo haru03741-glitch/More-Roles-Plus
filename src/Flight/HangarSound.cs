@@ -58,6 +58,7 @@ internal static class HangarSound
             Floor(grate, cx, cy, Hangar.GrateB),
             Floor(grate, cx, cy, Hangar.StairArea),
             Floor(plate, cx, cy, Hangar.WholeArea),
+            Floor(grate, 0f, 0f, Hangar.HoleArea),
         };
         var old = ship.AllStepWatchers;
         int n = old == null ? 0 : old.Length;
@@ -127,12 +128,12 @@ internal static class HangarSound
     }
 
     // FixedUpdate (格納庫が開いている間)
-    internal static void Tick(float now, bool inside, bool leaving, float cx, float cy)
+    internal static void Tick(float now, bool inside, float cx, float cy)
     {
         if (!inside && _level <= 0f) return;
         if (++_tick % StepEvery != 0) return;
         float step = Time.fixedDeltaTime * StepEvery;
-        bool on = inside && !leaving;
+        bool on = inside;
         _level = on ? FxMath.Min(1f, _level + step / FadeIn) : FxMath.Max(0f, _level - step / FadeOut);
         if (_level <= 0f) { Stop(); return; }
         if (!_host && !Make(now)) return;
