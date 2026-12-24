@@ -76,6 +76,8 @@ internal static unsafe class LaunchFilm
     private struct FilmInfo { public int W, H, Fps1000, Ms; }
 
     internal static bool On => _on;
+    // 流している・これから流す (お知らせなどは後に出す)
+    internal static bool Pending => _on || _askAt >= 0f;
 
     internal static void Bind(ConfigFile cfg) =>
         _seen = cfg.Bind("Seen", "LaunchFilms", "", "起動した時に流す映像のうち、もう見た物 (名前:番号 をカンマで並べる)。空にすると、次の起動でもう一度流れる");
@@ -114,13 +116,16 @@ internal static unsafe class LaunchFilm
             // 1 回の起動で 1 度だけ。招待のリンクから開いた時は部屋へ入るのが先なので、次の起動に回す
             if (_offered) return;
             _offered = true;
-            if (Net.JoinLink.Waiting || Unseen() == null) return;
-            _askAt = Time.unscaledTime + MenuWait;
+            if (Net.JoinLink.Waiting) return;
+            if (Unseen() == null) LaunchNotice.Ask(false);
+            else _askAt = Time.unscaledTime + MenuWait;
         }
     }
 
     // 設定の「その他」から。いちばん新しい物を流す
     internal static void Replay() => Play(All[^1], false);
+
+    private static bool _again; // 自分で選んで流した (お知らせも、見た後でももう一度出す)
 
     internal static bool CanReplay => MenuSkin.InMenu();
 
@@ -128,6 +133,7 @@ internal static unsafe class LaunchFilm
     {
         if (_on || _busy || !MrpNative.Loaded || MrpNative.FilmOpen == null) return false;
         _film = f;
+        _again = !auto;
         _on = true;
         _started = _closing = _dying = _played = _failed = _ended = _stop = false;
         _ready = 0;
@@ -226,7 +232,7 @@ internal static unsafe class LaunchFilm
             if (_askAt < 0f || Time.unscaledTime < _askAt) return;
             _askAt = -1f;
             var f = MenuSkin.InMenu() && !Net.JoinLink.Waiting ? Unseen() : null;
-            if (f != null) Play(f, true);
+            if (f != null && !Play(f, true)) LaunchNotice.Ask(false);
             return;
         }
         // 待っている間や流している間に部屋へ入った時も、ここで閉じる (流し始めていなければ見た印は付けない)
@@ -506,6 +512,7 @@ internal static unsafe class LaunchFilm
         CardSr.Clear();
         // 絵が 1 コマも出なかった時は印を付けない (次の起動でもう一度試す)
         if (_played) MarkAllSeen();
+        LaunchNotice.Ask(_again);
         Plugin.Logger.LogInfo($"[film] close {_film.Id} played={_played} late={_late}");
     }
 

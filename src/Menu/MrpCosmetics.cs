@@ -42,6 +42,8 @@ internal static class MrpCosmetics
 
     // 「弔いのヴェール」(頭) と「弔いのドレス」(胴)。別々にも一緒にも着られる
     internal const string MournVeilId = "mournveil", MournDressId = "mourndress";
+    // 「サムライの衣装」(胴): 体のまわりに浮く破れた帯
+    internal const string SamuraiId = "samuraisash";
     // 「雷神の装甲」(全身)
     internal const string RaimentId = "candyraiment";
 
@@ -63,6 +65,7 @@ internal static class MrpCosmetics
         // 体の手前と奥に重ねる動く絵 (Front は一覧の札の絵だけ)
         new() { Id = MournVeilId, Author = "MRP", Kind = Kind.Hat, Front = "mournveil_thumb", Owned = true, Layered = true },
         new() { Id = MournDressId, Author = "MRP", Kind = Kind.Body, Front = "mourndress_thumb", Owned = true, Layered = true },
+        new() { Id = SamuraiId, Author = "MRP", Kind = Kind.Body, Front = "samuraisash_thumb", Owned = true, Layered = true },
     };
 
     internal static Item Find(string id)
@@ -186,8 +189,12 @@ internal static class MrpCosmetics
     public static Item MyFull => IfWearable(Of(_full?.Value, Kind.Full));
 
     // 持ち主を決めた物を、そのフレンドコードの人が着てよいか。判定はここだけ (自分の一覧も、人から届いた物の確かめも)。
-    // 今は開発者の名簿 (DevUsers) で決める
-    internal static bool Owns(Item item, string friendCode) => item != null && Dev.DevUsers.OwnsSkin(item.Id, friendCode);
+    // 開発者の名簿 (DevUsers) か、ログインボーナスの記録 (MRP のサーバー) で決める
+    internal static bool Owns(Item item, string friendCode) => item != null && (Dev.DevUsers.OwnsSkin(item.Id, friendCode) || LoginBonus.OwnedBy(friendCode, item.Id) == true);
+
+    // その人が着てよいかが分かっているか (フレンドコードが届いていない・サーバーに聞いている途中なら false = 後で確かめ直す)
+    private static bool Known(Item item, string friendCode) =>
+        !string.IsNullOrEmpty(friendCode) && (!LoginBonus.Gives(item.Id) || Dev.DevUsers.OwnsSkin(item.Id, friendCode) || LoginBonus.OwnedBy(friendCode, item.Id) != null);
 
     // 持ち主を決めた物は、自分が着てよい時だけ (フレンドコードはログインの後に決まるので、決まるまでは毎回確かめる)
     private static readonly Dictionary<string, bool> MineOk = new();
@@ -196,10 +203,11 @@ internal static class MrpCosmetics
     {
         if (item == null) return false;
         if (!item.Owned) return true;
+        if (LoginBonus.Has(item.Id)) return true;
         if (MineOk.TryGetValue(item.Id, out bool ok)) return ok;
         string fc = Dev.DevUsers.LocalFriendCode;
         if (string.IsNullOrEmpty(fc)) return false;
-        ok = Owns(item, fc);
+        ok = Dev.DevUsers.OwnsSkin(item.Id, fc);
         MineOk[item.Id] = ok;
         return ok;
     }
@@ -369,7 +377,7 @@ internal static class MrpCosmetics
     {
         if (item is not { Owned: true }) return item;
         string fc = sender.Data != null ? sender.Data.FriendCode : null;
-        if (string.IsNullOrEmpty(fc)) { wait = true; return null; }
+        if (!Known(item, fc)) { wait = true; return null; }
         if (Owns(item, fc)) return item;
         Plugin.Logger.LogInfo($"cosmetic {item.Kind} {item.Id} from {sender.PlayerId} ignored (not an owner)");
         return null;
@@ -391,9 +399,9 @@ internal static class MrpCosmetics
         if (item is { Owned: true })
         {
             string fc = sender.Data != null ? sender.Data.FriendCode : null;
-            if (string.IsNullOrEmpty(fc))
+            if (!Known(item, fc))
             {
-                // 入った直後などでフレンドコードがまだ届いていない: 届いてから確かめ直す
+                // 入った直後などでフレンドコードがまだ届いていない・サーバーに聞いている途中: 分かってから確かめ直す
                 Pending[key] = (sender, item);
                 return;
             }
@@ -435,7 +443,7 @@ internal static class MrpCosmetics
             var (pc, item) = kv.Value;
             if (!pc) { (done ??= new()).Add(kv.Key); continue; }
             string fc = pc.Data != null ? pc.Data.FriendCode : null;
-            if (string.IsNullOrEmpty(fc)) continue;
+            if (!Known(item, fc)) continue;
             (done ??= new()).Add(kv.Key);
             if (Owns(item, fc)) OwnedTable(kv.Key.Kind)[kv.Key.Client] = item;
             else Plugin.Logger.LogInfo($"cosmetic {kv.Key.Kind} {item.Id} from {pc.PlayerId} ignored (not an owner)");

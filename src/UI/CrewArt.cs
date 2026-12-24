@@ -43,12 +43,21 @@ internal static class CrewArt
 
     public static Sprite Pose(int i) => _loaded && i >= 0 && i < Count && Poses[i] ? Poses[i] : null;
 
+    // 部屋に入る前は試合の物がまだ無いので、メニューを漂うクルーの材質を借りる
+    private static Material MenuMat()
+    {
+        var drift = Object.FindObjectOfType<PlayerParticles>();
+        var prefab = drift && drift.pool ? drift.pool.Prefab : null;
+        var sr = prefab ? prefab.GetComponentInChildren<SpriteRenderer>(true) : null;
+        return sr ? sr.sharedMaterial : null;
+    }
+
     // 体の色 c のクルーを描く材質 (影は体を暗くした色・バイザーは本編の色)
     public static Material Material(Color c)
     {
         int key = ((int)(c.r * 255f) << 16) | ((int)(c.g * 255f) << 8) | (int)(c.b * 255f);
         if (Mats.TryGetValue(key, out var m) && m) return m;
-        var src = Fx.FxHands.PlayerMat();
+        var src = Fx.FxHands.PlayerMat() ?? MenuMat();
         if (!src) return null;
         m = new Material(src) { name = "MrpCrewArt", hideFlags = HideFlags.DontUnloadUnusedAsset };
         m.SetColor("_BodyColor", c);

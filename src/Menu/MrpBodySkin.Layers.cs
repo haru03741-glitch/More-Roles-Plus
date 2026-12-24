@@ -18,6 +18,7 @@ internal static partial class MrpBodySkin
     private static LayerArt LayerArtOf(MrpCosmetics.Item item, MrpCosmetics.Item body) => item?.Id switch
     {
         MrpCosmetics.MournDressId => MournDress,
+        MrpCosmetics.SamuraiId => SamuraiSash,
         MrpCosmetics.MournVeilId => body?.Id == MrpCosmetics.MournDressId ? MournVeilOn : MournVeil,
         _ => null,
     };

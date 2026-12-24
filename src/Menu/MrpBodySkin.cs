@@ -579,6 +579,7 @@ internal static partial class MrpBodySkin
         FullOf.Clear(); CardOf.Clear(); SpawnOf.Clear();
         foreach (var art in Arts) { art.Of.Clear(); art.GlowOf.Clear(); }
         MournDress.Reset();
+        SamuraiSash.Reset();
         MournVeil.Reset();
         MournVeilOn.Reset();
     }

@@ -1943,6 +1943,13 @@ ClientOptions.VoicePanel: ボイスチャットの詳しい設定
 ClientOptions.LaunchFilm: 特別な役職の映像
 LaunchFilm.Skip: Space で飛ばす
 LaunchFilm.SkipTouch: 続けて 2 回触れると飛ばす
+LoginBonus.SamuraiSub: 初回ログインでもらえる
+LoginBonus.Samurai: サムライの衣装
+LoginBonus.VeilSub: 1/1 からのログインでもらえる
+LoginBonus.Veil: 弔いのヴェールセット
+LoginBonus.Got: 入手しました (着せ替えの「MRP」タブ)
+LoginBonus.Title: ログインボーナス
+LoginBonus.Until: 1/31 まで・1 日 1 マス進む
 ClientOptions.OpenButton: 開く
 ClientOptions.CatRecord: 録画
 ClientOptions.Record: 録画
@@ -2411,6 +2418,7 @@ Cos.mournveil: 弔いのヴェール
 Cos.Slot.Body: 胴
 Cos.PickBody: 胴に着る物 (開発者だけ・MRP を入れている人に見えます)
 Cos.mourndress: 弔いのドレス
+Cos.samuraisash: サムライの衣装
 Cos.Slot.Full: 全身
 Cos.PickFull: 全身に着る物 (胴の物とは一緒に着られません・開発者だけ・MRP を入れている人に見えます)
 Command.replay: 前の試合のリプレイを開く (地図の上で全員の動きを戻したり進めたりして見る)

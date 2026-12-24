@@ -128,14 +128,14 @@ internal static class MrpAccount
         var h = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         h.DefaultRequestHeaders.UserAgent.ParseAdd($"MoreRolesPlus/{Plugin.Version}");
         // 合言葉は暗号化された接続でだけ送る (http の接続先では読み取られる)
-        if (_saved != null && _saved.Id.Length > 0 && BaseUrl.StartsWith("https://", StringComparison.Ordinal)) h.DefaultRequestHeaders.Add("X-Mrp-Account", _saved.Id + ":" + _saved.Token);
+        if (_saved != null && _saved.Id.Length > 0 && (BaseUrl.StartsWith("https://", StringComparison.Ordinal) || BaseUrl.StartsWith("http://127.0.0.1:", StringComparison.Ordinal))) h.DefaultRequestHeaders.Add("X-Mrp-Account", _saved.Id + ":" + _saved.Token);
         return h;
     }
 
     private static async Task<JsonElement?> Call(HttpMethod method, string path, object body = null)
     {
         using var http = Client();
-        using var req = new HttpRequestMessage(method, BaseUrl + path);
+        using var req = new HttpRequestMessage(method, (path.StartsWith("/mrpbonus/", StringComparison.Ordinal) ? MrpRegion.WebBase : BaseUrl) + path);
         if (body != null) req.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         using var res = await http.SendAsync(req).ConfigureAwait(false);
         string text = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -289,6 +289,26 @@ internal static class MrpAccount
             });
         }, e => done?.Invoke(e));
     }
+
+    // ── ログインボーナス (Menu/LoginBonus) ──────────────
+
+    // 今日の分を進めてもらう。fc = 自分のフレンドコードのハッシュ (まだ無ければ null)。done(進み, null) か done(null, エラーの鍵)
+    public static void ClaimBonus(string fc, Action<JsonElement?, string> done) => Refresh(() =>
+    {
+        if (_saved.Id.Length == 0) { done(null, "network"); return; }
+        Run(async () =>
+        {
+            var v = await Call(HttpMethod.Post, "/mrpbonus/claim", new { fc }).ConfigureAwait(false);
+            Main.Enqueue(() => done(v, null));
+        }, e => done(null, e));
+    });
+
+    // その人たち (フレンドコードのハッシュ) がもらった着せ替え
+    public static void BonusOwners(string[] fc, Action<JsonElement?, string> done) => Run(async () =>
+    {
+        var v = await Call(HttpMethod.Post, "/mrpbonus/owners", new { fc }).ConfigureAwait(false);
+        Main.Enqueue(() => done(v, null));
+    }, e => done(null, e));
 
     // ── 部屋 ─────────────────────────────────
 

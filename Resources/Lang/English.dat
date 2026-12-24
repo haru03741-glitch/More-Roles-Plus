@@ -1943,6 +1943,13 @@ ClientOptions.VoicePanel: Voice chat details
 ClientOptions.LaunchFilm: Special role trailer
 LaunchFilm.Skip: Press Space to skip
 LaunchFilm.SkipTouch: Tap twice to skip
+LoginBonus.SamuraiSub: Your first login
+LoginBonus.Samurai: Samurai Attire
+LoginBonus.VeilSub: Log in on or after Jan 1
+LoginBonus.Veil: Mourning Veil Set
+LoginBonus.Got: Obtained (MRP tab in the wardrobe)
+LoginBonus.Title: Login Bonus
+LoginBonus.Until: Until Jan 31 - one step a day
 ClientOptions.OpenButton: Open
 ClientOptions.CatRecord: Record
 ClientOptions.Record: Recording
@@ -2411,6 +2418,7 @@ Cos.mournveil: Mourning Veil
 Cos.Slot.Body: Torso
 Cos.PickBody: Wear on your torso (developers only, seen by players with MRP)
 Cos.mourndress: Mourning Dress
+Cos.samuraisash: Samurai Attire
 Cos.Slot.Full: Full body
 Cos.PickFull: Wear over your whole body (not with a torso item; developers only, seen by players with MRP)
 Command.replay: Open the last game's replay (rewind and fast-forward everyone's moves on the map)

@@ -106,6 +106,8 @@ internal static class HomeScreen
     {
         if (_create && _create.gameObject.activeInHierarchy) return true;
         if (PlayerCustomizationMenu.Instance) return true;
+        // 起動した時のお知らせ・更新などの知らせ・本編のお知らせ
+        if (PictureWindow.On || ModUpdate.PopupOn || _menu && _menu.announcementPopUp && _menu.announcementPopUp.gameObject.activeSelf) return true;
         // 設定の画面は開いた時に覚える (毎フレームシーン全体を探さない)
         return _options && _options.gameObject.activeInHierarchy;
     }

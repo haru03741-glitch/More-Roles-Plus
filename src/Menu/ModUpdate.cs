@@ -52,6 +52,7 @@ internal static class ModUpdate
     private static int _tick;
 
     private static GenericPopup _popup;
+    internal static bool PopupOn => _popup && _popup.gameObject.activeInHierarchy;
     private static PassiveButton _popupA, _popupB;
     private static TextMeshPro _popupAText, _popupBText;
 
@@ -252,7 +253,7 @@ internal static class ModUpdate
     private static void UpdateVisibility()
     {
         if (!_button) return;
-        bool busy = _credits && _credits.gameObject.activeSelf;
+        bool busy = HomeScreen.Cover() || _credits && _credits.gameObject.activeSelf;
         if (!busy && _screens)
         {
             for (int i = 0, n = _screens.childCount; i < n && !busy; i++)
