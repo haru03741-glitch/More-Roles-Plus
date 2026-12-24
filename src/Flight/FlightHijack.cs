@@ -62,8 +62,14 @@ internal static class FlightHijack
                 if (vis != _vis) { _vis = vis; _root.SetActive(vis); }
             }
         }
-        // 本編がタスクの一覧を書き直さないように、書き直しの間隔の時計を止めておく
-        if (_mode != BarOnly) _hud.taskDirtyTimer = 0f;
+        // 本編がタスクの一覧を書き直さないように、書き直しの間隔の時計を止めておく。
+        // 1 コマが書き直しの間隔 (0.25 秒) より長く止まった時と、知らせの行 (TaskNotice) が書き直しを頼んだ時は、止める前に書き直される。
+        // 書き直した本編は時計をちょうど 0 に戻すので、それを見て書き換えた文を入れ直す
+        if (_mode != BarOnly)
+        {
+            if (_hud.taskDirtyTimer == 0f) _lineShown = -1;
+            _hud.taskDirtyTimer = 0f;
+        }
 
         float t = now - _t0, dt = Time.deltaTime;
         float hp = DebugHp >= 0f ? DebugHp : Battle.MonsterMax > 0f ? FxMath.Clamp01((Spar.On ? Spar.MonsterHp : Battle.MonsterHp) / Battle.MonsterMax) : 0f;
