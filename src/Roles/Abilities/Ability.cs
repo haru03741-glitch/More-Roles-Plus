@@ -376,6 +376,13 @@ internal static class Abilities
         return null;
     }
 
+    // 時戻し (ホスト): ボットが使っている途中の効果を打ち切る (人のボタンの RewindTo と同じく、終わりの成立はさせない)
+    internal static void RewindBotEffects()
+    {
+        for (int i = BotEffects.Count - 1; i >= 0; i--)
+            if (i < BotEffects.Count) ModButton.EndByRewind(BotEffects[i], EndBotEffect);
+    }
+
     internal static void EndBotEffect(Ability a)
     {
         if (a.BotEffectUntil < 0f) return;

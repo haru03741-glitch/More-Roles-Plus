@@ -339,7 +339,10 @@ public static class PortKit
     {
         if (!body) return;
         body.gameObject.SetActive(false);
-        Object.Destroy(body.gameObject, KillAnimSec);
+        if (!Rewind.Recording) { Object.Destroy(body.gameObject, KillAnimSec); return; }
+        // 時戻しのいる試合: 消す前へ戻れば死体も戻るので、戻せる長さの間は隠しておく
+        Rewind.Undo(_ => { if (body) body.gameObject.SetActive(true); });
+        After(RewindJournal.KeepMs / 1000f, () => { if (body && !body.gameObject.activeSelf) Object.Destroy(body.gameObject); });
     }
     private const float KillAnimSec = 3f; // 本編のキルの演出が終わるまで (長めに)
 

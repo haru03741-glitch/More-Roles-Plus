@@ -31,6 +31,7 @@ public static class MoveSpeed
         }
         Remove(key);
         _list.Add(new Entry { Key = key, Mul = mul, Until = Time.time + seconds });
+        Rewind.Undo(_ => Remove(key)); // 掛ける前へ時が戻れば解ける (役職が外れていて終わりの処理が呼ばれなくても)
     }
 
     public static void Remove(string key) => _list.RemoveAll(e => e.Key == key);
@@ -104,6 +105,7 @@ public static class Cloak
         if (!_all.TryGetValue(id, out var s)) _all[id] = s = new State();
         s.Until = seconds > 0f ? Time.time + seconds : 0f;
         Turn(id, s, seconds > 0f);
+        if (seconds > 0f) Rewind.Undo(_ => { if (_all.TryGetValue(id, out var now)) { now.Until = 0f; Turn(id, now, false); } }); // 消える前へ時が戻れば現れる
     }
 
     private static void Turn(byte id, State s, bool on)

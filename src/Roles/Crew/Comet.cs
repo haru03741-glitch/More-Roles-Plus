@@ -46,7 +46,14 @@ public sealed class Comet : RoleBase
             },
             OnEnd = Stop,
         });
-        if (IsLocal) Lifespan.OnRelease(() => { _boosting = false; ViewScale.Set(1f); });
+        if (IsLocal) Lifespan.OnRelease(() =>
+        {
+            ViewScale.Set(1f);
+            if (!_boosting) return;
+            _boosting = false; // 飛んでいる途中で役職が替わったら、速さも透明もそこで終わる
+            MoveSpeed.Remove("Comet");
+            Cloak.Self(0f);
+        });
     }
 
     private void Stop()

@@ -156,6 +156,13 @@ internal sealed class ModButton
     // 時戻しで効果を打ち切っている最中か。終わりに何かが成り立つ能力 (塗り終わる・唱え終わる) は、OnEffectEnd の中でこれを見て成立させない
     internal static bool EndingByRewind { get; private set; }
 
+    internal static void EndByRewind(Ability a, Action<Ability> end)
+    {
+        EndingByRewind = true;
+        try { end(a); }
+        finally { EndingByRewind = false; }
+    }
+
     // 寿命より先に外す
     internal void Drop() => _drop?.Invoke();
     private Action _drop;

@@ -35,6 +35,7 @@ public sealed class Arsonist : RoleBase
 
     public override void OnAssigned()
     {
+        Lifespan.OnRelease(_ring.Destroy); // 塗っている途中で役職が替わっても、足元の輪を残さない
         _douse = AddAbility(new Ability(new Text("Arsonist.Douse"), "snr_oil")
         {
             Cooldown = () => DouseCooldown,

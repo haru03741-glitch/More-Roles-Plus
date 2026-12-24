@@ -239,8 +239,7 @@ public sealed class RocketLauncher : RoleBase
         if (_flying && !RewindPlayback.Active) Fly();
         if (IsLocal)
         {
-            var hud = Vanilla.Hud;
-            if ((!CanUseNormalKill || Busy) && hud && hud.KillButton && hud.KillButton.gameObject.activeSelf) hud.KillButton.gameObject.SetActive(false);
+            if (!CanUseNormalKill || Busy) UchuKit.HideKillButton();
         }
     }
 

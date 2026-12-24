@@ -48,6 +48,7 @@ public static class UchuKit
             if (!keep && i < Ticks.Count) Ticks.RemoveAt(i);
         }
         Hidden.Tick();
+        ShowKillAgain();
     }
 
     // 自分の画面に、その場所への矢印を seconds 秒出す (会議で消える)
@@ -216,7 +217,26 @@ public static class UchuKit
     public static void HideKillButton()
     {
         var hud = Vanilla.Hud;
-        if (hud && hud.KillButton && hud.KillButton.gameObject.activeSelf) hud.KillButton.gameObject.SetActive(false);
+        _killHide = KillHideTicks;
+        if (!hud || !hud.KillButton || !hud.KillButton.gameObject.activeSelf) return;
+        hud.KillButton.gameObject.SetActive(false);
+        _killHidden = true;
+    }
+
+    // 隠している役職は毎 FixedUpdate 呼び続ける。呼ばれなくなったら (武器をしまった・役職が替わった) 出し直す
+    private const int KillHideTicks = 3;
+    private static int _killHide;
+    private static bool _killHidden;
+
+    private static void ShowKillAgain()
+    {
+        if (!_killHidden || --_killHide > 0) return;
+        _killHidden = false;
+        var hud = Vanilla.Hud;
+        var lp = PlayerControl.LocalPlayer;
+        // 地図や会議で HUD が隠れている間は、本編が HUD を出す時に一緒に出す
+        if (!hud || !hud.KillButton || !hud.UseButton || !hud.UseButton.isActiveAndEnabled || !PortKit.Alive(lp)) return;
+        if (lp.Data.Role && lp.Data.Role.CanUseKillButton) hud.KillButton.ToggleVisible(true);
     }
 
     // 本編のキルボタンでのキルか (役職の能力で倒す時は PortKit.HostKill の前に印を付ける)

@@ -98,7 +98,7 @@ internal static class TrackedFields
 // 起きた事の取り消しの記録 (各端末が自分の手元で起きた事を、起きた時刻と一緒に積む)
 internal static class RewindJournal
 {
-    private const long KeepMs = 26000; // 戻せる長さの上限 (秒数 15 + 押してからの 8) より長く持つ
+    internal const long KeepMs = 26000; // 戻せる長さの上限 (秒数 15 + 押してからの 8) より長く持つ
 
     private readonly struct Entry
     {

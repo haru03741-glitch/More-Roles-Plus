@@ -49,7 +49,7 @@ public sealed partial class Kunoichi : RoleBase
     // 自分の役職か (後片付けは Player が消えた後に走ることがあり、その時は IsLocal が偽になる)
     private bool _local;
     internal bool Equipped => _equipped;
-    private bool _hidden;
+    [Carry] private bool _hidden;
     private float _still;
     private Vector2 _lastPos;
     private Ability _throw, _hide;
@@ -118,9 +118,15 @@ public sealed partial class Kunoichi : RoleBase
         });
     }
 
+    internal override void OnReattached()
+    {
+        if (IsLocal && _hidden) Hide(true);
+    }
+
     private void SetEquip(bool on)
     {
         if (_equipped == on) return;
+        if (IsLocal) Rewind.Undo(_ => SetEquip(!on)); // ほかの人の画面へは SendPose が配る
         _equipped = on;
         if (!on) _byRight = false;
         float a = Aim();

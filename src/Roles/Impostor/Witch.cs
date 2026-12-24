@@ -34,6 +34,7 @@ public sealed class Witch : RoleBase
 
     public override void OnAssigned()
     {
+        Lifespan.OnRelease(_circle.Destroy); // 唱えている途中で役職が替わっても、魔法陣を残さない
         if (!ReferenceEquals(_match, RoleState.Match))
         {
             _match = RoleState.Match;

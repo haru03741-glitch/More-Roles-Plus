@@ -1091,6 +1091,7 @@ internal static class TimeRewind
     // 能力の回数・ボタン・役職の手元の値。ホストの確かめの時刻は戻した秒数ぶん後へずらす (経った時間を記録の時のままにする)
     private static void RestoreRoles(int s, long shiftMs)
     {
+        Abilities.RewindBotEffects();
         if (Layout[s] != LayoutNow()) { Plugin.Logger.LogWarning("TimeRewind: role layout differs, abilities not restored"); return; }
         int a = 0, f = 0;
         foreach (var role in RoleState.All)

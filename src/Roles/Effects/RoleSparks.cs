@@ -216,7 +216,7 @@ internal sealed class DotSet
         if (_root && _root.activeSelf) _root.SetActive(false);
     }
 
-    private void Destroy()
+    internal void Destroy()
     {
         if (_root) Object.Destroy(_root);
         _root = null;
