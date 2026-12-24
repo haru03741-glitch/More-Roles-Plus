@@ -49,6 +49,9 @@ public sealed partial class TriggerHappy : RoleBase
     {
         public float X, Y, Dx, Dy;   // 位置と向き
         public float Traveled;
+        public float Flown;          // 撃ってから飛んだ長さ
+        public bool Hop;             // 筋の終わりで別の空間の口を越える
+        public Vector2 Shift;        // 越えた先へのずれ
         public float MaxTravel;      // 今の筋の長さ (残りの射程か、飛び始めに測った壁までの距離)
         public float Left;           // この筋を飛び始めた時の残りの射程
         public float Nx, Ny;         // 当たる壁の面の向き (跳ね返りに使う)
@@ -94,6 +97,7 @@ public sealed partial class TriggerHappy : RoleBase
     private float _killCredit;          // ホスト: 続けて倒せる持ち分 (秒・申告の間で溜まる)
     private Vector2 _aim = Vector2.right;
     private Shot _lastShot;
+    private Vector2 _lastDir;
     private Vector2 _lastFire;
 
     // ボット (ホストが動かすダミー) の狙い: 撃つ向き (null = 撃たない)。ボットの頭が決める
@@ -284,11 +288,19 @@ public sealed partial class TriggerHappy : RoleBase
         if (_lastShot != null && _lastShot.Tracer != null)
         {
             var mid = FxMath.V2((_lastShot.X + _lastFire.x) * 0.5f, (_lastShot.Y + _lastFire.y) * 0.5f);
+            if (Annex.Split(FxMath.V2(_lastShot.X, _lastShot.Y), _lastFire))
+            {
+                // 前の弾が別の空間の口を越えた: 撃った向きの線の上で測り直す
+                float half2 = _lastShot.Flown * 0.5f;
+                mid = FxMath.V2(_lastFire.x + _lastDir.x * half2, _lastFire.y + _lastDir.y * half2);
+                if (Annex.Crosses(_lastFire, _lastDir, half2, out _, out var shift)) mid += shift;
+            }
             Spawn(mid, dir, true, 0f);
             Queue(mid, dir);
         }
         _lastShot = shot;
         _lastFire = pos;
+        _lastDir = dir;
     }
 
     private void Queue(Vector2 pos, Vector2 dir)
@@ -355,6 +367,7 @@ public sealed partial class TriggerHappy : RoleBase
         s.Wait = wait;
         s.Real = real;
         s.GuardId = 255;
+        s.Flown = 0f;
         s.Bounces = PierceWalls ? 0 : Ricochets;
         Segment(s, SprayRange, wait);
         _shots.Add(s);
@@ -372,6 +385,9 @@ public sealed partial class TriggerHappy : RoleBase
             s.Wall = ShotKit.WallHit(FxMath.V2(s.X, s.Y), FxMath.V2(s.Dx, s.Dy), left, out s.MaxTravel, out var n);
             s.Nx = n.x; s.Ny = n.y;
         }
+        // 別の空間の口を越える所で筋を切り、越えた先から続ける
+        s.Hop = Annex.Crosses(FxMath.V2(s.X, s.Y), FxMath.V2(s.Dx, s.Dy), s.MaxTravel, out float gate, out s.Shift);
+        if (s.Hop) { s.MaxTravel = gate; s.Wall = false; }
         s.Tracer = GatlingFx.Shoot(s.X, s.Y, s.Dx, s.Dy, Speed, s.MaxTravel, s.Wall, BulletSize, wait);
         s.Gen = s.Tracer != null ? s.Tracer.Gen : 0;
     }
@@ -418,10 +434,19 @@ public sealed partial class TriggerHappy : RoleBase
             s.X += s.Dx * step;
             s.Y += s.Dy * step;
             s.Traveled += step;
+            s.Flown += step;
             if (s.Traveled >= s.MaxTravel)
             {
                 // 筋は自分で飛び切って着弾を出すので止めない
                 s.Tracer = null;
+                if (s.Hop && s.Left - s.MaxTravel > 0.1f)
+                {
+                    float past = s.Traveled - s.MaxTravel - 0.02f;
+                    s.X += s.Shift.x - s.Dx * past;
+                    s.Y += s.Shift.y - s.Dy * past;
+                    Segment(s, s.Left - s.MaxTravel, 0f);
+                    continue;
+                }
                 if (s.Wall)
                 {
                     float over = s.Traveled - s.MaxTravel;
@@ -606,9 +631,9 @@ public sealed partial class TriggerHappy : RoleBase
             if (!FriendlyFire && th.SameSide(t)) return;
             Vector2 a = sender.GetTruePosition(), b = t.GetTruePosition();
             float dx = b.x - a.x, dy = b.y - a.y, reach = SprayRange + 2f, d = FxMath.Sqrt(dx * dx + dy * dy);
-            if (d > reach) return;
+            if (Annex.Apart2(a, b) > reach * reach) return; // 別の空間の口を越えて当たった弾は、口を通った道のりで測る
             // 跳ね返る弾は角の向こうへも届く (道のりは真っすぐの距離より長いので、射程の確かめはそのまま効く)
-            if (!PierceWalls && Ricochets == 0 && d > 0.01f && PhysicsHelpers.AnyNonTriggersBetween(a, FxMath.V2(dx / d, dy / d), d, Constants.ShipAndObjectsMask)) return;
+            if (!PierceWalls && Ricochets == 0 && d > 0.01f && !Annex.Split(a, b) && PhysicsHelpers.AnyNonTriggersBetween(a, FxMath.V2(dx / d, dy / d), d, Constants.ShipAndObjectsMask)) return;
             // 何人かへ交互に撃ち込むと、続けて何人も倒れることがある (1 人ずつ数えるので)。間は持ち分として溜め (最大 3 人分)、
             // 1 キルで 1 人分を使う。撃ち切れない速さで何人も倒す申告は持ち分が尽きて捨てる
             float gap = RequiredHits * FireInterval * 0.25f;

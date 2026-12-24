@@ -459,7 +459,7 @@ internal static class TerrainSync
         float max = e.Kind is DamageKind.Blunt or DamageKind.Gunfire
             ? MathF.Max(DamageProfile.Of(e.Kind).Reach, TerrainPermits.Of(sender.PlayerId).HitReach) + LagMargin
             : MaxBlastDistance;
-        if (dx * dx + dy * dy > max * max) return $"too far {MathF.Sqrt(dx * dx + dy * dy):0.0}";
+        if (dx * dx + dy * dy > max * max && Roles.Annex.Apart2(at, e.Position) > max * max) return $"too far {MathF.Sqrt(dx * dx + dy * dy):0.0}";
         if (e.Kind == DamageKind.Explosion && e.Size > MaxBlastRadius) return $"too large {e.Size:0.0}";
         if (e.Kind == DamageKind.Push && e.Size > MaxPushReach) return $"too long {e.Size:0.0}";
         if (e.Kind.IsFire() && e.Size > MaxFireRadius) return $"too large {e.Size:0.0}";

@@ -85,9 +85,7 @@ public sealed partial class Eclipse
         foreach (var p in PlayerControl.AllPlayerControls)
         {
             if (!PortKit.Alive(p) || p.inVent || RoleState.Of(p) is not Neutral.Samurai) continue;
-            Vector2 u = p.GetTruePosition();
-            float dx = u.x - st.X, dy = u.y - st.Y;
-            if (dx * dx + dy * dy <= st.R * st.R) return true;
+            if (Annex.Within(FxMath.V2(st.X, st.Y), p.GetTruePosition(), st.R)) return true;
         }
         return false;
     }
@@ -116,9 +114,7 @@ public sealed partial class Eclipse
     {
         var p = s.Player;
         if (!s.JudgesBullets || !PortKit.Alive(p) || p.inVent || !s.Cuts(MeteorKind)) return false;
-        Vector2 u = p.GetTruePosition();
-        float dx = u.x - st.X, dy = u.y - st.Y;
-        if (dx * dx + dy * dy > st.R * st.R) return false;
+        if (!Annex.Within(FxMath.V2(st.X, st.Y), p.GetTruePosition(), st.R)) return false;
         CutCall.SendAs(p, (st.Ecl, st.X, st.Y));
         ApplyCut(st, p);
         return true;
@@ -146,9 +142,7 @@ public sealed partial class Eclipse
                 if (d < bestD) { bestD = d; best = st; }
             }
             if (best == null || Time.time < best.ImpactAt - CutFrom - 0.5f) return;
-            Vector2 u = sender.GetTruePosition();
-            float dx = u.x - best.X, dy = u.y - best.Y, reach = best.R + CutSlack;
-            if (dx * dx + dy * dy > reach * reach) return;
+            if (!Annex.Within(FxMath.V2(best.X, best.Y), sender.GetTruePosition(), best.R + CutSlack)) return;
             ApplyCut(best, sender);
         });
 

@@ -599,6 +599,7 @@ internal static partial class NovaFx
         float back = (mx - from.x) * dx + (my - from.y) * dy;
         float len = length - back > 0.05f ? length - back : 0.05f;
         var b = NewBeam(p, mx, my, angle, len, size, half, hitWall, from.y, my - from.y, from.y + dy * back);
+        _lift = my - (from.y + dy * back);
         // 後ろの放熱口から噴気と火花 (反動)
         float rx = mx - dx * (1.2f + ApexGap), ry = my - dy * (1.0f + ApexGap);
         for (int i = 0; i < 6; i++)
@@ -614,7 +615,16 @@ internal static partial class NovaFx
         Overlay(mx, my, 0.6f);
         if (hitWall) Impact(mx + dx * len, my + dy * len, angle, size, b.Z);
         SndFire(p, mx, my, shot != null ? FxMath.Clamp01(shot.LevelFire) : 0f, hitWall, mx + dx * len, my + dy * len);
-        TakePendingSplit(p);
+    }
+
+    // 別の空間の口を越えた先の光線 (Fire の直後に)。at = 口の線の足元。口の所から同じ高さでまた開く
+    private static float _lift = 0.45f;
+    internal static void Onward(PlayerControl p, Vector2 at, float angle, float length, float size, bool hitWall, float half)
+    {
+        if (RewindPlayback.Active || length < 0.05f || !Art()) return;
+        float dx = FxMath.Cos(angle * Deg), dy = FxMath.Sin(angle * Deg), y = at.y + _lift;
+        var b = NewBeam(p, at.x, y, angle, length, size, half, hitWall, at.y, _lift, at.y);
+        if (hitWall) Impact(at.x + dx * length, y + dy * length, angle, size, b.Z);
     }
 
     // 光線 1 本の絵を組んで Beams へ足す (砲口から撃った物も、刀で割れた枝も同じ作り)。

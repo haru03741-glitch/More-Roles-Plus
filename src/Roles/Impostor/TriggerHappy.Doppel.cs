@@ -86,8 +86,8 @@ public sealed partial class TriggerHappy
         if (!FriendlyFire && th.SameSide(o)) return;
         Vector2 a = sender.GetTruePosition(), b = m.True;
         float dx = b.x - a.x, dy = b.y - a.y, d = FxMath.Sqrt(dx * dx + dy * dy);
-        if (d > SprayRange + 2f) return;
-        if (!PierceWalls && Ricochets == 0 && d > 0.01f && PhysicsHelpers.AnyNonTriggersBetween(a, FxMath.V2(dx / d, dy / d), d, Constants.ShipAndObjectsMask)) return;
+        if (Annex.Apart2(a, b) > (SprayRange + 2f) * (SprayRange + 2f)) return;
+        if (!PierceWalls && Ricochets == 0 && d > 0.01f && !Annex.Split(a, b) && PhysicsHelpers.AnyNonTriggersBetween(a, FxMath.V2(dx / d, dy / d), d, Constants.ShipAndObjectsMask)) return;
         Doppelganger.HostStrikeRanged(sender, owner, PortKit.Harm.Bullet);
     }
 }

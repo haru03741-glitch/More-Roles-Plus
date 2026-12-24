@@ -550,7 +550,7 @@ internal static partial class Annex
             return;
         }
         if (_phase == Phase.Closing) return;
-        if (TickFloor(lp, foot) || Follow(lp)) return;
+        if (TickFloor(lp, foot) || Follow(lp) || Impostor.RocketLauncher.Carries(lp.PlayerId)) return; // 掴まれて飛んでいる人は、運ぶ側が口を越えさせる
         // 開ききるまでは越えさせない (幕が降りる前に通った人は、そのまま本物の部屋へ入る)
         bool pass = _phase == Phase.Open;
         if (!_localIn)

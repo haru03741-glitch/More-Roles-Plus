@@ -264,6 +264,7 @@ public sealed class WorldArrow
     {
         var cam = Camera.main;
         if (!_go || !cam) return;
+        target = Annex.PointTo(target);
         Vector3 vp = cam.WorldToViewportPoint(target);
         bool inside = vp.x is > 0.05f and < 0.95f && vp.y is > 0.05f and < 0.95f && vp.z > 0f;
         Vector3 center = cam.transform.position;

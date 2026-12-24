@@ -75,7 +75,8 @@ internal static partial class NovaFx
     }
 
     // Fire の終わり: 先に届いていた割れ方をこの光線に当てる (撃った人がホストだと、客には結果が光線より先に届く)
-    private static void TakePendingSplit(PlayerControl p)
+    // 光線を全部描いた後に呼ぶ (口を越えた先の光線が最後の 1 本になる)
+    internal static void TakePendingSplit(PlayerControl p)
     {
         if (PendingSplit.Count == 0) return;
         float now = Time.time;

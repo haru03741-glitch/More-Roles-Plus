@@ -76,7 +76,7 @@ public sealed class RemoteController : RoleBase
             OnUse = () =>
             {
                 var t = Target;
-                if (!PortKit.Alive(Player) || _operating || !PortKit.Alive(t) || Flight.Battle.Fixed(t)) return false; // 操縦席の人は 3D を操っている
+                if (!PortKit.Alive(Player) || _operating || !PortKit.Alive(t) || Flight.Battle.Fixed(t) || Abyss.Kneels(t)) return false; // 操縦席の人は 3D を操っている
                 if (Player.MyPhysics && Player.MyPhysics.body) Player.MyPhysics.body.velocity = Vector2.zero;
                 if (IsLocal)
                 {
@@ -582,7 +582,7 @@ public sealed class RemoteController : RoleBase
         if (!Driven) return;
         var hud = Vanilla.Hud;
         if ((hud && hud.IsIntroDisplayed) || MeetingHud.Instance || ExileController.Instance) return;
-        if (!PortKit.Alive(t) || !PortKit.Alive(Player) || Flight.Battle.Fixed(t) || Flight.Battle.Fixed(Player))
+        if (!PortKit.Alive(t) || !PortKit.Alive(Player) || Flight.Battle.Fixed(t) || Abyss.Kneels(t) || Flight.Battle.Fixed(Player))
         {
             CancelAndClear();
             return;

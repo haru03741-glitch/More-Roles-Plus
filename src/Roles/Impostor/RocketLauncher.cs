@@ -75,7 +75,7 @@ public sealed class RocketLauncher : RoleBase
         {
             Target = AbilityTarget.Player,
             Cooldown = () => LaunchCooldown,
-            CanTarget = (_, t) => (!IsLocal || !Busy) && !PortKit.IsImpostor(t) && !Flight.Battle.Fixed(t),
+            CanTarget = (_, t) => (!IsLocal || !Busy) && !PortKit.IsImpostor(t) && !Flight.Battle.Fixed(t) && !Abyss.Kneels(t),
             OnUsed = (user, target) => Grab(user, target.PlayerId),
         });
         if (System.OperatingSystem.IsAndroid())
@@ -94,6 +94,9 @@ public sealed class RocketLauncher : RoleBase
             RocketCannon.Drop(this);
         });
     }
+
+    // 掴まれているか、撃ち出されて飛んでいる人 (位置は毎 tick この役職が決める)
+    internal static bool Carries(byte id) => Held.Count > 0 && Held.Contains(id);
 
     private Vector2 HoldPosition()
     {
@@ -228,7 +231,7 @@ public sealed class RocketLauncher : RoleBase
         if (_held != 255)
         {
             var t = PortKit.ById(_held);
-            if (!PortKit.Alive(t) || Flight.Battle.Fixed(t) || Flight.Battle.Fixed(Player)) { Release(_held); _held = 255; RocketCannon.Drop(this); }
+            if (!PortKit.Alive(t) || Flight.Battle.Fixed(t) || Abyss.Kneels(t) || Flight.Battle.Fixed(Player)) { Release(_held); _held = 255; RocketCannon.Drop(this); }
             else if (!MeetingHud.Instance)
             {
                 MoveTo(t, HoldPosition());
@@ -258,6 +261,8 @@ public sealed class RocketLauncher : RoleBase
         float dt = Time.fixedDeltaTime;
         _life += dt;
         Vector2 step = _dir * Speed * dt;
+        // 別の空間の口を越えた (どの端末も同じ所で越える)
+        if (Annex.Crosses(_pos, _dir, Speed * dt, out float gate, out var shift)) _pos += shift + _dir * (gate + 0.02f) - step;
         Vector2 next = _pos + step;
         bool hit = false, wallHit = false;
         Vector2 at = next, wallPoint = next;
@@ -312,7 +317,7 @@ public sealed class RocketLauncher : RoleBase
         {
             if (!PortKit.Alive(p) || p == launched || p.inVent || p.PlayerId == PlayerId) continue;
             if (!KillImpostors && PortKit.IsImpostor(p)) continue;
-            if (Vector2.Distance(at, p.GetTruePosition()) > range) continue;
+            if (!Annex.Within(at, p.GetTruePosition(), range)) continue;
             list.Add(p.PlayerId);
         }
         return list;
@@ -373,6 +378,7 @@ public sealed class RocketLauncher : RoleBase
         rl._life = 0f;
         Held.Add(target);
         RocketCannon.For(rl)?.Fire(dir);
+        Plugin.Logger.LogInfo($"rocket launcher: shot from {start.x:0.00},{start.y:0.00} to {dir.x:0.00},{dir.y:0.00}");
         MoveTo(PortKit.ById(target), start);
     }
 

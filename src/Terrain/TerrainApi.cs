@@ -74,9 +74,7 @@ public static class TerrainApi
     public static TerrainResult Blast(Vector2 pos, float radius, Vector2 dir = default, float force = 0f, PlayerControl by = null)
     {
         if (!Local(TerrainUse.Blast, radius, by, out var lp, out string why)) return TerrainResult.Fail(why);
-        Vector2 me = lp.GetTruePosition();
-        float dx = pos.x - me.x, dy = pos.y - me.y;
-        if (dx * dx + dy * dy > TerrainSync.MaxBlastDistance * TerrainSync.MaxBlastDistance)
+        if (Roles.Annex.Apart2(lp.GetTruePosition(), pos) > TerrainSync.MaxBlastDistance * TerrainSync.MaxBlastDistance)
             return TerrainResult.Fail(new Text("TerrainApi.TooFarAway"));
         string res = Send(new DamageEvent(DamageKind.Explosion, pos, dir, radius, Math.Clamp(force, 0f, 1f), Seed()), lp, out bool ok);
         if (!ok) return TerrainResult.Fail(res);

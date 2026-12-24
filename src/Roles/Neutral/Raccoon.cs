@@ -39,7 +39,7 @@ public abstract class RaccoonBase : RoleBase
         {
             Target = AbilityTarget.Player,
             Cooldown = () => _grabbed == 255 ? KillCooldown : 1f,
-            CanTarget = (_, t) => (_grabbed == 255 && !Flight.Battle.Fixed(t)) || t.PlayerId == _grabbed,
+            CanTarget = (_, t) => (_grabbed == 255 && !Flight.Battle.Fixed(t) && !Impostor.Abyss.Kneels(t)) || t.PlayerId == _grabbed,
             OnUsed = (user, t) => Use(user, t),
         });
         if (IsLocal)
@@ -117,7 +117,7 @@ public abstract class RaccoonBase : RoleBase
         if (_grabbed == 255 || MeetingHud.Instance || ExileController.Instance) return;
         var t = PortKit.ById(_grabbed);
         // 船を替えている間は放す (行き先の部屋が、戻った時に無くなる)
-        if (AmongUsClient.Instance.AmHost && (!PortKit.Alive(Player) || !PortKit.Alive(t) || Flight.ShipSwap.Active || Flight.Battle.Fixed(t) || Flight.Battle.Fixed(Player))) { ReleaseCall.Send(0); Release(); return; }
+        if (AmongUsClient.Instance.AmHost && (!PortKit.Alive(Player) || !PortKit.Alive(t) || Flight.ShipSwap.Active || Flight.Battle.Fixed(t) || Impostor.Abyss.Kneels(t) || Flight.Battle.Fixed(Player))) { ReleaseCall.Send(0); Release(); return; }
         // 掴まれた人の端末: 自分をアライグマの背中へ運び続ける (自分の位置は本編の同期で皆に届く)。ダミーはホストが運ぶ
         bool mine = t && (t.AmOwner || (t.isDummy && AmongUsClient.Instance.AmHost));
         if (mine && PortKit.Alive(t) && PortKit.Alive(Player)) Carry(t);

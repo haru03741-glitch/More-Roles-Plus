@@ -141,8 +141,8 @@ public sealed partial class TriggerHappy
         if (sender != v && !(v.isDummy && sender.AmOwner)) return;
         if (!FriendlyFire && th.SameSide(v)) return;
         Vector2 a = shooter.GetTruePosition(), b = v.GetTruePosition();
-        float dx = b.x - a.x, dy = b.y - a.y, reach = SprayRange * 2f + 2f;
-        if (dx * dx + dy * dy > reach * reach) return;
+        float reach = SprayRange * 2f + 2f;
+        if (Annex.Apart2(a, b) > reach * reach) return;
         int hits = System.Math.Min((int)g.Hits, GrazeMax), parries = System.Math.Min((int)g.Parries, GrazeMax), cuts = System.Math.Min((int)g.Cuts, GrazeMax), reflects = System.Math.Min((int)g.Reflects, GrazeMax);
         Duel.HostJoin(shooter.PlayerId, v.PlayerId);
         if (parries > 0) sam.HostSpendParry(parries);

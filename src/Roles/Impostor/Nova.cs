@@ -463,10 +463,13 @@ public sealed partial class Nova : RoleBase
     private static float Reach(Vector2 from, float angle, out bool wall)
     {
         float r = angle * (System.MathF.PI / 180f);
-        float d = WallDist(from, FxMath.V2(FxMath.Cos(r), FxMath.Sin(r)), MaxLength);
-        wall = d < MaxLength;
-        return d;
+        Annex.Trace(from, FxMath.V2(FxMath.Cos(r), FxMath.Sin(r)), MaxLength, Wall, AimLegs);
+        wall = AimLegs[0].Wall;
+        return AimLegs[0].A1; // 狙いの線は、別の空間の口の所まで
     }
+
+    private static readonly System.Func<Vector2, Vector2, float, float> Wall = WallDist;
+    private static readonly System.Collections.Generic.List<Annex.Leg> AimLegs = new(), Legs = new();
 
     // 壁までの距離 (無ければ len)。部屋の範囲などの当たりの無い物と、撃った所が始めから中にある物は数えない
     // (Physics2D.Raycast の 1 本目は部屋の範囲に当たって、どこで撃っても足元で壁に当たった扱いになっていた)
@@ -498,30 +501,43 @@ public sealed partial class Nova : RoleBase
     {
         float r = angle * (System.MathF.PI / 180f);
         Vector2 dir = FxMath.V2(FxMath.Cos(r), FxMath.Sin(r));
-        float length = Reach(from, angle, out bool wall);
+        Annex.Trace(from, dir, MaxLength, Wall, Legs);
+        float length = Legs[^1].A1;
+        bool wall = Legs[^1].Wall;
         float size = Size * Thick(level);
         // 貫ける人数を超えたら、その人の所で光線が止まる (どの端末でも同じ並びから決める)
         float half = Half(level);
-        int hits = Victims(n.Player, from, dir, length, half, Pierce(level), level >= 0.999f, out float stopAt);
+        int hits = Victims(Legs, n.Player, dir, length, half, Pierce(level), level >= 0.999f, out float stopAt);
         if (stopAt < length) { length = stopAt; wall = false; }
         // サムライで止まった所は、壁に当たった時と同じく光が弾ける (壁は焼かない)
-        NovaFx.Fire(n.Player, from, angle, length, size, wall || _samuraiStop, half);
+        // 別の空間の口を越えた光線は、越えた先を 2 本目として描く
+        for (int i = 0; i < Legs.Count && (i == 0 || Legs[i].A0 < length); i++)
+        {
+            var leg = Legs[i];
+            bool last = i == Legs.Count - 1 || Legs[i + 1].A0 >= length;
+            float end = FxMath.Min(leg.A1, length);
+            if (i == 0) NovaFx.Fire(n.Player, from, angle, end, size, last && (wall || _samuraiStop), half);
+            else NovaFx.Onward(n.Player, FxMath.V2(leg.O.x + dir.x * leg.A0, leg.O.y + dir.y * leg.A0), angle, end - leg.A0, size, last && (wall || _samuraiStop), half);
+            if (last) break;
+            FuneralHall.BeamThrough(FxMath.V2(leg.O.x + dir.x * leg.A1, leg.O.y + dir.y * leg.A1), size);
+        }
+        NovaFx.TakePendingSplit(n.Player);
         // サムライに止められた光線は押し合いの方で伸び縮みするので、残さない
         // 満タンでもサムライが刀で受けた光線は押し合いの方で切られるので、残さない (残すと見えない光線が人を倒し続ける)
         bool sustain = !_samuraiStop && BeamTime > 0f;
         for (int i = 0; sustain && i < hits && i < Hit.Count; i++)
             if (RoleState.Of(Hit[i].p) is Neutral.Samurai) sustain = false;
-        if (sustain) Sustain(n, BeamTime);
+        if (sustain) Sustain(n, from, BeamTime);
         if (AmongUsClient.Instance.AmHost)
         {
             HostBeam(n, hits, from, dir, length, size, wall, level);
-            HostBeamPuppets(n.Player, from, dir, length, half);
+            HostBeamPuppets(Legs, n.Player, dir, length, half);
             if (sustain) HostSustain(n.Player, from, dir, length, half);
         }
     }
 
     // 全員の端末で: 光線を seconds 秒残す。撃った人はその間動けない。会議・撃った人の死で消える
-    private static void Sustain(Nova n, float seconds)
+    private static void Sustain(Nova n, Vector2 from, float seconds)
     {
         var p = n.Player;
         NovaFx.HoldBeam(p, seconds);
@@ -532,11 +548,19 @@ public sealed partial class Nova : RoleBase
         UchuKit.Every(() =>
         {
             if (Time.time >= end) return false;
-            if (!PortKit.Undone && p && PortKit.Alive(p) && !MeetingHud.Instance && ShipStatus.Instance) return true;
+            if (!PortKit.Undone && p && PortKit.Alive(p) && !MeetingHud.Instance && ShipStatus.Instance && !Moved(p, from)) return true;
             if (p) NovaFx.CutBeam(p);
             if (mine) MoveSpeed.Remove("NovaCharge");
             return false;
         });
+    }
+
+    // 撃った人が光線の根元から別の所へ移された (会場が閉じて戻された・運ばれた)
+    private static bool Moved(PlayerControl p, Vector2 from)
+    {
+        Vector2 at = p.GetTruePosition();
+        float dx = at.x - from.x, dy = at.y - from.y;
+        return dx * dx + dy * dy > 4f;
     }
 
     // ホスト: 残っている光線に後から入った人も倒す (撃った時の位置・向き・長さのまま・1 人 1 回だけ試す)
@@ -544,17 +568,18 @@ public sealed partial class Nova : RoleBase
     private static void HostSustain(PlayerControl invoker, Vector2 from, Vector2 dir, float length, float half)
     {
         float end = Time.time + BeamTime, next = Time.time + SustainStep;
+        var legs = new System.Collections.Generic.List<Annex.Leg>(Legs); // 絵と同じく撃った時の線のまま (途中で口が開いても閉じても変えない)
         var tried = new System.Collections.Generic.HashSet<byte>();
         foreach (var h in Hit) tried.Add(h.p.PlayerId); // 撃った瞬間に当たった人はもう試した
         var puppets = new System.Collections.Generic.HashSet<byte>();
         UchuKit.Every(() =>
         {
-            if (PortKit.Undone || !PortKit.Alive(invoker) || MeetingHud.Instance || !ShipStatus.Instance) return false;
+            if (PortKit.Undone || !PortKit.Alive(invoker) || MeetingHud.Instance || !ShipStatus.Instance || Moved(invoker, from)) return false;
             float now = Time.time;
             if (now >= end) return false;
             if (now < next) return true;
             next = now + SustainStep;
-            int hits = Victims(invoker, from, dir, length, half, int.MaxValue, true, out _);
+            int hits = Victims(legs, invoker, dir, length, half, int.MaxValue, true, out _);
             for (int i = 0; i < hits && i < Hit.Count; i++)
             {
                 var p = Hit[i].p;
@@ -562,25 +587,19 @@ public sealed partial class Nova : RoleBase
                 if (PortKit.Warded(p, PortKit.Harm.Heat) != null || BeforeMurderEvent.Ask(invoker, p) != null) continue;
                 PortKit.HostKillAsked(invoker, p, PortKit.Harm.Heat);
             }
-            HostBeamPuppets(invoker, from, dir, length, half, puppets);
+            HostBeamPuppets(legs, invoker, dir, length, half, puppets);
             return true;
         });
     }
 
     // ホスト: 光線の中のドッペルゲンガーの分身を倒す (人と同じ形で当てる・貫ける人数には数えない)。once = 同じ分身を 2 度試さない
-    private static void HostBeamPuppets(PlayerControl invoker, Vector2 from, Vector2 dir, float length, float half, System.Collections.Generic.HashSet<byte> once = null)
+    private static void HostBeamPuppets(System.Collections.Generic.List<Annex.Leg> legs, PlayerControl invoker, Vector2 dir, float length, float half, System.Collections.Generic.HashSet<byte> once = null)
     {
         if (!Crew.DoppelPuppet.Any || !PortKit.Alive(invoker)) return;
-        float grow = 0.85f * half;
         PuppetHits.Clear();
         foreach (var m in Crew.DoppelPuppet.Each)
         {
-            Vector2 d = m.True - from;
-            float along = d.x * dir.x + d.y * dir.y;
-            if (along < ApexBack || along > length) continue;
-            float side = FxMath.Abs(d.x * dir.y - d.y * dir.x);
-            float e = FxMath.Exp(-2f * (along - ApexBack) / grow);
-            if (side > half * (1f - e) / (1f + e) + 0.2f) continue;
+            if (!InBeam(legs, m.True, dir, length, half, false, out _, out _)) continue;
             PuppetHits.Add(m.Owner);
         }
         foreach (var id in PuppetHits)
@@ -588,33 +607,49 @@ public sealed partial class Nova : RoleBase
     }
     private static readonly System.Collections.Generic.List<byte> PuppetHits = new();
 
-    private static readonly System.Collections.Generic.List<(float along, PlayerControl p)> Hit = new();
+    private static readonly System.Collections.Generic.List<(float along, PlayerControl p, Vector2 from)> Hit = new();
+
+    // legs (撃った時に辿った線) の光線の中か。見た目の光線と同じ形 + 体の半径。口を越えた先では、口の所からまた開く
+    private static bool InBeam(System.Collections.Generic.List<Annex.Leg> legs, Vector2 at, Vector2 dir, float length, float half, bool walls, out float along, out Vector2 from)
+    {
+        float grow = 0.85f * half;
+        foreach (var leg in legs)
+        {
+            from = leg.O;
+            float dx = at.x - from.x, dy = at.y - from.y;
+            along = dx * dir.x + dy * dir.y;
+            bool past = leg.A0 > 0f;
+            if (along < (past ? leg.A0 : ApexBack) || along > leg.A1 || along > length) continue;
+            float side = FxMath.Abs(dx * dir.y - dy * dir.x);
+            float e = FxMath.Exp(-2f * (along - (past ? leg.A0 - MouthOpen : ApexBack)) / grow);
+            float w = half * (1f - e) / (1f + e); // tanh
+            if (side > w + 0.2f) continue;
+            // 芯から外れた所は、撃った所 (越えた先なら口) から壁を越えては届かない
+            if (walls && side > 0.35f)
+            {
+                float sx = from.x + dir.x * leg.A0, sy = from.y + dir.y * leg.A0;
+                dx = at.x - sx; dy = at.y - sy;
+                float dl = FxMath.Sqrt(dx * dx + dy * dy);
+                if (dl > 0.01f && WallDist(FxMath.V2(sx, sy), FxMath.V2(dx / dl, dy / dl), dl) < dl) continue;
+            }
+            return true;
+        }
+        along = 0f;
+        from = default;
+        return false;
+    }
+    private const float MouthOpen = 0.3f; // 口を越えた光線の頂点を、口の線からこれだけ手前に見なす
 
     // 光線 (頂点から開く形・片側の幅 half) の中の生きている人を近い順に、貫ける人数まで。超えた所で光線を止める長さを返す
     // 満タンでない光線は、抜いていても抜いていなくても最初に当たったサムライで止まる (刀で受ける・体で受ける)
-    private static int Victims(PlayerControl invoker, Vector2 from, Vector2 dir, float length, float half, int pierce, bool full, out float stopAt)
+    private static int Victims(System.Collections.Generic.List<Annex.Leg> legs, PlayerControl invoker, Vector2 dir, float length, float half, int pierce, bool full, out float stopAt)
     {
         Hit.Clear();
         stopAt = float.MaxValue;
-        float grow = 0.85f * half;
         foreach (var p in PlayerControl.AllPlayerControls)
         {
             if (!PortKit.Alive(p) || p.inVent || p.PlayerId == invoker.PlayerId) continue;
-            Vector2 d = p.GetTruePosition() - from;
-            float along = d.x * dir.x + d.y * dir.y;
-            if (along < ApexBack || along > length) continue;
-            float side = FxMath.Abs(d.x * dir.y - d.y * dir.x);
-            // 見た目の光線と同じ形 + 体の半径
-            float e = FxMath.Exp(-2f * (along - ApexBack) / grow);
-            float w = half * (1f - e) / (1f + e); // tanh
-            if (side > w + 0.2f) continue;
-            // 芯から外れた所は、撃った所から壁を越えては届かない
-            if (side > 0.35f)
-            {
-                float dl = FxMath.Sqrt(d.x * d.x + d.y * d.y);
-                if (dl > 0.01f && WallDist(from, FxMath.V2(d.x / dl, d.y / dl), dl) < dl) continue;
-            }
-            Hit.Add((along, p));
+            if (InBeam(legs, p.GetTruePosition(), dir, length, half, true, out float along, out var o)) Hit.Add((along, p, o));
         }
         Hit.Sort((a, b) => a.along.CompareTo(b.along));
         _samuraiStop = false;
@@ -654,7 +689,7 @@ public sealed partial class Nova : RoleBase
         for (int i = 0; i < hits && i < Hit.Count; i++)
         {
             var p = Hit[i].p;
-            if (RoleState.Of(p) is Neutral.Samurai s) { n.HostSamurai(s, from, level); continue; }
+            if (RoleState.Of(p) is Neutral.Samurai s) { n.HostSamurai(s, Hit[i].from, level); continue; }
             if (PortKit.Warded(p, PortKit.Harm.Heat) != null || BeforeMurderEvent.Ask(invoker, p) != null) continue;
             PortKit.HostKillAsked(invoker, p, PortKit.Harm.Heat);
         }
@@ -669,12 +704,12 @@ public sealed partial class Nova : RoleBase
         if (wall)
         {
             float r = System.Math.Clamp(0.6f + 0.5f * size, 0.6f, Terrain.TerrainPermit.MaxRadius);
-            var res = Terrain.TerrainApi.WorldBlast(from + dir * length, r, dir, 0.7f);
+            var res = Terrain.TerrainApi.WorldBlast(Annex.PointAt(Legs, dir, length), r, dir, 0.7f);
             if (!res.Ok) Plugin.Logger.LogInfo($"nova: terrain blast refused ({res.Why})");
         }
         int n = System.Math.Clamp((int)(length / 2f), 1, MaxHeatPoints);
         float rad = 0.3f + 0.2f * size;
         for (int i = 0; i < n; i++)
-            Terrain.TerrainApi.WorldIgnite(from + dir * (length * (i + 0.5f) / n), rad, 0.6f);
+            Terrain.TerrainApi.WorldIgnite(Annex.PointAt(Legs, dir, length * (i + 0.5f) / n), rad, 0.6f);
     }
 }

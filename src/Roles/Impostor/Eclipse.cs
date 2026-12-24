@@ -104,6 +104,8 @@ public sealed partial class Eclipse : RoleBase
     [LocalOnly]
     public override void OnFixedUpdate()
     {
+        // 印を付けた別の空間が閉じた: 落ちる所が無いので印を消す (回数は減らさない)
+        if (_mark is Vector2 m && Annex.InArea(m.x, m.y) && !Annex.Covers(m.x, m.y)) ClearMark();
         _blast?.Button?.SetUsable(_mark != null && _blast.UsesLeft != 0);
     }
 
@@ -157,7 +159,7 @@ public sealed partial class Eclipse : RoleBase
         foreach (var p in PlayerControl.AllPlayerControls)
         {
             if (!PortKit.Alive(p) || p.inVent) continue;
-            if (Vector2.Distance(p.GetTruePosition(), at) > size) continue;
+            if (!Annex.Within(at, p.GetTruePosition(), size)) continue;
             if (p.PlayerId == invoker.PlayerId) { self = true; continue; }
             if (RoleState.Of(p) is Neutral.Samurai) { HostHitSamurai(invoker, p); continue; }
             if (PortKit.Warded(p, PortKit.Harm.Blast) != null || BeforeMurderEvent.Ask(invoker, p) != null) continue;

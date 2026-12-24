@@ -299,8 +299,7 @@ internal static class Duel
                     var q = GameData.Instance.GetPlayerById(Members[b + j]);
                     if (q == null || !q.Object) continue;
                     var w = q.Object.GetTruePosition();
-                    float dx = u.x - w.x, dy = u.y - w.y;
-                    near = dx * dx + dy * dy < LeaveDistance * LeaveDistance;
+                    near = Annex.Apart2(u, w) < LeaveDistance * LeaveDistance;
                 }
                 if (near) { FarSince[id] = 0; continue; }
                 if (FarSince[id] == 0) FarSince[id] = now;

@@ -65,6 +65,34 @@ internal static partial class FuneralHall
         AnnexFire.Ignite(c.x, c.y, FxMath.Clamp(radius * 0.35f, 0.2f, 0.45f), 3.5f + 2f * force, 0.55f, seed);
     }
 
+    // 光線が口 (at) を通り抜けた: 両側の幕を煽って焦がす (見た目だけ・全員の端末で)
+    internal static void BeamThrough(Vector2 at, float size)
+    {
+        if (!Annex.Open || Annex.Current != _venue) return;
+        float r = 0.5f + 0.3f * size;
+        foreach (var d in Annex.OpenDoors)
+        {
+            var m = Annex.Mouth(_venue, d);
+            if (!Near(d, at) && !Near(m, at)) continue;
+            BeamAt(FxMath.V2(d.X, d.Y), r);
+            BeamAt(FxMath.V2(m.X, m.Y), r);
+            return;
+        }
+    }
+
+    private static bool Near(in Annex.Door d, Vector2 at)
+    {
+        Annex.LineOf(d, at.x, at.y, out float along, out float depth);
+        return FxMath.Abs(depth) < 0.1f && FxMath.Abs(along) <= d.Half + 0.1f;
+    }
+
+    private static void BeamAt(Vector2 c, float r)
+    {
+        Gust(c, r, 1f, 0, true);
+        GlowVeils(c.x, c.y, r, 1f);
+        ScorchVeils(c.x, c.y, r, 0.6f);
+    }
+
     // 爆風: 爆心から離れる向きへ裾を押し、持ち上げる (近い点ほど強い・距離ぶん遅れて着く)
     private static void Gust(Vector2 c, float radius, float strength, ushort seed, bool blast)
     {

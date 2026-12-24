@@ -272,6 +272,9 @@ public sealed class Abyss : RoleBase
     private bool CanStartRite() => !_spent && !_riteBlocked && !Flight.Battle.Active && Captive.ShownBy(PlayerId) >= _needed
         && !Annex.Busy && !CriticalSabotage();
 
+    // 儀式で膝をついている深淵 (掴む・操る・突き飛ばす能力の相手にならない)
+    internal static bool Kneels(PlayerControl p) => RiteOn && p && RoleState.Of(p) is Abyss { _rite: true };
+
     // 膝をつける体か。儀式のボタンは儀式の間 (動けない間) もやめるために押せるので、始める時はここで見る。
     // ベントの中から始めると、入ったまま会場へ移り、誰からも狙えない深淵の儀式になる
     private bool FreeToKneel() => PortKit.Alive(Player) && !Player.inVent && !Player.onLadder && !Player.inMovingPlat && (!IsLocal || Player.CanMove);

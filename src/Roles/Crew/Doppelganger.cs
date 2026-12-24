@@ -329,9 +329,7 @@ public sealed class Doppelganger : RoleBase
         _area.Clear();
         foreach (var m in DoppelPuppet.Each)
         {
-            var t = m.True;
-            float dx = t.x - at.x, dy = t.y - at.y;
-            if (dx * dx + dy * dy <= radius * radius) _area.Add(m.Owner);
+            if (Annex.Within(at, m.True, radius)) _area.Add(m.Owner);
         }
         foreach (var id in _area) HostStrikeRanged(killer, id, PortKit.Harm.Blast);
     }
