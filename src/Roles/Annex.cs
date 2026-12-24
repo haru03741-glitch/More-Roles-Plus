@@ -342,6 +342,7 @@ internal static class Annex
         _venue = venue;
         Doors.Clear();
         Doors.AddRange(doors);
+        FindShipRooms();
         Inside.Clear();
         AnnexWater.Reset();
         _open = true;
@@ -652,6 +653,41 @@ internal static class Annex
         foreach (var d in Doors)
             if (room < 0 || d.Room == room) return DoorsMid(d.Group, d.Room, out at);
         return DoorsMid(Doors[0].Group, Doors[0].Room, out at);
+    }
+
+    // 入り口ごとの、つながる船の部屋 (開いた時に決める)。地図に描いてある空間は自分の人数を持つので使わない
+    private static readonly List<SystemTypes> ShipRooms = new();
+    private const float RoomProbe = 0.35f;
+
+    private static void FindShipRooms()
+    {
+        ShipRooms.Clear();
+        if (_venue.OnMap != null) return;
+        foreach (var d in Doors)
+        {
+            Point(d, 0f, RoomProbe, out float x, out float y);
+            var room = TerrainDamage.RoomAt(FxMath.V2(x, y));
+            ShipRooms.Add(room ? room.RoomId : AnnexPlaces.None);
+        }
+    }
+
+    internal static bool CountsInRooms => _phase != Phase.None && ShipRooms.Count > 0;
+
+    // 空間の中の点にいる人・死体を、船のどの部屋の人数に数えるか (入った入り口の部屋・置かれた人はその会場へつながる部屋)
+    internal static bool RoomOf(byte id, Vector2 p, out SystemTypes room)
+    {
+        room = AnnexPlaces.None;
+        int hall = CountsInRooms ? RoomAt(_venue, p.x, p.y) : -1;
+        if (hall < 0) return false;
+        int group = Inside.TryGetValue(id, out byte door) && door < Doors.Count ? Doors[door].Group : -1;
+        for (int pass = group < 0 ? 1 : 0; pass < 2; pass++)
+            for (int i = 0; i < ShipRooms.Count; i++)
+            {
+                if (ShipRooms[i] == AnnexPlaces.None || (pass == 0 ? Doors[i].Group != group : Doors[i].Room != hall)) continue;
+                room = ShipRooms[i];
+                return true;
+            }
+        return false;
     }
 
     private static bool DoorsMid(byte group, int room, out Vector2 at)
