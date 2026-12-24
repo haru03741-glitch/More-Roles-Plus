@@ -104,8 +104,8 @@ android {
         minSdk = 27
         targetSdk = 36
         applicationId = "dev.waffleful.morerolesplus"
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.2.1"
         ndk {
             abiFilters.add("arm64-v8a")
             // abiFilters.add("armeabi-v7a")
