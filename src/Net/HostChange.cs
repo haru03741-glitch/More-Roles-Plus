@@ -24,7 +24,9 @@ internal static class HostChange
         _announced = client.HostId;
         string name = client.GetHost() is { } host ? host.PlayerName : "?";
         Plugin.Logger.LogInfo($"host changed: {name} (state={(client ? client.GameState.ToString() : "-")})");
-        if (Vanilla.Hud is { } hud && hud.Notifier) hud.Notifier.AddDisconnectMessage(new Text("HostChange.NewHost").With("name", name));
+        // 画面の知らせは本編の中で落ちることがある。落ちても、下の引き継ぎは必ず最後まで行う
+        try { if (Vanilla.Hud is { } hud && hud.Notifier) hud.Notifier.AddDisconnectMessage(new Text("HostChange.NewHost").With("name", name)); }
+        catch (Exception e) { Plugin.Logger.LogWarning($"host change notice: {e.Message}"); }
         AfkGuard.OnHostChanged();
         Flight.FlightWire.OnHostChanged();
         Flight.BattleKin.OnHostChanged();
