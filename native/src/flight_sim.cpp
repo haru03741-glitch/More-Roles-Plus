@@ -1126,6 +1126,7 @@ void StepRcs(World* w, Ship& s, float dt)
     const float* P = w->prm;
     const Model& m = w->model[s.model];
     if (P[PRcsRate] <= 0 || m.partN == 0) return;
+    if (s.cineThrOn && s.thr < 0.04f) return; // 映像で噴射を切っている間は、姿勢制御のガスも吹かない
     Q4 q = ldq(s.drawQ);
     V3 sp = ld(s.p), sv = ld(s.v);
     static const uint8_t g0[4] = { 120, 124, 132, 70 }, g1[4] = { 26, 27, 30, 0 };

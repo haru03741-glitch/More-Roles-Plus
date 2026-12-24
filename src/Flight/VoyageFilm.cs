@@ -9,10 +9,12 @@ namespace MoreRolesPlus.Flight;
 // 化物がのしかかって口を開いた所へ、スケルドが撃ちながら割って入る。化物がのけぞって根がちぎれ、
 // 小さな船はスケルドと並んで離れ、腹の下へ収まる。
 // ファングルの壊れた船は飛べない: 化物の幹にさらわれ、噴射で抗いながら後ろ向きに引きずられていく。壁に叩きつけられ、締め上げられ、
-// 口元まで運ばれた所でスケルドが幹を撃ち切り、落ちる船を腹の下に受け止める。終わるとホストが化物との戦いを始める (スケルドへ船を替える)
+// 口元まで運ばれた所でスケルドが幹を撃ち切り、落ちる船を腹の下に受け止める。
+// エアシップからはもうスケルドに乗っている: 自動操縦の船が撃ちながら突っ込むが、弾は花びらに弾かれ、光の柱に追われて棟の谷へ逃げ込む。
+// 折れた棟の土煙に紛れ、高い棟の裏の横道で噴射を切って隠れる。終わるとホストが化物との戦いを始める (スケルドへ船を替える)
 internal static class VoyageFilm
 {
-    private const float RunLen = 22.6f, SnatchLen = 24.0f, DeckLen = 17.0f;    // 表の長さ (小さな船・ファングルの船・エアシップの甲板)
+    private const float RunLen = 22.6f, SnatchLen = 24.0f, SkeldLen = 25.0f;    // 表の長さ (小さな船・ファングルの船・エアシップから渡ったスケルド)
     private const float CoverSec = 0.35f;   // 画面が暗くなるまで
     private const float Margin = 1.0f;      // 場面の読み込みの遅れ
 
@@ -28,7 +30,7 @@ internal static class VoyageFilm
 
     internal static bool HoldsArena => On && _entered && !_left;
 
-    // 0 = 普段の小さな船・1 = ファングルの幹にさらわれる船・2 = エアシップの甲板から見る (小さな船は無い)
+    // 0 = 普段の小さな船・1 = ファングルの幹にさらわれる船・2 = エアシップから渡ったスケルド (小さな船は無い)
     internal static int KindOf(ShipStatus ship) =>
         !ship ? 0 : ship.Type == ShipStatus.MapType.Fungle ? 1 : Voyage.IsAirship(ship) ? 2 : 0;
 
@@ -84,7 +86,7 @@ internal static class VoyageFilm
         _entered = _staged = _left = false;
         _shipGen = Terrain.GameClock.ShipGen;
         _start = FlightWire.Mono();
-        _end = _start + CoverSec + (kind == 2 ? DeckLen : kind == 1 ? SnatchLen : RunLen) + Margin;
+        _end = _start + CoverSec + (kind == 2 ? SkeldLen : kind == 1 ? SnatchLen : RunLen) + Margin;
         if (Minigame.Instance) Minigame.Instance.Close();
         if (Vanilla.Chat is { } chat && chat.IsOpenOrOpening) chat.ForceClosed();
         if (MapBehaviour.Instance && MapBehaviour.Instance.IsOpen) MapBehaviour.Instance.Close();
