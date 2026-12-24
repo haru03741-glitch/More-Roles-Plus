@@ -2509,6 +2509,7 @@ Spar.WonTime: 時間切れ。船は化物を止められなかった
 Spar.Lost: 化物は退けられた
 Spar.Final: 化物は倒れない。街が目を覚ます
 Spar.PilotHull: スケルドが落とされた
+Spar.Quit: 練習をやめる
 Battle.Hud.Monster: 化物
 Battle.Hud.Hull: 船体
 Battle.Hud.Boost: 加速

@@ -393,7 +393,7 @@ internal static class FlightTouch
         Place(Btn.Second, ww - 2.85f, -hh + 0.85f, 0.55f, monster ? "Battle.Touch.Ult" : "Battle.Touch.Boost", monster ? "flt_touch_ult" : "flt_touch_boost", true);
         Place(Btn.Third, ww - 0.9f, -hh + 2.85f, 0.55f, monster ? "Battle.Touch.Lunge" : "Battle.Touch.Dodge", monster ? "flt_touch_boost" : "flt_touch_dodge", !monster || Lunge.Usable);
         Place(Btn.Fourth, ww - 2.55f, -hh + 2.35f, 0.48f, monster ? "Battle.Touch.View" : "Battle.Touch.Back", monster ? "flt_touch_view" : "flt_touch_back", true);
-        Place(Btn.Leave, ww - 0.75f, hh - 1.85f, 0.42f, "Battle.Touch.Leave", "flt_touch_leave", leaveOn);
+        Place(Btn.Leave, ww - 0.75f, hh - 1.85f, 0.42f, Spar.On ? "Spar.Quit" : "Battle.Touch.Leave", "flt_touch_leave", leaveOn);
         Place(Btn.Rewind, ww - 4.05f, -hh + 1.75f, 0.48f, "Battle.Touch.Rewind", "rewind", rewindOn);
     }
 
