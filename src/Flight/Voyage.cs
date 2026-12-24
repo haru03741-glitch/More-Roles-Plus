@@ -26,6 +26,7 @@ internal static class Voyage
 
     internal static bool On { get; private set; }
     private static byte _abyss;
+    private static bool _byAbyss;          // 深淵の儀式から始まったか (全員の端末で持つ)
     private static Vector2 _husk;
     private static double _end;
     private static bool _closed, _lifted, _finished;
@@ -90,6 +91,7 @@ internal static class Voyage
         if (On || !Has(out var room)) return;
         On = true;
         _abyss = abyss;
+        _byAbyss = RoleState.Of(abyss) is Roles.Impostor.Abyss;
         _husk = husk;
         _room = room;
         _airship = IsAirship(ShipStatus.Instance);
@@ -184,7 +186,7 @@ internal static class Voyage
         if (!_lifted && _liftSec > 0f && now >= _end + Wait) { _lifted = true; if (_airship) SkeldDock.Leave(); else DropshipLift.Begin(); }
         if (!AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
         // ホスト: 深淵がいなくなった (切断など)。呼ぶ化物がいないので、乗り込みをやめてマップを元に戻す
-        if (!PortKit.Alive(PortKit.ById(_abyss))) { HostCancel(); return; }
+        if (!Roles.Impostor.Abyss.Stands(_abyss, _byAbyss)) { HostCancel(); return; }
         // ホスト: 時間が来たら、乗っていない人を粒にする
         // (間際に入った人の申し出が届くまで少し待ってから締め切る)
         if (!_closed && now >= _end + CloseSlack)
@@ -280,7 +282,10 @@ internal static class Voyage
         }
         if (VoyageFilm.HostBegin(_abyss, husk)) return;
         string no = abyss ? Battle.HostStart(abyss, husk) : "no abyss";
-        if (no != null) Plugin.Logger.LogWarning($"[Voyage] battle refused: {no}");
+        if (no == null) return;
+        // 映像も戦いも始められなかった: 溶けたマップのまま残さず、元の試合へ戻す
+        Plugin.Logger.LogWarning($"[Voyage] battle refused: {no}");
+        HostCancel();
     }
 
     private static readonly RemoteCall<byte> FinishCall = new("Voyage.Finish", Route.HostToAll,

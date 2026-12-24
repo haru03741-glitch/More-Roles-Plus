@@ -23,6 +23,8 @@ public static class Captive
         public Vector2 At;    // 囚われた場所 (ホストは囚えた時から・客は場所が明かされてから)
         public bool HasAt;
         public bool Shown;    // 場所が全員に明かされた
+        public string Role;   // 囚えた時の、囚えた人の役職
+        public float LostFor; // ホスト: 囚えた人がいなくなってからの秒
     }
 
     private static readonly Dictionary<byte, Entry> Taken = new();
@@ -136,6 +138,7 @@ public static class Captive
         sb.Append($"n={Taken.Count} localHeld={LocalHeld} still={LocalStill} {PaceStat()}");
         foreach (var kv in Taken)
         {
+            if (!Holds(kv.Value)) sb.Append($" lost={kv.Value.LostFor:0.0}/{Busy() ?? "-"}");
             sb.Append($" [{kv.Key} by={kv.Value.By} shown={kv.Value.Shown} at={(kv.Value.HasAt ? $"{kv.Value.At.x:F2},{kv.Value.At.y:F2}" : "-")}");
             if (kv.Value.Shown && Flight.ShipSwap.Active)
             {
@@ -215,7 +218,7 @@ public static class Captive
         var t = PortKit.ById(id);
         if (!t || t.Data == null || t.Data.IsDead) return;
         Ensure();
-        Taken[id] = new Entry { By = by };
+        Taken[id] = new Entry { By = by, Role = RoleState.Of(by)?.Id };
         // 本編の追放の死に方を借りる (死体が出ない)。倒された出来事も追放の出来事も起こさない
         PortKit.Vanishing = id;
         try { t.Exiled(); }
@@ -405,6 +408,37 @@ public static class Captive
         try { OnFreed?.Invoke(id, e.At); }
         catch (System.Exception ex) { Plugin.Logger.LogError($"Captive.OnFreed: {ex}"); }
         finally { Quiet = false; }
+    }
+
+    // ホスト: 囚えた人がもういない (倒れた・抜けた・生きたまま別の役職へ替えられた) のに残っている囚われを戻す。
+    // 倒れた時と抜けた時はその場で戻すが、会議の後へ回した分はホストが抜けると予定ごと消える。いつもの戻しより後に見る
+    private const float LostWait = 5f;
+    private const int WatchEvery = 25;
+    private static int _watch;
+
+    internal static void HostWatch()
+    {
+        if (Taken.Count == 0 || ++_watch < WatchEvery) return;
+        _watch = 0;
+        if (!AmHost) return;
+        bool busy = Busy() != null;
+        int lost = -1;
+        foreach (var e in Taken.Values)
+        {
+            if (busy || Holds(e)) { e.LostFor = 0f; continue; }
+            e.LostFor += WatchEvery * Time.fixedDeltaTime;
+            if (e.LostFor >= LostWait) lost = e.By;
+        }
+        if (lost >= 0) HostFreeBy((byte)lost);
+    }
+
+    // 戻すのを待つ訳 (null = 待たない)
+    private static string Busy() => MeetingHud.Instance ? "meeting" : ExileController.Instance ? "exile" : Flight.Battle.Active ? "battle" : Flight.FilmKit.On ? "film" : Flight.Voyage.On ? "voyage" : TimeRewind.Playing ? "rewind" : null;
+
+    private static bool Holds(Entry e)
+    {
+        var by = PortKit.ById(e.By);
+        return by && by.Data != null && !by.Data.Disconnected && !TrulyDead(by) && RoleState.Of(e.By)?.Id == e.Role;
     }
 
     // 囚えた人が部屋を抜けた: その人が囚えた全員を戻す。囚われの人が抜けた分は記録を残す (場所は残る)

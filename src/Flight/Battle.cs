@@ -778,6 +778,7 @@ internal static class Battle
         TimeRewind.Clear(); // 戦いの始まりより前へは戻さない
         Fx.MrpBundle.WantBossSkin(2, true);
         AbyssId = abyss;
+        _byAbyss = RoleState.Of(abyss) is Roles.Impostor.Abyss;
         SeatPid = -1;
         _endsAt = FlightWire.Mono() + Mathf.Clamp(sec, 5f, 600f);
         _shipGen = Terrain.GameClock.ShipGen;
@@ -1205,10 +1206,11 @@ internal static class Battle
         }
     }
 
+    private static bool _byAbyss; // 深淵が始めた戦いか (全員の端末で持つ)
     private static void HostTick(double now)
     {
         if (TimeRewind.Playing) return;
-        if (!PortKit.Alive(PortKit.ById(AbyssId))) { HostEnd(EndReason.AbyssGone); return; }
+        if (!Roles.Impostor.Abyss.Stands(AbyssId, _byAbyss)) { HostEnd(EndReason.AbyssGone); return; }
         if (SeatPid >= 0 && !PortKit.Alive(PortKit.ById((byte)SeatPid))) HostSeat(-1);
         if (now >= _endsAt) { HostEnd(EndReason.Timeout); return; }
         // 戦える人が 1 人もいなくなったら、船体が尽きるのを待たずに化物の勝ち (棺から起き上がる途中の人がいる間は待つ)

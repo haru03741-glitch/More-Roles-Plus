@@ -83,6 +83,7 @@ internal static class RoleFrame
         Cloak.Tick();
         TerrainDeath.Tick();
         Rescue.Tick();
+        Captive.HostWatch();
         Flight.Battle.TickButton();
         Flight.BattleKin.TickLocal();
         Flight.BattlePledge.TickLocal();

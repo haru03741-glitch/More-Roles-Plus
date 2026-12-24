@@ -35,6 +35,7 @@ internal static class RiteFilm
     internal static bool On { get; private set; }
     internal static byte AbyssId { get; private set; } = 255;
     private static bool _brief, _mine, _entered, _cutPlayed, _left, _melting, _inHall, _pulled;
+    private static bool _byAbyss; // 深淵の儀式から始まったか (全員の端末で持つ)
     private static double _start, _end;
     private static Vector2 _husk;
     private static int _shipGen;
@@ -85,6 +86,7 @@ internal static class RiteFilm
         if (!lp) return;
         On = true;
         AbyssId = abyss;
+        _byAbyss = RoleState.Of(abyss) is Roles.Impostor.Abyss;
         _brief = brief;
         _husk = husk;
         _mine = lp.PlayerId == abyss;
@@ -172,7 +174,7 @@ internal static class RiteFilm
         if (host)
         {
             var abyss = PortKit.ById(AbyssId);
-            if (!PortKit.Alive(abyss)) { AbortCall.Send(0); Stop(); return; }
+            if (!Roles.Impostor.Abyss.Stands(AbyssId, _byAbyss)) { AbortCall.Send(0); Stop(); return; }
             if (now >= _end) { HostFinish(abyss); return; }
         }
         else if (now >= _end + 4.0) { Stop(); return; } // 戦いの始まりが届かない (切れた・捨てられた) 時に、止まったまま残さない

@@ -18,6 +18,7 @@ internal static class VoyageFilm
 
     internal static bool On { get; private set; }
     private static byte _abyss = 255;
+    private static bool _byAbyss;           // 深淵の儀式から始まったか (全員の端末で持つ)
     private static int _kind;
     private static Vector2 _husk;
     private static bool _entered, _staged, _left, _practice;
@@ -76,6 +77,7 @@ internal static class VoyageFilm
         if (!_dark) { Fx.DropshipLift.Stop(); Fx.SkeldDock.Stop(); } // 遅れて始まった端末: 飛び立ちの途中でも映像へ移る
         On = true;
         _abyss = abyss;
+        _byAbyss = RoleState.Of(abyss) is Roles.Impostor.Abyss;
         _kind = kind;
         _husk = husk;
         _practice = practice;
@@ -121,7 +123,7 @@ internal static class VoyageFilm
         if (!ShipStatus.Instance || _shipGen != Terrain.GameClock.ShipGen || !lp) { Stop(); return; }
         double now = FlightWire.Mono();
         float t = (float)(now - _start);
-        if (!_practice && AmongUsClient.Instance && AmongUsClient.Instance.AmHost && !PortKit.Alive(PortKit.ById(_abyss)))
+        if (!_practice && AmongUsClient.Instance && AmongUsClient.Instance.AmHost && !Roles.Impostor.Abyss.Stands(_abyss, _byAbyss))
         {
             AbortCall.Send(0);
             Abort();
@@ -177,7 +179,11 @@ internal static class VoyageFilm
         Stop();
         var p = PortKit.ById(abyss);
         string no = p ? Battle.HostStart(p, husk) : "no abyss";
-        if (no != null) Plugin.Logger.LogWarning($"[VoyageFilm] battle refused: {no}");
+        if (no == null) return;
+        // 戦いを始められなかった: 客を暗いまま待たせず、全員を元のマップへ戻す
+        Plugin.Logger.LogWarning($"[VoyageFilm] battle refused: {no}");
+        AbortCall.Send(0);
+        Rules.GameRules.ShowReport();
     }
 
     // 全員が飛ばした

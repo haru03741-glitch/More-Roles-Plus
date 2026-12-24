@@ -111,6 +111,10 @@ public sealed class Abyss : RoleBase
 
     public bool InRite => _rite;
 
+    // 化物を呼んだ人がまだ立っているか。byAbyss = 始まった時に深淵だったか
+    // (生きたまま別の役職へ替えられた時も、呼んだ人はいなくなったと見る。確かめ用に深淵でない人で始めた時は生死だけ)
+    internal static bool Stands(byte id, bool byAbyss) => PortKit.Alive(PortKit.ById(id)) && (!byAbyss || RoleState.Of(id) is Abyss);
+
     // 誰かの儀式の間と、儀式が成ってから戦いが始まるまで (全員の端末で同じ)。会議を止める判定から毎 tick 読まれる
     public static bool RiteOn { get; private set; }
     private static bool _handover;             // 儀式が成り、戦いの始まりが届くのを待っている
@@ -204,11 +208,11 @@ public sealed class Abyss : RoleBase
             Usable = () => _rite || (AtSite && CanStartRite()),
             OnUse = () =>
             {
-                if (_rite || !AtSite || !CanStartRite() || !PortKit.Alive(Player) || MeetingHud.Instance) return false;
+                if (_rite || !AtSite || !CanStartRite() || !FreeToKneel() || MeetingHud.Instance) return false;
                 if (Player.MyPhysics && Player.MyPhysics.body) Player.MyPhysics.body.velocity = Vector2.zero;
                 _cancelled = false;
                 RiteCall.SendAs(Player, true);
-                SetRite(Player, true);
+                SetRite(this, true);
                 return true;
             },
             OnCancel = () => _cancelled = true,
@@ -221,8 +225,8 @@ public sealed class Abyss : RoleBase
                 else
                 {
                     RiteCall.SendAs(Player, false);
-                    Quit(Player);
-                    SetRite(Player, false);
+                    Quit(this);
+                    SetRite(this, false);
                     if (_cancelled) PortKit.Notice(new Text("Abyss.Quit").ToString());
                 }
             },
@@ -266,6 +270,10 @@ public sealed class Abyss : RoleBase
     // 要る数の生贄の場所が明かされていて、引き剥がされた・やめた後の待ちでない (まだ明かされていない上乗せの分は、待っても待たなくてもよい)
     private bool CanStartRite() => !_spent && !_riteBlocked && !Flight.Battle.Active && Captive.ShownBy(PlayerId) >= _needed
         && !Annex.Busy && !CriticalSabotage();
+
+    // 膝をつける体か。儀式のボタンは儀式の間 (動けない間) もやめるために押せるので、始める時はここで見る。
+    // ベントの中から始めると、入ったまま会場へ移り、誰からも狙えない深淵の儀式になる
+    private bool FreeToKneel() => PortKit.Alive(Player) && !Player.inVent && !Player.onLadder && !Player.inMovingPlat && (!IsLocal || Player.CanMove);
 
     // 時間切れで負けるサボタージュ (原子炉・酸素・ポーラスの地震・エアシップの墜落) が鳴っているか。
     // 儀式の部屋には幕が掛かって直しに入れなくなるので、その間は始めさせない
@@ -397,7 +405,7 @@ public sealed class Abyss : RoleBase
     {
         // 化物を退けた時は、退く映像の後に戻す (Retreated)。化物が勝った時は映像の後に試合が終わる
         if (Flight.RetreatFilm.On || Flight.DefeatFilm.On) return;
-        if (RoleState.Of(PortKit.ById(abyss)) is Abyss husk) husk.Unroot();
+        if (RoleState.Of(abyss) is Abyss husk) husk.Unroot();
         if (why is not (Flight.Battle.EndReason.MonsterDown or Flight.Battle.EndReason.AbyssGone)) return;
         Free(abyss, why == Flight.Battle.EndReason.MonsterDown);
     }
@@ -406,7 +414,7 @@ public sealed class Abyss : RoleBase
     internal static void Retreated(byte abyss)
     {
         if (RoleState.Match is not { IsDead: false }) return;
-        if (RoleState.Of(PortKit.ById(abyss)) is Abyss husk) husk.Unroot();
+        if (RoleState.Of(abyss) is Abyss husk) husk.Unroot();
         Flight.Battle.AfterRetreat(abyss);
         Free(abyss, true);
     }
@@ -414,7 +422,7 @@ public sealed class Abyss : RoleBase
     // 生贄が戻る。spend = 化物を退けられて、生贄の力を使い切った
     private static void Free(byte abyss, bool spend)
     {
-        if (spend && RoleState.Of(PortKit.ById(abyss)) is Abyss a)
+        if (spend && RoleState.Of(abyss) is Abyss a)
         {
             a._spent = true;
             // 隠していた本編のキルボタンを戻す
@@ -427,12 +435,12 @@ public sealed class Abyss : RoleBase
     // ---- 儀式の始まりと終わり ----
 
     private static readonly RemoteCall<bool> RiteCall = new("Abyss.Rite", Route.Anyone,
-        (w, on) => w.Write(on), r => r.ReadBoolean(), (sender, on) => { if (!on) Quit(sender); SetRite(sender, on); });
+        (w, on) => w.Write(on), r => r.ReadBoolean(), (sender, on) => { var a = RoleState.Of(sender) as Abyss; if (!on) Quit(a); SetRite(a, on); });
 
     // 本人がやめた (全員の端末で): 次の会議が終わるまで始め直せない。儀式の間は会議を開けないので、始めてはやめるのを繰り返させない
-    private static void Quit(PlayerControl p)
+    private static void Quit(Abyss a)
     {
-        if (RoleState.Of(p) is Abyss a && a._rite) a.BlockRite();
+        if (a != null && a._rite) a.BlockRite();
     }
 
     // 始め直せなくする。始める前へ時が戻れば、また始められる
@@ -444,11 +452,12 @@ public sealed class Abyss : RoleBase
         _riteBlocked = true;
     }
 
-    private static void SetRite(PlayerControl p, bool on)
+    // 部屋を抜けた深淵は体がもう無いので、体からでなく役職で受ける (体から引くと、抜けた人の儀式を止められない)
+    private static void SetRite(Abyss a, bool on)
     {
-        if (RoleState.Of(p) is not Abyss a || a._rite == on) return;
+        if (a == null || a._rite == on) return;
         // 生贄の数や場の公開は端末ごとに届く時がずれるので、受け手は条件を見ない。ホストだけが確かめて、合わなければ止める
-        if (on && AmongUsClient.Instance.AmHost && !a.CanStartRite())
+        if (on && AmongUsClient.Instance.AmHost && (!a.CanStartRite() || !PortKit.Alive(a.Player) || a.Player.inVent))
         {
             HaltCall.Send(a.PlayerId);
             if (a.IsLocal && a._riteAbility.InEffect) a._riteAbility.EndEffect();
@@ -472,7 +481,7 @@ public sealed class Abyss : RoleBase
             a._riteDelay = 0f;
             a._hostDelayAt = -10f;
             a._hostDelayRecent = 0f;
-            a._riteAt = p.GetTruePosition(); // 会場へ移る前の所
+            a._riteAt = a.Player.GetTruePosition(); // 会場へ移る前の所
             Hearing.Self("hall_orin", 0.8f);
             PortKit.Notice(new Text("Abyss.RiteAlarm").With("s", (int)len).ToString());
             Flight.RiteFilm.ReportSeen();
@@ -508,12 +517,12 @@ public sealed class Abyss : RoleBase
 
     // ホストが儀式を止める (深淵が倒れた・抜けた・会議が始まったのに、本人からの中止が届かない時の備え)
     private static readonly RemoteCall<byte> HaltCall = new("Abyss.Halt", Route.HostToAll,
-        (w, id) => w.Write(id), r => r.ReadByte(), (_, id) => SetRite(PortKit.ById(id), false));
+        (w, id) => w.Write(id), r => r.ReadByte(), (_, id) => SetRite(RoleState.Of(id) as Abyss, false));
 
     private void HostHalt()
     {
         HaltCall.Send(PlayerId);
-        SetRite(Player, false);
+        SetRite(this, false);
     }
 
     // 儀式で膝をついている深淵は、爆発と熱 (光線・炎) では倒れない (儀式を止めるのは引き剥がし・普通のキル・溺れ)
@@ -561,7 +570,7 @@ public sealed class Abyss : RoleBase
 
     private static void OnDelay(byte id, float sec)
     {
-        if (RoleState.Of(PortKit.ById(id)) is not Abyss a || !a._rite || sec <= 0f) return;
+        if (RoleState.Of(id) is not Abyss a || !a._rite || sec <= 0f) return;
         a._riteDelay += sec;
         a._riteEnds += sec;
         if (a.IsLocal || a._riteAbility.BotEffectUntil >= 0f) a._riteAbility.ExtendEffect(sec);
@@ -606,7 +615,7 @@ public sealed class Abyss : RoleBase
 
     private static void OnRiteDone(byte id)
     {
-        if (RoleState.Of(PortKit.ById(id)) is not Abyss a || !a._rite) return;
+        if (RoleState.Of(id) is not Abyss a || !a._rite) return;
         a._rite = false;
         HoldForBattle();
         a.SetPullers(0);
@@ -627,7 +636,7 @@ public sealed class Abyss : RoleBase
     private static readonly RemoteCall<(byte abyss, bool on)> PeelAsk = new("Abyss.PeelAsk", Route.ToHost,
         (w, m) => { w.Write(m.abyss); w.Write(m.on); }, r => (r.ReadByte(), r.ReadBoolean()), (sender, m) =>
         {
-            if (!sender || RoleState.Of(PortKit.ById(m.abyss)) is not Abyss a) return;
+            if (!sender || RoleState.Of(m.abyss) is not Abyss a) return;
             if (!m.on) { a._peelers.Remove(sender.PlayerId); return; }
             if (!a._rite || !CanPeel(sender) || !Within(sender, a.Player, PeelLeave)) return;
             a._peelers.Add(sender.PlayerId);
@@ -640,7 +649,7 @@ public sealed class Abyss : RoleBase
     private static readonly RemoteCall<(byte abyss, byte n)> PullCall = new("Abyss.Pull", Route.ToHost,
         (w, m) => { w.Write(m.abyss); w.Write(m.n); }, r => (r.ReadByte(), r.ReadByte()), (sender, m) =>
         {
-            if (!sender || m.n == 0 || RoleState.Of(PortKit.ById(m.abyss)) is not Abyss a || !a._rite) return;
+            if (!sender || m.n == 0 || RoleState.Of(m.abyss) is not Abyss a || !a._rite) return;
             byte id = sender.PlayerId;
             bool resist = id == a.PlayerId;
             if (!resist && !a._peelers.Contains(id)) return;
@@ -695,7 +704,7 @@ public sealed class Abyss : RoleBase
 
     private static void OnPeel(byte id, float peel, uint mask, byte need)
     {
-        if (RoleState.Of(PortKit.ById(id)) is not Abyss a || !a._rite) return;
+        if (RoleState.Of(id) is not Abyss a || !a._rite) return;
         a._need = need;
         // 引かれて目盛りが進んだ時は根が大きく揺れ、引き返した時は小さく揺れる
         float d = peel - a._peel;
@@ -888,7 +897,7 @@ public sealed class Abyss : RoleBase
 
     internal static void HostTestPeel(byte abyss, byte peeler, float rate = MashRate)
     {
-        if (RoleState.Of(PortKit.ById(abyss)) is not Abyss a || !a._rite) return;
+        if (RoleState.Of(abyss) is not Abyss a || !a._rite) return;
         if (abyss == peeler) { _testResist = rate; return; }
         if (rate <= 0f) { TestPull.Remove(peeler); a._peelers.Remove(peeler); return; }
         a._peelers.Add(peeler);
@@ -1174,10 +1183,6 @@ public sealed class Abyss : RoleBase
         if (_rite && AmongUsClient.Instance.AmHost) HostPeelTick();
         // 化物を退けた後に囚われが残っている (戻す前にホストが抜けた)
         if (_spent && !Flight.FilmKit.On && AmongUsClient.Instance.AmHost && Gathered > 0 && !MeetingHud.Instance && !ExileController.Instance) Captive.HostFreeBy(PlayerId);
-        // 会議の中で倒れた深淵の囚われは会議の後に戻すが、その前にホストが抜けると予定ごと消える。いつもの戻しより後に見る
-        bool stuck = AmongUsClient.Instance.AmHost && Gathered > 0 && !_rite && !Flight.Battle.Active && !Flight.FilmKit.On && !MeetingHud.Instance && !ExileController.Instance && Captive.TrueGhost(Player);
-        _stuckFor = stuck ? _stuckFor + Dt : 0f;
-        if (_stuckFor >= StuckWait) { _stuckFor = 0f; Captive.HostFreeBy(PlayerId); }
         if (_rite) WarnTick();
         if (_rite || Husk || _handover) MaskName(true);
         else if (_hidName || _hidColor) MaskName(false);
@@ -1188,11 +1193,11 @@ public sealed class Abyss : RoleBase
         if (_rite && IsLocal && Time.time > _riteEnds + 4f)
         {
             RiteCall.SendAs(Player, false);
-            SetRite(Player, false);
+            SetRite(this, false);
         }
         // 終わりの知らせが届かないままの他の人の端末も、会議を止めたままにしない
-        else if (_rite && Time.time > _riteEnds + 6f) SetRite(Player, false);
-        if (IsLocal) _nearSite = !_rite && CanStartRite() && NearSite();
+        else if (_rite && Time.time > _riteEnds + 6f) SetRite(this, false);
+        if (IsLocal) _nearSite = !_rite && CanStartRite() && FreeToKneel() && NearSite();
         if (IsLocal) TickResistButton();
         if (All.Count > 0 && All[0] == this)
         {
@@ -1201,9 +1206,6 @@ public sealed class Abyss : RoleBase
             if (Flight.Battle.Active && AmongUsClient.Instance.AmHost) CasketWork.HostTick(Dt);
         }
     }
-
-    private const float StuckWait = 5f;
-    private float _stuckFor; // 倒れた後も囚われが残っている秒
 
     private bool NearSite()
     {
