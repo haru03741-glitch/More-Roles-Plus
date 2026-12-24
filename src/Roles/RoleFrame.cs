@@ -128,6 +128,7 @@ internal static class RoleFrame
         public GameObject Go;
         public TextMeshPro Tmp;
         public string Mark, Name;
+        public float Shift; // 名札からはみ出す分だけ名前ごと左へ寄せた量 (名札の中の長さ)
     }
 
     private static readonly Slot[] InGame = new Slot[256];
@@ -153,7 +154,7 @@ internal static class RoleFrame
             byte pid = pva.PlayerId.Value;
             var seen = ById[pid];
             if (!seen) continue;
-            Apply(InMeeting, pid, pva.NameText, MarkFor(seen));
+            if (Apply(InMeeting, pid, pva.NameText, MarkFor(seen))) KeepInPlate(InMeeting[pid], pva);
         }
     }
 
@@ -196,7 +197,8 @@ internal static class RoleFrame
 
     // 名前の文字を複製して、見えない「印 + 名前」の後ろに見える印を置く。真ん中揃えのまま、
     // 名前の位置が本物の名前と重なり、印がそのすぐ後ろに来る
-    private static void Apply(Slot[] slots, byte pid, TextMeshPro name, string mark)
+    // 印を書き換えたら true
+    private static bool Apply(Slot[] slots, byte pid, TextMeshPro name, string mark)
     {
         var s = slots[pid];
         if (mark == null)
@@ -205,15 +207,17 @@ internal static class RoleFrame
             {
                 s.Mark = null;
                 if (s.Go) s.Go.SetActive(false);
+                return true;
             }
-            return;
+            return false;
         }
-        if (!name) return;
+        if (!name) return false;
         string nameText = name.text;
-        if (s != null && s.Go && s.Mark == mark && s.Name == nameText) return;
+        if (s != null && s.Go && s.Mark == mark && s.Name == nameText) return false;
         if (s == null || !s.Go)
         {
             s ??= slots[pid] = new Slot();
+            s.Shift = 0f;
             var go = UnityEngine.Object.Instantiate(name.gameObject, name.transform);
             go.name = MarkName;
             for (int i = go.transform.childCount - 1; i >= 0; i--)
@@ -232,7 +236,37 @@ internal static class RoleFrame
         s.Name = nameText;
         s.Tmp.text = "<alpha=#00>" + Plain(mark) + Plain(nameText) + "<alpha=#FF>" + mark;
         if (!s.Go.activeSelf) s.Go.SetActive(true);
+        return true;
     }
+
+    // 印は名前の後ろに付くので、長い印 (行方不明など) は名札の右端を越える。越える分だけ名前と役職名を左へ寄せる
+    private static void KeepInPlate(Slot s, PlayerVoteArea pva)
+    {
+        if (!s.Go || !pva.Background) return;
+        var name = s.Go.transform.parent;
+        float unit = Mathf.Abs(name.parent.lossyScale.x);
+        if (unit < 1e-4f) { s.Name = null; return; } // 会議の窓が開く途中。次の回に測り直す
+        float over = 0f;
+        if (s.Mark != null)
+        {
+            float half = s.Tmp.GetPreferredValues(s.Tmp.text).x * 0.5f * Mathf.Abs(s.Go.transform.lossyScale.x);
+            over = Mathf.Max(0f, (name.position.x + half - pva.Background.bounds.max.x) / unit + s.Shift + PlateMargin);
+        }
+        float move = s.Shift - over;
+        if (Mathf.Abs(move) < 0.001f) return;
+        s.Shift = over;
+        Slide(name, move);
+    }
+
+    private static void Slide(Transform name, float move)
+    {
+        if (!name) return;
+        name.localPosition += new Vector3(move, 0f, 0f);
+        var role = name.parent ? name.parent.Find("MrpMeetingRole") : null;
+        if (role) role.localPosition += new Vector3(move, 0f, 0f);
+    }
+
+    private const float PlateMargin = 0.06f;
 
     // 書式の札 (<color=...> など) を除いた文字 (見えない分の幅を見える分と揃えるため。札があると色が戻って見えてしまう)
     private static string Plain(string s)
@@ -284,7 +318,11 @@ internal static class RoleFrame
         {
             var s = slots[i];
             if (s == null) continue;
-            if (s.Go) UnityEngine.Object.Destroy(s.Go);
+            if (s.Go)
+            {
+                if (s.Shift != 0f) Slide(s.Go.transform.parent, s.Shift); // 寄せた名前を元の所へ
+                UnityEngine.Object.Destroy(s.Go);
+            }
             slots[i] = null;
         }
     }

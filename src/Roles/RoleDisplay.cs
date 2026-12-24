@@ -197,7 +197,31 @@ internal static class RoleDisplay
         // 名前の下には本編の色の名前があるので、名前の上に小さく出す
         go.transform.localPosition = name.transform.localPosition + new Vector3(0f, 0.17f, 0f);
         go.transform.localScale = name.transform.localScale * 0.6f;
-        go.GetComponent<TextMeshPro>().text = label;
+        var tmp = go.GetComponent<TextMeshPro>();
+        tmp.text = label;
+        FitPlate(tmp, pva);
+    }
+
+    // 役職名とアドオンの字が長いと、本編の名前の枠で折り返して名前に重なる。1 行のまま名札の幅まで縮め、
+    // 読めないほど小さくなる時は 2 行目を上へ伸ばす。会議の窓が開く途中は画面での大きさが決まっていないので、名札の中の位置だけで測る
+    private static void FitPlate(TextMeshPro tmp, PlayerVoteArea pva)
+    {
+        var bg = pva.Background;
+        var t = tmp.transform;
+        if (!bg || !bg.sprite || bg.transform.parent != t.parent) return;
+        tmp.enableWordWrapping = false;
+        float half = bg.drawMode == SpriteDrawMode.Simple ? bg.sprite.bounds.extents.x : bg.size.x * 0.5f;
+        float room = bg.transform.localPosition.x + half * Mathf.Abs(bg.transform.localScale.x) - t.localPosition.x - 0.06f;
+        var size = tmp.GetPreferredValues(tmp.text);
+        float k = Mathf.Abs(t.localScale.x), need = size.x * 0.5f * k;
+        if (room <= 0f || need <= room) return;
+        const float Least = 0.6f;
+        float fit = room / need;
+        t.localScale *= Mathf.Max(Least, fit);
+        if (fit >= Least) return;
+        tmp.enableWordWrapping = true;
+        tmp.alignment = TextAlignmentOptions.Bottom;
+        tmp.rectTransform.sizeDelta = new Vector2(room * 2f / (k * Least), size.y);
     }
 
     // 名前の文字を複製して、名前の少し上に役職名を出す (本編は複製した方を書き換えないので一度置けば残る)
