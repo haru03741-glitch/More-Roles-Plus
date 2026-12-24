@@ -13,6 +13,9 @@ internal static partial class Hangar
     private const float StairSolidX = -8.97f, StairSolidY = -12.26f;
     private static readonly string[] Fuel = { "drum", "barrels", "bottles" };
 
+    // 階段を流れる水の音の真ん中
+    internal static Vector2 StreamAt => new((StairX + DownX) * 0.5f, LandN);
+
     private static AnnexPool.Spec PoolSpec()
     {
         Rect R4(float x0, float y0, float x1, float y1) => Rect.MinMaxRect(Cx + x0, Cy + y0, Cx + x1, Cy + y1);
@@ -30,6 +33,7 @@ internal static partial class Hangar
             Falls = new AnnexDrops.Fall[] { new("hangar_stair", 0, Cx + StairX - StairSolidX, Cy + StairTop - StairSolidY, FxMath.V2(StairSolidX, StairSolidY), FxMath.V2(StairSolidX + DownX - StairX, StairSolidY + B - StairTop + 0.5f)) },
             Drains = new[] { R4(WellX0, WellY0, WellX1, WellY1) },
             Skip = new[] { _gate, _guard },
+            Wells = new AnnexDrops.Fall[] { new("hangar_well", -1, Cx, Cy, default, default) },
             WellZ = FloorZ + (LeafZ + WellZ) * 0.5f,
             Z = FloorZ - 0.01f,
         };

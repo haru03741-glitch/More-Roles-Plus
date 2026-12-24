@@ -24,6 +24,7 @@ internal static class AnnexPool
         public GameObject[] Skip = Array.Empty<GameObject>(); // 一時的に塞いでいる当たり判定 (升を作る時に見ない)
         public Rect[] Blocks = Array.Empty<Rect>(); // 床の水を入れない所 (立体の水が流れる階段)
         public AnnexDrops.Fall[] Falls = Array.Empty<AnnexDrops.Fall>();
+        public AnnexDrops.Fall[] Wells = Array.Empty<AnnexDrops.Fall>(); // 大扉の下へ落ちる水
         public float WellZ;                 // 大扉の下へ落ちる水の奥行き (床の絵より奥)
         public float Z;                     // 水面の絵の奥行き
     }
@@ -139,7 +140,7 @@ internal static class AnnexPool
             }
         On = true;
         AnnexPoolArt.Build(root, s.Z);
-        AnnexDrops.Build(root, s.Falls, s.Drains, s.Z - 0.001f, s.WellZ);
+        AnnexDrops.Build(root, s.Falls, s.Wells, s.Z - 0.001f, s.WellZ);
         int open = 0;
         foreach (byte b in Open) open += b;
         Plugin.Logger.LogInfo($"[AnnexPool] {W}x{H} open={open} ms={(System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.0}");
