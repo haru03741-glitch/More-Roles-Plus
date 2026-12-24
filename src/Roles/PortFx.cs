@@ -171,7 +171,8 @@ public static class ViewScale
 
     internal static void Tick()
     {
-        if (MeetingHud.Instance || !ShipStatus.Instance) _want = 1f;
+        // 3D の操縦中は、HUD ごと引くと操作のボタンが小さくなる
+        if (MeetingHud.Instance || !ShipStatus.Instance || Flight.Arena.Active) _want = 1f;
         if (_k == _want) return;
         _k = Mathf.MoveTowards(_k, _want, Time.fixedDeltaTime * 1.5f);
         var cam = Camera.main;

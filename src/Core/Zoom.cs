@@ -22,7 +22,9 @@ internal static class Zoom
     private static readonly bool Touch = OperatingSystem.IsAndroid();
     private static float _size = Base;
     private static Camera _cam, _ui;      // 引いたカメラ (場面が変わって消えたら戻す)
+    private const float PinchStart = 0.25f; // 1 本目から 2 本目までがこの秒より長ければピンチと数えない
     private static float _pinch;          // 前のフレームの 2 本指の間 (0 = ピンチしていない)
+    private static float _touchAt = -1f;  // どの指も触れていない所から、最初の指が触れた時刻
     private static float _nextCheck;
     private static MeshRenderer _shadow;  // 隠した影 (戻す先)
     private static bool _shadowWasOn;
@@ -62,7 +64,13 @@ internal static class Zoom
     // 2 本指の間が広がれば寄る (+)・狭まれば引く (−)
     private static float Pinch()
     {
-        if (Input.touchCount != 2) { _pinch = 0f; return 0f; }
+        int n = Input.touchCount;
+        float now = Time.unscaledTime;
+        if (n == 0) _touchAt = -1f;
+        else if (_touchAt < 0f) _touchAt = now;
+        if (n != 2) { _pinch = 0f; return 0f; }
+        // 片手でスティックを倒したまま、もう片方の手でボタンを押した 2 本指はピンチではない。ほぼ同時に触れた 2 本だけを見る
+        if (_pinch == 0f && now - _touchAt > PinchStart) return 0f;
         Vector2 a = Input.GetTouch(0).position, b = Input.GetTouch(1).position;
         float dx = a.x - b.x, dy = a.y - b.y;
         float dist = MathF.Sqrt(dx * dx + dy * dy);
@@ -119,6 +127,8 @@ internal static class Zoom
     {
         var client = AmongUsClient.Instance;
         if (!client) return false;
+        // 3D の操縦中は両手の親指で操作する。HUD ごと引くと、操作のボタンが小さくなって真ん中へ寄ってしまう
+        if (Flight.Arena.Active) return false;
         // 綱引きの画面がカメラを寄せている間は、ホイールのズームと取り合わない
         if (UI.TugHud.Open) return false;
         if (MeetingHud.Instance || ExileController.Instance || Minigame.Instance || GameSettingMenu.Instance

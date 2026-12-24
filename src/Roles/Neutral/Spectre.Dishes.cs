@@ -319,7 +319,7 @@ internal static class SpectreMinigame
     {
         if (!_root) return;
         var lp = PlayerControl.LocalPlayer;
-        if (MeetingHud.Instance || !lp || lp.Data == null || lp.Data.IsDead || Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(1)) { Close(); return; }
+        if (MeetingHud.Instance || !lp || lp.Data == null || lp.Data.IsDead || Input.GetKeyDown(KeyCode.Escape) || (!System.OperatingSystem.IsAndroid() && Input.GetMouseButtonDown(1))) { Close(); return; } // スマホでは 2 本目の指が右クリックに読まれる
         if (_closeAt >= 0f)
         {
             if (Time.time >= _closeAt) Close();
