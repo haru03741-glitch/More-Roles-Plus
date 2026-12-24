@@ -31,6 +31,7 @@ internal static class BattleWarm
             DropshipLift.Warm();
             Hangar.Warm();
             SkeldDock.Warm();
+            EntryRoom.Warm();
             Preload.Step(MapEngines.Warm); // 噴射の絵は DropshipLift と同じ物も使うので、そちらが受け取ってから頼む
         }
         for (int i = 0; i < 5; i++) Preload.Sound(Sounds[i]);

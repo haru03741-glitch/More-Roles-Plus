@@ -810,13 +810,13 @@ internal static class Battle
         ShipSwap.OnBattleStart(abyss, husk);
         Fx.MrpBundle.WantHull();
         Terrain.SolidMap.Ensure(); // ひびの道筋と落ちる欠片が歩ける所の地図を見る
-        _drainAt = FlightWire.Mono() + DrainGrace + (Hangar.Used ? Hangar.WalkSec : 0f);
+        _drainAt = FlightWire.Mono() + DrainGrace + (Hangar.Used ? Hangar.WalkSec : EntryRoom.Used ? EntryRoom.WalkSec : 0f);
         _emptyAt = FlightWire.Mono() + DrainGrace;
         Plugin.Logger.LogInfo($"battle: start abyss={abyss} sec={sec}");
         _alarmAt = 0;
         var lp = PlayerControl.LocalPlayer;
-        // 格納庫から始まる人には、船内への道も同じ知らせで伝える
-        PortKit.Notice(new Text(Hangar.StartsHere(lp) ? "Hangar.Started" : "Battle.Started"));
+        // 格納庫と乗船口から始まる人には、船内への道も同じ知らせで伝える
+        PortKit.Notice(new Text(Hangar.StartsHere(lp) ? "Hangar.Started" : EntryRoom.StartsHere(lp) ? "Entry.Started" : "Battle.Started"));
         if (lp && lp.PlayerId == abyss)
         {
             MoveSpeed.Add(HuskKey, 0f, 9999f);

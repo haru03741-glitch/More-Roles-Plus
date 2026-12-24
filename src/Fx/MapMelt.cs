@@ -33,6 +33,11 @@ internal static class MapMelt
     internal static float PerUnit = 2.2f, Fov = 34f, Clear = 150f;
     internal static Vector2 Vantage = new(-500f, -1700f); // 中心街の南の中層の街区 (北に塔の並ぶ中心街が見える)
     private const float SinE = 0.58f;
+    // エアシップ: 船は機首 (画面の左・反転なら右) へ飛び続けているので、足元の街が後ろへ流れていく。
+    // 街が見え始めてから CruiseUp 秒かけて巡航の速さへ (3D の単位/秒)。始まりの所は、進みきっても街の端が出ないように進む向きの逆へ寄せる
+    internal static float Cruise = 150f;
+    private const float CruiseFrom = 1900f, CruiseTo = -2900f, CruiseUp = 6f;
+    private static float _fly, _flySpeed, _flyDir;
     private static readonly float CosE = MathF.Sqrt(1f - SinE * SinE);
 
     private static readonly float StandGap = OperatingSystem.IsAndroid() ? 6.2f : 4.8f; // 行灯と供花の間隔 (ゆらす格子)
@@ -140,6 +145,8 @@ internal static class MapMelt
         _face = new byte[_w * _h];
         _keep = keep;
         _outside = outside;
+        _fly = _flySpeed = 0f;
+        _flyDir = ship.transform.lossyScale.x < 0f ? 1f : -1f;
         _noCity = false;
         _start = Time.time;
         _dur = Math.Max(1f, seconds);
@@ -375,6 +382,7 @@ internal static class MapMelt
         if (CityLens.Draw(want, dt)) { _mat.SetTexture("_City", CityLens.Target); if (_aroundMat) _aroundMat.SetTexture("_City", CityLens.Target); }
         if (!want) return;
         FlightCity.Tick(FxMath.Min(dt, 0.05f));
+        if (_outside) Fly(FxMath.Min(dt, 0.05f));
         Aim(_cam);
     }
     private static Camera _cam;
@@ -1029,11 +1037,18 @@ internal static class MapMelt
         if (!ReferenceEquals(CityLens.Owner, Owner)) return;
         // 屋上の高さ: マップの真下とそのまわりの棟より上 (棟が床を突き抜けて見えないように)
         float x0 = Vantage.x + _b.min.x * PerUnit - 40f, x1 = Vantage.x + _b.max.x * PerUnit + 40f;
+        if (_outside) { x0 = FxMath.Min(CruiseTo, -CruiseFrom) - 200f; x1 = -x0; } // 通り道の全部の棟より上を飛ぶ (途中で高さが変わらない)
         float z0 = Vantage.y + _b.min.y * PerUnit / SinE - 40f, z1 = Vantage.y + _b.max.y * PerUnit / SinE + 40f;
         _plane = FlightCity.TopIn(x0, z0, x1, z1) + Clear;
     }
 
     private static readonly Quaternion View = Quaternion.LookRotation(new Vector3(0f, -SinE, CosE), new Vector3(0f, CosE, SinE));
+
+    private static void Fly(float dt)
+    {
+        _flySpeed = FxMath.MoveTowards(_flySpeed, Cruise, Cruise / CruiseUp * dt);
+        _fly = FxMath.Min(CruiseFrom - CruiseTo, _fly + _flySpeed * dt);
+    }
 
     // 2D の画面の真ん中の床の点の、3D の屋上の面での場所から、画角の分だけ下がった所に置く (屋上の面は 2D と同じ大きさで写る)
     private static void Aim(Camera main)
@@ -1041,7 +1056,7 @@ internal static class MapMelt
         var c = main.transform.position;
         float half = main.orthographicSize;
         float d = half * PerUnit / MathF.Tan(Fov * 0.5f * FxMath.Deg2Rad);
-        float gx = Vantage.x + c.x * PerUnit, gz = Vantage.y + c.y * PerUnit / SinE;
+        float gx = (_outside ? -_flyDir * CruiseFrom + _flyDir * _fly : Vantage.x) + c.x * PerUnit, gz = Vantage.y + c.y * PerUnit / SinE;
         CityLens.Aim(FxMath.V3(gx, _plane + SinE * d, gz - CosE * d), View);
     }
 

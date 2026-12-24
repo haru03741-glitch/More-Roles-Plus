@@ -14,8 +14,9 @@ namespace MoreRolesPlus.Fx;
 
 // エアシップの展望デッキの外へ、助けに来たスケルドが横付けする (乗り込みの間だけ・自分の画面だけの見た目)。
 // 右下の空から船体を傾けて滑り込み、止まるとハッチが開いて、船体の陰から渡し板が甲板へ伸びる。
-// 乗る人は板を下って船体の向こうへ消える (Walk・本人の端末が動かし、位置は普段の移動と同じ道で全員に届く)。
-// 時間が来ると板を引き込み、ハッチを閉じ、下へ離れてから加速して去る。暗くなった所で次の映像へ渡す (Holding)。
+// 乗る人は自分で板を下り、船体の中の乗船口 (EntryRoom) へ歩いて入る。板の先は本編の床の外なので、本人の端末だけが当たりを切って通す (Cross)。
+// 中へ入るほど自分の画面の船体が透け、着くまで乗船口の中が見える。外にいる人の画面では船体に隠れたまま。
+// 時間が来ると外扉を閉じ、船体を元どおり見せてから、板を引き込み、下へ離れて加速して去る。暗くなった所で次の映像へ渡す (Holding)。
 // 船は 3D の戦いと同じ形を、2D の画面と同じ範囲だけを写す平行投影のカメラで描き、透けた絵としてエアシップの手前に重ねる
 // (どれだけ寄っても粗くならず、傾きと部品の動きがそのまま出る)。座標は反転していないエアシップの物で持ち、置く時に船の向きへ合わせる
 internal static class SkeldDock
@@ -23,15 +24,21 @@ internal static class SkeldDock
     // ---- 置き場 (反転していないエアシップの座標) ----
     private const float PlankX = -13.9f;                       // 本編の甲板の板の真ん中
     private const float DockX = -11.75f, DockY = -22.6f;       // 停まった時の船の原点
-    private const float HideY = -17.35f;                       // 乗る人の足がここより下 = 船体の陰
+    private const float SeeFrom = -16.4f, SeeTo = -18.7f;      // 足がこの間を下りるほど、自分の画面の船体が透ける
+    private const float LaneTop = -16.5f, LaneHalf = 0.34f;    // ここから下は本編の床の外 (当たりを切って板の幅の中だけを歩かせる)
+    private const float BoardY = -17.7f;                       // 船の通り口へ入った所 (乗った扱いになる)
+    private const float OnPlankY = -15.35f;                    // 締め切りの時にここより下なら渡り切らせる
+    private const float RoomY = -17.95f - EntryRoom.TunnelEnd; // 乗船口の原点 (奥の通り口の端が板の先に来る)
+    private const float InsideY = RoomY + 5.22f;               // 外扉の内側
+    private const float BackZ = 0.85f, RoomZ = 0.7f;           // 透けた時に部屋の奥へ敷く船体・部屋の床
     private static readonly Vector2 Inside = new(-13.7f, -13.2f); // 甲板へ出る口の内側
-    private static readonly Vector2[] Path = { new(-13.7f, -14.3f), new(PlankX, -15.6f), new(PlankX, -17.9f) };
+    private static readonly Vector2[] Path = { new(-13.7f, -14.3f), new(PlankX, -15.6f), new(PlankX, InsideY - 0.2f), new(PlankX, RoomY + 3.6f) };
     private const float PerModel = 0.55f;                      // 形の 1 単位が 2D の何単位か (全長 約 26)
-    private const float ZShip = -0.6f, ZPlank = 0.9f, ZJet = -0.58f, ZShade = 1.2f;
+    private const float ZShip = -0.9f, ZPlank = 0.9f, ZJet = -0.88f, ZShade = 1.2f;
     // ---- 時刻 ----
     internal const float ReadySec = 7.4f;                      // 現れ始めてから渡れるようになるまで
     private const float WaitSec = 0.9f, ComeSec = 4.6f, HatchSec = 0.9f, PlankAt = 6.1f, PlankSec = 1.1f;
-    private const float LeaveSec = 5.0f, PullSec = 0.95f, ShutAt = 0.55f, BurnAt = 1.5f, GoAt = 2.3f;
+    private const float LeaveSec = 6.0f, PullSec = 0.95f, PullAt = 0.9f, SealSec = 0.75f, CloseAt = 0.95f, CloseSec = 0.8f, ShutAt = 1.45f, BurnAt = 2.5f, GoAt = 3.3f;
     // ---- カメラ ----
     private const float Elev = 0.6187f;                        // 見下ろす角度 (本編の絵の床の縮み 0.58)
     private static readonly float SinE = MathF.Sin(Elev), CosE = MathF.Cos(Elev);
@@ -45,8 +52,11 @@ internal static class SkeldDock
     private static bool _hold;
     private static int _gen, _cue;
     private static float _m = 1f;                              // 船の向き (反転 = -1)
-    private static GameObject _stage, _quad, _set;
-    private static Transform _shipT, _camT, _quadT;
+    private static GameObject _stage, _quad, _back, _set;
+    private static Transform _shipT, _camT, _quadT, _backT;
+    private static float _see, _seeSent; // 自分の画面で船体が透けている割合
+    private static Il2CppStructArray<Color32> _tint;
+    private static bool _room, _in;      // 乗船口を置いた・自分が中へ入った
     private static Camera _cam;
     private static Material _hullMat, _quadMat;
     private static Mesh _quadMesh;
@@ -121,7 +131,7 @@ internal static class SkeldDock
         var model = ModelBank.Get(0);
         if (model == null || !MrpBundle.FlightReady || !MrpBundle.FlightMaterials[0]) { Plugin.Logger.LogWarning("skeld dock: 3D model not ready"); return false; }
         _gen = GameClock.TerrainGen;
-        _m = Ship.transform.lossyScale.x < 0f ? -1f : 1f;
+        _m = Side;
         _partsId = Shader.PropertyToID("_MrpFltParts");
         _bossId = Shader.PropertyToID("_MrpFltBoss");
         _bossFxId = Shader.PropertyToID("_MrpFltBossFx");
@@ -161,12 +171,8 @@ internal static class SkeldDock
 
         _set = FxRoot.New("MrpSkeldDock");
         _set.transform.position = Vector3.zero;
-        _quadMesh = new Mesh { name = "MrpSkeldDockQuad" };
-        _quadMesh.vertices = new[] { new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f), new Vector3(0.5f, 0.5f, 0f), new Vector3(-0.5f, 0.5f, 0f) };
-        _quadMesh.uv = new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f) };
-        _quadMesh.colors32 = new[] { new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 255) };
-        _quadMesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-        _quadMesh.bounds = new Bounds(Vector3.zero, new Vector3(4f, 4f, 4f));
+        _quadMesh = Quad("MrpSkeldDockQuad");
+        _tint = new Il2CppStructArray<Color32>((long)4);
         // 部屋の絵と同じ材質 (視界の影の中では、マップの絵と同じように暗く写る)
         var room = FuneralHall.ShipRoomMaterial();
         _quadMat = room ? new Material(room) : new Material(Shader.Find("Sprites/Default"));
@@ -176,6 +182,16 @@ internal static class SkeldDock
         _quad.AddComponent<MeshRenderer>().sharedMaterial = _quadMat;
         _quadT = _quad.transform;
         _quad.SetActive(false);
+        // 透けた時に部屋の奥へ敷く、同じ絵の船体 (透けない)
+        _backMesh = Quad("MrpSkeldDockBack");
+        _back = FxRoot.New("MrpSkeldDockBack", 9, _set.transform);
+        _back.AddComponent<MeshFilter>().sharedMesh = _backMesh;
+        _back.AddComponent<MeshRenderer>().sharedMaterial = _quadMat;
+        _backT = _back.transform;
+        _back.SetActive(false);
+        _see = 0f;
+        _seeSent = 0f;
+        _room = _in = _sealed = false;
 
         _shade = Sprite("MrpSkeldDockShade", _soft, room, ZShade);
         _shade.color = FxMath.Rgba(0f, 0f, 0f, 0f);
@@ -188,6 +204,28 @@ internal static class SkeldDock
             Jets.Add(j);
         }
         return MakeTarget();
+    }
+
+    private static Mesh _backMesh;
+
+    // 画面いっぱいに広げる 1 枚の板 (透けない白)
+    private static Mesh Quad(string name)
+    {
+        var white = new Color32(255, 255, 255, 255);
+        var m = new Mesh { name = name };
+        m.vertices = new[] { new Vector3(-0.5f, -0.5f, 0f), new Vector3(0.5f, -0.5f, 0f), new Vector3(0.5f, 0.5f, 0f), new Vector3(-0.5f, 0.5f, 0f) };
+        m.uv = new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f) };
+        m.colors32 = new[] { white, white, white, white };
+        m.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+        m.bounds = new Bounds(Vector3.zero, new Vector3(4f, 4f, 4f));
+        return m;
+    }
+
+    private static void Tint(float a)
+    {
+        var c = new Color32(255, 255, 255, (byte)(a * 255f + 0.5f));
+        for (int i = 0; i < 4; i++) _tint[i] = c;
+        _quadMesh.colors32 = _tint;
     }
 
     private static SpriteRenderer Sprite(string name, Sprite sp, Material mat, float z)
@@ -228,18 +266,29 @@ internal static class SkeldDock
         if (Minigame.Instance) Minigame.Instance.Close();
         if (Vanilla.Chat is { } chat && chat.IsOpenOrOpening) chat.ForceClosed();
         if (MapBehaviour.Instance && MapBehaviour.Instance.IsOpen) MapBehaviour.Instance.Close();
-        // 板を引き込む前に、まだ歩いている人は船の中にいた事にする
-        foreach (var w in Walkers) w.Until = 0f;
+        _sealed = false;
+        var me = PlayerControl.LocalPlayer;
+        // 通り口で立ち止まっていた人も、その場で止める (当たりを戻した後に船の外へ歩かせない)
+        if (me && (_in || Voyage.IsBoarded(me.PlayerId)))
+        {
+            me.moveable = false;
+            if (me.MyPhysics) me.MyPhysics.body.velocity = FxMath.V2(0f, 0f);
+        }
+        ReleaseLane(me);
         Arena.HoldHud(true);
         FilmKit.ClearNotices();
         Look(DockX, DockY + 4.6f, 2.5f, 1.3f);
         Plugin.Logger.LogInfo("skeld dock: leave");
     }
 
-    // 自分が乗った: 船が見える所までカメラを引く
+    // 自分が乗った: 部屋の全体と、船の横を流れていく街が一緒に見える所までカメラを引く
     internal static void Watch()
     {
-        if (_phase == Phase.Come) Look(PlankX + 0.6f, -18.6f, 2.1f, 1.8f);
+        if (_phase != Phase.Come) return;
+        Look(PlankX - 1.7f, RoomY + 4.6f, 1.9f, 1.8f);
+        // 視界の影は元の画角のまま描かれ、引いた画面では絵がずれて二重に写るので外す
+        DropshipLift.Frame(0f);
+        _hood = true;
     }
 
     private static void Look(float x, float y, float zoom, float sec)
@@ -265,6 +314,7 @@ internal static class SkeldDock
         Cues(t);
         if (_phase == Phase.Come) Come(t); else Go(t);
         if (_phase == Phase.Off) return;
+        See(t);
         Pose(t);
         Draw();
     }
@@ -296,7 +346,15 @@ internal static class SkeldDock
         _pitch = -5f * Ease(g / 0.9f);
         _power = 0.12f + 0.4f * Ease((t - BurnAt) / 0.5f) + 0.5f * Ease(g / 0.5f);
         _hatch = 1f - Ease((t - ShutAt) / 0.8f);
-        Plank(1f - Ease(t / PullSec));
+        // 中の人から見て: 外扉が閉まり、船体が元どおりになってから離れる
+        EntryRoom.SetHatch(1f - Ease(t / SealSec));
+        if (!_sealed && t >= CloseAt + CloseSec)
+        {
+            _sealed = true;
+            foreach (var p in PlayerControl.AllPlayerControls) if (p && Voyage.IsBoarded(p.PlayerId)) p.Visible = false;
+            if (_room) { _room = false; EntryRoom.Remove(); }
+        }
+        Plank(1f - Ease((t - PullAt) / PullSec));
         Shade(1f - down);
         if (t > LeaveSec - 0.55f) FilmKit.Black((t - (LeaveSec - 0.55f)) / 0.5f);
         if (t >= LeaveSec) { Clear(); Hold(); Plugin.Logger.LogInfo("skeld dock: end"); }
@@ -402,7 +460,8 @@ internal static class SkeldDock
         {
             _drawing = see;
             _cam.enabled = see;
-            _quad.SetActive(see);
+            _quad.SetActive(see && _see < 1f);
+            _back.SetActive(see && _see > 0f);
         }
         if (!see) return;
         float ux = (cx - _x) / PerModel, uy = (c.y - _y) / PerModel;
@@ -413,6 +472,18 @@ internal static class SkeldDock
         _shipT.localRotation = Quaternion.Euler(-_pitch, 0f, _roll);
         _quadT.position = FxMath.V3(c.x, c.y, ZShip);
         _quadT.localScale = FxMath.V3(_m * hw * 2f, half * 2f, 1f);
+        if (_see != _seeSent)
+        {
+            if ((_see >= 1f) != (_seeSent >= 1f)) _quad.SetActive(_see < 1f);
+            if ((_see > 0f) != (_seeSent > 0f)) _back.SetActive(_see > 0f);
+            _seeSent = _see;
+            Tint(1f - _see);
+        }
+        if (_see > 0f)
+        {
+            _backT.position = FxMath.V3(c.x, c.y, BackZ);
+            _backT.localScale = FxMath.V3(_m * hw * 2f, half * 2f, 1f);
+        }
         // 船体の透けの値は「化物の光より奥か」で決まる。光の強さをほぼ 0 にして目の位置に置くと、船体だけが 1 になる
         var o = Arena.OriginPos;
         Shader.SetGlobalVector(_bossId, FxMath.V4(o.x + Berth.x + eye.x, o.y + Berth.y + eye.y, o.z + Berth.z + eye.z, 1e-5f));
@@ -427,7 +498,7 @@ internal static class SkeldDock
         {
             float at = _phase == Phase.Come
                 ? _cue switch { 0 => WaitSec, 1 => WaitSec + ComeSec * 0.55f, 2 => WaitSec + ComeSec + 0.1f, 3 => PlankAt, 4 => PlankAt + PlankSec - 0.05f, _ => float.MaxValue }
-                : _cue switch { 0 => 0f, 1 => ShutAt + 0.75f, 2 => BurnAt, 3 => GoAt, _ => float.MaxValue };
+                : _cue switch { 0 => 0f, 1 => SealSec - 0.05f, 2 => BurnAt, 3 => GoAt, _ => float.MaxValue };
             if (t < at) return;
             Cue(_cue++);
         }
@@ -450,8 +521,8 @@ internal static class SkeldDock
         }
         switch (n)
         {
-            case 0: Hearing.Self("noise_gat_raise", 0.8f, 0.8f); break;
-            case 1: Hearing.Self("grip_stop", 0.8f, 0.95f); break;
+            case 0: Hearing.Self("noise_flt_gate_open", 0.55f, 0.95f); break;
+            case 1: Hearing.Self("grip_stop", 0.8f, 0.95f); Hearing.Self("noise_gat_raise", 0.6f, 0.8f); EntryRoom.Vent(); break;
             case 2: Hearing.Self("noise_steam", 0.45f, 0.8f); Hearing.Self("noise_flt_ignite", 0.8f, 0.8f); break;
             case 3: Hearing.Self("flight_bank_1", 0.8f); Look(DockX - 9f, DockY + 1f, 2.7f, 2.4f); break;
         }
@@ -471,22 +542,115 @@ internal static class SkeldDock
         _snd.Play();
     }
 
-    // ---- 乗る人が板を下る ----
-    private sealed class Walker { public PlayerControl P; public int At; public float Until; public float Fast; public bool Mine, Solid; }
+    // ---- 船体が透ける (自分の画面だけ) ----
+    private static bool _sealed, _hood;
+
+    private static void See(float t)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        float see = 0f;
+        if (lp && !_sealed)
+        {
+            // 足が板の先へ下りるほど透ける。船体の外 (甲板・ほかの部屋) からは見えない
+            var at = lp.GetTruePosition();
+            if (FxMath.Abs(_m * at.x - PlankX) < 5f && at.y > RoomY - 1f) see = Ease((SeeFrom - at.y) / (SeeFrom - SeeTo));
+        }
+        if (_phase == Phase.Leave) see *= 1f - Ease((t - CloseAt) / CloseSec);
+        else if (!ReadyNow) see = 0f;
+        _see = see;
+        if (see > 0f && !_room)
+        {
+            _room = true;
+            EntryRoom.Place(_m * PlankX, RoomY, RoomZ, true);
+            if (_phase == Phase.Leave) EntryRoom.SetHatch(0f);
+        }
+        if (_room) EntryRoom.Show(see);
+    }
+
+    // 渡し板が掛かっていて、まだ離れ始めていない
+    private static bool ReadyNow => _phase == Phase.Come && FlightWire.Mono() - _t0 >= ReadySec;
+
+    // ---- 乗る人 ----
+    // 矢印の先 (渡し板の入り口)
+    internal static Vector2 Goal => new(Side * PlankX, -15.6f);
+
+    // 今の船の向き (船を出せていない端末でも使う)
+    private static float Side => Ship && Ship.transform.lossyScale.x < 0f ? -1f : 1f;
+
+    private static bool InLane(Vector2 foot, float top) => FxMath.Abs(foot.x - Side * PlankX) < 0.75f && foot.y < top && foot.y > InsideY - 0.3f;
+
+    // 乗船口の中か、その手前の通り口まで来ている
+    internal static bool Aboard(PlayerControl p)
+    {
+        var at = p.GetTruePosition();
+        return at.y < BoardY && at.y > RoomY - 0.6f && FxMath.Abs(at.x - Side * PlankX) < 4.6f;
+    }
+
+    // 締め切りの時に、板の上にいる (後は自動で渡り切らせる)。ホストが動かすダミーは甲板にいれば乗せる
+    internal static bool OnPlank(PlayerControl p) => Aboard(p) || InLane(p.GetTruePosition(), OnPlankY);
+
+    private static bool _lane, _laneWas; // 自分が板の先を歩いている間 (当たりを切っている)・元の当たり
+
+    // 自分で板を下る (FixedUpdate)。本編の床は板の途中で終わるので、その先は当たりを切り、板と通り口の幅から出さない
+    private static void Cross()
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp || !Voyage.CanBoard(lp) || _in || !ReadyNow) { ReleaseLane(lp); return; }
+        foreach (var w in Walkers) if (w.P == lp) return;
+        var foot = lp.GetTruePosition();
+        if (foot.y < InsideY)
+        {
+            if (!InLane(foot, LaneTop)) { ReleaseLane(lp); return; }
+            // 中へ入った: 当たりを戻し、部屋の壁に任せる (外扉の線は中からは越えられない)
+            _in = true;
+            ReleaseLane(lp);
+            return;
+        }
+        if (!InLane(foot, LaneTop)) { ReleaseLane(lp); return; }
+        if (!_lane)
+        {
+            _lane = true;
+            _laneWas = lp.Collider && lp.Collider.enabled;
+            if (_laneWas) lp.Collider.enabled = false;
+        }
+        float mid = _m * PlankX, dx = foot.x - mid, over = dx > LaneHalf ? dx - LaneHalf : dx < -LaneHalf ? dx + LaneHalf : 0f;
+        // 乗った扱いになった後は、板へ戻らせない
+        float up = Voyage.IsBoarded(lp.PlayerId) && foot.y > BoardY ? foot.y - BoardY : 0f;
+        if (over == 0f && up == 0f) return;
+        var at = lp.transform.position;
+        lp.transform.position = FxMath.V3(at.x - over, at.y - up, at.z);
+    }
+
+    private static void ReleaseLane(PlayerControl lp)
+    {
+        if (!_lane) return;
+        _lane = false;
+        if (_laneWas && lp && lp.Collider) lp.Collider.enabled = true;
+    }
+
+    // 締め切りの間際に板の上にいた人とダミーは、ここから自動で中まで歩かせる
+    private sealed class Walker { public PlayerControl P; public int At; public float Until, Fast; public bool Mine, Solid; }
     private static readonly List<Walker> Walkers = new();
 
     internal static void Embark(PlayerControl p, bool hurry)
     {
         if (!p) return;
-        if (_phase == Phase.Off) { p.Visible = false; return; } // 船を出せなかった端末: 何も無い空へは歩かせない
-        var w = new Walker { P = p, Until = Time.time + 7f, Mine = p.AmOwner, Fast = hurry ? 2f : 1.25f };
+        if (_phase == Phase.Off) // 船を出せなかった端末: 何も無い空へは歩かせず、甲板で待たせる
+        {
+            p.Visible = false;
+            if (p.AmOwner) p.moveable = false;
+            return;
+        }
+        if (Aboard(p) && !p.isDummy) return;
+        var w = new Walker { P = p, Until = Time.time + 5f, Mine = p.AmOwner, Fast = hurry ? 2f : 1.25f };
         if (w.Mine)
         {
-            // 板は本編の床の外にある: 歩く間だけ当たりを切る
+            if (p == PlayerControl.LocalPlayer) { ReleaseLane(p); _in = true; p.moveable = false; }
             w.Solid = p.Collider && p.Collider.enabled;
             if (w.Solid) p.Collider.enabled = false;
             // もう口より下にいる人は、口へ戻らずに先へ進む
-            if (p.transform.position.y < -14.3f) w.At = 1;
+            float y = p.GetTruePosition().y;
+            while (w.At < Path.Length - 1 && y < Path[w.At].y) w.At++;
         }
         Walkers.Add(w);
     }
@@ -494,32 +658,49 @@ internal static class SkeldDock
     // FixedUpdate
     internal static void Walk()
     {
+        if (_phase == Phase.Off && Walkers.Count == 0) return;
+        if (_phase == Phase.Come) Cross();
+        if (_room) EntryRoom.Live(Time.time, _phase == Phase.Leave ? 1f : 0f);
         for (int i = Walkers.Count - 1; i >= 0; i--)
         {
             var w = Walkers[i];
             if (!w.P || w.P.Data == null || w.P.Data.IsDead) { Release(w); Walkers.RemoveAt(i); continue; }
-            var pos = w.P.transform.position;
-            // 船体の陰に入った (届くのが遅れて着かない人も、少し後に消す)
-            if (pos.y < HideY || Time.time > w.Until)
+            if (!w.Mine || !w.P.MyPhysics) { if (Time.time > w.Until) Walkers.RemoveAt(i); continue; }
+            var pos = w.P.GetTruePosition();
+            var to = Path[w.At];
+            bool last = w.At == Path.Length - 1;
+            // 着いた所で重ならないよう、番号で散らす
+            float gx = _m * to.x + (last ? (w.P.PlayerId % 5 - 2) * 0.55f : 0f), gy = to.y - (last ? w.P.PlayerId / 5 % 3 * 0.45f : 0f);
+            float dx = gx - pos.x, dy = gy - pos.y, d = FxMath.Sqrt(dx * dx + dy * dy);
+            if (d < 0.12f && !last) { w.At++; continue; }
+            if (d < 0.08f || Time.time > w.Until)
             {
-                if (w.P.Visible) w.P.Visible = false;
-                if (w.Mine && w.P.MyPhysics) w.P.MyPhysics.body.velocity = FxMath.V2(0f, 0f);
+                Release(w);
+                if (w.P == PlayerControl.LocalPlayer && _phase == Phase.Come) w.P.moveable = true;
+                Walkers.RemoveAt(i);
                 continue;
             }
-            if (!w.Mine || !w.P.MyPhysics) continue;
-            var to = Path[w.At];
-            float dx = _m * to.x - pos.x, dy = to.y - pos.y, d = FxMath.Sqrt(dx * dx + dy * dy);
-            if (d < 0.12f && w.At < Path.Length - 1) { w.At++; continue; }
-            float v = d < 0.05f ? 0f : w.P.MyPhysics.TrueSpeed * w.Fast / d;
+            float v = w.P.MyPhysics.TrueSpeed * w.Fast / d;
             w.P.MyPhysics.body.velocity = FxMath.V2(dx * v, dy * v);
         }
     }
 
-    // 乗り込みが終わった: 当たりを戻し、板の先にいる人を甲板へ返す (戦いの後に戻る所にもなる)
+    // 乗り込みが終わった: 当たりを戻し、船の中にいた自分の物を甲板へ返す (戦いの後に戻る所にもなる)
     internal static void Land()
     {
         foreach (var w in Walkers) Release(w);
         Walkers.Clear();
+        ReleaseLane(PlayerControl.LocalPlayer);
+        _in = false;
+        if (!Voyage.IsAirship(Ship)) return; // 船がもう無い (部屋を出た) 時は動かさない
+        float m = Side;
+        foreach (var p in PlayerControl.AllPlayerControls)
+        {
+            if (!p || !p.AmOwner || p.GetTruePosition().y > LaneTop + 0.2f || !OnPlank(p)) continue;
+            var at = FxMath.V2(m * Inside.x + (p.PlayerId % 3 - 1) * 0.25f, Inside.y);
+            if (p == PlayerControl.LocalPlayer) Net.Teleport.Self(at);
+            else if (p.NetTransform) p.NetTransform.RpcSnapTo(at);
+        }
     }
 
     private static void Release(Walker w)
@@ -527,10 +708,6 @@ internal static class SkeldDock
         if (!w.Mine || !w.P) return;
         if (w.P.MyPhysics) w.P.MyPhysics.body.velocity = FxMath.V2(0f, 0f);
         if (w.Solid && w.P.Collider) w.P.Collider.enabled = true;
-        if (!Voyage.IsAirship(Ship) || w.P.transform.position.y > -13.9f) return; // 船がもう無い (部屋を出た) 時は動かさない
-        var at = FxMath.V2(_m * Inside.x, Inside.y);
-        if (w.P == PlayerControl.LocalPlayer) Net.Teleport.Self(at);
-        else if (w.P.NetTransform) w.P.NetTransform.RpcSnapTo(at);
     }
 
     // ---- 片付け ----
@@ -546,7 +723,8 @@ internal static class SkeldDock
     {
         if (_phase == Phase.Off && !_stage && !_set) return;
         if (_phase != Phase.Off) CameraLean.Stop();
-        if (_phase == Phase.Leave) DropshipLift.Unframe();
+        if (_phase == Phase.Leave || _hood) DropshipLift.Unframe();
+        _hood = false;
         _phase = Phase.Off;
         if (_cam) _cam.targetTexture = null;
         if (_stage) Object.Destroy(_stage);
@@ -555,8 +733,13 @@ internal static class SkeldDock
         if (_quadMesh) Object.Destroy(_quadMesh);
         if (_quadMat) Object.Destroy(_quadMat);
         if (_hullMat) Object.Destroy(_hullMat);
-        _stage = _set = _quad = null;
-        _shipT = _camT = _quadT = null;
+        if (_backMesh) Object.Destroy(_backMesh);
+        _backMesh = null;
+        if (_room) EntryRoom.Remove();
+        _room = _in = false;
+        ReleaseLane(PlayerControl.LocalPlayer);
+        _stage = _set = _quad = _back = null;
+        _shipT = _camT = _quadT = _backT = null;
         _cam = null;
         _rt = null;
         _quadMesh = null;
@@ -568,5 +751,5 @@ internal static class SkeldDock
         if (!Arena.Active && _bossId != 0) Shader.SetGlobalVector(_bossId, Vector4.zero);
     }
 
-    internal static string Stat() => $"phase={_phase} t={(On ? FlightWire.Mono() - _t0 : 0):0.0} at=({_x:0.0},{_y:0.0}) drawing={_drawing} hatch={_hatch:0.00} power={_power:0.00} walkers={Walkers.Count} hold={_hold}";
+    internal static string Stat() => $"phase={_phase} t={(On ? FlightWire.Mono() - _t0 : 0):0.0} at=({_x:0.0},{_y:0.0}) drawing={_drawing} hatch={_hatch:0.00} power={_power:0.00} walkers={Walkers.Count} hold={_hold} see={_see:0.00} in={_in} lane={_lane} room={EntryRoom.Describe()}";
 }

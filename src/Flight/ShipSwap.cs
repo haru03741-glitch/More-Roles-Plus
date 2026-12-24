@@ -77,9 +77,11 @@ internal static class ShipSwap
             Staged.Clear();
             Terrain.TerrainPark.Drop();
             Hangar.End();
+            EntryRoom.End();
         }
         if (_pending) Arrive();
         Hangar.Tick();
+        EntryRoom.Tick();
         HomeThings.Tick();
         if (_ambientShip && Time.time >= _ambientAt)
         {
@@ -203,6 +205,7 @@ internal static class ShipSwap
     {
         if (!Active) return;
         Hangar.End();
+        EntryRoom.End();
         var home = _home;
         if (_swapped)
         {
@@ -282,7 +285,7 @@ internal static class ShipSwap
     private static Vector2 _husk;
     private static bool _moveWhenArrived;
 
-    // 戦いが始まった (全員の端末で)。自分の元の所を控えてスケルドへ移る (小さな船で来たマップでは格納庫・エアシップでは食堂)。深淵は抜け殻の所 (husk = 足元) へ
+    // 戦いが始まった (全員の端末で)。自分の元の所を控えてスケルドへ移る (小さな船で来たマップでは格納庫・エアシップでは乗船口)。深淵は抜け殻の所 (husk = 足元) へ
     internal static void OnBattleStart(byte abyss, Vector2 husk)
     {
         if (!Needed) return;
@@ -306,9 +309,10 @@ internal static class ShipSwap
     {
         _moveWhenArrived = false;
         var lp = PlayerControl.LocalPlayer;
-        bool docked = Hangar.Used, walks = _away && Hangar.StartsHere(lp);
+        bool docked = Hangar.Used, walks = _away && Hangar.StartsHere(lp), entry = _away && EntryRoom.StartsHere(lp);
         if (docked) Hangar.Begin(walks);
-        if (lp && _away) Teleport.Self((lp.PlayerId == _abyss ? Husk() : walks ? Hangar.SpawnFoot(lp.PlayerId) : SpawnFoot(lp.PlayerId)) + new Vector2(0f, BodyLift));
+        if (EntryRoom.Used) EntryRoom.Begin(entry);
+        if (lp && _away) Teleport.Self((lp.PlayerId == _abyss ? Husk() : walks ? Hangar.SpawnFoot(lp.PlayerId) : entry ? EntryRoom.SpawnFoot(lp.PlayerId) : SpawnFoot(lp.PlayerId)) + new Vector2(0f, BodyLift));
         var c = AmongUsClient.Instance;
         if (!c || !c.AmHost) return;
         foreach (var kv in BotHome)
@@ -470,6 +474,7 @@ internal static class ShipSwap
         _pending = false;
         _moveWhenArrived = false;
         Hangar.End();
+        EntryRoom.End();
         Terrain.GameClock.HoldShip(null);
         Terrain.TerrainPark.Drop();
         HomeThings.Drop();

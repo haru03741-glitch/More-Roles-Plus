@@ -2672,8 +2672,9 @@ Voyage.Boarded: You boarded the small ship
 Voyage.Watch: The crew is fleeing to the small ship at {room}. It leaves in {s} seconds
 Voyage.WatchAirship: The crew is fleeing across the gangplank at {room} to the Skeld. {s} seconds left
 Voyage.Lost: Too late. Your body is crumbling away
-Voyage.RunAirship: The whole ship has been dragged into the underworld. The Skeld is docking outside {room}. Cross the gangplank within {s} seconds
-Voyage.BoardedAirship: You made it aboard the Skeld
+Voyage.RunAirship: The whole ship has been dragged into the underworld. The Skeld is docking outside {room}. Walk across the gangplank within {s} seconds
+Voyage.BoardedAirship: You made it aboard the Skeld. Wait in the airlock until it departs
 Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow arrows up the stairs, then take the Navigation seat to fly the Skeld, or find the empty husk somewhere aboard
+Entry.Started: Alert: a giant monster is attacking the ship. When the door opens, head into the Cafeteria, then take the Navigation seat to fly the Skeld, or find the empty husk somewhere aboard
 Hangar.DoorBlocked: Someone is standing on the bay doors
 ShipSwap.NoPlace: You cannot place anything until you return from the underworld
