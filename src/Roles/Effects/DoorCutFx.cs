@@ -82,9 +82,19 @@ internal static class DoorCutFx
     // 扉の絵を戻す (扉は開いたまま)
     internal static void Mend(OpenableDoor door)
     {
-        if (!Hidden.Remove(door.Pointer, out var list)) return;
+        if (!door || !Hidden.Remove(door.Pointer, out var list)) return;
         foreach (var sr in list)
             if (sr) sr.enabled = true;
+    }
+
+    // 演出なしで扉の絵だけを隠す (時戻しで、直る前へ戻った時)
+    internal static void Hide(OpenableDoor door)
+    {
+        if (!door || Hidden.ContainsKey(door.Pointer)) return;
+        var list = new List<SpriteRenderer>();
+        CollectRenderers(door, list);
+        foreach (var sr in list) sr.enabled = false;
+        if (list.Count > 0) Hidden[door.Pointer] = list;
     }
 
     // 本編の扉の絵: 板の扉は本体の絵、茸の扉は茸ごとの絵

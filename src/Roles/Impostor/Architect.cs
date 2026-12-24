@@ -287,6 +287,7 @@ public sealed partial class Architect : RoleBase
             if (dx * dx + dy * dy > e.Radius * e.Radius) continue;
             float ox = d.X - c.x, oy = d.Y + 0.4f - c.y, len = MathF.Sqrt(ox * ox + oy * oy);
             Vector2 away = len > 1e-3f ? FxMath.V2(ox / len, oy / len) : FxMath.V2(0f, 1f);
+            UndoDesk(d);
             BreakDesk((byte)i, away, c, (ushort)(PlayerId * 31 + i * 7 + 101));
         }
     }
@@ -577,14 +578,7 @@ public sealed partial class Architect : RoleBase
     {
         if (desk >= _desks.Count || _desks[desk].Broken) return;
         var d = _desks[desk];
-        int wasHits = d.Hits;
-        var wasRot = d.Root ? d.Root.transform.rotation : Quaternion.identity;
-        // 叩かれる・壊れる前へ戻ると台も戻る (使っていた人の設計図は開き直さない)
-        Rewind.Undo(_ =>
-        {
-            if (d.Broken) { ArchitectDeskArt.Unbreak(d, wasHits, wasRot); AddBody(d); RefreshDrone(); if (IsLocal) ArchitectPlan.MarkDirty(); }
-            else ArchitectDeskArt.Unhit(d, wasHits, wasRot);
-        });
+        UndoDesk(d);
         d.Hits = hits;
         var info = GameData.Instance ? GameData.Instance.GetPlayerById(hitter) : null;
         var obj = info != null ? info.Object : null;
@@ -598,11 +592,25 @@ public sealed partial class Architect : RoleBase
         BreakDesk(desk, toward, at, seed);
     }
 
+    // 叩かれる・壊れる前へ戻ると台も戻る (使っていた人の設計図は開き直さない)
+    private void UndoDesk(ArchitectDeskArt.Handle d)
+    {
+        int wasHits = d.Hits;
+        var wasRot = d.Root ? d.Root.transform.rotation : Quaternion.identity;
+        Rewind.Undo(_ =>
+        {
+            if (d.Broken) { ArchitectDeskArt.Unbreak(d, wasHits, wasRot); AddBody(d); RefreshDrone(); if (IsLocal) ArchitectPlan.MarkDirty(); }
+            else ArchitectDeskArt.Unhit(d, wasHits, wasRot);
+        });
+    }
+
     // 全員: 台が壊れた。使っていた人は降ろされる (dir = 欠片が飛ぶ向き・home = 壊した側の床の点)
     private void BreakDesk(byte desk, Vector2 dir, Vector2 home, ushort seed)
     {
         DropBody(_desks[desk]);
-        ArchitectDeskArt.Break(_desks[desk], dir, home, seed);
+        var h = _desks[desk];
+        var sweep = TerrainUndo.Own(() => ArchitectDeskArt.Break(h, dir, home, seed));
+        if (sweep != null) Rewind.Undo(_ => sweep()); // 壊れる前へ戻ると、破片も床に残らない
         if (_openDesk == desk)
         {
             if (IsLocal && ArchitectPlan.Owner == this) ArchitectPlan.Close(); // 閉じた知らせは SyncPlan が配る

@@ -127,8 +127,10 @@ internal static class BombFuse
         {
             float dx = Bombs[i].Pos.x - r.Position.x, dy = Bombs[i].Pos.y - r.Position.y;
             if (dx * dx + dy * dy > 0.09f) continue;
-            Destroy(Bombs[i]);
+            var b = Bombs[i];
+            Destroy(b);
             Bombs.RemoveAt(i);
+            Roles.Rewind.Undo(shift => Rebuild(b, shift / 1000f)); // 爆発する前へ戻ると、爆弾も導火線の続きから戻る
             break;
         }
     }
@@ -152,6 +154,7 @@ internal static class BombFuse
             var t = Timers[i];
             if (now < t.At) continue;
             Timers.RemoveAt(i);
+            Roles.Rewind.Undo(shift => { t.At += shift / 1000f; Timers.Add(t); });
             TerrainSync.RequestAs(new DamageEvent(DamageKind.Explosion, t.Pos, Vector2.zero, t.Radius, 0f, (ushort)Environment.TickCount), t.Actor);
         }
 
@@ -189,6 +192,21 @@ internal static class BombFuse
     {
         for (int i = 0; i < Timers.Count; i++) { var t = Timers[i]; t.At += dt; Timers[i] = t; }
         foreach (var b in Bombs) { b.AppearAt += dt; b.BoomAt += dt; b.Expire += dt; }
+    }
+
+    // 同じ爆弾の絵を作り直す (置いた時の取り消しが同じ物を指しているので、入れ物は替えない)
+    private static void Rebuild(Bomb b, float later)
+    {
+        var made = Create(b.Pos);
+        if (made == null) return;
+        b.Go = made.Go;
+        b.Body = made.Body;
+        b.Spark = made.Spark;
+        b.AppearAt += later;
+        b.BoomAt += later;
+        b.Expire += later;
+        b.Shown = false;
+        Bombs.Add(b);
     }
 
     private static void Clear()

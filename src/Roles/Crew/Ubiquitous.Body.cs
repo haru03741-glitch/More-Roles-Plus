@@ -136,6 +136,7 @@ public sealed partial class Ubiquitous
         if (fate <= (byte)WreckFate.Douse) SpawnWreck(gp, IdleLift, (WreckFate)fate, g.Yaw, angle);
         Object.Destroy(g.Go);
         Idle.RemoveAt(best);
+        Rewind.Undo(_ => ShowIdle(g, gp)); // 壊れる前へ戻ると、止まったドローンも見張りも戻る (残骸の絵は演出の側が消す)
         Plugin.Logger.LogInfo($"ubiquitous: idle drone of {owner} broken");
     }
 }

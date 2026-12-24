@@ -380,20 +380,29 @@ public static class SeerKit
         if (!limit) return;
         var alpha = new float[parts.Length];
         for (int i = 0; i < parts.Length; i++) alpha[i] = parts[i].color.a;
-        float t = 0f;
+        float end = Time.time + seconds;
+        int gone = 0;
         System.Action step = null;
         step = () =>
         {
             if (!go) return;
-            t += 0.05f;
-            float p = Mathf.Clamp01(t / Mathf.Max(0.01f, seconds));
+            float p = Mathf.Clamp01(1f - (end - Time.time) / Mathf.Max(0.01f, seconds));
             for (int i = 0; i < parts.Length; i++)
             {
                 var pc = parts[i].color;
                 pc.a = alpha[i] * (1f - p);
                 parts[i].color = pc;
             }
-            if (p >= 1f) { Object.Destroy(go); return; }
+            if (p >= 1f)
+            {
+                if (!Rewind.Recording) { Object.Destroy(go); return; }
+                // 時戻しで戻れる間は隠しておき、消える前へ戻ると残り時間の続きから薄れていく
+                go.SetActive(false);
+                int mine = ++gone;
+                Rewind.Undo(shift => { if (!go) return; gone++; end += shift / 1000f; go.SetActive(true); PortKit.After(0.05f, step); });
+                PortKit.After(RewindJournal.KeepMs / 1000f, () => { if (go && gone == mine) Object.Destroy(go); });
+                return;
+            }
             PortKit.After(0.05f, step);
         };
         step();

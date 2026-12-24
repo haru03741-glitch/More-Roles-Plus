@@ -196,8 +196,7 @@ internal static class CutDoors
 
     private static void HostRestore(int i)
     {
-        RestoreAt.Remove(i);
-        if (!Broken.Contains(i)) return;
+        if (!Broken.Contains(i)) { RestoreAt.Remove(i); return; }
         int v = i & 0xFF;
         DoorCall.Send(v);
         Apply(v);
@@ -239,12 +238,24 @@ internal static class CutDoors
         if (!d) return;
         if ((v >> 17 & 1) != 0)
         {
+            // 斬る前へ戻ると、扉の絵も閉まる扉に戻る (開け閉めは時戻しが戻す)
+            Rewind.Undo(_ => { Broken.Remove(i); RestoreAt.Remove(i); DoorCutFx.Mend(d); });
             Broken.Add(i);
             DoorCutFx.Break(d, (v >> 8) & 0x1FF, (byte)(v >> 18 & 0xFF));
         }
         else
         {
-            Broken.Remove(i);
+            // 直る前へ戻ると壊れたまま。ホストは、直るまでの残りも戻す
+            if (Broken.Remove(i))
+            {
+                bool timed = RestoreAt.Remove(i, out float at);
+                Rewind.Undo(shift =>
+                {
+                    Broken.Add(i);
+                    if (timed) RestoreAt[i] = at + shift / 1000f;
+                    DoorCutFx.Hide(d);
+                });
+            }
             Restored++;
             DoorCutFx.Mend(d);
         }

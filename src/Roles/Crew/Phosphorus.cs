@@ -266,6 +266,8 @@ public sealed partial class Phosphorus : RoleBase
         if (!l.Go || l.Broken) return false;
         bool lit = CanLight(l) && (_manual || now < l.FireUntil);
         if (lit == l.Shown) return false;
+        // 燃え尽きる前へ戻ると、残り時間の続きから灯る
+        if (!lit && !_manual && l.FireUntil > 0f && now >= l.FireUntil) { float until = l.FireUntil; Rewind.Undo(shift => l.FireUntil = until + shift / 1000f); }
         l.Shown = lit;
         l.Body.sprite = lit ? _on : _off;
         l.Glow.color = FxMath.Rgba(1f, 0.62f, 0.2f, lit ? 0.38f : 0f);

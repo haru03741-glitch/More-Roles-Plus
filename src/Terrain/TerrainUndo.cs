@@ -86,6 +86,26 @@ internal static class TerrainUndo
         finally { _late = was; }
     }
 
+    // 壁の破壊でない壊れ方 (置いた物が砕けるなど) の破片を、後でまとめて消せるように出す。返した物を呼ぶと破片が消える。
+    // 消せるのは時戻しで戻れる間だけで、過ぎた破片は壁の瓦礫と同じく床へ焼かれる。壁や指紋には触らない
+    private static readonly List<Entry> Loose = new();
+    internal static Action Own(Action spawn)
+    {
+        if (!TerrainRewind.On || _cur != null) { spawn(); return null; } // 壁の破壊の中なら、その件の持ち物になる
+        var e = new Entry { Tick = GameClock.Now };
+        Loose.Add(e);
+        RunAs(e, spawn);
+        return () =>
+        {
+            if (!e.Live) return;
+            for (int k = e.Undo.Count - 1; k >= 0; k--) e.Undo[k]();
+            e.Live = false;
+            Loose.Remove(e);
+            TerrainFx.DropOwned(e);
+            RubbleBake.DropOwned(e);
+        };
+    }
+
     // 取り消す時にすること (件の中の物を消す・数え直すなど)。件の後回しの中からも足せる
     internal static void OnUndo(Action a)
     {
@@ -105,6 +125,8 @@ internal static class TerrainUndo
     {
         foreach (var e in Entries) e.Live = false;
         Entries.Clear();
+        foreach (var e in Loose) e.Live = false;
+        Loose.Clear();
         _cur = null;
         foreach (var t in Tracks) t.Copy = null;
         Undone = 0;
@@ -275,6 +297,7 @@ internal static class TerrainUndo
             if (e.Tick >= old) break;
             e.Live = false;
         }
+        while (Loose.Count > 0 && Loose[0].Tick < old) { Loose[0].Live = false; Loose.RemoveAt(0); }
     }
 
     // 輪より古い件は戻せないので捨てる
