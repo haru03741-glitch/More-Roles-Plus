@@ -77,6 +77,7 @@ internal static partial class Hangar
     {
         Preload.Image("MapArt", "hangar_base", () => Base());
         Preload.Image("MapArt", "hangar_props", () => Cuts());
+        Preload.Image("MapArt", "hangar_stair", () => StairArt());
         DockWarm();
         Preload.Image("MapArt", "hangar_glow", () => GlowArt());
         Preload.Image("MapArt", "hangar_hatch_in", () => InArt());

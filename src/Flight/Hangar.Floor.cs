@@ -4,28 +4,28 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Flight;
 
-// スケルドの倉庫の床の昇降口。床板が南の胴へ巻き取られて開き、段を南へ下りると格納庫の階段の上へ歩いたまま出る (Annex)。
-// 階の境目は両方の階段の途中にあり、そこへ近いほど画面が暗くなる (DepthFade)。
+// スケルドの倉庫の床の昇降口。床板が南の胴へ巻き取られて開き、段を南へ下り、踊り場で折り返して北へ下りると格納庫に着く
+// (折り返すので、格納庫は倉庫の真下に来る)。階の境目は上の段の途中にあり、歩いたまま移る (Annex)。
+// 穴の中には格納庫の階段の同じ所の絵を敷き、下りるほど床の下が広く見えてくる (FloorSight)。
 // 誰かがどちらかの階段へ近づいたら開き、戦いが終わるまで閉じない (各端末が見えている位置で決める・電文なし)
 internal static partial class Hangar
 {
     private const float HoleX = -2.95f, HoleY = -15.2f;  // 穴の北の縁の真ん中 (反転していないスケルドの座標)
-    private const float LineY = -16.9f, LandY = -14.75f; // 階の境目 (足元)・上がりきった所
-    private const float StairLine = 4.75f;               // 格納庫の側の境目 (部屋の真ん中から)
+    private const float LineY = -16.6f, LandY = -14.75f; // 階の境目 (足元)・上がりきった所
+    private const float StairLine = StairTop + LineY - HoleY; // 格納庫の側の境目 (部屋の真ん中から)
     private const float InnerHalf = 0.64f, OuterHalf = 0.84f;
     private const float FloorArtZ = 7.7f, FrontY = -1.78f; // 倉庫の床の絵 (7.76) のすぐ手前・胴の手前の縁 (穴の北の縁から)
-    private const float FadeReach = 1.25f;               // 境目からこの距離で暗くなり始める
+    private const float WarmReach = 1.6f;                // 階段からこの近さで、下の階を写すカメラを用意する
     private const float FloorSec = 1f;
-    private const float NearHole = 1.9f, NearStairX = 1.6f, NearStairY = 1.6f;
+    private const float NearHole = 1.9f, NearStair = 1.4f;
     private const int LookEvery = 5;
-    private const float LintelHalf = 1.05f, LintelTop = 6.05f, LintelLow = 5.17f; // 階段の出口の上の梁から壁の上まで (部屋の真ん中から)
 
     private static GameObject _floor, _floorGate;
     private static SpriteRenderer _floorSr;
     private static bool _floorOpen;
     private static float _floorT;
     private static int _floorFrame = -1, _lookTick;
-    private static Sprite _floorFront, _lintel;
+    private static Sprite _floorFront, _stairArt, _underArt;
     private static Sprite[] _floors;
 
     // 昇降口の前 (足元)
@@ -46,7 +46,15 @@ internal static partial class Hangar
         return _floors = list;
     }
 
-    private static Sprite LintelArt() => _lintel ? _lintel : _lintel = Cut(Base().texture, (StairX - LintelHalf - ViewX0) * Ppu, (ViewY1 - LintelTop) * Ppu, LintelHalf * 2f * Ppu, (LintelTop - LintelLow) * Ppu, new Vector2(0f, 1f));
+    // 折り返しの階段 (手前の壁の外の入り込みごと 1 枚)
+    private static Sprite StairArt() => _stairArt ? _stairArt : _stairArt = ButtonIcons.Decode("MapArt", "hangar_stair", Ppu, new Vector2(0f, 1f));
+
+    // そのうち、倉庫の床の穴から見える所
+    private static Sprite UnderArt()
+    {
+        if (_underArt || !StairArt()) return _underArt;
+        return _underArt = Cut(StairArt().texture, (StairX - FloorHalf - StairArtX) * Ppu, (StairArtY - StairTop) * Ppu, FloorHalf * 2f * Ppu, FloorLong * Ppu, new Vector2(0.5f, 1f));
+    }
 
     private static void FloorBuild()
     {
@@ -54,6 +62,7 @@ internal static partial class Hangar
         float x = HoleX * ShipSwap.FlipX;
         var mat = FuneralHall.ShipRoomMaterial();
         _floor = FxRoot.New("MrpHangarFloorHatch", ShipLayer);
+        FloorPart("MrpHangarFloorUnder", x, FloorArtZ + 0.01f, mat).sprite = UnderArt();
         _floorSr = FloorPart("MrpHangarFloorArt", x, FloorArtZ, mat);
         FloorPart("MrpHangarFloorFront", x, (HoleY + FrontY + BodyLift) / 1000f, mat).sprite = FloorFrontArt();
         var solid = FxRoot.New("MrpAnnexBoundary", ShipLayer, _floor.transform);
@@ -88,7 +97,7 @@ internal static partial class Hangar
         _floorOpen = false;
         _floorT = 0f;
         _floorFrame = -1;
-        DepthFade.Set(0f);
+        FloorSight.Hide();
     }
 
     private static void FloorTick()
@@ -125,23 +134,29 @@ internal static partial class Hangar
             Vector2 at = p.GetTruePosition();
             float dx = at.x - hx, dy = at.y - hy;
             if (dx * dx + dy * dy < NearHole * NearHole) return true;
-            if (FxMath.Abs(at.x - Cx - StairX) < NearStairX && at.y > Cy + StairY - NearStairY && at.y < Cy + StairLine + 1f) return true;
+            if (at.x > Cx + DownX - StairHalf - NearStair && at.x < Cx + StairX + 1f && at.y > Cy + LandS - 0.5f && at.y < Cy + B + NearStair) return true;
         }
         return false;
     }
 
-    // 自分が階段のどこにいるかで、暗さを決める
-    private static void Descend(PlayerControl lp, bool inside)
+    // LateUpdate: 自分が倉庫の側の段のどこにいるかで、床の下の見える範囲を決める。格納庫の側では本物のカメラがそのまま下の階を写している
+    internal static void LateTick()
     {
-        float off = FadeReach;
-        if (_floorT > 0f && !MeetingHud.Instance && !DefeatFilm.On && !RetreatFilm.On)
+        if (!_open) return;
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp || _floorT <= 0f || !Annex.Open || MeetingHud.Instance || ExileController.Instance || RewindPlayback.Active || DefeatFilm.On || RetreatFilm.On) { FloorSight.Hide(); return; }
+        Vector2 at = lp.GetTruePosition();
+        float hx = HoleX * ShipSwap.FlipX;
+        if (LocalInside)
         {
-            Vector2 at = lp.GetTruePosition();
-            if (inside) { if (FxMath.Abs(at.x - Cx - StairX) < StairHalf + 0.1f) off = Cy + StairLine - at.y; }
-            else if (FxMath.Abs(at.x - HoleX * ShipSwap.FlipX) < InnerHalf) off = at.y - LineY;
-            // 境目を越えた側にいるのは、移る直前の 1 tick か、胴の向こうの床を歩いている人
-            if (off < -0.2f) off = FadeReach;
+            // 境目の近くにいる間は、引き返した時のためにカメラを残しておく
+            if (FxMath.Abs(at.x - Cx - StairX) > WarmReach || FxMath.Abs(at.y - Cy - StairLine) > WarmReach) FloorSight.Hide();
+            else FloorSight.Rest();
+            return;
         }
-        DepthFade.Set(off >= FadeReach ? 0f : Smooth(1f - FxMath.Abs(off) / FadeReach));
+        if (FxMath.Abs(at.x - hx) > WarmReach || at.y > HoleY + WarmReach || at.y < LineY - 0.4f) { FloorSight.Hide(); return; }
+        float t = FxMath.Abs(at.x - hx) < InnerHalf ? (HoleY - at.y) / (HoleY - LineY) : 0f;
+        if (t <= 0f) { FloorSight.Rest(); return; }
+        FloorSight.Draw(new Rect(hx - FloorHalf, HoleY - FloorLong, FloorHalf * 2f, FloorLong), at, t, FxMath.V2(Cx + StairX - hx, Cy + StairTop - HoleY));
     }
 }
