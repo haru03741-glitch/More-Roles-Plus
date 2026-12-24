@@ -215,6 +215,7 @@ internal static class Battle
         if (pid >= 0) Roles.Duel.HostLeave((byte)pid); // 2D の斬り合いは置いていく (体力のバーを操縦の画面へ持ち込まない)
         SeatCall.Send(pid < 0 ? (byte)255 : (byte)pid);
         OnSeat(pid);
+        if (pid >= 0) Hide.HostSeated();
     }
 
     internal static void HostEnd(EndReason why, int who = 255)
@@ -360,7 +361,7 @@ internal static class Battle
         if (!Active) return dmg;
         if (model == 0 && shooter == AbyssId) return dmg * SpitMul * Roles.Impostor.Abyss.StrengthMul;
         if (model != 1 || pid != AbyssId) return dmg;
-        dmg *= Lunge.DamageMul(dist) * BattleStations.GunMul / BattlePledge.HpDiv; // 与した人の数だけ化物は傷を受けにくい
+        dmg *= Hide.HostAmbush() * Lunge.DamageMul(dist) * BattleStations.GunMul / BattlePledge.HpDiv; // 与した人の数だけ化物は傷を受けにくい
         if (Final && Captive.ShownBy(AbyssId) > 0 && !FlightWire.PilotJawWithin(pid, true, 1.0)) dmg *= FinalArmor;
         if (sector is >= 0 and < 3) MonsterSectorDmg[sector] += dmg;
         // 口か目かは撃った人の画面の顎で決めて送られる (届いた時のホストの顎で決めると、短い噛みつきの間の当たりが閉じた後に届く)。
@@ -395,6 +396,7 @@ internal static class Battle
     public static int StrikesRefused;
     private static void HostStrike(PlayerControl sender, byte kind)
     {
+        if (SeatPid < 0 && Hide.Chasing) { HostChaseStrike(sender, kind); return; }
         // 席の人は下の 7 ビットで配るので 128 以上は扱えない
         if (!Active || !sender || sender.PlayerId != AbyssId || SeatPid < 0 || SeatPid >= 0x80 || MonsterHp <= 0 || kind > 1) { StrikesRefused++; return; }
         double now = FlightWire.Mono();
@@ -422,6 +424,23 @@ internal static class Battle
             if (CasketWork.HostShake(out var casket)) BlastRoom(SectorAt(casket), casket);
             else BlastRoom(Random.Range(0, RoomOf.Length));
         }
+    }
+
+    // 自動操縦で逃げる船に技が当たった。船は化物の人の端末が動かしているので、待ちと段だけを確かめる
+    private static void HostChaseStrike(PlayerControl sender, byte kind)
+    {
+        if (!Active || !sender || sender.PlayerId != AbyssId || MonsterHp <= 0 || kind > 1) { StrikesRefused++; return; }
+        double now = FlightWire.Mono();
+        int stage = MonsterStage;
+        if (kind == 0 ? now - _hostTongueAt < Monster.TongueWaitAt(stage) * 0.8 - Monster.BeamHitSpanAt(stage) : now - _hostBiteAt < Monster.BiteWaitAt(stage) * 0.8) { StrikesRefused++; return; }
+        if (kind == 0) _hostTongueAt = now; else _hostBiteAt = now;
+        float dmg = Hide.HostChaseDamage((kind == 0 ? Monster.TongueDmgAt(stage) : Monster.BiteDmgAt(stage)) * Roles.Impostor.Abyss.StrengthMul);
+        if (dmg <= 0f) return;
+        HullHp = Mathf.Max(0f, HullHp - dmg);
+        HullStress.Hit(-1, dmg);
+        HullCall.Send((ushort)Mathf.RoundToInt(HullHp * 10f));
+        BlastRoom(Random.Range(0, RoomOf.Length));
+        if (HullHp <= 0f) HostEnd(EndReason.HullDestroyed);
     }
 
     // 自分 (化物の人) が大技を出した。狙いは場面の座標
@@ -780,7 +799,8 @@ internal static class Battle
         AbyssId = abyss;
         _byAbyss = RoleState.Of(abyss) is Roles.Impostor.Abyss;
         SeatPid = -1;
-        _endsAt = FlightWire.Mono() + Mathf.Clamp(sec, 5f, 600f);
+        _sec = Mathf.Clamp(sec, 5f, 600f);
+        StartClock();
         _shipGen = Terrain.GameClock.ShipGen;
         HullHp = HullMax;
         _monsterFull = Mathf.Clamp(full, 1f, 1e5f);
@@ -835,7 +855,13 @@ internal static class Battle
             EnterArena(1, 1);
         }
         else Rules.GameRules.ShowReport();
+        Hide.OnBattleStart();
     }
+
+    // 残り時間を頭から数え始める / 隠れている間は止めておく
+    private static float _sec;
+    internal static void StartClock() => _endsAt = FlightWire.Mono() + _sec;
+    internal static void HoldClock() => StartClock();
 
     private static void OnSeat(int pid)
     {
@@ -851,7 +877,11 @@ internal static class Battle
             MoveSpeed.Add(HuskKey, 0f, 9999f);
             // 体の本当の位置は椅子の手前の床 (立った時にそのまま歩ける所)
             Teleport.Self(PilotChair.Floor + new Vector2(0f, BodyLift));
+            // 船が隠れている・逃げている間は、その姿から操縦を継ぐ
+            if (Hide.ShipPose(out var sp, out _, out var sq, out _)) { _fromAt = sp; _fromRot = sq; }
             EnterArena(0, 0);
+            _fromAt = null;
+            _fromRot = null;
         }
         else if (was == lp.PlayerId && pid != was)
         {
@@ -888,6 +918,7 @@ internal static class Battle
     {
         if (!Active) return;
         Active = false;
+        Hide.OnBattleEnd();
         byte endedAbyss = AbyssId;
         Final = false;
         CabinView.Reset();
@@ -962,6 +993,7 @@ internal static class Battle
     {
         if (now < _alarmAt || MeetingHud.Instance) return;
         _alarmAt = now + 1.0;
+        if (Hide.Hidden) return; // 息を潜めている間は警報も鳴らさない
         // 3D の間は全画面を赤く光らせない (照準と的が読めなくなる・残り時間は 3D の画面の上に出る)
         if (Menu.ClientOptions.SabotageFlash.Value && !Arena.Active) PortKit.Flash(AlarmRed, 0.9f);
         var ship = ShipStatus.Instance;
@@ -1189,6 +1221,7 @@ internal static class Battle
         if (_inArena && LocalSeated && !PortKit.Alive(lp)) LeaveArena();
 
         if (_inArena) CitySync.Tick();
+        Hide.Tick(Time.deltaTime);
         CabinView.Draw();
         double now = FlightWire.Mono();
         if (_inArena) TickCrash(now);
@@ -1216,6 +1249,7 @@ internal static class Battle
         // 戦える人が 1 人もいなくなったら、船体が尽きるのを待たずに化物の勝ち (棺から起き上がる途中の人がいる間は待つ)
         if (GameEnd.Held || MeetingHud.Instance || Captive.AnyRising || AnyFighter(AbyssId)) _emptyAt = now + EmptyGrace;
         else if (now >= _emptyAt) { HostEnd(EndReason.HullDestroyed); return; }
+        Hide.HostTick(now);
         BattleSeat.HostTick();
         BattleBlight.HostTick(now);
         HullStress.HostTick(now);
@@ -1241,7 +1275,7 @@ internal static class Battle
         (w, v) => w.Write(v), r => r.ReadUInt16(), (_, v) => { if (Active) { HullHp = v / 10f; EmptyCreak(); } });
     private static void HostDrain(double now)
     {
-        if (SeatPid >= 0) { _drainAt = now + 1.0; return; }
+        if (SeatPid >= 0 || Hide.HoldsDrain(now)) { _drainAt = now + 1.0; return; }
         if (now < _drainAt) return;
         _drainAt = now + 1.0;
         HullHp = Mathf.Max(0f, HullHp - HullMax * EmptyDrain);
@@ -1284,7 +1318,7 @@ internal static class Battle
         int sec = Mathf.CeilToInt(Left);
         int hull = Mathf.CeilToInt(HullHp / HullMax * 100f), monster = Mathf.CeilToInt(MonsterHp / MonsterMax * 100f);
         // 本編のタスク一覧の頭に行で出す。3D の間は 3D の画面 (FlightHud) が同じ物を出すので隠す
-        bool show = !Arena.Active;
+        bool show = !Arena.Active && !Hide.Hidden;
         _stationsOut.Set(show, show ? BattleStations.Line() : null);
         _gunOut.Set(show, show ? GunLine() : null);
         if (sec == _shownSec && hull == _shownHull && monster == _shownMonster && show == _shownOn) { _readout.Keep(show); return; }
@@ -1298,6 +1332,7 @@ internal static class Battle
         if (!Active && !_inArena) return;
         bool wasMine = LocalIsAbyss || LocalSeated;
         Active = false;
+        Hide.Clear();
         Final = false;
         CabinView.Reset();
         Fx.MrpBundle.WantBossSkin(2, false);

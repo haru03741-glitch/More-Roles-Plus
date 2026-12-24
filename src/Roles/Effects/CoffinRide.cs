@@ -413,6 +413,7 @@ internal static partial class CoffinRide
     private static readonly List<Petal> Fallen = new();
     private static readonly Sprite[] PetalArt = new Sprite[PetalCells];
 
+    internal static Sprite PetalArtOf(int k) => PetalSprite(k % PetalCells);
     private static Sprite PetalSprite(int k)
     {
         if (PetalArt[k]) return PetalArt[k];

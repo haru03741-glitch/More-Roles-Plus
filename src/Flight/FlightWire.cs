@@ -532,6 +532,13 @@ internal static class FlightWire
     // (最短の噛みつきでは半分より開いている間が 0.1 秒ほどで、8Hz の状態が 1 本も届かないことがある)
     internal const float JawOpenMin = 0.2f, JawShutMax = 0.3f;
 
+    // 遠くの化物の口の開き (途切れていれば 0)
+    internal static float PilotJaw(int pid)
+    {
+        var pl = pid is >= 0 and < 256 ? Pilots[pid] : null;
+        return pl == null || Mono() - pl.LastRecv > 1.5 ? 0f : pl.Jaw;
+    }
+
     // 化物の口が直前 sec 秒の間に開いて (open) / 閉じて (!open) いたか。噛みつきと弱点の申告の確かめ (状態の遅れの分を見込む)
     internal static bool PilotJawWithin(int pid, bool open, double sec)
     {

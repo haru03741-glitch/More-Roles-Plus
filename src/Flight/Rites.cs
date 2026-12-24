@@ -144,6 +144,14 @@ internal static unsafe class Rites
 
     // 化物の人の手元 (Monster.TickLocal から・技の入力の前)。右クリック (R も) で出す。force = 確かめ用 (種類を選んで待ちを無視)
     internal static int Force;
+    // 大技のボタンが押されたか (船を探している間は、棟を崩すのに使う)
+    internal static bool TakePress()
+    {
+        bool press = Press;
+        Press = false;
+        return press || (!FlightTouch.Wanted && Input.GetMouseButtonDown(1)) || Input.GetKeyDown(KeyCode.R);
+    }
+
     internal static void TickCaster(IntPtr world, int local, ref FlightNative.Input input, bool flinched)
     {
         double now = FlightWire.Mono();

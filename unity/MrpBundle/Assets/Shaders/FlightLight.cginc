@@ -12,6 +12,10 @@ float4 _MrpFltBossFx;  // x = 霞の散乱の強さ・y = 光の芯の半径・z
 float4 _MrpFltSag;     // 化物が電気を吸う所 (一番外まで届いた前線): xy = 巣の世界の xz・z = 停電の前線の半径・w = 吸う深さ (0 = 何もない・1 = 前線の内側が全部消える)
 float4 _MrpFltSag2;    // 2 本目の前線 (外の前線が戻っている内側で、新しい前線が深く沈めている所): x = 半径・y = 深さ
 
+float4 _MrpFltGaze;    // 花が見開いた目の光: xyz = 目の世界の位置・w = 強さ (0 = 閉じている)
+float4 _MrpFltGazeDir; // xy = 見ている向き (世界の xz・長さ 1)・z = 光の縁の cos・w = 届く距離
+float4 _MrpFltHush;    // 船の気配: xy = 真ん中の世界の xz・z = 半径 (0 = 無し)・w = 灯りが揺らぐ深さ
+
 float SagHash(float3 q)
 {
     q = frac(q * 0.1031);
@@ -40,18 +44,60 @@ float SagLayer(float dist, float r, float d, float h1, float tol, float fl)
     return step(0.3 + 0.65 * k, fl) * (1.0 - 0.6 * k);
 }
 
+// 気配のある所の灯りは、電圧が落ち着かずに不揃いに沈み、時々ぱっと明るく跳ねる (外の縁へ向かって薄れる)
+float HushFlicker(float2 xz, float seed)
+{
+    if (_MrpFltHush.z <= 0.0) return 1.0;
+    float d = length(xz - _MrpFltHush.xy) / _MrpFltHush.z;
+    if (d >= 1.0) return 1.0;
+    float t = _Time.y * 5.0 + SagHash(float3(seed * 0.37, seed * 0.71, 3.1)) * 9.0;
+    float a = SagHash(float3(floor(t), seed * 0.53, 1.7)), b = SagHash(float3(floor(t) + 1.0, seed * 0.53, 1.7));
+    float f = lerp(a, b, frac(t));
+    float k = _MrpFltHush.w * smoothstep(1.0, 0.8, d);
+    return max(0.0, 1.0 - k * smoothstep(0.35, 0.65, f)) + k * 3.5 * smoothstep(0.86, 0.97, f);
+}
+
+// 花の目の光: 見ている向きの扇の中を、低い所まで赤く照らす。扇の縁は少し明るい (光の幕の切れ目)。
+// 間の棟で遮られる所は面の向きだけで暗くする (目へ向いた壁・屋根・路面が照る)
+// 気配のある所の地面と壁は、そこだけ赤い息づかいのように明るくなったり沈んだりする (輪郭はぼけていて、線は引かない)
+float3 HushGlow(float3 wp)
+{
+    if (_MrpFltHush.z <= 0.0) return 0;
+    float d = length(wp.xz - _MrpFltHush.xy) / _MrpFltHush.z;
+    if (d >= 1.0) return 0;
+    float beat = 0.5 + 0.5 * sin(_Time.y * 2.6);
+    return float3(1.0, 0.16, 0.1) * (_MrpFltHush.w * smoothstep(1.0, 0.55, d) * (0.5 + 3.0 * beat * beat));
+}
+
+float3 GazeLight(float3 wp, float3 n)
+{
+    float3 hush = HushGlow(wp);
+    if (_MrpFltGaze.w <= 0.0) return hush;
+    float3 L = _MrpFltGaze.xyz - wp;
+    float h = length(L.xz) + 1e-3;
+    float c = dot(-L.xz / h, _MrpFltGazeDir.xy);
+    float e = _MrpFltGazeDir.z;
+    float m = smoothstep(e - 0.012, e + 0.012, c);
+    if (m <= 0.0) return hush;
+    float rim = 1.0 + 1.1 * (1.0 - smoothstep(e + 0.004, e + 0.03, c));
+    float att = saturate(1.0 - h / _MrpFltGazeDir.w);
+    float ndl = saturate(dot(n, normalize(L)) * 0.8 + 0.2);
+    return hush + float3(1.0, 0.13, 0.09) * (_MrpFltGaze.w * m * rim * ndl * (0.35 + 0.65 * att));
+}
+
 // 化物に電気を吸われた明かりの明るさの倍率 (seed = 建物や灯の種)。前線が届いた建物から消える。
 // 耐える深さは区画 (約 650 の升) と建物で決まるので、戻る時は区画ごとにまとまって、その中でばらばらに点き直す
 float MonsterSag(float2 xz, float seed)
 {
-    if (_MrpFltSag.w <= 0.0 && _MrpFltSag2.y <= 0.0) return 1.0;
+    float hush = HushFlicker(xz, seed);
+    if (_MrpFltSag.w <= 0.0 && _MrpFltSag2.y <= 0.0) return hush;
     float h1 = SagHash(float3(seed * 0.731, seed * 0.173, seed * 0.419));
     float h2 = SagHash(float3(seed * 0.291, seed * 0.613, seed * 0.157));
     float hd = SagHash(float3(floor(xz / 650.0), 7.7));
     float tol = 0.05 + 0.8 * lerp(h2, hd, 0.65);
     float fl = SagHash(float3(seed * 0.537, floor(_Time.y * 13.0 + seed * 0.37), seed * 0.291));
     float dist = length(xz - _MrpFltSag.xy);
-    return min(SagLayer(dist, _MrpFltSag.z, _MrpFltSag.w, h1, tol, fl), SagLayer(dist, _MrpFltSag2.x, _MrpFltSag2.y, h1, tol, fl));
+    return hush * min(SagLayer(dist, _MrpFltSag.z, _MrpFltSag.w, h1, tol, fl), SagLayer(dist, _MrpFltSag2.x, _MrpFltSag2.y, h1, tol, fl));
 }
 
 // 前線の内側の面の暗さ (0..1・壁や路面の照り返しを場所ごとに落とす。建物ごとの乱れは無い)
@@ -65,13 +111,14 @@ float MonsterShade(float2 xz)
 // 化物の光に照らされる量 (反射の割合を掛ける前)。光へ向いた面ほど明るく、裏にも少しだけ回る
 float3 BossDiffuse(float3 wp, float3 n)
 {
-    if (_MrpFltBoss.w <= 0.0) return 0;
+    float3 gz = GazeLight(wp, n);
+    if (_MrpFltBoss.w <= 0.0) return gz;
     float3 L = _MrpFltBoss.xyz - wp;
     float d2 = dot(L, L);
     float R2 = _MrpFltBossCol.a * _MrpFltBossCol.a;
     float att = R2 / (R2 + d2);
     float ndl = saturate(dot(n, L * rsqrt(d2 + 1e-4)) * 0.85 + 0.15);
-    return _MrpFltBossCol.rgb * (_MrpFltBoss.w * _MrpFltBossFx.w * att * ndl);
+    return gz + _MrpFltBossCol.rgb * (_MrpFltBoss.w * _MrpFltBossFx.w * att * ndl);
 }
 
 // 化物の光の照り (鏡面)。power = 照りの鋭さ (滑らかな面ほど大きい)。鋭いほど山が高く狭い (光の量は同じ)

@@ -778,7 +778,7 @@ internal static unsafe class Arena
         _gaugeBack = Bar("MrpFlightRiteGaugeBack", new Color32(0, 0, 0, 200), 99, out _);
         _gaugeFill = Bar("MrpFlightRiteGauge", new Color32(120, 255, 170, 230), 100, out _gaugeFillR);
         _gaugeState = -1;
-        _bossK = -1; BossDist = -1f; _aimOk = false;
+        _bossK = -1; BossDist = -1f; _aimOk = AimLineOk = false;
         _gaugeBack.gameObject.SetActive(false);
         _gaugeFill.gameObject.SetActive(false);
 
@@ -1335,6 +1335,7 @@ internal static unsafe class Arena
         CabinView.Steer(ref input);
         if (MonsterRooted && LocalModel == 1) AimToRate(ref input);
         Monster.TickLocal(_world, _local, LocalModel, ref input, Time.deltaTime);
+        Hide.TickShip(_world, Time.deltaTime);
         FlightCity.SlideToNative(_world, Time.deltaTime);
         if (Spar.On)
         {
@@ -1546,6 +1547,7 @@ internal static unsafe class Arena
                 var aimAt = sp + fwd * r;
                 var near = OnSight(aimAt, cp, RetNear);
                 _aimOk = false;
+                AimCam = cp; AimAt = aimAt; AimSkip = (sp - cp).magnitude; AimLineOk = true;
                 // 照準の下の街 (カメラから照準を通る線が地面に当たる所) = 画面で照準が重なって見える街区
                 {
                     float gy = aimAt.y - cp.y;
@@ -1671,6 +1673,23 @@ internal static unsafe class Arena
         if (o[7] <= 0.5f) return false;
         p = new Vector3(o[0], o[1], o[2]);
         q = new Quaternion(o[3], o[4], o[5], o[6]);
+        return true;
+    }
+
+    // 化物の人の画面で、照準の輪に重なって見える線 (カメラから輪を通る)。体より手前は飛ばす
+    internal static IntPtr WorldPtr => _world; // 確認用
+    private static Vector3 AimCam, AimAt;
+    private static float AimSkip;
+    private static bool AimLineOk;
+    internal static bool AimLine(out Vector3 from, out Vector3 dir)
+    {
+        from = dir = default;
+        if (!Active || !AimLineOk) return false;
+        var d = AimAt - AimCam;
+        float l = d.magnitude;
+        if (l < 1f) return false;
+        dir = d / l;
+        from = AimCam + dir * AimSkip;
         return true;
     }
 

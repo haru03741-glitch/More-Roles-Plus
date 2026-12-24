@@ -1070,6 +1070,14 @@ internal static unsafe class FlightCity
         return best;
     }
 
+    // 棟 k の足元から点 (x, z) までの水平の距離
+    internal static float GapTo(int k, float x, float z)
+    {
+        if (k < 0 || k >= _bstate.Length) return float.MaxValue;
+        float dx = Math.Clamp(x, _box[k * 6], _box[k * 6 + 3]) - x, dz = Math.Clamp(z, _box[k * 6 + 2], _box[k * 6 + 5]) - z;
+        return MathF.Sqrt(dx * dx + dz * dz);
+    }
+
     // 当たった所を棟 k の中の高さの割合 (1..255・0 = 分からない) と、撃った所から当たった所への水平の向き (0..255) に詰める。
     // 戦いの間はこの 2 つをホストへ送り、崩れを配る時に全員へ同じ値を渡す (どの高さで折れてどちらへ倒れるかを揃える)
     internal static void HitCode(int k, Vector3 hit, Vector3 from, out byte h, out byte dir)

@@ -45,6 +45,8 @@ internal static class BattleAftermath
 
     internal static void Tick()
     {
+        // 会議を開いたホストは予定をもう下ろしているので、予定の有無より先に見る
+        if (!Battle.Active && Hide.HasMovers && MeetingHud.Instance) Hide.TellMovers();
         if (_at < 0) return;
         if (!ShipStatus.Instance || Battle.Active) { Cancel("gone"); return; }
         double now = FlightWire.Mono();

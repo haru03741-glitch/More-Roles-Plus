@@ -112,7 +112,10 @@ internal static class FlightHud
         }
 
         float t = Time.time - _enteredAt;
-        SetAlpha(_goal, !abyss && FlightReact.Warning ? 0f : Fade(t, GoalSec));
+        // 船を探している・追っている間は同じ所に案内が出るので、勝ち方の字は席の人との戦いが始まってから
+        bool hunting = abyss && Hide.On;
+        if (hunting) _enteredAt = _hintAt = Time.time;
+        SetAlpha(_goal, hunting || (!abyss && FlightReact.Warning) ? 0f : Fade(t, GoalSec));
         // 最終形態に入ると攻撃のボタンの中身が変わるので、案内を出し直す
         if (abyss && CityGrip.Usable != _gripHint)
         {
@@ -121,7 +124,7 @@ internal static class FlightHud
             // 最終形態に入った知らせ (左下の札) と重ならないよう、少し後から出す
             _hintAt = Time.time + (_gripHint ? 7f : 0f);
         }
-        SetAlpha(_hint, Fade(Time.time - _hintAt, HintSec));
+        SetAlpha(_hint, hunting ? 0f : Fade(Time.time - _hintAt, HintSec));
         float tv = Time.time - Arena.MonsterViewShownAt;
         if (abyss && tv < _viewSec)
         {

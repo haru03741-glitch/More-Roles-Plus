@@ -163,14 +163,25 @@ internal static unsafe class Monster
             Collide(world, local, (Battle.Active || Spar.Pilot) && !FilmKit.HoldsArena);
             return;
         }
+        // 戦いの始まり: 船を探している間は技を出さない (口の開き = 目の見開き)
+        Hide.BotInput(ref input);
+        if (Hide.Hidden && Battle.LocalIsAbyss)
+        {
+            Jaw = Hide.FlowerTick(world, local, ref input, dt);
+            Tongue = 0f; _tongueAt = -1; _atkMode = 0; _atkPrev = true; _openT = 0f; AimTint = 0;
+            FlightNative.Aux(world, local, FlightNative.AuxHatch, Jaw);
+            FlightNative.Aux(world, local, FlightNative.AuxAimPitch, 0f);
+            return;
+        }
         // 化物は横転でかわさない (右は大技に使う)
         input.Dodge = 0;
         input.UTurn = 0;
         bool flinched = now < _flinchUntil;
-        Rites.TickCaster(world, local, ref input, flinched);
+        bool chase = Hide.Chasing; // 自動操縦の船には、光の柱と噛みつきだけを使う
+        Rites.TickCaster(world, local, ref input, flinched || chase);
         Bloom.TickCaster(world, local);
         // 突進 (加速のボタン): 溜めから根を張り直すまで、ほかの技は出ない
-        Lunge.Tick(world, local, input.Boost != 0, flinched || Rites.Casting || _tongueAt >= 0 || _atkMode != 0 || CityGrip.Busy, ref input, dt);
+        Lunge.Tick(world, local, input.Boost != 0, flinched || chase || Rites.Casting || _tongueAt >= 0 || _atkMode != 0 || CityGrip.Busy, ref input, dt);
         input.Boost = 0;
         bool busy = Rites.Casting || Lunge.Busy;
         // 最終形態: 攻撃のボタンは街を掴む (噛みつき・柱・花の弾幕の代わり)
@@ -332,6 +343,13 @@ internal static unsafe class Monster
         }
     }
 
+    // 不意打ちで長く怯む
+    internal static void Stun(float sec)
+    {
+        Flinch();
+        _flinchUntil = Math.Max(_flinchUntil, FlightWire.Mono() + sec);
+    }
+
     // ホストが配った引き寄せ (自分が席の人の時だけ)
     internal static void Grabbed()
     {
@@ -445,7 +463,7 @@ internal static unsafe class Monster
     private static bool SeatPose(out float x, out float y, out float z)
     {
         x = y = z = 0f;
-        int slot = Spar.On ? Spar.ShipSlot : Arena.SlotOf(Battle.SeatPid);
+        int slot = Spar.On ? Spar.ShipSlot : Hide.Chasing && Battle.SeatPid < 0 ? Hide.ShipSlot : Arena.SlotOf(Battle.SeatPid);
         if (slot < 0) return false;
         float* s = stackalloc float[10];
         if (!Arena.SlotState(slot, s)) return false;

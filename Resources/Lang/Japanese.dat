@@ -2694,3 +2694,20 @@ Hangar.Started: 警報: 巨大な化物が船を襲っている。黄色い矢�
 Entry.Started: 警報: 巨大な化物が船を襲っている。扉が開いたら格納庫へ出て、どちらかの階段から船内へ上がり、航行の席でスケルドを操るか、船内の棺を開けて仲間を助け出せ
 Hangar.DoorBlocked: 扉の上に人がいるので開けられない
 ShipSwap.NoPlace: 魔界から戻るまで物は置けない
+Hide.LineHidden: 船は棟の裏に隠れている。操縦席へ急げ　気配 {n}/{max}
+Hide.LineWarn: 目がこちらを向く。止まれ
+Hide.LineLit: 照らされている。動くな
+Hide.LineChase: 見つかった。船は自動操縦で逃げている。席に着いて操縦を代われ
+Hide.Stained: 光の中で動いて、足を根に取られた。赤い花びらが体に残っている
+Hide.FoundCrew: 船が見つかった！ 棟の裏から飛び出す
+Hide.FoundAbyss: 船を見つけた。逃げる船を光の柱で狙え
+Hide.SeatedCrew: 誰かが操縦席に着いた。最初の一撃は不意打ちになる
+Hide.SeatedAbyss: 船が動き出した。不意を突かれるな
+Hide.AmbushedCrew: 不意打ちが決まった！ 化物が怯んでいる
+Hide.AmbushedAbyss: 不意を突かれた。体が動かない
+Hide.Miss: そこに船はいない
+Hide.Movers: 船が隠れている間、光の中で動いた人: {n} 人
+Hide.CapStart: 船はどこかの棟の裏にいる。攻撃を押している間、目で街を照らす　気配 {n}/{max}
+Hide.Cap: 攻撃を押す=目で照らす　／　大技=狙った棟を崩す　気配 {n}/{max}
+Hide.CapMiss: 外した。体勢を立て直している
+Hide.CapChase: 船が逃げる。攻撃を押し続けて、光の柱を当てろ

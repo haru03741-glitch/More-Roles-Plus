@@ -81,7 +81,9 @@ internal static class ShipMotion
     {
         int seat = Battle.SeatPid;
         double now = FlightWire.Mono();
-        if (seat < 0)
+        if (seat < 0 && Hide.Hidden) { Set(0f, 0.03f * FxMath.Sin(Time.time * 0.9f)); _has = false; return; } // 棟の裏で止まっている
+        bool auto = seat < 0 && Hide.Chasing;
+        if (seat < 0 && !auto)
         {
             // 舵の無い船: 周期の違う揺れを重ねて、同じ揺れを繰り返さない
             float t = Time.time + _driftSeed;
@@ -102,7 +104,9 @@ internal static class ShipMotion
         }
         else
         {
-            if (!FlightWire.PilotMotion(seat, out at, out v, out q, out double recv)) { Set(_tx * 0.9f, _ty * 0.9f); return; }
+            double recv;
+            if (auto) { if (!Hide.ShipPose(out _, out v, out q, out recv)) return; at = (float)(recv % 10000.0); }
+            else if (!FlightWire.PilotMotion(seat, out at, out v, out q, out recv)) { Set(_tx * 0.9f, _ty * 0.9f); return; }
             if (recv == _recv) return;
             _recv = recv;
         }

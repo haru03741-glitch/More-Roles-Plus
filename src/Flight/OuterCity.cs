@@ -171,7 +171,12 @@ internal static class OuterCity
     private static void Fly(float dt)
     {
         int seat = Battle.SeatPid;
-        if (seat >= 0 && FlightWire.PilotMotion(seat, out _, out var v, out var q, out double recv) && FlightWire.PilotPos(seat, out var p, out _))
+        Vector3 p, v;
+        Quaternion q;
+        double recv;
+        // 隠れている・自動操縦で逃げている間は、その船の姿
+        if (seat < 0 ? Hide.ShipPose(out p, out v, out q, out recv)
+            : FlightWire.PilotMotion(seat, out _, out v, out q, out recv) & FlightWire.PilotPos(seat, out p, out _))
         {
             if (recv != _recv || !_has)
             {
