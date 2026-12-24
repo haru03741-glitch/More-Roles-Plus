@@ -9,7 +9,8 @@ namespace MoreRolesPlus.Flight;
 // 壁は壊れない。爆発は水を押しのけ、床を焦がし、そばの燃える物 (ドラム缶・樽・ボンベ) に火を付ける
 internal static partial class Hangar
 {
-    private const float StairMid = 1f, StairTall = 2f, CabinTall = 0.7f; // 踊り場・階段の上の端・船室の床の高さ
+    private const float CabinTall = 0.7f; // 船室の床の高さ
+    private const float StairSolidX = -8.97f, StairSolidY = -12.26f;
     private static readonly string[] Fuel = { "drum", "barrels", "bottles" };
 
     private static AnnexPool.Spec PoolSpec()
@@ -21,14 +22,15 @@ internal static partial class Hangar
             Seeds = new[] { FxMath.V2(Cx + 2.4f, Cy + 0.4f), FxMath.V2(Cx + HatchX, Cy + 0.4f) },
             Slopes = new AnnexPool.Slope[]
             {
-                new(R4(DownX - half, LandN, DownX + half, B), StairMid, 0f),
-                new(R4(DownX - half, LandS - 0.3f, StairX + half, LandN), StairMid, StairMid),
-                new(R4(StairX - StairHalf, LandN, StairX + half, StairLine + 0.8f), StairMid, StairTall),
                 new(R4(HatchX - HatchHalf, RampFoot, HatchX + HatchHalf, SillY), 0f, CabinTall),
                 new(R4(HatchX - HatchHalf, SillY, HatchX + HatchHalf, CabinBack), CabinTall, CabinTall),
             },
+            // 階段は立体の水 (焼いた立体の、上の段の真ん中と上の端が下の 2 つの数)
+            Blocks = new[] { R4(DownX - half, AlcoveS, StairX + half, B), R4(StairX - StairHalf - 0.2f, B - 0.1f, StairX + half, StairLine + 0.9f) },
+            Falls = new AnnexDrops.Fall[] { new("hangar_stair", 0, Cx + StairX - StairSolidX, Cy + StairTop - StairSolidY, FxMath.V2(StairSolidX, StairSolidY), FxMath.V2(StairSolidX + DownX - StairX, StairSolidY + B - StairTop + 0.5f)) },
             Drains = new[] { R4(WellX0, WellY0, WellX1, WellY1) },
             Skip = new[] { _gate, _guard },
+            WellZ = FloorZ + (LeafZ + WellZ) * 0.5f,
             Z = FloorZ - 0.01f,
         };
     }

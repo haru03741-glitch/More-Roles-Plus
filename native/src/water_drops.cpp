@@ -1,0 +1,302 @@
+#include "mrp_native.h"
+#include <math.h>
+#include <string.h>
+
+// 立体の水。階段・滝・しぶきのように上下に重なる所の水を、粒の集まりとして動かして描く。
+//   座標 = x・床の奥行き y (絵の縦 / Squash)・高さ z (どれも単位)。
+//   動かし方 = 近くの粒どうしが決まった密さより詰まらないように押し合う (密度の拘束・粒は引き合わない)。
+//   当たる形 = 面までの距離の格子 (立体の場面から焼いた物) と、人の体の筒。
+//   絵 = 粒を斜め上からの向きに写して厚みと水面の向きを出し、光の照り返しと泡まで塗った色を返す。
+//   手前にある段や手すりの陰は、焼いた奥行きの地図と比べて隠す。
+// 見た目と、床の水へ渡す量だけに使う (端末ごとに少し違ってよい)
+
+struct DropsArgs
+{
+    float* pos; float* vel;             // 粒ごと x y z 量 / vx vy vz 年 (秒)
+    int32_t n, substeps;
+    float dt, spacing;
+    const uint8_t* sdf; int32_t nx, ny, nz; float cell, ox, oy, oz;
+    const float* body; int32_t bodyN;   // 人ごと x y z 半径 高さ
+    float floor;                        // 格子の外の床の高さ
+    float* crowd;                       // 出: 粒ごとの混み具合 (0 = 離れた滴 〜 1 = 水の中)
+    float* tmp; int32_t tmpN;           // 仕事場 (粒 1 つに 12)
+    int32_t* itmp; int32_t itmpN;       // 仕事場 (粒 1 つに 2 + 隣 Near + 1・升の数 + 1)
+};
+
+struct DropsDrawArgs
+{
+    const float* pos; const float* vel; const float* crowd; int32_t n;
+    float spacing;
+    const uint16_t* depth;              // 焼いた奥行きの地図 (無ければ null)
+    int32_t w, h; float ppu, sx, sy;    // 絵の大きさ・1 単位の画素・左下 (絵の座標)
+    float* tmp;                         // w × h × 6
+    uint8_t* out;                       // w × h × 4 (下の行から)
+    int32_t drawn;                      // 出: 見えた粒の数
+};
+
+static const float Squash = 0.58f, Rise = 0.81462f, Gravity = 9.8f;
+static const float SdfReach = 0.3f;
+static const int Near = 32;             // 1 粒が見る隣の数の上限
+
+static inline float minf(float a, float b) { return a < b ? a : b; }
+static inline float maxf(float a, float b) { return a > b ? a : b; }
+static inline float clamp01(float v) { return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
+
+// 面までの距離 (外 = 正・格子の外は遠い扱い)
+static inline float sdf_at(const DropsArgs* a, float x, float y, float z)
+{
+    float fx = (x - a->ox) / a->cell, fy = (y - a->oy) / a->cell, fz = (z - a->oz) / a->cell;
+    if (fx < 0 || fy < 0 || fz < 0 || fx >= a->nx - 1 || fy >= a->ny - 1 || fz >= a->nz - 1) return SdfReach;
+    int i = (int)fx, j = (int)fy, k = (int)fz;
+    fx -= i; fy -= j; fz -= k;
+    int sx = 1, sy = a->nx, sz = a->nx * a->ny;
+    const uint8_t* p = a->sdf + k * sz + j * sy + i;
+    float c00 = p[0] + (p[sx] - p[0]) * fx, c10 = p[sy] + (p[sy + sx] - p[sy]) * fx;
+    float c01 = p[sz] + (p[sz + sx] - p[sz]) * fx, c11 = p[sz + sy] + (p[sz + sy + sx] - p[sz + sy]) * fx;
+    float c0 = c00 + (c10 - c00) * fy, c1 = c01 + (c11 - c01) * fy;
+    return (c0 + (c1 - c0) * fz - 128.0f) * (SdfReach / 127.0f);
+}
+
+// 粒の中心を面と人の体から出す。動いた分の一部を面に沿って止める (床の水のねばり)
+static inline void collide(const DropsArgs* a, const float* from, float* p, float r)
+{
+    float d = sdf_at(a, p[0], p[1], p[2]);
+    if (d < r)
+    {
+        float e = a->cell * 0.7f;
+        float gx = sdf_at(a, p[0] + e, p[1], p[2]) - sdf_at(a, p[0] - e, p[1], p[2]);
+        float gy = sdf_at(a, p[0], p[1] + e, p[2]) - sdf_at(a, p[0], p[1] - e, p[2]);
+        float gz = sdf_at(a, p[0], p[1], p[2] + e) - sdf_at(a, p[0], p[1], p[2] - e);
+        float l = sqrtf(gx * gx + gy * gy + gz * gz);
+        if (l > 1e-5f)
+        {
+            float q = (r - d) / l;
+            p[0] += gx * q; p[1] += gy * q; p[2] += gz * q;
+            float dx = p[0] - from[0], dy = p[1] - from[1], dz = p[2] - from[2];
+            float nd = (dx * gx + dy * gy + dz * gz) / (l * l);
+            const float Hold = 0.035f;
+            p[0] -= (dx - gx * nd) * Hold; p[1] -= (dy - gy * nd) * Hold; p[2] -= (dz - gz * nd) * Hold;
+        }
+    }
+    if (p[2] < a->floor + r) p[2] = a->floor + r; // 格子の外の床
+    for (int b = 0; b < a->bodyN; b++)
+    {
+        const float* c = a->body + b * 5;
+        if (p[2] < c[2] || p[2] > c[2] + c[4]) continue;
+        float dx = p[0] - c[0], dy = p[1] - c[1], q = dx * dx + dy * dy, R = c[3] + r;
+        if (q >= R * R || q < 1e-8f) continue;
+        q = sqrtf(q);
+        p[0] += dx * (R / q - 1.0f); p[1] += dy * (R / q - 1.0f);
+    }
+}
+
+// 戻り = 1 (仕事場が足りなければ 0 で何もしない)
+MRP_API int32_t mrp_drops_step(DropsArgs* a)
+{
+    int n = a->n;
+    if (n <= 0) return 1;
+    const float s = a->spacing, h = s * 1.9f, h2 = h * h, r = s * 0.42f;
+    const int Hash = 4096;
+    if (a->tmpN < n * 12 || a->itmpN < n * (3 + Near) + Hash + 1) return 0;
+    float* q = a->tmp; float* lam = q + n * 4; float* dp = q + n * 5; float* nv = q + n * 8;
+    int32_t* key = a->itmp; int32_t* order = key + n; int32_t* start = order + n; int32_t* cnt = start + Hash + 1; int32_t* near_ = cnt + n;
+    // 決まった密さ = 間隔 s で並んだ時の重みの和
+    float rest = 0, restG = 0;
+    for (int k = -2; k <= 2; k++) for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++)
+    {
+        float d2 = (float)(i * i + j * j + k * k) * s * s;
+        if (d2 >= h2) continue;
+        float w = 1.0f - sqrtf(d2) / h;
+        rest += w * w;
+        restG += 4.0f * w * w / h2;
+    }
+    const float eps = restG / (rest * rest) * 0.3f;
+    float dt = a->dt / (float)a->substeps;
+    for (int step = 0; step < a->substeps; step++)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            float* p = a->pos + i * 4; float* v = a->vel + i * 4; float* t = q + i * 4;
+            v[2] -= Gravity * dt;
+            float sp = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            float cap = 0.2f / dt;      // 1 回に面の格子の届く距離より進まない
+            if (sp > cap) { sp = cap / sp; v[0] *= sp; v[1] *= sp; v[2] *= sp; }
+            t[0] = p[0] + v[0] * dt; t[1] = p[1] + v[1] * dt; t[2] = p[2] + v[2] * dt;
+            collide(a, p, t, r);
+        }
+        memset(start, 0, sizeof(int32_t) * (Hash + 1));
+        #define CELL_OF(v) ((int)floorf((v) / h) + 1024)
+        #define KEY_OF(x, y, z) ((((x) * 73) ^ ((y) * 397) ^ ((z) * 1571)) & (Hash - 1))
+        for (int i = 0; i < n; i++)
+        {
+            const float* t = q + i * 4;
+            key[i] = KEY_OF(CELL_OF(t[0]), CELL_OF(t[1]), CELL_OF(t[2]));
+            start[key[i] + 1]++;
+        }
+        for (int i = 0; i < Hash; i++) start[i + 1] += start[i];
+        for (int i = n - 1; i >= 0; i--) order[--start[key[i] + 1]] = i;
+        // 上の詰め方では start[k + 1] が升 k の先頭になる
+        for (int i = 0; i < Hash; i++) start[i] = start[i + 1];
+        start[Hash] = n;
+        // 隣を 1 回だけ探して覚える (i < j の組は両方へ足す)
+        memset(cnt, 0, sizeof(int32_t) * n);
+        for (int i = 0; i < n; i++)
+        {
+            const float* t = q + i * 4;
+            int cx = CELL_OF(t[0]), cy = CELL_OF(t[1]), cz = CELL_OF(t[2]);
+            for (int c = 13; c < 27; c++)
+            {
+                int x = cx + c % 3 - 1, y = cy + c / 3 % 3 - 1, z = cz + c / 9 - 1, kk = KEY_OF(x, y, z);
+                for (int m = start[kk]; m < start[kk + 1]; m++)
+                {
+                    int j = order[m];
+                    if (c == 13 && j <= i) continue;
+                    const float* o = q + j * 4;
+                    float dx = t[0] - o[0], dy = t[1] - o[1], dz = t[2] - o[2], d2 = dx * dx + dy * dy + dz * dz;
+                    if (d2 >= h2 || d2 < 1e-10f || CELL_OF(o[0]) != x || CELL_OF(o[1]) != y || CELL_OF(o[2]) != z) continue;
+                    if (cnt[i] < Near) near_[i * Near + cnt[i]++] = j;
+                    if (cnt[j] < Near) near_[j * Near + cnt[j]++] = i;
+                }
+            }
+        }
+        for (int i = 0; i < n; i++)
+        {
+            const float* t = q + i * 4;
+            float den = 1.0f, gx = 0, gy = 0, gz = 0, gg = 0;
+            for (int m = 0; m < cnt[i]; m++)
+            {
+                const float* o = q + near_[i * Near + m] * 4;
+                float dx = t[0] - o[0], dy = t[1] - o[1], dz = t[2] - o[2], d2 = dx * dx + dy * dy + dz * dz;
+                float d = sqrtf(d2), w = 1.0f - d / h, g = 2.0f * w / (h * d);
+                den += w * w;
+                gx += dx * g; gy += dy * g; gz += dz * g;
+                gg += g * g * d2;
+            }
+            float c = den / rest - 1.0f;
+            a->crowd[i] += (clamp01((den - 1.0f) / (rest - 1.0f) * 1.5f) - a->crowd[i]) * 0.25f;
+            lam[i] = c <= 0.0f ? 0.0f : c / ((gg + gx * gx + gy * gy + gz * gz) / (rest * rest) + eps);
+        }
+        for (int i = 0; i < n; i++)
+        {
+            const float* t = q + i * 4; const float* v = a->vel + i * 4;
+            float px = 0, py = 0, pz = 0, vx = 0, vy = 0, vz = 0, ws = 0;
+            for (int m = 0; m < cnt[i]; m++)
+            {
+                int j = near_[i * Near + m];
+                const float* o = q + j * 4; const float* u = a->vel + j * 4;
+                float dx = t[0] - o[0], dy = t[1] - o[1], dz = t[2] - o[2];
+                float d = sqrtf(dx * dx + dy * dy + dz * dz), w = 1.0f - d / h, g = (lam[i] + lam[j]) * 2.0f * w / (h * d) / rest;
+                px += dx * g; py += dy * g; pz += dz * g;
+                vx += (u[0] - v[0]) * w; vy += (u[1] - v[1]) * w; vz += (u[2] - v[2]) * w;
+                ws += w;
+            }
+            float l = sqrtf(px * px + py * py + pz * pz), lim = s * 0.35f;
+            if (l > lim) { l = lim / l; px *= l; py *= l; pz *= l; }
+            dp[i * 3] = px; dp[i * 3 + 1] = py; dp[i * 3 + 2] = pz;
+            float k = ws > 0 ? 0.12f / maxf(ws, 1.0f) : 0.0f;  // まわりの粒と速さを揃える
+            nv[i * 4] = vx * k; nv[i * 4 + 1] = vy * k; nv[i * 4 + 2] = vz * k;
+        }
+        for (int i = 0; i < n; i++)
+        {
+            float* p = a->pos + i * 4; float* v = a->vel + i * 4; float* t = q + i * 4;
+            t[0] += dp[i * 3]; t[1] += dp[i * 3 + 1]; t[2] += dp[i * 3 + 2];
+            collide(a, p, t, r);
+            for (int k = 0; k < 3; k++) { v[k] = (t[k] - p[k]) / dt + nv[i * 4 + k]; p[k] = t[k]; }
+            v[3] += dt;
+        }
+        #undef CELL_OF
+        #undef KEY_OF
+    }
+    return 1;
+}
+
+static void blur(float* a, float* b, int w, int h)
+{
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+    {
+        int i = y * w + x, l = x > 0 ? i - 1 : i, r = x < w - 1 ? i + 1 : i;
+        b[i] = (a[l] + a[i] * 2.0f + a[r]) * 0.25f;
+    }
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+    {
+        int i = y * w + x, d = y > 0 ? i - w : i, u = y < h - 1 ? i + w : i;
+        a[i] = (b[d] + b[i] * 2.0f + b[u]) * 0.25f;
+    }
+}
+
+MRP_API void mrp_drops_draw(DropsDrawArgs* a)
+{
+    int w = a->w, h = a->h, m = w * h;
+    float* thick = a->tmp; float* top = thick + m; float* foam = top + m; float* sum = foam + m; float* t2 = sum + m;
+    memset(a->tmp, 0, sizeof(float) * m * 4);
+    memset(a->out, 0, (size_t)m * 4);
+    a->drawn = 0;
+    const float volume = a->spacing * a->spacing * a->spacing;
+    for (int i = 0; i < a->n; i++)
+    {
+        const float* p = a->pos + i * 4; const float* v = a->vel + i * 4;
+        float cx = (p[0] - a->sx) * a->ppu, cy = (p[1] * Squash + p[2] * Rise - a->sy) * a->ppu, big = a->spacing * a->ppu * 2.0f;
+        if (cx < -big || cy < -big || cx > w + big || cy > h + big) continue;
+        float z = p[2] / Squash;        // 視線に沿った手前の量 (足元の線から)
+        float mob = a->crowd[i], lone = 1.0f - mob;
+        float vx = v[0], vy = v[1] * Squash + v[2] * Rise, sp = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), sv = sqrtf(vx * vx + vy * vy);
+        float white = clamp01(clamp01((-v[2] - 1.2f) * 0.35f) * 0.6f + (sp - 2.2f) * 0.16f) * (0.3f + 0.3f * lone);
+        // 離れた滴は小さく、動く向きへ伸びた筋に
+        float R = a->spacing * (0.36f + 0.59f * mob), len = 1.0f + minf(sv * 0.22f, 1.6f) * lone;
+        float ux = sv > 1e-3f ? vx / sv : 0.0f, uy = sv > 1e-3f ? vy / sv : 1.0f;
+        float pr = maxf(R * a->ppu, 0.9f), pl = pr * len;
+        // 円の中の厚みの山の和が粒の体積になる高さ (山 = (1 - 半径の 2 乗)^2 → 面積平均 1/3)
+        float peak = minf(volume * p[3] / (3.14159f * R * R * len / 3.0f), a->spacing * 1.2f);
+        int x0 = (int)maxf(0, cx - pl), x1 = (int)minf((float)w - 1, cx + pl), y0 = (int)maxf(0, cy - pl), y1 = (int)minf((float)h - 1, cy + pl);
+        bool seen = false;
+        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
+        {
+            float ex = x + 0.5f - cx, ey = y + 0.5f - cy, along = (ex * ux + ey * uy) / pl, side = (ex * uy - ey * ux) / pr, d2 = along * along + side * side;
+            if (d2 >= 1.0f) continue;
+            int k = y * w + x;
+            float b = 1.0f - d2, here = z + ey / a->ppu * (Rise / Squash) + b * R;
+            if (a->depth && a->depth[k] != 0 && here < a->depth[k] * (1.0f / 800.0f) - 40.0f - 0.04f) continue;
+            float g = b * b;
+            thick[k] += g * peak;
+            foam[k] += g * white; sum[k] += g;
+            float t = here + 50.0f;
+            if (t > top[k]) top[k] = t;
+            seen = true;
+        }
+        if (seen) a->drawn++;
+    }
+    // 水面の高さをならす (濡れていない所は周りへ混ぜない)
+    for (int i = 0; i < m; i++) { t2[i] = sum[i] > 0.0f ? 1.0f : 0.0f; top[i] *= t2[i]; }
+    float* b = t2 + m;
+    blur(top, b, w, h); blur(t2, b, w, h);
+    blur(top, b, w, h); blur(t2, b, w, h);
+    blur(thick, b, w, h);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+    {
+        int k = y * w + x;
+        float t = thick[k];
+        if (t < 0.002f || t2[k] < 0.02f) continue;
+        float c = top[k] / t2[k];
+        int l = x > 0 && t2[k - 1] > 0.02f ? k - 1 : k, r = x < w - 1 && t2[k + 1] > 0.02f ? k + 1 : k;
+        int d = y > 0 && t2[k - w] > 0.02f ? k - w : k, u = y < h - 1 && t2[k + w] > 0.02f ? k + w : k;
+        float gx = (top[r] / t2[r] - top[l] / t2[l]) * a->ppu * 0.5f;
+        float gy = (top[u] / t2[u] - top[d] / t2[d]) * a->ppu * 0.5f;
+        (void)c;
+        float inv = 1.0f / sqrtf(gx * gx + gy * gy + 1.0f), nx = -gx * inv, ny = -gy * inv, nz = inv;
+        // 左上からの光と目の中間
+        float s = nx * -0.36f + ny * 0.5f + nz * 0.79f, spec = s > 0.0f ? s : 0.0f;
+        spec *= spec; spec *= spec; spec *= spec; spec *= spec; spec *= spec; // 32 乗
+        float rim = 1.0f - nz;
+        float deep = 1.0f - expf(-t * 4.0f), f = sum[k] > 0.0f ? foam[k] / sum[k] : 0.0f;
+        f = clamp01(f * 1.1f);
+        float cr = 0.45f + (0.16f - 0.45f) * deep, cg = 0.72f + (0.42f - 0.72f) * deep, cb = 0.95f + (0.78f - 0.95f) * deep;
+        float al = 0.26f + 0.34f * deep;
+        float hi = clamp01(spec * 0.75f + rim * 0.22f);
+        float wh = f * 0.75f;
+        float mix = clamp01(hi + wh * (1.0f - hi));
+        cr += (0.93f - cr) * mix; cg += (0.97f - cg) * mix; cb += (1.0f - cb) * mix;
+        al = clamp01(al + mix * 0.45f) * clamp01((t - 0.002f) * 90.0f);
+        uint8_t* o = a->out + k * 4;
+        o[0] = (uint8_t)(cr * 255.0f); o[1] = (uint8_t)(cg * 255.0f); o[2] = (uint8_t)(cb * 255.0f); o[3] = (uint8_t)(al * 255.0f);
+    }
+}
