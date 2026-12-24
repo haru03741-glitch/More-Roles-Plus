@@ -2468,7 +2468,7 @@ GoogleLogin.Expired: Your Google sign-in has expired. Sign in again to keep play
 GoogleLogin.Expiring: Your Google sign-in expires in a few minutes. Sign in again to keep playing on the official servers.
 GoogleLogin.Later: Later
 GoogleLogin.SignIn: Sign in again
-Battle.Started: Alert: a giant space monster is attacking the ship. Take the Navigation seat to fly the Skeld, or find the empty husk somewhere aboard
+Battle.Started: Alert: a giant monster is attacking the ship. Take the Navigation seat to fly the Skeld, or open the coffins aboard to free your crewmates
 Battle.Readout: {sec}s left · Hull {hull}% · Monster {monster}%
 Battle.Sit: Take seat
 Battle.Touch: Touch
@@ -2688,7 +2688,7 @@ Voyage.BoardedAirship: You made it aboard the Skeld. Wait in the airlock until i
 Place.Hangar: Hangar
 Place.Hall: Funeral Hall
 Place.Entry: Airlock
-Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow arrows up the stairs, then take the Navigation seat to fly the Skeld, or find the empty husk somewhere aboard
-Entry.Started: Alert: a giant monster is attacking the ship. When the door opens, go through the hangar and up either staircase, then take the Navigation seat to fly the Skeld, or find the empty husk somewhere aboard
+Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow arrows up the stairs, then take the Navigation seat to fly the Skeld, or open the coffins aboard to free your crewmates
+Entry.Started: Alert: a giant monster is attacking the ship. When the door opens, go through the hangar and up either staircase, then take the Navigation seat to fly the Skeld, or open the coffins aboard to free your crewmates
 Hangar.DoorBlocked: Someone is standing on the bay doors
 ShipSwap.NoPlace: You cannot place anything until you return from the underworld

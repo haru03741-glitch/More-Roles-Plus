@@ -2468,7 +2468,7 @@ GoogleLogin.Expired: Google のログインの期限が切れました。公式�
 GoogleLogin.Expiring: Google のログインの期限があと数分で切れます。公式サーバーで遊び続けるには、ログインし直してください。
 GoogleLogin.Later: あとで
 GoogleLogin.SignIn: ログインし直す
-Battle.Started: 警報: 宇宙の巨大な化物が船を襲っている。航行の席でスケルドを操るか、どこかにある抜け殻を探せ
+Battle.Started: 警報: 巨大な化物が船を襲っている。航行の席でスケルドを操るか、船内の棺を開けて仲間を助け出せ
 Battle.Readout: 残り {sec} 秒・船体 {hull}%・化物 {monster}%
 Battle.Sit: 席に着く
 Battle.Touch: 触る
@@ -2688,7 +2688,7 @@ Voyage.BoardedAirship: スケルドに乗り移った。船が離れるまで乗
 Place.Hangar: 格納庫
 Place.Hall: 葬儀場
 Place.Entry: 乗船口
-Hangar.Started: 警報: 巨大な化物が船を襲っている。黄色い矢印の先の階段から船内へ出て、航行の席でスケルドを操るか、どこかにある抜け殻を探せ
-Entry.Started: 警報: 巨大な化物が船を襲っている。扉が開いたら格納庫へ出て、どちらかの階段から船内へ上がり、航行の席でスケルドを操るか、どこかにある抜け殻を探せ
+Hangar.Started: 警報: 巨大な化物が船を襲っている。黄色い矢印の先の階段から船内へ出て、航行の席でスケルドを操るか、船内の棺を開けて仲間を助け出せ
+Entry.Started: 警報: 巨大な化物が船を襲っている。扉が開いたら格納庫へ出て、どちらかの階段から船内へ上がり、航行の席でスケルドを操るか、船内の棺を開けて仲間を助け出せ
 Hangar.DoorBlocked: 扉の上に人がいるので開けられない
 ShipSwap.NoPlace: 魔界から戻るまで物は置けない
