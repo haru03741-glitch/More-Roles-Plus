@@ -37,7 +37,7 @@ tools/*
 !tools/Il2CppInterop/
 !tools/AndroidDotnetPatch/
 !tools/sounds/
-src/Bridge/TestBridge.Host.cs
+src/Bridge/*.Host.cs
 .mcp.json
 
 # --- AI アシスタント / コーディングエージェントの個人設定 ---
