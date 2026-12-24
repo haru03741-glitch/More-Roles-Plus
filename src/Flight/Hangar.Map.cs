@@ -21,8 +21,8 @@ internal static partial class Hangar
     private static SpriteRenderer[] _mapDots;
     private const int Dots = 30;
 
-    // 部屋の真ん中を置く x。シールドの右の空いた所 (反転した船では左)。中の向きは反転しない
-    private static float MapX => ShipSwap.FlipX > 0f ? MapWest - WestEnd * MapK : -MapWest - R * MapK;
+    // 部屋の真ん中を置く x。シールドの右の空いた所 (反転した船では左・中の向きも裏返す)
+    private static float MapX => (MapWest - WestEnd * MapK) * F;
 
     private static Sprite MapArt() => _mapArt ? _mapArt : _mapArt = ButtonIcons.Decode("MapArt", "hangar_map", MapPpu, new Vector2(MapPivotX, MapPivotY));
 
@@ -49,7 +49,7 @@ internal static partial class Hangar
         CountHere(map.countOverlay);
         MapTint();
         // 倉庫の昇降口から船の下を回って階段まで、同じ間で点を打つ
-        float x0 = Stairs[0].HoleX - MapX, y0 = Stairs[0].LineY - MapY, y1 = PathY - MapY, x2 = (StairX + DownX) * 0.5f * MapK, y3 = (AlcoveS - 0.8f) * MapK;
+        float x0 = Stairs[0].HoleX - MapX, y0 = Stairs[0].LineY - MapY, y1 = PathY - MapY, x2 = (StairX + DownX) * 0.5f * MapK * F, y3 = (AlcoveS - 0.8f) * MapK;
         float a = y0 - y1, b = FxMath.Abs(x2 - x0), step = (a + b + y3 - y1) / (Dots - 1), dir = x2 > x0 ? 1f : -1f;
         for (int i = 0; i < Dots; i++)
         {
@@ -69,6 +69,7 @@ internal static partial class Hangar
         var bg = map.transform.Find("Background");
         _mapBack = bg ? bg.GetComponent<SpriteRenderer>() : null;
         _mapSr = MapPart(root, "art", MapArt(), MapK, layer);
+        _mapSr.transform.localScale = FxMath.V3(MapK * F, MapK, 1f);
         if (_mapBack) _mapSr.sharedMaterial = _mapBack.sharedMaterial;
         if (!_soft) _soft = FxSprites.Rect(64, 64, FxSprites.Soft, "MrpHangarSoft");
         _mapDots = new SpriteRenderer[Dots];
@@ -88,7 +89,7 @@ internal static partial class Hangar
             var ls = src.transform.lossyScale;
             float up = (ShipStatus.Instance.MapScale > 0f ? ShipStatus.Instance.MapScale : 1f) / parent.lossyScale.y;
             name.transform.localScale = FxMath.V3(FxMath.Abs(ls.x) * up, FxMath.Abs(ls.y) * up, 1f);
-            name.transform.localPosition = FxMath.V3((L + SplitX) * 0.5f * MapK, -7f * MapK, -0.5f);
+            name.transform.localPosition = FxMath.V3((L + SplitX) * 0.5f * MapK * F, -7f * MapK, -0.5f);
             name.gameObject.SetActive(true);
         }
         BuildCount(map, root, layer);
@@ -126,7 +127,7 @@ internal static partial class Hangar
         var like = old[0];
         var go = new GameObject("count") { layer = layer };
         go.transform.SetParent(root, false);
-        go.transform.localPosition = FxMath.V3((L + SplitX) * 0.5f * MapK, 0.5f * MapK, -1f);
+        go.transform.localPosition = FxMath.V3((L + SplitX) * 0.5f * MapK * F, 0.5f * MapK, -1f);
         var area = go.AddComponent<CounterArea>();
         area.RoomType = AnnexPlaces.Hangar;
         area.pool = like.pool;

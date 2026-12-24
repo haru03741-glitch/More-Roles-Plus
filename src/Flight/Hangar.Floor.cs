@@ -174,6 +174,7 @@ internal static partial class Hangar
     {
         var go = FxRoot.New(name, ShipLayer, s.Floor.transform);
         go.transform.position = FxMath.V3(s.HoleX, s.MapY, z);
+        if (F < 0f) go.transform.localScale = FxMath.V3(-1f, 1f, 1f); // 下の階と同じ向き
         var sr = go.AddComponent<SpriteRenderer>();
         if (mat) sr.sharedMaterial = mat; // 部屋の絵と同じ材質: 影の落ち方と壊れ方が床と揃う
         return sr;
@@ -233,14 +234,14 @@ internal static partial class Hangar
 
     private static bool SomeoneNear(Stair s)
     {
-        float hx = s.HoleX, hy = s.MapY, x0 = FxMath.Min(s.X, s.Down) - StairHalf - 0.7f, x1 = FxMath.Max(s.X, s.Down) + StairHalf + 0.7f;
+        float hx = s.HoleX, hy = s.MapY, mid = Wx((s.X + s.Down) * 0.5f), half = FxMath.Abs(s.X - s.Down) * 0.5f + StairHalf + 0.7f;
         foreach (var p in PlayerControl.AllPlayerControls)
         {
             if (!p || !p.Data || p.Data.IsDead) continue;
             Vector2 at = p.GetTruePosition();
             float dx = at.x - hx, dy = at.y - hy;
             if (dx * dx + dy * dy < NearHole * NearHole) return true;
-            if (at.x > Cx + x0 && at.x < Cx + x1 && at.y > Cy + LandS + s.Dy - 0.5f && at.y < Cy + Front + s.Dy + NearStair) return true;
+            if (FxMath.Abs(at.x - mid) < half && at.y > Cy + LandS + s.Dy - 0.5f && at.y < Cy + Front + s.Dy + NearStair) return true;
         }
         return false;
     }
@@ -259,7 +260,7 @@ internal static partial class Hangar
             if (inside)
             {
                 // 境目の近くにいる間は、引き返した時のためにカメラを残しておく
-                if (FxMath.Abs(at.x - Cx - s.X) > WarmReach || FxMath.Abs(at.y - Cy - s.Line) > WarmReach) continue;
+                if (FxMath.Abs(at.x - Wx(s.X)) > WarmReach || FxMath.Abs(at.y - Cy - s.Line) > WarmReach) continue;
                 FloorSight.Rest();
                 return;
             }
@@ -267,7 +268,7 @@ internal static partial class Hangar
             if (FxMath.Abs(at.x - hx) > WarmReach || at.y > s.MapY + WarmReach || at.y < s.LineY - 0.4f) continue;
             float t = FxMath.Abs(at.x - hx) < InnerHalf ? (s.MapY - at.y) / LineDown : 0f;
             if (t <= 0f) FloorSight.Rest();
-            else FloorSight.Draw(new Rect(hx - FloorHalf, s.MapY - FloorLong, FloorHalf * 2f, FloorLong), at, t, FxMath.V2(Cx + s.X - hx, Cy + s.Top - s.MapY));
+            else FloorSight.Draw(new Rect(hx - FloorHalf, s.MapY - FloorLong, FloorHalf * 2f, FloorLong), at, t, FxMath.V2(Wx(s.X) - hx, Cy + s.Top - s.MapY));
             return;
         }
         FloorSight.Hide();

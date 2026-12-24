@@ -23,10 +23,10 @@ internal static class SkeldDock
 {
     // ---- 置き場 (反転していないエアシップの座標) ----
     private const float PlankX = -13.9f;                       // 本編の甲板の板の真ん中
-    // 形の 1 単位が 2D の何単位か (全長 約 35)。中の乗船口はマップと同じ実寸なので、船が小さいと乗船口だけの船に見える
-    private const float PerModel = 0.74f, Big = PerModel / 0.55f;
-    // 停まった時の船の原点。乗船口の外扉 (形の座標で後ろへ 12.23・格納庫の左隣) が板の真上に、そこの船体の上の縁 (原点から 7.7) が板の先に来る所
-    private const float DockX = PlankX - 12.23f * PerModel, DockY = -17.35f - 7.7f * PerModel;
+    // 形の 1 単位が 2D の何単位か。形はマップのスケルドと同じ寸法なので 1 = 実寸 (全長 約 43)。中の乗船口も実寸なので、部屋と船の比がマップと揃う
+    private const float PerModel = 1f, Big = PerModel / 0.55f;
+    // 停まった時の船の原点。乗船口の外扉 (形の座標で後ろへ 12.23・格納庫の左隣) が板の真上に、そこの船体の上の縁 (原点から 7.6) が板の先に来る所
+    private const float DockX = PlankX - 12.23f * PerModel, DockY = -17.35f - 7.6f * PerModel;
     private const float SeeFrom = -16.4f, SeeTo = -18.7f;      // 足がこの間を下りるほど、自分の画面の船体が透ける
     private const float LaneTop = -16.5f, LaneHalf = 0.34f;    // ここから下は本編の床の外 (当たりを切って板の幅の中だけを歩かせる)
     private const float BoardY = -17.7f;                       // 船の通り口へ入った所 (乗った扱いになる)
@@ -161,8 +161,8 @@ internal static class SkeldDock
         var camGo = new GameObject("MrpSkeldDockCam") { layer = layer };
         _camT = camGo.transform;
         _camT.SetParent(_stage.transform, false);
-        // 右舷 (ハッチの側) が画面の上・機首が画面の左
-        _camT.localRotation = Quaternion.LookRotation(new Vector3(CosE, -SinE, 0f), new Vector3(SinE, CosE, 0f));
+        // 左舷 (乗船口のある側) が画面の上・機首が画面の左 (エアシップと同じ向きに飛ぶ)。左舷を奥にすると機首は右に写るので、板で左右を裏返す
+        _camT.localRotation = Quaternion.LookRotation(new Vector3(-CosE, -SinE, 0f), new Vector3(-SinE, CosE, 0f));
         _cam = camGo.AddComponent<Camera>();
         _cam.cullingMask = 1 << layer;
         _cam.clearFlags = CameraClearFlags.SolidColor;
@@ -289,7 +289,7 @@ internal static class SkeldDock
     internal static void Watch()
     {
         if (_phase != Phase.Come) return;
-        Look(PlankX - 2.6f, RoomY + 3.6f, 2.3f, 1.8f);
+        Look(PlankX - 5.2f, RoomY + 2.4f, 3f, 2f);
         // 視界の影は元の画角のまま描かれ、引いた画面では絵がずれて二重に写るので外す
         DropshipLift.Frame(0f);
         _hood = true;
@@ -407,7 +407,7 @@ internal static class SkeldDock
         {
             ref var d = ref parts[i];
             // 信号: 転 = 傾きの動き・加速・制動・常に 1・ハッチ
-            float v = d.W[2] * (_roll / -30f) + d.W[4] * FxMath.Clamp01(_power) * (1f - _brake) + d.W[5] * _brake * (d.Hi < 1000f ? BrakeFold : 1f) + d.W[8] + d.W[13] * _hatch;
+            float v = d.W[2] * (_roll / 30f) + d.W[4] * FxMath.Clamp01(_power) * (1f - _brake) + d.W[5] * _brake * (d.Hi < 1000f ? BrakeFold : 1f) + d.W[8] + d.W[13] * _hatch;
             v = FxMath.Clamp(v, d.Lo, d.Hi) + (d.Spin != 0f ? dish : 0f);
             NV pv = new(d.Px, d.Py, d.Pz), ax = new(d.Ax, d.Ay, d.Az), o;
             NQ q = NQ.Identity;
@@ -428,7 +428,7 @@ internal static class SkeldDock
             _parts[i * 2] = FxMath.V4(q.X, q.Y, q.Z, q.W);
             _parts[i * 2 + 1] = FxMath.V4(o.X, o.Y, o.Z, w);
         }
-        // 噴射口 3 つ (形の座標 → 画面: 後ろ = 右・右舷と上 = 上)
+        // 噴射口 3 つ (形の座標 → 画面: 後ろ = 右・左舷と上 = 上)
         int frame = (int)(t / 0.06f);
         for (int i = 0; i < 3; i++)
         {
@@ -437,11 +437,11 @@ internal static class SkeldDock
             bool on = _power > 0.05f;
             if (j.enabled != on) j.enabled = on;
             if (!on) continue;
-            float flick = 0.9f + 0.1f * FxMath.Sin(t * 57f + i * 2f), c = MathF.Cos(_roll * (MathF.PI / 180f)), s = MathF.Sin(_roll * (MathF.PI / 180f));
+            float flick = 0.9f + 0.1f * FxMath.Sin(t * 57f + i * 2f), c = MathF.Cos(_roll * (MathF.PI / 180f)), s = -MathF.Sin(_roll * (MathF.PI / 180f));
             float rx = px * c - py * s, ry = px * s + py * c;
             j.sprite = _jetSp[(frame + i) & 3];
             j.color = FxMath.Rgba(1f, 1f, 1f, FxMath.Clamp01(_power * 1.5f));
-            j.transform.position = FxMath.V3(_m * (_x + pz * PerModel), _y + (SinE * rx + CosE * ry) * PerModel, i == 1 ? ZShip + 0.05f : ZShip - 0.02f);
+            j.transform.position = FxMath.V3(_m * (_x + pz * PerModel), _y + (CosE * ry - SinE * rx) * PerModel, i == 0 ? ZShip + 0.05f : ZShip - 0.02f);
             j.transform.localScale = FxMath.V3(-_m * (0.25f + 1.1f * _power) * flick * Big, (0.75f + 0.35f * _power) * Big, 1f);
         }
         if (_snd)
@@ -471,13 +471,13 @@ internal static class SkeldDock
         }
         if (!see) return;
         float ux = (cx - _x) / PerModel, uy = (c.y - _y) / PerModel;
-        // 画面の右 = 船の後ろ (-z)・画面の上 = (sin, cos, 0)・奥 = (cos, -sin, 0)
-        var eye = FxMath.V3(SinE * uy - CosE * Back, CosE * uy + SinE * Back, -ux);
+        // 画面の右 = 船の後ろ (-z)・画面の上 = (-sin, cos, 0)・奥 = (-cos, -sin, 0)
+        var eye = FxMath.V3(CosE * Back - SinE * uy, CosE * uy + SinE * Back, -ux);
         _camT.localPosition = eye;
         _cam.orthographicSize = half / PerModel;
-        _shipT.localRotation = Quaternion.Euler(-_pitch, 0f, _roll);
+        _shipT.localRotation = Quaternion.Euler(-_pitch, 0f, -_roll);
         _quadT.position = FxMath.V3(c.x, c.y, ZShip);
-        _quadT.localScale = FxMath.V3(_m * hw * 2f, half * 2f, 1f);
+        _quadT.localScale = FxMath.V3(-_m * hw * 2f, half * 2f, 1f);
         if (_see != _seeSent)
         {
             if ((_see >= 1f) != (_seeSent >= 1f)) _quad.SetActive(_see < 1f);
@@ -488,7 +488,7 @@ internal static class SkeldDock
         if (_see > 0f)
         {
             _backT.position = FxMath.V3(c.x, c.y, BackZ);
-            _backT.localScale = FxMath.V3(_m * hw * 2f, half * 2f, 1f);
+            _backT.localScale = FxMath.V3(-_m * hw * 2f, half * 2f, 1f);
         }
         // 船体の透けの値は「化物の光より奥か」で決まる。光の強さをほぼ 0 にして目の位置に置くと、船体だけが 1 になる
         var o = Arena.OriginPos;
@@ -567,7 +567,7 @@ internal static class SkeldDock
         if (see > 0f && !_room)
         {
             _room = true;
-            EntryRoom.Dock(_m * PlankX, RoomY, RoomZ);
+            EntryRoom.Dock(_m * PlankX, RoomY, RoomZ, _m < 0f);
             if (_phase == Phase.Leave) EntryRoom.SetHatch(0f);
         }
         if (_room) EntryRoom.Show(see);

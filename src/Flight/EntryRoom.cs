@@ -98,7 +98,15 @@ internal static partial class EntryRoom
 
     // ---- 部屋を置く ----
     // (x, y) = 内扉の真ん中の足元・z = 床の絵の奥行き。横付けしている間: 外扉が開いていて、丸窓の外は飛行船の横腹
-    internal static void Dock(float x, float y, float z) => Place(null, x, y, z, FuneralHall.ShipRoomMaterial(), null);
+    // flip = 左右反転のマップ (部屋の中も船と一緒に裏返す)
+    internal static void Dock(float x, float y, float z, bool flip)
+    {
+        Place(null, x, y, z, FuneralHall.ShipRoomMaterial(), null);
+        if (!flip) return;
+        // 置き場の船の縮尺を打ち消した大きさが入っているので、向きだけ替える
+        var ls = _root.transform.localScale;
+        _root.transform.localScale = FxMath.V3(-ls.x, ls.y, ls.z);
+    }
 
     // 格納庫の隣 (under の下) に置く。lit = 格納庫の灯りと一緒に明るさの変わる絵の一覧
     internal static void Place(Transform under, float x, float y, float z, Material mat, List<SpriteRenderer> lit)
@@ -146,6 +154,9 @@ internal static partial class EntryRoom
         if (open) { Object.DestroyImmediate(_doorGate); _doorGate = null; }
         if (docked) Steps(2.2f); // 格納庫の隣では、足音は格納庫が決める
     }
+
+    // 部屋ごと x で裏返された (蒸気と音は世界の座標で置くので、原点も移す。部屋の形は左右対称)
+    internal static void Turned(float x) => _ox = x * 2f - _ox;
 
     // 見えている割合 (船体が透けていく間)。部屋の絵は手前の船体が隠すが、灯りのにじみは船体より手前にあるので一緒に薄める
     internal static void Show(float seen)

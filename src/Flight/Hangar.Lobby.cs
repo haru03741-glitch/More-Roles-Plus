@@ -68,7 +68,7 @@ internal static partial class Hangar
         _lobbyTick++;
         if (_lobbyTick % 6 == 0) LobbyLook();
         if (_lobbyTick % 3 == 0 && _lobbyShow >= 1f) Glimmer(Time.time);
-        HangarSound.Tick(Time.time, _lobbyOut, Cx, Cy);
+        HangarSound.Tick(Time.time, _lobbyOut, Cx, Cy, 1f);
         LobbyLid(dt);
         DockTick(dt);
         LobbyCity(dt);
@@ -90,6 +90,7 @@ internal static partial class Hangar
 
     private static void LobbyBuild()
     {
+        F = 1f;
         Cx = LobbySillX - HatchX;
         Cy = LobbySillY - SillY;
         FloorZ = LobbyFloorZ;

@@ -43,7 +43,7 @@ internal static class HangarSound
     }
 
     // 床の種類を船に足す (船ごとに 1 回)。先に並べた物が優先
-    internal static void Floors(float cx, float cy)
+    internal static void Floors(float cx, float cy, float f)
     {
         var ship = ShipStatus.Instance;
         if (!ship || ship == _ship) return;
@@ -53,15 +53,15 @@ internal static class HangarSound
         var ramp = Group("hangar_ramp_", 3);
         var add = new[]
         {
-            Floor(ramp, cx, cy, Hangar.RampArea),
-            Floor(grate, cx, cy, Hangar.GrateA),
-            Floor(grate, cx, cy, Hangar.GrateB),
-            Floor(grate, cx, cy, Hangar.StairArea),
-            Floor(grate, cx, cy, Hangar.Stair2Area),
-            Floor(plate, cx, cy, Hangar.EntryArea),
-            Floor(plate, cx, cy, Hangar.WholeArea),
-            Floor(grate, 0f, 0f, Hangar.HoleArea(0)),
-            Floor(grate, 0f, 0f, Hangar.HoleArea(1)),
+            Floor(ramp, cx, cy, f, Hangar.RampArea),
+            Floor(grate, cx, cy, f, Hangar.GrateA),
+            Floor(grate, cx, cy, f, Hangar.GrateB),
+            Floor(grate, cx, cy, f, Hangar.StairArea),
+            Floor(grate, cx, cy, f, Hangar.Stair2Area),
+            Floor(plate, cx, cy, f, Hangar.EntryArea),
+            Floor(plate, cx, cy, f, Hangar.WholeArea),
+            Floor(grate, 0f, 0f, 1f, Hangar.HoleArea(0)),
+            Floor(grate, 0f, 0f, 1f, Hangar.HoleArea(1)),
         };
         var old = ship.AllStepWatchers;
         int n = old == null ? 0 : old.Length;
@@ -119,10 +119,10 @@ internal static class HangarSound
         return g;
     }
 
-    private static FootstepWatcher Floor(SoundGroup sounds, float cx, float cy, Rect r)
+    private static FootstepWatcher Floor(SoundGroup sounds, float cx, float cy, float f, Rect r)
     {
         var go = FxRoot.New("MrpHangarFloor");
-        go.transform.position = FxMath.V3(cx + r.x + r.width * 0.5f, cy + r.y + r.height * 0.5f, 0f);
+        go.transform.position = FxMath.V3(cx + f * (r.x + r.width * 0.5f), cy + r.y + r.height * 0.5f, 0f);
         var box = go.AddComponent<BoxCollider2D>();
         box.isTrigger = true;
         box.size = FxMath.V2(r.width, r.height);
@@ -133,7 +133,7 @@ internal static class HangarSound
     }
 
     // FixedUpdate (格納庫が開いている間)
-    internal static void Tick(float now, bool inside, float cx, float cy)
+    internal static void Tick(float now, bool inside, float cx, float cy, float f)
     {
         if (!inside && _level <= 0f) return;
         if (++_tick % StepEvery != 0) return;
@@ -152,7 +152,7 @@ internal static class HangarSound
             float vol = l.Vol, pan = 0f;
             if (l.Range > 0f)
             {
-                float dx = cx + l.X - me.x, dy = cy + l.Y - me.y, near = 1f - FxMath.Sqrt(dx * dx + dy * dy) / l.Range;
+                float dx = cx + l.X * f - me.x, dy = cy + l.Y - me.y, near = 1f - FxMath.Sqrt(dx * dx + dy * dy) / l.Range;
                 vol = near > 0f ? vol * near * near : 0f;
                 if (l == Loops[3]) vol *= Hangar.Draught;
                 pan = FxMath.Clamp(dx / 8f, -0.6f, 0.6f);

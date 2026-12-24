@@ -14,11 +14,11 @@ internal static partial class Hangar
 
     private static AnnexPool.Spec PoolSpec()
     {
-        Rect R4(float x0, float y0, float x1, float y1) => Rect.MinMaxRect(Cx + x0, Cy + y0, Cx + x1, Cy + y1);
+        Rect R4(float x0, float y0, float x1, float y1) => World(Rect.MinMaxRect(x0, y0, x1, y1));
         float half = StairHalf + 0.3f, dy = Stair2Dy;
         return new AnnexPool.Spec
         {
-            Seeds = new[] { FxMath.V2(Cx + 2.4f, Cy + 0.4f), FxMath.V2(Cx + HatchX, Cy + 0.4f) },
+            Seeds = new[] { FxMath.V2(Wx(2.4f), Cy + 0.4f), FxMath.V2(Wx(HatchX), Cy + 0.4f) },
             Slopes = new AnnexPool.Slope[]
             {
                 new(R4(DownX - half, LandN, DownX + half, Front), StairMid, 0f),
@@ -57,7 +57,7 @@ internal static partial class Hangar
             {
                 ref readonly var t = ref Things[i];
                 if (System.Array.IndexOf(Fuel, t.Name) < 0) continue;
-                float x = Cx + (t.X0 + t.X1) * 0.5f, y = Cy + t.Y1, dx = x - c.x, dy = y - c.y;
+                float x = Wx((t.X0 + t.X1) * 0.5f), y = Cy + t.Y1, dx = x - c.x, dy = y - c.y;
                 if (dx * dx + dy * dy < reach * reach) AnnexFire.Ignite(x, y, 0.42f, 11f, 0.9f, r.Seed + i);
             }
         }

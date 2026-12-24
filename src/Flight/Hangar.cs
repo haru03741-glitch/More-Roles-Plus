@@ -18,6 +18,9 @@ internal static partial class Hangar
     // 部屋の真ん中の置き場と、床の奥行き。戦いではマップの外 (会場の置き場からも離す)・ロビーでは本編のロビーの船が口に合う所
     private const float BattleX = -24.5f, BattleY = 40f, BattleFloorZ = 5f;
     private static float Cx = BattleX, Cy = BattleY, FloorZ = BattleFloorZ;
+    private static float F = 1f;            // 左右反転の船では -1。格納庫も船と一緒に裏返す (2 本の階段の並びが船と揃う)
+    private static float Wx(float x) => Cx + x * F; // 部屋の座標 → 世界
+    private static Rect World(Rect r) => new(Cx + (F > 0f ? r.x : -r.xMax), Cy + r.y, r.width, r.height);
     private const float GlowZ = -1.5f, Ppu = 80f, BodyLift = 0.3636f, HullY = -1.05f;
     private const int ShipLayer = 9, ShadowLayer = 10, GlowOrder = 150;
     private const float ArriveDark = 0.3f, ArriveFade = 0.6f; // 着いた時の暗転
@@ -58,7 +61,7 @@ internal static partial class Hangar
     {
         var c = cam.transform.position;
         float hh = cam.orthographicSize * 1.05f, hw = hh * cam.aspect;
-        return c.y - hh < Cy + WellY1 && c.y + hh > Cy + PaneY0 && c.x - hw < Cx + WellX1 && c.x + hw > Cx + WellX0;
+        return c.y - hh < Cy + WellY1 && c.y + hh > Cy + PaneY0 && FxMath.Abs(c.x - Wx((WellX0 + WellX1) * 0.5f)) < hw + (WellX1 - WellX0) * 0.5f;
     }
 
     private static SpriteRenderer _hatchOut, _hatchIn;
@@ -89,7 +92,7 @@ internal static partial class Hangar
     }
 
     // 船の座標から見た部屋の真ん中 (船の真下のどこにあるか)
-    internal static Vector2 UnderShip => new(Stairs[0].HoleX - StairX, Stairs[0].MapY - StairTop);
+    internal static Vector2 UnderShip => new(Stairs[0].HoleX - StairX * F, Stairs[0].MapY - StairTop);
 
     // その人は下の階から始まるか (深淵は抜け殻の所・囚われの人は棺のそば)
     internal static bool StartsHere(PlayerControl p) => p && Used && p.PlayerId != Battle.AbyssId && !Captive.Is(p.PlayerId);
@@ -150,13 +153,14 @@ internal static partial class Hangar
     }
 
     // 船室 (エアシップから来た時は乗船口) の中に 5 人ずつ 3 列
-    internal static Vector2 SpawnFoot(byte id) => EntryRoom.Used ? EntryRoom.SpawnFoot(id, Cx + EntryX, Cy + EntryY) : new(Cx + HatchX + (id % 5 - 2) * 0.5f, Cy + SillY + 0.26f + id / 5 % 3 * 0.32f);
+    internal static Vector2 SpawnFoot(byte id) => EntryRoom.Used ? EntryRoom.SpawnFoot(id, Wx(EntryX), Cy + EntryY) : new(Wx(HatchX) + (id % 5 - 2) * 0.5f, Cy + SillY + 0.26f + id / 5 % 3 * 0.32f);
 
     // 全員: 替えたスケルドへ移る時に呼ぶ。mine = 自分もここから始める
     internal static void Begin(bool mine)
     {
         End();
         Register();
+        Face();
         _pending = true;
         _mine = mine;
         _frame = Time.frameCount;
@@ -166,20 +170,27 @@ internal static partial class Hangar
 
     private static void Register()
     {
-        Cx = BattleX; Cy = BattleY; FloorZ = BattleFloorZ;
         if (_venue != null) return;
         float low = AlcoveS, midY = (low + BayTop) * 0.5f, midX = (WestEnd + R) * 0.5f;
         _venue = new Annex.Venue
         {
-            X = Cx + midX, Y = Cy + midY, HalfW = (R - WestEnd) * 0.5f + 0.6f, HalfH = (BayTop - low) * 0.5f + 0.6f,
+            X = BattleX + midX, Y = BattleY + midY, HalfW = (R - WestEnd) * 0.5f + 0.6f, HalfH = (BayTop - low) * 0.5f + 0.6f,
             Build = Build, OwnerExit = true, ExitStep = LandUp + LineDown, FrontZ = FloorZ - 0.02f,
             Place = AnnexPlaces.Hangar, OnMap = MapPos, Mouths = new Annex.Door[8],
             Damaged = OnDamaged, Frame = (_, _) => AnnexFire.Tick(),
         };
         // 使う口は、2 本の階段の上の段の途中 (南へ下りて入る)。ほかは越えられない遠くに置く
-        for (int i = 0; i < _venue.Mouths.Length; i++) _venue.Mouths[i] = new Annex.Door { X = Cx, Y = Cy - 500f, Half = 0.5f, Dir = 0 };
-        for (int i = 0; i < Stairs.Length; i++) _venue.Mouths[2 + 4 * i] = new Annex.Door { X = Cx + Stairs[i].X, Y = Cy + Stairs[i].Line, Half = InnerHalf, Dir = 2, Alt = (byte)i };
+        for (int i = 0; i < _venue.Mouths.Length; i++) _venue.Mouths[i] = new Annex.Door { X = BattleX, Y = BattleY - 500f, Half = 0.5f, Dir = 0 };
         Annex.Register(Kind, _venue);
+    }
+
+    // 替えた船の向きに合わせて、部屋の置き場と階段の口を決める。裏返すと右へ伸びるので、置き場も反対側へ移す
+    private static void Face()
+    {
+        F = ShipSwap.FlipX;
+        Cx = BattleX * F; Cy = BattleY; FloorZ = BattleFloorZ;
+        _venue.X = Wx((WestEnd + R) * 0.5f);
+        for (int i = 0; i < Stairs.Length; i++) _venue.Mouths[2 + 4 * i] = new Annex.Door { X = Wx(Stairs[i].X), Y = Cy + Stairs[i].Line, Half = InnerHalf, Dir = 2, Alt = (byte)i };
     }
 
     internal static void End()
@@ -201,6 +212,7 @@ internal static partial class Hangar
         _pending = false;
         _open = true;
         _byShip = ByShip;
+        Face();
         StairsPlace();
         _at = Time.time;
         _lamp = -1f;
@@ -209,7 +221,7 @@ internal static partial class Hangar
         _rough = Wrecked;
         _hatchHeard = false;
         FloorBuild();
-        HangarSound.Floors(Cx, Cy);
+        HangarSound.Floors(Cx, Cy, F);
         bool ok = OpenSpace();
         var lp = PlayerControl.LocalPlayer;
         if (ok && _mine && lp)
@@ -255,7 +267,7 @@ internal static partial class Hangar
         var lp = PlayerControl.LocalPlayer;
         if (!lp) return;
         bool inside = LocalInside;
-        HangarSound.Tick(now, inside, Cx, Cy);
+        HangarSound.Tick(now, inside, Cx, Cy, F);
         if (_mine) Fade(now, inside);
         if (inside) Live(now);
     }
@@ -325,24 +337,32 @@ internal static partial class Hangar
         Lit.Clear();
         Voids.Clear();
         var mat = FuneralHall.ShipRoomMaterial();
-        Room(root, mat, 3); // 戦いの間は船の外が見えるよう、どちらも開いたまま
+        // 部屋は裏返していない向きで組み、最後に部屋の真ん中で裏返す
+        var deck = FxRoot.New("MrpHangarDeck", ShipLayer, root).transform;
+        Room(deck, mat, 3); // 戦いの間は船の外が見えるよう、どちらも開いたまま
         bool wreck = Wrecked;
-        Lit.Add(Put(root, "MrpHangarCabin", CabinArt(), CabinX, CabinY, FloorZ - 0.002f, ShipLayer, mat));
+        Lit.Add(Put(deck, "MrpHangarCabin", CabinArt(), CabinX, CabinY, FloorZ - 0.002f, ShipLayer, mat));
         for (int i = 0; i < Things.Length; i++)
         {
             ref readonly var p = ref Things[i];
             if (p.Only != (wreck ? 2 : 1)) continue;
-            Lit.Add(Put(root, "MrpHangarProp", ShipArt(wreck), ViewX0 + p.Vx / Ppu, ViewY1 - p.Vy / Ppu, (Cy + p.Sort + BodyLift) / 1000f, ShipLayer, mat));
+            Lit.Add(Put(deck, "MrpHangarProp", ShipArt(wreck), ViewX0 + p.Vx / Ppu, ViewY1 - p.Vy / Ppu, (Cy + p.Sort + BodyLift) / 1000f, ShipLayer, mat));
         }
         float sill = (Cy + SillY + BodyLift) / 1000f;
-        Lit.Add(_hatchOut = Put(root, "MrpHangarHatch", OutArt(), HatchX, SillY, sill - 0.00002f, ShipLayer, mat)); // 船室の人の手前
-        Lit.Add(_hatchIn = Put(root, "MrpHangarRamp", InArt(), HatchX, SillY, FloorZ - 0.003f, ShipLayer, mat));     // 渡し板は人の下
+        Lit.Add(_hatchOut = Put(deck, "MrpHangarHatch", OutArt(), HatchX, SillY, sill - 0.00002f, ShipLayer, mat)); // 船室の人の手前
+        Lit.Add(_hatchIn = Put(deck, "MrpHangarRamp", InArt(), HatchX, SillY, FloorZ - 0.003f, ShipLayer, mat));     // 渡し板は人の下
         _hatchIn.enabled = false;
         _hatch = -1f;
         // 名前は、重なる所では先に足した方が出る
         var e = EntryArea;
-        AnnexPlaces.Add(AnnexPlaces.Entry, root, false, new Rect(e.x + Cx, e.y + Cy, e.width, e.height));
-        Walls(root, true);
+        AnnexPlaces.Add(AnnexPlaces.Entry, root, false, World(e));
+        Walls(deck, true);
+        if (F < 0f)
+        {
+            deck.localScale = FxMath.V3(-1f, 1f, 1f);
+            deck.position = FxMath.V3(Cx * 2f, 0f, 0f);
+            EntryRoom.Turned(Cx);
+        }
         TerrainBuild(root);
     }
 
