@@ -326,10 +326,10 @@ internal static class SpectreMinigame
             return;
         }
         if (lp.moveable) lp.moveable = false;
-        if (!Input.GetMouseButtonDown(0)) return;
+        if (!UI.OneFinger.Pressed(out var at)) return;
         var cam = Camera.main;
         if (!cam) return;
-        Vector3 l = _root.transform.InverseTransformPoint(cam.ScreenToWorldPoint(Input.mousePosition));
+        Vector3 l = _root.transform.InverseTransformPoint(cam.ScreenToWorldPoint(at));
         // 枠の外を押しても閉じない (押し損ねでかじった分を失わない)。閉じるのは Esc・右クリック・会議・死んだ時
         if (Mathf.Abs(l.x) > HalfW || Mathf.Abs(l.y) > HalfH) return;
         for (int i = 0; i < 3; i++)

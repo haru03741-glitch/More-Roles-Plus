@@ -206,7 +206,7 @@ internal static class MenuMotion
             PassiveUiElement over = pm.currentOver;
             if (!over && Input.touchCount > 0)
             {
-                Vector3 w = cam.ScreenToWorldPoint(Input.mousePosition);
+                Vector3 w = cam.ScreenToWorldPoint(UI.OneFinger.At);
                 over = UI.PointerHit.TopAt(pm, new Vector2(w.x, w.y));
             }
             if (over && over.enabled)

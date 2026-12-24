@@ -605,12 +605,13 @@ internal static class ArchitectPlan
         // 役職の毎刻の処理が止まっても、地図が閉じた・層が消えたら閉じる (体を止めたままにしない)
         var map = MapBehaviour.Instance;
         if (_owner == null || !_layer || !map || !map.IsOpen) { Close(); return; }
-        bool down = Input.GetMouseButtonDown(0), held = Input.GetMouseButton(0);
+        UI.OneFinger.Read(_drawing);
+        bool down = UI.OneFinger.Down, held = UI.OneFinger.Held;
         if (!down && !held && !_drawing) return;
         if (_drawing && !held) { FinishLine(); return; }
         var cam = Camera.main;
         if (!cam) return;
-        Vector3 l3 = _layer.transform.InverseTransformPoint(cam.ScreenToWorldPoint(Input.mousePosition));
+        Vector3 l3 = _layer.transform.InverseTransformPoint(cam.ScreenToWorldPoint(UI.OneFinger.Pos));
         var w = FxMath.V2(l3.x * _scale * _sign, l3.y * _scale);
         if (down)
         {

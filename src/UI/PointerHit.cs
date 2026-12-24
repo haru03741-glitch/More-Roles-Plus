@@ -17,7 +17,7 @@ internal static class PointerHit
         if (Input.touchCount == 0) return false;
         var cam = Camera.main;
         if (!cam) return false;
-        Vector3 w = cam.ScreenToWorldPoint(Input.mousePosition);
+        Vector3 w = cam.ScreenToWorldPoint(OneFinger.At);
         var top = TopAt(pm, new Vector2(w.x, w.y));
         return top && top.Pointer == target.Pointer;
     }

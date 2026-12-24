@@ -381,7 +381,7 @@ internal static unsafe class CasketWindow
         return s.A == me ? 0 : 1;
     }
 
-    // 指の位置 (窓の座標)。PC = 左ボタン・スマホ = 1 本目の指
+    // 指の位置 (窓の座標)。PC = 左ボタン・スマホ = 窓を開いてから触れた 1 本
     private static bool Point(float dt, out float x, out float y)
     {
         if (_tT > 0f)
@@ -396,10 +396,11 @@ internal static unsafe class CasketWindow
         var hud = Vanilla.Hud;
         var cam = hud ? hud.UICamera : null;
         if (!cam) return false;
-        var v = _t.InverseTransformPoint(cam.ScreenToWorldPoint(Input.mousePosition));
+        OneFinger.Read(_grab >= 0 || _carry >= 0 || _nail >= 0);
+        var v = _t.InverseTransformPoint(cam.ScreenToWorldPoint(OneFinger.Pos));
         x = v.x;
         y = v.y;
-        return Input.GetMouseButton(0);
+        return OneFinger.Held;
     }
 
     // ---- 根 ----

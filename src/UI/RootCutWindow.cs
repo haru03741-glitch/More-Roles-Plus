@@ -349,7 +349,7 @@ internal static class RootCutWindow
         _hint.text = new Text(h);
     }
 
-    // 指の位置 (窓の座標)。PC = 左ボタン・スマホ = 1 本目の指
+    // 指の位置 (窓の座標)。PC = 左ボタン・スマホ = 窓を開いてから触れた 1 本
     private static bool Point(float dt, out float x, out float y)
     {
         if (_tT > 0f)
@@ -365,10 +365,11 @@ internal static class RootCutWindow
         var hud = Vanilla.Hud;
         var cam = hud ? hud.UICamera : null;
         if (!cam) return false;
-        var v = _t.InverseTransformPoint(cam.ScreenToWorldPoint(Input.mousePosition));
+        OneFinger.Read();
+        var v = _t.InverseTransformPoint(cam.ScreenToWorldPoint(OneFinger.Pos));
         x = v.x;
         y = v.y;
-        return Input.GetMouseButton(0);
+        return OneFinger.Held;
     }
 
     // ---- 確かめ用 ----

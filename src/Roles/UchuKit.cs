@@ -191,12 +191,12 @@ public static class UchuKit
     // このフレームで開いている地図を押したなら、その船の位置
     public static Vector2? MapClick()
     {
-        if (!Input.GetMouseButtonDown(0)) return null;
+        if (!UI.OneFinger.Pressed(out var at)) return null;
         var map = MapBehaviour.Instance;
         var cam = Camera.main;
         if (!map || !map.IsOpen || !map.HerePoint || !ShipStatus.Instance || !cam) return null;
         var parent = map.HerePoint.transform.parent;
-        Vector3 local = parent.InverseTransformPoint(cam.ScreenToWorldPoint(Input.mousePosition));
+        Vector3 local = parent.InverseTransformPoint(cam.ScreenToWorldPoint(at));
         var ship = ShipStatus.Instance;
         return new Vector2(local.x * Mathf.Sign(ship.transform.localScale.x), local.y) * ship.MapScale;
     }

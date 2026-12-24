@@ -340,12 +340,14 @@ internal static class MeetingMemo
             if (_layer) _layer.SetActive(false);
             return;
         }
-        bool down = Input.GetMouseButtonDown(0), held = Input.GetMouseButton(0), right = Input.GetMouseButtonDown(1);
+        UI.OneFinger.Read(_drag != Drag.None && _moved);
+        // スマホでは 2 本目の指が右クリックに読まれるので、右クリックで消すのは PC だけ
+        bool down = UI.OneFinger.Down, held = UI.OneFinger.Held, right = !System.OperatingSystem.IsAndroid() && Input.GetMouseButtonDown(1);
         if (!down && !held && !right && _drag == Drag.None) return;
 
         var cam = Camera.main;
         if (!cam) return;
-        Vector3 l3 = _layer.transform.InverseTransformPoint(cam.ScreenToWorldPoint(Input.mousePosition));
+        Vector3 l3 = _layer.transform.InverseTransformPoint(cam.ScreenToWorldPoint(UI.OneFinger.Pos));
         var p = FxMath.V2(l3.x, l3.y);
 
         if (right)

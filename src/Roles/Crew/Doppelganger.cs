@@ -235,14 +235,14 @@ public sealed class Doppelganger : RoleBase
     // 地図を開いている間、押した所へ歩かせる (毎フレーム)
     internal static void FrameTick()
     {
-        if (RoleState.Local is not Doppelganger d || !Input.GetMouseButtonDown(0)) return;
+        if (RoleState.Local is not Doppelganger d || !UI.OneFinger.Pressed(out var at)) return;
         var map = MapBehaviour.Instance;
         if (!map || !map.IsOpen || !map.HerePoint || !ShipStatus.Instance || MeetingHud.Instance) return;
         if (map.countOverlay && map.countOverlay.gameObject.activeSelf) return;
         var cam = Camera.main;
         if (!cam) return;
         var parent = map.HerePoint.transform.parent;
-        Vector3 local = parent.InverseTransformPoint(cam.ScreenToWorldPoint(Input.mousePosition));
+        Vector3 local = parent.InverseTransformPoint(cam.ScreenToWorldPoint(at));
         var ship = ShipStatus.Instance;
         var world = FxMath.V2(local.x * Mathf.Sign(ship.transform.localScale.x), local.y) * ship.MapScale;
         d.Command(world);

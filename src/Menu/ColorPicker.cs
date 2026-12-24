@@ -564,18 +564,19 @@ internal static class ColorPicker
     {
         if (!_open) return;
         if (!_root || !_root.activeInHierarchy) { Close(); return; }
-        if (Input.GetMouseButtonUp(0))
+        UI.OneFinger.Read(_drag != 0);
+        if (UI.OneFinger.Up)
         {
             if (_drag != 0) Refresh(true, true);
             _drag = 0;
             return;
         }
-        bool down = Input.GetMouseButtonDown(0);
+        bool down = UI.OneFinger.Down;
         if (!down && _drag == 0) return;
-        if (!Input.GetMouseButton(0)) { _drag = 0; return; }
+        if (!UI.OneFinger.Held) { _drag = 0; return; }
         var cam = Camera.main;
         if (!cam) return;
-        var local = _root.transform.InverseTransformPoint(cam.ScreenToWorldPoint(Input.mousePosition));
+        var local = _root.transform.InverseTransformPoint(cam.ScreenToWorldPoint(UI.OneFinger.Pos));
         float half = SvSize / 2f;
         float u = (local.x - (SvAt.x - half)) / SvSize;
         if (down)
