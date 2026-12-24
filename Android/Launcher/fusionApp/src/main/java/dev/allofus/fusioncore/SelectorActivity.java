@@ -37,8 +37,8 @@ import java.util.zip.ZipFile;
 
 import dev.allofus.fusioncore.tools.CrashDetector;
 import dev.allofus.fusioncore.tools.GoogleAuth;
-import dev.allofus.fusioncore.tools.ItchAuth;
 import dev.allofus.fusioncore.tools.LogBundle;
+import dev.allofus.fusioncore.tools.RetiredItchToken;
 import dev.allofus.fusioncore.mods.ModCatalog;
 import dev.allofus.fusioncore.mods.ModDownloader;
 import dev.allofus.fusioncore.mods.ModStore;
@@ -52,7 +52,7 @@ public class SelectorActivity extends AppCompatActivity {
     private static final String[] UNITY_ABIS = {"arm64-v8a", "armeabi-v7a", "x86_64", "x86"};
     public static final String TARGET_PACKAGE = "com.innersloth.spacemafia";
     /** The web role maker; a role made there is pasted into the game with /role import. */
-    /** Set on the intent that brings the player back after the itch.io sign-in page. */
+    /** Set on the intent that brings the player back after the sign-in page. */
     static final String EXTRA_AFTER_SIGN_IN = "after_sign_in";
     /** Set when the process restarted to switch mods: launch the chosen mod straight away. */
     static final String EXTRA_LAUNCH_NOW = "launch_now";
@@ -98,20 +98,11 @@ public class SelectorActivity extends AppCompatActivity {
         takeJoin(getIntent());
 
         handler = new Handler(getMainLooper());
-        findViewById(R.id.selector_itch_button).setOnClickListener(v -> {
-            stopCountdown();
-            if (ItchAuth.isSignedIn(this, TARGET_PACKAGE)) {
-                ItchAuth.signOut(this, TARGET_PACKAGE);
-                refreshItchStatus();
-            } else {
-                ItchAuth.startSignIn(this);
-            }
-        });
         findViewById(R.id.selector_google_button).setOnClickListener(v -> {
             stopCountdown();
             if (GoogleAuth.isFresh(this, TARGET_PACKAGE)) {
                 GoogleAuth.signOut(this, TARGET_PACKAGE);
-                refreshItchStatus();
+                refreshSignInStatus();
             } else {
                 android.widget.Toast.makeText(this, R.string.google_sign_in_hint, android.widget.Toast.LENGTH_LONG).show();
                 GoogleAuth.startSignIn(this, GoogleAuthReturnActivity.class, getString(R.string.google_return_button), R.drawable.ic_back);
@@ -136,11 +127,9 @@ public class SelectorActivity extends AppCompatActivity {
             if (isFinishing() || isDestroyed()) {
                 return;
             }
-            // Consume a rejection the game left behind and encrypt any plaintext token from an
-            // earlier build before the row reports the sign-in state. The one-time migration
-            // touches the Keystore and syncs a file, so it stays off the main thread.
+            // Reading the stored files stays off the main thread.
             new Thread(() -> {
-                ItchAuth.reconcile(this, TARGET_PACKAGE);
+                RetiredItchToken.delete(this, TARGET_PACKAGE);
                 ModCatalog loaded = ModCatalog.load(this, modsRoot);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) {
@@ -156,12 +145,12 @@ public class SelectorActivity extends AppCompatActivity {
                             return;
                         }
                     }
-                    boolean signedIn = refreshItchStatus();
+                    boolean signedIn = refreshSignInStatus();
                     CrashDetector.init(this);
                     // A download cut off last time, or one the catalog already offered before, starts
                     // again from the cached catalog: the fetch below reports only a changed catalog.
                     autoUpdate();
-                    // Launch by itself only once an itch.io account is attached; otherwise wait for
+                    // Launch by itself only once an account is attached; otherwise wait for
                     // the player to sign in or to tap the card.
                     // The voice chat needs the microphone; ask once, before the game takes the screen.
                     // The countdown starts after the answer (the dialog pauses this activity).
@@ -172,7 +161,7 @@ public class SelectorActivity extends AppCompatActivity {
                         startCountdown();
                     }
                 });
-            }, "itch-reconcile").start();
+            }, "home-load").start();
         }, 100);
     }
 
@@ -200,17 +189,17 @@ public class SelectorActivity extends AppCompatActivity {
         if (requestCode != REQUEST_MICROPHONE || isFinishing() || isDestroyed()) {
             return;
         }
-        boolean signedIn = refreshItchStatus();
+        boolean signedIn = refreshSignInStatus();
         if (canAutoLaunch() && signedIn) {
             startCountdown();
         }
     }
 
     /**
-     * Updates the Google and itch.io rows and the launch hint; returns whether an account the
-     * game can sign in with is stored (a Google sign-in with time left, or an itch.io token).
+     * Updates the Google row and the launch hint; returns whether an account the
+     * game can sign in with is stored (a Google sign-in with time left).
      */
-    private boolean refreshItchStatus() {
+    private boolean refreshSignInStatus() {
         long googleLeft = GoogleAuth.storedSecondsLeft(this, TARGET_PACKAGE);
         boolean googleFresh = googleLeft >= GoogleAuth.MIN_SECONDS_LEFT;
         TextView googleStatus = findViewById(R.id.selector_google_status);
@@ -218,26 +207,19 @@ public class SelectorActivity extends AppCompatActivity {
         if (googleFresh) {
             googleStatus.setText(getString(R.string.selector_google_expires, (int) (googleLeft / 60)));
         } else {
-            googleStatus.setText(googleLeft == GoogleAuth.NONE ? R.string.selector_itch_not_signed_in : R.string.selector_google_expired);
+            googleStatus.setText(googleLeft == GoogleAuth.NONE ? R.string.selector_account_not_signed_in : R.string.selector_google_expired);
         }
-        googleButton.setText(googleFresh ? R.string.selector_itch_sign_out : R.string.selector_itch_sign_in);
-        boolean signedIn = googleFresh || ItchAuth.isSignedIn(this, TARGET_PACKAGE);
-        findViewById(R.id.selector_itch_row).setVisibility(ItchAuth.isAvailable() ? View.VISIBLE : View.GONE);
-        TextView status = findViewById(R.id.selector_itch_status);
-        Button button = findViewById(R.id.selector_itch_button);
-        boolean itchSignedIn = ItchAuth.isSignedIn(this, TARGET_PACKAGE);
-        status.setText(itchSignedIn ? R.string.selector_itch_signed_in : R.string.selector_itch_not_signed_in);
-        button.setText(itchSignedIn ? R.string.selector_itch_sign_out : R.string.selector_itch_sign_in);
+        googleButton.setText(googleFresh ? R.string.selector_account_sign_out : R.string.selector_account_sign_in);
         if (!targetInstalled) {
             launchHint.setText(R.string.selector_target_not_installed);
         } else if (!selectedAvailable()) {
             launchHint.setText(R.string.home_launch_need_mod);
-        } else if (!signedIn) {
+        } else if (!googleFresh) {
             launchHint.setText(R.string.home_launch_sign_in_google);
         } else if (countdownLeft <= 0) {
             launchHint.setText(R.string.home_launch_tap);
         }
-        return signedIn;
+        return googleFresh;
     }
 
     private void startCountdown() {
@@ -315,7 +297,7 @@ public class SelectorActivity extends AppCompatActivity {
         if (takeJoin(intent) && catalog != null) {
             stopCountdown();
             renderMods();
-            if (refreshItchStatus() && canAutoLaunch()) {
+            if (refreshSignInStatus() && canAutoLaunch()) {
                 startCountdown();
             }
             return;
@@ -323,9 +305,9 @@ public class SelectorActivity extends AppCompatActivity {
         if (!intent.getBooleanExtra(EXTRA_AFTER_SIGN_IN, false)) {
             return;
         }
-        // Coming back from the itch.io page: the activity already exists, so refresh the row and
+        // Coming back from the sign-in page: the activity already exists, so refresh the row and
         // start the game the same way a fresh launch would once an account is attached.
-        boolean signedIn = refreshItchStatus();
+        boolean signedIn = refreshSignInStatus();
         if (signedIn && canAutoLaunch()) {
             startCountdown();
         }
@@ -463,7 +445,7 @@ public class SelectorActivity extends AppCompatActivity {
                 if (loaded != null) {
                     catalog = loaded;
                     renderMods();
-                    refreshItchStatus();
+                    refreshSignInStatus();
                 }
                 autoUpdate();
             });
@@ -525,7 +507,7 @@ public class SelectorActivity extends AppCompatActivity {
                     joinPending = false;
                     ModStore.select(this, entry.id);
                     renderMods();
-                    refreshItchStatus();
+                    refreshSignInStatus();
                 });
                 bindModState(row, entry);
                 modRows.put(entry.id, row);
@@ -609,7 +591,7 @@ public class SelectorActivity extends AppCompatActivity {
         AtomicBoolean cancel = new AtomicBoolean(false);
         downloadCancel = cancel;
         renderMods();
-        refreshItchStatus();
+        refreshSignInStatus();
         new Thread(() -> {
             ModDownloader.Failure failure = null;
             try {
@@ -636,7 +618,7 @@ public class SelectorActivity extends AppCompatActivity {
                     android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
                 }
                 renderMods();
-                refreshItchStatus();
+                refreshSignInStatus();
                 if (result == null) {
                     autoUpdate();
                 }

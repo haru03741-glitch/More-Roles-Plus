@@ -5,8 +5,6 @@
     <string name="home_launch_title">Among Us を起動</string>
     <string name="home_launch_countdown">%1$d 秒後に自動で起動します。タップするとすぐに起動します。</string>
     <string name="home_launch_tap">タップで起動</string>
-    <string name="home_launch_sign_in_first">itch.io でログインすると自動で起動します。タップするとアカウントなしで起動します。</string>
-    <string name="home_row_itch">itch.io</string>
     <string name="home_row_game">Among Us</string>
     <string name="home_row_mod">MOD</string>
     <string name="home_row_mod_none">同梱なし</string>
@@ -38,12 +36,9 @@
     <string name="settings_package_not_found">パッケージが見つかりません: %1$s</string>
     <string name="settings_automatic">自動</string>
     <string name="selector_target_not_installed">この端末に Among Us がインストールされていません。</string>
-    <string name="selector_itch_signed_in">ログイン済み</string>
-    <string name="selector_itch_not_signed_in">未ログイン</string>
-    <string name="selector_itch_sign_in">ログイン</string>
-    <string name="selector_itch_sign_out">ログアウト</string>
-    <string name="itch_sign_in_done">itch.io にログインしました。</string>
-    <string name="itch_sign_in_failed">itch.io のログインが完了しませんでした。もう一度お試しください。</string>
+    <string name="selector_account_not_signed_in">未ログイン</string>
+    <string name="selector_account_sign_in">ログイン</string>
+    <string name="selector_account_sign_out">ログアウト</string>
     <string name="logs_preparing">ログを準備しています…</string>
     <string name="logs_share_title">ランチャーのログを共有</string>
     <string name="logs_share_failed">ログを準備できませんでした: %1$s</string>

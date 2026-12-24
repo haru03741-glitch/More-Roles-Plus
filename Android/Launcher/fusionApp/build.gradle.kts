@@ -104,8 +104,8 @@ android {
         minSdk = 27
         targetSdk = 36
         applicationId = "dev.waffleful.morerolesplus"
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.2.1"
         ndk {
             abiFilters.add("arm64-v8a")
             // abiFilters.add("armeabi-v7a")
@@ -141,14 +141,7 @@ android {
     }
 
     buildTypes {
-        // itch.io sign-in through this launcher's OAuth application (redirect morerolesplus://itch-auth).
-        debug {
-            buildConfigField("String", "ITCH_CLIENT_ID", "\"1e3ef20d226d0f71d455ba8be908aa8d\"")
-            buildConfigField("String", "ITCH_REDIRECT_SCHEME", "\"morerolesplus\"")
-        }
         release {
-            buildConfigField("String", "ITCH_CLIENT_ID", "\"1e3ef20d226d0f71d455ba8be908aa8d\"")
-            buildConfigField("String", "ITCH_REDIRECT_SCHEME", "\"morerolesplus\"")
             if (releaseKeystore != null) {
                 signingConfig = signingConfigs.getByName("release")
             }

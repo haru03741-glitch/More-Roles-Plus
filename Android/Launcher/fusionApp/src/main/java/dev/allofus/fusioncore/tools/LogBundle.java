@@ -42,7 +42,7 @@ import dev.allofus.fusioncore.R;
  *
  * Included: the BepInEx log of the game (tail only, capped), the crash notes the launcher
  * wrote next to it, the blackbox files of recent runs with the perf map of the same process,
- * the il2cpp method map, and this process's own logcat. The itch.io token file, shared
+ * the il2cpp method map, and this process's own logcat. The stored sign-in, shared
  * preferences and the BepInEx config directory are never touched.
  */
 public final class LogBundle {
