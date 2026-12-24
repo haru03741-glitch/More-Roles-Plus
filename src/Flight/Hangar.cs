@@ -71,6 +71,8 @@ internal static partial class Hangar
 
     // 自分が格納庫の中にいるか
     internal static bool LocalInside => _open && Annex.LocalInside && Annex.Current == _venue;
+    // 画面に映っているのが格納庫の側か (幽霊が他の人を見ている間は、その人のいる所)
+    internal static bool ViewInside => _open && Annex.Current == _venue && Annex.ViewRoom >= 0;
 
     internal static Vector2 Origin => new(Cx, Cy);
 
@@ -176,7 +178,7 @@ internal static partial class Hangar
         {
             X = BattleX + midX, Y = BattleY + midY, HalfW = (R - WestEnd) * 0.5f + 0.6f, HalfH = (BayTop - low) * 0.5f + 0.6f,
             Build = Build, OwnerExit = true, ExitStep = LandUp + LineDown, FrontZ = FloorZ - 0.02f,
-            Place = AnnexPlaces.Hangar, OnMap = MapPos, Mouths = new Annex.Door[8],
+            Place = AnnexPlaces.Hangar, OnMap = MapPos, Stack = () => Origin - UnderShip, Mouths = new Annex.Door[8],
             Damaged = OnDamaged, Frame = (_, _) => AnnexFire.Tick(),
         };
         // 使う口は、2 本の階段の上の段の途中 (南へ下りて入る)。ほかは越えられない遠くに置く
@@ -267,9 +269,10 @@ internal static partial class Hangar
         var lp = PlayerControl.LocalPlayer;
         if (!lp) return;
         bool inside = LocalInside;
-        HangarSound.Tick(now, inside, Cx, Cy, F);
+        bool view = ViewInside;
+        HangarSound.Tick(now, view, Cx, Cy, F);
         if (_mine) Fade(now, inside);
-        if (inside) Live(now);
+        if (view) Live(now);
     }
 
     // 着いた時の明転

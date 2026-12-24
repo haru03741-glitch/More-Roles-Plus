@@ -334,7 +334,7 @@ internal static partial class EntryRoom
                 if (k >= 1f) _cue = 3;
             }
         }
-        if (Hangar.LocalInside) Live(Time.time, _arrive ? 1f : 0f);
+        if (Hangar.ViewInside) Live(Time.time, _arrive ? 1f : 0f);
     }
 
     // 赤い回転灯と蒸気 (alarm = 回転灯の強さ)

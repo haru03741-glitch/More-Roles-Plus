@@ -124,9 +124,48 @@ internal static class ScreenMelt
         return true;
     }
 
+    // 階を抜ける: 止めた 1 枚が、沈む時は手前へ迫りながら、浮く時は遠ざかりながら薄れる。写せていなければ何もしない (偽)
+    private const float PassSeconds = 0.5f, PassGrow = 0.45f, PassShrink = 0.3f, SolidAdd = 9f;
+    private static bool _pass, _passDown;
+    private static Material _passMat;
+
+    internal static bool Pass(bool down)
+    {
+        if (!Captured) return false;
+        var cam = _shotOf;
+        var shader = Shader.Find("UI/Default");
+        StopShot();
+        if (!cam || !shader || !Build(cam)) { FreeRt(); return false; }
+        if (!_passMat) _passMat = new Material(shader) { name = "MrpFloorPass", hideFlags = HideFlags.HideAndDontSave };
+        _passMat.mainTexture = _rt;
+        // 半透明の床の絵は写し先の透明度を下げるので、大きな数を足して均し、薄れ方は色の側だけで決める
+        _passMat.SetVector("_TextureSampleAdd", new Vector4(0f, 0f, 0f, SolidAdd));
+        _go.GetComponent<MeshRenderer>().sharedMaterial = _passMat;
+        _playCam = cam;
+        _start = Time.time;
+        _playing = _pass = true;
+        _passDown = down;
+        PassFrame();
+        return true;
+    }
+
+    private static void PassFrame()
+    {
+        float k = (Time.time - _start) / PassSeconds;
+        if (k >= 1f) { Stop(); return; }
+        float e = k * k * (3f - 2f * k), h = _playCam.orthographicSize * 2f;
+        float grow = _passDown ? 1f + PassGrow * e : 1f;
+        _go.transform.localScale = FxMath.V3(h * _playCam.aspect * grow, h * grow, 1f);
+        // 浮く時は板を縮めず、絵の方を縮める (板の端が画面に出ない)
+        float s = _passDown ? 1f : 1f + PassShrink * e;
+        _passMat.mainTextureScale = FxMath.V2(s, s);
+        _passMat.mainTextureOffset = FxMath.V2((1f - s) * 0.5f, (1f - s) * 0.5f);
+        _passMat.color = FxMath.Rgba(1f, 1f, 1f, (1f - e) / (1f + SolidAdd));
+    }
+
     internal static void Stop()
     {
-        _playing = false;
+        _playing = _pass = false;
         if (_go) UnityEngine.Object.Destroy(_go);
         _go = null;
         _playCam = null;
@@ -143,7 +182,8 @@ internal static class ScreenMelt
             return;
         }
         if (!_go || !_playCam || MeetingHud.Instance || !ShipStatus.Instance || Roles.RewindPlayback.Active) { Stop(); return; }
-        Frame();
+        if (_pass) PassFrame();
+        else Frame();
     }
 
     private static readonly int TId = Shader.PropertyToID("_T"), RId = Shader.PropertyToID("_R"),
@@ -178,6 +218,7 @@ internal static class ScreenMelt
             _quad = new Mesh { name = "MrpScreenMeltQuad", hideFlags = HideFlags.HideAndDontSave };
             _quad.vertices = new Vector3[] { new(-0.5f, -0.5f, 0f), new(0.5f, -0.5f, 0f), new(0.5f, 0.5f, 0f), new(-0.5f, 0.5f, 0f) };
             _quad.uv = new Vector2[] { new(0f, 0f), new(1f, 0f), new(1f, 1f), new(0f, 1f) };
+            _quad.colors = new Color[] { Color.white, Color.white, Color.white, Color.white };
             _quad.triangles = new[] { 0, 2, 1, 0, 3, 2 };
             _quad.bounds = new Bounds(Vector3.zero, FxMath.V3(1f, 1f, 1f));
         }

@@ -103,7 +103,7 @@ internal static class OuterCity
         if (_quad.activeSelf != _seen) _quad.SetActive(_seen);
         if (!_seen) return;
         Place(cam);
-        bool hangar = Hangar.LocalInside;
+        bool hangar = Hangar.ViewInside;
         if (hangar != _hangar)
         {
             _hangar = hangar;
@@ -235,7 +235,7 @@ internal static class OuterCity
         var body = Quaternion.Euler(pitch, yawDeg, roll);
         var view = body * ViewRest;
         // 格納庫はマップの外にあるので、船の真下の同じ所へ直して見下ろす
-        var o = Hangar.LocalInside ? Hangar.Origin - Hangar.UnderShip : Vector2.zero;
+        var o = Hangar.ViewInside ? Hangar.Origin - Hangar.UnderShip : Vector2.zero;
         float sx = (c.x - o.x) * ShipMotion.Nose * PerUnit, sy = (c.y - o.y) * PerUnit;
         // 船の中で見ている所の分だけ、前後と左右へずらす
         Vector3 at = _p + body * new Vector3(-sy, 0f, sx);
@@ -257,7 +257,7 @@ internal static class OuterCity
     // 画面の中に船の外があるか (粗い格子で見る)
     private static bool OutsideInView(Camera cam)
     {
-        if (Hangar.LocalInside) return Hangar.MouthInView(cam);
+        if (Hangar.ViewInside) return Hangar.MouthInView(cam);
         if (!Terrain.SolidMap.Valid) return true;
         Vector3 c = cam.transform.position;
         float hh = cam.orthographicSize * 1.1f, hw = hh * cam.aspect;

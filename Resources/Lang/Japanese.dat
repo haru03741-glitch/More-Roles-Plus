@@ -506,6 +506,8 @@ Spectate.WillPlay: 次の試合に参加します
 Spectate.Spectating: 観戦中です (幽霊で見るだけ)
 Watch.Next: 次の人
 Watch.Duel: 戦いを見る
+Watch.FloorDown: 下の階
+Watch.FloorUp: 上の階
 Watch.Watching: 観戦中: {name}
 Spectate.Hud: <color=#9FD8FF>観戦中: 幽霊として自由に見て回れます。会議では全員の役職が見えます</color>
 

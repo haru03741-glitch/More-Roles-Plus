@@ -1208,6 +1208,7 @@ internal static partial class FuneralHall
     // 他の人なら、位置が届く前に姿が移るので、越えた所の布をその人が通ったように押す
     private static void Passed(byte id, byte door, bool into, bool local)
     {
+        if (!local && PortKit.ById(id) is var who && who && who.Data != null && who.Data.IsDead) return; // 幽霊の出入りを、布の揺れと音で他の人に知らせない
         var doors = Annex.OpenDoors;
         int outside = _roomN * 4; // 会場の口の幕が部屋ごとに 4 枚ずつ、その後ろに入り口の幕が並ぶ
         if (door >= doors.Count || outside + door >= Veils.Count) return;
@@ -1381,7 +1382,7 @@ internal static partial class FuneralHall
 
     private static void Flicker(float now)
     {
-        int room = Annex.LocalRoom;
+        int room = Annex.ViewRoom;
         if (room < 0 || room >= _roomN || ++_flickTick < 3 || !Glow[room]) return;
         _flickTick = 0;
         if (_style == 0) _lamp = 0.9f + 0.07f * FxMath.Sin(now * 7.3f) + 0.03f * FxMath.Sin(now * 17.9f + 1.3f);
@@ -1572,7 +1573,7 @@ internal static partial class FuneralHall
     // 煙は細い筋で立ち、昇るほど広がって薄れ、ゆっくり横へ流れる (会場の中にいる時だけ・2 tick に 1 回)
     private static void Smoke(float now)
     {
-        if (Annex.LocalRoom != RiteRoom || (++_wispTick & 1) != 0) return;
+        if ((++_wispTick & 1) != 0 || Annex.ViewRoom != RiteRoom) return;
         if (_meltShown > 0.12f)
         {
             for (int i = 0; i < Wisps; i++) if (WispR[i]) WispR[i].color = FxMath.Rgba(0.86f, 0.85f, 0.84f, 0f);

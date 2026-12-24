@@ -506,6 +506,8 @@ Spectate.WillPlay: You'll play the next game
 Spectate.Spectating: You're spectating (as a ghost)
 Watch.Next: Next
 Watch.Duel: Watch fight
+Watch.FloorDown: Go down
+Watch.FloorUp: Go up
 Watch.Watching: Watching: {name}
 Spectate.Hud: <color=#9FD8FF>Spectating: roam freely as a ghost. You see everyone's role in meetings</color>
 

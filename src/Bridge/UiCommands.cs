@@ -52,12 +52,12 @@ internal static class UiCommands
             reply($"OK uibtn {a[0]} {n}/{found.Count}");
         });
 
-        TestBridge.Register("watch", "[<番号> | self | next | duel] 幽霊の観戦: 状態 / その人を見る / 自分に戻る / 次の人のボタン / 戦いを見るのボタン (人が押したのと同じ道)", (args, reply) =>
+        TestBridge.Register("watch", "[<番号> | self | next | duel | floor] 幽霊の観戦: 状態 / その人を見る / 自分に戻る / 次の人のボタン / 戦いを見るのボタン (人が押したのと同じ道)", (args, reply) =>
         {
             var a = args.Trim();
-            if (a == "next" || a == "duel")
+            if (a == "next" || a == "duel" || a == "floor")
             {
-                var b = a == "next" ? Roles.Watch.NextButton : Roles.Watch.DuelButton;
+                var b = a == "next" ? Roles.Watch.NextButton : a == "floor" ? Roles.Watch.FloorPress : Roles.Watch.DuelButton;
                 if (b == null) { reply("ERR watch: no button (not a ghost?)"); return; }
                 b.Press(KeyCode.None);
             }

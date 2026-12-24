@@ -95,7 +95,7 @@ internal static class RiteFilm
         FilmKit.VoteBegin(Skip);
         _start = FlightWire.Mono();
         _end = _start + (brief ? BriefLen : FullLen) + Margin;
-        _inHall = !_mine && Annex.LocalRoom == FuneralHall.RiteRoom;
+        _inHall = !_mine && Annex.ViewRoom == FuneralHall.RiteRoom;
         if (Arena.Active) Arena.Exit();
         if (Minigame.Instance) Minigame.Instance.Close();
         if (Vanilla.Chat is { } chat && chat.IsOpenOrOpening) chat.ForceClosed();

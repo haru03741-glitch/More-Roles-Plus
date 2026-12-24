@@ -13,7 +13,7 @@ namespace MoreRolesPlus.Roles;
 //   - 空間の口を内から外へ越えると、入った入り口の外へ戻る。閉じる時は中の全員を入った入り口の内側へ戻す。
 // 位置は各自の端末が自分で動かす (Teleport)。誰がどの入り口から入ったかだけを全員へ配る。
 // 空間の形と絵は使い手が Venue で渡す。開けるのは同時に 1 種類で、同じ形の部屋をいくつか並べて、入り口ごとに別の部屋へつなげる
-internal static class Annex
+internal static partial class Annex
 {
     // 向き: その口を越えて入る時に歩く向き。0 = 北 (+y)・1 = 東 (+x)・2 = 南・3 = 西
     internal struct Door
@@ -63,6 +63,7 @@ internal static class Annex
         public bool ExitOnly;                    // 入り口は出る時にだけ使う (外から越えても入らない)
         public float ExitStep = OutStep;         // 外へ戻す時に置く所 (入り口の線の外へこれだけ)
         public SystemTypes Place;                // 部屋の名前 (AnnexPlaces の番号・None なら名前なし)
+        public System.Func<Vector2> Stack;       // 船の真下・真上に重なる空間なら、船の点を空間の同じ所へ移すずれ (幽霊が階を抜けて行き来する)。null = 重ならない
         public System.Func<Vector2, Vector2> OnMap; // 中の点を地図に置く船の位置 (空間が地図に描いてある時)。null = つながる入り口の部屋に置く
     }
 
@@ -87,6 +88,7 @@ internal static class Annex
     private static readonly Dictionary<byte, Venue> Kinds = new();
     private static readonly List<Door> Doors = new();
     private static readonly Dictionary<byte, byte> Inside = new(); // 中にいる人 → 入った入り口
+    private static readonly Dictionary<byte, byte> Fell = new(); // 倒れた時にいた空間の入り口 (死体をどの部屋に数え、どこへ出すか。幽霊の出入りでは変わらない)
     private static readonly float[] Prev = new float[MaxDoors];
     private const int MaxAlt = 2;            // 同じ向きの口の最大の数
     private static readonly float[] PrevMouth = new float[4 * MaxAlt];
@@ -351,7 +353,7 @@ internal static class Annex
         Doors.Clear();
         Doors.AddRange(doors);
         FindShipRooms();
-        Inside.Clear();
+        Inside.Clear(); Fell.Clear();
         AnnexWater.Reset();
         _open = true;
         _shutAt = -1f;
@@ -359,6 +361,7 @@ internal static class Annex
         SightMul = 1f;
         _localIn = false;
         _localRoom = 0;
+        _floorPending = false;
         _returned = false;
         _frameFailed = false;
         _placePending = false;
@@ -416,7 +419,7 @@ internal static class Annex
         _localIn = false;
         _placePending = false;
         ScreenMelt.Release();
-        Inside.Clear();
+        Inside.Clear(); Fell.Clear();
         if (_root) { AnnexPlaces.Remove(_root.transform); Object.Destroy(_root); }
         _root = null;
         Doors.Clear();
@@ -462,6 +465,14 @@ internal static class Annex
         (w, v) => { w.Write(v.door); w.Write(v.into); },
         r => (r.ReadByte(), r.ReadBoolean()),
         (sender, v) => { if (sender) Note(sender.PlayerId, v.door, v.into); });
+
+    // 誰かが倒れた (全員の端末で)
+    internal static void NoteDeath(byte id)
+    {
+        if (_phase == Phase.None) return;
+        if (Inside.TryGetValue(id, out byte door)) Fell[id] = door;
+        else Fell.Remove(id);
+    }
 
     private static void Note(byte id, byte door, bool into)
     {
@@ -515,15 +526,16 @@ internal static class Annex
         }
         var lp = PlayerControl.LocalPlayer;
         if (!lp || MeetingHud.Instance || RewindPlayback.Active) return;
-        Reconcile(lp);
+        if (_phase == Phase.Closing || FollowOff || !Haunted(lp)) Reconcile(lp); // 憑いている間の印は Follow が合わせる
         if (_shutAt >= 0f && Time.time >= _shutAt) { _shutAt = -1f; HostShut(); }
         if (_phase != Phase.Open && !TickPhase()) return;
         AnnexWater.Step(_venue, Doors, _phase == Phase.Closing, Time.fixedDeltaTime);
         Vector2 foot = lp.GetTruePosition();
         try
         {
-            _venue.Frame?.Invoke(foot.x, foot.y);
-            if (++_viewTick >= ViewEvery) { _viewTick = 0; _venue.View?.Invoke(foot.x, foot.y); }
+            var eye = Eye(lp, foot);
+            _venue.Frame?.Invoke(eye.x, eye.y);
+            if (++_viewTick >= ViewEvery) { _viewTick = 0; _venue.View?.Invoke(eye.x, eye.y); }
         }
         catch (System.Exception e)
         {
@@ -538,6 +550,7 @@ internal static class Annex
             return;
         }
         if (_phase == Phase.Closing) return;
+        if (TickFloor(lp, foot) || Follow(lp)) return;
         // 開ききるまでは越えさせない (幕が降りる前に通った人は、そのまま本物の部屋へ入る)
         bool pass = _phase == Phase.Open;
         if (!_localIn)
@@ -685,12 +698,12 @@ internal static class Annex
     internal static bool CountsInRooms => _phase != Phase.None && ShipRooms.Count > 0;
 
     // 空間の中の点にいる人・死体を、船のどの部屋の人数に数えるか (入った入り口の部屋・置かれた人はその会場へつながる部屋)
-    internal static bool RoomOf(byte id, Vector2 p, out SystemTypes room)
+    internal static bool RoomOf(byte id, Vector2 p, out SystemTypes room, bool body = false)
     {
         room = AnnexPlaces.None;
         int hall = CountsInRooms ? RoomAt(_venue, p.x, p.y) : -1;
         if (hall < 0) return false;
-        int group = Inside.TryGetValue(id, out byte door) && door < Doors.Count ? Doors[door].Group : -1;
+        int group = (body ? Fell : Inside).TryGetValue(id, out byte door) && door < Doors.Count ? Doors[door].Group : -1;
         for (int pass = group < 0 ? 1 : 0; pass < 2; pass++)
             for (int i = 0; i < ShipRooms.Count; i++)
             {
@@ -911,7 +924,7 @@ internal static class Annex
             Plugin.Logger.LogInfo("[Annex] jumped out");
             return;
         }
-        if (lp.Data == null || lp.Data.IsDead) return; // 幽霊は壁を抜けて外から来ることがある
+        if (lp.Data == null) return; // 壁を抜けて外から来た幽霊も中の人として扱う (口から元のマップへ出られる)
         int room = RoomAt(_venue, foot.x, foot.y);
         if (room < 0) return;
         int door = Doors.FindIndex(d => d.Room == room);
@@ -950,7 +963,7 @@ internal static class Annex
             var p = body.transform.position;
             if (!InAnyRoom(v, p.x, p.y, 0f)) continue;
             byte id = body.ParentId;
-            var d = Inside.TryGetValue(id, out byte door) && door < Doors.Count ? Doors[door] : Doors[0];
+            var d = Fell.TryGetValue(id, out byte door) && door < Doors.Count ? Doors[door] : Doors[0];
             float spread = FxMath.Clamp(((id % 5) - 2) * 0.3f, -(d.Half - EdgeInset), d.Half - EdgeInset);
             Point(d, spread, v.OwnerExit ? -v.ExitStep : BackStep + 0.3f, out float tx, out float ty);
             Clear(d, ref tx, ref ty);

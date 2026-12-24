@@ -32,7 +32,7 @@ internal static class AnnexCountPatch
         {
             if (!b) continue;
             Vector3 at3 = b.transform.position;
-            if (Annex.RoomOf(b.ParentId, FxMath.V2(at3.x, at3.y), out var at) && at == room) n++;
+            if (Annex.RoomOf(b.ParentId, FxMath.V2(at3.x, at3.y), out var at, body: true) && at == room) n++;
         }
         return n;
     }

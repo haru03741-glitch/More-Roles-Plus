@@ -99,7 +99,7 @@ internal static class AnnexPoolArt
         // 画面に映っている所だけをすぐ描き、ほかは少しずつ追いつかせる (古い順)
         var cam = Camera.main;
         float now = Time.time, cx = 0f, cy = 0f, hw = 0f, hh = 0f;
-        if (cam && Annex.LocalInside)
+        if (cam && Annex.ViewRoom >= 0)
         {
             var c = cam.transform.position;
             cx = c.x; cy = c.y; hh = cam.orthographicSize + 0.5f; hw = hh * cam.aspect;

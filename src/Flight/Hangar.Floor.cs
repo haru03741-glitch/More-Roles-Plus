@@ -252,8 +252,8 @@ internal static partial class Hangar
         if (!_open) return;
         var lp = PlayerControl.LocalPlayer;
         if (!lp || !Annex.Open || MeetingHud.Instance || ExileController.Instance || RewindPlayback.Active || DefeatFilm.On || RetreatFilm.On) { FloorSight.Hide(); return; }
-        Vector2 at = lp.GetTruePosition();
-        bool inside = LocalInside;
+        Vector2 at = Annex.Eye(lp, lp.GetTruePosition());
+        bool inside = ViewInside;
         foreach (var s in Stairs)
         {
             if (s.T <= 0f) continue;

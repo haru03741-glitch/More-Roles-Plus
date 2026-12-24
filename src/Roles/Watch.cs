@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MoreRolesPlus.Fx;
 using MoreRolesPlus.Net;
 using TMPro;
 using UnityEngine;
@@ -24,7 +25,8 @@ internal static class Watch
     private static long _nextCheck;
     private static bool _active;             // 幽霊として観戦できる場面か (最後に見た時)
     private static Lifespan _life;
-    private static ModButton _next, _duel;
+    private static ModButton _next, _duel, _floor;
+    private static bool _floorDown;
     private static TextMeshPro _label;
     private static bool _hooked;
     internal static int Switches, AutoJumps;
@@ -68,9 +70,40 @@ internal static class Watch
         }
         if (!_active || !ModButton.GhostShown) return;
         // 上に画面が出ているか (チャット・作業など) は押された時だけ見る
-        var b = Menu.Keybinds.Down(Menu.Keybinds.Slot.Ability1) ? _next : Menu.Keybinds.Down(Menu.Keybinds.Slot.Ability2) ? _duel : null;
+        var b = Menu.Keybinds.Down(Menu.Keybinds.Slot.Ability1) ? _next : Menu.Keybinds.Down(Menu.Keybinds.Slot.Ability2) ? _duel : Menu.Keybinds.Down(Menu.Keybinds.Slot.Ability3) ? _floor : null;
         if (b != null && !Menu.Emotes.Covered()) b.Press(KeyCode.None);
     }
+
+    // 毎フレーム (人が動き終わった後): 見ている人が別の空間などへ一気に移ったら、間を流さずにカメラもすぐ移す
+    private const float Leap = 6f; // 歩き・ベントの中の移動・はしごでは 1 フレームにここまで動かない
+    private static float _seenX, _seenY;
+    private static bool _seen;
+
+    internal static void LateTick()
+    {
+        if (_target == Self || !_targetPc) { _seen = false; return; }
+        Vector2 at = _targetPc.GetTruePosition();
+        float dx = at.x - _seenX, dy = at.y - _seenY;
+        bool leapt = _seen && dx * dx + dy * dy > Leap * Leap;
+        _seenX = at.x; _seenY = at.y; _seen = true;
+        if (!leapt) return;
+        PlaceCam(_targetPc);
+        Leaps++;
+    }
+
+    // カメラを中心ごと移す (SnapToTarget は置き場所だけを移すので、次のコマに元の中心から流れ直す)
+    private static void PlaceCam(PlayerControl on)
+    {
+        var hud = Vanilla.Hud;
+        var cam = hud ? hud.PlayerCam : null;
+        if (!cam) return;
+        var at = on.transform.position;
+        var off = cam.Offset;
+        cam.centerPosition = FxMath.V2(at.x + off.x, at.y + off.y);
+        cam.SnapToTarget();
+    }
+
+    internal static int Leaps;
 
     private static bool CanWatch()
     {
@@ -91,6 +124,7 @@ internal static class Watch
         _active = true;
         Hook();
         EnsureButtons();
+        FloorButton();
         // 幽霊になった時に戦いが続いていれば、そこへ寄る (新しく始まった戦いは OnDuelJoin で)
         if (began && _target == Self && Duel.Any && Menu.ClientOptions.WatchDuels.Value)
         {
@@ -133,6 +167,32 @@ internal static class Watch
         _duel?.SetUsable(Duel.Any);
     }
 
+    // 階を移るボタン: 真下・真上に行ける階がある間だけ出す
+    private static void FloorButton()
+    {
+        if (!Annex.HasFloors)
+        {
+            _floor?.Drop();
+            _floor = null;
+            return;
+        }
+        bool down = !Annex.LocalInside;
+        if (_floor == null || !_floor.Transform)
+        {
+            _floor = ModButton.Create(_life, ButtonIcons.Get("ghost_floor"), FloorLabel(down), 0.6f, () => { if (!Annex.CanMoveFloor) return false; Annex.AskFloor(); return true; }, ghost: true);
+            _floorDown = down;
+        }
+        else if (down != _floorDown)
+        {
+            _floorDown = down;
+            _floor.SetLabel(FloorLabel(down));
+        }
+        _floor?.SetUsable(Annex.CanMoveFloor);
+    }
+
+    private static string FloorLabel(bool down) => new Text(down ? "Watch.FloorDown" : "Watch.FloorUp");
+    internal static ModButton FloorPress => _floor;
+
     private static Sprite _haunt;
 
     // 本編の幽霊の憑依のボタンの絵 (読み込まれていなければ絵なし)
@@ -151,7 +211,7 @@ internal static class Watch
         SetTarget(Self);
         _life?.Release();
         _life = null;
-        _next = _duel = null;
+        _next = _duel = _floor = null;
         if (_label) UnityEngine.Object.Destroy(_label.gameObject);
         _label = null;
         _labelText = null;
@@ -169,11 +229,12 @@ internal static class Watch
         else Switches++;
         var hud = Vanilla.Hud;
         _targetPc = Player(id);
+        _seen = false;
         var follow = _targetPc ?? lp;
         if (hud && hud.PlayerCam && follow)
         {
             hud.PlayerCam.Target = follow;
-            hud.PlayerCam.SnapToTarget();
+            PlaceCam(follow);
         }
         ShowVanillaRoom(hud, id == Self);
         UI.DuelHud.OnViewChanged();
