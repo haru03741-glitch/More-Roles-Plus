@@ -164,12 +164,14 @@ internal static class ShipSwap
         if (!_pending || !now || !_home || now.Pointer == _home.Pointer) return;
         _pending = false;
         _swapped = now;
+        // 左右反転は船の Start で掛かるので、作った直後のホストではまだ掛かっていない。人を置く前に掛ける (Start がもう一度呼んでも二重には掛からない)
+        MapFlip.Apply(now);
         // 着せ替えの絵の控えは船ごとで、本編は試合の始めにしか読み込まない。空のままだと、キルの演出と会議の名札が途中で落ちる
         if (now.CosmeticsCache != null) now.StartCoroutine(now.CosmeticsCache.PopulateFromPlayers());
         SetAsideMap();
         Unlight(_home);
         _home.gameObject.SetActive(false);
-        // 湧く所は反転していない向きで控える (本編の反転は ShipStatus.Start で湧く所も裏返す。届いた時はまだ前のことがある)
+        // 湧く所は反転していない向きで控える (届いた時に掛けた反転で、湧く所も裏返っている)
         _spawnFoot = now.InitialSpawnCenter;
         if (now.transform.localScale.x < 0f) _spawnFoot.x = -_spawnFoot.x;
         _spawnRadius = now.SpawnRadius > 0f ? now.SpawnRadius : 1.55f;
@@ -322,7 +324,7 @@ internal static class ShipSwap
         }
     }
 
-    // 今の船の向き (反転していれば -1)。替えた船は届いた後で反転が掛かることがあるので、読むたびに見る
+    // 今の船の向き (反転していれば -1)。戻した後にも呼ばれるので、読むたびに見る
     internal static float FlipX => _swapped && _swapped.transform.localScale.x < 0f ? -1f : 1f;
 
     // 抜け殻の足元 (配られた値は反転していない向き)
@@ -399,7 +401,7 @@ internal static class ShipSwap
     private static readonly List<(byte id, Vector2 at)> SiteBuf = new();
 
     // その場の今の置き場 (船を替えていなければ元の所)。表の座標で控え、読むたびに今の船の向きで裏返す。
-    // 替えた船は届いた後に反転が掛かることがあり (棺の絵は船の子なので一緒に裏返る)、控えた時の向きでは合わない
+    // 元の船と替えた船で向きの持ち方が変わらないよう、控えは反転していない座標にする
     internal static Vector2 Site(byte id, Vector2 home)
     {
         if (!_swapped) return home;
