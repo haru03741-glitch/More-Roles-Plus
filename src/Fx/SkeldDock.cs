@@ -23,17 +23,19 @@ internal static class SkeldDock
 {
     // ---- 置き場 (反転していないエアシップの座標) ----
     private const float PlankX = -13.9f;                       // 本編の甲板の板の真ん中
-    private const float DockX = -11.75f, DockY = -22.6f;       // 停まった時の船の原点
+    // 形の 1 単位が 2D の何単位か (全長 約 35)。中の乗船口はマップと同じ実寸なので、船が小さいと乗船口だけの船に見える
+    private const float PerModel = 0.74f, Big = PerModel / 0.55f;
+    // 停まった時の船の原点。ハッチ (形の座標で前へ 3.91) が板の真上に、船体の上の縁 (原点から 9.545) が板の先に来る所
+    private const float DockX = PlankX + 3.91f * PerModel, DockY = -17.35f - 9.545f * PerModel;
     private const float SeeFrom = -16.4f, SeeTo = -18.7f;      // 足がこの間を下りるほど、自分の画面の船体が透ける
     private const float LaneTop = -16.5f, LaneHalf = 0.34f;    // ここから下は本編の床の外 (当たりを切って板の幅の中だけを歩かせる)
     private const float BoardY = -17.7f;                       // 船の通り口へ入った所 (乗った扱いになる)
     private const float OnPlankY = -15.35f;                    // 締め切りの時にここより下なら渡り切らせる
     private const float RoomY = -17.95f - EntryRoom.TunnelEnd; // 乗船口の原点 (奥の通り口の端が板の先に来る)
-    private const float InsideY = RoomY + 5.22f;               // 外扉の内側
+    private const float InsideY = RoomY + EntryRoom.North - 0.18f;               // 外扉の内側
     private const float BackZ = 0.85f, RoomZ = 0.7f;           // 透けた時に部屋の奥へ敷く船体・部屋の床
     private static readonly Vector2 Inside = new(-13.7f, -13.2f); // 甲板へ出る口の内側
-    private static readonly Vector2[] Path = { new(-13.7f, -14.3f), new(PlankX, -15.6f), new(PlankX, InsideY - 0.2f), new(PlankX, RoomY + 3.6f) };
-    private const float PerModel = 0.55f;                      // 形の 1 単位が 2D の何単位か (全長 約 26)
+    private static readonly Vector2[] Path = { new(-13.7f, -14.3f), new(PlankX, -15.6f), new(PlankX, InsideY - 0.2f), new(PlankX, RoomY + EntryRoom.North - 1.3f) };
     private const float ZShip = -0.9f, ZPlank = 0.9f, ZJet = -0.88f, ZShade = 1.2f;
     // ---- 時刻 ----
     internal const float ReadySec = 7.4f;                      // 現れ始めてから渡れるようになるまで
@@ -277,7 +279,7 @@ internal static class SkeldDock
         ReleaseLane(me);
         Arena.HoldHud(true);
         FilmKit.ClearNotices();
-        Look(DockX, DockY + 4.6f, 2.5f, 1.3f);
+        Look(DockX - 0.6f, DockY + 5.4f, 3.1f, 1.3f);
         Plugin.Logger.LogInfo("skeld dock: leave");
     }
 
@@ -285,7 +287,7 @@ internal static class SkeldDock
     internal static void Watch()
     {
         if (_phase != Phase.Come) return;
-        Look(PlankX - 1.7f, RoomY + 4.6f, 1.9f, 1.8f);
+        Look(PlankX - 2.6f, RoomY + 3.6f, 2.3f, 1.8f);
         // 視界の影は元の画角のまま描かれ、引いた画面では絵がずれて二重に写るので外す
         DropshipLift.Frame(0f);
         _hood = true;
@@ -325,8 +327,8 @@ internal static class SkeldDock
         float k = FxMath.Clamp01((t - WaitSec) / ComeSec), r = 1f - k;
         float far = r * r * r;
         float idle = Ease((t - WaitSec - ComeSec) / 1.5f);
-        _x = DockX + 34f * far;
-        _y = DockY - 15f * r * r * r * (0.35f + 0.65f * r) + 0.035f * idle * FxMath.Sin(t * 1.1f);
+        _x = DockX + 34f * Big * far;
+        _y = DockY - 15f * Big * r * r * r * (0.35f + 0.65f * r) + 0.035f * idle * FxMath.Sin(t * 1.1f);
         // 寄せる間は船体を手前へ傾け、最後に起こす
         _roll = -16f * r * Ease(k * 5f) + 0.25f * idle * FxMath.Sin(t * 0.9f);
         _pitch = 7f * r * r;
@@ -339,9 +341,9 @@ internal static class SkeldDock
     private static void Go(float t)
     {
         DropshipLift.Frame(t / 0.7f);
-        float down = Ease((t - BurnAt) / 1.6f), g = FxMath.Max(0f, t - GoAt), run = 2.4f * g * g + 1.5f * g * g * g;
+        float down = Ease((t - BurnAt) / 1.6f), g = FxMath.Max(0f, t - GoAt), run = (2.4f * g * g + 1.5f * g * g * g) * Big;
         _x = DockX - run;
-        _y = DockY - 2.6f * down - 0.35f * g * g;
+        _y = DockY - (2.6f * down + 0.35f * g * g) * Big;
         _roll = -13f * Ease((t - BurnAt - 0.2f) / 1.3f);
         _pitch = -5f * Ease(g / 0.9f);
         _power = 0.12f + 0.4f * Ease((t - BurnAt) / 0.5f) + 0.5f * Ease(g / 0.5f);
@@ -379,7 +381,7 @@ internal static class SkeldDock
         bool on = k > 0.001f;
         if (_plank.enabled != on) _plank.enabled = on;
         if (!on) return;
-        _plank.transform.position = FxMath.V3(_m * PlankX, -18.45f + 2.95f * k + (_y - DockY) * 0.5f, ZPlank);
+        _plank.transform.position = FxMath.V3(_m * PlankX, -18.45f + 2.95f * k + (_y - DockY) * 0.5f / Big, ZPlank);
         _plank.transform.localScale = FxMath.V3(1f, 1f, 1f);
     }
 
@@ -387,8 +389,8 @@ internal static class SkeldDock
     private static void Shade(float k)
     {
         _shade.color = FxMath.Rgba(0f, 0f, 0f, 0.5f * k);
-        _shade.transform.position = FxMath.V3(_m * (_x + 3.6f), _y + 4.4f, ZShade); // 船体の左の端 (その先は空) へ掛からない広さ
-        _shade.transform.localScale = FxMath.V3(23f, 8f, 1f);
+        _shade.transform.position = FxMath.V3(_m * (_x + 3.6f * Big), _y + 4.4f * Big, ZShade); // 船体の左の端 (その先は空) へ掛からない広さ
+        _shade.transform.localScale = FxMath.V3(23f * Big, 8f * Big, 1f);
     }
 
     // ---- 動く部品と噴射 ----
@@ -436,7 +438,7 @@ internal static class SkeldDock
             j.sprite = _jetSp[(frame + i) & 3];
             j.color = FxMath.Rgba(1f, 1f, 1f, FxMath.Clamp01(_power * 1.5f));
             j.transform.position = FxMath.V3(_m * (_x + pz * PerModel), _y + (SinE * rx + CosE * ry) * PerModel, i == 1 ? ZShip + 0.05f : ZShip - 0.02f);
-            j.transform.localScale = FxMath.V3(-_m * (0.25f + 1.1f * _power) * flick, 0.75f + 0.35f * _power, 1f);
+            j.transform.localScale = FxMath.V3(-_m * (0.25f + 1.1f * _power) * flick * Big, (0.75f + 0.35f * _power) * Big, 1f);
         }
         if (_snd)
         {
@@ -455,7 +457,7 @@ internal static class SkeldDock
         var c = main.transform.position;
         float half = main.orthographicSize * 1.04f, hw = half * _sw / _sh; // 画面の揺れの分だけ広く
         float cx = _m * c.x;
-        bool see = !MeetingHud.Instance && FxMath.Abs(cx - _x) < hw + 17f && FxMath.Abs(c.y - _y) < half + 10f;
+        bool see = !MeetingHud.Instance && FxMath.Abs(cx - _x) < hw + 17f * Big && FxMath.Abs(c.y - _y) < half + 10f * Big;
         if (see != _drawing)
         {
             _drawing = see;
@@ -524,7 +526,7 @@ internal static class SkeldDock
             case 0: Hearing.Self("noise_flt_gate_open", 0.55f, 0.95f); break;
             case 1: Hearing.Self("grip_stop", 0.8f, 0.95f); Hearing.Self("noise_gat_raise", 0.6f, 0.8f); EntryRoom.Vent(); break;
             case 2: Hearing.Self("noise_steam", 0.45f, 0.8f); Hearing.Self("noise_flt_ignite", 0.8f, 0.8f); break;
-            case 3: Hearing.Self("flight_bank_1", 0.8f); Look(DockX - 9f, DockY + 1f, 2.7f, 2.4f); break;
+            case 3: Hearing.Self("flight_bank_1", 0.8f); Look(DockX - 9f * Big, DockY + 2f, 3.3f, 2.4f); break;
         }
     }
 
@@ -553,7 +555,7 @@ internal static class SkeldDock
         {
             // 足が板の先へ下りるほど透ける。船体の外 (甲板・ほかの部屋) からは見えない
             var at = lp.GetTruePosition();
-            if (FxMath.Abs(_m * at.x - PlankX) < 5f && at.y > RoomY - 1f) see = Ease((SeeFrom - at.y) / (SeeFrom - SeeTo));
+            if (FxMath.Abs(_m * at.x - PlankX) < EntryRoom.HalfW + 0.7f && at.y > RoomY - 1f) see = Ease((SeeFrom - at.y) / (SeeFrom - SeeTo));
         }
         if (_phase == Phase.Leave) see *= 1f - Ease((t - CloseAt) / CloseSec);
         else if (!ReadyNow) see = 0f;
@@ -583,7 +585,7 @@ internal static class SkeldDock
     internal static bool Aboard(PlayerControl p)
     {
         var at = p.GetTruePosition();
-        return at.y < BoardY && at.y > RoomY - 0.6f && FxMath.Abs(at.x - Side * PlankX) < 4.6f;
+        return at.y < BoardY && at.y > RoomY - 0.6f && FxMath.Abs(at.x - Side * PlankX) < EntryRoom.HalfW + 0.3f;
     }
 
     // 締め切りの時に、板の上にいる (後は自動で渡り切らせる)。ホストが動かすダミーは甲板にいれば乗せる
@@ -670,7 +672,7 @@ internal static class SkeldDock
             var to = Path[w.At];
             bool last = w.At == Path.Length - 1;
             // 着いた所で重ならないよう、番号で散らす
-            float gx = _m * to.x + (last ? (w.P.PlayerId % 5 - 2) * 0.55f : 0f), gy = to.y - (last ? w.P.PlayerId / 5 % 3 * 0.45f : 0f);
+            float gx = _m * to.x + (last ? (w.P.PlayerId % 5 - 2) * 0.5f : 0f), gy = to.y - (last ? w.P.PlayerId / 5 % 3 * 0.45f : 0f);
             float dx = gx - pos.x, dy = gy - pos.y, d = FxMath.Sqrt(dx * dx + dy * dy);
             if (d < 0.12f && !last) { w.At++; continue; }
             if (d < 0.08f || Time.time > w.Until)

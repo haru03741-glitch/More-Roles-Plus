@@ -127,9 +127,9 @@ internal static partial class EntryRoom
         for (int i = 0; i < 2; i++)
         {
             float q = i == 0 ? -1f : 1f;
-            Status[i] = Light(root, q * 0.86f, 7.12f, 0.5f);      // 外扉の状態
+            Status[i] = Light(root, q * 0.86f, North + 1.72f, 0.5f);      // 外扉の状態
             Status[i + 2] = Light(root, q * 0.75f, 1.34f, 0.5f);  // 内扉の状態
-            Beacon[i] = Light(root, q * 1.62f, 6.08f, 3f);
+            Beacon[i] = Light(root, q * 1.62f, ArmLamp, 3f);
         }
         SetHatch(docked ? 1f : 0f);
         SetDoor(0f);
@@ -319,7 +319,7 @@ internal static partial class EntryRoom
 
     // ---- 戦いの始まり ----
     // 部屋の中に 5 人ずつ 3 列 (足元)
-    internal static Vector2 SpawnFoot(byte id) => new(DoorX * ShipSwap.FlipX + (id % 5 - 2) * 0.52f, DoorY + 4.5f - id / 5 % 3 * 0.5f);
+    internal static Vector2 SpawnFoot(byte id) => new(DoorX * ShipSwap.FlipX + (id % 5 - 2) * 0.5f, DoorY + North - 0.85f - id / 5 % 3 * 0.5f);
 
     // 全員: 替えたスケルドへ移る時に呼ぶ。mine = 自分もここから始める
     internal static void Begin(bool mine)
@@ -368,7 +368,7 @@ internal static partial class EntryRoom
         {
             _cue = 1;
             Vent();
-            Hearing.At("noise_steam", _ox, _oy + 3f, 9f, 0.5f, pitch: 0.8f);
+            Hearing.At("noise_steam", _ox, _oy + VentY, 9f, 0.5f, pitch: 0.8f);
         }
         if (_cue == 1 && t >= OpenAt)
         {
@@ -410,8 +410,8 @@ internal static partial class EntryRoom
         for (int i = 0; i < PuffMax; i++)
         {
             float q = (i & 1) == 0 ? -1f : 1f;
-            var p = new Puff { X = q * 2.35f + F(-0.4f, 0.4f), Y = 2.55f + F(-0.1f, 0.1f), Vx = F(-0.25f, 0.25f), Vy = F(0.9f, 1.7f), Age = -F(0f, 0.7f), Life = F(0.9f, 1.5f), Size = F(0.9f, 1.4f) };
-            p.Sr = Put(_root.transform, "MrpEntrySteam", Terrain.DebrisArt.Puff, p.X, p.Y, Depth(2.3f), null);
+            var p = new Puff { X = q * VentX + F(-0.4f, 0.4f), Y = VentY + F(-0.1f, 0.1f), Vx = F(-0.25f, 0.25f), Vy = F(0.9f, 1.7f), Age = -F(0f, 0.7f), Life = F(0.9f, 1.5f), Size = F(0.9f, 1.4f) };
+            p.Sr = Put(_root.transform, "MrpEntrySteam", Terrain.DebrisArt.Puff, p.X, p.Y, Depth(VentY - 0.25f), null);
             p.Sr.color = Color.clear;
             Puffs.Add(p);
         }
@@ -430,7 +430,7 @@ internal static partial class EntryRoom
             float drag = 1f - 0.62f * k;
             p.X += p.Vx * dt; p.Y += p.Vy * drag * dt;
             var tr = p.Sr.transform;
-            tr.position = FxMath.V3(_ox + p.X, _oy + p.Y, Depth(2.3f));
+            tr.position = FxMath.V3(_ox + p.X, _oy + p.Y, Depth(VentY - 0.25f));
             float s = p.Size * (0.35f + 0.9f * k);
             tr.localScale = FxMath.V3(s, s, 1f);
             p.Sr.color = FxMath.Rgba(0.86f, 0.92f, 0.95f, 0.42f * FxMath.Min(1f, k * 6f) * (1f - k));
