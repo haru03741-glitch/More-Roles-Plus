@@ -100,6 +100,14 @@ internal static class AnnexPool
             if (k >= 0) Fill(FineOpen, 1, k, fw, fh, stack);
         }
 
+        // 床の水を入れない所は部屋の外と同じ扱い (絵も描かない)
+        foreach (var b in s.Blocks)
+        {
+            int x0 = (int)((b.xMin - X0) / Fine), x1 = (int)((b.xMax - X0) / Fine), y0 = (int)((b.yMin - Y0) / Fine), y1 = (int)((b.yMax - Y0) / Fine);
+            for (int y = FxMath.Max(y0, 0); y < y1 && y < fh; y++)
+                for (int x = FxMath.Max(x0, 0); x < x1 && x < fw; x++) { FineOpen[y * fw + x] = 0; FineKind[y * fw + x] = Outer; }
+        }
+
         Open = new byte[n]; Lvl = new sbyte[n]; Hgt = new int[n]; Flux = new int[n * 4];
         _edge = new byte[n]; _bed = new short[n]; _move = new int[n * 4]; _act = new int[n]; _inList = new byte[n]; _stir = new byte[n];
         _zero = new byte[n]; _zeroS = new short[n]; _zeroI = new int[n]; _fo = new int[3];
@@ -110,11 +118,8 @@ internal static class AnnexPool
                 int k = y * W + x, c = 0;
                 for (int j = 0; j < Sub; j++) for (int i = 0; i < Sub; i++) c += FineOpen[(y * Sub + j) * fw + x * Sub + i];
                 if (c < Sub) continue;
-                float px = X0 + (x + 0.5f) * Cell, py = Y0 + (y + 0.5f) * Cell;
-                bool shut = false;
-                foreach (var b in s.Blocks) shut |= px > b.xMin && px < b.xMax && py > b.yMin && py < b.yMax;
-                if (shut) continue;
                 Open[k] = 1;
+                float px = X0 + (x + 0.5f) * Cell, py = Y0 + (y + 0.5f) * Cell;
                 foreach (var d in s.Drains) if (px > d.xMin && px < d.xMax && py > d.yMin && py < d.yMax) Lvl[k] = Void;
                 foreach (var o in s.Slopes)
                     if (px >= o.Area.xMin && px <= o.Area.xMax && py >= o.Area.yMin && py <= o.Area.yMax)
@@ -255,7 +260,7 @@ internal static class AnnexPool
         {
             float deep = AnnexWater.Outside(doors[i]);
             if (AnnexDrops.Feed(i, deep > 0.01f ? InFlow * doors[i].Half * 2f * deep * FxMath.Sqrt(deep) : 0f) || deep <= 0.01f) continue;
-            var m = Annex.Mouth(v, doors[i].Room, doors[i].Dir);
+            var m = Annex.Mouth(v, doors[i]);
             Annex.Into(m.Dir, out float ix, out float iy);
             int k = FloorNear(m.X + ix * 0.2f, m.Y + iy * 0.2f);
             if (k < 0) continue;

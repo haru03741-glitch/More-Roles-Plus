@@ -2672,10 +2672,12 @@ Voyage.Boarded: 小さな船に乗った
 Voyage.Watch: クルーが{room}の小さな船へ逃げていく。船が出るまで {s} 秒
 Voyage.WatchAirship: クルーが{room}の渡し板からスケルドへ逃げていく。あと {s} 秒
 Voyage.Lost: 間に合わなかった。体が崩れていく
-Voyage.RunAirship: 船ごと魔界へ引きずり込まれた。スケルドが{room}の外へ横付けする。{s} 秒以内に渡し板から乗り移れ
-Voyage.BoardedAirship: スケルドに乗り移った
+Voyage.RunAirship: 船ごと魔界へ引きずり込まれた。スケルドが{room}の外へ横付けする。{s} 秒以内に渡し板を歩いて乗り移れ
+Voyage.BoardedAirship: スケルドに乗り移った。船が離れるまで乗船口で待て
 Place.Hangar: 格納庫
 Place.Hall: 葬儀場
+Place.Entry: 乗船口
 Hangar.Started: 警報: 巨大な化物が船を襲っている。黄色い矢印の先の階段から船内へ出て、航行の席でスケルドを操るか、どこかにある抜け殻を探せ
+Entry.Started: 警報: 巨大な化物が船を襲っている。扉が開いたら格納庫へ出て、どちらかの階段から船内へ上がり、航行の席でスケルドを操るか、どこかにある抜け殻を探せ
 Hangar.DoorBlocked: 扉の上に人がいるので開けられない
 ShipSwap.NoPlace: 魔界から戻るまで物は置けない

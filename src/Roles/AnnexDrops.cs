@@ -161,7 +161,7 @@ internal static unsafe class AnnexDrops
                 for (int d = 0; d < 4; d++)
                 {
                     int q = k + (d == 0 ? 1 : d == 1 ? -1 : d == 2 ? AnnexPool.W : -AnnexPool.W);
-                    if (AnnexPool.Lvl[q] >= 0) continue;
+                    if (AnnexPool.Lvl[q] >= 0 || d == 2) continue; // 手前の縁から落ちる水は床の裏に隠れて見えない
                     float x = AnnexPool.X0 + (q % AnnexPool.W + 0.5f) * AnnexPool.Cell, y = AnnexPool.Y0 + (q / AnnexPool.W + 0.5f) * AnnexPool.Cell;
                     if (x < left - 0.3f || x > right + 0.3f || y < low - 0.3f || y > high + 0.3f) continue;
                     lips.Add(new Lip { Cell = k, Dir = d, X = x - w.Dx, Y = y - w.Dy, To = o });
@@ -488,13 +488,13 @@ internal static unsafe class AnnexDrops
     }
 
     // 音の大きさ用: 階段を流れる水・大扉から落ちる水の勢い (0〜1)
-    internal static float Stream => Force(Kind.Stair, 900f);
-    internal static float Roar => Force(Kind.Well, 700f);
+    internal static float Stream(int door) => Force(Kind.Stair, 900f, door);
+    internal static float Roar => Force(Kind.Well, 700f, -1);
 
-    private static float Force(Kind k, float full)
+    private static float Force(Kind k, float full, int door)
     {
         int n = 0;
-        foreach (var o in Sheets) if (o.K == k) n += o.N;
+        foreach (var o in Sheets) if (o.K == k && o.F.Door == door) n += o.N;
         return FxMath.Sqrt(FxMath.Clamp01(n / full));
     }
 

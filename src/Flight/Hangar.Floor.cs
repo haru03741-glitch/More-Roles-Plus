@@ -4,35 +4,62 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Flight;
 
-// スケルドの倉庫の床の昇降口。床板が南の胴へ巻き取られて開き、段を南へ下り、踊り場で折り返して北へ下りると格納庫に着く
-// (折り返すので、格納庫は倉庫の真下に来る)。階の境目は上の段の途中にあり、歩いたまま移る (Annex)。
-// 穴の中には格納庫の階段の同じ所の絵を敷き、下りるほど床の下が広く見えてくる (FloorSight)。
-// 誰かがどちらかの階段へ近づいたら開き、戦いが終わるまで閉じない (各端末が見えている位置で決める・電文なし)
+// スケルドの床の昇降口 2 つ (倉庫と食堂)。床板が南の胴へ巻き取られて開き、段を南へ下り、踊り場で折り返して北へ下りると格納庫に着く。
+// 上の階と下の階のずれは 2 つとも同じなので、どちらから下りても、格納庫は船の真下の同じ所にある。
+// 階の境目は上の段の途中にあり、歩いたまま移る (Annex)。穴の中には格納庫の階段の同じ所の絵を敷き、下りるほど床の下が広く見えてくる (FloorSight)。
+// 誰かがどちらかの階の昇降口へ近づいたら開き、戦いが終わるまで閉じない (各端末が見えている位置で決める・電文なし)
 internal static partial class Hangar
 {
-    private const float HoleX = -2.95f, HoleY = -15.2f;  // 穴の北の縁の真ん中 (反転していないスケルドの座標)
-    private const float LineY = -16.6f, LandY = -14.75f; // 階の境目 (足元)・上がりきった所
-    private const float StairLine = StairTop + LineY - HoleY; // 格納庫の側の境目 (部屋の真ん中から)
+    private const float LineDown = 1.4f, LandUp = 0.45f; // 穴の北の縁から: 階の境目 (足元) まで下へ・上がりきった所まで上へ
+    private const float StairLine = StairTop - LineDown; // 1 本目の、格納庫の側の境目 (部屋の真ん中から)
     private const float InnerHalf = 0.64f, OuterHalf = 0.84f;
-    private const float FloorArtZ = 7.7f, FrontY = -1.78f; // 倉庫の床の絵 (7.76) のすぐ手前・胴の手前の縁 (穴の北の縁から)
+    private const float FrontY = -1.78f;                 // 胴の手前の縁 (穴の北の縁から)
     private const float WarmReach = 1.6f;                // 階段からこの近さで、下の階を写すカメラを用意する
     private const float FloorSec = 1f;
     private const float NearHole = 1.9f, NearStair = 1.4f;
     private const int LookEvery = 5;
 
-    private static GameObject _floor, _floorGate;
-    private static SpriteRenderer _floorSr;
-    private static bool _floorOpen;
-    private static float _floorT;
-    private static int _floorFrame = -1, _lookTick;
-    private static Sprite _floorFront, _stairArt, _underArt, _lightArt, _underLight, _beamArt;
-    private static SpriteRenderer _upSr, _light, _beam, _holeLight; // 格納庫の側から見た昇降口・上の階から差す光 (段に落ちる光・空気の筋)・倉庫の穴の中の段に落ちる光
+    private sealed class Stair
+    {
+        // 穴の北の縁の真ん中 (反転していないスケルドの座標)・そこの床の絵のすぐ手前の奥行き・格納庫の側の上の段と下の段・1 本目からの高さのずれ・絵
+        public float MapX, MapY, ArtZ, X, Down, Dy, ArtX, ArtY;
+        public string ArtName, LightName, BeamName; // LightName・BeamName = 上の階から差す光 (段に落ちる光・空気の筋)
+
+        public float HoleX = 0f; // 今の船の向きでの穴の x (Place で決める)
+        public float LineY => MapY - LineDown;
+        public float Top => StairTop + Dy;
+        public float Line => StairLine + Dy;
+
+        public Sprite Art, Under, LightArt, BeamArt, UnderLight;
+        public GameObject Floor, Gate;
+        public SpriteRenderer Sr, Up, Light, Beam, HoleLight; // 床の昇降口・格納庫の側の同じ物・上の階から差す光 (段に落ちる光・空気の筋)・穴の中の段に落ちる光
+        public bool Open;
+        public float T;
+        public int Frame = -1;
+    }
+
+    private static readonly Stair[] Stairs =
+    {
+        new() { MapX = -2.95f, MapY = -15.2f, ArtZ = 7.7f, X = StairX, Down = DownX, ArtX = StairArtX, ArtY = StairArtY, ArtName = "hangar_stair", LightName = "hangar_light", BeamName = "hangar_beam" },
+        new() { MapX = 3.85f, MapY = -0.62f, ArtZ = 7.9f, X = Stair2X, Down = Down2X, Dy = Stair2Dy, ArtX = Stair2ArtX, ArtY = Stair2ArtY, ArtName = "hangar_stair2", LightName = "hangar_light2", BeamName = "hangar_beam2" },
+    };
+
+    // 今の船の向き (反転) に合わせて穴の所を決める
+    private static void StairsPlace()
+    {
+        float flip = ShipSwap.FlipX;
+        foreach (var s in Stairs) s.HoleX = s.MapX * flip;
+    }
+
+    private static int _lookTick;
+    private static Sprite _floorFront;
     private static Sprite[] _floors;
 
-    // 昇降口の前 (足元)
-    internal static Vector2 Outside(byte id) => new(HoleX * ShipSwap.FlipX + (id % 5 - 2) * 0.19f, LandY);
+    // 倉庫の昇降口の前 (足元)
+    internal static Vector2 Outside(byte id) => new(Stairs[0].HoleX + (id % 5 - 2) * 0.19f, Stairs[0].MapY + LandUp);
 
-    internal static Rect HoleArea => new(HoleX * ShipSwap.FlipX - FloorHalf, HoleY - 1.9f, FloorHalf * 2f, 1.95f);
+    // 床の音が変わる所 (世界の座標)
+    internal static Rect HoleArea(int i) => new(Stairs[i].HoleX - FloorHalf, Stairs[i].MapY - 1.9f, FloorHalf * 2f, 1.95f);
 
     private static Sprite FloorFrontArt() => _floorFront ? _floorFront : _floorFront = ButtonIcons.Decode("MapArt", "hangar_floor_front", Ppu, new Vector2(0.5f, FloorPivotY));
 
@@ -47,68 +74,106 @@ internal static partial class Hangar
         return _floors = list;
     }
 
-    // 折り返しの階段 (手前の壁の外の入り込みごと 1 枚)
-    private static Sprite StairArt() => _stairArt ? _stairArt : _stairArt = ButtonIcons.Decode("MapArt", "hangar_stair", Ppu, new Vector2(0f, 1f));
+    // 折り返しの階段の絵
+    private static Sprite StairArt(Stair s) => s.Art ? s.Art : s.Art = ButtonIcons.Decode("MapArt", s.ArtName, Ppu, new Vector2(0f, 1f));
 
-    // そのうち、倉庫の床の穴から見える所
-    private static Sprite UnderArt()
-    {
-        return _underArt ? _underArt : _underArt = UnderCut(StairArt());
-    }
+    // そのうち、上の階の床の穴から見える所
+    private static Sprite UnderArt(Stair s) => s.Under ? s.Under : s.Under = UnderCut(StairArt(s), s.X - s.ArtX, s.ArtY - s.Top);
 
-    // 上の階から差す光。段に落ちる光と空気の筋 (どちらも階段の絵と同じ枠)
-    private static Sprite LightArt() => _lightArt ? _lightArt : _lightArt = ButtonIcons.Decode("MapArt", "hangar_light", Ppu, new Vector2(0f, 1f));
-    private static Sprite BeamArt() => _beamArt ? _beamArt : _beamArt = ButtonIcons.Decode("MapArt", "hangar_beam", Ppu, new Vector2(0f, 1f));
+    // 上の階から差す光 (階段の絵と同じ枠)
+    private static Sprite LightArt(Stair s) => s.LightArt ? s.LightArt : s.LightArt = ButtonIcons.Decode("MapArt", s.LightName, Ppu, new Vector2(0f, 1f));
+    private static Sprite BeamArt(Stair s) => s.BeamArt ? s.BeamArt : s.BeamArt = ButtonIcons.Decode("MapArt", s.BeamName, Ppu, new Vector2(0f, 1f));
+    private static Sprite UnderLight(Stair s) => s.UnderLight ? s.UnderLight : s.UnderLight = UnderCut(LightArt(s), s.X - s.ArtX, s.ArtY - s.Top);
 
-    private static Sprite UnderCut(Sprite whole) => whole
-        ? Cut(whole.texture, (StairX - FloorHalf - StairArtX) * Ppu, (StairArtY - StairTop) * Ppu, FloorHalf * 2f * Ppu, FloorLong * Ppu, new Vector2(0.5f, 1f))
+    // 絵の左上から (x, y) が穴の北の縁の真ん中に来る絵から、穴の分を切り出す
+    private static Sprite UnderCut(Sprite whole, float x, float y) => whole
+        ? Cut(whole.texture, (x - FloorHalf) * Ppu, y * Ppu, FloorHalf * 2f * Ppu, FloorLong * Ppu, new Vector2(0.5f, 1f))
         : null;
 
-    // 格納庫の側の昇降口: 倉庫の床にあるのと同じ物を、同じ所に重なるよう階段の上に置く (どちらの階から見ても同じ開き方)。
-    // 巻き取りの胴は頭の上にあるので、くぐる人の手前に描く
-    private static void UpperHatch(Transform root, Material mat)
+    private static void StairWarm()
     {
-        Lit.Add(_upSr = Put(root, "MrpHangarUpperHatch", FloorArt()?[FloorFrameNow], StairX, StairTop, FloorZ - 0.0025f, ShipLayer, mat));
-        Lit.Add(Put(root, "MrpHangarUpperFront", FloorFrontArt(), StairX, StairTop, (Cy + AlcoveS) / 1000f, ShipLayer, mat));
-        _light = Put(root, "MrpHangarSkyLight", LightArt(), StairArtX, StairArtY, FloorZ - 0.0022f, ShipLayer, mat);
-        _beam = Put(root, "MrpHangarSkyBeam", BeamArt(), StairArtX, StairArtY, GlowZ, 0, null);
-        _beam.sortingOrder = GlowOrder;
-        ShineSky();
+        foreach (var s in Stairs)
+        {
+            Preload.Image("MapArt", s.ArtName, () => StairArt(s));
+            Preload.Image("MapArt", s.LightName, () => LightArt(s));
+            Preload.Image("MapArt", s.BeamName, () => BeamArt(s));
+        }
+        Preload.Image("MapArt", "hangar_floor", () => FloorArt());
+        Preload.Image("MapArt", "hangar_floor_front", () => FloorFrontArt());
     }
 
-    private static int FloorFrameNow => (int)(Smooth(_floorT) * (FloorFrames - 1) + 0.5f);
-
-    private static void ShineSky()
+    // 階段と、格納庫の側の昇降口: 上の階の床にあるのと同じ物を、同じ所に重なるよう階段の上に置く (どちらの階から見ても同じ開き方)。
+    // 巻き取りの胴は頭の上にあるので、くぐる人の手前に描く
+    private static void StairsBuild(Transform root, Material mat)
     {
-        var c = FxMath.Rgba(1f, 1f, 1f, Smooth(_floorT));
-        if (_light) _light.color = c;
-        if (_beam) _beam.color = c;
-        if (_holeLight) _holeLight.color = c;
+        foreach (var s in Stairs)
+        {
+            Lit.Add(Put(root, "MrpHangarStair", StairArt(s), s.ArtX, s.ArtY, FloorZ - 0.002f, ShipLayer, mat));
+            Lit.Add(s.Up = Put(root, "MrpHangarUpperHatch", FloorArt()?[FrameNow(s)], s.X, s.Top, FloorZ - 0.0025f, ShipLayer, mat));
+            Lit.Add(Put(root, "MrpHangarUpperFront", FloorFrontArt(), s.X, s.Top, (Cy + LandS + s.Dy - 1f) / 1000f, ShipLayer, mat));
+            s.Light = Put(root, "MrpHangarSkyLight", LightArt(s), s.ArtX, s.ArtY, FloorZ - 0.0022f, ShipLayer, mat);
+            s.Beam = Put(root, "MrpHangarSkyBeam", BeamArt(s), s.ArtX, s.ArtY, GlowZ, 0, null);
+            s.Beam.sortingOrder = GlowOrder;
+            ShineSky(s);
+        }
+    }
+
+    private static int FrameNow(Stair s) => (int)(Smooth(s.T) * (FloorFrames - 1) + 0.5f);
+
+    private static void ShineSky(Stair s)
+    {
+        var c = FxMath.Rgba(1f, 1f, 1f, Smooth(s.T));
+        if (s.Light) s.Light.color = c;
+        if (s.Beam) s.Beam.color = c;
+        if (s.HoleLight) s.HoleLight.color = c;
     }
 
     private static void FloorBuild()
     {
         FloorClear();
-        float x = HoleX * ShipSwap.FlipX;
         var mat = FuneralHall.ShipRoomMaterial();
-        _floor = FxRoot.New("MrpHangarFloorHatch", ShipLayer);
-        FloorPart("MrpHangarFloorUnder", x, FloorArtZ + 0.01f, mat).sprite = UnderArt();
-        _holeLight = FloorPart("MrpHangarFloorLight", x, FloorArtZ + 0.005f, mat);
-        _holeLight.sprite = _underLight ? _underLight : _underLight = UnderCut(LightArt());
-        _floorSr = FloorPart("MrpHangarFloorArt", x, FloorArtZ, mat);
-        FloorPart("MrpHangarFloorFront", x, (HoleY + FrontY + BodyLift) / 1000f, mat).sprite = FloorFrontArt();
-        var solid = FxRoot.New("MrpAnnexBoundary", ShipLayer, _floor.transform);
-        float n = HoleY + 0.08f, s = LineY - 0.32f;
-        WorldEdge(solid, x - InnerHalf, n, x - InnerHalf, s, x + InnerHalf, s, x + InnerHalf, n, x + OuterHalf, n, x + OuterHalf, s, x - OuterHalf, s, x - OuterHalf, n, x - InnerHalf, n);
-        _floorGate = FxRoot.New("MrpAnnexBoundary", ShipLayer, _floor.transform);
-        WorldEdge(_floorGate, x - InnerHalf, n, x + InnerHalf, n);
-        ShowFloor();
+        foreach (var s in Stairs)
+        {
+            float x = s.HoleX;
+            s.Floor = FxRoot.New("MrpHangarFloorHatch", ShipLayer);
+            FloorPart(s, "MrpHangarFloorUnder", s.ArtZ + 0.01f, mat).sprite = UnderArt(s);
+            s.HoleLight = FloorPart(s, "MrpHangarFloorLight", s.ArtZ + 0.005f, mat);
+            s.HoleLight.sprite = UnderLight(s);
+            s.Sr = FloorPart(s, "MrpHangarFloorArt", s.ArtZ, mat);
+            FloorPart(s, "MrpHangarFloorFront", (s.MapY + FrontY + BodyLift) / 1000f, mat).sprite = FloorFrontArt();
+            var solid = FxRoot.New("MrpAnnexBoundary", ShipLayer, s.Floor.transform);
+            float n = s.MapY + 0.08f, low = s.LineY - 0.32f;
+            WorldEdge(solid, x - InnerHalf, n, x - InnerHalf, low, x + InnerHalf, low, x + InnerHalf, n, x + OuterHalf, n, x + OuterHalf, low, x - OuterHalf, low, x - OuterHalf, n, x - InnerHalf, n);
+            s.Gate = FxRoot.New("MrpAnnexBoundary", ShipLayer, s.Floor.transform);
+            WorldEdge(s.Gate, x - InnerHalf, n, x + InnerHalf, n);
+            ShowFloor(s);
+        }
+        ClearVents();
     }
 
-    private static SpriteRenderer FloorPart(string name, float x, float z, Material mat)
+    // 昇降口の縁に掛かる通気口を、重ならない所まで奥へ寄せる (食堂の右下の 1 つ・0.24)。
+    // 戦いのために替えた船だけの物で、船は戦いの後に消えるので戻さない。どの端末も同じ計算なので、出入りの所も揃う
+    private const float VentUp = 0.42f;
+    private static void ClearVents()
     {
-        var go = FxRoot.New(name, ShipLayer, _floor.transform);
-        go.transform.position = FxMath.V3(x, HoleY, z);
+        var ship = ShipStatus.Instance;
+        if (!ship || !ShipSwap.Swapped || ship.AllVents == null) return;
+        foreach (var v in ship.AllVents)
+        {
+            if (!v) continue;
+            var at = v.transform.position;
+            foreach (var s in Stairs)
+            {
+                float dy = at.y - s.MapY;
+                if (FxMath.Abs(at.x - s.HoleX) < OuterHalf + 0.3f && dy > -FloorLong && dy < VentUp) v.transform.position = FxMath.V3(at.x, s.MapY + VentUp, at.z);
+            }
+        }
+    }
+
+    private static SpriteRenderer FloorPart(Stair s, string name, float z, Material mat)
+    {
+        var go = FxRoot.New(name, ShipLayer, s.Floor.transform);
+        go.transform.position = FxMath.V3(s.HoleX, s.MapY, z);
         var sr = go.AddComponent<SpriteRenderer>();
         if (mat) sr.sharedMaterial = mat; // 部屋の絵と同じ材質: 影の落ち方と壊れ方が床と揃う
         return sr;
@@ -122,76 +187,89 @@ internal static partial class Hangar
 
     private static void FloorClear()
     {
-        if (_floor) Object.Destroy(_floor);
-        _floor = null;
-        _floorSr = null;
-        _floorGate = null;
-        _floorOpen = false;
-        _floorT = 0f;
-        _floorFrame = -1;
+        foreach (var s in Stairs)
+        {
+            if (s.Floor) Object.Destroy(s.Floor);
+            s.Floor = s.Gate = null;
+            s.Sr = s.HoleLight = null;
+            s.Open = false;
+            s.T = 0f;
+            s.Frame = -1;
+        }
         FloorSight.Hide();
     }
 
     private static void FloorTick()
     {
-        if (!_floorSr || _floorT >= 1f) return;
-        if (!_floorOpen)
+        _lookTick++;
+        foreach (var s in Stairs)
         {
-            if (++_lookTick % LookEvery != 0 || !SomeoneNear()) return;
-            _floorOpen = true;
-            if (LocalInside) Hearing.Self("noise_flt_gate_open", 0.35f, 1.1f);
-            else Hearing.At("noise_flt_gate_open", HoleX * ShipSwap.FlipX, HoleY - 0.7f, 8f, 0.45f, pitch: 1.1f);
+            if (!s.Sr || s.T >= 1f) continue;
+            if (!s.Open)
+            {
+                if (_lookTick % LookEvery != 0 || !SomeoneNear(s)) continue;
+                s.Open = true;
+                if (LocalInside) Hearing.Self("noise_flt_gate_open", 0.35f, 1.1f);
+                else Hearing.At("noise_flt_gate_open", s.HoleX, s.MapY - 0.7f, 8f, 0.45f, pitch: 1.1f);
+            }
+            s.T = FxMath.Min(1f, s.T + Time.fixedDeltaTime / FloorSec);
+            ShowFloor(s);
+            if (s.T < 0.6f || !s.Gate) continue;
+            Object.Destroy(s.Gate);
+            s.Gate = null;
         }
-        _floorT = FxMath.Min(1f, _floorT + Time.fixedDeltaTime / FloorSec);
-        ShowFloor();
-        if (_floorT < 0.6f || !_floorGate) return;
-        Object.Destroy(_floorGate);
-        _floorGate = null;
     }
 
-    private static void ShowFloor()
+    private static void ShowFloor(Stair s)
     {
-        ShineSky();
-        int f = FloorFrameNow;
-        if (f == _floorFrame) return;
-        _floorFrame = f;
+        ShineSky(s);
+        int f = FrameNow(s);
+        if (f == s.Frame) return;
+        s.Frame = f;
         var art = FloorArt()?[f];
-        _floorSr.sprite = art;
-        if (_upSr) _upSr.sprite = art;
+        s.Sr.sprite = art;
+        if (s.Up) s.Up.sprite = art;
     }
 
-    private static bool SomeoneNear()
+    private static bool SomeoneNear(Stair s)
     {
-        float hx = HoleX * ShipSwap.FlipX, hy = HoleY;
+        float hx = s.HoleX, hy = s.MapY, x0 = FxMath.Min(s.X, s.Down) - StairHalf - 0.7f, x1 = FxMath.Max(s.X, s.Down) + StairHalf + 0.7f;
         foreach (var p in PlayerControl.AllPlayerControls)
         {
             if (!p || !p.Data || p.Data.IsDead) continue;
             Vector2 at = p.GetTruePosition();
             float dx = at.x - hx, dy = at.y - hy;
             if (dx * dx + dy * dy < NearHole * NearHole) return true;
-            if (at.x > Cx + DownX - StairHalf - NearStair && at.x < Cx + StairX + 1f && at.y > Cy + LandS - 0.5f && at.y < Cy + B + NearStair) return true;
+            if (at.x > Cx + x0 && at.x < Cx + x1 && at.y > Cy + LandS + s.Dy - 0.5f && at.y < Cy + Front + s.Dy + NearStair) return true;
         }
         return false;
     }
 
-    // LateUpdate: 自分が倉庫の側の段のどこにいるかで、床の下の見える範囲を決める。格納庫の側では本物のカメラがそのまま下の階を写している
+    // LateUpdate: 自分が上の階の側の段のどこにいるかで、床の下の見える範囲を決める。格納庫の側では本物のカメラがそのまま下の階を写している
     internal static void LateTick()
     {
         if (!_open) return;
         var lp = PlayerControl.LocalPlayer;
-        if (!lp || _floorT <= 0f || !Annex.Open || MeetingHud.Instance || ExileController.Instance || RewindPlayback.Active || DefeatFilm.On || RetreatFilm.On) { FloorSight.Hide(); return; }
+        if (!lp || !Annex.Open || MeetingHud.Instance || ExileController.Instance || RewindPlayback.Active || DefeatFilm.On || RetreatFilm.On) { FloorSight.Hide(); return; }
         Vector2 at = lp.GetTruePosition();
-        float hx = HoleX * ShipSwap.FlipX;
-        if (LocalInside)
+        bool inside = LocalInside;
+        foreach (var s in Stairs)
         {
-            // 境目の近くにいる間は、引き返した時のためにカメラを残しておく
-            if (FxMath.Abs(at.x - Cx - StairX) > WarmReach || FxMath.Abs(at.y - Cy - StairLine) > WarmReach) FloorSight.Hide();
-            else FloorSight.Rest();
+            if (s.T <= 0f) continue;
+            if (inside)
+            {
+                // 境目の近くにいる間は、引き返した時のためにカメラを残しておく
+                if (FxMath.Abs(at.x - Cx - s.X) > WarmReach || FxMath.Abs(at.y - Cy - s.Line) > WarmReach) continue;
+                FloorSight.Rest();
+                return;
+            }
+            float hx = s.HoleX;
+            if (FxMath.Abs(at.x - hx) > WarmReach || at.y > s.MapY + WarmReach || at.y < s.LineY - 0.4f) continue;
+            float t = FxMath.Abs(at.x - hx) < InnerHalf ? (s.MapY - at.y) / LineDown : 0f;
+            if (t <= 0f) FloorSight.Rest();
+            else FloorSight.Draw(new Rect(hx - FloorHalf, s.MapY - FloorLong, FloorHalf * 2f, FloorLong), at, t, FxMath.V2(Cx + s.X - hx, Cy + s.Top - s.MapY));
             return;
         }
-        if (FxMath.Abs(at.x - hx) > WarmReach || at.y > HoleY + WarmReach || at.y < LineY - 0.4f) { FloorSight.Hide(); return; }
-        float t = FxMath.Abs(at.x - hx) < InnerHalf ? (HoleY - at.y) / (HoleY - LineY) : 0f;
-        if (t <= 0f) { FloorSight.Rest(); return; }
-        FloorSight.Draw(new Rect(hx - FloorHalf, HoleY - FloorLong, FloorHalf * 2f, FloorLong), at, t, FxMath.V2(Cx + StairX - hx, Cy + StairTop - HoleY));
+        FloorSight.Hide();
     }
 }

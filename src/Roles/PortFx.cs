@@ -184,6 +184,7 @@ public static class ViewScale
         {
             if (_shadow != q) { _shadow = q; _shadowBase = q.localScale; }
             q.localScale = _shadowBase * _k;
+            Terrain.ShadowView.Widen(Terrain.ShadowView.ByRole, _k);
         }
     }
 }

@@ -25,11 +25,12 @@ internal static class HangarSound
     private static readonly Loop[] Loops =
     {
         new() { Clip = "hangar_air", Vol = AirVol },
-        new() { Clip = "hangar_gen", X = -0.87f, Y = 0.6f, Range = 9f, Vol = GenVol },
+        new() { Clip = "hangar_gen", X = 5.38f, Y = -1.8f, Range = 9f, Vol = GenVol },
         new() { Clip = "hangar_core", X = 2.6f, Y = 2.2f, Range = 6.5f, Vol = CoreVol },
         new() { Clip = "hangar_wind", X = -9.07f, Y = -8.6f, Range = 13f, Vol = WindVol, Force = () => Hangar.Draught }, // 開いた発着口から吹き上げる風
         new() { Clip = "hangar_fall", X = -6f, Y = -5.5f, Range = 15f, Vol = FallVol, Force = () => AnnexDrops.Roar },
-        new() { Clip = "hangar_stream", X = Hangar.StreamAt.x, Y = Hangar.StreamAt.y, Range = 9f, Vol = StreamVol, Force = () => AnnexDrops.Stream },
+        new() { Clip = "hangar_stream", X = Hangar.StreamAt(0).x, Y = Hangar.StreamAt(0).y, Range = 9f, Vol = StreamVol, Force = () => AnnexDrops.Stream(0) },
+        new() { Clip = "hangar_stream", X = Hangar.StreamAt(1).x, Y = Hangar.StreamAt(1).y, Range = 9f, Vol = StreamVol, Force = () => AnnexDrops.Stream(1) },
     };
 
     private static ShipStatus _ship;
@@ -60,8 +61,11 @@ internal static class HangarSound
             Floor(grate, cx, cy, Hangar.GrateA),
             Floor(grate, cx, cy, Hangar.GrateB),
             Floor(grate, cx, cy, Hangar.StairArea),
+            Floor(grate, cx, cy, Hangar.Stair2Area),
+            Floor(plate, cx, cy, Hangar.EntryArea),
             Floor(plate, cx, cy, Hangar.WholeArea),
-            Floor(grate, 0f, 0f, Hangar.HoleArea),
+            Floor(grate, 0f, 0f, Hangar.HoleArea(0)),
+            Floor(grate, 0f, 0f, Hangar.HoleArea(1)),
         };
         var old = ship.AllStepWatchers;
         int n = old == null ? 0 : old.Length;
@@ -83,6 +87,8 @@ internal static class HangarSound
             Room(lobby, grate, cx, cy, Hangar.GrateA),
             Room(lobby, grate, cx, cy, Hangar.GrateB),
             Room(lobby, grate, cx, cy, Hangar.StairArea),
+            Room(lobby, grate, cx, cy, Hangar.Stair2Area),
+            Room(lobby, plate, cx, cy, Hangar.EntryArea),
             Room(lobby, plate, cx, cy, Hangar.DeckArea),
             Room(lobby, plate, cx, cy, Hangar.AisleArea),
         };
@@ -206,5 +212,5 @@ internal static class HangarSound
         foreach (var l in Loops) l.Src = null;
     }
 
-    internal static string Describe() => $"level={_level:0.00} air={Loops[0].QVol} gen={Loops[1].QVol} core={Loops[2].QVol} wind={Loops[3].QVol} fall={Loops[4].QVol} stream={Loops[5].QVol} floors={(_ship ? 1 : 0)}";
+    internal static string Describe() => $"level={_level:0.00} air={Loops[0].QVol} gen={Loops[1].QVol} core={Loops[2].QVol} wind={Loops[3].QVol} fall={Loops[4].QVol} stream={Loops[5].QVol}/{Loops[6].QVol} floors={(_ship ? 1 : 0)}";
 }

@@ -62,6 +62,27 @@ internal static class ShadowView
     // ズームを引いて影を外している間は写しを出さない (影のカメラの描き先は残るので、出すと絵が二重になる)
     internal static void SetShadowShown(bool on) => Shader.SetGlobalFloat(ShadowOnId, on ? 1f : 0f);
 
+    // 世界のカメラの広さを変えて影の板 (ShadowQuad) を伸縮する時は、影のカメラの写す広さも同じ倍率にする
+    // (板だけを伸縮すると、影の中の絵が拡大・縮小されて、視界の中の絵とずれて写る)。使い手ごとの倍率を掛け合わせる
+    internal const int ByRole = 0, ByLean = 1;
+    private static readonly float[] Wide = { 1f, 1f };
+    private static Camera _wideCam;
+    private static float _wideBase;
+
+    internal static void Widen(int by, float k)
+    {
+        if (Wide[by] == k) return;
+        Wide[by] = k;
+        if (!_wideCam)
+        {
+            var go = GameObject.Find("Main Camera/ShadowCamera");
+            _wideCam = go ? go.GetComponent<Camera>() : null;
+            if (!_wideCam) return;
+            _wideBase = _wideCam.orthographicSize;
+        }
+        _wideCam.orthographicSize = _wideBase * Wide[ByRole] * Wide[ByLean];
+    }
+
     internal static Material FireFloor => _floor ??= Shadowed(MrpBundle.FireFloorMaterial, 1f);
     internal static Material Flame => _flame ??= Shadowed(MrpBundle.FlameMaterial, 1f);
     internal static Material Water => _water ??= Shadowed(MrpBundle.WaterMaterial, 0.7f); // 水は少し透かす

@@ -12,7 +12,7 @@ namespace MoreRolesPlus.Roles;
 internal static class AnnexPlaces
 {
     // 本編の部屋の番号と重ならない番号
-    internal const SystemTypes None = SystemTypes.Hallway, Hangar = (SystemTypes)200, Hall = (SystemTypes)201;
+    internal const SystemTypes None = SystemTypes.Hallway, Hangar = (SystemTypes)200, Hall = (SystemTypes)201, Entry = (SystemTypes)202;
 
     private sealed class Place
     {
@@ -26,6 +26,7 @@ internal static class AnnexPlaces
     {
         Hangar => new Text("Place.Hangar"),
         Hall => new Text("Place.Hall"),
+        Entry => new Text("Place.Entry"),
         _ => null,
     };
 

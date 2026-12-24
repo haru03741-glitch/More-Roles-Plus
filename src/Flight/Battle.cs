@@ -815,8 +815,8 @@ internal static class Battle
         Plugin.Logger.LogInfo($"battle: start abyss={abyss} sec={sec}");
         _alarmAt = 0;
         var lp = PlayerControl.LocalPlayer;
-        // 格納庫から始まる人には、船内への道も同じ知らせで伝える
-        PortKit.Notice(new Text(Hangar.StartsHere(lp) ? "Hangar.Started" : "Battle.Started"));
+        // 格納庫と乗船口から始まる人には、船内への道も同じ知らせで伝える
+        PortKit.Notice(new Text(!Hangar.StartsHere(lp) ? "Battle.Started" : EntryRoom.Used ? "Entry.Started" : "Hangar.Started"));
         if (lp && lp.PlayerId == abyss)
         {
             MoveSpeed.Add(HuskKey, 0f, 9999f);

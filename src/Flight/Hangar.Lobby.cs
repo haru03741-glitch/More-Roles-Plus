@@ -54,7 +54,7 @@ internal static partial class Hangar
             var c = AmongUsClient.Instance;
             if (!c || !(c.AmHost || VersionCheck.HostSame) || !PlayerControl.LocalPlayer) return;
             if (!_lobbyWarm) { _lobbyWarm = true; LobbyWarm(); return; }
-            if (!_base || _things == null || !_glowArt || !_inArt || !DockReady) return;
+            if (!_base || _things == null || !_glowArt || !_inArt || !DockReady || !EntryRoom.Ready) return;
             LobbyBuild();
         }
         if (_lobbyShow < 1f)
@@ -63,6 +63,7 @@ internal static partial class Hangar
             foreach (var s in Lit) if (s) s.color = FxMath.Rgba(1f, 1f, 1f, _lobbyShow);
             foreach (var s in Voids) if (s) s.color = FxMath.Rgba(0f, 0f, 0f, _lobbyShow);
             if (_glow) _glow.color = FxMath.Rgba(1f, 1f, 1f, _lobbyShow);
+            EntryRoom.Show(_lobbyShow);
         }
         _lobbyTick++;
         if (_lobbyTick % 6 == 0) LobbyLook();
@@ -77,9 +78,8 @@ internal static partial class Hangar
     {
         Preload.Image("MapArt", "hangar_base", () => Base());
         Preload.Image("MapArt", "hangar_props", () => Cuts());
-        Preload.Image("MapArt", "hangar_stair", () => StairArt());
-        Preload.Image("MapArt", "hangar_floor", () => FloorArt());
-        Preload.Image("MapArt", "hangar_floor_front", () => FloorFrontArt());
+        StairWarm();
+        EntryRoom.Warm();
         DockWarm();
         Preload.Image("MapArt", "hangar_glow", () => GlowArt());
         Preload.Image("MapArt", "hangar_hatch_in", () => InArt());
@@ -103,6 +103,7 @@ internal static partial class Hangar
         foreach (var s in Lit) if (s) s.color = Color.clear;
         foreach (var s in Voids) if (s) s.color = Color.clear;
         if (_glow) _glow.color = Color.clear;
+        EntryRoom.Show(0f);
         // 停まっている船なので、噴射の炎は消す
         foreach (string n in new[] { "RightEngine", "LeftEngine" })
         {
@@ -112,6 +113,7 @@ internal static partial class Hangar
         HangarSound.LobbyFloors(_lobby, Cx, Cy);
         // 船の中は本編のロビーのままなので、名前が出るのは降りた先の床だけ
         static Rect Here(Rect r) => new(r.position + Origin, r.size);
+        Roles.AnnexPlaces.Add(Roles.AnnexPlaces.Entry, _lobbyRoot.transform, false, Here(EntryArea));
         Roles.AnnexPlaces.Add(Roles.AnnexPlaces.Hangar, _lobbyRoot.transform, false, Here(DeckArea), Here(AisleArea), Here(new Rect(DownX - StairHalf, AlcoveS, StairX - DownX + StairHalf * 2f, B - AlcoveS)));
         Plugin.Logger.LogInfo($"[Hangar] lobby built at=({Cx:0.00},{Cy:0.00})");
     }

@@ -234,8 +234,8 @@ internal static class OuterCity
         float yawDeg = _yaw * 57.29578f, pitch = -_pitch * 57.29578f * Follow, roll = _roll * 57.29578f * Follow;
         var body = Quaternion.Euler(pitch, yawDeg, roll);
         var view = body * ViewRest;
-        // 格納庫はマップの外にあるので、船の腹の真ん中から見下ろす
-        var o = Hangar.LocalInside ? Hangar.Origin : Vector2.zero;
+        // 格納庫はマップの外にあるので、船の真下の同じ所へ直して見下ろす
+        var o = Hangar.LocalInside ? Hangar.Origin - Hangar.UnderShip : Vector2.zero;
         float sx = (c.x - o.x) * ShipMotion.Nose * PerUnit, sy = (c.y - o.y) * PerUnit;
         // 船の中で見ている所の分だけ、前後と左右へずらす
         Vector3 at = _p + body * new Vector3(-sy, 0f, sx);

@@ -284,7 +284,7 @@ internal static class ShipSwap
     private static Vector2 _husk;
     private static bool _moveWhenArrived;
 
-    // 戦いが始まった (全員の端末で)。自分の元の所を控えてスケルドへ移る (小さな船で来たマップでは格納庫・エアシップでは食堂)。深淵は抜け殻の所 (husk = 足元) へ
+    // 戦いが始まった (全員の端末で)。自分の元の所を控えてスケルドへ移る (小さな船で来たマップでは格納庫・エアシップでは乗船口)。深淵は抜け殻の所 (husk = 足元) へ
     internal static void OnBattleStart(byte abyss, Vector2 husk)
     {
         if (!Needed) return;
@@ -308,8 +308,8 @@ internal static class ShipSwap
     {
         _moveWhenArrived = false;
         var lp = PlayerControl.LocalPlayer;
-        bool docked = Hangar.Used, walks = _away && Hangar.StartsHere(lp);
-        if (docked) Hangar.Begin(walks);
+        bool walks = _away && Hangar.StartsHere(lp);
+        if (Hangar.Used) Hangar.Begin(walks);
         if (lp && _away) Teleport.Self((lp.PlayerId == _abyss ? Husk() : walks ? Hangar.SpawnFoot(lp.PlayerId) : SpawnFoot(lp.PlayerId)) + new Vector2(0f, BodyLift));
         var c = AmongUsClient.Instance;
         if (!c || !c.AmHost) return;
