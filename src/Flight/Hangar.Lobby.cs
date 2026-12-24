@@ -78,6 +78,8 @@ internal static partial class Hangar
         Preload.Image("MapArt", "hangar_base", () => Base());
         Preload.Image("MapArt", "hangar_props", () => Cuts());
         Preload.Image("MapArt", "hangar_stair", () => StairArt());
+        Preload.Image("MapArt", "hangar_floor", () => FloorArt());
+        Preload.Image("MapArt", "hangar_floor_front", () => FloorFrontArt());
         DockWarm();
         Preload.Image("MapArt", "hangar_glow", () => GlowArt());
         Preload.Image("MapArt", "hangar_hatch_in", () => InArt());
@@ -108,12 +110,16 @@ internal static partial class Hangar
             if (e) e.gameObject.SetActive(false);
         }
         HangarSound.LobbyFloors(_lobby, Cx, Cy);
+        // 船の中は本編のロビーのままなので、名前が出るのは降りた先の床だけ
+        static Rect Here(Rect r) => new(r.position + Origin, r.size);
+        Roles.AnnexPlaces.Add(Roles.AnnexPlaces.Hangar, _lobbyRoot.transform, false, Here(DeckArea), Here(AisleArea), Here(new Rect(DownX - StairHalf, AlcoveS, StairX - DownX + StairHalf * 2f, B - AlcoveS)));
         Plugin.Logger.LogInfo($"[Hangar] lobby built at=({Cx:0.00},{Cy:0.00})");
     }
 
     private static void LobbyEnd()
     {
         CityLens.Close(CityOwner);
+        Roles.AnnexPlaces.Remove(_lobbyRoot ? _lobbyRoot.transform : null);
         if (_lobbyRoot) Object.Destroy(_lobbyRoot);
         _lobbyRoot = null;
         _cityQuad = null;

@@ -25,7 +25,8 @@ internal static partial class Hangar
     private static bool _floorOpen;
     private static float _floorT;
     private static int _floorFrame = -1, _lookTick;
-    private static Sprite _floorFront, _stairArt, _underArt;
+    private static Sprite _floorFront, _stairArt, _underArt, _lightArt, _underLight, _beamArt;
+    private static SpriteRenderer _upSr, _light, _beam, _holeLight; // 格納庫の側から見た昇降口・上の階から差す光 (段に落ちる光・空気の筋)・倉庫の穴の中の段に落ちる光
     private static Sprite[] _floors;
 
     // 昇降口の前 (足元)
@@ -52,8 +53,37 @@ internal static partial class Hangar
     // そのうち、倉庫の床の穴から見える所
     private static Sprite UnderArt()
     {
-        if (_underArt || !StairArt()) return _underArt;
-        return _underArt = Cut(StairArt().texture, (StairX - FloorHalf - StairArtX) * Ppu, (StairArtY - StairTop) * Ppu, FloorHalf * 2f * Ppu, FloorLong * Ppu, new Vector2(0.5f, 1f));
+        return _underArt ? _underArt : _underArt = UnderCut(StairArt());
+    }
+
+    // 上の階から差す光。段に落ちる光と空気の筋 (どちらも階段の絵と同じ枠)
+    private static Sprite LightArt() => _lightArt ? _lightArt : _lightArt = ButtonIcons.Decode("MapArt", "hangar_light", Ppu, new Vector2(0f, 1f));
+    private static Sprite BeamArt() => _beamArt ? _beamArt : _beamArt = ButtonIcons.Decode("MapArt", "hangar_beam", Ppu, new Vector2(0f, 1f));
+
+    private static Sprite UnderCut(Sprite whole) => whole
+        ? Cut(whole.texture, (StairX - FloorHalf - StairArtX) * Ppu, (StairArtY - StairTop) * Ppu, FloorHalf * 2f * Ppu, FloorLong * Ppu, new Vector2(0.5f, 1f))
+        : null;
+
+    // 格納庫の側の昇降口: 倉庫の床にあるのと同じ物を、同じ所に重なるよう階段の上に置く (どちらの階から見ても同じ開き方)。
+    // 巻き取りの胴は頭の上にあるので、くぐる人の手前に描く
+    private static void UpperHatch(Transform root, Material mat)
+    {
+        Lit.Add(_upSr = Put(root, "MrpHangarUpperHatch", FloorArt()?[FloorFrameNow], StairX, StairTop, FloorZ - 0.0025f, ShipLayer, mat));
+        Lit.Add(Put(root, "MrpHangarUpperFront", FloorFrontArt(), StairX, StairTop, (Cy + AlcoveS) / 1000f, ShipLayer, mat));
+        _light = Put(root, "MrpHangarSkyLight", LightArt(), StairArtX, StairArtY, FloorZ - 0.0022f, ShipLayer, mat);
+        _beam = Put(root, "MrpHangarSkyBeam", BeamArt(), StairArtX, StairArtY, GlowZ, 0, null);
+        _beam.sortingOrder = GlowOrder;
+        ShineSky();
+    }
+
+    private static int FloorFrameNow => (int)(Smooth(_floorT) * (FloorFrames - 1) + 0.5f);
+
+    private static void ShineSky()
+    {
+        var c = FxMath.Rgba(1f, 1f, 1f, Smooth(_floorT));
+        if (_light) _light.color = c;
+        if (_beam) _beam.color = c;
+        if (_holeLight) _holeLight.color = c;
     }
 
     private static void FloorBuild()
@@ -63,6 +93,8 @@ internal static partial class Hangar
         var mat = FuneralHall.ShipRoomMaterial();
         _floor = FxRoot.New("MrpHangarFloorHatch", ShipLayer);
         FloorPart("MrpHangarFloorUnder", x, FloorArtZ + 0.01f, mat).sprite = UnderArt();
+        _holeLight = FloorPart("MrpHangarFloorLight", x, FloorArtZ + 0.005f, mat);
+        _holeLight.sprite = _underLight ? _underLight : _underLight = UnderCut(LightArt());
         _floorSr = FloorPart("MrpHangarFloorArt", x, FloorArtZ, mat);
         FloorPart("MrpHangarFloorFront", x, (HoleY + FrontY + BodyLift) / 1000f, mat).sprite = FloorFrontArt();
         var solid = FxRoot.New("MrpAnnexBoundary", ShipLayer, _floor.transform);
@@ -119,10 +151,13 @@ internal static partial class Hangar
 
     private static void ShowFloor()
     {
-        int f = (int)(Smooth(_floorT) * (FloorFrames - 1) + 0.5f);
+        ShineSky();
+        int f = FloorFrameNow;
         if (f == _floorFrame) return;
         _floorFrame = f;
-        _floorSr.sprite = FloorArt()?[f];
+        var art = FloorArt()?[f];
+        _floorSr.sprite = art;
+        if (_upSr) _upSr.sprite = art;
     }
 
     private static bool SomeoneNear()

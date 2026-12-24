@@ -128,6 +128,7 @@ internal static partial class FuneralHall
             Vision = 0.75f, Build = build, View = View, HoldsCritical = true,
             OpenSeconds = OpenSeconds, CloseSeconds = CloseSeconds, CloseReturn = CloseReturn,
             Reveal = Reveal, Frame = Frame, Passed = Passed, Damaged = OnDamaged, Cut = true, CutIn = "hall_form", CutOut = "hall_melt",
+            Place = AnnexPlaces.Hall,
             FrontZ = FloorZ - 0.02f, // 全景・水面・赤い全景 (FloorZ - 0.01 まで) の手前・人の奥
         };
         venue.Rooms = new Vector2[] { default, new Vector2(EmptyDx, 0f) };

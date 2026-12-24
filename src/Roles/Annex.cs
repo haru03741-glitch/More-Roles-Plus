@@ -61,6 +61,8 @@ internal static class Annex
         public bool OwnerExit;
         public bool ExitOnly;                    // 入り口は出る時にだけ使う (外から越えても入らない)
         public float ExitStep = OutStep;         // 外へ戻す時に置く所 (入り口の線の外へこれだけ)
+        public SystemTypes Place;                // 部屋の名前 (AnnexPlaces の番号・None なら名前なし)
+        public System.Func<Vector2, Vector2> OnMap; // 中の点を地図に置く船の位置 (空間が地図に描いてある時)。null = つながる入り口の部屋に置く
     }
 
     internal const byte OwnerDoor = 255; // 入り口を通らずに置かれた人 (使い手が運んだ人)
@@ -226,7 +228,7 @@ internal static class Annex
     internal static string Describe()
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append($"water[{AnnexWater.Describe()} art {AnnexWaterArt.Describe()}] open={_open} phase={_phase} localIn={_localIn} room={LocalRoom} door={_localDoor} passes={Passes} doors={Doors.Count} pending={_placePending} melt[{ScreenMelt.Describe()}]");
+        sb.Append($"place[{AnnexPlaces.Describe()}] water[{AnnexWater.Describe()} art {AnnexWaterArt.Describe()}] open={_open} phase={_phase} localIn={_localIn} room={LocalRoom} door={_localDoor} passes={Passes} doors={Doors.Count} pending={_placePending} melt[{ScreenMelt.Describe()}]");
         foreach (var d in Doors) sb.Append($" [{d.X:F2},{d.Y:F2} dir={d.Dir} half={d.Half:F2} room={d.Room} group={d.Group}]");
         foreach (var kv in Inside) sb.Append($" in:{kv.Key}@{kv.Value}");
         return sb.ToString();
@@ -354,6 +356,9 @@ internal static class Annex
         _root = FxRoot.New("MrpAnnex");
         RoleState.Match.Bind(_root);
         venue.Build?.Invoke(_root.transform, Doors);
+        if (venue.Place != AnnexPlaces.None)
+            foreach (var o in venue.Rooms)
+                AnnexPlaces.Add(venue.Place, _root.transform, venue.OnMap != null, new Rect(venue.X + o.x - venue.HalfW, venue.Y + o.y - venue.HalfH, venue.HalfW * 2f, venue.HalfH * 2f));
         _phase = venue.OpenSeconds > 0f ? Phase.Opening : Phase.Open;
         _phaseT = Time.time;
         Show(venue, _phase == Phase.Opening ? 0f : 1f, false);
@@ -402,7 +407,7 @@ internal static class Annex
         _placePending = false;
         ScreenMelt.Release();
         Inside.Clear();
-        if (_root) Object.Destroy(_root);
+        if (_root) { AnnexPlaces.Remove(_root.transform); Object.Destroy(_root); }
         _root = null;
         Doors.Clear();
         AnnexWater.Reset();
@@ -614,12 +619,13 @@ internal static class Annex
         catch (System.Exception e) { if (!_frameFailed) Plugin.Logger.LogError($"Annex.View: {e}"); _frameFailed = true; }
     }
 
-    // 空間の中にいる人を地図などの船の座標で置く時の位置 = 空間へつながる入り口の部屋 (入り口の真ん中)。
+    // 空間の中にいる人を地図などの船の座標で置く時の位置 = 空間へつながる入り口の部屋 (入り口の真ん中。地図に描いてある空間ならその絵の上)。
     // 空間はマップの外にあるので、そのままでは地図の印が地図の外へ出る
     internal static bool MapPoint(out Vector2 at)
     {
         at = default;
         if (!_localIn || Doors.Count == 0) return false;
+        if (_venue?.OnMap != null) { at = _venue.OnMap(PlayerControl.LocalPlayer.GetTruePosition()); return true; }
         byte group = _localDoor < Doors.Count ? Doors[_localDoor].Group : Doors[0].Group;
         return DoorsMid(group, _localRoom, out at);
     }
@@ -629,6 +635,9 @@ internal static class Annex
     {
         at = default;
         if (!Inside.TryGetValue(id, out byte door) || Doors.Count == 0) return false;
+        if (_venue?.OnMap != null)
+            foreach (var p in PlayerControl.AllPlayerControls)
+                if (p && p.PlayerId == id) { at = _venue.OnMap(p.GetTruePosition()); return true; }
         var d = door < Doors.Count ? Doors[door] : Doors[0];
         return DoorsMid(d.Group, d.Room, out at);
     }
@@ -639,6 +648,7 @@ internal static class Annex
         at = default;
         if (Doors.Count == 0 || !InArea(p.x, p.y)) return false;
         int room = _venue != null ? RoomAt(_venue, p.x, p.y) : -1;
+        if (room >= 0 && _venue.OnMap != null) { at = _venue.OnMap(p); return true; }
         foreach (var d in Doors)
             if (room < 0 || d.Room == room) return DoorsMid(d.Group, d.Room, out at);
         return DoorsMid(Doors[0].Group, Doors[0].Room, out at);
@@ -977,7 +987,7 @@ internal static class Annex
     }
 }
 
-// 地図: 空間の中にいる間、自分の印を空間へつながる部屋に置く (本編は毎 tick 足元の位置から置き直す)
+// 地図: 空間の中にいる間、自分の印を空間へつながる部屋 (地図に描いてある空間ならその絵の上) に置く (本編は毎 tick 足元の位置から置き直す)
 [HarmonyLib.HarmonyPatch(typeof(MapBehaviour), nameof(MapBehaviour.FixedUpdate))]
 internal static class AnnexMapPatch
 {
@@ -991,5 +1001,15 @@ internal static class AnnexMapPatch
         var t = __instance.HerePoint.transform;
         float z = t.localPosition.z;
         t.localPosition = FxMath.V3(at.x / (scale * sign), at.y / scale, z);
+    }
+}
+
+// 会議の間の地図は、本編が会議の始まりに覚えた「それまでいた所」に印を置く。空間の中にいた人はその場所の地図の点へ直して覚えさせる
+[HarmonyLib.HarmonyPatch(typeof(MapBehaviour), nameof(MapBehaviour.SetPreMeetingPosition))]
+internal static class AnnexPreMeetingPatch
+{
+    public static void Prefix(ref Vector3 preMeetingPosition)
+    {
+        if (Annex.MapPointAt(FxMath.V2(preMeetingPosition.x, preMeetingPosition.y), out var at)) preMeetingPosition = FxMath.V3(at.x, at.y, preMeetingPosition.z);
     }
 }
