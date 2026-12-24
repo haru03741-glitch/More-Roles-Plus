@@ -590,7 +590,7 @@ internal static class TimeRewind
         if (RoleState.Of(sender) is not Crew.Rewinder rw) return;
         long now = Environment.TickCount64;
         // 回数と待ち時間を数えるのは、戻すと決まった時だけ
-        if (now - _hostLastGo < MinGapMs || _playing || MeetingHud.Instance || (Flight.Battle.Active ? BattleFrozen : Impostor.Abyss.RiteOn || Flight.FilmKit.On) || _count == 0 || !rw.HostAllows()) return;
+        if (now - _hostLastGo < MinGapMs || _playing || MeetingHud.Instance || (Flight.Battle.Active ? BattleFrozen : Impostor.Abyss.RiteOn || Flight.FilmKit.On || Flight.Voyage.On) || _count == 0 || !rw.HostAllows()) return;
         _hostLastGo = now;
         float max = Crew.Rewinder.Seconds;
         float back = seconds == 0 ? max : Math.Clamp(seconds, Crew.Rewinder.MinSeconds, max);
@@ -599,8 +599,8 @@ internal static class TimeRewind
 
     private static void HostGo(float seconds)
     {
-        // 戦いの間は、戦いが始まってからの記録より前へは戻さない (地形だけが始まりを越えて戻らないように、秒数の側を縮める)
-        if (Flight.Battle.Active) seconds = Math.Min(seconds, Span);
+        // 人の記録 (会議・儀式・戦いの境目で捨てる) より前へは戻さない。地形は別に長く控えているので、そのままだと地形だけが境目を越えて戻る
+        seconds = Math.Min(seconds, Span);
         ushort back = (ushort)Math.Clamp((int)(seconds * 1000f), 0, 60000);
         HostLists(Environment.TickCount64 - back, out var revive, out var gone);
         int at = Find(Environment.TickCount64 - back);
