@@ -204,6 +204,8 @@ internal static class ShipSwap
     private static void OnEnd()
     {
         if (!Active) return;
+        LeaveVent();
+        if (Minigame.Instance) Minigame.Instance.Close(); // スケルドの台の画面 (監視カメラ・タスクなど) を開いたまま元のマップへ戻さない
         Hangar.End();
         var home = _home;
         if (_swapped)
@@ -244,6 +246,15 @@ internal static class ShipSwap
         // 映像が先に終わって「戻す」を待っていた客は、船が戻ってから元の所へ
         if (_returnWhenEnded) { _returnWhenEnded = false; GoBack(); }
         Plugin.Logger.LogInfo("[ShipSwap] end");
+    }
+
+    // 替えた船のベントの中にいる人を、船がまだある間に出す (入ったまま戻ると、元の船の同じ番号のベントの中にいる扱いになる)
+    private static void LeaveVent()
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp || !lp.inVent || !lp.MyPhysics) return;
+        int vent = TimeRewind.VentOf(lp);
+        if (vent >= 0) lp.MyPhysics.RpcExitVent(vent);
     }
 
     // 本編の地図は初めて開いた時の船の絵で 1 度だけ作られ、船が替わっても使い回される。
