@@ -24,11 +24,13 @@ internal static unsafe class Hide
     internal static bool Wanted = true;
     internal static float TotalSec = 35f;       // 誰も動かなくても見つかるまで
     internal static float SafeSec = 8f;         // 始まりから、見つからないと決めてある秒
-    internal static float OpenSec = 3f, BlinkSec = 2f, WarnSec = 0.6f; // 見開いていられる秒・次までの秒・見開き切るまで (予告)
+    internal static float OpenSec = 3f, BlinkSec = 1.2f, WarnSec = 0.18f; // 見開いていられる秒・次までの秒・見開き切るまで
+    internal static float CountMin = 1.6f, CountMax = 2.6f, FeintSec = 0.6f; // 見開く前にサイレンが巻き上がる秒 (毎回変わる)・途中でやめた後の秒
     internal static float MissSec = 4f, DustSec = 6f;   // 違う棟を崩した時に動けない秒・土煙でその方角を照らせない秒
     internal static float RootSec = 1.5f, StainSec = 20f; // 動いた人が足を取られる秒・花びらが体に残る秒
     internal static float AmbushIn = 5f, AmbushLong = 3f, AmbushShort = 1.5f, AmbushMul = 1.5f;
     internal static float ChaseCap = 0.15f, ChaseFree = 12f; // 逃げる間に減る船体の上限 (満タンに対する割合)・空席の傷みが始まるまで
+    private const float CoughGap = 4f;          // 人が漏らしてから、船が咳き込むまでの最短
     private const float Slack = 0.4f;           // 照らされてから数え始めるまで (届くまでの遅れの分)
     private const float ConeCos = 0.94f;        // 光の扇の半分の角 (約 20 度)
     private const float BehindLine = 70f;       // 棟を崩した線が船からここまで外れていても見つかる
@@ -71,6 +73,13 @@ internal static unsafe class Hide
     // 化物の人 → 全員: 違う棟を崩した (その方角は土煙でしばらく照らせない)
     private static readonly RemoteCall<ushort> MissCall = new("Hide.Miss", Route.Anyone,
         (w, v) => w.Write(v), r => r.ReadUInt16(), (s, v) => { if (s && s.PlayerId == Battle.AbyssId) OnMiss(v); }, perSecond: 2);
+    // 化物の人 → 全員: 見開く前の数えが始まった (ミリ秒・0 = 途中でやめた)
+    private static readonly RemoteCall<ushort> CountCall = new("Hide.Count", Route.Anyone,
+        (w, v) => w.Write(v), r => r.ReadUInt16(), (s, v) =>
+        {
+            if (!s || s.PlayerId != Battle.AbyssId || !Hidden) return;
+            if (v == 0) HideShow.Cancel(); else HideShow.Count(Math.Min(v, (ushort)5000) / 1000f);
+        }, perSecond: 6);
     // 化物の人 → 全員: 逃げる船の姿 (位置 ×10・向き・上下・傾き)
     private static readonly RemoteCall<(short x, short y, short z, ushort yaw, sbyte pitch, sbyte roll)> ShipCall = new("Hide.Ship", Route.Anyone,
         (w, m) => { w.Write((ushort)m.x); w.Write((ushort)m.y); w.Write((ushort)m.z); w.Write(m.yaw); w.Write(m.pitch); w.Write(m.roll); },
@@ -100,6 +109,7 @@ internal static unsafe class Hide
         _spot = UnityEngine.Random.Range(0, Spots.Length);
         _nextCough = _t0 + Walk + TotalSec / Steps;
         SendState(0);
+        HideShow.SetLeft(Steps, Left);
     }
 
     // 格納庫や乗船口から始まる時は、船内へ上がるまでの分だけ全部を後ろへずらす
@@ -121,7 +131,8 @@ internal static unsafe class Hide
         _ambLevel = 0; _ambUntil = _ambEnd = 0;
         _litSince = -1; _moved = false; _usedOpening = _paused = false;
         _missUntil = _missDustUntil = 0;
-        _openUntil = _openNext = 0;
+        _openUntil = _openNext = _countEnd = 0;
+        HideShow.Clear();
         _jaw = 0f; _shown = -1f;
         _hasShip = false;
         DropShip();
@@ -155,6 +166,8 @@ internal static unsafe class Hide
     {
         double now = FlightWire.Mono();
         if (was == Step.Hidden && Now == Step.Hidden && Left < left0) Leaked();
+        if (Now == Step.Hidden) HideShow.SetLeft(Steps, Left);
+        else if (was == Step.Hidden) HideShow.LeaveEye(Now == Step.Chase);
         if (was == Step.Hidden && Now != Step.Hidden)
         {
             Battle.StartClock();      // ここから残り時間が動く
@@ -168,7 +181,6 @@ internal static unsafe class Hide
             _hasShip = false;
             Hearing.Self("abyss_rage", Battle.LocalIsAbyss ? 0.8f : 0.5f);
             Hearing.Self("ship_lurch_creak", 0.8f);
-            PortKit.Notice(new Text(Battle.LocalIsAbyss ? "Hide.FoundAbyss" : "Hide.FoundCrew"));
         }
         if (was != Step.Off && Now == Step.Off)
         {
@@ -225,6 +237,7 @@ internal static unsafe class Hide
         _usedOpening = true;
         _mask |= bit;
         HostDrop(now, p.PlayerId);
+        _nextCough = Math.Max(_nextCough, now + CoughGap); // 動いた人の直後に船の咳が重なって、目が 2 段いっぺんに開かないように
     }
 
     // 段を 1 つ進める。始まってすぐは最後の 1 段を残す
@@ -347,7 +360,7 @@ internal static unsafe class Hide
 
     // 化物の人の手元 (Monster.TickLocal の代わり)。攻撃を押している間は目を見開き、大技のボタンで狙った棟を崩す。
     // 口の開きを返す (技は出さない)
-    private static double _openUntil, _openNext;
+    private static double _openUntil, _openNext, _countEnd;
     private static float _jaw;
     private static bool _firePrev;
     internal static float FlowerTick(IntPtr world, int local, ref FlightNative.Input input, float dt)
@@ -355,12 +368,22 @@ internal static unsafe class Hide
         double now = FlightWire.Mono();
         bool fire = input.Fire != 0;
         bool heavy = Rites.TakePress();
+        // 会議の間は探せない (数えの途中なら、やめた扱いにする)
+        if (MeetingHud.Instance || ExileController.Instance) fire = heavy = false;
         input.Fire = 0; input.Dodge = 0; input.UTurn = 0; input.Boost = 0;
         bool stuck = now < _missUntil;
-        if (fire && !_firePrev && !stuck && now >= _openNext && now >= _openUntil)
+        // 押すと数え始め、数え切ると目が開く。数えている途中で離せば、見開かずにやめられる
+        if (fire && !_firePrev && !stuck && _countEnd <= 0 && now >= _openNext && now >= _openUntil)
         {
-            _openUntil = now + OpenSec + WarnSec;
-            Hearing.Self("retreat_look", 0.7f);
+            float len = CountMin + UnityEngine.Random.value * (CountMax - CountMin);
+            _countEnd = now + len;
+            CountCall.Send((ushort)(len * 1000f));
+            HideShow.Count(len);
+        }
+        if (_countEnd > 0)
+        {
+            if (stuck || !fire || now > _countEnd + 0.5) { _countEnd = 0; _openNext = now + FeintSec; CountCall.Send(0); HideShow.Cancel(); }
+            else if (now >= _countEnd) { _countEnd = 0; _openUntil = now + OpenSec + WarnSec; Hearing.Self("retreat_look", 0.6f); }
         }
         _firePrev = fire;
         // 離すか、開いていられる秒が過ぎたら閉じる
@@ -413,7 +436,6 @@ internal static unsafe class Hide
         ushort v = (ushort)(Wrap01(MathF.Atan2(hit.x, hit.z) / (2f * MathF.PI)) * 65535f);
         MissCall.Send(v);
         OnMiss(v);
-        PortKit.Notice(new Text("Hide.Miss"));
     }
 
     private static float Wrap01(float v) => v - MathF.Floor(v);
@@ -438,48 +460,39 @@ internal static unsafe class Hide
         return d.x * d.x + d.y * d.y > 0.04f;
     }
 
-    private static float _flashAt, _textAt;
+    private static float _textAt;
     private static int _textKey = -1;
     // 毎フレーム (全員・Battle.Tick から)
     internal static void Tick(float dt)
     {
         TickStains();
-        if (!On) return;
+        if (!On) { HideShow.Tick(dt, false, false, false); return; }
         double now = FlightWire.Mono();
         bool look = LookOf(out float yaw, out float jaw);
         if (Hidden && !MeetingHud.Instance)
         {
             Battle.HoldClock();
             // 目の光は全員の街 (3D と、船の外の街) に出る
-            if (look) ShowLight(yaw, jaw, 1f, ConeCos); else ShowLight(0f, 0f, 1f, 0f);
+            // 数えている間の花の人には、これから照らす向きが細い筋で見える
+            int beat = Battle.LocalIsAbyss ? HideShow.BeatNow : 0;
+            if (look && beat > 0 && jaw < 0.05f) ShowLight(yaw, 0.40f + 0.014f * beat + 0.16f * HideShow.Pulse, 1f, 0.9985f - 0.0012f * beat);
+            else if (look) ShowLight(yaw, jaw, 1f, ConeCos); else ShowLight(0f, 0f, 1f, 0f);
             if (Battle.LocalIsAbyss) ShowHush(Steps - Left);
         }
         var lp = PlayerControl.LocalPlayer;
         bool faces = Hidden && look && !MeetingHud.Instance && Faces(yaw, ConeCos) && !Dusty(yaw);
         bool lit = faces && jaw >= LitOpen;
         LocalLit = lit;
+        HideShow.Tick(dt, Hidden, look && jaw >= 0.5f, lit);
         if (!Battle.LocalIsAbyss && lp && Hidden)
         {
-            // 予告: 照らされる直前に窓が沈む
-            if (faces && !lit && jaw > 0.08f && Time.time >= _flashAt && _litSince < 0)
-            {
-                _flashAt = Time.time + 1.2f;
-                Hearing.Self("battle_hull_creak", 0.8f, 0.8f);
-                if (Menu.ClientOptions.SabotageFlash.Value && !Arena.Active) PortKit.Flash(new Color(0f, 0f, 0f, 0.45f), WarnSec + 0.2f);
-            }
             if (lit)
             {
-                if (_litSince < 0) { _litSince = now; _moved = false; _flashAt = 0f; Hearing.Self("abyss_presence", 0.8f); }
-                if (Menu.ClientOptions.SabotageFlash.Value && !Arena.Active && Time.time >= _flashAt)
-                {
-                    _flashAt = Time.time + 0.45f;
-                    PortKit.Flash(new Color(0.75f, 0.03f, 0.02f, 0.30f), 0.9f);
-                }
+                if (_litSince < 0) { _litSince = now; _moved = false; }
                 if (!_moved && now - _litSince >= Slack && Counts(lp) && Moving(lp))
                 {
                     _moved = true;
                     MoveSpeed.Add(RootKey, 0f, RootSec);
-                    Hearing.Self("noise_flt_root_grab", 0.8f);
                     MovedCall.Send(0);
                 }
                 // 足を取られ終わってまた動けば、もう一度取られる (段は進まない)
@@ -487,18 +500,18 @@ internal static unsafe class Hide
             }
             else _litSince = -1;
         }
-        // 字は 0.2 秒ごと (照らされ始めた時と、段が変わった時はすぐ)
-        int key = (lit ? 1 : 0) | (faces && jaw > 0.08f ? 2 : 0) | (int)Now << 2 | Left << 4;
+        // 字は 0.2 秒ごと (段が変わった時はすぐ)
+        int key = (int)Now | Left << 2;
         if (key == _textKey && Time.time < _textAt) return;
         _textKey = key;
         _textAt = Time.time + 0.2f;
-        TickNotice(lit, faces && jaw > 0.08f);
+        TickNotice();
         TickCaption(now);
     }
 
     private static void Leaked()
     {
-        if (Battle.LocalIsAbyss) Hearing.Self("retreat_call", 0.35f);
+        if (Battle.LocalIsAbyss) { Hearing.Self("retreat_call", 0.35f); _hushAt = Time.time; }
         else { Hearing.Self("flight_bank_1", 0.7f, 0.7f); ShipMotion.Jolt(0f, 1f, 0.35f); }
     }
 
@@ -518,15 +531,18 @@ internal static unsafe class Hide
 
     // 気配が漏れるほど、揺らぐ範囲が狭くなる (化物の人の画面だけ)。真ん中は段ごとにずらし、範囲の真ん中が答えにならないようにする
     private static int _hush = -1;
+    private static float _hushAt = -9f, _hushFlare;
     private static void ShowHush(int n)
     {
         int key = n <= 0 ? 0 : n * 16 + _spot;
-        if (key == _hush) return;
-        _hush = key;
+        // 漏れた瞬間は、船のいるあたりが強く光ってから落ち着く
+        float flare = FxMath.Clamp01(1f - (Time.time - _hushAt) / 1.3f);
+        if (key == _hush && flare <= 0f && _hushFlare <= 0f) return;
+        _hush = key; _hushFlare = flare;
         if (n <= 0) { Shader.SetGlobalVector(HushId, Vector4.zero); return; }
         HushArea(n, out float x, out float z, out float r);
         var o = Arena.OriginPos;
-        Shader.SetGlobalVector(HushId, new Vector4(o.x + x, o.z + z, r, 0.92f));
+        Shader.SetGlobalVector(HushId, new Vector4(o.x + x, o.z + z, r, 0.92f + 2.6f * flare * flare));
     }
     private static void HushArea(int n, out float x, out float z, out float r)
     {
@@ -667,6 +683,7 @@ internal static unsafe class Hide
         var p = PortKit.ById(id);
         if (!p) return;
         var s = Stains.Find(x => x.P == p);
+        HideShow.Caught(p);
         if (s != null) { s.Until = Time.time + StainSec; return; }
         s = new Stain { P = p, Until = Time.time + StainSec };
         for (int i = 0; i < 9; i++)
@@ -685,7 +702,6 @@ internal static unsafe class Hide
             s.Bits.Add((r, go.transform, pos));
         }
         Stains.Add(s);
-        if (p.AmOwner) PortKit.Notice(new Text("Hide.Stained"));
     }
 
     private static void TickStains()
@@ -730,7 +746,8 @@ internal static unsafe class Hide
     private static Lifespan _noticeLife;
     private static TaskNotice _notice;
     private static string _noticeText;
-    private static void TickNotice(bool lit, bool warn)
+    private const float TextSec = 7f; // 案内の字を出しておく秒
+    private static void TickNotice()
     {
         if (Battle.LocalIsAbyss) return;
         if (_notice == null || _noticeLife == null || _noticeLife.IsDead)
@@ -739,8 +756,9 @@ internal static unsafe class Hide
             _notice = new TaskNotice(_noticeLife, new Color(1f, 0.45f, 0.4f));
             _noticeText = null;
         }
-        bool show = !Arena.Active;
-        string s = Chasing ? new Text("Hide.LineChase") : new Text(lit ? "Hide.LineLit" : warn ? "Hide.LineWarn" : "Hide.LineHidden").With("n", Steps - Left).With("max", Steps);
+        // 隠れている間に出すのは、始めの行き先だけ (止まる・動くは音と灯りで分かる)
+        bool show = !Arena.Active && (Chasing || FlightWire.Mono() - _t0 < TextSec + Walk);
+        string s = Chasing ? new Text("Hide.LineChase") : new Text("Hide.LineHidden");
         if (s != _noticeText || !show) { _noticeText = s; _notice.Set(show, s); }
         else _notice.Keep(show);
     }
@@ -757,8 +775,8 @@ internal static unsafe class Hide
         string s = MeetingHud.Instance ? "" // 同じ所に会議中の字が出る
             : Chasing ? now - _chaseAt < 6.0 ? new Text("Hide.CapChase") : ""
             : now < _missUntil ? new Text("Hide.CapMiss")
-            : now - _t0 < SafeSec + Walk ? new Text("Hide.CapStart").With("n", Steps - Left).With("max", Steps)
-            : new Text("Hide.Cap").With("n", Steps - Left).With("max", Steps);
+            : now - _t0 < TextSec ? new Text("Hide.CapStart")
+            : now - _t0 >= SafeSec + Walk && now - _t0 < SafeSec + Walk + TextSec ? new Text("Hide.Cap") : "";
         if (s != _captionText) _caption.text = _captionText = s;
     }
 
@@ -773,7 +791,7 @@ internal static unsafe class Hide
 
     // ---- 確認用 ----
     internal static string Stat() => $"hide {Now} spot={_spot} left={Left}/{Steps} mask={_mask:X} t={(On ? FlightWire.Mono() - _t0 : 0):0.0} lit={LocalLit} jaw={(LookOf(out float y, out float j) ? j : -1):0.00} yaw={y * 57.3f:0} " +
-        $"bearing={MathF.Atan2(Spots[_spot].x, Spots[_spot].z) * 57.3f:0} ship={(_hasShip ? $"{_sp.x:0},{_sp.y:0},{_sp.z:0}" : "-")} slot={_slot} amb={_ambLevel} stains={Stains.Count} tell={(HasMovers ? _moversToTell : 0)} judge={JudgeText()}";
+        $"bearing={MathF.Atan2(Spots[_spot].x, Spots[_spot].z) * 57.3f:0} ship={(_hasShip ? $"{_sp.x:0},{_sp.y:0},{_sp.z:0}" : "-")} slot={_slot} amb={_ambLevel} stains={Stains.Count} tell={(HasMovers ? _moversToTell : 0)} judge={JudgeText()} {HideShow.Stat()}";
     private static string JudgeText()
     {
         if (!Hidden || !Battle.LocalIsAbyss || !Arena.AimLine(out var f, out var d)) return "-";
@@ -809,7 +827,7 @@ internal static unsafe class Hide
             input.Pitch = Math.Clamp((_botPitch - MathF.Asin(Math.Clamp(2f * (q.w * q.x - q.y * q.z) * -1f, -1f, 1f))) * 4f, -1f, 1f);
         }
         input.Yaw = Math.Clamp(d * 4f, -1f, 1f);
-        input.Fire = MathF.Abs(d) < 0.12f && (Chasing ? now % 6.0 < 2.6 : now % 6.0 < 3.8) ? 1 : 0;
+        input.Fire = MathF.Abs(d) < 0.12f && (Chasing ? now % 6.0 < 2.6 : now % 8.0 < 6.2) ? 1 : 0;
     }
     internal static void DebugSpot(int k) { if (AmHost && Hidden) { _spot = Math.Clamp(k, 0, Spots.Length - 1); SendState(0); } }
     internal static void DebugDrop() { if (AmHost) HostDrop(FlightWire.Mono(), -2); }

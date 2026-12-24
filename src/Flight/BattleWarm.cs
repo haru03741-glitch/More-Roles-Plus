@@ -15,9 +15,11 @@ internal static class BattleWarm
         // 映像 (3D に入った瞬間から鳴る物が先)
         "abyss_presence", "flight_turn_loop", "abyss_body", "abyss_turn", "flight_bank_1", "flight_bank_2", "abyss_bite", "abyss_bite_m",
         "abyss_quake_m", "grip_stop", "retreat_look",
+        // 隠れる段
+        "hide_siren_up", "hide_alarm", "hide_siren_down", "hide_caught", "rite_roots_burst", "rite_orin",
         // 戦い
         "abyss_charge", "abyss_beam", "abyss_beam_arc", "abyss_rage", "abyss_cut", "abyss_flinch", "hull_groan", "grip_lift", "grip_slide", "bloom_higan",
-        "bloom_kiku", "bloom_sange", "rite_orin", "rite_roots_crawl", "rite_roots_burst", "rite_curtain_fall", "rite_curtain_close", "rite_coffin_gather",
+        "bloom_kiku", "bloom_sange", "rite_roots_crawl", "rite_curtain_fall", "rite_curtain_close", "rite_coffin_gather",
         "rite_coffin_seal", "rite_procession_form", "rite_procession_march", "retreat_call",
     };
 

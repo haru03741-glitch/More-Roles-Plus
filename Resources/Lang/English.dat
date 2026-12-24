@@ -2713,21 +2713,15 @@ Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow 
 Entry.Started: Alert: a giant monster is attacking the ship. When the door opens, go through the hangar and up either staircase into the ship. The control panel by the stairs can call an emergency meeting. {goal}
 Hangar.DoorBlocked: Someone is standing on the bay doors
 ShipSwap.NoPlace: You cannot place anything until you return from the underworld
-Hide.LineHidden: The ship is hiding behind a tower. Get to the helm. Traces {n}/{max}
-Hide.LineWarn: Its eye is turning this way. Stop
-Hide.LineLit: It is watching. Don't move
+Hide.LineHidden: The ship is hiding behind a tower. Get to the helm
 Hide.LineChase: Found! The ship is fleeing on autopilot. Take the helm
-Hide.Stained: You moved in the light and roots caught your feet. Red petals cling to you
-Hide.FoundCrew: The ship was found! It bolts from cover
-Hide.FoundAbyss: You found the ship. Aim your beam as it flees
 Hide.SeatedCrew: Someone took the helm. The first hit will be an ambush
 Hide.SeatedAbyss: The ship is moving. Don't let it surprise you
 Hide.AmbushedCrew: The ambush landed! The monster is reeling
 Hide.AmbushedAbyss: You were ambushed and cannot act
-Hide.Miss: The ship is not there
 Hide.Movers: Players who moved in the light while the ship was hiding: {n}
-Hide.CapStart: The ship is hiding behind a tower. Hold attack to light up the city with your eye. Traces {n}/{max}
-Hide.Cap: Hold attack = light up / Heavy = topple the tower you aim at. Traces {n}/{max}
+Hide.CapStart: The ship is behind one of the towers. Hold attack: the eye opens when the siren peaks
+Hide.Cap: Heavy attack: crush the tower you aim at
 Hide.CapMiss: Missed. Recovering
 Hide.CapChase: The ship is fleeing. Hold attack and hit it with your beam
 

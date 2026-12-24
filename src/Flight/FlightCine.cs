@@ -225,14 +225,17 @@ internal static class FlightCine
 
     // 映像の間は、船内の環境音 (2D の自分がいる部屋の機械の音) を止める。3D の間も 2D の船は裏で動いていて、
     // その音が全部のカットの後ろで鳴り続ける
-    private static bool _ambienceOff;
-    private static void Ambience(bool on)
+    // 止めたい側が 2 つある (1 = 映像・2 = 隠れる段の目が開いている間) ので、両方が戻すまで止めておく
+    private static int _ambienceOff;
+    internal static void Ambience(bool on, int who = 1)
     {
-        if (on != _ambienceOff) return;
+        int next = on ? _ambienceOff & ~who : _ambienceOff | who;
+        if (next == _ambienceOff) return;
         var sm = SoundManager.Instance;
         if (!sm) return;
-        _ambienceOff = !on;
-        sm.ChangeAmbienceVolume(on ? AmongUs.Data.DataManager.Settings.Audio.AmbienceVolume : 0f);
+        bool same = (next == 0) == (_ambienceOff == 0);
+        _ambienceOff = next;
+        if (!same) sm.ChangeAmbienceVolume(on ? AmongUs.Data.DataManager.Settings.Audio.AmbienceVolume : 0f);
     }
 
     // op: 0 = やめる / 1 = t から再生 / 2 = t で止めて見せ続ける / 3 = 止める・続ける / ほか = 今の時刻を聞くだけ

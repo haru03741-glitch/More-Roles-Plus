@@ -30,6 +30,8 @@ internal sealed class CreepArt
 
     internal static bool Ready => ButtonIcons.Has(Sheet);
 
+    internal static Sprite[] Art() => _frames ??= ButtonIcons.Frames(Sheet, Frames, Ppu, Rows);
+
     internal bool Active => _mode != 0;
 
     internal void Grow(Vector2 at)
