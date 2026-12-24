@@ -288,7 +288,8 @@ internal static class BattleRewind
         {
             _tip = FlightHud.Caption("MrpBattleRewindTip");
             _tipShown = -1;
-            if (_tip) _tip.transform.parent.localPosition += new Vector3(0f, 1.2f, 0f); // 加速の計器と操作の案内の上
+            // 加速の計器と操作の案内の上。スマホでは右下がボタンの扇なので、時戻しのボタンのすぐ上
+            if (_tip) _tip.transform.parent.localPosition += FlightTouch.Wanted ? new Vector3(-3.4f, 2.15f, 0f) : new Vector3(0f, 1.2f, 0f);
         }
         if (!_tip || show == _tipShown) return;
         _tipShown = show;

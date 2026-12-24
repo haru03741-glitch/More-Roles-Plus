@@ -98,6 +98,7 @@ internal static class FlightHud
         }
         if (abyss) SetBar(_topFill, _topPct, TopW, TopH, hull, ref _topK);
         if (FlightTouch.Wanted != _touchLaid) Lay();
+        else if (_touchLaid && BattleRewind.LocalPilotCan != _hintRewind) FitHint();
         bool hurt = TickHull(abyss ? mon : hull, abyss);
         if (!abyss) { TickBoost(); FlightReact.Tick(Time.time, hull, hurt); }
 
@@ -173,12 +174,12 @@ internal static class FlightHud
         _dodgeIcon.transform.localScale = Vector3.one * (ready ? 1f : 0.78f);
     }
 
-    // 棒の置き場: 普段は左下と右下・スマホは両端がスティックとボタンなので下の真ん中に小さく重ねる
+    // 棒の置き場: 普段は左下と右下・スマホは両端がスティックとボタンなので、下の真ん中に小さく重ねる (下から PING・船体・受け持ちの行・加速)
     private static void Lay()
     {
         _touchLaid = FlightTouch.Wanted;
-        Place(_hullBox, _touchLaid ? AspectPosition.EdgeAlignments.Bottom : AspectPosition.EdgeAlignments.LeftBottom, _touchLaid ? new Vector3(-0.35f, 0.4f, -20f) : new Vector3(1.9f, 0.54f, -20f), _touchLaid ? 0.72f : 0.86f);
-        Place(_boostBox, _touchLaid ? AspectPosition.EdgeAlignments.Bottom : AspectPosition.EdgeAlignments.RightBottom, _touchLaid ? new Vector3(-0.35f, 0.95f, -20f) : new Vector3(1.9f, 0.54f, -20f), _touchLaid ? 0.6f : 0.86f);
+        Place(_hullBox, _touchLaid ? AspectPosition.EdgeAlignments.Bottom : AspectPosition.EdgeAlignments.LeftBottom, _touchLaid ? new Vector3(-0.35f, 0.62f, -20f) : new Vector3(1.9f, 0.54f, -20f), _touchLaid ? 0.72f : 0.86f);
+        Place(_boostBox, _touchLaid ? AspectPosition.EdgeAlignments.Bottom : AspectPosition.EdgeAlignments.RightBottom, _touchLaid ? new Vector3(-0.35f, 1.3f, -20f) : new Vector3(1.9f, 0.54f, -20f), _touchLaid ? 0.6f : 0.86f);
         FitHint();
     }
 
@@ -192,6 +193,7 @@ internal static class FlightHud
     }
 
     // スマホでは右下にボタンの扇があるので、案内はその左の空いた所に収めて折り返す (下の行に揃えて上へ伸ばす)
+    private static bool _hintRewind;
     private static void FitHint()
     {
         var cam = Vanilla.Hud ? Vanilla.Hud.UICamera : null;
@@ -205,11 +207,13 @@ internal static class FlightHud
             return;
         }
         float w = cam.orthographicSize * cam.aspect;
-        float left = -w + 0.4f, right = w - 3.6f;
+        // 時戻しのボタンが出る人は、その左まで
+        _hintRewind = BattleRewind.LocalPilotCan;
+        float left = -w + 0.4f, right = w - (_hintRewind ? 4.75f : 3.6f);
         rt.sizeDelta = new Vector2(right - left, 0.32f);
         _hint.enableWordWrapping = true;
         _hint.alignment = TextAlignmentOptions.Bottom;
-        _hint.transform.localPosition = new Vector3((left + right) / 2f, 0.95f, 0f);
+        _hint.transform.localPosition = new Vector3((left + right) / 2f, 1.3f, 0f);
     }
 
     // スマホの操作が出ている端末では、ボタンの名前で書いた案内にする
