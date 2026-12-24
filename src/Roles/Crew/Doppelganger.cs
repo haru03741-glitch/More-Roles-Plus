@@ -91,6 +91,8 @@ public sealed class Doppelganger : RoleBase
         _swap?.Button?.SetUsable(has && !_swap.InEffect);
         _despawn?.Button?.SetUsable(has);
         if (!has) _flag = null;
+        // 会場の中に置いた分身は、本人が会場を出たら消す (幕が閉じた後の何も無い所に残り、入れ替わると本人がそこへ飛ぶ)
+        else if (!Annex.LocalInside && Annex.InArea(Mine.Root.x, Mine.Root.y)) Despawn(true);
     }
 
     // ---- 分身 (自分の端末から全員へ) ----
@@ -174,9 +176,11 @@ public sealed class Doppelganger : RoleBase
         }
         DespawnCall.Send((PlayerId, false));
         DoppelPuppet.Despawn(PlayerId, false);
+        // 会場の中から船に置いた分身と入れ替わる: 会場を出る。会場に分身は残さない
+        bool leaves = Annex.LocalInside && !Annex.InArea(to.x, to.y);
         Net.Teleport.Self(to);
         lp.cosmetics.SetFlipX(flip);
-        Summon(myRoot, myFlip);
+        if (!leaves) Summon(myRoot, myFlip);
     }
 
     private static readonly RemoteCall<(byte id, float x, float y, bool flip)> SpawnCall = new("Doppel.Spawn", Route.Anyone,

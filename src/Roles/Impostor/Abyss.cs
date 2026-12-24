@@ -252,6 +252,7 @@ public sealed class Abyss : RoleBase
             RefreshRiteOn();
             // 儀式の最中に役職が外れた時も、会場に人を残さない
             if (_rite) ShutHall();
+            if (_botAway && !RoleState.Match.IsDead) BringBotBack(); // 閉じた時の戻しは深淵の一覧から探すので、外れた後では見つからない
             MaskName(false);
             PullFree.Drop(PlayerId);
             if (_kneeling && CrewFlip.ClipOf(PlayerId) == KneelClip) CrewFlip.Stop(PlayerId);
@@ -374,11 +375,12 @@ public sealed class Abyss : RoleBase
             foreach (var s in SiteBuf) MournBuf.Add(s.id);
             FuneralHall.ShowPortraits(MournBuf);
             if (a.IsLocal) Annex.LocalPlace(FuneralHall.RiteX, FuneralHall.RiteY);
-            else if (a.IsBot && AmongUsClient.Instance.AmHost)
+            else if (a.Player && a.Player.isDummy)
             {
                 // ホストが動かすボットは自分では移れないので、ホストが運ぶ
+                // (印は全員が持つ: 儀式の間にホストが替わっても、新しいホストが戻せる)
                 a._botAway = true;
-                a.Player.NetTransform.RpcSnapTo(FxMath.V2(FuneralHall.RiteX, FuneralHall.RiteY + BotRootLift));
+                if (AmongUsClient.Instance.AmHost) a.Player.NetTransform.RpcSnapTo(FxMath.V2(FuneralHall.RiteX, FuneralHall.RiteY + BotRootLift));
             }
         }
     }
@@ -386,14 +388,18 @@ public sealed class Abyss : RoleBase
     private const float BotRootLift = 0.3636f; // 体の根は足元よりこれだけ上
     private bool _botAway;
 
+    private void BringBotBack()
+    {
+        _botAway = false;
+        if (Player && AmongUsClient.Instance && AmongUsClient.Instance.AmHost) Player.NetTransform.RpcSnapTo(FxMath.V2(_riteAt.x, _riteAt.y + BotRootLift));
+    }
+
     // 会場が閉じた (全員の端末で): ホストが運んだボットを儀式を始めた所へ戻す
     private static void OnHallClosed()
     {
         foreach (var a in All)
         {
-            if (!a._botAway) continue;
-            a._botAway = false;
-            if (a.Player) a.Player.NetTransform.RpcSnapTo(FxMath.V2(a._riteAt.x, a._riteAt.y + BotRootLift));
+            if (a._botAway) a.BringBotBack();
         }
     }
 

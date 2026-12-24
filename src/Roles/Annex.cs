@@ -400,6 +400,7 @@ internal static class Annex
 
     private static void BringBack(Venue venue)
     {
+        if (_localIn && PlayerControl.LocalPlayer) Reconcile(PlayerControl.LocalPlayer); // 閉じるのと同じ頃に外へ飛んだ人は戻さない
         _returned = true;
         if (_localIn) Return(false);
         MoveBodiesOut(venue);
@@ -514,6 +515,7 @@ internal static class Annex
         }
         var lp = PlayerControl.LocalPlayer;
         if (!lp || MeetingHud.Instance || RewindPlayback.Active) return;
+        Reconcile(lp);
         if (_shutAt >= 0f && Time.time >= _shutAt) { _shutAt = -1f; HostShut(); }
         if (_phase != Phase.Open && !TickPhase()) return;
         AnnexWater.Step(_venue, Doors, _phase == Phase.Closing, Time.fixedDeltaTime);
@@ -886,6 +888,44 @@ internal static class Annex
     {
         var hud = Vanilla.Hud;
         if (hud && hud.PlayerCam) hud.PlayerCam.SnapToTarget();
+    }
+
+    // 「中にいる」の印と、実際の位置を合わせる。能力・棺・生き返りなどは印を知らずに位置だけを動かすので、ここでまとめて見る。
+    //   外へ飛んだ: 外枠から一気に離れている (歩き・幽霊の飛行は 1 tick でここまで離れない)。引き戻さずに印だけを下ろす
+    //   中へ運ばれた: 掴まれて幕をくぐった人など。中の人として扱い、口から出られるようにし、閉じる時も戻す
+    private const float JumpGap = 4f;
+
+    private static void Reconcile(PlayerControl lp)
+    {
+        if (_placePending || _returned) return;
+        Vector2 foot = lp.GetTruePosition();
+        if (_localIn)
+        {
+            if (InAnyRoom(_venue, foot.x, foot.y, JumpGap)) return;
+            _localIn = false;
+            _lastPass = Time.time;
+            for (int i = 0; i < Doors.Count; i++) Prev[i] = Depth(Doors[i], foot.x, foot.y);
+            SnapCamera();
+            Look(foot.x, foot.y);
+            if (_open) Announce(_localDoor, false);
+            Plugin.Logger.LogInfo("[Annex] jumped out");
+            return;
+        }
+        if (lp.Data == null || lp.Data.IsDead) return; // 幽霊は壁を抜けて外から来ることがある
+        int room = RoomAt(_venue, foot.x, foot.y);
+        if (room < 0) return;
+        int door = Doors.FindIndex(d => d.Room == room);
+        if (door < 0) return;
+        _localIn = true;
+        _localRoom = room;
+        _localDoor = (byte)door;
+        _lastPass = Time.time;
+        _backX = Doors[door].X; _backY = Doors[door].Y;
+        for (int k = 0; k < _venue.Mouths.Length; k++) PrevMouth[k] = Depth(Mouth(_venue, room, k), foot.x, foot.y);
+        SnapCamera();
+        Look(foot.x, foot.y);
+        if (_open) Announce(_localDoor, true);
+        Plugin.Logger.LogInfo("[Annex] carried in");
     }
 
     // 閉じた後も空間の辺りに残っていたら (時戻しなど別の道で運ばれた)、入る前の所へ戻す
