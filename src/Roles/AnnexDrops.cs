@@ -15,8 +15,12 @@ namespace MoreRolesPlus.Roles;
 //   - 計算と絵は作業スレッドで回し、描けた絵だけを次の tick に貼る。端末ごとの見た目なので電文は無い
 internal static unsafe class AnnexDrops
 {
-    // 立体の座標 + (Dx, Dy) = 世界の座標。Door = 水が入る口の番号・Hole = 上の口の真ん中・Foot = 下の段の先の床 (立体の座標の絵の位置)
-    internal readonly record struct Fall(string Solid, int Door, float Dx, float Dy, Vector2 Hole, Vector2 Foot);
+    // 世界の座標 = (Dx + 立体の x × Flip, 立体の y + Dy)。Flip = 左右を裏返して置いた部屋なら -1 (計算は裏返す前の向きで回し、出し入れと絵だけ裏返す)。Door = 水が入る口の番号・Hole = 上の口の真ん中・Foot = 下の段の先の床 (立体の座標の絵の位置)
+    internal readonly record struct Fall(string Solid, int Door, float Dx, float Dy, Vector2 Hole, Vector2 Foot, float Flip = 1f)
+    {
+        internal float Wx(float x) => Dx + x * Flip;
+        internal float Lx(float wx) => (wx - Dx) * Flip;
+    }
 
     private const int Cap = 3000, Hash = 4097, Near = 32;
     private const float Spacing = 0.13f, StepDt = 1f / 30f;
@@ -153,7 +157,7 @@ internal static unsafe class AnnexDrops
             var s = Load(w.Solid);
             if (s == null) continue;
             var o = Make(root, Kind.Well, s, w, wellZ);
-            float left = s.Sx + w.Dx, right = left + s.W / s.Ppu, low = s.Sy + w.Dy, high = low + s.H / s.Ppu;
+            float a = w.Wx(s.Sx), b = w.Wx(s.Sx + s.W / s.Ppu), left = FxMath.Min(a, b), right = FxMath.Max(a, b), low = s.Sy + w.Dy, high = low + s.H / s.Ppu;
             o.Floor = -50f;
             for (int k = AnnexPool.W; k < AnnexPool.Open.Length - AnnexPool.W; k++)
             {
@@ -164,12 +168,12 @@ internal static unsafe class AnnexDrops
                     if (AnnexPool.Lvl[q] >= 0 || d == 2) continue; // 手前の縁から落ちる水は床の裏に隠れて見えない
                     float x = AnnexPool.X0 + (q % AnnexPool.W + 0.5f) * AnnexPool.Cell, y = AnnexPool.Y0 + (q / AnnexPool.W + 0.5f) * AnnexPool.Cell;
                     if (x < left - 0.3f || x > right + 0.3f || y < low - 0.3f || y > high + 0.3f) continue;
-                    lips.Add(new Lip { Cell = k, Dir = d, X = x - w.Dx, Y = y - w.Dy, To = o });
+                    lips.Add(new Lip { Cell = k, Dir = d, X = w.Lx(x), Y = y - w.Dy, To = o });
                 }
             }
         }
         _lips = lips.ToArray();
-        _splash = Make(root, Kind.Splash, Empty(SplashWide, SplashWide, SplashPpu), default, z);
+        _splash = Make(root, Kind.Splash, Empty(SplashWide, SplashWide, SplashPpu), new Fall(null, -1, 0f, 0f, default, default), z);
     }
 
     // 立体を持たない (床と空だけの) 場
@@ -182,7 +186,8 @@ internal static unsafe class AnnexDrops
         var sp = Sprite.Create(o.Tex, new Rect(0, 0, s.W, s.H), Vector2.zero, s.Ppu, 0, SpriteMeshType.FullRect);
         sp.name = "MrpDrops";
         var go = FxRoot.New("MrpDrops", 0, root);
-        go.transform.position = FxMath.V3(s.Sx + f.Dx, s.Sy + f.Dy, z);
+        go.transform.position = FxMath.V3(f.Wx(s.Sx), s.Sy + f.Dy, z);
+        if (f.Flip < 0f) go.transform.localScale = FxMath.V3(-1f, 1f, 1f);
         o.Sr = go.AddComponent<SpriteRenderer>();
         o.Sr.sprite = sp;
         o.Sr.color = _tint;
@@ -211,7 +216,7 @@ internal static unsafe class AnnexDrops
             int n = FxMath.Min((int)(l.Held * WellSplit), LipMax);
             for (int k = 0; k < n; k++)
             {
-                float ox = l.Dir == 0 ? 1f : l.Dir == 1 ? -1f : 0f, oy = l.Dir == 2 ? 1f : l.Dir == 3 ? -1f : 0f;
+                float ox = (l.Dir == 0 ? 1f : l.Dir == 1 ? -1f : 0f) * o.F.Flip, oy = l.Dir == 2 ? 1f : l.Dir == 3 ? -1f : 0f;
                 float a = Roll(-0.125f, 0.125f), x = l.X - ox * 0.1f + (oy != 0f ? a : 0f), y = l.Y - oy * 0.1f + (ox != 0f ? a : 0f), sp = WellOut * Roll(0.5f, 1.25f);
                 if (!Add(l.To, x, y / Squash, Roll(0.05f, 0.2f), ox * sp + Roll(-0.4f, 0.4f), oy * sp + Roll(-0.3f, 0.3f), Roll(-0.2f, 0.5f), l.Held / n)) break;
             }
@@ -378,10 +383,10 @@ internal static unsafe class AnnexDrops
             float x = p[k], y = p[k + 1], z = p[k + 2];
             bool gone = o.K == Kind.Stair && z > TopZ - 0.06f && FxMath.Abs(x - o.F.Hole.x) > HoleHalf + 0.15f || !float.IsFinite(x + y + z);
             if (o.K == Kind.Well) gone = z < -WellDeep || !float.IsFinite(x + y + z);
-            else if (o.K == Kind.Splash && !AnnexPool.FloorAt(x + o.F.Dx, y * Squash + o.F.Dy))
+            else if (o.K == Kind.Splash && !AnnexPool.FloorAt(o.F.Wx(x), y * Squash + o.F.Dy))
             {
                 // 壁に当たって跳ね返る (床の大扉の上では、そのまま下へ消える)
-                int c = AnnexPool.CellAt(x + o.F.Dx, y * Squash + o.F.Dy);
+                int c = AnnexPool.CellAt(o.F.Wx(x), y * Squash + o.F.Dy);
                 if (c >= 0 && AnnexPool.Lvl[c] < 0) gone |= z < Low;
                 else
                 {
@@ -393,12 +398,12 @@ internal static unsafe class AnnexDrops
             }
             else if (!gone && z < Low)
             {
-                int cell = AnnexPool.CellAt(x + o.F.Dx, y * Squash + z * Rise + o.F.Dy);
+                int cell = AnnexPool.CellAt(o.F.Wx(x), y * Squash + z * Rise + o.F.Dy);
                 bool room = cell >= 0 && AnnexPool.Open[cell] != 0;
                 o.Still[i] += dt;
                 if (o.Still[i] > (room ? RestOut : Rest))
                 {
-                    int to = room ? cell : o.K == Kind.Splash ? AnnexPool.FloorNear(x + o.F.Dx, y * Squash + o.F.Dy) : AnnexPool.FloorNear(o.F.Foot.x + o.F.Dx + Roll(-HoleHalf, HoleHalf), o.F.Foot.y + o.F.Dy); // 階段の下に溜まった水は、下の段の先の床へ
+                    int to = room ? cell : o.K == Kind.Splash ? AnnexPool.FloorNear(o.F.Wx(x), y * Squash + o.F.Dy) : AnnexPool.FloorNear(o.F.Wx(o.F.Foot.x) + Roll(-HoleHalf, HoleHalf), o.F.Foot.y + o.F.Dy); // 階段の下に溜まった水は、下の段の先の床へ
                     if (to >= 0) AnnexPool.Pour(to, (int)(UnitAmount * p[k + 3]));
                     gone = true;
                 }
@@ -443,7 +448,7 @@ internal static unsafe class AnnexDrops
             Vector2 at = p.GetTruePosition();
             if (!Under(o, at.x, at.y, out float y, out float z)) continue;
             int k = o.BodyN++ * 5;
-            o.Body[k] = at.x - o.F.Dx; o.Body[k + 1] = y; o.Body[k + 2] = z - 0.05f; o.Body[k + 3] = 0.2f; o.Body[k + 4] = 0.85f;
+            o.Body[k] = o.F.Lx(at.x); o.Body[k + 1] = y; o.Body[k + 2] = z - 0.05f; o.Body[k + 3] = 0.2f; o.Body[k + 4] = 0.85f;
         }
     }
 
@@ -453,7 +458,7 @@ internal static unsafe class AnnexDrops
         var s = o.S;
         y = z = 0f;
         float sy = wy - o.F.Dy;
-        int i = (int)FxMath.Floor((wx - o.F.Dx - s.Sx) * s.Ppu), j = (int)FxMath.Floor((sy - s.Sy) * s.Ppu);
+        int i = (int)FxMath.Floor((o.F.Lx(wx) - s.Sx) * s.Ppu), j = (int)FxMath.Floor((sy - s.Sy) * s.Ppu);
         if (i < 0 || j < 0 || i >= s.W || j >= s.H) return false;
         int d = s.Depth[j * s.W + i];
         if (d == 0) return false;
@@ -470,7 +475,7 @@ internal static unsafe class AnnexDrops
         foreach (var o in Sheets)
         {
             if (o.K != Kind.Stair || o.N == 0 || o.Busy || !Under(o, wx, wy, out float y, out float z)) continue;
-            float x = wx - o.F.Dx, sum = 0f;
+            float x = o.F.Lx(wx), sum = 0f;
             for (int i = 0; i < o.N; i++)
             {
                 int k = i * 4;
@@ -481,7 +486,7 @@ internal static unsafe class AnnexDrops
                 vy += (o.Vel[k + 1] * Squash + o.Vel[k + 2] * Rise) * o.Pos[k + 3];
             }
             if (sum <= 0f) return 0f;
-            vx /= sum; vy /= sum;
+            vx *= o.F.Flip / sum; vy /= sum;
             return sum * (Spacing * Spacing * Spacing) / (3.14159f * Reach * Reach);
         }
         return 0f;
