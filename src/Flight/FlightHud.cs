@@ -122,6 +122,7 @@ internal static class FlightHud
         {
             _gripHint = CityGrip.Usable;
             _hint.text = new Text(Hint(_gripHint ? "Battle.Hud.HintAbyssGrip" : Bloom.Usable ? "Battle.Hud.HintAbyssBloom" : "Battle.Hud.HintAbyss"));
+            FitHint();
             // 最終形態に入った知らせ (左下の札) と重ならないよう、少し後から出す
             _hintAt = Time.time + (_gripHint ? 7f : 0f);
         }
@@ -193,6 +194,7 @@ internal static class FlightHud
     }
 
     // スマホでは右下にボタンの扇があるので、案内はその左の空いた所に収めて折り返す (下の行に揃えて上へ伸ばす)
+    private const float HintSize = 1.4f;
     private static bool _hintRewind;
     private static void FitHint()
     {
@@ -211,7 +213,14 @@ internal static class FlightHud
         _hintRewind = BattleRewind.LocalPilotCan;
         float left = -w + 0.4f, right = w - (_hintRewind ? 4.75f : 3.6f);
         rt.sizeDelta = new Vector2(right - left, 0.32f);
-        _hint.enableWordWrapping = true;
+        // 1 行に少しだけ入り切らない文は、最後の数文字だけが 2 行目に落ちないように縮めて 1 行にする
+        _hint.enableWordWrapping = false;
+        _hint.fontSize = HintSize;
+        _hint.ForceMeshUpdate(true, true); // まだ出していない時も測る
+        float over = _hint.textBounds.size.x / (right - left);
+        bool oneLine = over > 0.01f && over <= 1.2f;
+        if (oneLine && over > 1f) _hint.fontSize = HintSize / over * 0.99f;
+        _hint.enableWordWrapping = !oneLine;
         _hint.alignment = TextAlignmentOptions.Bottom;
         _hint.transform.localPosition = new Vector3((left + right) / 2f, 1.3f, 0f);
     }
@@ -306,23 +315,26 @@ internal static class FlightHud
         _hullPlate.color = PlateCol;
         _lowNum = Label(src, _hullTf, new Vector3(-1.27f, -0.02f, -0.1f), 1.2f, 0.6f, 3.6f, TextAlignmentOptions.Center);
         _lowNum.fontStyle = FontStyles.Bold | FontStyles.Italic;
-        _lowLabel = Label(src, _hullTf, new Vector3(-0.1f, 0.2f, -0.1f), 1.4f, 0.28f, 1.15f, TextAlignmentOptions.Left);
+        // スマホは画面が小さいので、計器の小さい字だけ大きくする
+        bool touch = FlightTouch.Wanted;
+        float small = touch ? 1.5f : 1.15f;
+        _lowLabel = Label(src, _hullTf, new Vector3(-0.1f, 0.2f, -0.1f), 1.4f, 0.28f, small, TextAlignmentOptions.Left);
         _hullG = new FlightGauge(_hullTf, new Vector3(-0.72f, -0.1f, -0.05f), HullSegs, 0.153f, 1f);
-        _stations = Label(src, _hullTf, new Vector3(0.1f, 0.52f, -0.1f), 4f, 0.28f, 1.15f, TextAlignmentOptions.Center);
+        _stations = Label(src, _hullTf, new Vector3(0.1f, 0.52f, -0.1f), 4f, 0.28f, small, TextAlignmentOptions.Center);
 
         _boostBox = Root("MrpFlightHudBoost", AspectPosition.EdgeAlignments.RightBottom, new Vector3(2.2f, 0.62f, -20f));
         var bt = Inner(_boostBox);
         FlightGauge.Part(bt, "flt_hud_plate", Vector3.zero, 1f, 256f).color = PlateCol;
-        var bl = Label(src, bt, new Vector3(-0.92f, 0.2f, -0.1f), 1.4f, 0.28f, 1.15f, TextAlignmentOptions.Left);
+        var bl = Label(src, bt, new Vector3(-0.92f, 0.2f, -0.1f), 1.4f, 0.28f, small, TextAlignmentOptions.Left);
         bl.text = new Text("Battle.Hud.Boost");
         _boostG = new FlightGauge(bt, new Vector3(-1.52f, -0.1f, -0.05f), BoostSegs, 0.153f, 1f) { Trail = false };
         _dodgeIcon = FlightGauge.Part(bt, "flt_touch_dodge", new Vector3(1.05f, 0.02f, -0.1f), 1f, 620f);
-        var dl = Label(src, bt, new Vector3(0.62f, 0.2f, -0.1f), 0.9f, 0.28f, 1f, TextAlignmentOptions.Center);
+        var dl = Label(src, bt, new Vector3(0.62f, 0.2f, -0.1f), 0.9f, 0.28f, touch ? 1.3f : 1f, TextAlignmentOptions.Center);
         dl.text = new Text("Battle.Hud.Dodge");
         _dodgeReady = true;
         FlightReact.Build(src);
         _stationsShown = null;
-        _hint = Label(src, _low.transform, new Vector3(0f, 0.5f, 0f), 9f, 0.32f, 1.4f, TextAlignmentOptions.Center);
+        _hint = Label(src, _low.transform, new Vector3(0f, 0.5f, 0f), 9f, 0.32f, HintSize, TextAlignmentOptions.Center);
 
         _mid = Root("MrpFlightHudMid", AspectPosition.EdgeAlignments.Center, new Vector3(0f, 0f, -20f));
         _view = Label(src, _mid.transform, new Vector3(0f, 1.3f, 0f), 4f, 0.4f, 1.8f, TextAlignmentOptions.Center);

@@ -19,7 +19,7 @@ internal static class EpithetAnnounce
         public EpithetLook Look;
         public TextMeshPro Text;
         public SpriteRenderer Mark, Glow, Line;
-        public float Delay;
+        public float Delay, Width;
     }
 
     private static GameObject _go;
@@ -27,6 +27,7 @@ internal static class EpithetAnnounce
     private static readonly List<RoleBase> Found = new();
     private static float _t0;
     private static bool _live;
+    private static float _width, _shift;
 
     internal static void OnGameStart(HudManager hud)
     {
@@ -54,6 +55,9 @@ internal static class EpithetAnnounce
         _go = FxRoot.NewHud("EpithetAnnounce", layer);
         _go.transform.localPosition = FxMath.V3(0f, cam.orthographicSize * 0.56f, -40f);
         for (int k = 0; k < Found.Count; k++) Rows.Add(BuildRow(Found[k], src, layer, -k * RowGap, k * RowDelay));
+        _width = 0f;
+        foreach (var r in Rows) _width = FxMath.Max(_width, r.Width);
+        _shift = 0f;
         _t0 = Time.time;
         _live = true;
         Tick();
@@ -101,6 +105,7 @@ internal static class EpithetAnnounce
         if (row.Mark) row.Mark.transform.localPosition = FxMath.V3(-total * 0.5f + MarkH * 0.5f, 0f, -0.01f);
         go.transform.localPosition = FxMath.V3(-total * 0.5f + MarkH + 0.15f + w * 0.5f - text.textBounds.center.x, -text.textBounds.center.y, -0.02f);
         row.Text = text;
+        row.Width = total;
         return row;
     }
 
@@ -120,6 +125,22 @@ internal static class EpithetAnnounce
         return sr;
     }
 
+    // 左上のタスクの一覧と重ならないように、一覧の右の端より右へ寄せる (画面の右の端は越えない)。
+    // 一覧の幅は役職の説明などが入ると広がるので、出ている間は見続け、寄せた分は戻さない
+    private static void AvoidTasks()
+    {
+        var hud = Vanilla.Hud;
+        var panel = hud ? hud.TaskPanel : null;
+        var cam = Camera.main;
+        if (!cam || !panel || !panel.background || !panel.background.gameObject.activeInHierarchy) return;
+        const float Tab = 0.4f, Gap = 0.2f;
+        float half = _width * 0.5f, right = panel.background.bounds.max.x - hud.transform.position.x + Tab;
+        float want = FxMath.Min(right + Gap + half, cam.orthographicSize * cam.aspect - Gap - half);
+        if (want <= _shift + 0.01f) return;
+        _shift = want;
+        _go.transform.localPosition = FxMath.V3(_shift, cam.orthographicSize * 0.56f, -40f);
+    }
+
     internal static void Tick()
     {
         if (!_live) return;
@@ -137,6 +158,7 @@ internal static class EpithetAnnounce
             _live = false;
             return;
         }
+        AvoidTasks();
         foreach (var r in Rows)
         {
             // 全部の行が同じ時に消える (後の行は遅れて出て、出ている時間が短い)
