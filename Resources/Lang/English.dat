@@ -2514,6 +2514,10 @@ Battle.Meeting.Aboard: Meeting aboard
 Battle.Meeting.Exiled: {name} was ejected
 Battle.Meeting.NoExile: No one was ejected
 Battle.Meeting.Rush: The helm is empty. The ship keeps breaking up until someone takes it
+Battle.Meeting.Pre: Pre-launch meeting · Presence {n}/{max}\nThe longer you talk, the less time the ship can stay hidden
+Battle.Meeting.PreFound: The ship was found. It is fleeing on autopilot
+Battle.Meeting.ButtonSpent: The button cannot call another meeting in this battle. You can still report bodies
+Battle.Meeting.Spent: No more meetings can be called in this battle
 Spar.WonHull: The Skeld went down
 Spar.WonTime: Time is up. The ship could not stop the monster
 Spar.Lost: The monster was driven off
@@ -2707,8 +2711,8 @@ Voyage.BoardedAirship: You made it aboard the Skeld. Wait in the airlock until i
 Place.Hangar: Hangar
 Place.Hall: Funeral Hall
 Place.Entry: Airlock
-Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow arrows up the stairs into the ship. {goal}
-Entry.Started: Alert: a giant monster is attacking the ship. When the door opens, go through the hangar and up either staircase into the ship. {goal}
+Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow arrows up the stairs into the ship. The control panel by the stairs can call an emergency meeting. {goal}
+Entry.Started: Alert: a giant monster is attacking the ship. When the door opens, go through the hangar and up either staircase into the ship. The control panel by the stairs can call an emergency meeting. {goal}
 Hangar.DoorBlocked: Someone is standing on the bay doors
 ShipSwap.NoPlace: You cannot place anything until you return from the underworld
 Hide.LineHidden: The ship is hiding behind a tower. Get to the helm. Traces {n}/{max}

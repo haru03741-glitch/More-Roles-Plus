@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using MoreRolesPlus.Fx;
+using MoreRolesPlus.Net;
 using MoreRolesPlus.Roles;
 using UnityEngine;
 
@@ -33,7 +34,7 @@ internal static partial class Hangar
     private static bool _pending, _mine, _open, _byShip; // _byShip = この戦いは小さな船で来た
     private static int _frame;
     private const float ReopenEvery = 3f;   // 開き直せなかった時に、次に試すまで
-    private static float _at, _reopenAt;
+    private static float _at, _inAt, _reopenAt; // 開いた時・自分が中へ置かれた時・次に開き直してよい時
     private static SpriteRenderer _glow;
     private static readonly List<SpriteRenderer> Lit = new(), Voids = new();
     private static readonly SpriteRenderer[] Beacon = new SpriteRenderer[2];
@@ -199,7 +200,8 @@ internal static partial class Hangar
     {
         if (!_pending && !_open) return;
         if (_mine) FilmKit.Black(0f);
-        _pending = _mine = _open = false;
+        _pending = _mine = _open = _rejoin = _lastIn = false;
+        _doorPanel = null;
         if (_venue != null) Annex.LocalShut(Kind);
         FloorClear();
         UpperClear();
@@ -217,7 +219,7 @@ internal static partial class Hangar
         _byShip = ByShip;
         Face();
         StairsPlace();
-        _at = Time.time;
+        _at = _inAt = Time.time;
         _lamp = -1f;
         _lampStep = 0;
         _hatch = -1f;
@@ -264,24 +266,63 @@ internal static partial class Hangar
         {
             _reopenAt = now + ReopenEvery;
             _hatch = -1f;
-            OpenSpace();
+            bool ok = OpenSpace();
+            if (_rejoin) PutBack(ok);
         }
+        // 空間が片付かないまま会議が済んだ時も、暗いままにしない
+        if (_rejoin && Annex.Busy && !MeetingHud.Instance) PutBack(Annex.Current == _venue);
         FloorTick();
         MoveHatch(_byShip ? now - _at : 0f); // エアシップから来た時は、停まっている船の蓋は閉じたまま
         EntryRoom.Tick(now - _at);
         var lp = PlayerControl.LocalPlayer;
         if (!lp) return;
         bool inside = LocalInside;
+        if (inside) { _lastIn = true; _lastFoot = lp.GetTruePosition(); }
+        else if (Annex.Busy) _lastIn = false; // 自分で外へ出た (会議で片付いた時は残す)
         bool view = ViewInside;
         HangarSound.Tick(now, view, Cx, Cy, F);
-        if (_mine) Fade(now, inside);
+        if (_mine && !_rejoin) Fade(now, inside);
         if (view) Live(now);
+    }
+
+    // ---- 会議の後に中へ戻す ----
+    private static bool _lastIn, _rejoin;
+    private static Vector2 _lastFoot, _rejoinFoot;
+
+    // 会議が始まる時に自分が中にいたか (foot = 足元)。空間が先に片付いていても、片付く直前の所で答える
+    internal static bool WasInside(out Vector2 foot)
+    {
+        foot = _lastFoot;
+        if (!_open) return false;
+        if (LocalInside && PlayerControl.LocalPlayer) { foot = PlayerControl.LocalPlayer.GetTruePosition(); return true; }
+        return _lastIn && !Annex.Busy;
+    }
+
+    // 会議が済んだ: 空間を開き直してから、元いた所へ戻す。それまでは暗くしておく
+    internal static void Rejoin(Vector2 foot)
+    {
+        if (!_open) return;
+        _rejoin = _mine = true;
+        _rejoinFoot = foot;
+        _reopenAt = 0f;
+        FilmKit.Black(1f);
+    }
+
+    private static void PutBack(bool ok)
+    {
+        _rejoin = false;
+        _inAt = Time.time;
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp) return;
+        if (ok) Annex.LocalPlace(_rejoinFoot.x, _rejoinFoot.y);
+        else Teleport.Self(Outside(lp.PlayerId) + new Vector2(0f, BodyLift)); // 開き直せない時は、階段を上がった所へ
     }
 
     // 着いた時の明転
     private static void Fade(float now, bool inside)
     {
-        float k = !inside || MeetingHud.Instance ? 0f : 1f - (now - _at - ArriveDark) / ArriveFade; // 会議などで先に外へ出されたらすぐ明ける
+        float k = !inside || MeetingHud.Instance ? 0f : 1f - (now - _inAt - ArriveDark) / ArriveFade; // 会議などで先に外へ出されたらすぐ明ける
+        if (inside && now - _inAt < ArriveDark) Watch.PlaceCam(PlayerControl.LocalPlayer); // 暗い間に合わせ切る (元の所から流れてくる所を見せない)
         FilmKit.Black(k);
         if (k <= 0f) _mine = false;
     }
@@ -369,8 +410,36 @@ internal static partial class Hangar
             deck.position = FxMath.V3(Cx * 2f, 0f, 0f);
             EntryRoom.Turned(Cx);
         }
+        MeetingConsole(root);
         TerrainBuild(root);
     }
+
+    private static SpriteRenderer _doorPanel; // 床の大扉の操作盤
+
+    // 戦いの間は大扉を動かさないので、その操作盤を臨時会議のボタンに使う。
+    // 本編の緊急ボタンの台と同じ部品なので、残り回数・サボタージュ中は押せない決まり・機器の設定も食堂のボタンと同じに働く
+    private static void MeetingConsole(Transform root)
+    {
+        var ship = ShipStatus.Instance;
+        if (!ship || !_doorPanel) return;
+        SystemConsole src = null;
+        foreach (var c in ship.GetComponentsInChildren<SystemConsole>(true))
+            if (c && c.MinigamePrefab && c.MinigamePrefab.TryCast<EmergencyMinigame>()) { src = c; break; }
+        if (!src) { Plugin.Logger.LogWarning("[Hangar] no emergency console"); return; }
+        ref readonly var p = ref Things[Lever(Doors)];
+        var go = FxRoot.New("MrpHangarMeeting", src.gameObject.layer, root);
+        go.transform.position = FxMath.V3(Wx((p.X0 + p.X1) * 0.5f), Cy + p.Y0 - 0.06f, 0f); // 操作盤の当たりのすぐ手前
+        var hit = go.AddComponent<BoxCollider2D>();
+        hit.isTrigger = true;
+        hit.size = FxMath.V2(p.X1 - p.X0, 0.5f);
+        var con = go.AddComponent<SystemConsole>();
+        con.Image = _doorPanel;
+        if (src.Image && src.Image.sharedMaterial) _doorPanel.sharedMaterial = src.Image.sharedMaterial; // そばへ寄ると縁が光る材質
+        con.useIcon = src.useIcon;
+        con.usableDistance = MeetingReach;
+        con.MinigamePrefab = src.MinigamePrefab;
+    }
+    private const float MeetingReach = 1.3f;
 
     // 船の無い部屋: 壁の外の闇 (発着口と観測窓の下だけは抜いて、外の景色を見せる)・床と壁・立っている物・灯り。open = 開けておく戸
     private static void Room(Transform root, Material mat, byte open)
@@ -391,7 +460,9 @@ internal static partial class Hangar
         {
             ref readonly var p = ref Things[i];
             if (p.Only != 0) continue;
-            Lit.Add(Put(root, "MrpHangarProp", cuts[i], ViewX0 + p.Vx / Ppu, ViewY1 - p.Vy / Ppu, (Cy + p.Sort + BodyLift) / 1000f, ShipLayer, mat));
+            var sr = Put(root, "MrpHangarProp", cuts[i], ViewX0 + p.Vx / Ppu, ViewY1 - p.Vy / Ppu, (Cy + p.Sort + BodyLift) / 1000f, ShipLayer, mat);
+            Lit.Add(sr);
+            if (i == Lever(Doors)) _doorPanel = sr;
         }
         _glow = Put(root, "MrpHangarGlow", GlowArt(), 0f, 0f, GlowZ, 0, null);
         _glow.sortingOrder = GlowOrder;

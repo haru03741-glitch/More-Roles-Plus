@@ -11,21 +11,28 @@ namespace MoreRolesPlus.Flight;
 //   本編の会議の進行はそのまま動かすので、席の人がホストでも時間と票は数えられる)
 //   ほかの人は投票だけの短い会議をする。船体と化物の残りが会議の画面で動き続ける
 //   化物の人には投票できない。席の人を追放したら、全員が航行の部屋から始まって席を取り合う。それ以外は元いた所へ戻る
-// 1 回の戦いで開けるのは、ボタンと通報を合わせて Max 回まで
+// 船が隠れていて席が空の間に開いた会議は「出撃前の会議」: 誰が操縦するかを話せるよう PreSec 秒と長い。その代わり、隠れていられる時間が減る (Hide.HostTick)
+// 1 回の戦いで開けるのは、出撃前の会議が 1 回と、その後がボタンと通報を合わせて Max 回まで。
+// 後の会議は戦いの残り時間を使うので、ボタンで開けるのはそのうち ButtonMax 回まで (残りは死体の通報のために空けておく)
 internal static class BattleMeeting
 {
     internal static int Max = 2;
+    internal static int ButtonMax = 1;
     internal static float VoteSec = 20f;
+    internal static float PreSec = 35f;
     private const float ResultSec = 2.5f;   // 開票の画面を見せる秒 (本編は 5)
     private const float VanillaResultSec = 5f;
 
     // 戦いの間に始まった会議が続いている (途中で戦いが終わっても、その会議が閉じるまで)
     internal static bool On { get; private set; }
-    internal static int Used { get; private set; }
+    internal static int Used { get; private set; }         // 出撃前の会議を除いた回数
+    private static int _buttons;                           // そのうちボタンで開いた回数
+    private static bool _preUsed, _pre, _counted;          // 出撃前の会議を開いた・今の会議がそれか・今の会議のボタンを数えたか
     internal static int Seat { get; private set; } = -1;   // 会議が始まった時の席の人
     private static byte _abyss = 255;
     private static int _fromSwaps;
     private static Vector2 _from, _helm;                    // 自分がいた所・席の人の体があった所
+    private static bool _fromHangar;
     private static bool _fromOk, _timed, _resultCut, _uiHidden, _closing, _dressed;
     private static float _monster0, _monsterSeen, _hitAt, _openAt;
     private static double _infoAt;
@@ -34,7 +41,12 @@ internal static class BattleMeeting
     internal static string Last = "-";                      // 確認用
 
     // もう 1 回開けるか (GameRules.MeetingsOff が見る)
-    internal static bool Allowed => Battle.Active && !On && Used < Max;
+    internal static bool Allowed => Battle.Active && !On && (PreReady || Used < Max);
+    // ボタンでもう 1 回開けるか
+    internal static bool ButtonAllowed => Allowed && (PreReady || _buttons < ButtonMax);
+    // 今開けば出撃前の会議になるか。隠れている段と席はホストが会議と同じ順で配るので、全員の端末で同じ答えになる
+    internal static bool PreReady => !_preUsed && Hide.Hidden && Battle.SeatPid < 0;
+    private static float Sec => _pre ? PreSec : VoteSec;
 
     // 自分は 3D に残って戦っている (会議の画面を出さない・3D を閉じない)
     internal static bool Keeps3D => Battle.LocalIsAbyss || Battle.LocalSeated;
@@ -47,13 +59,15 @@ internal static class BattleMeeting
 
     internal static void OnBattleStart()
     {
-        Used = 0;
+        Used = _buttons = 0;
+        _preUsed = false;
         Clear();
     }
 
     private static void Clear()
     {
         On = false;
+        _pre = _counted = _fromHangar = false;
         Seat = -1;
         _abyss = 255;
         _closing = false;
@@ -66,8 +80,9 @@ internal static class BattleMeeting
     internal static void Open()
     {
         if (On || !Battle.Active) return;
+        _pre = PreReady;
         On = true;
-        Used++;
+        if (_pre) _preUsed = true; else Used++;
         Seat = Battle.SeatPid;
         _abyss = Battle.AbyssId;
         _timed = _resultCut = _uiHidden = _closing = _dressed = false;
@@ -78,11 +93,20 @@ internal static class BattleMeeting
         var lp = PlayerControl.LocalPlayer;
         _fromOk = lp;
         _fromSwaps = ShipSwap.Swaps;
-        // 格納庫は会議で閉じるので、中にいた人は廊下の扉の前へ戻す
-        if (_fromOk) _from = Hangar.LocalInside ? Hangar.Outside(lp.PlayerId) + new Vector2(0f, 0.3636f) : (Vector2)lp.transform.position;
+        // 格納庫は会議で閉じるので、中にいた人は開き直した後に元の所へ戻す (足元で控える)
+        _fromHangar = _fromOk && Hangar.WasInside(out _from);
+        if (_fromOk && !_fromHangar) _from = lp.transform.position;
         var pilot = Seat < 0 ? null : PortKit.ById((byte)Seat);
         _helm = pilot ? pilot.GetTruePosition() : default;
-        Plugin.Logger.LogInfo($"battle meeting: open {Used}/{Max} seat={Seat} abyss={_abyss} keeps3d={Keeps3D}");
+        Plugin.Logger.LogInfo($"battle meeting: open pre={_pre} {Used}/{Max} hangar={_fromHangar} seat={Seat} abyss={_abyss} keeps3d={Keeps3D}");
+    }
+
+    // 通報の電文が届いた時に、ボタンで開いた会議を数える (会議の画面が先に届いて Open が済んでいることもある)
+    internal static void Count(bool button)
+    {
+        if (!On || _counted) return;
+        _counted = true;
+        if (button && !_pre) _buttons++;
     }
 
     // 毎フレーム (Battle.Tick の後)
@@ -189,12 +213,12 @@ internal static class BattleMeeting
             _timed = true;
             var o = GameOptionsManager.Instance.CurrentGameOptions;
             int disc = o.GetInt(AmongUs.GameOptions.Int32OptionNames.DiscussionTime), vote = o.GetInt(AmongUs.GameOptions.Int32OptionNames.VotingTime);
-            mh.discussionTimer = disc + (vote > 0 ? Mathf.Max(vote - VoteSec, 0f) : 0f);
+            mh.discussionTimer = disc + (vote > 0 ? _pre ? vote - Sec : Mathf.Max(vote - Sec, 0f) : 0f); // 出撃前は、投票の時間が短い部屋でも Sec 秒にする (負から数える)
             _openAt = Time.time;
         }
         if (!AmongUsClient.Instance.AmHost) return;
         // 投票の時間が無制限の部屋では本編が締めない
-        if (_timed && st is MeetingHud.MeetingStates.NotVoted or MeetingHud.MeetingStates.Voted && Time.time - _openAt > VoteSec + 1f
+        if (_timed && st is MeetingHud.MeetingStates.NotVoted or MeetingHud.MeetingStates.Voted && Time.time - _openAt > Sec + 1f
             && GameOptionsManager.Instance.CurrentGameOptions.GetInt(AmongUs.GameOptions.Int32OptionNames.VotingTime) <= 0)
         {
             _openAt = Time.time;
@@ -219,12 +243,15 @@ internal static class BattleMeeting
             if (!_info) return;
         }
         string s = "";
-        if (Battle.Active)
+        if (Battle.Active && _pre && Hide.Hidden)
+            s = new Text("Battle.Meeting.Pre").With("n", Hide.Steps - Hide.Left).With("max", Hide.Steps);
+        else if (Battle.Active)
         {
             int hull = Pct(Battle.HullHp, Battle.HullMax), mon = Pct(Battle.MonsterHp, Battle.MonsterMax);
             int dealt = Mathf.RoundToInt(Mathf.Max(0f, _monster0 - Battle.MonsterHp) / Mathf.Max(Battle.MonsterMax, 1f) * 100f);
             s = new Text("Battle.Meeting.Ship").With("hull", hull).With("monster", mon).With("sec", Mathf.CeilToInt(Battle.Left));
-            s += "\n" + (Seat < 0 ? new Text("Battle.Meeting.SeatEmpty").ToString()
+            s += "\n" + (_pre ? new Text("Battle.Meeting.PreFound").ToString()
+                : Seat < 0 ? new Text("Battle.Meeting.SeatEmpty").ToString()
                 : _hitAt < 0f ? new Text("Battle.Meeting.NoHit").ToString()
                 : new Text("Battle.Meeting.Dealt").With("n", dealt).With("ago", Mathf.FloorToInt(Time.time - _hitAt)).ToString());
         }
@@ -314,11 +341,12 @@ internal static class BattleMeeting
         if (!lp) return;
         if (rush && PortKit.Alive(lp) && !Battle.LocalIsAbyss && Battle.SeatRoomSpot(_helm, out var spot)) { Teleport.Self(spot); return; }
         // 会議の間に戦いが終わって元のマップへ戻った時は、スケルドで控えた所へは戻さない (戻る道が元の所へ運ぶ)
-        if (_fromOk && _fromSwaps == ShipSwap.Swaps) Teleport.Self(_from);
+        if (!_fromOk || _fromSwaps != ShipSwap.Swaps) return;
+        if (_fromHangar) Hangar.Rejoin(_from); else Teleport.Self(_from);
     }
 
     internal static string Stat() =>
-        $"meeting(on={On} used={Used}/{Max} seat={Seat} hidden={_uiHidden} state={(MeetingHud.Instance ? MeetingHud.Instance.state.ToString() : "-")} timer={(MeetingHud.Instance ? MeetingHud.Instance.discussionTimer : 0f):0.0} last={Last})";
+        $"meeting(on={On} pre={_pre} preUsed={_preUsed} used={Used}/{Max} buttons={_buttons}/{ButtonMax} seat={Seat} hidden={_uiHidden} state={(MeetingHud.Instance ? MeetingHud.Instance.state.ToString() : "-")} timer={(MeetingHud.Instance ? MeetingHud.Instance.discussionTimer : 0f):0.0} last={Last})";
 }
 
 // 通報の電文が届いた時 (全員の端末で・本編が体を会議の席へ飛ばす前)
@@ -326,10 +354,10 @@ internal static class BattleMeeting
 internal static class BattleMeetingOpenPatch
 {
     [HarmonyPriority(Priority.First)]
-    public static void Prefix()
+    public static void Prefix(NetworkedPlayerInfo __0)
     {
         if (!Battle.Active) return;
-        try { BattleMeeting.Open(); }
+        try { BattleMeeting.Open(); BattleMeeting.Count(__0 == null); }
         catch (System.Exception e) { Plugin.Logger.LogError($"battle meeting open: {e}"); }
     }
 }

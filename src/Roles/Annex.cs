@@ -380,6 +380,9 @@ internal static partial class Annex
         Plugin.Logger.LogInfo($"[Annex] open kind={kind} doors={Doors.Count} {DescribeRooms()}");
         try { venue.Opened?.Invoke(); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Annex.Opened: {e}"); }
+        foreach (var kv in Early)
+            if (kv.Value.door == OwnerDoor && Time.time - kv.Value.at < EarlyKeep) Note(kv.Key, OwnerDoor, true);
+        Early.Clear();
     }
 
     // 閉じる。back = 中の人と死体を入った入り口の内側へ戻す・instant = 絵を動かさずにすぐ片付ける
@@ -474,9 +477,17 @@ internal static partial class Annex
         else Fell.Remove(id);
     }
 
+    private const float EarlyKeep = 3f;
+    private static readonly Dictionary<byte, (byte door, float at)> Early = new();
+
     private static void Note(byte id, byte door, bool into)
     {
-        if (!_open) return;
+        if (!_open)
+        {
+            // 空間を各自で開き直す時 (会議の後など) は、早い人の知らせが自分の開き直しより先に届く。開いた時に数える
+            if (into) Early[id] = (door, Time.time); else Early.Remove(id);
+            return;
+        }
         if (into) Inside[id] = door;
         else Inside.Remove(id);
         var lp = PlayerControl.LocalPlayer;

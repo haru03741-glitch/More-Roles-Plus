@@ -40,6 +40,9 @@ public static class GameRules
     // 会議が無いか (設定か、サドンデスの間か、深淵の儀式の間か、化物との戦いで会議を使い切った後)
     internal static bool MeetingsOff => NoMeetings || SuddenDeath.Active || Roles.Impostor.Abyss.RiteOn || Flight.FilmKit.On || Flight.Voyage.On || (Flight.Battle.Active && !Flight.BattleMeeting.Allowed);
 
+    // 緊急ボタンが使えないか (化物との戦いの間は、通報より先にボタンの回数が尽きる)
+    internal static bool ButtonOff => MeetingsOff || (Flight.Battle.Active && !Flight.BattleMeeting.ButtonAllowed);
+
     // 会議を止めていた間に隠した通報のボタンを戻す (生きていて会議ありの試合なら)
     internal static void ShowReport()
     {
@@ -155,11 +158,21 @@ internal static class TaskWinRulePatch
 [HarmonyPatch(typeof(EmergencyMinigame), nameof(EmergencyMinigame.Begin))]
 internal static class NoMeetingsButtonPatch
 {
+    // 出撃前の会議では、替えたばかりの船の「始まって 15 秒は押せない」を待たせない (その間に船が見つかってしまう)
+    public static void Prefix()
+    {
+        var ship = ShipStatus.Instance;
+        if (!ship || !Flight.Battle.Active || !Flight.BattleMeeting.PreReady) return;
+        if (ship.Timer < EmergencyMinigame.MinEmergencyTime) ship.Timer = EmergencyMinigame.MinEmergencyTime;
+        ship.EmergencyCooldown = 0f;
+    }
+
     public static void Postfix(EmergencyMinigame __instance)
     {
-        if (!GameRules.MeetingsOff || !ShipStatus.Instance) return;
+        if (!GameRules.ButtonOff || !ShipStatus.Instance) return;
         __instance.Close();
         if (Roles.Impostor.Abyss.RiteOn) Roles.PortKit.Notice(new Text("Abyss.NoMeeting").ToString());
+        else if (Flight.Battle.Active && !GameRules.NoMeetings) Roles.PortKit.Notice(new Text(GameRules.MeetingsOff ? "Battle.Meeting.Spent" : "Battle.Meeting.ButtonSpent").ToString());
     }
 }
 
@@ -168,7 +181,7 @@ internal static class NoMeetingsReportPatch
 {
     public static bool Prefix(NetworkedPlayerInfo __0)
     {
-        if (!GameRules.MeetingsOff || !ShipStatus.Instance) return true;
+        if (!(__0 == null ? GameRules.ButtonOff : GameRules.MeetingsOff) || !ShipStatus.Instance) return true;
         // 本編は死体を押した時に、送る前から「通報済み」の印を付ける。止めた分は外して、会議が戻った後に通報できるようにする
         if (__0 != null)
             foreach (var body in UnityEngine.Object.FindObjectsOfType<DeadBody>())
@@ -180,7 +193,7 @@ internal static class NoMeetingsReportPatch
 [HarmonyPatch(typeof(PlayerControl), nameof(PlayerControl.ReportDeadBody))]
 internal static class NoMeetingsHostPatch
 {
-    public static bool Prefix() => !(GameRules.MeetingsOff && ShipStatus.Instance && AmongUsClient.Instance.AmHost);
+    public static bool Prefix(NetworkedPlayerInfo __0) => !((__0 == null ? GameRules.ButtonOff : GameRules.MeetingsOff) && ShipStatus.Instance && AmongUsClient.Instance.AmHost);
 }
 
 // 通報のボタンを出さない (HUD を出し入れした時。本編は両方の入口から出し直す)

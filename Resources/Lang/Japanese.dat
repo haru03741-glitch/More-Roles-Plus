@@ -2514,6 +2514,10 @@ Battle.Meeting.Aboard: 船内で会議中
 Battle.Meeting.Exiled: {name} は追放された
 Battle.Meeting.NoExile: 誰も追放されなかった
 Battle.Meeting.Rush: 操縦席が空いた。誰かが座るまで船は傷み続ける
+Battle.Meeting.Pre: 出撃前の臨時会議　気配 {n}/{max}\n話が長引くほど、隠れていられる時間が減る
+Battle.Meeting.PreFound: 船が見つかった。自動操縦で逃げている
+Battle.Meeting.ButtonSpent: この戦いでは、もうボタンで会議を開けない。死体の通報はできる
+Battle.Meeting.Spent: この戦いでは、もう会議を開けない
 Spar.WonHull: スケルドを落とした
 Spar.WonTime: 時間切れ。船は化物を止められなかった
 Spar.Lost: 化物は退けられた
@@ -2707,8 +2711,8 @@ Voyage.BoardedAirship: スケルドに乗り移った。船が離れるまで乗
 Place.Hangar: 格納庫
 Place.Hall: 葬儀場
 Place.Entry: 乗船口
-Hangar.Started: 警報: 巨大な化物が船を襲っている。黄色い矢印の先の階段から船内へ出られる。{goal}
-Entry.Started: 警報: 巨大な化物が船を襲っている。扉が開いたら格納庫へ出て、どちらかの階段から船内へ上がれる。{goal}
+Hangar.Started: 警報: 巨大な化物が船を襲っている。黄色い矢印の先の階段から船内へ出られる。階段の手前の操作盤では臨時会議を開ける。{goal}
+Entry.Started: 警報: 巨大な化物が船を襲っている。扉が開いたら格納庫へ出て、どちらかの階段から船内へ上がれる。階段の手前の操作盤では臨時会議を開ける。{goal}
 Hangar.DoorBlocked: 扉の上に人がいるので開けられない
 ShipSwap.NoPlace: 魔界から戻るまで物は置けない
 Hide.LineHidden: 船は棟の裏に隠れている。操縦席へ急げ　気配 {n}/{max}

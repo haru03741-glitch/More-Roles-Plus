@@ -191,14 +191,24 @@ internal static unsafe class Hide
         // 席が埋まっているのに隠れたまま = 前のホストが席だけ配って抜けた
         if (Battle.SeatPid >= 0) { HostSeated(); return; }
         if (!Hidden) return;
-        if (MeetingHud.Instance || ExileController.Instance) { _t0 += gone; if (_nextCough < double.MaxValue) _nextCough += gone; _paused = true; return; }
-        if (_paused) { _paused = false; SendState(0); } // 会議で延びた分を、棟を崩してよい時刻を数える化物の人へ合わせる
+        // 会議の間は半分の速さで進む (話すほど隠れていられる時間が減る)。ただし最後の 1 段は、会議の間は船の咳では減らない (HostDrop)
+        bool talk = MeetingHud.Instance || ExileController.Instance;
+        if (talk) { _t0 += gone * TalkSlow; if (_nextCough < double.MaxValue) _nextCough += gone * TalkSlow; if (!_paused || now >= _talkSend) { _talkSend = now + 1.0; SendState(0); } _paused = true; }
+        else if (_paused)
+        {
+            _paused = false;
+            // 会議が明けたとたんに見つからないよう、次の咳までは 1 段分あける (席まで歩く間)
+            if (_nextCough < double.MaxValue) _nextCough = Math.Max(_nextCough, now + TotalSec / Steps);
+            SendState(0); // 会議で延びた分を、棟を崩してよい時刻を数える化物の人へ合わせる
+        }
         // 替わったばかりのホストは、次の咳の時刻を持っていない
         if (_nextCough == double.MaxValue) _nextCough = Math.Max(now, _t0 + Walk) + TotalSec / Steps;
         if (LookOf(out _, out float jaw) && jaw < 0.2f) _usedOpening = false;
         if (now >= _nextCough) { _nextCough = now + TotalSec / Steps; HostDrop(now, -1); }
     }
 
+    private const double TalkSlow = 0.5; // 会議の間に止まる割合
+    private static double _talkSend;     // 会議の間、遅れた時計を次に配る時刻 (化物の人の「もう崩せる」と、替わったホストの続きを合わせる)
     private static bool _paused;
     private static double _tickAt; // 前に見た時刻 (会議の間に過ぎた分を数える)
     private static bool _usedOpening; // この見開きで、もう段が進んだ
@@ -221,7 +231,7 @@ internal static unsafe class Hide
     private static void HostDrop(double now, int by)
     {
         if (!Hidden) return;
-        if (Left <= 1 && now - _t0 < SafeSec + Walk) { SendState(0); return; }
+        if (Left <= 1 && (now - _t0 < SafeSec + Walk || MeetingHud.Instance)) { SendState(0); return; }
         int left0 = Left;
         Left = Math.Max(0, Left - 1);
         Plugin.Logger.LogInfo($"hide: leak by={by} left={Left}/{Steps} t={now - _t0:0.0}");
