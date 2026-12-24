@@ -36,7 +36,6 @@ import dev.allofus.fusioncore.tools.LogBundle;
 import dev.allofus.fusioncore.tools.Utilities;
 import dev.allofus.fusioncore.tools.InteropInstaller;
 import dev.allofus.fusioncore.tools.GoogleAuth;
-import dev.allofus.fusioncore.tools.ItchAuth;
 import dev.allofus.fusioncore.mods.ModCatalog;
 import dev.allofus.fusioncore.mods.ModStore;
 import dev.allofus.fusioncore.tools.VersionLookup;
@@ -418,14 +417,8 @@ public class BootstrapActivity extends AppCompatActivity {
         }
         BootTimeline.mark("plugin");
 
-        // The itch.io token reaches the game only through this process's environment: it is never
-        // put into the config or an Intent, and no plaintext copy stays on disk.
-        ItchAuth.reconcile(appContext, targetPackage);
-        if (!ItchAuth.exportToEnvironment(appContext, targetPackage)) {
-            Log.i(TAG, "No itch.io token stored; the game signs in on its own");
-        }
-        // The official servers turn away itch.io sign-ins of players who do not own the game
-        // there, so a fresh Google sign-in goes first when both are stored.
+        // The sign-in reaches the game only through this process's environment: it is never put
+        // into the config or an Intent.
         if (!GoogleAuth.exportToEnvironment(appContext, targetPackage)) {
             Log.i(TAG, "No fresh Google sign-in stored");
         }

@@ -5,8 +5,6 @@
     <string name="home_launch_title">Launch Among Us</string>
     <string name="home_launch_countdown">Launching in %1$d s… tap to launch now</string>
     <string name="home_launch_tap">Tap to launch</string>
-    <string name="home_launch_sign_in_first">Sign in with itch.io to launch automatically, or tap to launch without an account.</string>
-    <string name="home_row_itch">itch.io</string>
     <string name="home_row_game">Among Us</string>
     <string name="home_row_mod">Mod</string>
     <string name="home_row_mod_none">not bundled</string>
@@ -38,12 +36,9 @@
     <string name="settings_package_not_found">Package not found: %1$s</string>
     <string name="settings_automatic">Automatic</string>
     <string name="selector_target_not_installed">Among Us is not installed on this device.</string>
-    <string name="selector_itch_signed_in">signed in</string>
-    <string name="selector_itch_not_signed_in">not signed in</string>
-    <string name="selector_itch_sign_in">Sign in</string>
-    <string name="selector_itch_sign_out">Sign out</string>
-    <string name="itch_sign_in_done">Signed in to itch.io.</string>
-    <string name="itch_sign_in_failed">itch.io sign-in did not complete. Please try again.</string>
+    <string name="selector_account_not_signed_in">not signed in</string>
+    <string name="selector_account_sign_in">Sign in</string>
+    <string name="selector_account_sign_out">Sign out</string>
     <string name="logs_preparing">Preparing logs…</string>
     <string name="logs_share_title">Share launcher logs</string>
     <string name="logs_share_failed">Could not prepare the logs: %1$s</string>

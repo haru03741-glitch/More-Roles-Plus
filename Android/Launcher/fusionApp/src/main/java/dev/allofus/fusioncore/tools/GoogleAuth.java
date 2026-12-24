@@ -164,7 +164,7 @@ public final class GoogleAuth {
         }
         File temp = new File(dir, ENCRYPTED_FILE_NAME + ".tmp");
         try (FileOutputStream out = new FileOutputStream(temp)) {
-            out.write(ItchAuth.encrypt(token.getBytes(StandardCharsets.UTF_8)));
+            out.write(TokenCipher.encrypt(token.getBytes(StandardCharsets.UTF_8)));
             out.flush();
             out.getFD().sync();
         } catch (Exception e) {
@@ -204,7 +204,7 @@ public final class GoogleAuth {
             return null;
         }
         try {
-            String token = new String(ItchAuth.decrypt(Files.readAllBytes(file.toPath())), StandardCharsets.UTF_8).trim();
+            String token = new String(TokenCipher.decrypt(Files.readAllBytes(file.toPath())), StandardCharsets.UTF_8).trim();
             if (token.isEmpty()) {
                 throw new IOException("empty token");
             }

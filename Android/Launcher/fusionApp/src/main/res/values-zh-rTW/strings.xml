@@ -5,8 +5,6 @@
     <string name="home_launch_title">啟動 Among Us</string>
     <string name="home_launch_countdown">%1$d 秒後自動啟動。點一下可立即啟動</string>
     <string name="home_launch_tap">點一下啟動</string>
-    <string name="home_launch_sign_in_first">登入 itch.io 後會自動啟動。點一下可在未登入的情況下啟動。</string>
-    <string name="home_row_itch">itch.io</string>
     <string name="home_row_game">Among Us</string>
     <string name="home_row_mod">模組</string>
     <string name="home_row_mod_none">未內建</string>
@@ -38,12 +36,9 @@
     <string name="settings_package_not_found">未找到套件：%1$s</string>
     <string name="settings_automatic">自動</string>
     <string name="selector_target_not_installed">此裝置上未安裝 Among Us。</string>
-    <string name="selector_itch_signed_in">已登入</string>
-    <string name="selector_itch_not_signed_in">未登入</string>
-    <string name="selector_itch_sign_in">登入</string>
-    <string name="selector_itch_sign_out">登出</string>
-    <string name="itch_sign_in_done">已登入 itch.io。</string>
-    <string name="itch_sign_in_failed">itch.io 登入未完成，請再試一次。</string>
+    <string name="selector_account_not_signed_in">未登入</string>
+    <string name="selector_account_sign_in">登入</string>
+    <string name="selector_account_sign_out">登出</string>
     <string name="logs_preparing">正在準備記錄…</string>
     <string name="logs_share_title">分享啟動器記錄</string>
     <string name="logs_share_failed">無法準備記錄：%1$s</string>

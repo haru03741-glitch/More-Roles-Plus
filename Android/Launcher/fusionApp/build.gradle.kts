@@ -141,14 +141,7 @@ android {
     }
 
     buildTypes {
-        // itch.io sign-in through this launcher's OAuth application (redirect morerolesplus://itch-auth).
-        debug {
-            buildConfigField("String", "ITCH_CLIENT_ID", "\"1e3ef20d226d0f71d455ba8be908aa8d\"")
-            buildConfigField("String", "ITCH_REDIRECT_SCHEME", "\"morerolesplus\"")
-        }
         release {
-            buildConfigField("String", "ITCH_CLIENT_ID", "\"1e3ef20d226d0f71d455ba8be908aa8d\"")
-            buildConfigField("String", "ITCH_REDIRECT_SCHEME", "\"morerolesplus\"")
             if (releaseKeystore != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
