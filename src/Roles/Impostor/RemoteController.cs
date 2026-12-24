@@ -133,6 +133,7 @@ public sealed class RemoteController : RoleBase
                 Controlled.Remove(_target);
                 Puppets.Remove(_target);
                 if (_operating && Target && Target.AmOwner) ShowPuppet(false);
+                if (_operating && !RoleState.Match.IsDead) LetOut(Target);
             }
             if (local) Follow(PlayerControl.LocalPlayer);
             HideEye();
@@ -141,7 +142,7 @@ public sealed class RemoteController : RoleBase
 
     private static bool IsMarkedByAnyone(byte id)
     {
-        foreach (var r in RoleState.All) if (r is RemoteController rc && rc._target == id) return true;
+        foreach (var r in RoleState.All) if (r is RemoteController rc && rc._target == id && PortKit.Alive(rc.Player)) return true; // 抜けた人の印は、消す電文が来ないまま残っている
         return false;
     }
 
@@ -539,6 +540,19 @@ public sealed class RemoteController : RoleBase
         if (Driven) CancelAndClear();
     }
 
+    // 操作している人が抜けた・別の役職へ替えられた時: 出す電文が来ないので、操作されていた人をその人の端末でベントから出す
+    // (自分ではベントを使えない役職だと、入れられたまま出られない)。いつもの止め方の電文が後から届くことがあるので、少し待って見る
+    private static void LetOut(PlayerControl t)
+    {
+        if (!Drives(t) || !t.inVent) return;
+        PortKit.After(0.5f, () =>
+        {
+            if (PortKit.Undone || !PortKit.Alive(t) || !t.inVent || !t.MyPhysics || Controlled.Contains(t.PlayerId)) return;
+            int vent = TimeRewind.VentOf(t);
+            if (vent >= 0) t.MyPhysics.RpcExitVent(vent);
+        });
+    }
+
     private void OnDeath(PlayerMurderedEvent e)
     {
         if (Driven && e.Target && e.Target.PlayerId == PlayerId) CancelAndClear();
@@ -559,6 +573,7 @@ public sealed class RemoteController : RoleBase
             Puppets.Remove(_target);
             _ventId = -1;
             if (t && t.AmOwner) ShowPuppet(false);
+            LetOut(t);
             return;
         }
         // 操作されている体をこの端末が動かすなら動かす (操作しているのもこの端末のボット/本人なら、下で向きも決める)

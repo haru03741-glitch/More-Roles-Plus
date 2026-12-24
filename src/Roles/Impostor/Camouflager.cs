@@ -66,6 +66,12 @@ public sealed class Camouflager : RoleBase
         Lifespan.OnRelease(() => { if (_active == PlayerId) Apply(Player, new byte[] { 0, _mode }); });
     }
 
+    // 掛けたまま部屋を抜けた: 解く電文を送る人がいないので、各自の端末で戻す
+    public override void OnFixedUpdate()
+    {
+        if (_active == PlayerId && (!Player || Player.Data == null || Player.Data.Disconnected)) Apply(null, new byte[] { 0, _mode });
+    }
+
     // 掛ける側が決める: [1, 揃え方, (人の番号, 見せる人の番号)...]。ばらばらの割り当ては全員の画面で同じになるよう送る
     private static byte[] Plan(PlayerControl camo)
     {

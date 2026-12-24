@@ -157,6 +157,8 @@ public sealed class Doppelganger : RoleBase
         var m = Mine;
         var lp = PlayerControl.LocalPlayer;
         if (m == null || !PortKit.Alive(lp) || MeetingHud.Instance || !ShipStatus.Instance) return;
+        // 待っている間にはしご・動く床・ベントへ入っていたら入れ替えない (乗ったままの扱いで飛ぶ)
+        if (lp.inVent || lp.onLadder || lp.inMovingPlat) return;
         // 化物との戦いでスケルドへ船を替えている間は、分身は元のマップに残っている
         if (Flight.ShipSwap.Active) return;
         Vector2 myRoot = lp.transform.position;

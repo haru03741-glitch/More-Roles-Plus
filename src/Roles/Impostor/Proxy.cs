@@ -32,7 +32,7 @@ public sealed class Proxy : RoleBase
         {
             Target = AbilityTarget.Player,
             Cooldown = () => SwapCooldown,
-            CanTarget = (_, t) => t.PlayerId == Partner,
+            CanTarget = (_, t) => Paired(Player, t),
             OnUsed = (user, t) =>
             {
                 if (!AmongUsClient.Instance.AmHost) return;
@@ -50,6 +50,7 @@ public sealed class Proxy : RoleBase
     // ホスト: プロキシ (proxy) と相方のモニター (monitor) の役職を入れ替える。モニター側の「交換」も使う
     internal static void Swap(PlayerControl proxy, PlayerControl monitor)
     {
+        if (!Paired(proxy, monitor)) return;
         byte a = proxy.PlayerId, b = monitor.PlayerId;
         RoleState.Change(proxy, RoleState.Proto<Monitor>());
         RoleState.Change(monitor, RoleState.Proto<Proxy>());
@@ -80,8 +81,12 @@ public sealed class Proxy : RoleBase
         if (RoleState.Of(monitor) is Monitor m) m.Partner = proxy;
     }
 
+    // 今も組んでいるか。片方が別の役職へ替えられたら組は終わる (残った側から見えるのも、入れ替えられるのもやめる)
+    internal static bool Paired(PlayerControl proxy, PlayerControl monitor) =>
+        proxy && monitor && RoleState.Of(proxy) is Proxy p && RoleState.Of(monitor) is Monitor m && p.Partner == m.PlayerId && m.Partner == p.PlayerId;
+
     // 相方には赤字で互いが分かる
-    public override string NameMark(PlayerControl seen) => seen.PlayerId == Partner ? "<color=#FF1919>◇</color>" : null;
+    public override string NameMark(PlayerControl seen) => seen.PlayerId == Partner && Paired(Player, seen) ? "<color=#FF1919>◇</color>" : null;
 
     // ホスト: 後追い
     [HostOnly]

@@ -209,6 +209,8 @@ public sealed partial class Phosphorus : RoleBase
     public override void OnFixedUpdate()
     {
         FlushSpills();
+        // 点けたまま部屋を抜けた: 消す電文が来ないので、各自の端末で消す
+        if (_manual && (!Player || Player.Data == null || Player.Data.Disconnected)) Lighting(false);
         if (_lanterns.Count == 0) return;
         // 船を替えている間、ランタンは元のマップに残っている (絵は HomeThings が隠す・視界の光はここで消す)
         if (_away != Flight.ShipSwap.Swapped)

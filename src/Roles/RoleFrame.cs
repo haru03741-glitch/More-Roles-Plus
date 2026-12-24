@@ -84,6 +84,7 @@ internal static class RoleFrame
         TerrainDeath.Tick();
         Rescue.Tick();
         Captive.HostWatch();
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) Duel.HostTick(); // 立ち合いの途中でサムライが別の役職へ替えられても、組を畳む (0.25 秒に 1 回)
         Flight.Battle.TickButton();
         Flight.BattleKin.TickLocal();
         Flight.BattlePledge.TickLocal();

@@ -40,6 +40,15 @@ public sealed class Witch : RoleBase
             RoleState.Match.OnRelease(() => { Spelled.Clear(); _match = null; });
             RoleFrame.AddExtraMark(RoleState.Match, seen => MeetingHud.Instance && Spelled.Contains(seen.PlayerId) ? "<color=#BF40BF>☆</color>" : null);
         }
+        // 別の役職へ替えられて、ウィッチが 1 人もいなくなった: 会議で解く人がいないので、呪いと ☆ をここで消す (全員の端末で)
+        Lifespan.OnRelease(() =>
+        {
+            foreach (var r in RoleState.All) if (r is Witch) return;
+            if (Spelled.Count == 0) return;
+            var was = new List<byte>(Spelled);
+            Rewind.Undo(_ => { foreach (byte id in was) Spelled.Add(id); }); // 替わる前へ時が戻れば、呪いも戻る
+            Spelled.Clear();
+        });
         _spell = AddAbility(new Ability(new Text("Witch.Spell"), "witch_spell")
         {
             Target = AbilityTarget.Player,

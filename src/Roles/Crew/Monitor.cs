@@ -46,7 +46,7 @@ public sealed class Monitor : RoleBase, IRepairLimit
         {
             Target = AbilityTarget.Player,
             Cooldown = () => Proxy.SwapCooldown,
-            CanTarget = (_, t) => t.PlayerId == Partner,
+            CanTarget = (_, t) => Proxy.Paired(t, Player),
             OnUsed = (user, t) =>
             {
                 if (!AmongUsClient.Instance.AmHost) return;
@@ -59,7 +59,7 @@ public sealed class Monitor : RoleBase, IRepairLimit
             if (r is Proxy p && p.Partner == PlayerId) Partner = p.PlayerId;
     }
 
-    public override string NameMark(PlayerControl seen) => seen.PlayerId == Partner ? "<color=#FF1919>◇</color>" : null;
+    public override string NameMark(PlayerControl seen) => seen.PlayerId == Partner && Proxy.Paired(seen, Player) ? "<color=#FF1919>◇</color>" : null;
 
     [LocalOnly]
     private void OnMurdered(PlayerMurderedEvent e)
