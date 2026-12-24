@@ -1085,21 +1085,27 @@ internal static partial class Annex
     }
 }
 
-// 地図: 空間の中にいる間、自分の印を空間へつながる部屋 (地図に描いてある空間ならその絵の上) に置く (本編は毎 tick 足元の位置から置き直す)
+// 地図: 空間の中にいる間、自分の印と追跡者の点を空間へつながる部屋 (地図に描いてある空間ならその絵の上) に置く (本編は毎 tick 足元の位置から置き直す)
 [HarmonyLib.HarmonyPatch(typeof(MapBehaviour), nameof(MapBehaviour.FixedUpdate))]
 internal static class AnnexMapPatch
 {
     public static void Postfix(MapBehaviour __instance)
     {
-        if (!Annex.LocalInside || __instance is null || !__instance.HerePoint || !ShipStatus.Instance) return;
-        if (!Annex.MapPoint(out var at)) return;
+        if (!Annex.Busy || __instance is null || !ShipStatus.Instance) return;
         var ship = ShipStatus.Instance;
         float scale = ship.MapScale > 0f ? ship.MapScale : 1f;
         float sign = ship.transform.localScale.x < 0f ? -1f : 1f;   // 反転マップは x を返す
-        var t = __instance.HerePoint.transform;
-        float z = t.localPosition.z;
-        t.localPosition = FxMath.V3(at.x / (scale * sign), at.y / scale, z);
+        if (Annex.LocalInside && __instance.HerePoint && Annex.MapPoint(out var at)) Put(__instance.HerePoint.transform, at, scale, sign);
+        // 本編の追跡者が追っている人の点 (本編が毎 tick その人の位置から置き直す)
+        var dot = __instance.TrackedHerePoint;
+        if (!dot || !dot.gameObject.activeSelf) return;
+        var tr = dot.transform;
+        var p = tr.localPosition;
+        if (Annex.MapPointAt(FxMath.V2(p.x * scale * sign, p.y * scale), out at)) Put(tr, at, scale, sign);
     }
+
+    private static void Put(Transform t, Vector2 at, float scale, float sign) =>
+        t.localPosition = FxMath.V3(at.x / (scale * sign), at.y / scale, t.localPosition.z);
 }
 
 // 会議の間の地図は、本編が会議の始まりに覚えた「それまでいた所」に印を置く。空間の中にいた人はその場所の地図の点へ直して覚えさせる

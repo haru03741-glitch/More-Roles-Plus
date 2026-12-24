@@ -181,6 +181,7 @@ public static class UchuKit
     public static Vector3 ToMap(Vector2 world, float z)
     {
         var ship = ShipStatus.Instance;
+        if (Annex.MapPointAt(world, out var at)) world = at; // マップの外の空間 (会場) の中の点は、つながる部屋に
         Vector3 pos = world / ship.MapScale;
         pos.x *= Mathf.Sign(ship.transform.localScale.x);
         pos.z = z;

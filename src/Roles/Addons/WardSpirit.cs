@@ -70,7 +70,7 @@ public sealed class WardSpirit : AddonBase
             byte id = p.PlayerId;
             if (!Rescue.Dying(id)) continue;
             if (!_arrows.TryGetValue(id, out var a) || !a.Alive) _arrows[id] = a = new SpiritArrow(ArrowColor);
-            a.Point(p.transform.position, view);
+            a.Point(Annex.PointTo(p.transform.position), view);
         }
         _drop.Clear();
         foreach (var (id, a) in _arrows) if (!Rescue.Dying(id)) { a.Destroy(); _drop.Add(id); }

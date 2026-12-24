@@ -73,7 +73,7 @@ public sealed class Sonar : RoleBase
         Vector2 dead = e.Target.GetTruePosition();
         foreach (var a in _antennas)
         {
-            if (a.Broken || Vector2.Distance(a.At, dead) > Range) continue;
+            if (a.Broken || Annex.Apart2(a.At, dead) > (float)Range * (float)Range) continue;
             a.Broken = true;
             Rewind.Undo(_ => { a.Broken = false; if (a.Art) FloorPropArt.Swap(a.Art, "antenna"); });
             Vector2 to = ArrowAt.Value == 0 ? dead : a.At;
@@ -117,7 +117,7 @@ public sealed class Sonar : RoleBase
         foreach (var a in _antennas)
         {
             if (a.Broken) continue;
-            float reach = Range * HearMul, d = Vector2.Distance(a.At, at);
+            float reach = Range * HearMul, d = Mathf.Sqrt(Annex.Apart2(a.At, at)); // 会場の中の音は、口を通ってアンテナへ届く
             if (d >= bestD || d > reach * WetMul) continue;
             // 水の深さは水の計算の手が空くのを待つので、届きうるアンテナだけで読む
             if (d > reach && Terrain.WaterSim.CurrentAt(a.At, out _, out _) < WetDepth) continue;
