@@ -430,7 +430,7 @@ GameEnd.RoleWins: {name} Wins
 
 # ── MatchLog ──
 MatchLog.KilledBy: Killed by {killer} ({killerRole})
-MatchLog.DiedWithNoKiller: Died with no killer
+MatchLog.DiedWithNoKiller: Died
 MatchLog.Ejected: Ejected
 MatchLog.SuckedOutIntoSpace: Sucked out into space
 MatchLog.SuckedOutBy: Sucked out through a hole made by {killer} ({killerRole})

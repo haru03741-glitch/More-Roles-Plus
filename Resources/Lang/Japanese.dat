@@ -430,7 +430,7 @@ GameEnd.RoleWins: {name}の勝利
 
 # ── MatchLog ──
 MatchLog.KilledBy: {killer} ({killerRole}) に倒された
-MatchLog.DiedWithNoKiller: 倒した人なしで死んだ
+MatchLog.DiedWithNoKiller: 命を落とした
 MatchLog.Ejected: 追放された
 MatchLog.SuckedOutIntoSpace: 船外へ吸い出された
 MatchLog.SuckedOutBy: {killer} ({killerRole}) が開けた穴から船外へ吸い出された
