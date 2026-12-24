@@ -637,7 +637,7 @@ internal static class DropshipLift
                 + 0.35f * FxMath.Clamp01((t - _p.Rise) / 0.5f);
             // 噴射が押し始めると張り切る
             float tight = 0.25f * Ease((t - _p.Lid) / 1.2f) + 0.72f * Ease((t - _p.Rise) / 0.6f);
-            DropshipTow.Tick(_shipX, _shipY, _x + dirX * 3f * g * g, _y + _p.DirY * 3f * g * g, dirX, _p.DirY, t, (t - TowAt) / TowSec, tight, buzz, FxMath.Abs(_sx));
+            DropshipTow.Tick(_shipX, _shipY, _x + dirX * 3f * g * g, _y + _p.DirY * 3f * g * g, dirX, _p.DirY, t, (t - TowAt) / TowSec, tight, buzz, FxMath.Abs(_sx), _sx < 0f ? -1f : 1f);
         }
         foreach (var sr in Sand)
         {

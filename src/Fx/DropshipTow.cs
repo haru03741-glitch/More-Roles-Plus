@@ -68,11 +68,11 @@ internal static class DropshipTow
     }
 
     // (x, y) = 船の真ん中・(ax, ay) = 画面の外の端の元になる所 (動かない)・(dx, dy) = 引く向き・
-    // come = 這ってきた割合 0..1・tight = 張り 0..1・buzz = 引いた直後の震え・scale = 船の大きさ
-    internal static void Tick(float x, float y, float ax, float ay, float dx, float dy, float t, float come, float tight, float buzz, float scale)
+    // come = 這ってきた割合 0..1・tight = 張り 0..1・buzz = 引いた直後の震え・scale = 船の大きさ・mirror = 左右反転のマップなら -1
+    internal static void Tick(float x, float y, float ax, float ay, float dx, float dy, float t, float come, float tight, float buzz, float scale, float mirror)
     {
         if (!_on || !Go[0]) return;
-        float sx = -dy, sy = dx;    // 引く向きに対する横
+        float sx = -dy * mirror, sy = dx * mirror; // 引く向きに対する横 (反転したマップでは鏡写し)
         for (int k = 0; k < Count; k++)
         {
             ref readonly var p = ref Plan[k];
