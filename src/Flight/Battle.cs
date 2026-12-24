@@ -291,7 +291,7 @@ internal static class Battle
         Final = true;
         _endsAt += Mathf.Clamp(sec, 0f, 120f);
         Plugin.Logger.LogInfo($"battle: final left={Left:0}");
-        PortKit.Notice(new Text("Battle.Final"));
+        PortKit.Notice(new Text(LocalIsAbyss ? "Battle.FinalAbyss" : "Battle.Final"));
         // 濡れた肉が膨らんで張り直す (化物と向き合っている席の人と化物は大きく・船の中の他の人は遠く)
         var lp = PlayerControl.LocalPlayer;
         bool facing = lp && (lp.PlayerId == AbyssId || lp.PlayerId == SeatPid);
@@ -847,8 +847,7 @@ internal static class Battle
         Plugin.Logger.LogInfo($"battle: start abyss={abyss} sec={sec}");
         _alarmAt = 0;
         var lp = PlayerControl.LocalPlayer;
-        // 格納庫と乗船口から始まる人には、船内への道も同じ知らせで伝える
-        PortKit.Notice(new Text(!Hangar.StartsHere(lp) ? "Battle.Started" : EntryRoom.Used ? "Entry.Started" : "Hangar.Started"));
+        PortKit.Notice(StartText(lp));
         if (lp && lp.PlayerId == abyss)
         {
             MoveSpeed.Add(HuskKey, 0f, 9999f);
@@ -857,6 +856,22 @@ internal static class Battle
         else Rules.GameRules.ShowReport();
         Hide.OnBattleStart();
     }
+
+    // 始まりの知らせ。できる事は人によって違うので (化物の本人・囚われ・幽霊・敵)、その人にできる事だけを伝える
+    private static Text StartText(PlayerControl lp)
+    {
+        if (LocalIsAbyss) return new Text("Battle.StartedAbyss");
+        string goal = Captive.LocalHeld ? "Battle.Goal.Held"
+            : !PortKit.Alive(lp) ? PortKit.IsCrewSide(lp) && !Spectate.IsWatching(lp.PlayerId) ? "Battle.Goal.Ghost" : "Battle.Goal.Watch"
+            : BattlePledge.LocalAsked ? "Battle.Goal.Foe" : "Battle.Goal.Crew";
+        // 格納庫と乗船口から始まる人には、船内への道も同じ知らせで伝える
+        return new Text(!Hangar.StartsHere(lp) ? "Battle.Started" : EntryRoom.Used ? "Entry.Started" : "Hangar.Started").With("goal", new Text(goal));
+    }
+
+    // 化物を退けた知らせ (mine = 化物だった本人・与した人は一緒に連れて行かれる)
+    private static Text RepelledText(bool mine, bool talk) => new(mine
+        ? talk ? "Battle.RepelledAbyssMeeting" : "Battle.RepelledAbyss"
+        : BattlePledge.LocalCanBlight ? "Battle.RepelledAllied" : talk ? "Battle.RepelledMeeting" : "Battle.Repelled");
 
     // 残り時間を頭から数え始める / 隠れている間は止めておく
     private static float _sec;
@@ -962,7 +977,7 @@ internal static class Battle
             string name = abyss && abyss.Data != null ? abyss.Data.PlayerName : "?";
             PortKit.Notice(new Text("Battle.TouchedYou").With("name", name));
         }
-        else if (!film && why is EndReason.MonsterDown or EndReason.Touched) PortKit.Notice(new Text(why == EndReason.Touched ? "Battle.Severed" : talk ? "Battle.RepelledMeeting" : "Battle.Repelled"));
+        else if (!film && why is EndReason.MonsterDown or EndReason.Touched) PortKit.Notice(why == EndReason.Touched ? new Text("Battle.Severed") : RepelledText(wasAbyss, talk));
         if (!film) Rules.GameRules.ShowReport();
         try { Ended?.Invoke(why, endedAbyss); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Battle.Ended: {e}"); }
@@ -982,7 +997,7 @@ internal static class Battle
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) BattlePledge.HostRepelled(abyss);
         var lp = PlayerControl.LocalPlayer;
         if (lp && lp.PlayerId == abyss && PortKit.Alive(lp)) MoveSpeed.Add(StunKey, 0f, StunSec);
-        PortKit.Notice(new Text(BattleAftermath.Planned ? "Battle.RepelledMeeting" : "Battle.Repelled"));
+        PortKit.Notice(RepelledText(lp && lp.PlayerId == abyss, BattleAftermath.Planned));
         RestartKillWait(true);
         Rules.GameRules.ShowReport();
     }

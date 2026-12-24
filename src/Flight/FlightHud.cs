@@ -69,7 +69,7 @@ internal static class FlightHud
             if (abyss) { Arena.MonsterViewShownAt = Time.time; _viewSec = ViewFirstSec; _viewKey = -1; }
             _gripHint = false;
             _sec = _topK = _lowK = -1;
-            _goal.text = new Text(abyss ? "Battle.Hud.GoalAbyss" : "Battle.Hud.GoalSeat");
+            _goal.text = new Text(abyss ? "Battle.Hud.GoalAbyss" : Battle.Active && BattlePledge.LocalCanBlight ? "Battle.Hud.GoalAllied" : "Battle.Hud.GoalSeat");
             _hint.text = new Text(Hint(abyss ? (Bloom.Usable ? "Battle.Hud.HintAbyssBloom" : "Battle.Hud.HintAbyss") : "Battle.Hud.HintSeat"));
             FitHint();
             _topLabel.text = new Text(abyss ? "Battle.Hud.Hull" : "Battle.Hud.Monster");

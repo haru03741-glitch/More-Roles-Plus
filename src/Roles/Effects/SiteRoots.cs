@@ -258,10 +258,11 @@ internal static class SiteRoots
         TickLine(calm);
     }
 
-    // 全員のタスク一覧の行: 根が覆っている部屋 (本編のサボタージュの行と同じ所)
+    // 全員のタスク一覧の行: 根が覆っている部屋 (本編のサボタージュの行と同じ所)。断ち方は、断てる人にだけ添える
     private static Lifespan _lineLife;
     private static TaskNotice _line;
     private static int _lineKey = -1;
+    private static bool _lineCuts;
 
     private static void TickLine(bool calm)
     {
@@ -275,6 +276,9 @@ internal static class SiteRoots
             _line = new TaskNotice(_lineLife, new Color(0.85f, 0.62f, 0.42f));
             _lineKey = -1;
         }
+        var lp = PlayerControl.LocalPlayer;
+        bool cuts = PortKit.Alive(lp) && !PortKit.IsImpostor(lp);
+        if (cuts != _lineCuts) { _lineCuts = cuts; _lineKey = -1; }
         // 出す・隠すは毎回伝える (本編がタスクを配り直すと行が外れるので、その確かめも兼ねる)。字は変わった時だけ組む
         if (key == _lineKey) { _line.Keep(true); return; }
         _lineKey = key;
@@ -285,7 +289,7 @@ internal static class SiteRoots
             if (sb.Length > 0) sb.Append('・');
             sb.Append(BattleBlight.RoomName(r.Room));
         }
-        _line.Set(true, new Text("Roots.Line").With("rooms", sb.ToString()));
+        _line.Set(true, new Text(cuts ? "Roots.Line" : "Roots.LineFoe").With("rooms", sb.ToString()));
     }
 
     // ---- ホスト ----

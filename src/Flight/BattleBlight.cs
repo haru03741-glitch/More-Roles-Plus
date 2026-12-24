@@ -470,6 +470,7 @@ internal static class BattleBlight
     private static byte _armed = 255;     // 眷属: 仕掛けた部屋 (根の時)
     private static byte _armKindLocal;    // 眷属: 仕掛けた種類 (0 = 無い)
     private static int _lineState = -1;
+    private static bool _lineFixes;
     private static float _wipeSoundAt;
 
     private static void DropButtons()
@@ -568,13 +569,16 @@ internal static class BattleBlight
         WorkCall.Send((kind, on));
     }
 
-    // 全員のタスク一覧の行: 根の侵食と窓のヘドロがどこで起きているか (本編のサボタージュの行と同じ所)
+    // 全員のタスク一覧の行: 根の侵食と窓のヘドロがどこで起きているか (本編のサボタージュの行と同じ所)。
+    // 直し方は、直せる人にだけ添える (囚われ・幽霊は直せない・化物に与した人は仕掛ける側)
     private static void TickLine()
     {
         bool creep = CreepOn && !Arena.Active, sludge = SludgeOn && !Arena.Active;
         int state = !creep && !sludge ? -1
             : (creep ? CreepRoom * 1000 + (Cutters > 0 ? 1 + Mathf.FloorToInt(CutProgress * 100f) : 0) : 0) * 1000
               + (sludge ? 1 + (Wipers > 0 ? 1 + Mathf.FloorToInt(WipeProgress * 100f) : 0) : 0);
+        bool fixes = PortKit.Alive(PlayerControl.LocalPlayer) && !BattlePledge.LocalCanBlight;
+        if (fixes != _lineFixes) { _lineFixes = fixes; _lineState = -1; }
         // 出す・隠すは毎回伝える (本編がタスクを配り直すと行が外れるので、その確かめも兼ねる)。字は変わった時だけ組む
         if (state < 0) { _lineState = -1; _line?.Keep(false); return; }
         if (_line == null || _lineLife == null || _lineLife.IsDead)
@@ -589,10 +593,10 @@ internal static class BattleBlight
         if (creep)
             text = Cutters > 0
                 ? new Text("Blight.LineCutting").With("room", RoomName((SystemTypes)CreepRoom)).With("n", Mathf.FloorToInt(CutProgress * 100f))
-                : new Text("Blight.Line").With("room", RoomName((SystemTypes)CreepRoom));
+                : new Text(fixes ? "Blight.Line" : "Blight.LineFoe").With("room", RoomName((SystemTypes)CreepRoom));
         if (sludge)
         {
-            string w = Wipers > 0 ? new Text("Blight.SludgeWiping").With("n", Mathf.FloorToInt(WipeProgress * 100f)) : new Text("Blight.SludgeLine");
+            string w = Wipers > 0 ? new Text("Blight.SludgeWiping").With("n", Mathf.FloorToInt(WipeProgress * 100f)) : new Text(fixes ? "Blight.SludgeLine" : "Blight.SludgeLineFoe");
             text = text.Length > 0 ? text + "\n" + w : w;
         }
         _line.Set(true, text);

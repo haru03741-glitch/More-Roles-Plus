@@ -2470,7 +2470,13 @@ GoogleLogin.Expired: Google のログインの期限が切れました。公式�
 GoogleLogin.Expiring: Google のログインの期限があと数分で切れます。公式サーバーで遊び続けるには、ログインし直してください。
 GoogleLogin.Later: あとで
 GoogleLogin.SignIn: ログインし直す
-Battle.Started: 警報: 巨大な化物が船を襲っている。航行の席でスケルドを操るか、船内の棺を開けて仲間を助け出せ
+Battle.Started: 警報: 巨大な化物が船を襲っている。{goal}
+Battle.StartedAbyss: 船を落とすか時間切れまで耐えれば勝ち
+Battle.Goal.Crew: 航行の席でスケルドを操るか、船内の棺を開けて仲間を助け出せ
+Battle.Goal.Foe: 化物に与するかを【答える】から選べる。与しないなら、航行の席でスケルドを操って退けろ
+Battle.Goal.Held: 仲間が棺を開けるか、化物が退けられれば戻れる。棺のそばで【中から叩く】を押すと、開けている人に次に抜く釘が光って見える
+Battle.Goal.Ghost: タスクを終えるたびに化物は弱る
+Battle.Goal.Watch: 船が落ちるか時間が切れると、化物の勝ちになる
 Battle.Readout: 残り {sec} 秒・船体 {hull}%・化物 {monster}%
 Battle.Sit: 席に着く
 Battle.Touch: 触る
@@ -2478,6 +2484,9 @@ Battle.TouchedYou: 抜け殻は {name} だった
 Battle.Severed: 化物とのつながりが切れた
 Battle.Repelled: 化物を退けた
 Battle.RepelledMeeting: 化物を退けた。まもなく会議が始まる
+Battle.RepelledAllied: 化物が退けられた。一緒に連れて行かれる
+Battle.RepelledAbyss: 退けられた。生贄の力は尽きたが、試合が続けば普通のキルができる
+Battle.RepelledAbyssMeeting: 退けられた。生贄の力は尽きたが、試合が続けば普通のキルができる。まもなく会議が始まる
 Battle.CommsDown: 通信が切れた。照準の補助と化物の耐久の棒が止まっている (通信室で直せる)
 Battle.NoCritical: 化物の根が原子炉や酸素などの大事な装置に絡みついていて、動かせない
 Battle.Seat.Pull: 引き下ろす
@@ -2492,7 +2501,8 @@ Battle.Station.Shield: シールド
 Battle.Station.Off: 停止
 Battle.Gun.None: 操縦 {name}・まだ命中なし
 Battle.Gun.Line: 操縦 {name}・命中 {ago} 秒前・{sec} 秒で {n}%
-Battle.Final: 化物は倒れない。生贄の場が残っている限り、力を取り戻す
+Battle.Final: 生贄の場が残っていたので、化物が一度だけ立ち直った。次に耐久が尽きると退けられる
+Battle.FinalAbyss: 立ち直った。次に尽きると退けられる
 Battle.Meeting.Flying: 操縦中
 Battle.Meeting.NoAnswer: 応答なし
 Battle.Meeting.Ship: 残り {sec} 秒・船体 {hull}%・化物 {monster}%
@@ -2520,6 +2530,7 @@ Battle.Hud.Recover: 右クリック (かわす) で立て直せ
 Battle.Hud.RecoverTouch: 「かわす」で立て直せ
 Battle.Hud.GoalAbyss: 時間切れまで耐えれば勝ち
 Battle.Hud.GoalSeat: 時間内に化物を退けろ
+Battle.Hud.GoalAllied: 化物が勝てば勝ち
 Battle.Hud.HintAbyss: 左クリック  短く=噛む  長く=光の柱  離さず=薙ぎ払い　／　右クリック=大技　／　Shift 長押し→離す=突進　／　V=見え方
 Battle.Hud.HintAbyssBloom: 左クリック  短く=噛む (遠い船には花の弾幕)  長く=光の柱  離さず=薙ぎ払い　／　右クリック=大技　／　Shift 長押し→離す=突進　／　V=見え方
 Battle.Hud.HintAbyssGrip: 左クリック  短く=狙った街区を突き上げる  押したまま照準を動かす=街の帯を引く　／　右クリック=大技　／　Shift 長押し→離す=突進　／　V=見え方
@@ -2548,6 +2559,7 @@ Battle.Hud.ViewEye: 見え方: 化物の目　(V で肩越しへ)
 Battle.Hud.ViewEyeTouch: 見え方: 化物の目
 Battle.Hijack.Title: 化物の残り:
 Battle.Hijack.Task: 化物を退けろ
+Battle.Hijack.TaskAllied: 化物に勝たせろ
 ClientOptions.CatFlight: 3D の戦い
 FlightView.Sickness: 酔い対策
 FlightView.PresetNone: なし
@@ -2663,6 +2675,7 @@ Pledge.Own: 己の道
 Pledge.Bound: 化物に与した。化物が勝てば勝ち、退けられれば一緒に連れて行かれる。
 Pledge.BoundBlight: 化物に与した。化物が勝てば勝ち、退けられれば一緒に連れて行かれる。サボタージュのボタンから根の侵食と窓のヘドロを仕掛けられる。
 Pledge.OwnPath: 己の道を選んだ。化物が勝てば負け。化物を退けた後も試合は続く。
+Pledge.OwnPathMad: 己の道を選んだ。化物が勝てば負け。化物が退けられた時にキルのできる敵が残っていなければ、クルーの勝ちになる。
 Pledge.Line: 与した: 化物が勝てば勝ち
 Offer.Open: 答える
 Blight.Cut: 根を断つ
@@ -2671,14 +2684,17 @@ Blight.Fired: 仕掛けた根が這い出した
 Blight.FiredSludge: 仕掛けたヘドロが操縦席の窓にかかった
 Blight.Unarmed: 仕掛けを取り消した
 Blight.Line: 根の侵食: {room} (芯を断て)
+Blight.LineFoe: 根の侵食: {room}
 Blight.LineCutting: 根の侵食: {room} 断っている {n}%
 Roots.Line: 根が覆う部屋: {rooms} (タスクも修理もできない・芯を断て)
+Roots.LineFoe: 根が覆う部屋: {rooms} (タスクも修理もできない)
 Roots.Hint.Chop: 太い根の切り込みをめがけて、鉈を振り抜く
 Roots.Hint.Glance: 弾かれた。切り込みを狙い、根がのたうつ間は待つ
 Roots.Hint.Urgent: 緊急のサボタージュ中: 太い根を 1 本断てば根が枯れる
 Blight.Wipe: 窓を拭く
 Blight.ArmedSludge: 次に化物の技が船に当たった時、操縦席の窓にヘドロがかかる
 Blight.SludgeLine: 操縦席の窓にヘドロ (航行の部屋で拭け)
+Blight.SludgeLineFoe: 操縦席の窓にヘドロ
 Blight.SludgeWiping: 操縦席の窓にヘドロ 拭いている {n}%
 Voyage.Run: マップが魔界に飲まれていく。{s} 秒以内に{room}の小さな船へ乗れ
 Voyage.Left: 船が出るまで残り {s} 秒
@@ -2691,8 +2707,8 @@ Voyage.BoardedAirship: スケルドに乗り移った。船が離れるまで乗
 Place.Hangar: 格納庫
 Place.Hall: 葬儀場
 Place.Entry: 乗船口
-Hangar.Started: 警報: 巨大な化物が船を襲っている。黄色い矢印の先の階段から船内へ出て、航行の席でスケルドを操るか、船内の棺を開けて仲間を助け出せ
-Entry.Started: 警報: 巨大な化物が船を襲っている。扉が開いたら格納庫へ出て、どちらかの階段から船内へ上がり、航行の席でスケルドを操るか、船内の棺を開けて仲間を助け出せ
+Hangar.Started: 警報: 巨大な化物が船を襲っている。黄色い矢印の先の階段から船内へ出られる。{goal}
+Entry.Started: 警報: 巨大な化物が船を襲っている。扉が開いたら格納庫へ出て、どちらかの階段から船内へ上がれる。{goal}
 Hangar.DoorBlocked: 扉の上に人がいるので開けられない
 ShipSwap.NoPlace: 魔界から戻るまで物は置けない
 Hide.LineHidden: 船は棟の裏に隠れている。操縦席へ急げ　気配 {n}/{max}

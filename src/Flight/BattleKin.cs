@@ -138,8 +138,7 @@ internal static class BattleKin
         if (KinId == pid && !AmongUsClient.Instance.AmHost) KinId = 255;
         if (KinId != 255 || _offerEndsAt >= 0) return;
         Ensure();
-        _offerEndsAt = FlightWire.Mono() + AnswerSec;
-        PortKit.Notice(new Text("Kin.Offer"));
+        _offerEndsAt = FlightWire.Mono() + AnswerSec; // 中身はひとりでに開く窓に出る (知らせも出すと、同じ時に出る戦いの始まりの知らせと重なって読めない)
     }
 
     private static void OnBound(byte pid)

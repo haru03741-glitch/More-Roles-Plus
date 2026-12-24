@@ -2470,7 +2470,13 @@ GoogleLogin.Expired: Your Google sign-in has expired. Sign in again to keep play
 GoogleLogin.Expiring: Your Google sign-in expires in a few minutes. Sign in again to keep playing on the official servers.
 GoogleLogin.Later: Later
 GoogleLogin.SignIn: Sign in again
-Battle.Started: Alert: a giant monster is attacking the ship. Take the Navigation seat to fly the Skeld, or open the coffins aboard to free your crewmates
+Battle.Started: Alert: a giant monster is attacking the ship. {goal}
+Battle.StartedAbyss: Down the ship or outlast the timer to win
+Battle.Goal.Crew: Take the Navigation seat to fly the Skeld, or open the coffins aboard to free your crewmates
+Battle.Goal.Foe: Press Answer to choose whether to side with the monster. If you do not, take the Navigation seat and fly the Skeld to drive it off
+Battle.Goal.Held: You return if a crewmate opens your coffin or the monster is driven off. Press Knock from Inside next to your coffin to light up the next nail for whoever is opening it
+Battle.Goal.Ghost: Every task you finish weakens the monster
+Battle.Goal.Watch: The monster wins if the ship goes down or time runs out
 Battle.Readout: {sec}s left · Hull {hull}% · Monster {monster}%
 Battle.Sit: Take seat
 Battle.Touch: Touch
@@ -2478,6 +2484,9 @@ Battle.TouchedYou: The husk was {name}
 Battle.Severed: The link to the monster is cut
 Battle.Repelled: The monster was driven off
 Battle.RepelledMeeting: The monster was driven off. A meeting is about to begin
+Battle.RepelledAllied: The monster was driven off. You are taken away with it
+Battle.RepelledAbyss: You were driven off. The power of the sacrifices is spent, but you can kill normally if the match goes on
+Battle.RepelledAbyssMeeting: You were driven off. The power of the sacrifices is spent, but you can kill normally if the match goes on. A meeting is about to begin
 Battle.CommsDown: Comms are down. Your aiming aid and the monster's health bar have stopped (fix them in Communications)
 Battle.NoCritical: The monster's roots are wrapped around the critical systems like the reactor and oxygen. They can't be touched
 Battle.Seat.Pull: Pull off
@@ -2492,7 +2501,8 @@ Battle.Station.Shield: Shields
 Battle.Station.Off: OFFLINE
 Battle.Gun.None: Pilot {name} · No hits yet
 Battle.Gun.Line: Pilot {name} · Hit {ago}s ago · {n}% in {sec}s
-Battle.Final: The monster will not fall. As long as a sacrifice site remains, its strength returns
+Battle.Final: A sacrifice site remained, so the monster recovered one time. It is driven off the next time its health runs out
+Battle.FinalAbyss: You recovered. Next time, you are driven off
 Battle.Meeting.Flying: At the helm
 Battle.Meeting.NoAnswer: No answer
 Battle.Meeting.Ship: {sec}s left · Hull {hull}% · Monster {monster}%
@@ -2519,6 +2529,7 @@ Battle.Hud.Lunge: CHARGE INCOMING!
 Battle.Hud.Recover: Right click (Dodge) to recover
 Battle.Hud.RecoverTouch: Dodge to recover
 Battle.Hud.GoalAbyss: Hold out until time runs out
+Battle.Hud.GoalAllied: You win if the monster wins
 Battle.Hud.GoalSeat: Drive the monster off in time
 Battle.Hud.HintAbyss: Left click  tap = Bite  hold = Beam  keep holding = Sweep   /   Right click = Ultimate   /   Hold Shift, release = Charge   /   V = View
 Battle.Hud.HintAbyssBloom: Left click  tap = Bite (petal barrage on distant ships)  hold = Beam  keep holding = Sweep   /   Right click = Ultimate   /   Hold Shift, release = Charge   /   V = View
@@ -2547,6 +2558,7 @@ Battle.Hud.ViewTurretTouch: View: Over the shoulder
 Battle.Hud.ViewEye: View: Monster's eyes   (V = over the shoulder)
 Battle.Hud.ViewEyeTouch: View: Monster's eyes
 Battle.Hijack.Title: The monster remains:
+Battle.Hijack.TaskAllied: Let the monster win
 Battle.Hijack.Task: Drive off the monster
 ClientOptions.CatFlight: 3D battle
 FlightView.Sickness: Motion sickness
@@ -2663,6 +2675,7 @@ Pledge.Own: Own path
 Pledge.Bound: You sided with the monster. You win if it wins, and are taken away with it if it is driven off.
 Pledge.BoundBlight: You sided with the monster. You win if it wins, and are taken away with it if it is driven off. Use the sabotage button to set root creep and window sludge.
 Pledge.OwnPath: You chose your own path. You lose if the monster wins. The game goes on after it is driven off.
+Pledge.OwnPathMad: You chose your own path. You lose if the monster wins. If no enemy who can kill is left when it is driven off, the crew wins.
 Pledge.Line: Sided: you win if the monster wins
 Offer.Open: Answer
 Blight.Cut: Sever Roots
@@ -2671,14 +2684,17 @@ Blight.Fired: The roots you set have burst out
 Blight.FiredSludge: The sludge you set has covered the pilot's window
 Blight.Unarmed: Cancelled what you set
 Blight.Line: Root blight: {room} (sever the core)
+Blight.LineFoe: Root blight: {room}
 Blight.LineCutting: Root blight: {room} severing {n}%
 Roots.Line: Roots cover: {rooms} (no tasks or repairs, sever the core)
+Roots.LineFoe: Roots cover: {rooms} (no tasks or repairs)
 Roots.Hint.Chop: Swing the machete through the notch in a thick root
 Roots.Hint.Glance: Deflected. Aim for the notch, and wait while a root writhes
 Roots.Hint.Urgent: Critical sabotage: sever one thick root to wither them
 Blight.Wipe: Wipe Window
 Blight.ArmedSludge: Next time the monster's attack hits the ship, sludge will cover the pilot's window
 Blight.SludgeLine: Sludge on the pilot's window (wipe it in Navigation)
+Blight.SludgeLineFoe: Sludge on the pilot's window
 Blight.SludgeWiping: Sludge on the pilot's window wiping {n}%
 Voyage.Run: The map is being swallowed. Board the small ship at {room} within {s} seconds
 Voyage.Left: {s} seconds until the ship leaves
@@ -2691,8 +2707,8 @@ Voyage.BoardedAirship: You made it aboard the Skeld. Wait in the airlock until i
 Place.Hangar: Hangar
 Place.Hall: Funeral Hall
 Place.Entry: Airlock
-Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow arrows up the stairs, then take the Navigation seat to fly the Skeld, or open the coffins aboard to free your crewmates
-Entry.Started: Alert: a giant monster is attacking the ship. When the door opens, go through the hangar and up either staircase, then take the Navigation seat to fly the Skeld, or open the coffins aboard to free your crewmates
+Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow arrows up the stairs into the ship. {goal}
+Entry.Started: Alert: a giant monster is attacking the ship. When the door opens, go through the hangar and up either staircase into the ship. {goal}
 Hangar.DoorBlocked: Someone is standing on the bay doors
 ShipSwap.NoPlace: You cannot place anything until you return from the underworld
 Hide.LineHidden: The ship is hiding behind a tower. Get to the helm. Traces {n}/{max}

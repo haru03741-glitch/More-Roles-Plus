@@ -526,12 +526,19 @@ public sealed class Abyss : RoleBase
 
     // ホストが儀式を止める (深淵が倒れた・抜けた・会議が始まったのに、本人からの中止が届かない時の備え)
     private static readonly RemoteCall<byte> HaltCall = new("Abyss.Halt", Route.HostToAll,
-        (w, id) => w.Write(id), r => r.ReadByte(), (_, id) => SetRite(RoleState.Of(id) as Abyss, false));
+        (w, id) => w.Write(id), r => r.ReadByte(), (_, id) => OnHalt(RoleState.Of(id) as Abyss));
 
     private void HostHalt()
     {
         HaltCall.Send(PlayerId);
-        SetRite(this, false);
+        OnHalt(this);
+    }
+
+    private static void OnHalt(Abyss a)
+    {
+        bool mine = a is { _rite: true, IsLocal: true } && PortKit.Alive(a.Player);
+        SetRite(a, false);
+        if (mine) PortKit.Notice(new Text("Abyss.RiteStopped").ToString()); // ほかの人の分は SetRite が出す
     }
 
     // 儀式で膝をついている深淵は、爆発と熱 (光線・炎) では倒れない (儀式を止めるのは引き剥がし・普通のキル・溺れ)

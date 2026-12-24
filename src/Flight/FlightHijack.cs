@@ -198,7 +198,7 @@ internal static class FlightHijack
     // 上から k 行が書き換わった一覧
     private static string Compose(int k)
     {
-        string task = new Text("Battle.Hijack.Task");
+        string task = new Text(Battle.Active && BattlePledge.LocalCanBlight ? "Battle.Hijack.TaskAllied" : "Battle.Hijack.Task");
         Sb.Clear();
         for (int i = 0; i < _lineN; i++)
         {

@@ -99,8 +99,7 @@ internal static class BattlePledge
         _endsAt = -1;
         if (lp && Asked.Contains(lp.PlayerId) && !lp.isDummy)
         {
-            _endsAt = FlightWire.Mono() + AnswerSec;
-            PortKit.Notice(new Text("Pledge.Offer"));
+            _endsAt = FlightWire.Mono() + AnswerSec; // 選べることは戦いの始まりの知らせ (Battle.StartText) が一緒に伝える
         }
         Last = $"asked {Asked.Count}";
         Plugin.Logger.LogInfo($"pledge: asked [{string.Join(",", Asked)}]");
@@ -125,6 +124,8 @@ internal static class BattlePledge
     internal static bool CanBlight(byte pid) => Battle.Active && IsAllied(pid);
     // 本人: 根とヘドロを仕掛けられる
     internal static bool LocalCanBlight => BattleKin.LocalIs || _local == Sided;
+    // 本人: 与するかを聞かれていて、まだ答えていない
+    internal static bool LocalAsked => _endsAt >= 0;
     // ホスト: 退けた後、与した人は勝ちに入らない
     internal static bool Forfeit(byte pid) => _repelled && IsAllied(pid);
 
@@ -266,7 +267,7 @@ internal static class BattlePledge
         if (!yes)
         {
             _local = Own;
-            PortKit.Notice(new Text("Pledge.OwnPath"));
+            PortKit.Notice(new Text(Hostile(PlayerControl.LocalPlayer) ? "Pledge.OwnPath" : "Pledge.OwnPathMad")); // マッドメイトだけが残っても試合は続かない
             return;
         }
         _local = Waiting;
