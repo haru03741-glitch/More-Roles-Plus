@@ -25,7 +25,7 @@ public abstract class RaccoonBase : RoleBase
     protected abstract float KillCooldown { get; }
     protected abstract bool KillOnMeeting { get; }
 
-    private byte _grabbed = 255;     // 全員の端末で同じ
+    private readonly Tracked<byte> _grabbed = new(255);     // 全員の端末で同じ
     internal byte Grabbed => _grabbed;
     private byte _investigated = 255; // 自分の端末: 役職が分かった人
     private PlainShipRoom _room;     // 自分の端末: 行き先
@@ -39,7 +39,7 @@ public abstract class RaccoonBase : RoleBase
         {
             Target = AbilityTarget.Player,
             Cooldown = () => _grabbed == 255 ? KillCooldown : 1f,
-            CanTarget = (_, t) => _grabbed == 255 || t.PlayerId == _grabbed,
+            CanTarget = (_, t) => (_grabbed == 255 && !Flight.Battle.Fixed(t)) || t.PlayerId == _grabbed,
             OnUsed = (user, t) => Use(user, t),
         });
         if (IsLocal)
@@ -61,14 +61,14 @@ public abstract class RaccoonBase : RoleBase
         }
         if (_grabbed == 255)
         {
-            _grabbed = t.PlayerId;
+            _grabbed.Value = t.PlayerId;
             _investigated = 255;
             MoreRolesPlus.Fx.Hearing.At("raccoon_grab", t, 8f, 0.7f);
             if (IsLocal) { PickRoom(); RestartCooldown(); }
             return;
         }
         if (t.PlayerId != _grabbed) return;
-        _grabbed = 255;
+        _grabbed.Value = 255;
         _room = null;
         if (IsLocal) RestartCooldown();
         if (host) UchuKit.HostAbilityKill(user, t, PortKit.Harm.Blunt);
@@ -81,6 +81,13 @@ public abstract class RaccoonBase : RoleBase
         if (b == null) return;
         b.Cooldown = _grab.CooldownSeconds;
         b.StartCooldown();
+    }
+
+    // 掴んだ・放した前後へ戻った: 行き先の印を合わせる
+    public override void OnRewound()
+    {
+        if (_grabbed == 255) _room = null;
+        else if (IsLocal && !_room) PickRoom();
     }
 
     private void PickRoom()
@@ -99,7 +106,7 @@ public abstract class RaccoonBase : RoleBase
     private void Release()
     {
         bool was = _grabbed != 255;
-        _grabbed = 255;
+        _grabbed.Value = 255;
         _room = null;
         if (was && IsLocal) RestartCooldown();
     }
@@ -110,7 +117,7 @@ public abstract class RaccoonBase : RoleBase
         if (_grabbed == 255 || MeetingHud.Instance || ExileController.Instance) return;
         var t = PortKit.ById(_grabbed);
         // 船を替えている間は放す (行き先の部屋が、戻った時に無くなる)
-        if (AmongUsClient.Instance.AmHost && (!PortKit.Alive(Player) || !PortKit.Alive(t) || Flight.ShipSwap.Active)) { ReleaseCall.Send(0); Release(); return; }
+        if (AmongUsClient.Instance.AmHost && (!PortKit.Alive(Player) || !PortKit.Alive(t) || Flight.ShipSwap.Active || Flight.Battle.Fixed(t) || Flight.Battle.Fixed(Player))) { ReleaseCall.Send(0); Release(); return; }
         // 掴まれた人の端末: 自分をアライグマの背中へ運び続ける (自分の位置は本編の同期で皆に届く)。ダミーはホストが運ぶ
         bool mine = t && (t.AmOwner || (t.isDummy && AmongUsClient.Instance.AmHost));
         if (mine && PortKit.Alive(t) && PortKit.Alive(Player)) Carry(t);
@@ -212,7 +219,7 @@ public sealed class Raccoon : RaccoonBase
     protected override float KillCooldown => KillCooldownAfterEnd;
     protected override bool KillOnMeeting => KillOnMeetingIfGrabbing;
 
-    private byte _pending = 255; // 全員の端末で同じ: 次の会議の後に子になる人
+    private readonly Tracked<byte> _pending = new(255); // 全員の端末で同じ: 次の会議の後に子になる人
 
     public override void OnAssigned()
     {
@@ -223,7 +230,7 @@ public sealed class Raccoon : RaccoonBase
             Cooldown = () => MakeChildCooldown,
             MaxUses = () => 1,
             CanTarget = (_, t) => RoleState.Of(t) is not RaccoonBase,
-            OnUsed = (_, t) => _pending = t.PlayerId,
+            OnUsed = (_, t) => _pending.Value = t.PlayerId,
         });
     }
 
@@ -234,7 +241,7 @@ public sealed class Raccoon : RaccoonBase
         if (_pending == 255) return;
         var t = PortKit.ById(_pending);
         if (Captive.Is(_pending)) return; // 囚われの人は、戻った後の会議の終わりに変える
-        _pending = 255;
+        _pending.Value = 255;
         if (PortKit.Alive(t) && RoleState.Of(t) is not RaccoonBase) RoleState.Change(t, RoleState.Proto<RaccoonChild>());
     }
 }

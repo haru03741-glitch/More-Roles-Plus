@@ -26,8 +26,8 @@ public sealed class Null : RoleBase
     public static readonly FloatOpt AloneTime = new("Null.AloneTime", 100f, 5f, 300f, 5f, "s");
 
     // 1 = 誰かと一緒・2 = 一人きり・3 = 条件達成
-    private int _phase = 1;
-    private float _together, _alone;
+    private readonly Tracked<int> _phase = new(1);
+    private readonly Tracked<float> _together = new(), _alone = new();
     private int _sentSec = -1;
     private float _sendIn; // 次に送れるまでの秒。境目を行き来しても 0.5 秒に 1 回まで
     private bool _advancing;
@@ -52,27 +52,28 @@ public sealed class Null : RoleBase
         if (IsLocal) Draw();
         if (!AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
         if (_phase == 3 || !PortKit.Alive(Player) || MeetingHud.Instance || ExileController.Instance || !ShipStatus.Instance) return;
+        if (Flight.Battle.Fixed(Player)) return; // 操縦席にいる間は、誰といるかを自分で選べない
         bool near = SomeoneWithin(_phase == 1 ? TogetherRange : AloneRange);
         bool changed = false;
         float dt = Time.fixedDeltaTime;
         if (_phase == 1)
         {
             _advancing = near;
-            if (near) _together += dt;
-            if (_together >= TogetherTime) { _phase = 2; changed = true; }
+            if (near) _together.Value += dt;
+            if (_together >= TogetherTime) { _phase.Value = 2; changed = true; }
         }
         else
         {
             _advancing = !near;
-            if (!near) _alone += dt;
-            if (_alone >= AloneTime) { _phase = 3; changed = true; }
+            if (!near) _alone.Value += dt;
+            if (_alone >= AloneTime) { _phase.Value = 3; changed = true; }
         }
         _sendIn -= dt;
-        int sec = (int)(_phase == 1 ? _together : _alone) + _phase * 1000 + (_advancing ? 0 : 500);
+        int sec = (int)(_phase == 1 ? _together.Value : _alone.Value) + _phase * 1000 + (_advancing ? 0 : 500);
         if (!changed && (sec == _sentSec || _sendIn > 0f)) return;
         _sentSec = sec;
         _sendIn = 0.5f;
-        Sync.Send((PlayerId, (byte)_phase, _together, _alone, _advancing));
+        Sync.Send((PlayerId, (byte)_phase.Value, _together, _alone, _advancing));
         Receive(this, _phase, _together, _alone, _advancing, changed);
     }
 
@@ -102,9 +103,9 @@ public sealed class Null : RoleBase
     private static void Receive(Null n, int phase, float together, float alone, bool advancing, bool hostChanged)
     {
         bool up = phase > n._phase || hostChanged;
-        n._phase = phase;
-        n._together = together;
-        n._alone = alone;
+        n._phase.Value = phase;
+        n._together.Value = together;
+        n._alone.Value = alone;
         n._advancing = advancing;
         if (!up || !n.IsLocal) return;
         if (phase == 3) NullFx.Achieve();
@@ -126,7 +127,7 @@ public sealed class Null : RoleBase
             return;
         }
         float need = _phase == 1 ? TogetherTime : AloneTime;
-        float done = _phase == 1 ? _together : _alone;
+        float done = _phase == 1 ? _together.Value : _alone.Value;
         b.SetLabel(new Text(_phase == 1 ? "Null.Phase1" : "Null.Phase2").ToString());
         b.ShowGauge(need - done, need, Mathf.CeilToInt(need - done).ToString());
         int shown = _phase * 100000 + (int)done * 2 + (_advancing ? 1 : 0);

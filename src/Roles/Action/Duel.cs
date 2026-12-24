@@ -233,6 +233,7 @@ internal static class Duel
     internal static bool HostDamage(byte attacker, byte target, int damage, bool start = true, bool smash = false, bool wound = false)
     {
         if (start) HostJoin(attacker, target);
+        if (target == Flight.Battle.SeatPid) Flight.Battle.HostVacate(); // 頑丈な人が操縦席で斬られたら、席から投げ出されて立ち合いになる
         FarSince[attacker] = FarSince[target] = 0;
         LastHit[target] = Environment.TickCount64;
         int hp = Math.Max(Hp[target] - damage, 0);

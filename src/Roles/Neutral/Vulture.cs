@@ -21,8 +21,8 @@ public sealed class Vulture : RoleBase
     public static readonly BoolOpt Vent = new("Vulture.CanVent", false);
     public static readonly BoolOpt ShowArrows = new("Vulture.ShowArrows", true);
 
-    private int _eaten;
-    private float _winAt; // この時刻にホストが勝ちを確定する (0 = 未定・待つ間にホストが替わってもよいよう全員の端末で持つ)
+    private readonly Tracked<int> _eaten = new();
+    private readonly Tracked<float> _winAt = new(); // この時刻にホストが勝ちを確定する (0 = 未定・待つ間にホストが替わってもよいよう全員の端末で持つ)
     private BodyArrows _arrows;
 
     public override bool? CanVent => Vent ? true : null;
@@ -47,9 +47,9 @@ public sealed class Vulture : RoleBase
     public override void OnFixedUpdate()
     {
         if (IsLocal) (_arrows ??= new BodyArrows(Lifespan, new Color32(139, 69, 19, 255))).Update(ShowArrows && PortKit.Alive(Player));
-        if (_winAt > 0f && Time.time >= _winAt)
+        if (_winAt > 0f && Time.time >= _winAt && !TimeRewind.Playing)
         {
-            _winAt = 0f;
+            _winAt.Value = 0f;
             if (AmongUsClient.Instance.AmHost) GameEnd.Win(this);
         }
     }
@@ -86,8 +86,8 @@ public sealed class Vulture : RoleBase
                 if (v.Player) BodyConsume.Start(b, BodyConsume.Kind.Devour, v.Player.GetTruePosition(), v.Player);
                 PortKit.RemoveBody(b);
             }
-        v._eaten++;
-        if (v.IsLocal) StatusEffects.ShowUntil("Vulture", new Text("Vulture.Count").With("n", v._eaten).With("max", RequiredBodies.Value), v.Color, Text.Raw(""));
-        if (v._eaten >= RequiredBodies && v._winAt <= 0f) v._winAt = Time.time + BodyConsume.DevourSeconds;
+        v._eaten.Value++;
+        if (v.IsLocal) StatusEffects.ShowUntil("Vulture", new Text("Vulture.Count").With("n", v._eaten.Value).With("max", RequiredBodies.Value), v.Color, Text.Raw(""));
+        if (v._eaten >= RequiredBodies && v._winAt <= 0f) v._winAt.Value = Time.time + BodyConsume.DevourSeconds;
     }
 }

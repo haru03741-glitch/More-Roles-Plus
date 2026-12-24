@@ -96,6 +96,14 @@ internal static unsafe class Lunge
         Battle.SendLunge((byte)step, (ushort)((int)MathF.Round((a - MathF.Floor(a)) * 65536f) & 0xFFFF), (ushort)Math.Clamp((int)MathF.Round(_total), 0, 65535));
     }
 
+    // 時戻し: 次に出せるまでの残り秒と、根を張っている所
+    internal static float WaitLeft
+    {
+        get => (float)Math.Max(0.0, _ready - FlightWire.Mono());
+        set => _ready = FlightWire.Mono() + value;
+    }
+    internal static void SetHome(Vector3? at) => _home = at;
+
     // 3D を出た: 手元の動きを止める (化物の人が突進の途中で出たら、全員にも終わりを知らせる)
     internal static void OnArenaExit()
     {

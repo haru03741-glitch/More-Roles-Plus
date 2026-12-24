@@ -44,6 +44,59 @@ internal static class FlightPost
         if (_out && _out.enabled != on) _out.enabled = on;
     }
 
+    // ---- 仕上げた絵を別の RenderTexture へ写す / 写した絵を全画面へ出す (時戻しの逆再生) ----
+    private static Camera _rec;
+    internal static float OutDepth => _out ? _out.depth : 0f;
+
+    // このフレームの仕上げの絵を dst へも描く (次のフレームの頭で CaptureDone を呼んで止める)
+    internal static bool Capture(RenderTexture dst)
+    {
+        if (!On || !_out || !_out.enabled) return false;
+        if (!_rec)
+        {
+            var go = new GameObject("MrpFlightRecCam") { layer = Arena.Layer };
+            go.transform.SetParent(_out.transform.parent, false);
+            _rec = go.AddComponent<Camera>();
+            _rec.cullingMask = 0;
+            _rec.clearFlags = CameraClearFlags.Nothing;
+            _rec.depth = _out.depth - 0.1f;
+            _rec.useOcclusionCulling = false;
+            _rec.AddCommandBuffer(CameraEvent.AfterEverything, _present);
+        }
+        _rec.targetTexture = dst;
+        _rec.enabled = true;
+        return true;
+    }
+
+    internal static void CaptureDone()
+    {
+        if (_rec is null || !_rec || !_rec.enabled) return;
+        _rec.enabled = false;
+        _rec.targetTexture = null;
+    }
+
+    // 写した絵をそのままの色で出す材質 (階調の曲線は元の値を返す形・レンズの色ずれと少しの色抜けだけを足す)
+    internal static Material NewView()
+    {
+        var src = MrpBundle.FlightMaterials[10];
+        if (!src) return null;
+        var m = new Material(src) { hideFlags = HideFlags.HideAndDontSave };
+        m.SetVector("_Post", new Vector4(0f, 0f, 0f, 1f));
+        m.SetVector(_toneId, new Vector4(1f, 1f, 0f, 1f));
+        m.SetVector(_tone2Id, new Vector4(1f, 1f, 0f, 0f));
+        m.SetVector(_fxId, new Vector4(0f, 1.2f, 0f, 0f));
+        m.SetVector(_fx2Id, new Vector4(0f, 0.3f, (float)Math.Max(Screen.width, 1) / Math.Max(Screen.height, 1), 0f));
+        return m;
+    }
+
+    internal static CommandBuffer ViewBuffer(Material m)
+    {
+        _quad ??= Quad();
+        var cb = new CommandBuffer { name = "MrpFlightReplay" };
+        cb.DrawMesh(_quad, Matrix4x4.identity, m, 0, 4);
+        return cb;
+    }
+
     internal static void Begin(Camera cam)
     {
         End();
@@ -592,6 +645,14 @@ internal static class FlightPost
             _cam.targetTexture = null;
         }
         // 合成のカメラは Destroy だとこのフレームの描画には残るので、先に止めて CommandBuffer を外してから RT を放す
+        if (_rec)
+        {
+            _rec.enabled = false;
+            _rec.targetTexture = null;
+            if (_present != null) _rec.RemoveCommandBuffer(CameraEvent.AfterEverything, _present);
+            UnityEngine.Object.Destroy(_rec.gameObject);
+        }
+        _rec = null;
         if (_out)
         {
             _out.enabled = false;

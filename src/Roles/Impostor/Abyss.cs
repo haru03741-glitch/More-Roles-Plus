@@ -1063,6 +1063,9 @@ public sealed class Abyss : RoleBase
 
     private bool Husk => (Flight.Battle.Active && Flight.Battle.AbyssId == PlayerId) || (Flight.RiteFilm.On && Flight.RiteFilm.AbyssId == PlayerId) || Flight.RetreatFilm.Of(PlayerId) || Flight.DefeatFilm.Of(PlayerId);
 
+    // 根を張っていて、誰にも動かせない (儀式の間と、化物になっている間の抜け殻)
+    internal bool Planted => _rite || Husk;
+
     private void Kneel()
     {
         bool hold = _rite || Husk || Time.time < _kneelUntil;

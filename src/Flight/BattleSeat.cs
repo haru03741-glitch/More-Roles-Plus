@@ -69,7 +69,7 @@ internal static class BattleSeat
     private static void HostAsk(PlayerControl p, bool on)
     {
         if (!p) return;
-        if (on && CanPull(p, Leave)) Pullers.Add(p.PlayerId);
+        if (on && !TimeRewind.Playing && CanPull(p, Leave)) Pullers.Add(p.PlayerId);
         else Pullers.Remove(p.PlayerId);
         HostTick();
     }
@@ -77,7 +77,7 @@ internal static class BattleSeat
     // ホスト (Battle の 0.1 秒ごとの処理から・掴んだ/離した時)
     internal static void HostTick()
     {
-        if (Pullers.Count == 0 && Count == 0) return;
+        if ((Pullers.Count == 0 && Count == 0) || TimeRewind.Playing) return;
         double now = FlightWire.Mono();
         float dt = Mathf.Clamp((float)(now - _hostAt), 0f, 0.25f);
         _hostAt = now;

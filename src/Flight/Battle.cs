@@ -180,6 +180,7 @@ internal static class Battle
         Vector2 at = ShipSwap.Needed ? HuskSkeld : husk ?? abyss.GetTruePosition();
         float done = TaskShare(), full = MonsterBase * (TaskNone + (TaskAll - TaskNone) * done) * Roles.Impostor.Abyss.StrengthMul;
         Plugin.Logger.LogInfo($"battle: tasks {done:0.00} -> monster {full:0}");
+        Roles.Duel.HostLeave(abyss.PlayerId);
         StartCall.Send((abyss.PlayerId, at.x, at.y, DurationSec, full));
         OnStart(abyss.PlayerId, DurationSec, full, at);
         BattleKin.HostOffer(abyss.PlayerId);
@@ -188,7 +189,7 @@ internal static class Battle
 
     private static void HostAsk(PlayerControl sender, byte kind)
     {
-        if (!Active || !sender) return;
+        if (!Active || !sender || (TimeRewind.Playing && kind is 0 or 2)) return;
         switch (kind)
         {
             case 0: if (CanSit(sender) && !BattleSeat.Banned(sender.PlayerId)) HostSeat(sender.PlayerId); break;
@@ -211,6 +212,7 @@ internal static class Battle
 
     private static void HostSeat(int pid)
     {
+        if (pid >= 0) Roles.Duel.HostLeave((byte)pid); // 2D の斬り合いは置いていく (体力のバーを操縦の画面へ持ち込まない)
         SeatCall.Send(pid < 0 ? (byte)255 : (byte)pid);
         OnSeat(pid);
     }
@@ -705,6 +707,14 @@ internal static class Battle
         Blasts++;
     }
 
+    // 他の人の能力や流れで動かしてはいけない人: 根を張った深淵 (儀式・抜け殻) と、操縦席に着いている人。
+    // どちらも本人は別の場面を見ているので、体だけが動くと戻せない
+    internal static bool Fixed(byte id) =>
+        (Active && id == SeatPid) || (Roles.Impostor.Abyss.AnyInMatch && RoleState.Of(PortKit.ById(id)) is Roles.Impostor.Abyss { Planted: true });
+    // 自分の端末: 2D の体を動かせない場面にいる (3D の席と化物・小さな船の中・映像)。止まっている秒や猶予を数える役職はこの間を数えない
+    internal static bool LocalAway => Arena.Active || FilmKit.On || Voyage.On;
+    internal static bool Fixed(PlayerControl p) => p && Fixed(p.PlayerId);
+
     private static bool CanSit(PlayerControl p) =>
         SeatPid < 0 && PortKit.Alive(p) && p.PlayerId != AbyssId && !p.inVent && InNav(p);
 
@@ -765,6 +775,7 @@ internal static class Battle
         RetreatFilm.Stop();
         DefeatFilm.Stop();
         Active = true;
+        TimeRewind.Clear(); // 戦いの始まりより前へは戻さない
         Fx.MrpBundle.WantBossSkin(2, true);
         AbyssId = abyss;
         SeatPid = -1;
@@ -889,7 +900,7 @@ internal static class Battle
         SeatPid = -1;
         BattleSeat.Reset();
         // 戦いの間には戻れない (抜け殻・席の人の体と戦いの状態が食い違う)。会議と同じく、終わった時に時戻しの記録を捨てる
-        Roles.TimeRewind.Clear();
+        Roles.TimeRewind.Abort();
         PilotChair.Leave();
         BattleComms.Reset();
         BattleBlight.OnBattleEnd();
@@ -957,6 +968,64 @@ internal static class Battle
             SoundManager.Instance.PlaySound(ship.SabotageSound, false, 1f, null);
     }
 
+    // ---- 時戻し (BattleRewind) ----
+
+    internal static void SaveSectors(float[] to) => System.Array.Copy(SectorDmg, to, SectorDmg.Length);
+    internal static void LoadSectors(float[] from) => System.Array.Copy(from, SectorDmg, SectorDmg.Length);
+
+    // 逆再生の間の見た目の数字
+    internal static void ShowPast(float hull, float monster, float left)
+    {
+        HullHp = hull;
+        MonsterHp = monster;
+        _endsAt = FlightWire.Mono() + left;
+    }
+
+    internal static void Rewound(float hull, float monster, float left, bool final)
+    {
+        ShowPast(hull, monster, left);
+        Final = final;
+        ClearGun();
+        _crashDmg = 0f;
+        _crashSector = 255;
+        _hostTongueAt = _hostBiteAt = _flinchSentAt = _hostRiteAt = -1e9;
+        _hostRiteHit = true;
+        TasksRewound();
+        if (Arena.Active) Arena.LocalHpFromHost(LocalIsAbyss ? monster : hull);
+    }
+
+    // タスクが戻った分だけ数え直す (やり直したタスクも化物を削る)
+    internal static void TasksRewound()
+    {
+        if (Active && GameData.Instance) _tasksDone = System.Math.Min(_tasksDone, GameData.Instance.CompletedTasks);
+    }
+
+    // ホスト: 耐久を配り直し、席を戻し先の人に合わせる
+    internal static void HostRewound(int seat)
+    {
+        double now = FlightWire.Mono();
+        _drainAt = now + 1.0;
+        _emptyAt = now + EmptyGrace;
+        if (seat >= 0 && !PortKit.Alive(PortKit.ById((byte)seat))) seat = -1; // 戻し先の人が抜けていれば空席
+        if (seat != SeatPid) HostSeat(seat);
+        FlightWire.HostSetHp(AbyssId, MonsterHp);
+        if (SeatPid >= 0) FlightWire.HostSetHp((byte)SeatPid, HullHp);
+    }
+
+    // 今の街と船を捨て、戻し先の所から 3D に入り直す
+    internal static void Reenter(Vector3? at, Quaternion? rot, Vector3? home)
+    {
+        if (!Active || !_inArena) return;
+        if (LocalIsAbyss) Lunge.SetHome(home);
+        _fromAt = at;
+        _fromRot = rot;
+        EnterArena(LocalIsAbyss ? 1 : 0, LocalIsAbyss ? 1 : 0);
+        _fromAt = null;
+        _fromRot = null;
+    }
+    private static Vector3? _fromAt;
+    private static Quaternion? _fromRot;
+
     private static void EnterArena(int model, int team)
     {
         if (Arena.Active) Arena.Exit();
@@ -970,8 +1039,8 @@ internal static class Battle
         Arena.LocalTeam = team;
         Arena.MonsterScale = MonsterScale;
         Arena.MonsterAnchored = true;
-        Arena.SpawnAt = model == 1 ? Lunge.Home : SeatSpawn; // 入り直した化物は、突進で動いた先から
-        Arena.SpawnRot = model == 1 ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity;
+        Arena.SpawnAt = _fromAt ?? (model == 1 ? Lunge.Home : SeatSpawn); // 入り直した化物は、突進で動いた先から
+        Arena.SpawnRot = _fromRot ?? (model == 1 ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity);
         string r;
         try { r = Arena.Enter(0); }
         catch (System.Exception e) { Plugin.Logger.LogError($"battle: enter {e}"); Arena.Exit(); r = e.GetType().Name; }
@@ -1138,6 +1207,7 @@ internal static class Battle
 
     private static void HostTick(double now)
     {
+        if (TimeRewind.Playing) return;
         if (!PortKit.Alive(PortKit.ById(AbyssId))) { HostEnd(EndReason.AbyssGone); return; }
         if (SeatPid >= 0 && !PortKit.Alive(PortKit.ById((byte)SeatPid))) HostSeat(-1);
         if (now >= _endsAt) { HostEnd(EndReason.Timeout); return; }

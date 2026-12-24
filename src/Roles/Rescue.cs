@@ -381,7 +381,7 @@ internal static class Rescue
                 else { Float(h, now); PoseSpirit(h, now); }
             }
             if (!host) continue;
-            bool byGone = !h.By || h.By.Data == null || h.By.Data.Disconnected || h.By.inVent || h.By.Data.IsDead != h.Spirit;
+            bool byGone = !h.By || h.By.Data == null || h.By.Data.Disconnected || h.By.inVent || h.By.Data.IsDead != h.Spirit || Flight.Battle.Fixed(h.By);
             Vector2 tp = h.T.GetTruePosition(), bp = h.By.GetTruePosition();
             float dx = tp.x - bp.x, dy = tp.y - bp.y;
             if (byGone || left <= 0f || dx * dx + dy * dy > LetGo * LetGo) { HostDrop(h.Tid); continue; }

@@ -30,7 +30,7 @@ public sealed class Polaris : RoleBase
     public static readonly BoolOpt RewindTask = new("Polaris.RewindTask", true);
     public static readonly IntOpt MediumRewindTask = new("Polaris.MediumRewindTask", 3, 1, 10) { When = () => RewindTask };
 
-    private bool _sealed;                    // 全員の端末で同じ (キルの後、死体が通報されるまで)
+    private readonly Tracked<bool> _sealed = new();                    // 全員の端末で同じ (キルの後、死体が通報されるまで)
     private DeadBody _seeing;                // 自分の端末: 幻視している死体
     private readonly List<byte> _seen = new(); // 次の会議で見せる死者
     private readonly List<byte> _known = new(); // 自分の端末: 今までに幻視で分かった死者 (会議で名札の横に出し続ける・原作の会議の結果欄)
@@ -45,7 +45,7 @@ public sealed class Polaris : RoleBase
             CanTarget = (_, t) => !(SealUntilReport && _sealed) && (CanKillHidden || !Hidden(t)),
             OnUsed = (user, t) =>
             {
-                if (SealUntilReport) _sealed = true;
+                if (SealUntilReport) _sealed.Value = true;
                 if (AmongUsClient.Instance.AmHost) PortKit.HostKill(user, t, PortKit.Harm.Slash);
             },
         });
@@ -71,8 +71,13 @@ public sealed class Polaris : RoleBase
                 SpiritFx.LocalStop(Player);
                 var body = _seeing;
                 _seeing = null;
-                if (!body || MeetingHud.Instance) return;
-                if (!_seen.Contains(body.ParentId)) _seen.Add(body.ParentId);
+                if (!body || ModButton.EndingByRewind || MeetingHud.Instance) return;
+                byte seen = body.ParentId;
+                if (!_seen.Contains(seen))
+                {
+                    _seen.Add(seen);
+                    Rewind.Undo(_ => _seen.Remove(seen));
+                }
                 if (RewindTask) UndoTasks(MediumRewindTask);
                 PortKit.Notice(new Text("Polaris.Seen").ToString());
             },
@@ -84,7 +89,7 @@ public sealed class Polaris : RoleBase
     // 死体が通報されたら封印を解く
     private void OnMeetingCalled(MeetingCalledEvent e)
     {
-        if (!e.IsEmergency) _sealed = false;
+        if (!e.IsEmergency) _sealed.Value = false;
     }
 
     // 次の会議で、幻視した死者の名前と役職を自分にだけ

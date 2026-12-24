@@ -101,6 +101,18 @@ internal static unsafe class Rites
         _ready = Math.Max(_readyFrom + Wait * 0.72f, _ready - sec);
     }
 
+    // 時戻し: 次に出せるまでの残り秒
+    internal static float WaitLeft
+    {
+        get => _readyFrom < 0 ? 0f : (float)Math.Max(0.0, _ready - FlightWire.Mono());
+        set
+        {
+            double now = FlightWire.Mono();
+            _ready = now + value;
+            _readyFrom = value <= 0f ? -1 : _ready - Math.Max(Wait, value);
+        }
+    }
+
     internal static string Stat() => $"rite={Kind} t={Elapsed:0.00} casts={Casts} hits={HitsSent} ready={Math.Max(0, _ready - FlightWire.Mono()):0.0}";
 
     internal static void Reset()

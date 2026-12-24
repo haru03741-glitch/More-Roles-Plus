@@ -49,7 +49,9 @@ public sealed class Sonar : RoleBase
     private bool Plant(Vector2 at)
     {
         var art = FloorPropArt.Place(Lifespan, at, "antenna");
-        _antennas.Add(new Antenna { At = at, Art = art });
+        var ant = new Antenna { At = at, Art = art };
+        _antennas.Add(ant);
+        Rewind.Undo(_ => _antennas.Remove(ant)); // 絵は置き物の側が消す
         Bodies.Prop(AntennaKind, art.transform, 0.2f, 0.25f); // 壊れると聞けなくなるので、当たっても火花だけ
         return true;
     }
@@ -64,6 +66,7 @@ public sealed class Sonar : RoleBase
         {
             if (a.Broken || Vector2.Distance(a.At, dead) > Range) continue;
             a.Broken = true;
+            Rewind.Undo(_ => { a.Broken = false; if (a.Art) FloorPropArt.Swap(a.Art, "antenna"); });
             Vector2 to = ArrowAt.Value == 0 ? dead : a.At;
             AlarmCall.Send((to.x, to.y, a.At.x, a.At.y));
             OnAlarm(to, a.At);

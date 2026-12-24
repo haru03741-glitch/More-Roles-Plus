@@ -198,6 +198,8 @@ internal static class FlightCommands
                         else if (op == "seat" && args.Length > 2 && int.TryParse(args[2], out int seatBy)) Battle.DebugSeat(seatBy);
                         else if (op == "sit" || op == "stand" || op == "touch") Battle.DebugAsk(op == "sit" ? (byte)0 : op == "stand" ? (byte)1 : (byte)2);
                         // 化物の技を押す: open (口を開いたまま) | bite (閉じて噛む) | tongue (舌を 1 回)
+                        // 席の時戻しの人が T を長押しする: hold <秒>
+                        else if (op == "hold" && args.Length > 2 && float.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out float holdSec)) BattleRewind.ForceHold = holdSec;
                         else if (op == "open") Monster.ForceHold = true;
                         else if (op == "bite") Monster.ForceHold = false;
                         else if (op == "tongue") Monster.ForceTongue = true;

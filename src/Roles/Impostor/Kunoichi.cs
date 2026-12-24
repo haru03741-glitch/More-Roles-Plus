@@ -289,7 +289,9 @@ public sealed partial class Kunoichi : RoleBase
     private static void OnHits(byte kid, byte tid, byte n, bool kill)
     {
         if (RoleState.Of(kid) is not Kunoichi k) return;
+        k._hits.TryGetValue(tid, out int was);
         k._hits[tid] = n;
+        Rewind.Undo(_ => k._hits[tid] = was); // 刺さる前へ戻れば本数も戻る
         if (!kill) return;
         RangedKillSnapPatch.Mark(kid, 2f); // 遠くから倒すので、体を相手の所へ動かさない
         if (KunaiOnBody)

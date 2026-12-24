@@ -47,7 +47,8 @@ public sealed class Magician : RoleBase
     {
         if (MeetingHud.Instance || ExileController.Instance) return;
         var alive = new List<PlayerControl>();
-        foreach (var p in PlayerControl.AllPlayerControls) if (PortKit.Alive(p)) alive.Add(p);
+        foreach (var p in PlayerControl.AllPlayerControls)
+            if (PortKit.Alive(p) && !Flight.Battle.Fixed(p) && !Annex.IsInside(p.PlayerId)) alive.Add(p); // 船の外の部屋 (会場・格納庫) は座標がつながっていない
         if (alive.Count < 2) return;
         // 並べ替えた i 番目の人を、i+1 番目の人の元の位置へ (全員が元と違う場所へ行く)
         for (int i = alive.Count - 1; i > 0; i--)

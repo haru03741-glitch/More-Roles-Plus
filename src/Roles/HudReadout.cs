@@ -38,7 +38,7 @@ public sealed class HudReadout
     public void Keep(bool on)
     {
         var map = MapBehaviour.Instance;
-        on &= !(map && map.IsOpen) && !ExileController.Instance && !MeetingHud.Instance;
+        on &= !(map && map.IsOpen) && !ExileController.Instance && !MeetingHud.Instance && !Flight.Arena.Active;
         if (!_root) return;
         if (_root.activeSelf == on && _on == on) return;
         if (on) Ensure();
@@ -51,7 +51,7 @@ public sealed class HudReadout
     public void Set(bool on, string text = null, float fill = -1f)
     {
         var map = MapBehaviour.Instance;
-        on &= !(map && map.IsOpen) && !ExileController.Instance && !MeetingHud.Instance;
+        on &= !(map && map.IsOpen) && !ExileController.Instance && !MeetingHud.Instance && !Flight.Arena.Active;
         if (on) Ensure();
         if (!_root) return;
         if (_root.activeSelf != on) _root.SetActive(on);

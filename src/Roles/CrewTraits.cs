@@ -58,7 +58,7 @@ internal static class CrewTraits
     // 流れと吸い出しに押されないか (役職の Steady か、掴まれる場所の近く)
     internal static bool Steady(byte id, Vector2 pos)
     {
-        if (Has(id, Trait.Steady)) return true;
+        if (Has(id, Trait.Steady) || Flight.Battle.Fixed(id)) return true;
         if (Flight.ShipSwap.Active) return false; // 掴まれる場所は元のマップの物
         for (int i = 0; i < Holds.Count; i++)
         {

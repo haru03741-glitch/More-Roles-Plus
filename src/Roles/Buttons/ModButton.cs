@@ -150,6 +150,9 @@ internal sealed class ModButton
         }
     }
 
+    // 時戻しで効果を打ち切っている最中か。終わりに何かが成り立つ能力 (塗り終わる・唱え終わる) は、OnEffectEnd の中でこれを見て成立させない
+    internal static bool EndingByRewind { get; private set; }
+
     internal void RewindTo(float left, float effect)
     {
         if (_effect <= 0f && _effectShown >= 0 && _button)
@@ -162,8 +165,11 @@ internal sealed class ModButton
         if (_effect > 0f)
         {
             _effect = 0f;
+            if (_label != null && _button) { _button.buttonLabelText.text = _label; _label = null; }
+            EndingByRewind = true;
             try { OnEffectEnd?.Invoke(); }
             catch (Exception e) { Plugin.Logger.LogError($"button effect end: {e}"); }
+            finally { EndingByRewind = false; }
             if (_button)
             {
                 _button.SetFillUp(0f, _effectMax);
@@ -609,7 +615,9 @@ internal sealed class ModButton
     // 毎 FixedUpdate。ボタンが無い時・冷めている時は数の比較だけで帰る
     public static void TickAll()
     {
-        if (All.Count == 0 || (!_hudShown && !_ghostShown)) return;
+        if (All.Count == 0) return;
+        // 3D の戦いで HUD を隠している間 (操縦席・化物) も時間は進む。止めると、効果が切れず待ち時間も明けない
+        if (!_hudShown && !_ghostShown && !(Flight.Arena.Active && !MeetingHud.Instance)) return;
         if (RewindPlayback.Active) return; // 逆再生の間は待ち時間も効果も進めない (表示は時戻しが記録の時刻の値で書く)
         _tick++;
         bool redraw = _tick % RedrawTicks == 0;
@@ -642,7 +650,7 @@ internal sealed class ModButton
             if (canMove == null)
             {
                 var lp = PlayerControl.LocalPlayer;
-                canMove = lp && Rules.VanillaTweaks.CooldownTicks(lp);
+                canMove = lp && (Flight.Arena.Active || Rules.VanillaTweaks.CooldownTicks(lp)); // 3D の間は体が止まっているだけ
             }
             if (canMove == false) return;
             if (_dt <= 0f) _dt = Time.fixedDeltaTime;

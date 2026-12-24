@@ -415,6 +415,7 @@ internal static unsafe class Arena
         if (was) _exitFrame = Time.frameCount;
         if (was) FlightWire.OnExit();
         if (was) FlightQuality.Exit();
+        BattleRewind.ArenaExit();
         Rites.Reset();
         Bloom.Reset();
         Lunge.OnArenaExit();
@@ -1241,7 +1242,7 @@ internal static unsafe class Arena
                 if (!_hudWaitLogged) { _hudWaitLogged = true; Plugin.Logger.LogInfo("flight: hud hide waits for role"); }
                 return;
             }
-            hud.SetHudActive(false);
+            SetHud(hud, false);
             // SetHudActive は役職のボタンだけを隠す。タスクの欄と右上の段 (設定・チャット・友達) も 3D の間は隠す (キーは効く)
             // 化物と戦う席の人はタスクの棒と一覧を残す (化物の耐久と目当てをそこへ出す = FlightHijack)
             if (!Battle.LocalSeated) HideExtra(hud.TaskStuff ? hud.TaskStuff.transform : null, hud);
@@ -1265,8 +1266,17 @@ internal static unsafe class Arena
             _roomName = null;
             if (!_hudHidden) return;
             _hudHidden = false;
-            if (!MeetingHud.Instance && PlayerControl.LocalPlayer) hud.SetHudActive(true);
+            if (!MeetingHud.Instance && PlayerControl.LocalPlayer) SetHud(hud, true);
         }
+    }
+
+    // 3D の出入りは会議明けではないので、能力の待ち時間を始めから数え直さず、効いている効果も切らない (地図の開け閉めと同じ扱い)
+    private static void SetHud(HudManager hud, bool on)
+    {
+        bool was = Roles.ModButton.InMapToggle;
+        Roles.ModButton.InMapToggle = true;
+        try { hud.SetHudActive(on); }
+        finally { Roles.ModButton.InMapToggle = was; }
     }
 
     private static TMPro.TextMeshPro _roomName;
@@ -1303,6 +1313,9 @@ internal static unsafe class Arena
         if (!Active) return;
         if ((MeetingHud.Instance && !BattleMeeting.Keeps3D) || !ShipStatus.Instance || !PlayerControl.LocalPlayer || _world == IntPtr.Zero) { Exit(); return; }
         if (!_hudHidden) HideHud(true);
+        if (BattleRewind.HoldArena()) return; // 時が戻る間は止めて、録った絵の逆再生を見せる
+        BattleReplay.Tick();
+        BattleRewind.TickPilot();
         FlightGear.Tick();
         var input = FlightInput.Read(out bool leave);
         if (leave && !Battle.LocksLeave) { Exit(); return; }
@@ -1632,6 +1645,19 @@ internal static unsafe class Arena
     private static int _bldSounds, _otherShots; // _otherShots = 他の船の砲声を鳴らした数 (確かめ用)
 
     // 自分の船の速さと向き (場面の座標)
+    // 自分の船の所と向き (時戻しの控え)
+    internal static bool LocalMotionPose(out Vector3 p, out Quaternion q)
+    {
+        p = default;
+        q = Quaternion.identity;
+        if (!Active || _shipOut == null || _local < 0) return false;
+        float* o = _shipOut + _local * 8;
+        if (o[7] <= 0.5f) return false;
+        p = new Vector3(o[0], o[1], o[2]);
+        q = new Quaternion(o[3], o[4], o[5], o[6]);
+        return true;
+    }
+
     internal static bool LocalMotion(out Vector3 v, out Quaternion q)
     {
         v = default; q = default;

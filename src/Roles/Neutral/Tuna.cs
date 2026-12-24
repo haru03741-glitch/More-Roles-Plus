@@ -33,7 +33,8 @@ public sealed class Tuna : RoleBase
     // 泳ぎが得意: 水の中でも歩きと同じ速さで泳ぎ、溺れない
     public override void OnAssigned() => CrewTraits.Set(PlayerId, CrewTraits.Trait.Fin, () => !Lifespan.IsDead); // 役職が外れたら効かない
 
-    private float _left = -1f, _total = -1f, _grace = 10f, _gauge, _gaugeGrace;
+    private readonly Tracked<float> _left = new(-1f), _total = new(-1f), _gauge = new();
+    private float _grace = 10f, _gaugeGrace;
     private int _warnSec = -1;
     private bool _counting, _hasAt, _still, _died, _won, _wasDead;
     private Vector2 _at;
@@ -43,7 +44,7 @@ public sealed class Tuna : RoleBase
     {
         _counting = false;
         _grace = 10f;
-        if (MeetingReset) _total = TotalStop;
+        if (MeetingReset) _total.Value = TotalStop;
     }
 
     private void OnMeetingEnd(MeetingEndEvent e)
@@ -51,21 +52,21 @@ public sealed class Tuna : RoleBase
         _counting = false;
         _grace = MeetingStop;
         _gaugeGrace = 5f;
-        if (MeetingReset) _total = TotalStop;
+        if (MeetingReset) _total.Value = TotalStop;
     }
 
     [LocalOnly]
     public override void OnFixedUpdate()
     {
-        if (_left < 0f) _left = UsuallyStop;
-        if (_total < 0f) _total = TotalStop;
+        if (_left < 0f) _left.Value = UsuallyStop;
+        if (_total < 0f) _total.Value = TotalStop;
         // 時戻し・蘇生で生き返ったら、止まっていた時間を数え直し、もう一度死ねるようにする (勝ちのゲージはそのまま)
         if (!PortKit.Alive(Player)) _wasDead = true;
         else if (_wasDead)
         {
             _wasDead = _died = _counting = _hasAt = false;
-            _left = UsuallyStop;
-            _total = TotalStop;
+            _left.Value = UsuallyStop;
+            _total.Value = TotalStop;
             _grace = MeetingStop;
         }
         float dt = Time.fixedDeltaTime;
@@ -83,7 +84,7 @@ public sealed class Tuna : RoleBase
     // 止まっている時間を数える (動けない時・会議の間は数えない)
     private void Timer(float dt, bool paused)
     {
-        if (!_counting || !PortKit.Alive(Player) || !Player.CanMove || paused) return;
+        if (!_counting || !PortKit.Alive(Player) || !Player.CanMove || paused || Flight.Battle.LocalAway) return;
         Vector2 now = Player.GetTruePosition();
         if (!_hasAt) { _at = now; _hasAt = true; }
         // 泳いでいる間は流されて動いているので、止まっていても数えない
@@ -91,11 +92,11 @@ public sealed class Tuna : RoleBase
         _at = now;
         if (Mode.Value == 1)
         {
-            if (_still && (_total -= dt) <= 0f) Die();
+            if (_still && (_total.Value -= dt) <= 0f) Die();
             return;
         }
-        if (!_still) { _left = UsuallyStop; return; }
-        if ((_left -= dt) <= 0f) Die();
+        if (!_still) { _left.Value = UsuallyStop; return; }
+        if ((_left.Value -= dt) <= 0f) Die();
     }
 
     // 生きている人の近くにいると貯まる (止まっていると StopRatio 倍)。満タンで単独勝ち
@@ -112,7 +113,7 @@ public sealed class Tuna : RoleBase
             if (p && p != Player && PortKit.Alive(p) && Vector2.Distance(p.GetTruePosition(), me) < 1.4f) { near = true; break; }
         if (!near) return;
         float rate = (_still ? (float)StopRatio : 1f) * (Terrain.CrewSwim.SwimmingNow ? (float)WaterRatio : 1f);
-        _gauge = Mathf.Min(_gauge + dt * rate, RequiredGauge);
+        _gauge.Value = Mathf.Min(_gauge + dt * rate, RequiredGauge);
     }
 
     private void Die()
@@ -133,7 +134,7 @@ public sealed class Tuna : RoleBase
         if (!PortKit.Alive(Player)) { _readout.Set(false); return; }
         float fill = RequiredGauge > 0f ? _gauge / RequiredGauge : 0f;
         if (!_counting) { _readout.Set(true, null, fill); return; }
-        float t = Mode.Value == 1 ? _total : _left;
+        float t = Mode.Value == 1 ? _total.Value : _left.Value;
         CountdownWarn.Tick(ref _warnSec, t, 3);
         _readout.Set(true, $"<color={(t > 1f ? "#FFFF00" : "#FF0000")}>{t:0.0}s</color>", fill);
     }

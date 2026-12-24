@@ -54,7 +54,7 @@ public sealed class Voyager : RoleBase
             OnCancel = () => _left = true,
             OnEnd = () =>
             {
-                bool paradox = !_left && !MeetingHud.Instance && PortKit.Alive(Player);
+                bool paradox = !_left && !ModButton.EndingByRewind && !MeetingHud.Instance && PortKit.Alive(Player);
                 EndDive();
                 if (paradox)
                 {

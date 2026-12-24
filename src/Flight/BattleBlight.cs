@@ -317,6 +317,40 @@ internal static class BattleBlight
         if (_wiping) WorkCall.Send((Sludge, true));
     }
 
+    // ---- 時戻し ----
+    internal struct Saved { public byte Room; public float X, Y, Cut, SludgeLeft, Wipe, ReadyLeft; } // Room 255 = 根なし・SludgeLeft 0 = ヘドロなし
+
+    internal static Saved HostSave()
+    {
+        double now = FlightWire.Mono();
+        return new Saved
+        {
+            Room = CreepRoom, X = CreepAt.x, Y = CreepAt.y, Cut = _cut,
+            SludgeLeft = SludgeOn ? (float)System.Math.Max(0.1, _sludgeEnds - now) : 0f, Wipe = _wipe, ReadyLeft = (float)System.Math.Max(0.0, _readyAt - now),
+        };
+    }
+
+    // 全員: 根とヘドロを戻し先の姿に (知らせの字は出さない)
+    internal static void Rewound(in Saved s)
+    {
+        double now = FlightWire.Mono();
+        if (CreepOn && (s.Room != CreepRoom || s.X != CreepAt.x || s.Y != CreepAt.y)) OnEnd(Creep, 1);
+        if (s.Room != 255 && !CreepOn) OnStart(Creep, s.Room, new Vector2(s.X, s.Y));
+        if (SludgeOn && s.SludgeLeft <= 0f) OnEnd(Sludge, 1);
+        else if (!SludgeOn && s.SludgeLeft > 0f) OnStart(Sludge, 255, default);
+        LocalReadyAt = Time.time + s.ReadyLeft;
+        if (CreepOn) CutProgress = s.Cut;
+        if (SludgeOn) { WipeProgress = s.Wipe; SludgeArt.SetWipe(s.Wipe); }
+        var c = AmongUsClient.Instance;
+        if (!c || !c.AmHost) return;
+        _readyAt = now + s.ReadyLeft;
+        _cut = s.Cut;
+        _wipe = s.Wipe;
+        _sludgeEnds = now + s.SludgeLeft;
+        _cutAt = now;
+        _sentPct = _sentN = _wipeSentPct = _wipeSentN = -1;
+    }
+
     private static void OnProgress(byte kind, byte pct, byte n)
     {
         if (kind == Sludge) { WipeProgress = pct / 100f; Wipers = n; SludgeArt.SetWipe(WipeProgress); }

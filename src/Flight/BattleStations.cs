@@ -48,6 +48,21 @@ internal static class BattleStations
         _resendAt = 0;
     }
 
+    // 時戻し: 強い間の残り秒
+    internal static void SaveBoost(float[] left)
+    {
+        double now = FlightWire.Mono();
+        for (int k = 0; k < Count; k++) left[k] = (float)System.Math.Max(0.0, Until[k] - now);
+    }
+
+    internal static void LoadBoost(float gun, float engine, float shield)
+    {
+        double now = FlightWire.Mono();
+        Until[Gun] = now + gun;
+        Until[Engine] = now + engine;
+        Until[Shield] = now + shield;
+    }
+
     private static void OnDown(byte mask)
     {
         if (!Battle.Active) return;

@@ -104,6 +104,7 @@ internal static class CasketWork
         if (!p || !Flight.Battle.Active || !Captive.TrySite(site, out var at)) return;
         byte pid = p.PlayerId;
         double now = Now;
+        if (TimeRewind.Playing && op != Op.Leave) return;
         if (op == Op.Tap)
         {
             // 叩けるのは自分の棺の中の人だけ
@@ -181,6 +182,39 @@ internal static class CasketWork
         Look(s);
     }
 
+    // ---- 時戻し (ホスト): 棺ごとの進み ----
+    internal static List<Flight.BattleRewind.CasketSave> HostSave()
+    {
+        if (All.Count == 0) return null;
+        var list = new List<Flight.BattleRewind.CasketSave>(All.Count);
+        foreach (var s in All.Values)
+        {
+            int n = 0;
+            for (int i = 0; i < Nails; i++) n |= s.Nail[i] << (i * 2);
+            list.Add(new Flight.BattleRewind.CasketSave { Site = s.Site, Roots = s.RootsGone, Nails = (ushort)n, Lid = (byte)Mathf.Clamp(Mathf.RoundToInt(s.Lid * 200f), 0, 200) });
+        }
+        return list;
+    }
+
+    // 控えに無い棺は手付かずに戻す。作業していた人の手は離れる (もう一度開ければ続きから)
+    internal static void HostRestore(List<Flight.BattleRewind.CasketSave> saved)
+    {
+        if (saved != null)
+            foreach (var c in saved) if (Captive.TrySite(c.Site, out _)) Get(c.Site);
+        foreach (var s in All.Values)
+        {
+            Flight.BattleRewind.CasketSave from = default;
+            if (saved != null) foreach (var c in saved) if (c.Site == s.Site) from = c;
+            s.RootsGone = from.Roots;
+            for (int i = 0; i < Nails; i++) s.Nail[i] = (byte)(from.Nails >> (i * 2) & 3);
+            s.Lid = from.Lid / 200f;
+            s.A = s.B = 255;
+            s.PushA = s.PushB = 0;
+            s.IdleAt = Now;
+            Share(s);
+        }
+    }
+
     private static void Cue(byte site, byte cue, byte who)
     {
         CueCall.Send((site, cue, who));
@@ -190,6 +224,7 @@ internal static class CasketWork
     // ホスト: 戦いの間、dt 秒ごとに (Abyss の処理から)
     internal static void HostTick(float dt)
     {
+        if (TimeRewind.Playing) return;
         double now = Now;
         TickBots(now);
         Gone.Clear();

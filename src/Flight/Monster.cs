@@ -342,6 +342,20 @@ internal static unsafe class Monster
     // 噛まれて弾き飛ばされる時は引き寄せを止める
     internal static void Released() => _pullUntil = 0;
 
+    // 時戻し: 柱と噛みつきを次に出せるまでの残り秒
+    internal static void SaveWaits(double now, out float tongue, out float bite)
+    {
+        tongue = (float)Math.Max(0.0, _tongueReady - now);
+        bite = (float)Math.Max(0.0, _biteReady - now);
+    }
+
+    internal static void LoadWaits(double now, float tongue, float bite)
+    {
+        Reset();
+        _tongueReady = now + tongue;
+        _biteReady = now + bite;
+    }
+
     internal static void Reset()
     {
         Jaw = Tongue = 0f;

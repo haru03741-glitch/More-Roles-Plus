@@ -43,7 +43,8 @@ public sealed class Bakery : RoleBase
             CanTarget = (_, t) => !Holders.Contains(t.PlayerId),
             OnUsed = (_, t) =>
             {
-                Holders.Add(t.PlayerId);
+                byte id = t.PlayerId;
+                if (Holders.Add(id)) Rewind.Undo(_ => Holders.Remove(id));
                 if (t.AmOwner) PortKit.Notice(new Text("Bakery.Got").ToString());
             },
         });

@@ -39,7 +39,15 @@ public sealed partial class Eclipse
     {
         var st = new Strike { Ecl = ecl, X = at.x, Y = at.y, R = size, ImpactAt = Time.time + impact, Key = ++_nextKey };
         Strikes.Add(st);
+        Rewind.Undo(_ => { st.Cut = true; Strikes.Remove(st); }); // 撃つ前へ戻れば落ちてこない
         return st;
+    }
+
+    // 時が戻った: 落ちている途中の絵は捨てるので、着弾の予約も一緒に捨てる (見えない爆発にしない)
+    internal static void DropStrikes()
+    {
+        foreach (var st in Strikes) st.Cut = true;
+        Strikes.Clear();
     }
 
     // 見た目の側から: この隕石は今どうなっているか
@@ -60,7 +68,7 @@ public sealed partial class Eclipse
     {
         if (st.Cut || st.Landed) return;
         if (MeetingHud.Instance || !ShipStatus.Instance) { st.Landed = true; return; }
-        if (Time.time < st.ImpactAt + Grace && SamuraiInside(st))
+        if (RewindPlayback.Active || (Time.time < st.ImpactAt + Grace && SamuraiInside(st)))
         {
             PortKit.After(0.05f, () => Settle(st, e));
             return;

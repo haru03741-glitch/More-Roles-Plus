@@ -46,6 +46,18 @@ public sealed class Rewinder : RoleBase
         });
     }
 
+    // 化物との戦いで操縦席にいる間: ボタンが隠れるので 3D の画面のキーから使う。操縦を手放さないよう全画面の演出は流さない
+    internal bool PilotReady => _rewind is { UsesLeft: not 0, Button: { Left: <= 0f } } && !TimeRewind.Frozen && !TimeRewind.Playing;
+    internal int PilotWait => _rewind is { UsesLeft: not 0, Button: { } b } ? (int)Math.Ceiling(b.Left) : 0;
+
+    internal void PilotUse(int seconds)
+    {
+        if (!PilotReady || !TimeRewind.Ask(0, seconds)) return;
+        _rewind.Spend();
+        _rewind.Button.StartCooldown();
+        if (_rewind.UsesLeft == 0) _rewind.Button.SetUsable(false);
+    }
+
     // 自分の時戻しのボタン (溜めの演出が見る)
     internal ModButton ChargeButton => _rewind?.Button;
 

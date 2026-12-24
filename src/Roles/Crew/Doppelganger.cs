@@ -63,7 +63,7 @@ public sealed class Doppelganger : RoleBase
                 Hearing.Self("doppel_swap_charge", 0.55f, 2f / SwapDuration); // 待つ長さに合わせて速める
                 return true;
             },
-            OnEnd = Swap,
+            OnEnd = () => { if (!ModButton.EndingByRewind) Swap(); },
         });
         _despawn = AddAbility(new Ability(new Text("Doppelganger.Despawn"), "doppelganger_despawn")
         {

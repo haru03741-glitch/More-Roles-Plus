@@ -58,6 +58,7 @@ public sealed partial class Eclipse : RoleBase
         var lp = PlayerControl.LocalPlayer;
         Vector2 at = lp.transform.position;
         ClearMark();
+        Rewind.Undo(_ => ClearMark());
         _mark = at;
         _markStage = Terrain.GameClock.TerrainGen;
         EclipseFx.ShowMark(at, Size);
@@ -86,6 +87,11 @@ public sealed partial class Eclipse : RoleBase
 
     private void ClearMark()
     {
+        if (IsLocal && _mark is Vector2 was)
+        {
+            int stage = _markStage;
+            Rewind.Undo(_ => { _mark = was; _markStage = stage; EclipseFx.ShowMark(was, Size); });
+        }
         _mark = null;
         if (IsLocal) EclipseFx.HideMark();
     }
@@ -113,8 +119,10 @@ public sealed partial class Eclipse : RoleBase
     {
         float now = Time.time;
         if (_blastsSeen >= Uses || (now - _lastBlastAt < BlastCooldown * 0.5f && !Dev.DevCooldown.Zero)) return false;
+        float before = _lastBlastAt;
         _blastsSeen++;
         _lastBlastAt = now;
+        Rewind.Undo(_ => { _blastsSeen--; _lastBlastAt = before; }); // 撃った本人の回数も戻る
         return true;
     }
 

@@ -25,7 +25,7 @@ public sealed class Alchemist : RoleBase
     public static readonly IntOpt PerMeeting = new("Alchemist.PerMeeting", 5, 1, 15);
     public static readonly FloatOpt PlateCooldown = new("Alchemist.PlateCooldown", 20f, 0f, 60f, 2.5f, "s");
 
-    private int _bullets; // 全員の端末で同じ
+    private readonly Tracked<int> _bullets = new(); // 全員の端末で同じ。時戻しで戻る
     private Ability _alchemy;
 
     public override void OnAssigned()
@@ -131,14 +131,14 @@ public sealed class Alchemist : RoleBase
                 if (a.Player) BodyConsume.Start(b, BodyConsume.Kind.Transmute, a.Player.GetTruePosition());
                 PortKit.RemoveBody(b);
             }
-        a._bullets += PerAlchemy;
+        a._bullets.Value += PerAlchemy;
         if (a.IsLocal) PortKit.After(0f, a.ShowCount);
     }
 
     // 全員の端末で: 弾を 1 つ使って撃ち抜く (倒すのはホスト・撃ち抜く演出の後)
     private void Shoot(PlayerControl user, PlayerControl target)
     {
-        _bullets = Mathf.Max(_bullets - 1, 0);
+        _bullets.Value = Mathf.Max(_bullets - 1, 0);
         GuessShotFx.Begin(target.PlayerId);
         if (IsLocal)
         {
@@ -166,10 +166,15 @@ public sealed class Alchemist : RoleBase
         if (p && p.Data != null) PortKit.Notice(new Text("Alchemist.Hit").With("name", p.Data.PlayerName).ToString());
     }
 
+    public override void OnRewound()
+    {
+        if (IsLocal) ShowCount();
+    }
+
     // 自分の端末: 錬金ボタンの数の欄とタスク欄に残りの弾を出す
     private void ShowCount()
     {
-        _alchemy?.Button?.SetUses(_bullets);
-        StatusEffects.ShowUntil("Alchemist", new Text("Alchemist.Bullets").With("n", _bullets), Color, Text.Raw(""));
+        _alchemy?.Button?.SetUses(_bullets.Value);
+        StatusEffects.ShowUntil("Alchemist", new Text("Alchemist.Bullets").With("n", _bullets.Value), Color, Text.Raw(""));
     }
 }

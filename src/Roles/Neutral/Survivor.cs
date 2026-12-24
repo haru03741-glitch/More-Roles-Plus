@@ -61,7 +61,7 @@ public sealed class Survivor : RoleBase
     }
 
     // ---- Scatter (自分の端末で数えて、時間切れなら自分を倒すようホストへ頼む) ----
-    private float _scatterLeft = -1f;
+    private readonly Tracked<float> _scatterLeft = new(-1f);
     private readonly Vector2[] _spots = new Vector2[3];
     private int _spotCount;
     private int _stage;
@@ -78,18 +78,18 @@ public sealed class Survivor : RoleBase
         bool play = PortKit.Alive(Player) && ShipStatus.Instance && !MeetingHud.Instance && !ExileController.Instance
             && !(hud && hud.IsIntroDisplayed)
             // 小さな船の中・映像・3D の席では動けないので数えない
-            && !Flight.Voyage.On && !Flight.FilmKit.On && !Flight.Arena.Active;
+            && !Flight.Battle.LocalAway;
         if (_stage != Flight.ShipSwap.StageKey) { _stage = Flight.ShipSwap.StageKey; _spotCount = 0; } // 別の船の座標とは比べない
         float total = ScatterTime;
         if (!play)
         {
             // 会議・導入・死亡の間は数えず、始まり直しは満タンから
-            _scatterLeft = total;
+            _scatterLeft.Value = total;
             _readout?.Set(false);
             return;
         }
-        if (_scatterLeft < 0f || _scatterLeft > total) _scatterLeft = total;
-        _scatterLeft -= Time.fixedDeltaTime;
+        if (_scatterLeft < 0f || _scatterLeft > total) _scatterLeft.Value = total;
+        _scatterLeft.Value -= Time.fixedDeltaTime;
         Vector2 at = Player.GetTruePosition();
         bool near = false;
         for (int i = 0; i < _spotCount; i++)
@@ -99,7 +99,7 @@ public sealed class Survivor : RoleBase
         }
         if (!near)
         {
-            _scatterLeft = total;
+            _scatterLeft.Value = total;
             for (int i = System.Math.Min(_spotCount, _spots.Length - 1); i > 0; i--) _spots[i] = _spots[i - 1];
             _spots[0] = at;
             if (_spotCount < _spots.Length) _spotCount++;
@@ -118,7 +118,7 @@ public sealed class Survivor : RoleBase
         if (_scatterLeft <= 0f && Time.time - _suicideAt > 2f)
         {
             _suicideAt = Time.time;
-            _scatterLeft = total;
+            _scatterLeft.Value = total;
             PortKit.Suicide();
         }
     }
@@ -141,7 +141,12 @@ public sealed class Survivor : RoleBase
         });
     }
 
-    private void Wear() => _vestUntil = Time.time + VestDuration;
+    private void Wear()
+    {
+        float was = _vestUntil;
+        Rewind.Undo(_ => _vestUntil = was); // 着る前へ戻れば脱ぐ
+        _vestUntil = Time.time + VestDuration;
+    }
 
     // ホストが受け付けたベストの回数と時刻 (待ち時間と回数を守らない送り主の分は捨てる)
     private int _worn;
@@ -152,8 +157,10 @@ public sealed class Survivor : RoleBase
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost)
         {
             if (_worn >= MaxVests || Time.time - _wornAt < VestCooldown * 0.8f) return;
+            float before = _wornAt;
             _worn++;
             _wornAt = Time.time;
+            Rewind.Undo(_ => { _worn--; _wornAt = before; });
         }
         Wear();
     }

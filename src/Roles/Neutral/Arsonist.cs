@@ -54,10 +54,11 @@ public sealed class Arsonist : RoleBase
             {
                 byte id = _current;
                 _current = 255;
+                if (ModButton.EndingByRewind) return;
                 var t = PortKit.ById(id);
                 if (!PortKit.Alive(t) || _doused.Contains(id)) return;
                 DouseCall.Send(id);
-                _doused.Add(id);
+                Douse(id);
                 Splash(t);
                 MoreRolesPlus.Fx.Hearing.Self("arson_splash", 0.6f);
             },
@@ -87,14 +88,19 @@ public sealed class Arsonist : RoleBase
         Fx();
         if (_current == 255 || _douse == null || !_douse.InEffect) return;
         var t = PortKit.ById(_current);
-        if (PortKit.Alive(t) && NearestTarget() == t) return;
+        if (PortKit.Alive(t) && NearestTarget() == t && !Flight.Battle.LocalAway) return;
         _current = 255;
         _douse.EndEffect();
     }
 
     private static readonly RemoteCall<byte> DouseCall = new("Arsonist.Douse", Route.Anyone,
         (w, id) => w.Write(id), r => r.ReadByte(),
-        (sender, id) => { if (RoleState.Of(sender) is Arsonist a) a._doused.Add(id); });
+        (sender, id) => { if (RoleState.Of(sender) is Arsonist a) a.Douse(id); });
+
+    private void Douse(byte id)
+    {
+        if (_doused.Add(id)) Rewind.Undo(_ => _doused.Remove(id));
+    }
 
     // 自分以外の生きている全員に塗ったか
     private bool AllDoused()
@@ -109,7 +115,7 @@ public sealed class Arsonist : RoleBase
         (sender, _) =>
         {
             if (RoleState.Of(sender) is not Arsonist a || a._ignited || !PortKit.Alive(sender) || !a.AllDoused()) return;
-            a._ignited = true;
+            a._ignited.Value = true;
             // 塗った人の足元のオイルに火が付く (床の火の計算に載せるので全員の画面で燃え、床の材質と水で燃え方が変わる)。
             // 燃え上がるのを見せてから勝ちを決める
             foreach (var p in PlayerControl.AllPlayerControls)
@@ -119,11 +125,18 @@ public sealed class Arsonist : RoleBase
                 Terrain.TerrainApi.WorldSpill(at, IgniteRadius, 1f);
                 Terrain.TerrainApi.WorldIgnite(at, IgniteRadius, 1f);
             }
-            PortKit.After(IgniteDelay, () => { if (PortKit.Counted(sender) && RoleState.Of(sender) == a) GameEnd.Win(a); });
+            PortKit.After(IgniteDelay, () => WinIfLit(a, sender));
         });
 
+    // 時が戻っている途中なら、戻しきってから決める (火を付ける前へ戻っていれば勝たない)
+    private static void WinIfLit(Arsonist a, PlayerControl p)
+    {
+        if (TimeRewind.Playing) { PortKit.After(0.2f, () => WinIfLit(a, p)); return; }
+        if (a._ignited && PortKit.Counted(p) && RoleState.Of(p) == a) GameEnd.Win(a);
+    }
+
     private const float IgniteRadius = 0.7f, IgniteDelay = 2.5f;
-    private bool _ignited; // ホストだけ: 火を付けてから勝ちが決まるまでの間にもう一度押されても数えない
+    private readonly Tracked<bool> _ignited = new(); // ホストだけ: 火を付けてから勝ちが決まるまでの間にもう一度押されても数えない。時戻しで付ける前へ戻れば下りる
 
     // ── 見た目 (自分の画面だけ) ──
     // 塗っている間: 自分の手から相手へ油が弧を描いて飛び、相手の足元に進み具合の輪が出る。

@@ -424,8 +424,10 @@ public sealed partial class Nova : RoleBase
     private bool AcceptFire()
     {
         float now = Time.time;
-        if (now - _lastFireAt < Cooldown * 0.5f && !Dev.DevCooldown.Zero) return false;
+        float before = _lastFireAt;
+        if (now - before < Cooldown * 0.5f && !Dev.DevCooldown.Zero) return false;
         _lastFireAt = now;
+        Rewind.Undo(_ => _lastFireAt = before); // 撃つ前へ戻れば撃ち直せる
         return true;
     }
 

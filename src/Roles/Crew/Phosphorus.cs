@@ -229,7 +229,12 @@ public sealed partial class Phosphorus : RoleBase
         }
         if (l.Active && !l.Wet && FireNear(l.X, l.Y))
         {
-            if (now >= l.FireUntil) FireLights++;
+            if (now >= l.FireUntil)
+            {
+                FireLights++;
+                float before = l.FireUntil;
+                Rewind.Undo(_ => l.FireUntil = before);
+            }
             l.FireUntil = now + LightDuration;
         }
         if (!Refresh(l, now) && l.Shown) Build(l);

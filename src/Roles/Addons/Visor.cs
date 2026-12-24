@@ -42,7 +42,7 @@ public sealed class Visor : AddonBase
     // アドミンで開いている間
     internal bool AdminOpen;
 
-    private float _charge = -1f;
+    private readonly Tracked<float> _charge = new(-1f);
     private HudReadout _readout;
     private GameObject _mapRoot;
     private TextMeshPro _mapText;
@@ -53,7 +53,7 @@ public sealed class Visor : AddonBase
     {
         get
         {
-            if (_charge < 0f) _charge = FxMath.Min(PortableAdminCharge, MaxPortableAdminCharge);
+            if (_charge < 0f) _charge.Value = FxMath.Min(PortableAdminCharge, MaxPortableAdminCharge);
             return _charge;
         }
     }
@@ -61,7 +61,7 @@ public sealed class Visor : AddonBase
     [LocalOnly, OnlyMine]
     private void OnTaskCompleted(TaskCompletedEvent e)
     {
-        _charge = FxMath.Min(MaxPortableAdminCharge, Charge + ChargesPerTasks);
+        _charge.Value = FxMath.Min(MaxPortableAdminCharge, Charge + ChargesPerTasks);
     }
 
     [LocalOnly]
@@ -72,7 +72,7 @@ public sealed class Visor : AddonBase
         if (AdminOpen && !open) AdminOpen = false;
         if (AdminOpen && Charge > 0f)
         {
-            _charge = FxMath.Max(0f, Charge - Time.fixedDeltaTime);
+            _charge.Value = FxMath.Max(0f, Charge - Time.fixedDeltaTime);
             if (_charge <= 0f && map) map.Close(); // 充電切れ: マップが閉じる
         }
         Draw();

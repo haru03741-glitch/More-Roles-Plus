@@ -78,7 +78,7 @@ public sealed class Pusher : RoleBase
             Range = PusherFx.ArmReach,
             Cooldown = () => ShoveCooldown,
             Usable = () => Terrain.Decompression.Pulling,
-            CanTarget = (_, t) => !PortKit.IsImpostor(t) && InPull(t),
+            CanTarget = (_, t) => !PortKit.IsImpostor(t) && !Flight.Battle.Fixed(t) && InPull(t),
             OnUsed = (user, target) => Shove(user, target),
         });
         // 泡でふさがった口の前で: 泡を剥がしてもう一度吸い出させる

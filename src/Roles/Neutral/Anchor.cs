@@ -79,10 +79,22 @@ public sealed class Anchor : RoleBase
     private void Place(Vector2 at)
     {
         _anchors.Add(at);
+        Rewind.Undo(_ => Unplace(at));
         CrewTraits.AddHold(at); // 重い錨: そばの人は掴まって、水の流れと吸い出しに押されない
         Bodies.Prop(AnchorKind, FloorPropArt.Place(Lifespan, at, "anchor").transform, 0.05f, 0.3f); // 重い錨は当たっても火花だけ
         MoreRolesPlus.Fx.Hearing.At("anchor_drop", at.x, at.y, 8f, 0.7f, Player);
         Notify(at);
+    }
+
+    // 置く前へ時を戻した: 数と地図のピンも戻す (絵と掴まる所は置き物の側が消す)
+    private void Unplace(Vector2 at)
+    {
+        int i = _anchors.LastIndexOf(at);
+        if (i < 0) return;
+        _anchors.RemoveAt(i);
+        if (i >= _pins.Count) return;
+        if (_pins[i]) Object.Destroy(_pins[i].gameObject);
+        _pins.RemoveAt(i);
     }
 
     // 全員の端末で: 近くにいればアンカーへの矢印

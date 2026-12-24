@@ -23,7 +23,7 @@ public sealed class SerialKiller : RoleBase
     public static readonly FloatOpt SuicideTime = new("SerialKiller.SuicideTime", 60f, 5f, 180f, 5f, "s");
     public static readonly BoolOpt SuicideButton = new("SerialKiller.SuicideButton", false);
 
-    private float _left = -1f; // 自分の端末: 自殺までの残り (-1 = まだ数えない)
+    private readonly Tracked<float> _left = new(-1f); // 自分の端末: 自殺までの残り (-1 = まだ数えない)
     private float _fitAt = -1f; // 自分の端末: 時間切れの発作が始まった時刻 (-1 = 起きていない)
 
     public override void ModifyKillCooldown(ref float seconds) => seconds = KillCooldown;
@@ -41,7 +41,7 @@ public sealed class SerialKiller : RoleBase
     [LocalOnly]
     private void OnMurdered(PlayerMurderedEvent e)
     {
-        if (e.Killer && e.Killer.PlayerId == PlayerId && e.Target.PlayerId != PlayerId) _left = SuicideTime;
+        if (e.Killer && e.Killer.PlayerId == PlayerId && e.Target.PlayerId != PlayerId) _left.Value = SuicideTime;
     }
 
     // 自分の起こした火・水・崩れ・穴で死んだ人もキル 1 回に数える
@@ -49,14 +49,14 @@ public sealed class SerialKiller : RoleBase
     private void OnTerrainKilled(TerrainKilledEvent e)
     {
         if (!e.Culprit || e.Culprit.PlayerId != PlayerId || e.Target.PlayerId == PlayerId) return;
-        _left = SuicideTime;
+        _left.Value = SuicideTime;
         Plugin.Logger.LogInfo($"[SerialKiller] terrain kill {e.Target.PlayerId} resets the timer");
     }
 
     [LocalOnly]
     private void OnMeetingEnd(MeetingEndEvent e)
     {
-        if (_left >= 0f || _fitAt >= 0f) _left = SuicideTime;
+        if (_left >= 0f || _fitAt >= 0f) _left.Value = SuicideTime;
         EndFit(); // 発作の途中で会議になった = 本編どおり数え直して助かる
     }
 
@@ -68,7 +68,7 @@ public sealed class SerialKiller : RoleBase
         // 自害までの秒は画面の下の札に出す (元は名前の横の字)
         _readout ??= new HudReadout(Lifespan, UI.RoleArt.Own(Id), new Color32(255, 25, 25, 255));
         bool show = _left >= 0f && PortKit.Alive(Player);
-        _readout.Set(show, show ? $"<color=#FF5050>{Mathf.CeilToInt(_left)}s</color>" : null, show && SuicideTime > 0f ? _left / SuicideTime : -1f);
+        _readout.Set(show, show ? $"<color=#FF5050>{Mathf.CeilToInt(_left.Value)}s</color>" : null, show && SuicideTime > 0f ? _left / SuicideTime : -1f);
         if (_fitAt >= 0f)
         {
             // 発作の間は動けない (ChickenFx.LocalOmen を PortFreezePatch が読む)。崩れ落ちた所で死ぬ
@@ -79,9 +79,10 @@ public sealed class SerialKiller : RoleBase
             return;
         }
         if (_left < 0f || !PortKit.Alive(Player) || MeetingHud.Instance || ExileController.Instance || !ShipStatus.Instance) return;
-        _left -= Time.fixedDeltaTime;
+        if (Flight.Battle.LocalAway) return; // 映像や 3D の間は誰もキルできない
+        _left.Value -= Time.fixedDeltaTime;
         if (_left > 0f) return;
-        _left = -1f;
+        _left.Value = -1f;
         // 時間切れ: その場で体を折って苦しみ、崩れ落ちて死ぬ (全員に見える)
         _fitAt = Time.time;
         ChickenFx.LocalOmen = PlayerId;
@@ -102,6 +103,8 @@ public sealed class SerialKiller : RoleBase
         Fx.Hearing.At("sk_seizure", p, 10f, 0.75f);
     }
 
+    public override void OnRewound() => EndFit(); // 発作の前へ戻った (残り秒は記録の値から)
+
     private void EndFit()
     {
         if (_fitAt < 0f) return;
@@ -114,5 +117,5 @@ public sealed class SerialKiller : RoleBase
         (w, _) => w.Write((byte)0), r => r.ReadByte(),
         (sender, _) => { if (sender && !MeetingHud.Instance) Fit(sender); }, perSecond: 4);
 
-    internal void FitForTest() { if (PortKit.Alive(Player) && _fitAt < 0f) _left = 0.01f; }
+    internal void FitForTest() { if (PortKit.Alive(Player) && _fitAt < 0f) _left.Value = 0.01f; }
 }

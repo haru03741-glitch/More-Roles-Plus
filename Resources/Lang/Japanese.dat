@@ -67,8 +67,8 @@ Rewinder.Blurb: 時を戻して、起きたことをなかったことにしろ
 Rewinder.Summary: 船の時間を数秒前まで巻き戻せるクルーです。
 Rewinder.Rewind.Help: ボタンを押している間、戻す秒数が 3 秒から 1 秒ずつ増え、離すと発動します。全員の位置・生き死に・タスクの進み・クールダウン・サボタージュを数秒前の状態に戻します。戻した数秒の間に倒された人は生き返ります。自分も一緒に戻り、変わらないのはこのボタンの回数とクールダウンだけです。
 Rewinder.Rewind.Short: 押し続けて離すと、全員の時間が戻る
-Rewinder.Tips: 直前の会議より前の時点には戻せません。時が戻ると全員の画面が一瞬光りますが、誰が戻したかは分かりません。
-Rewinder.Frozen: 今は時を戻せない (化物との戦いと儀式の間は時が止まっている)
+Rewinder.Tips: 直前の会議より前の時点には戻せません。化物との戦いの間は、操縦席に着いたままでも時を戻せます。このときは、戦いが始まる前の時点には戻せません。時が戻ると全員の画面が一瞬光りますが、誰が戻したかは分かりません。
+Rewinder.Frozen: 今は時を戻せない (儀式や映像の間と、化物との戦いが始まった直後)
 Rewinder.Quote: その一瞬は、なかったことにする。
 Rewinder.Seconds: 戻せる最大の秒数
 Rewinder.Seconds.Detail: ボタンを押し続けると、戻す秒数が 3 秒から 1 秒ずつ増え、ここで決めた秒数で止まります。
@@ -2516,6 +2516,11 @@ Battle.Hud.HintAbyssBloom: 左クリック  短く=噛む (遠い船には花の
 Battle.Hud.HintAbyssGrip: 左クリック  短く=狙った街区を突き上げる  押したまま照準を動かす=街の帯を引く　／　右クリック=大技　／　Shift 長押し→離す=突進　／　V=見え方
 Battle.Hud.HintSeat: マウス=向き　左クリック=撃つ (撃たずにいると溜め撃ち)　右クリック=かわす　Shift=加速　S=振り返る　／　近いほど効く
 Battle.Hud.HintSeatTouch: 左のスティック=向き　撃つ (撃たずにいると溜め撃ち)　かわす　加速　振り返る　／　近いほど効く
+Battle.Hud.RewindKey: T 長押し→離す=時戻し
+Battle.Hud.RewindTouch: 時戻し 長押し→離す
+Battle.Hud.RewindHold: {n} 秒戻す
+Battle.Hud.RewindWait: 時戻し あと {n} 秒
+Battle.Touch.Rewind: 時戻し
 Battle.Hud.HintAbyssTouch: 左のスティック=回る・照準の上下　／　攻撃  短く=噛む  長く=光の柱  離さず=薙ぎ払い　／　大技　／　突進  長押し→離す　／　見え方
 Battle.Hud.HintAbyssBloomTouch: 左のスティック=回る・照準の上下　／　攻撃  短く=噛む (遠い船には花の弾幕)  長く=光の柱  離さず=薙ぎ払い　／　大技　／　突進  長押し→離す　／　見え方
 Battle.Hud.HintAbyssGripTouch: 攻撃  短く=狙った街区を突き上げる  押したままスティックで照準を動かす=街の帯を引く　／　大技　／　突進  長押し→離す　／　見え方

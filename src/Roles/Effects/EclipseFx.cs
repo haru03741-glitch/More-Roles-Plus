@@ -178,10 +178,10 @@ internal static class EclipseFx
     {
         Impostor.Eclipse.TickStrikes();
         if (_whiteOn) TickWhite(Time.time); // 出ていない間は Unity に触らない
-        if (_mark == null && Live.Count == 0 && Puffs.Count == 0 && Halves.Count == 0) return;
         // 時戻しの再生中は止める。明けた時に途中の隕石と粒が一度に進まないよう、捨てる
         if (RewindPlayback.Active) { _rewound = true; return; }
-        if (_rewound) { _rewound = false; DropStrikes(); }
+        if (_rewound) { _rewound = false; DropStrikes(); Impostor.Eclipse.DropStrikes(); }
+        if (_mark == null && Live.Count == 0 && Puffs.Count == 0 && Halves.Count == 0) return;
         float now = Time.time;
         if (_mark != null && ++_tick % 3 == 0) TickMark(now); // 小さな印のランプと照準は 3 フレームに 1 回で足りる
         if (Live.Count > 0)

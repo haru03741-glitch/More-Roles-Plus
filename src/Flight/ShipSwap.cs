@@ -283,6 +283,8 @@ internal static class ShipSwap
     private static byte _abyss;
     private static Vector2 _husk;
     private static bool _moveWhenArrived;
+    // 替えた船が届き、全員が移り終えた
+    internal static bool Settled => _swapped && !_pending && !_moveWhenArrived;
 
     // 戦いが始まった (全員の端末で)。自分の元の所を控えてスケルドへ移る (小さな船で来たマップでは格納庫・エアシップでは乗船口)。深淵は抜け殻の所 (husk = 足元) へ
     internal static void OnBattleStart(byte abyss, Vector2 husk)

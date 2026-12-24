@@ -93,7 +93,7 @@ public sealed class SpectreImmoralist : RoleBase, ISpectreTeam
                 int id = _placing;
                 _placing = -1;
                 var lp = PlayerControl.LocalPlayer;
-                if (id < 0 || !PortKit.Alive(lp) || !lp.CanMove) return;
+                if (id < 0 || ModButton.EndingByRewind || !PortKit.Alive(lp) || !lp.CanMove) return;
                 var d = Near(true);
                 if (d == null || d.Id != id) return;
                 SpectreDishes.Set(id, false);

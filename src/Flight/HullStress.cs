@@ -46,6 +46,21 @@ internal static class HullStress
         Released = Buckled = 0;
     }
 
+    // 時戻し: 溜まったひずみ
+    internal static void Save(float[] load, float[] cracked)
+    {
+        Array.Copy(Load, load, N);
+        Array.Copy(Cracked, cracked, N);
+    }
+
+    internal static void Restore(float[] load, float[] cracked)
+    {
+        Array.Copy(load, Load, N);
+        Array.Copy(cracked, Cracked, N);
+        _wallN = 0; // これから割れるはずだった壁
+        _lastTick = 0;
+    }
+
     // 席の船が傷んだ。区画の分からない傷は、続けて同じ辺りに溜まるように部屋を選ぶ
     internal static void Hit(int sector, float dmg)
     {

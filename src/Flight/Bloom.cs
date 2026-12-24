@@ -88,6 +88,13 @@ internal static unsafe class Bloom
         }
     }
 
+    // 時戻し: 次に出せるまでの残り秒
+    internal static float WaitLeft
+    {
+        get => (float)Math.Max(0.0, _ready - FlightWire.Mono());
+        set => _ready = FlightWire.Mono() + value;
+    }
+
     internal static string Stat()
     {
         double now = FlightWire.Mono();

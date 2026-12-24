@@ -181,7 +181,7 @@ public sealed class Spectre : RoleBase
         if (RewindPlayback.Active) return; // 逆再生の間は満腹度を減らさない (戻し終わりに記録の時の値へ戻る)
         float dt = Time.fixedDeltaTime;
         if (IsLocal) TickLocal(dt);
-        else if (_left.Value > 0f && _rate > 0f && !MeetingHud.Instance && !ExileController.Instance && ShipStatus.Instance && PortKit.Alive(Player))
+        else if (_left.Value > 0f && _rate > 0f && !MeetingHud.Instance && !ExileController.Instance && ShipStatus.Instance && PortKit.Alive(Player) && !Flight.Battle.Fixed(Player))
             _left.Value = Mathf.Max(0f, _left.Value - dt * _rate);
         SpectreDishes.Tick(dt);
     }
@@ -192,7 +192,7 @@ public sealed class Spectre : RoleBase
         bool alive = PortKit.Alive(Player);
         bool danger = Adrenaline && KillerNearby();
         float rate = danger ? AdrenalineRate : 1f;
-        if (!meeting && alive && ShipStatus.Instance)
+        if (!meeting && alive && ShipStatus.Instance && !Flight.Battle.LocalAway) // 操縦席や映像の間は食べに行けない
         {
             _left.Value -= dt * rate;
             CountdownWarn.Tick(ref _warnSec, _left.Value, 5); // 速さで割らない (危険の出入りで秒が行き来して鳴り直さない)
@@ -208,7 +208,7 @@ public sealed class Spectre : RoleBase
 
         _vanish?.Button?.SetUsable(VanishCost + 1f < Satiety && !Cloak.IsOn(PlayerId));
         UpdateEat(_eat);
-        SpectreGauge.Draw(alive, Satiety, RequiredSatiety, danger);
+        SpectreGauge.Draw(alive && !Flight.Arena.Active, Satiety, RequiredSatiety, danger);
         UpdateKillerArrows(alive && !meeting);
     }
 

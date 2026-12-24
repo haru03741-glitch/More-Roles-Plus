@@ -21,7 +21,7 @@ internal static class TimeRewind
     private const int Slots = 100;         // 25 秒分 (戻す秒数の上限 15 + 押してから依頼までの上限 8 + 余裕)
     internal const int MaxElapsedMs = 8000; // 押してから依頼を出すまで (発動者の演出の間) として数える上限
     private const int MaxTasks = 24, MaxData = 48;
-    private const int MaxAbilities = 64, MaxRoleFloats = 64, MaxTracked = 128;
+    private const int MaxAbilities = 64, MaxRoleFloats = 64, MaxTracked = 256;
     private const int MaxSystems = 16, SysBytes = 1024;
     private const int RoleFloatsPer = 3;   // 本編の役職の待ち時間などの欄
 
@@ -35,6 +35,7 @@ internal static class TimeRewind
     private static readonly float[] PosX = new float[Slots], PosY = new float[Slots], Kill = new float[Slots];
     private static readonly bool[] Alive = new bool[Slots];
     private static readonly bool[] Hold = new bool[Slots];      // はしご・ジップライン・昇降機の途中 (位置が床ではない)
+    private static readonly bool[] InAnnex = new bool[Slots];   // 船の外の部屋 (格納庫など) にいた
     private static readonly int[] InVent = new int[Slots];      // 入っていたベントの番号 (-1 = 外)
     private static readonly float[] VRole = new float[Slots * RoleFloatsPer];
     private static readonly IntPtr[] VRolePtr = new IntPtr[Slots];
@@ -151,6 +152,7 @@ internal static class TimeRewind
     internal static void Clear()
     {
         _pend = PendNone;
+        Flight.BattleRewind.Clear();
         RewindSounds.Clear();
         RewindPlayback.Clear();
         RewindJournal.Clear();
@@ -210,8 +212,8 @@ internal static class TimeRewind
 
     private static bool Recording()
     {
-        // 船を替えている間は録らない (座標がスケルドの物で、元のマップへは戻せない)
-        if (!Terrain.GameClock.ShipAlive || MeetingHud.Instance || ExileController.Instance || Flight.ShipSwap.Active) return false;
+        // 船を替えている間は、戦いが始まって全員が移り終えてから録る (記録は戦いの始まりと終わりで捨てるので、元のマップの座標とは混ざらない)
+        if (!Terrain.GameClock.ShipAlive || MeetingHud.Instance || ExileController.Instance || (Flight.ShipSwap.Active && !Flight.BattleRewind.Ready)) return false;
         var client = AmongUsClient.Instance;
         // フリープレイは本編の試合の状態が「始まった」にならない
         if (!client || !(client.IsGameStarted || client.NetworkMode == NetworkModes.FreePlay)) return false;
@@ -234,6 +236,8 @@ internal static class TimeRewind
         Alive[s] = lp.Data != null && !lp.Data.IsDead;
         Hold[s] = lp.onLadder || lp.inMovingPlat;
         InVent[s] = VentOf(lp);
+        InAnnex[s] = Annex.LocalInside;
+        Flight.BattleRewind.Capture(s, now);
         CaptureVanillaRole(s, lp);
         CaptureTasks(s, lp);
         CaptureRoles(s);
@@ -558,7 +562,9 @@ internal static class TimeRewind
 
     // 時が止まっている間 (宇宙の化物との戦い・儀式の会場が開いている間): 抜け殻・席の人の体・会場の中にいる人と、
     // 戦いや儀式の状態が食い違うので戻さない。押した人には理由を出す
-    internal static bool Frozen => Flight.Battle.Active || Impostor.Abyss.RiteOn || Annex.LocalInside || Flight.FilmKit.On || Flight.Voyage.On;
+    internal static bool Frozen => Flight.Battle.Active ? BattleFrozen : Impostor.Abyss.RiteOn || Annex.LocalInside || Flight.FilmKit.On || Flight.Voyage.On;
+    // 戦いの間は戻せる (Flight.BattleRewind)。映像の間・船を替えて移っている途中・記録がまだ無い間だけ断る
+    private static bool BattleFrozen => !Flight.BattleRewind.Ready || Flight.FilmKit.On || _count == 0;
 
     private static void HostAsk(PlayerControl sender, ushort elapsedMs, byte seconds)
     {
@@ -566,7 +572,7 @@ internal static class TimeRewind
         if (RoleState.Of(sender) is not Crew.Rewinder rw) return;
         long now = Environment.TickCount64;
         // 回数と待ち時間を数えるのは、戻すと決まった時だけ
-        if (now - _hostLastGo < MinGapMs || _playing || MeetingHud.Instance || Flight.Battle.Active || Impostor.Abyss.RiteOn || Flight.FilmKit.On || _count == 0 || !rw.HostAllows()) return;
+        if (now - _hostLastGo < MinGapMs || _playing || MeetingHud.Instance || (Flight.Battle.Active ? BattleFrozen : Impostor.Abyss.RiteOn || Flight.FilmKit.On) || _count == 0 || !rw.HostAllows()) return;
         _hostLastGo = now;
         float max = Crew.Rewinder.Seconds;
         float back = seconds == 0 ? max : Math.Clamp(seconds, Crew.Rewinder.MinSeconds, max);
@@ -575,9 +581,12 @@ internal static class TimeRewind
 
     private static void HostGo(float seconds)
     {
+        // 戦いの間は、戦いが始まってからの記録より前へは戻さない (地形だけが始まりを越えて戻らないように、秒数の側を縮める)
+        if (Flight.Battle.Active) seconds = Math.Min(seconds, Span);
         ushort back = (ushort)Math.Clamp((int)(seconds * 1000f), 0, 60000);
         HostLists(Environment.TickCount64 - back, out var revive, out var gone);
         var go = new Go(back, revive, gone);
+        Flight.BattleRewind.HostSend(Find(Environment.TickCount64 - back));
         GoCall.Send(go);
         Apply(go); // 配る電文は送った本人 (ホスト) の手元では動かない
         // 水・火・減圧・物は壊した結果と同じ列で配り、全員が同じ刻みで戻す
@@ -671,6 +680,7 @@ internal static class TimeRewind
         Revived[0] = Revived[1] = Revived[2] = Revived[3] = 0;
         Cleared[0] = Cleared[1] = Cleared[2] = Cleared[3] = 0;
         Step("pose", () => RewindPlayback.Begin(now));
+        Step("battle", () => Flight.BattleRewind.Begin(_playSlot));
         RewindJournal.Begin(_playEnd - (_playSlot >= 0 ? _playSlotMs : now - g.BackMs));
         var lp = PlayerControl.LocalPlayer;
         if (lp)
@@ -732,6 +742,7 @@ internal static class TimeRewind
         u = RewindClock.World(u);
         long t = _playStart - (long)(u * (_playStart - _playSlotMs));
         RewindPlayback.Drive(t);
+        Flight.BattleRewind.Show(t, Find(t));
         try { ShowAbilities(t); }
         catch (Exception e) { Plugin.Logger.LogError($"TimeRewind abilities: {e}"); } // 見せるだけなので逆再生は止めない
         RewindJournal.UndoAfter(t);
@@ -762,7 +773,7 @@ internal static class TimeRewind
         var lp = PlayerControl.LocalPlayer;
         if (_froze) { _froze = false; if (lp) lp.moveable = true; }
         // 会議が始まった (記録は会議の始まりで捨てる)・試合が終わった時は人の側は戻さない
-        if (!_on || MeetingHud.Instance || !Terrain.GameClock.ShipAlive) return;
+        if (!_on || MeetingHud.Instance || !Terrain.GameClock.ShipAlive) { Flight.BattleRewind.End(false); return; }
         var g = _play;
         long now = Environment.TickCount64;
         foreach (var pid in g.Revive)
@@ -775,7 +786,7 @@ internal static class TimeRewind
         LastGone = g.Gone.Length;
         int s = _playSlot;
         if (s < 0 || SlotMs[s] != _playSlotMs) s = Find(_playStart - g.BackMs); // 逆再生の間の記録に枠を使われた
-        if (s < 0) return;
+        if (s < 0) { Flight.BattleRewind.End(false); return; }
         LastSlotAgeMs = (int)(_playStart - SlotMs[s]);
         Rewinds++;
         RewindJournal.UndoAfter(SlotMs[s]);
@@ -783,6 +794,7 @@ internal static class TimeRewind
         Step("self", () => RestoreSelf(s));
         Step("roles", () => RestoreRoles(s, now - SlotMs[s]));
         if (AmongUsClient.Instance.AmHost) Step("host", () => RestoreHost(s, now - SlotMs[s]));
+        Step("battle", () => Flight.BattleRewind.End(true));
         NotifyRewound();
         Step("view", () => RewindPlayback.HideBornAfter(SlotMs[s]));
         // 戻した所より後の記録は無かったことになる
@@ -795,7 +807,7 @@ internal static class TimeRewind
     }
 
     // 抜けた人の倒れた体を片付ける (戻し先ではまだ生きていたので、体が残っていると通報できてしまう)
-    private static void ClearBody(byte pid)
+    internal static void ClearBody(byte pid)
     {
         try
         {
@@ -803,6 +815,21 @@ internal static class TimeRewind
                 if (body && body.ParentId == pid) PortKit.RemoveBody(body);
         }
         catch (Exception e) { Plugin.Logger.LogError($"TimeRewind gone {pid}: {e}"); }
+    }
+
+    // 逆再生の途中でも打ち切って記録を捨てる (化物との戦いが終わった)
+    internal static void Abort()
+    {
+        if (_playing)
+        {
+            _playing = false;
+            Flight.BattleRewind.End(false);
+            Step("pose", RewindPlayback.Stop);
+            Step("sounds", RewindSounds.Stop);
+            var lp = PlayerControl.LocalPlayer;
+            if (_froze) { _froze = false; if (lp) lp.moveable = true; }
+        }
+        Clear();
     }
 
     private static void Step(string what, Action fn)
@@ -819,6 +846,9 @@ internal static class TimeRewind
         if (Minigame.Instance) Minigame.Instance.Close();
         // はしご・昇降機の途中の控えは床の上ではないので、乗る前に降りていた控えの位置へ戻す
         int g = Grounded(s);
+        // 船の外の部屋 (格納庫など) は出入りの印を持つので、外にいた時へは出てから置き、中にいた時へは外の控えで置く
+        if (Annex.LocalInside) { if (!InAnnex[g]) Annex.LocalLeave(); }
+        else if (InAnnex[g]) g = Outside(g);
         // 死んでいた時刻の体へは戻さない (幽霊のまま)。生きていた人は生きていた時の位置へ
         _pendX = PosX[g];
         _pendY = PosY[g];
@@ -872,6 +902,14 @@ internal static class TimeRewind
             i = (i + 1) % Slots;
             if (!Hold[i]) return i;
         }
+        return s;
+    }
+
+    // s より後で一番早く、船の外の部屋を出ていた控え (無ければ一番新しい控え)
+    private static int Outside(int s)
+    {
+        int newest = (_head - 1 + Slots) % Slots;
+        while (s != newest && (InAnnex[s] || Hold[s])) s = (s + 1) % Slots;
         return s;
     }
 
@@ -953,6 +991,7 @@ internal static class TimeRewind
         if (Undone.Count == 0) return;
         UndoCall.Send(Undone.ToArray());
         if (GameData.Instance) GameData.Instance.RecomputeTaskCounts();
+        Flight.Battle.TasksRewound();
     }
 
     private static void UndoTasks(PlayerControl sender, uint[] ids)
@@ -964,6 +1003,7 @@ internal static class TimeRewind
             if (info != null) info.Complete = false;
         }
         if (GameData.Instance) GameData.Instance.RecomputeTaskCounts();
+        Flight.Battle.TasksRewound();
     }
 
     // 能力の回数・ボタン・役職の手元の値。ホストの確かめの時刻は戻した秒数ぶん後へずらす (経った時間を記録の時のままにする)

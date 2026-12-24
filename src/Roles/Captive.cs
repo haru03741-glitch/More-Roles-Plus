@@ -328,6 +328,7 @@ public static class Captive
     private static void OnFree(byte id, Vector2 at)
     {
         if (!Taken.Remove(id, out var held)) return;
+        Rewind.Undo(_ => Retake(id, held)); // 戻る前へ時を戻したら、もう一度囚われる
         // 元のマップへ戻る時に立つ所 (元の棺の所・場所を知らなければ今戻った所)
         Flight.ShipSwap.Freed(id, held.HasAt ? held.At : at);
         var p = PortKit.ById(id);
@@ -348,6 +349,38 @@ public static class Captive
         try { OnFreed?.Invoke(id, at); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Captive.OnFreed: {e}"); }
         if (PortKit.Alive(p)) Events<CaptiveFreedEvent>.Run(new CaptiveFreedEvent { PlayerId = id });
+    }
+
+    // 全員の端末で: 時戻しで、戻る前の時刻になった。演出も知らせも出さずに囚われた姿へ
+    private static void Retake(byte id, Entry held)
+    {
+        var p = PortKit.ById(id);
+        if (Taken.ContainsKey(id) || !p || p.Data == null || p.Data.Disconnected) return;
+        Taken[id] = held;
+        Rising.Remove(id);
+        TimeRewind.ClearBody(id); // 出てきた後に倒されていた時の体
+        if (!p.Data.IsDead)
+        {
+            PortKit.Vanishing = id;
+            try { p.Exiled(); }
+            finally { PortKit.Vanishing = -1; }
+        }
+        if (p.AmOwner)
+        {
+            LocalHeld = true;
+            LocalStill = false;
+            SlowPace(p);
+            _nextTick = 0;
+        }
+        Plugin.Logger.LogInfo($"[Captive] retake {id}");
+        Quiet = true;
+        try
+        {
+            OnTaken?.Invoke(held.By, id);
+            if (held.Shown) OnSiteShown?.Invoke(id, held.At);
+        }
+        catch (System.Exception e) { Plugin.Logger.LogError($"Captive.Retake: {e}"); }
+        finally { Quiet = false; }
     }
 
     // ホストの端末でだけ: 囚われの人を戻さずに、死んだまま記録を外す (化物に与した人が棺ごと連れて行かれる)

@@ -60,7 +60,7 @@ public sealed class Shaman : RoleBase
                 SpiritFx.LocalStop(Player);
                 if (!_casting) return;
                 _casting = false;
-                if (_failed || MeetingHud.Instance) return;
+                if (_failed || ModButton.EndingByRewind || MeetingHud.Instance) return;
                 MakeResult(); // 数えるのは成功した時点 (次の会議の始まりではない)
                 PortKit.Notice(new Text("Shaman.Done").ToString());
                 Reroll();

@@ -30,7 +30,7 @@ internal static class FlightTouch
     internal static int SynButtons; // 1 << Btn
     internal static bool SynStart;
 
-    private enum Btn { Main, Second, Third, Fourth, Leave, Count }
+    private enum Btn { Main, Second, Third, Fourth, Leave, Rewind, Count }
     private const int N = (int)Btn.Count;
 
     private struct Slot
@@ -120,6 +120,7 @@ internal static class FlightTouch
             i.Boost = Slots[(int)Btn.Second].Held ? 1 : 0;
             if (Slots[(int)Btn.Third].Down) i.Dodge = _lastSide;
             CabinView.TouchHeld = Slots[(int)Btn.Fourth].Held;
+            BattleRewind.TouchHeld = Slots[(int)Btn.Rewind].Held;
         }
         if (Slots[(int)Btn.Leave].Down) leave = true;
         Paint(monster);
@@ -141,6 +142,7 @@ internal static class FlightTouch
         SynStart = false;
         _asMonster = null;
         CabinView.TouchHeld = false;
+        BattleRewind.TouchHeld = false;
         if (_root) Object.Destroy(_root);
         _root = null;
         _w = _h = 0;
@@ -374,9 +376,9 @@ internal static class FlightTouch
     // 画面の大きさか立場が変わった時だけ並べ直す
     private static void Layout(Camera cam, bool monster)
     {
-        bool leaveOn = !Battle.LocksLeave;
+        bool leaveOn = !Battle.LocksLeave, rewindOn = !monster && BattleRewind.LocalPilotCan;
         // 画面の大きさは時々だけ読む (向きを変えた時など)。立場と離れられるかは毎回見る (手元の値)
-        if (_w != 0 && _asMonster == monster && Slots[(int)Btn.Leave].On == leaveOn && (_stickCheck != 0 || (Screen.width == _w && Screen.height == _h))) return;
+        if (_w != 0 && _asMonster == monster && Slots[(int)Btn.Leave].On == leaveOn && Slots[(int)Btn.Rewind].On == rewindOn && (_stickCheck != 0 || (Screen.width == _w && Screen.height == _h))) return;
         _w = Screen.width;
         _h = Screen.height;
         _asMonster = monster;
@@ -388,6 +390,7 @@ internal static class FlightTouch
         Place(Btn.Third, ww - 0.9f, -hh + 2.85f, 0.55f, monster ? "Battle.Touch.Lunge" : "Battle.Touch.Dodge", monster ? "flt_touch_boost" : "flt_touch_dodge", !monster || Lunge.Usable);
         Place(Btn.Fourth, ww - 2.55f, -hh + 2.35f, 0.48f, monster ? "Battle.Touch.View" : "Battle.Touch.Back", monster ? "flt_touch_view" : "flt_touch_back", true);
         Place(Btn.Leave, ww - 0.75f, hh - 1.85f, 0.42f, "Battle.Touch.Leave", "flt_touch_leave", leaveOn);
+        Place(Btn.Rewind, ww - 4.05f, -hh + 1.75f, 0.48f, "Battle.Touch.Rewind", "rewind", rewindOn);
     }
 
     private static void Place(Btn b, float x, float y, float r, string key, string art, bool on)

@@ -47,9 +47,9 @@ public sealed class Scarlet : RoleBase, IGuessBlock
     // 恋人 (全員の端末で同じ)。値 = 本命か
     private readonly Dictionary<byte, bool> _lovers = new();
     private byte _favorite = 255;
-    private float _gauge;            // 本人の端末が数えて配る
+    private readonly Tracked<float> _gauge = new(); // 本人の端末が数えて配る
     private int _warnSec = -1;
-    private float _grace;            // 本人の端末: 本命を決めるまでの残り
+    private readonly Tracked<float> _grace = new(); // 本人の端末: 本命を決めるまでの残り
     private float _afterMeeting;
     private int _leftCommand;
     private float _shareIn = 0.5f;
@@ -69,7 +69,7 @@ public sealed class Scarlet : RoleBase, IGuessBlock
     public override void OnAssigned()
     {
         _leftCommand = NumOfCommand;
-        _grace = Grace;
+        _grace.Value = Grace;
         if (!PreAssignedLovers)
         {
             _keep = AddAbility(new Ability(new Text("Scarlet.Keep"), "scarlet_keep")
@@ -123,6 +123,7 @@ public sealed class Scarlet : RoleBase, IGuessBlock
         if (IsLover(id)) return;
         _lovers[id] = favorite;
         if (favorite) _favorite = id;
+        Rewind.Undo(_ => DropLover(id));
         var lp = PlayerControl.LocalPlayer;
         if (lp && lp.PlayerId == id && lp.PlayerId != PlayerId)
         {
@@ -137,6 +138,14 @@ public sealed class Scarlet : RoleBase, IGuessBlock
         var p = PortKit.ById(id);
         if (p && p.Data != null)
             PortKit.Notice(new Text(favorite ? "Scarlet.FavoriteChosen" : "Scarlet.KeptChosen").With("name", p.Data.PlayerName).ToString());
+    }
+
+    // 選ぶ前へ時を戻した
+    private void DropLover(byte id)
+    {
+        _lovers.Remove(id);
+        if (_favorite == id) _favorite = 255;
+        if (_arrows.Remove(id, out var arrow)) arrow.Destroy();
     }
 
     // ホスト: 始めから恋人が決まっている設定 (先頭が本命)
@@ -202,10 +211,11 @@ public sealed class Scarlet : RoleBase, IGuessBlock
         if (meeting) { _afterMeeting = 5f; return; }
         if (_afterMeeting > 0f) { _afterMeeting -= dt; return; }
         if (!ShipStatus.Instance) return;
-        _grace -= dt;
+        if (Flight.Battle.LocalAway) return; // 映像や 3D の間は誰も選べない
+        _grace.Value -= dt;
         CountdownWarn.Tick(ref _warnSec, _grace, 5);
         if (_grace > 0f) return;
-        _grace = 0f;
+        _grace.Value = 0f;
         PortKit.Suicide();
     }
 
@@ -227,6 +237,7 @@ public sealed class Scarlet : RoleBase, IGuessBlock
             return;
         }
         if (_progressGrace > 0f) { _progressGrace -= dt; return; }
+        if (Flight.Battle.LocalAway) return;
         _shareIn -= dt;
         if (_shareIn < 0f)
         {
@@ -236,15 +247,15 @@ public sealed class Scarlet : RoleBase, IGuessBlock
         bool visible = fav.Visible && !Cloak.IsOn(fav.PlayerId);
         if (visible && Vector2.Distance(fav.GetTruePosition(), Player.GetTruePosition()) < NearDistance)
         {
-            _gauge = Mathf.Clamp(_gauge + dt, 0f, GaugeMax);
+            _gauge.Value = Mathf.Clamp(_gauge + dt, 0f, GaugeMax);
             _inProgress = true;
         }
-        else _gauge = Mathf.Clamp(_gauge - dt * GaugeReduction, 0f, GaugeMax);
+        else _gauge.Value = Mathf.Clamp(_gauge - dt * GaugeReduction, 0f, GaugeMax);
     }
 
     private static readonly RemoteCall<(byte id, float gauge)> GaugeCall = new("Scarlet.Gauge", Route.Anyone,
         (w, m) => { w.Write(m.id); w.Write(m.gauge); }, r => (r.ReadByte(), r.ReadSingle()),
-        (_, m) => { if (RoleState.Of(m.id) is Scarlet s) s._gauge = m.gauge; });
+        (_, m) => { if (RoleState.Of(m.id) is Scarlet s) s._gauge.Value = m.gauge; });
 
     private void UpdateArrows()
     {

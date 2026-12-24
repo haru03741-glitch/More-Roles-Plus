@@ -403,7 +403,7 @@ internal static class RoleCommands
             if (ShipStatus.Instance)
                 foreach (var d in ShipStatus.Instance.AllDoors)
                     if (d && !d.IsOpen) closed++;
-            reply($"OK rewind {TimeRewind.Probe()} closedDoors={closed} | terrain {Terrain.TerrainRewind.Probe()} | walls {Terrain.TerrainUndo.Probe()} digest={Terrain.TerrainDigest.Running:x8}");
+            reply($"OK rewind {TimeRewind.Probe()} {Flight.BattleRewind.Stat()} closedDoors={closed} | terrain {Terrain.TerrainRewind.Probe()} | walls {Terrain.TerrainUndo.Probe()} digest={Terrain.TerrainDigest.Running:x8}");
         });
 
         TestBridge.Register("portal", "[x y | go <0|1> | use] 自分のポータルメーカーの状態 / (x, y) に置く (ボタンの待ち時間は使わない) / 装置の上へ移る / 本編の使用ボタンを押す", (args, reply) =>

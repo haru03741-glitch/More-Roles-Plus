@@ -241,7 +241,10 @@ public sealed partial class PortalMaker : RoleBase
             name = new Text(Array.IndexOf(LightColors, c) >= 0 ? "PortalMaker.LogLight" : "PortalMaker.LogDark").ToString();
         }
         else name = who.Data.PlayerName;
-        if (_log.Count < 64) _log.Add(new PassEntry { Name = name, At = Environment.TickCount64 });
+        if (_log.Count >= 64) return;
+        var entry = new PassEntry { Name = name, At = Environment.TickCount64 };
+        _log.Add(entry);
+        Rewind.Undo(_ => _log.Remove(entry));
     }
 
     // 会議の始め: 持ち主 (と死んでいる人) に、前の会議から今までに通った人を知らせる
@@ -408,6 +411,8 @@ public sealed partial class PortalMaker : RoleBase
     // 使った後の待ち時間 (原作: 使用ボタンも「どこからでも」のボタンも同じ待ち時間になる)。押したボタン自身は能力の仕組みが始める
     private static void StartUseCooldown(int except)
     {
+        long before = _useReadyAt;
+        Rewind.Undo(shift => _useReadyAt = before + shift);
         _useReadyAt = Environment.TickCount64 + (long)(UseCooldown * 1000f);
         foreach (var p in Active)
         {

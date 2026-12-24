@@ -39,7 +39,7 @@ public sealed class RemoteController : RoleBase
     // 操作されている人 (全員の端末で同じ)
     internal static readonly HashSet<byte> Controlled = new();
 
-    private byte _target = 255;
+    private readonly Tracked<byte> _target = new(255);
     private bool _operating;
     private float _syncTimer;
     private Vector2 _sentDir;
@@ -65,7 +65,7 @@ public sealed class RemoteController : RoleBase
             CanTarget = (_, t) => (!IsLocal || _target == 255) && !PortKit.IsImpostor(t) && !IsMarkedByAnyone(t.PlayerId),
             OnUsed = (user, target) =>
             {
-                if (RoleState.Of(user) is RemoteController rc) rc._target = target.PlayerId;
+                if (RoleState.Of(user) is RemoteController rc) rc._target.Value = target.PlayerId;
             },
         });
         _operate = AddAbility(new Ability(new Text("RemoteController.Operate"), "snr_remote")
@@ -76,7 +76,7 @@ public sealed class RemoteController : RoleBase
             OnUse = () =>
             {
                 var t = Target;
-                if (!PortKit.Alive(Player) || _operating || !PortKit.Alive(t)) return false;
+                if (!PortKit.Alive(Player) || _operating || !PortKit.Alive(t) || Flight.Battle.Fixed(t)) return false; // 操縦席の人は 3D を操っている
                 if (Player.MyPhysics && Player.MyPhysics.body) Player.MyPhysics.body.velocity = Vector2.zero;
                 if (IsLocal)
                 {
@@ -473,7 +473,7 @@ public sealed class RemoteController : RoleBase
         SetOperating(Player, false, _target);
         if (IsLocal) Follow(PlayerControl.LocalPlayer);
         HideEye();
-        _target = 255;
+        _target.Value = 255;
         TargetCall.SendAs(Player, 255);
         Player.SetKillTimer(GameOptionsManager.Instance.CurrentGameOptions.GetFloat(AmongUs.GameOptions.FloatOptionNames.KillCooldown));
     }
@@ -519,11 +519,17 @@ public sealed class RemoteController : RoleBase
         _outlined = null;
     }
 
+    // 操作は戻る時に終わる (効果が切れる) が、その知らせで消えた印は記録の相手へ付け直す
+    public override void OnRewound()
+    {
+        if (Driven) TargetCall.SendAs(Player, _target);
+    }
+
     private void CancelAndClear()
     {
         if (_operate != null && _operate.InEffect) _operate.EndEffect();
         else StopOperation();
-        _target = 255;
+        _target.Value = 255;
         TargetCall.SendAs(Player, 255);
     }
 
@@ -560,7 +566,7 @@ public sealed class RemoteController : RoleBase
         if (!Driven) return;
         var hud = Vanilla.Hud;
         if ((hud && hud.IsIntroDisplayed) || MeetingHud.Instance || ExileController.Instance) return;
-        if (!PortKit.Alive(t) || !PortKit.Alive(Player))
+        if (!PortKit.Alive(t) || !PortKit.Alive(Player) || Flight.Battle.Fixed(t) || Flight.Battle.Fixed(Player))
         {
             CancelAndClear();
             return;
@@ -605,7 +611,7 @@ public sealed class RemoteController : RoleBase
     private static readonly RemoteCall<(bool on, byte target)> OperateCall = new("RemoteController.Operate", Route.Anyone,
         (w, m) => { w.Write(m.on); w.Write(m.target); }, r => (r.ReadBoolean(), r.ReadByte()), (sender, m) => SetOperating(sender, m.on, m.target));
     private static readonly RemoteCall<byte> TargetCall = new("RemoteController.Target", Route.Anyone,
-        (w, id) => w.Write(id), r => r.ReadByte(), (sender, id) => { if (RoleState.Of(sender) is RemoteController rc) rc._target = id; });
+        (w, id) => w.Write(id), r => r.ReadByte(), (sender, id) => { if (RoleState.Of(sender) is RemoteController rc) rc._target.Value = id; });
     private static readonly RemoteCall<(byte target, Vector2 v)> VelocityCall = new("RemoteController.Velocity", Route.Anyone,
         (w, m) => { w.Write(m.target); w.Write(m.v.x); w.Write(m.v.y); }, r => (r.ReadByte(), new Vector2(r.ReadSingle(), r.ReadSingle())),
         (sender, m) =>
@@ -621,7 +627,7 @@ public sealed class RemoteController : RoleBase
     {
         if (RoleState.Of(p) is not RemoteController rc) return;
         rc._operating = on;
-        if (on) { rc._target = target; Controlled.Add(target); }
+        if (on) { rc._target.Value = target; Controlled.Add(target); }
         else Controlled.Remove(target);
         var t = PortKit.ById(target);
         if (t && t.AmOwner) ShowPuppet(on);

@@ -75,7 +75,7 @@ public sealed class RocketLauncher : RoleBase
         {
             Target = AbilityTarget.Player,
             Cooldown = () => LaunchCooldown,
-            CanTarget = (_, t) => (!IsLocal || !Busy) && !PortKit.IsImpostor(t),
+            CanTarget = (_, t) => (!IsLocal || !Busy) && !PortKit.IsImpostor(t) && !Flight.Battle.Fixed(t),
             OnUsed = (user, target) => Grab(user, target.PlayerId),
         });
         if (System.OperatingSystem.IsAndroid())
@@ -150,6 +150,16 @@ public sealed class RocketLauncher : RoleBase
         rl.TryShoot();
     }
 
+    // 時戻し: 掴んでいた人・飛ばした人は元の所へ戻っているので放す
+    public override void OnRewound()
+    {
+        if (_flying) { Release(_shot); _flying = false; _shot = 255; GunSound.StopFly(); }
+        if (_held == 255) return;
+        Release(_held);
+        _held = 255;
+        RocketCannon.Drop(this);
+    }
+
     private void Shoot()
     {
         Vector2 dir = AimDir();
@@ -218,7 +228,7 @@ public sealed class RocketLauncher : RoleBase
         if (_held != 255)
         {
             var t = PortKit.ById(_held);
-            if (!PortKit.Alive(t)) { Release(_held); _held = 255; RocketCannon.Drop(this); }
+            if (!PortKit.Alive(t) || Flight.Battle.Fixed(t) || Flight.Battle.Fixed(Player)) { Release(_held); _held = 255; RocketCannon.Drop(this); }
             else if (!MeetingHud.Instance)
             {
                 MoveTo(t, HoldPosition());
@@ -226,7 +236,7 @@ public sealed class RocketLauncher : RoleBase
                 if (Driven && LimitLoadedTime && _heldFor >= LoadedTimeLimit) Shoot();
             }
         }
-        if (_flying) Fly();
+        if (_flying && !RewindPlayback.Active) Fly();
         if (IsLocal)
         {
             var hud = Vanilla.Hud;

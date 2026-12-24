@@ -22,7 +22,8 @@ public sealed class TunaMod : AddonBase
     public static readonly FloatOpt MeetingStop = new("TunaMod.MeetingStop", 10f, 1f, 10f, 1f, "s");
     public static readonly BoolOpt CountInTask = new("TunaMod.CountInTask", false);
 
-    private float _left = -1f, _total = -1f, _grace = 10f;
+    private readonly Tracked<float> _left = new(-1f), _total = new(-1f);
+    private float _grace = 10f;
     private bool _counting;
     private int _warnSec = -1;
     private Vector2 _at;
@@ -32,7 +33,7 @@ public sealed class TunaMod : AddonBase
     {
         _counting = false;
         _grace = MeetingStop;
-        if (MeetingReset) _total = TotalStop;
+        if (MeetingReset) _total.Value = TotalStop;
     }
 
     private void OnMeetingEnd(MeetingEndEvent e)
@@ -40,7 +41,7 @@ public sealed class TunaMod : AddonBase
         _counting = false;
         _grace = MeetingStop;
         _hasAt = false;
-        if (MeetingReset) _total = TotalStop;
+        if (MeetingReset) _total.Value = TotalStop;
     }
 
     private bool _died, _wasDead;
@@ -55,15 +56,16 @@ public sealed class TunaMod : AddonBase
         PortKit.Suicide();
     }
 
-    private bool CanMove() => Player.CanMove || (CountInTask && Minigame.Instance);
+    // 操縦席・化物・映像の間は、体が止まっているのは本人のせいではない
+    private bool CanMove() => !Flight.Battle.LocalAway && (Player.CanMove || (CountInTask && Minigame.Instance));
 
     private HudReadout _readout;
 
     [LocalOnly]
     public override void OnFixedUpdate()
     {
-        if (_left < 0f) _left = UsuallyStop;
-        if (_total < 0f) _total = TotalStop;
+        if (_left < 0f) _left.Value = UsuallyStop;
+        if (_total < 0f) _total.Value = TotalStop;
         ShowReadout();
         bool alive = PortKit.Alive(Player);
         // 時戻し・蘇生で生き返ったら、止まっていた時間を数え直し、もう一度死ねるようにする
@@ -71,8 +73,8 @@ public sealed class TunaMod : AddonBase
         else if (_wasDead)
         {
             _wasDead = _died = _counting = _hasAt = false;
-            _left = UsuallyStop;
-            _total = TotalStop;
+            _left.Value = UsuallyStop;
+            _total.Value = TotalStop;
             _grace = MeetingStop;
         }
         float dt = Time.fixedDeltaTime;
@@ -88,11 +90,11 @@ public sealed class TunaMod : AddonBase
         _at = now;
         if (Mode.Value == 1)
         {
-            if (still && (_total -= dt) <= 0f) Die();
+            if (still && (_total.Value -= dt) <= 0f) Die();
             return;
         }
-        if (!still) { _left = UsuallyStop; return; }
-        if ((_left -= dt) <= 0f) Die();
+        if (!still) { _left.Value = UsuallyStop; return; }
+        if ((_left.Value -= dt) <= 0f) Die();
     }
 
     // 死ぬまでの秒は画面の下の札とゲージに出す (元は名前の横の字)
@@ -101,7 +103,7 @@ public sealed class TunaMod : AddonBase
         _readout ??= new HudReadout(Lifespan, UI.RoleArt.Own(Id), new Color32(171, 245, 255, 255));
         if (!PortKit.Alive(Player)) { _readout.Set(false); return; }
         if (!_counting) { _readout.Set(true, null, 1f); return; }
-        float t = Mode.Value == 1 ? _total : _left;
+        float t = Mode.Value == 1 ? _total.Value : _left.Value;
         float max = Mode.Value == 1 ? TotalStop : UsuallyStop;
         CountdownWarn.Tick(ref _warnSec, t, 3);
         _readout.Set(true, $"<color={(t > 1f ? "#FFFF00" : "#FF0000")}>{t:0.0}s</color>", max > 0f ? t / max : -1f);

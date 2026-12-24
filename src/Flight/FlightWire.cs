@@ -379,6 +379,7 @@ internal static class FlightWire
     private static void OnHit(PlayerControl sender, (byte target, byte count, ushort dmg10, byte life, byte sector) h)
     {
         if (!sender) return;
+        if (Roles.TimeRewind.Playing) { HitsRefused++; return; }
         double now = Mono();
         var shooter = sender.AmOwner ? null : Pilots[sender.PlayerId];
         var target = Pilots[h.target];
@@ -443,7 +444,7 @@ internal static class FlightWire
     internal static bool HostHurtMonster(byte pid, float dmg)
     {
         var c = AmongUsClient.Instance;
-        if (!c || !c.AmHost) return false;
+        if (!c || !c.AmHost || Roles.TimeRewind.Playing) return false;
         var lp = PlayerControl.LocalPlayer;
         Pilot target;
         if (lp && pid == lp.PlayerId)
@@ -477,6 +478,7 @@ internal static class FlightWire
     // ホスト: 化物の技 (舌・噛みつき) の傷を席の船へ。申告の確かめは Battle がする。傷を入れたら true
     internal static bool HostStrike(byte pid, float dmg, int sector = -1)
     {
+        if (Roles.TimeRewind.Playing) return false;
         var lp = PlayerControl.LocalPlayer;
         Pilot target;
         if (lp && pid == lp.PlayerId)

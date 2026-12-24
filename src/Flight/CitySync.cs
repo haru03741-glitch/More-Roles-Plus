@@ -59,12 +59,50 @@ internal static class CitySync
         },
         (_, list) => OnStates(list));
 
+    // 時戻し: 状態が変わった時刻と、変わる前の状態
+    private static readonly List<(long Ms, int Bld, byte Was)> Log = new();
+    private const long LogKeepMs = 30000;
+
+    // ホスト: 時刻 ms より後に変わった棟と、その時の状態
+    internal static List<(int Bld, byte State)> Before(long ms)
+    {
+        var first = new Dictionary<int, byte>();
+        foreach (var e in Log)
+            if (e.Ms > ms && !first.ContainsKey(e.Bld)) first[e.Bld] = e.Was;
+        var list = new List<(int, byte)>(first.Count);
+        // 電文に載せるのは 250 棟まで (ふつうの戦いの数秒では数十棟)
+        foreach (var kv in first) { if (list.Count >= 250) break; list.Add((kv.Key, kv.Value)); }
+        return list;
+    }
+
+    // 全員: 棟を前の状態へ (街の絵は 3D に入り直した時に当て直す)
+    // ms = この端末での戻し先の時刻。それより前の記録は残す (続けてもう一度戻す時に要る)
+    internal static void Rewind(List<(int Bld, byte State)> back, long ms)
+    {
+        Pending.Clear();
+        Log.RemoveAll(e => e.Ms > ms);
+        foreach (var (k, st) in back)
+        {
+            if (st == 0) { States.Remove(k); continue; }
+            States.TryGetValue(k, out var s);
+            States[k] = (st, s.H, s.Dir);
+        }
+        var c = AmongUsClient.Instance;
+        if (!c || !c.AmHost) return;
+        foreach (var (k, st) in back)
+        {
+            if (st == 0) Host.Remove(k);
+            else if (Host.TryGetValue(k, out var h)) Host[k] = (h.Max * 0.5f, h.Max, st, h.H, h.Dir);
+        }
+    }
+
     // 戦いの始まりと終わりで空にする
     internal static void Clear()
     {
         Pending.Clear();
         Host.Clear();
         States.Clear();
+        Log.Clear();
         Reports = Changes = 0;
     }
 
@@ -106,7 +144,7 @@ internal static class CitySync
 
     private static void HostReport(PlayerControl sender, List<(int Bld, float Dmg, float Max, byte H, byte Dir)> list)
     {
-        if (!Battle.Active || !sender) return;
+        if (!Battle.Active || !sender || Roles.TimeRewind.Playing) return;
         // 3D の中にいる人 (化物の人・席の人) の報告だけを受ける
         if (sender.PlayerId != Battle.AbyssId && sender.PlayerId != Battle.SeatPid) return;
         Reports++;
@@ -137,6 +175,12 @@ internal static class CitySync
         {
             if (st is < 1 or > 2) continue;
             if (States.TryGetValue(k, out var was) && was.State >= st) continue;
+            if (Roles.TimeRewind.On)
+            {
+                long ms = System.Environment.TickCount64;
+                if (Log.Count > 0 && ms - Log[0].Ms > LogKeepMs) Log.RemoveAll(e => ms - e.Ms > LogKeepMs);
+                Log.Add((ms, k, was.State));
+            }
             States[k] = (st, hh, hd);
             Changes++;
             if (FlightCity.Active) FlightCity.ApplyState(k, st, true, hh, hd);

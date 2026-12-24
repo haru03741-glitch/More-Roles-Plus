@@ -59,7 +59,7 @@ public sealed class Witch : RoleBase
             {
                 var t = _target;
                 _target = null;
-                if (_broken || !PortKit.Alive(t) || MeetingHud.Instance) return;
+                if (_broken || ModButton.EndingByRewind || !PortKit.Alive(t) || MeetingHud.Instance) return;
                 SpellCall.Send(t.PlayerId);
                 OnSpelled(t.PlayerId);
                 PortKit.Flash(new Color(1f, 0.1f, 0.1f, 0.5f));
@@ -73,7 +73,10 @@ public sealed class Witch : RoleBase
         (w, id) => w.Write(id), r => r.ReadByte(),
         (sender, id) => { if (RoleState.Of(sender) is Witch) OnSpelled(id); }, perSecond: 2);
 
-    private static void OnSpelled(byte id) => Spelled.Add(id);
+    private static void OnSpelled(byte id)
+    {
+        if (Spelled.Add(id)) Rewind.Undo(_ => Spelled.Remove(id));
+    }
 
     [LocalOnly]
     public override void OnFixedUpdate()
@@ -82,7 +85,7 @@ public sealed class Witch : RoleBase
         Fx();
         if (_target == null) return;
         // 離れたら中断
-        if (!PortKit.Alive(_target) || !PortKit.Alive(Player)
+        if (!PortKit.Alive(_target) || !PortKit.Alive(Player) || Flight.Battle.LocalAway
             || Vector2.Distance(_target.GetTruePosition(), Player.GetTruePosition()) > GameManager.Instance.LogicOptions.GetKillDistance() * 1.5f)
         {
             _broken = true;
