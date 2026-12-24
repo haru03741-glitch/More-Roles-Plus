@@ -89,6 +89,9 @@ internal static partial class Hangar
         Preload.Image("MapArt", "hangar_stair", () => StairArt());
         Preload.Image("MapArt", "hangar_floor", () => FloorArt());
         Preload.Image("MapArt", "hangar_floor_front", () => FloorFrontArt());
+        Preload.Image("MapArt", "hangar_light", () => LightArt());
+        Preload.Image("MapArt", "hangar_beam", () => BeamArt());
+        Preload.Image("MapArt", "hangar_map", () => MapArt());
         if (Wrecked) Preload.Image("MapArt", "hangar_ship_wreck", () => ShipArt(true));
         else Preload.Image("MapArt", "hangar_ship", () => ShipArt(false));
         Preload.Image("MapArt", "hangar_cabin", () => CabinArt());
@@ -157,6 +160,8 @@ internal static partial class Hangar
         {
             X = Cx + midX, Y = Cy + midY, HalfW = (R - L) * 0.5f + 0.6f, HalfH = (BayTop - Front) * 0.5f + 0.6f,
             Build = Build, OwnerExit = true, ExitStep = LandY - LineY, FrontZ = FloorZ - 0.02f,
+            Place = AnnexPlaces.Hangar, OnMap = MapPos,
+            Damaged = OnDamaged, Frame = (_, _) => AnnexFire.Tick(),
         };
         // 使う口は上の段の途中 (南へ下りて入る) の 1 つだけ。ほかの向きは越えられない遠くに置く
         for (int i = 0; i < 4; i++) _venue.Mouths[i] = new Annex.Door { X = Cx, Y = Cy - 500f, Half = 0.5f, Dir = 0 };
@@ -314,6 +319,7 @@ internal static partial class Hangar
         _hatchIn.enabled = false;
         _hatch = -1f;
         Walls(root, true);
+        TerrainBuild(root);
     }
 
     // 船の無い部屋: 壁の外の闇 (発着口と観測窓の下だけは抜いて、外の景色を見せる)・床と壁・立っている物・灯り。open = 開けておく戸
@@ -328,6 +334,7 @@ internal static partial class Hangar
         Shade(root, L, SplitX, Y0, Front - 0.1f);
         Lit.Add(Put(root, "MrpHangarBase", Base(), 0f, 0f, FloorZ, ShipLayer, mat));
         Lit.Add(Put(root, "MrpHangarStair", StairArt(), StairArtX, StairArtY, FloorZ - 0.002f, ShipLayer, mat));
+        UpperHatch(root, mat);
         DockBuild(root, mat, open);
         var cuts = Cuts();
         for (int i = 0; i < Things.Length; i++)
@@ -365,7 +372,7 @@ internal static partial class Hangar
     // cabin = 自作の船室も作る (ロビーでは本編の船の中がそのまま船室)
     private static void Walls(Transform root, bool cabin)
     {
-        float b = B + 0.22f, l = L + 0.2f, up = StairLine + (cabin ? 0.8f : 0.3f); // ロビーでは階段の上は行き止まり
+        float b = B + 0.22f, l = L + 0.2f, up = StairLine + (cabin ? 0.8f : -0.45f); // ロビーでは昇降口が閉まっている
         float dl = DownX - StairHalf, dr = DownX + StairHalf, ul = StairX - StairHalf, ur = StairX + StairHalf, s0 = LandS + 0.08f;
         // 名前で壊す処理から守る (boundary)
         var solid = FxRoot.New("MrpAnnexBoundary", ShipLayer, root);
@@ -419,6 +426,7 @@ internal static partial class Hangar
             _lamp = lamp;
             foreach (var s in Lit) if (s) s.color = FxMath.Rgba(lamp, lamp, lamp, 1f);
             if (_glow) _glow.color = FxMath.Rgba(1f, 1f, 1f, lamp);
+            AnnexPoolArt.SetTint(FxMath.Rgba(lamp, lamp, lamp, 1f));
         }
         Glimmer(now);
     }

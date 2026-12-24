@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Roles;
 
-// 別の空間 (Annex) の中の水。空間は船の水の計算の格子の外にあるので、部屋ごとに 1 つの水位で持つ。
+// 別の空間 (Annex) の中の水 (小さな部屋の分。広い空間は升で流す = AnnexPool)。空間は船の水の計算の格子の外にあるので、部屋ごとに 1 つの水位で持つ。
 //   - 幕の向こうとはつながっている: 各入り口の幕の外 (船の側) の水の深さに、つながった部屋の水位が追いつく (連通管)。
 //     外が深ければ口から流れ込み、外が引けば口から出ていく。入る速さは口の幅と水位の差で決まる。
 //   - 最初に水が入った口から前線が広がり、前線の内側だけが濡れる (部屋が小さいので、水位は部屋で 1 つ)。
@@ -67,6 +67,12 @@ internal static class AnnexWater
     // 毎 tick (開いている間と閉じている途中・全員の端末で)
     internal static void Step(Annex.Venue v, IReadOnlyList<Annex.Door> doors, bool closing, float dt)
     {
+        if (AnnexPool.On)
+        {
+            AnnexPool.Step(v, doors, dt);
+            Wet = AnnexPool.Wet;
+            return;
+        }
         if (v == null || v.FloorW <= 0f || v.FloorH <= 0f) return;
         int rooms = FxMath.Min(v.Rooms.Length, MaxRooms);
         float area = v.FloorW * v.FloorH;
@@ -171,6 +177,7 @@ internal static class AnnexWater
         vx = vy = 0f;
         var v = Annex.Current;
         if (!Wet || v == null) return 0f;
+        if (AnnexPool.On) return AnnexPool.CurrentAt(p.x, p.y, out vx, out vy);
         int r = Annex.RoomAt(v, p.x, p.y);
         if (r < 0 || r >= MaxRooms) return 0f;
         float lip = LipAt(PrepLips(v, r), p.x, p.y, out _);
@@ -200,7 +207,7 @@ internal static class AnnexWater
     }
 
     // 幕の外 (船の側) の水の深さ: 口に沿って 3 点の平均
-    private static float Outside(in Annex.Door d)
+    internal static float Outside(in Annex.Door d)
     {
         Annex.Into(d.Dir, out float ix, out float iy);
         float sum = 0f;
@@ -223,6 +230,7 @@ internal static class AnnexWater
     {
         var sb = new System.Text.StringBuilder();
         sb.Append($"wet={Wet}");
+        if (AnnexPool.On) return sb.Append($" pool[{AnnexPool.Describe()}]").ToString();
         for (int r = 0; r < MaxRooms; r++)
             if (Front[r] >= 0f) sb.Append($" [room{r} level={Level[r]:F2} front={Front[r]:F1} from={Origin[r].x:F1},{Origin[r].y:F1}]");
         var doors = Annex.OpenDoors;

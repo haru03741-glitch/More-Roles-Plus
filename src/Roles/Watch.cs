@@ -234,7 +234,8 @@ internal static class Watch
             _label.transform.localPosition = new Vector3(at.x, rt.SourceY, at.z); // SourceY = 部屋の名前が出ている時の高さ
         }
         // 本編の RoomTracker.GetRoomForPlayer は Airship で NRE を出すので、部屋の範囲を自分で引く
-        var inRoom = Terrain.TerrainDamage.RoomAt(p.GetTruePosition());
+        var foot = p.GetTruePosition();
+        var inRoom = AnnexPlaces.At(foot) ?? Terrain.TerrainDamage.RoomAt(foot);
         string room = inRoom && TranslationController.InstanceExists ? TranslationController.Instance.GetString(inRoom.RoomId) : null;
         string who = new Text("Watch.Watching").With("name", p.Data.PlayerName);
         string text = string.IsNullOrEmpty(room) ? who : $"<size=70%>{who}</size>\n{room}";
