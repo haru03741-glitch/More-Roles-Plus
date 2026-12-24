@@ -37,6 +37,8 @@ Shader "MRP/FlightFx"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
+            // MRP_LITE = 描画の余裕が小さいスマホ: 煙と火の玉が受ける光を頂点で配り、連番は 1 コマだけ読む (選ぶのは FlightCity.PickShader)
+            #pragma multi_compile _ MRP_LITE
             #include "UnityCG.cginc"
 
             sampler2D _Noise;
@@ -53,6 +55,16 @@ Shader "MRP/FlightFx"
 
             struct appdata { float4 vertex : POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; };
             struct v2f { float4 pos : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; float2 wn : TEXCOORD1; float3 wp : TEXCOORD2; };
+            #ifdef MRP_LITE
+            #define V2F v2fLite
+            struct v2fLite
+            {
+                float4 pos : SV_POSITION; fixed4 color : COLOR; float2 uv : TEXCOORD0; float2 wn : TEXCOORD1; float3 wp : TEXCOORD2;
+                half4 px : TEXCOORD3; half4 nx : TEXCOORD4; half4 py : TEXCOORD5; half3 ny : TEXCOORD6; half3 pz : TEXCOORD7; half3 nz : TEXCOORD8; // 6 方向の光・w = 塊の中の火
+            };
+            #else
+            #define V2F v2f
+            #endif
 
             // その場の光を面の向き n で受けた明るさ。場所の光 (上からの空の分を少し多く)・化物の光・一瞬の光 4 つ (柱・当たり所・熾火・爆発)。
             // wrap = 光に背いた側へどれだけ回り込むか (煙は 0.45・固い面は 0.15)。
@@ -86,9 +98,9 @@ Shader "MRP/FlightFx"
 
             // その場の光 (FxLight と同じ光源) を 6 方向の地図 a = (右, 上, 奥, -)・b = (左, 下, 手前, -) で受けた明るさ。
             // 地図は流体の中の影 (自分の塊に遮られる分) と散乱を焼いてあるので、光に背いた側やこぶの谷が暗くなる
-            float3 SixLight(float3 wp, float4 a, float4 b, float3 tr, float3 tu, float3 tf)
+            void SixGather(float3 wp, float3 tr, float3 tu, float3 tf, out float3 px, out float3 nx, out float3 py, out float3 ny, out float3 pz, out float3 nz, out float3 inner)
             {
-                float3 px = 0, nx = 0, py = 0, ny = 0, pz = 0, nz = 0;
+                px = 0; nx = 0; py = 0; ny = 0; pz = 0; nz = 0;
                 float3 amb = _MrpFltAmb.rgb * (1.0 - 0.6 * saturate(_MrpCity.x));
                 // 場所の光: 周りから均等に来る分・霞が一番明るい所 (化物のいる方・いなければ焔の明るい方) から低く来る分・上からの空の分。
                 // 瓦礫の材質と同じ向きと割合にする (同じ画面の中で煙と瓦礫の明るい側が揃う)
@@ -108,7 +120,7 @@ Shader "MRP/FlightFx"
                 float db = dot(Lb, Lb);
                 float rb = max(_MrpFltBossCol.w, 1.0) * 2.2;
                 SixAdd(px, nx, py, ny, pz, nz, _MrpFltBossCol.rgb * (_MrpFltBoss.w * 0.5 / (1.0 + db / (rb * rb))), Lb * rsqrt(db + 1e-4), tr, tu, tf);
-                float3 inner = 0;
+                inner = 0;
                 [unroll] for (int k = 0; k < 4; k++)
                 {
                     float3 L = _MrpFltLights[k * 2].xyz - wp;
@@ -120,8 +132,21 @@ Shader "MRP/FlightFx"
                     // 塊の中の火 (爆発) は、光に背いた側も内から照らす
                     inner += c * 0.15;
                 }
+            }
+
+            float3 SixLight(float3 wp, float4 a, float4 b, float3 tr, float3 tu, float3 tf)
+            {
+                float3 px, nx, py, ny, pz, nz, inner;
+                SixGather(wp, tr, tu, tf, px, nx, py, ny, pz, nz, inner);
                 return px * a.r + nx * b.r + py * a.g + ny * b.g + pz * b.b + nz * a.b + inner;
             }
+
+            #ifdef MRP_LITE
+            float3 SixLit(v2fLite i, float4 a, float4 b)
+            {
+                return i.px.rgb * a.r + i.nx.rgb * b.r + i.py.rgb * a.g + i.ny * b.g + i.pz * b.b + i.nz * a.b + float3(i.px.w, i.nx.w, i.py.w);
+            }
+            #endif
 
             // 連番の地図を読む。uv.x の 2 ごとの帯 = 次のコマへ混ぜる段 (0..7・帯の頭が head)・uv.y の 2 ごと = コマ + 32 × 種 + 64 × 向き。
             // 粒ごとに 45° ずつ回して半分は裏返し、地図の右と上の世界の向き (tr・tu) も同じだけ回す。inside = 回した板の角の外は 0
@@ -145,26 +170,44 @@ Shader "MRP/FlightFx"
                 // 地図の上の変化 = 板の uv の変化を同じだけ回して 1/8 にした物
                 float2 dx = float2((ca * gx.x + sa_ * gx.y) * fx, -sa_ * gx.x + ca * gx.y) * 0.125;
                 float2 dy = float2((ca * gy.x + sa_ * gy.y) * fx, -sa_ * gy.x + ca * gy.y) * 0.125;
+                #ifdef MRP_LITE
+                float2 un = k < 0.5 ? ua : ub;
+                a = tex2Dgrad(sa, un, dx, dy);
+                b = tex2Dgrad(sb, un, dx, dy);
+                #else
                 a = lerp(tex2Dgrad(sa, ua, dx, dy), tex2Dgrad(sa, ub, dx, dy), k);
                 b = lerp(tex2Dgrad(sb, ua, dx, dy), tex2Dgrad(sb, ub, dx, dy), k);
+                #endif
                 float3 cr = UNITY_MATRIX_V[0].xyz, cu = UNITY_MATRIX_V[1].xyz;
                 tr = (cr * ca + cu * sa_) * fx;
                 tu = cu * ca - cr * sa_;
             }
 
-            v2f vert(appdata v)
+            V2F vert(appdata v)
             {
-                v2f o;
+                V2F o;
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.color = v.color;
                 o.uv = v.uv;
                 float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz;
                 o.wn = wp.xz * 0.03 + wp.y * 0.02;
                 o.wp = wp;
+                #ifdef MRP_LITE
+                o.px = 0; o.nx = 0; o.py = 0; o.ny = 0; o.pz = 0; o.nz = 0;
+                if (v.uv.x < -21.5)
+                {
+                    // 地図の右と上の向きは SixRead と同じ式 (粒ごとの回しと裏返し)。uv.y は 2 ごとの帯なので、四隅のどこでも同じ粒の番号になる
+                    float turn = floor(floor(v.uv.y * 0.5) / 64.0), fx = 1.0 - 2.0 * fmod(turn, 2.0), ang = floor(turn * 0.5) * 0.7853982 + 0.3;
+                    float ca = cos(ang), sa_ = sin(ang);
+                    float3 cr = UNITY_MATRIX_V[0].xyz, cu = UNITY_MATRIX_V[1].xyz, px, nx, py, ny, pz, nz, inner;
+                    SixGather(wp, (cr * ca + cu * sa_) * fx, cu * ca - cr * sa_, normalize(_WorldSpaceCameraPos - wp), px, nx, py, ny, pz, nz, inner);
+                    o.px = half4(px, inner.r); o.nx = half4(nx, inner.g); o.py = half4(py, inner.b); o.ny = ny; o.pz = pz; o.nz = nz;
+                }
+                #endif
                 return o;
             }
 
-            half4 frag(v2f i) : SV_Target
+            half4 frag(V2F i) : SV_Target
             {
                 float m;
                 float2 uvdx = ddx(i.uv), uvdy = ddy(i.uv);
@@ -231,8 +274,12 @@ Shader "MRP/FlightFx"
                     // 頂点の色 = 炎の色 (白熱 → 橙 → 赤へ冷める)・a = 煤が後ろを隠す量
                     float4 a, b; float3 tr, tu; float inside;
                     SixRead(i.uv, uvdx, uvdy, -44.0, _FireA, _FireB, a, b, tr, tu, inside);
+                    #ifdef MRP_LITE
+                    float3 lit = SixLit(i, a, b);
+                    #else
                     float3 tf = normalize(_WorldSpaceCameraPos - i.wp);
                     float3 lit = SixLight(i.wp, a, b, tr, tu, tf);
+                    #endif
                     float al = a.a * inside;
                     float cover = i.color.a * al;
                     float e = b.a * inside;
@@ -253,8 +300,12 @@ Shader "MRP/FlightFx"
                     // 流体シミュレーションを焼いた煙と土煙
                     float4 a, b; float3 tr, tu; float inside;
                     SixRead(i.uv, uvdx, uvdy, -24.0, _SmokeA, _SmokeB, a, b, tr, tu, inside);
+                    #ifdef MRP_LITE
+                    float3 lit = SixLit(i, a, b);
+                    #else
                     float3 tf = normalize(_WorldSpaceCameraPos - i.wp);
                     float3 lit = SixLight(i.wp, a, b, tr, tu, tf);
+                    #endif
                     float al = a.a * inside;
                     // 頂点の色は乗算済み。寿命の終わりは隠す量が 0 で色だけが残る作りなので、そのまま使うと薄れた煙が後ろを隠さず
                     // 光だけを足し、大きな粒が重なって光る塊になる。煙は光らないので、隠す量あたりの色 (光を返す割合) に戻して

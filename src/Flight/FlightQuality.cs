@@ -17,6 +17,8 @@ internal static class FlightQuality
 {
     internal const int Levels = 5;
     private const int MinHeight = 540;
+    // スマホの本編は画面より粗い絵 (縦 480 など) で描かれるので、540 で止めると段を下げても 1 画素も減らない
+    private const int MinHeightPhone = 384;
 
     // 船の外の街は小さく描いて広げるので、小さい段ほど縁の処理を強くする (広げた時に縁がのこぎりの歯に見えないように)
     private readonly record struct Step(float Scale, int Msaa, float Fx, bool Detail, bool Far, float Outer, bool OuterHalf, int OuterMsaa);
@@ -83,6 +85,9 @@ internal static class FlightQuality
     // シェーダの細かさ (1 = ひびの枝・同心のひび・潰れのしわの傾きまで描く・0 = 省く)
     internal static float Detail => Pick(_detail, 3) switch { 1 => 0f, 2 => 1f, _ => Now.Detail ? 1f : 0f };
 
+    // 街と船のシェーダを軽い物にするか (スマホの下の 2 段)
+    internal static bool Lite => OperatingSystem.IsAndroid() && Level <= 1;
+
     // 街の小物 (街灯・木・ベンチ) を遠くまで出すか
     internal static bool FarProps => Now.Far;
 
@@ -91,7 +96,7 @@ internal static class FlightQuality
     {
         int i = Pick(_res, ResK.Length);
         float k = i > 0 ? ResK[i] : Now.Scale;
-        return Math.Clamp(Math.Max(k, MinHeight / (float)Math.Max(screenHeight, 1)), 0.25f, 1f);
+        return Math.Clamp(Math.Max(k, (OperatingSystem.IsAndroid() ? MinHeightPhone : MinHeight) / (float)Math.Max(screenHeight, 1)), 0.25f, 1f);
     }
 
     internal static int Msaa => Pick(_edge, EdgeK.Length) is > 0 and var i ? EdgeK[i] : Now.Msaa;
@@ -319,6 +324,7 @@ internal static class FlightQuality
             Arena.ApplyQuality();
             if (scene) FlightPost.Resize();
         }
+        else FlightCity.PickShader(); // 船の外の街だけを描いている間
         CityLens.Resize();
     }
 

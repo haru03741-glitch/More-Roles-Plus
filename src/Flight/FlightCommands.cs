@@ -7,6 +7,8 @@ namespace MoreRolesPlus.Flight;
 // 3D の艦隊戦の確かめ用の命令 (bridge)
 internal static class FlightCommands
 {
+    private const int HiddenLayer = 27; // どのカメラも写さない層 (show の確かめ用)
+
     internal static void Register()
     {
         TestBridge.Register("flight", "[enter [的の数] | exit | stat | as <形> <チーム> | net [hz <n> | loop <欠ける%> <遅れms> | loop off] | set <名前> <値> | boom | params | view <yaw> <pitch> <距離> [見る点 x y z] | input <pitch> <yaw> <roll> <fire> <boost> <brake> <秒> | dodge <-1|1> | uturn | shoot [横のずれ] | tail [距離] | ship [weapon|hatch|shields|rpcweapon|rpchatch|rpcshields]] 3D の艦隊戦に一人で入る (開発用)", (line, reply) =>
@@ -356,6 +358,34 @@ internal static class FlightCommands
                         else if (w == "rite" && args.Length > 3 && int.TryParse(args[2], out int rc) && int.TryParse(args[3], out int rk)) MonsterWeather.OnRite(rc, rk);
                         else if (w.Length > 0 && int.TryParse(w, NumberStyles.Integer, CultureInfo.InvariantCulture, out int st)) MonsterWeather.ForceStage = Math.Clamp(st, 0, 2);
                         reply($"OK flight weather {MonsterWeather.Info()}");
+                        return;
+                    }
+                case "kw":
+                    // kw <名前> <0|1>: 確かめ用。シェーダの使い分け (MRP_SOLID・MRP_LITE) を手で替えて見比べる
+                    if (args.Length < 3) { reply("ERR flight kw <名前> <0|1>"); return; }
+                    if (args[2] == "1") UnityEngine.Shader.EnableKeyword(args[1]); else UnityEngine.Shader.DisableKeyword(args[1]);
+                    reply("OK flight kw");
+                    return;
+                case "show":
+                    {
+                        // show <名前の正規表現> <0|1>: 確かめ用。3D の描画物を名前で消す・戻す (重さの切り分け) / 引数なしで名前ごとの数と頂点の数
+                        var count = new System.Collections.Generic.SortedDictionary<string, (int n, int on, int verts)>();
+                        var re = args.Length > 2 ? new System.Text.RegularExpressions.Regex(args[1]) : null;
+                        foreach (var r in UnityEngine.Object.FindObjectsOfType<UnityEngine.MeshRenderer>(true))
+                        {
+                            if (!r || (r.gameObject.layer != Arena.Layer && r.gameObject.layer != HiddenLayer)) continue;
+                            string rn = r.gameObject.name;
+                            if (re != null) { if (re.IsMatch(rn)) r.gameObject.layer = args[2] == "0" ? HiddenLayer : Arena.Layer; continue; }
+                            var mf = r.GetComponent<UnityEngine.MeshFilter>();
+                            int vc = mf && mf.sharedMesh ? mf.sharedMesh.vertexCount : 0;
+                            string key = System.Text.RegularExpressions.Regex.Replace(rn, "[0-9]+", "#");
+                            count.TryGetValue(key, out var c0);
+                            bool vis = r.enabled && r.gameObject.activeInHierarchy; // Android には isVisible が無い
+                            count[key] = (c0.n + 1, c0.on + (vis ? 1 : 0), c0.verts + (vis ? vc : 0));
+                        }
+                        var ssb = new System.Text.StringBuilder("OK flight show");
+                        foreach (var kv in count) ssb.Append($" {kv.Key}={kv.Value.on}/{kv.Value.n}:{kv.Value.verts}");
+                        reply(ssb.ToString());
                         return;
                     }
                 case "props":

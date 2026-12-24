@@ -77,6 +77,7 @@ internal static unsafe class Arena
     {
         if (_clothMat) return _clothMat;
         _clothMat = new Material(MrpBundle.FlightMaterials[0]) { hideFlags = HideFlags.HideAndDontSave };
+        _clothMat.EnableKeyword("MRP_CLOTH");
         _clothMat.SetVector(_clothId, GateCloth);
         _clothBurn = default;
         _clothPour = default;
@@ -2554,6 +2555,7 @@ internal static unsafe class Arena
     {
         if (_world != IntPtr.Zero) FlightNative.FxScale(_world, FlightQuality.FxScale);
         Shader.SetGlobalFloat(_detailId, FlightQuality.Detail);
+        FlightCity.PickShader();
         FlightPost.ApplyMat();
     }
 

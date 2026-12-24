@@ -59,6 +59,7 @@ Shader "MRP/FlightToon"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
+            #pragma multi_compile_local _ MRP_CLOTH // 葬儀の幕の材質だけ (焼け落ちる・流れ落ちる。画素を捨てる命令は、有るだけで隠れた画素まで描かせる)
             #include "UnityCG.cginc"
 
             float4 _MrpFltLight;   // xyz = 光の来る向き (世界)・w = 強さ
@@ -1137,6 +1138,8 @@ Shader "MRP/FlightToon"
                 }
                 // 砲口の閃光・当たり・爆発が近くの面を照らす (光へ向いた面ほど明るく・裏も少しだけ)
                 float3 fl = 0;
+                UNITY_BRANCH
+                if (dot(_MrpFltLights[1].rgb + _MrpFltLights[3].rgb + _MrpFltLights[5].rgb + _MrpFltLights[7].rgb, 1.0) > 0.0)
                 [unroll] for (int k = 0; k < 4; k++)
                 {
                     float3 L = _MrpFltLights[k * 2].xyz - i.wp;
@@ -1155,6 +1158,7 @@ Shader "MRP/FlightToon"
                 }
                 // 幕のひだ: 縞の境の谷は陰り、手前へ出た山は明るい (形の z = ひだの出。平らに塗ると、どれだけ寄っても板に見える)。
                 // ひだを作っていない遠くの縞 (合わせ目から 88 縞より先) は平均の明るさのまま
+                #ifdef MRP_CLOTH
                 if (_Cloth.x > 0 && abs(lp.x) < 14960.0) c *= 0.7 + 0.42 * smoothstep(0.0, 1.0, saturate(-lp.z / 38.0));
                 // 夜の街に下りる幕: 街の明かりは足元だけを照らし、上は闇に沈む
                 if (_Cloth.x > 0 && _ClothDim < 1.0) c *= _ClothDim * (0.55 + 0.75 * exp(-max(lp.y, 0.0) / 420.0));
@@ -1208,6 +1212,7 @@ Shader "MRP/FlightToon"
                     float rimL = 1.0 - saturate(left / (26.0 + 60.0 * m3));
                     c += float3(0.13, 0.14, 0.2) * rimL * rimL;
                 }
+                #endif
                 // 奥行きの霞
                 float d = distance(_WorldSpaceCameraPos, i.wp);
                 float fog = saturate(d / max(_MrpFltSky.a, 1.0));
@@ -1236,6 +1241,7 @@ Shader "MRP/FlightToon"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
+            #pragma multi_compile_local _ MRP_CLOTH // 葬儀の幕の材質だけ (焼け落ちる・流れ落ちる。画素を捨てる命令は、有るだけで隠れた画素まで描かせる)
             #include "UnityCG.cginc"
 
             float _Outline;
@@ -1284,9 +1290,11 @@ Shader "MRP/FlightToon"
             fixed4 frag(v2f i) : SV_Target
             {
                 // 液の間の幕は縁取りを描かない (垂れていない所に縁だけが残る)
+                #ifdef MRP_CLOTH
                 if (_ClothPour.w > 0 || (_Cloth.x > 0 && _MrpFltMelt2.y > 0)) discard;
                 // 焼け落ちた所とほつれる縁には縁取りを残さない (縦に長い 1 枚の面も、焼けた所だけが消える)
                 if (_ClothBurn.z > 0) clip(length(float2(i.lp.x, i.lp.y - _ClothBurn.x)) - _ClothBurn.y - _ClothBurn.z * 1.8);
+                #endif
                 float3 c = lerp(lerp(_OutlineColor.rgb, _MrpFltSky.rgb, i.fog.x * i.fog.x * 0.7), LowFogColor(_MrpFltSky.rgb, 1.0), i.fog.w);
                 return fixed4(lerp(c, float3(0.004, 0.0015, 0.003) + _MrpFltSky.rgb * i.fog.z, i.fog.y), 0);
             }

@@ -655,6 +655,7 @@ internal static unsafe class FlightCity
         ResetAlarm();
         // 車は格子の道の式で走るので、焼いた街ではまだ出さない (道の網の上を走らせるまで)
         Real = real;
+        PickShader();
         if (!real)
         {
             FlightCars.Begin();
@@ -794,6 +795,7 @@ internal static unsafe class FlightCity
         if (cine == _wRainCine && Math.Abs(dusk - _wDusk) <= 0.004f && Math.Abs(rain - _wRain) <= 0.004f
             && (dusk == 0f) == (_wDusk == 0f) && (rain == 0f) == (_wRain == 0f)) return;
         _wDusk = dusk; _wRain = rain; _wRainCine = cine;
+        PickShader();
         _wDirty = true;
         if (Active) ApplyDark(_dark);
     }
@@ -843,11 +845,25 @@ internal static unsafe class FlightCity
         _melt2V.x = sky; _melt2V.y = cloth; _melt2V.z = Ground; _melt2V.w = clock;
         Shader.SetGlobalVector(_meltId, _meltV);
         Shader.SetGlobalVector(_melt2Id, _melt2V);
+        PickShader();
         // 街の照り返しの霞も、空が抜けるのに合わせて宇宙の暗さへ
         if (sky == _meltSky) return;
         _meltSky = sky;
         _wDirty = true;
         if (Active) ApplyDark(_dark);
+    }
+
+    // 街のシェーダから、今の場面で使わない計算を抜いた物を選ぶ (FlightCity.shader の multi_compile)。
+    // 0 = 全部入り・1 = 溶けない (絵は同じ)・2 = 描画の余裕が小さいスマホ
+    private static int _variant;
+    internal static void PickShader()
+    {
+        bool solid = _meltV.w == 0f && (_twAt.w <= 0f || (_twV.w == 0f && _tw2.x == 0f));
+        int v = !solid ? 0 : FlightQuality.Lite && Real && !(_wRainCine && _wRain > 0f) ? 2 : 1;
+        if (v == _variant) return;
+        _variant = v;
+        if (v == 1) Shader.EnableKeyword("MRP_SOLID"); else Shader.DisableKeyword("MRP_SOLID");
+        if (v == 2) Shader.EnableKeyword("MRP_LITE"); else Shader.DisableKeyword("MRP_LITE");
     }
 
     // 電波塔が折れて倒れる (描く形だけ・当たりの箱は立ったまま)。戦いの間に倒れた塔は TowerDown が持ち、
@@ -899,6 +915,7 @@ internal static unsafe class FlightCity
         Shader.SetGlobalVector(_twAtId, _twAt);
         Shader.SetGlobalVector(_twId, _twV);
         Shader.SetGlobalVector(_tw2Id, _tw2);
+        PickShader();
         if (was == on) return;
         // 倒れた塔は立っていた時の範囲の外へ出るので、塔の網目 (街で一番高い網目) だけ描く範囲を広げる
         _towerMesh = null;

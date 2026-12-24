@@ -31,6 +31,14 @@ Shader "MRP/FlightCity"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
+            // 1 本に全部の描き方が入っているので、使っていない計算も画素ごとの重さになる。場面に合わせて抜いた物を使い分ける
+            // (選ぶのは FlightCity.PickShader)。無印 = 全部入り・MRP_SOLID = 街が溶けていない間 (絵は同じ。画素を捨てる命令が
+            // 無いので、手前の棟に隠れた画素を描かずに済む)・MRP_LITE = 描画の余裕が小さいスマホ (SOLID に加えて、窓の奥の部屋・
+            // 瓦礫の写真の材質・断面の細かい模様・ひびの枝を省く)
+            #pragma multi_compile _ MRP_SOLID MRP_LITE
+            #if defined(MRP_SOLID) || defined(MRP_LITE)
+            #define MRP_NOMELT
+            #endif
             #include "UnityCG.cginc"
 
             sampler2D _Noise;
@@ -473,6 +481,9 @@ Shader "MRP/FlightCity"
                 // 部屋の照らされ方 (遠くで窓が画素に近いほど小さくなったら平均の 0.5 のまま)。
                 // 消えている部屋はほぼ黒なので描かない (壁が画面を覆う時の重さを点いた窓の分だけにする)
                 float rv = 0.5;
+                #ifdef MRP_LITE
+                rv = lerp(0.16 + 0.38 * f.y, 0.5, far); // 天井に近いほど明るい (平均は部屋を描いた時に揃える)
+                #else
                 [branch] if (far < 0.999 && paneMask > 0.001 && lit > 0.5)
                 {
                     float depth = (0.9 + 0.8 * Hash12(rid * 0.53 + seed * 2.9)) * (nw > 1.5 ? 1.6 : 1.0); // 奥行き (窓 1 つの幅を 1)
@@ -498,6 +509,7 @@ Shader "MRP/FlightCity"
                     }
                     rv = lerp(rv, cloth, cov);
                 }
+                #endif
                 float3 near = pane * lit * paneMask * (0.45 + 0.6 * frac(h2 * 7.31)) * rv * 1.7;
                 // 消えている部屋も外の赤い街明かりで天井や壁がわずかに見える。ガラスには赤黒い空が浅い角度ほど映る
                 near += (float3(0.045, 0.007, 0.01) * rv * (1.0 - lit) * (1.0 - 0.75 * cdk) + _MrpFltSky.rgb * (0.05 + 0.6 * pow(1.0 - Vn, 5.0))) * paneMask;
@@ -1156,6 +1168,27 @@ Shader "MRP/FlightCity"
                 return c;
             }
 
+            #ifdef MRP_LITE
+            // 断面と塊の割れ口の軽い版: 床の板と間仕切りの筋・灯の点いた部屋・地面の層だけ
+            float3 CutFaceLite(v2f i, float seed, float litRatio, float open)
+            {
+                float3 amb = float3(0.24, 0.11, 0.12) * min(1.0 - 0.6 * _MrpCity.x, 1.0 - 0.9 * MonsterShade(i.wp.xz)) * _MrpCity.z;
+                float2 q = i.uv;
+                if (i.col.g * 255.0 < 4.0)
+                {
+                    float d = max(-q.y, 0.0) + sin(q.x * 0.021 + 1.3) * 1.6;
+                    float3 e = d < 2.2 ? float3(0.3, 0.28, 0.27) : (d < 21.0 ? float3(0.22, 0.145, 0.11) : (d < 34.0 ? float3(0.24, 0.21, 0.19) : float3(0.115, 0.105, 0.115)));
+                    return e * (0.8 + 0.4 * Hash12(floor(float2(q.x * 0.3, d * 0.6)))) * amb * (2.4 * exp(-max(-q.y, 0.0) / 150.0) + 0.25);
+                }
+                float2 g = q / float2(3.4, 3.8), fw = max(fwidth(g), 1e-4), f = frac(g), id = floor(g);
+                float conc = max(1.0 - Span(f.y, -1.0, 0.86, fw.y), 1.0 - Span(f.x, 0.035, 0.965, fw.x));
+                float h = Hash12(id + seed * 113.7);
+                float lit = step(h, litRatio) * i.power;
+                float3 room = (h * 7.3 - floor(h * 7.3) < 0.7 ? float3(1.0, 0.1, 0.07) : float3(1.0, 0.66, 0.44)) * lit * 0.35 * _MrpCity.z + amb * (open > 0.5 ? 0.5 : 0.12);
+                return lerp(room, 0.32 * amb * 1.5, conc);
+            }
+            #endif
+
             // open = 割れて外れた塊の割れ口 (電気は切れているが、壁が無くなった部屋に外の明かりと火の照り返しが差し込み、内装と家具が見える)
             float3 CutFace(v2f i, float fac, float seed, float litRatio, float open, out float alb)
             {
@@ -1296,6 +1329,7 @@ Shader "MRP/FlightCity"
                     float m = (1.0 - smoothstep(w, w + fw, dw)) * step(r, L);
                     float rc = R * (0.13 + 0.09 * str) * (1.0 + (CrackN1(ang * 4.0, seed + 31.0) - 0.5) * 0.5);
                     float cr = 1.0 - smoothstep(rc * 0.85, rc * 0.85 + fw, r);
+                    #ifndef MRP_LITE
                     if (_MrpFltDetail > 0.5)
                     {
                         // 枝: 細かい腕が途中から生える
@@ -1315,6 +1349,7 @@ Shader "MRP/FlightCity"
                             m = max(m, (1.0 - smoothstep(w2, w2 + fw, abs(r - rr))) * on * step(0.25 + 0.35 * j, str + 0.4));
                         }
                     }
+                    #endif
                     // 剥がれ: 縁がぎざぎざの穴 (rc・cr は上で求めた)
                     float2 g = abs(frac(p / 0.9) - 0.5);
                     rebar = max(rebar, cr * (1.0 - smoothstep(0.06, 0.06 + fw / 0.9, min(g.x, g.y))) * step(0.35, str) * smoothstep(0.2, 0.6, r / rc));
@@ -1383,6 +1418,9 @@ Shader "MRP/FlightCity"
                 float3 dpx = ddx(i.rel), dpy = ddy(i.rel), drx = ddx(i.rp.xyz), dry = ddy(i.rp.xyz);
                 float3 c;
                 // 街が溶ける間: 流れ落ちた所は描かず、残りは模様を筋に沿って下へ流す
+                #ifdef MRP_NOMELT
+                const float melt = 0.0, mBlack = 0.0, mEdge = 0.0;
+                #else
                 float melt = MeltAt(i.wp.xz), mBlack = 0.0, mEdge = 0.0;
                 if (InTower(i.wp, _MrpCity.y)) melt = max(melt, TowerMelt(i.wp.y - _MrpCity.y));
                 if (melt > 0.0)
@@ -1391,6 +1429,7 @@ Shader "MRP/FlightCity"
                     clip(MeltSurface(i.wp, n, melt, mRun, mBlack, mEdge));
                     i.uv.y += mRun;
                 }
+                #endif
                 float albedo = 0.35;
                 // 船がぶつかった壁のひび (崩れ始めた棟には描かない)
                 float cl = 0.0, cc = 0.0, cz = 0.0, rb = 0.0;
@@ -1438,16 +1477,24 @@ Shader "MRP/FlightCity"
                 else if (mat < 3.5)
                 {
                     float gcls = floor(i.col.g * 255.0 + 0.5) - 1.0;
+                    #ifdef MRP_LITE
+                    c = GroundReal(i.wp, max(gcls, 0.0), i.uv, seed, dist, albedo); // 焼いた街で雨に濡れていない時だけ選ばれる
+                    #else
                     if (gcls >= 0.0) c = GroundReal(i.wp, gcls, i.uv, seed, dist, albedo);
                     else c = Ground(i.wp, dist, albedo);
                     float2 gfw = fwidth(i.wp.xz);
                     UNITY_BRANCH
                     if (_MrpFltWx.z > 0.0) c = WetGround(c, i.wp, i.uv, max(max(gfw.x, gfw.y), 1e-3), gcls >= 0.0);
+                    #endif
                     albedo *= 2.0; // 閃光は近くの強い光なので、暗い路面でも照らされた形が分かる程度に
                 }
                 // 塊の割れ口も同じ断面の描き方。割れた棟の部屋は電気が切れて暗く、床版の筋と空洞だけが見える
                 else if (mat > 6.5 && i.wcls > 2.5) c = RubbleBit(i, n, dist, albedo);
+                #ifdef MRP_LITE
+                else if (mat > 6.5) { c = CutFaceLite(i, seed, i.ruin.x > 0.5 ? 0.0 : litRatio, i.ruin.x > 0.5 ? 1.0 : 0.0); albedo = 0.3; }
+                #else
                 else if (mat > 6.5) c = CutFace(i, fac, seed, i.ruin.x > 0.5 ? 0.0 : litRatio, i.ruin.x > 0.5 ? 1.0 : 0.0, albedo);
+                #endif
                 else if (mat > 5.5) c = PropColor(i.wp, n, i.col, i.uv, i.power);
                 else
                 {
@@ -1473,6 +1520,8 @@ Shader "MRP/FlightCity"
                 }
                 // 砲口の閃光・爆発が照らす
                 float3 fl = 0;
+                UNITY_BRANCH
+                if (dot(_MrpFltLights[1].rgb + _MrpFltLights[3].rgb + _MrpFltLights[5].rgb + _MrpFltLights[7].rgb, 1.0) > 0.0)
                 [unroll] for (int k = 0; k < 4; k++)
                 {
                     float3 L = _MrpFltLights[k * 2].xyz - i.wp;
@@ -1493,6 +1542,18 @@ Shader "MRP/FlightCity"
                 // 崩れた瓦礫は粉をかぶって暗く鈍い色。割れたコンクリートの面には、砕けた骨材の大小のむらと細いひびが出る
                 // (塊の割れ口 = 材質 7 で塊の印 ruin.x を持つ面も同じ)
                 float rubbleK = i.ruin.y * (mat < 1.5 || (mat > 6.5 && i.wcls < 2.5 && i.ruin.x > 0.5) ? 1.0 : 0.0);
+                #ifdef MRP_LITE
+                // 粉をかぶったコンクリートの塊: 塊ごとの石の明るさと面の向きだけ
+                if (max(rubbleK, mat > 6.5 && i.wcls > 2.5 ? 1.0 : 0.0) > 0.0)
+                {
+                    float3 cid = floor(i.rp.xyz / 13.0);
+                    float3 amb = float3(0.24, 0.11, 0.12) * min(1.0 - 0.6 * _MrpCity.x, 1.0 - 0.9 * MonsterShade(i.wp.xz)) * _MrpCity.z;
+                    float low = lerp(0.5, 1.0, saturate((i.wp.y - _MrpCity.y) / 14.0));
+                    float3 m = (0.72 + 0.5 * Hash12(cid.xz + cid.y * 3.7)) * (0.8 + 0.4 * Hash12(floor(i.rp.xz * 0.9) + floor(i.rp.y * 0.9) * 5.1))
+                        * low * (amb * (0.75 + 0.55 * saturate(n.y)) + 0.45 * (fl + BossDiffuse(i.wp, n)));
+                    c = lerp(c, m, max(rubbleK, mat > 6.5 && i.wcls > 2.5 ? 1.0 : 0.0));
+                }
+                #else
                 if (_MrpMatK.w > 0.5)
                 {
                     // 写真測量の材質
@@ -1535,6 +1596,7 @@ Shader "MRP/FlightCity"
                     UNITY_BRANCH
                     if (rubbleK > 0.0) c = lerp(c, RubbleConcrete(c, i.wp, n, dist), rubbleK);
                 }
+                #endif
                 // 瓦礫の中でくすぶる火 (崩れ終わってから点き、ゆっくり明滅する)
                 if (i.ruin.y > 0.0 && (mat < 1.5 || (mat > 6.5 && i.wcls < 2.5 && i.ruin.x > 0.5)))
                 {

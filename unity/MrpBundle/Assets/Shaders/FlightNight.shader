@@ -9,7 +9,7 @@ Shader "MRP/FlightNight"
 
     SubShader
     {
-        Tags { "Queue" = "Background" "RenderType" = "Background" "IgnoreProjector" = "True" }
+        Tags { "Queue" = "Geometry+450" "RenderType" = "Background" "IgnoreProjector" = "True" }
         Cull Off
         ZWrite Off
         ZTest LEqual
@@ -36,6 +36,12 @@ Shader "MRP/FlightNight"
             {
                 v2f o;
                 o.pos = UnityObjectToClipPos(v.vertex);
+                // 街と船の後に描く (手前の物に隠れた画素を省く)。深さは一番奥に置くので、球より遠い物も隠さない
+                #if defined(UNITY_REVERSED_Z)
+                o.pos.z = 0.0;
+                #else
+                o.pos.z = o.pos.w;
+                #endif
                 o.dir = v.vertex.xyz;
                 return o;
             }
