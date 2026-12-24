@@ -6,7 +6,8 @@ namespace MoreRolesPlus.Fx;
 // 自分のカメラを、自分から見せたい所へゆっくり寄せる (役職から切り離した部品・自分の画面だけの見た目)。
 // 本編のカメラは人を追い続けるので、追う所のずれ (Offset) と映る広さだけを動かす。使い手は終わりに必ず Stop を呼ぶ。
 // 本編の端に寄せた字とボタンは世界のカメラの広さで置き直されて真ん中へずれるので、寄せている間はその置き直しを止める。
-// 視界の影の板 (ShadowQuad) はカメラの子で元の広さに合わせた大きさなので、引いた分だけ一緒に拡げる (拡げないと画面の中に板の四角い縁が出る)
+// 視界の影の板 (ShadowQuad) はカメラの子で元の広さに合わせた大きさなので、引いた分だけ一緒に拡げる (拡げないと画面の中に板の四角い縁が出る)。
+// 影のカメラの写す広さも合わせる (ShadowView.Widen)
 internal static class CameraLean
 {
     private static FollowerCamera _follow;
@@ -79,6 +80,7 @@ internal static class CameraLean
         // 寄せた後に他の物が広さを書き換えていたら、そちらを残す
         if (_cam && FxMath.Abs(_cam.orthographicSize - _setSize) < 0.001f) _cam.orthographicSize = _baseSize;
         if (_shadow) _shadow.localScale = _shadowBase;
+        Terrain.ShadowView.Widen(Terrain.ShadowView.ByLean, 1f);
         _shadow = null;
         _follow = null;
         _cam = null;
@@ -103,7 +105,11 @@ internal static class CameraLean
             float mul = _size0 + (_size - _size0) * k;
             _setSize = _baseSize * mul;
             _cam.orthographicSize = _setSize;
-            if (_shadow) _shadow.localScale = FxMath.V3(_shadowBase.x * mul, _shadowBase.y * mul, _shadowBase.z);
+            if (_shadow)
+            {
+                _shadow.localScale = FxMath.V3(_shadowBase.x * mul, _shadowBase.y * mul, _shadowBase.z);
+                Terrain.ShadowView.Widen(Terrain.ShadowView.ByLean, mul);
+            }
         }
     }
 }
