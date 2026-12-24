@@ -95,10 +95,11 @@ public sealed class RemoteController : RoleBase
         {
             CooldownAtStart = false,
             WhileStill = true, // 操作中は本人の体が止まっている
+            Usable = () => !(Target is { } p && p && p.inVent), // 使えない間はボタンを暗くする
             OnUse = () =>
             {
                 var t = Target;
-                if (!_operating || !PortKit.Alive(t)) return false;
+                if (!_operating || !PortKit.Alive(t) || t.inVent) return false; // ベントの中からは倒せない (叩かせるのと同じ)
                 var victim = _aim && PortKit.Alive(_aim) ? _aim : NearestVictim(t); // 縁取りで見えている人を倒す
                 if (!victim) return false;
                 if (AmongUsClient.Instance.AmHost) HostRemoteKill(Player, victim.PlayerId);
@@ -186,7 +187,7 @@ public sealed class RemoteController : RoleBase
         if (_scanTimer <= 0f)
         {
             _scanTimer = 0.1f;
-            SetAim(NearestVictim(t));
+            SetAim(t.inVent ? null : NearestVictim(t)); // 倒せない間は縁取りも出さない
             try { ScanUsables(t); }
             catch (System.Exception e) { _useT = null; _ventT = null; Plugin.Logger.LogWarning($"RemoteController scan: {e.Message}"); }
         }
@@ -666,7 +667,7 @@ public sealed class RemoteController : RoleBase
         if (RoleState.Of(rcPlayer) is not RemoteController rc || !rc._operating) return;
         var puppet = rc.Target;
         var victim = PortKit.ById(victimId);
-        if (!PortKit.Alive(puppet) || !PortKit.Alive(victim)) return;
+        if (!PortKit.Alive(puppet) || puppet.inVent || !PortKit.Alive(victim)) return;
         PortKit.HostKill(puppet, victim, PortKit.Harm.Slash);
     }
 
