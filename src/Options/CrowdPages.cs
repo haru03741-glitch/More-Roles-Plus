@@ -128,6 +128,8 @@ internal static class CrowdPages
     {
         if (_kind == Kind.None) return;
         if (!_owner) { Close(); return; }
+        // 会議で役職を選ぶ画面が開いている間は、隠してある名札を出し直さない (死んだ人の並べ直しは閉じた後の見直しで入る)
+        if (_kind == Kind.Meeting && Roles.RolePicker.OpenFlag) return;
         if (++_frame >= CheckFrames)
         {
             _frame = 0;
