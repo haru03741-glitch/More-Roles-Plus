@@ -92,7 +92,7 @@ internal static class Watch
     }
 
     // カメラを中心ごと移す (SnapToTarget は置き場所だけを移すので、次のコマに元の中心から流れ直す)
-    private static void PlaceCam(PlayerControl on)
+    internal static void PlaceCam(PlayerControl on)
     {
         var hud = Vanilla.Hud;
         var cam = hud ? hud.PlayerCam : null;

@@ -71,14 +71,16 @@ internal static class ShipSwap
             _matchGen = Terrain.GameClock.ShipGen;
             _pending = false;
             _moveWhenArrived = false;
-            _returnWhenEnded = false;
             _away = false;
+            VeilOff();
+            _snap = false;
             BotHome.Clear();
             Staged.Clear();
             Terrain.TerrainPark.Drop();
             Hangar.End();
         }
         if (_pending) Arrive();
+        VeilTick();
         Hangar.Tick();
         HomeThings.Tick();
         if (_ambientShip && Time.time >= _ambientAt)
@@ -243,8 +245,8 @@ internal static class ShipSwap
         Roles.TimeRewind.Clear(); // スケルドの上の位置を、元のマップで巻き戻さない
         UnstageCaskets();
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) SiteRoots.HostRebind();
-        // 映像が先に終わって「戻す」を待っていた客は、船が戻ってから元の所へ
-        if (_returnWhenEnded) { _returnWhenEnded = false; GoBack(); }
+        // 客は船が戻ったこの時に元の所へ。映像がまだ流れている端末でも、終わって船の中へ戻った時に元のマップの違う所に立っていないよう、ここで移す
+        GoBack();
         Plugin.Logger.LogInfo("[ShipSwap] end");
     }
 
@@ -313,8 +315,62 @@ internal static class ShipSwap
         BotHome.Clear();
         foreach (var p in PlayerControl.AllPlayerControls)
             if (p && p.isDummy) BotHome[p.PlayerId] = p.transform.position;
-        if (_swapped) MoveIn();
-        else _moveWhenArrived = true;
+        if (_swapped) { MoveIn(); return; }
+        _moveWhenArrived = true;
+        // 船が届いて移り終えるまでは暗いまま待つ (替えたスケルドの中で、元のマップの座標に立っている所を見せない)。
+        // 深淵はもう 3D の中にいるので、暗くしない
+        if (lp && lp.PlayerId != abyss) VeilOn();
+    }
+
+    private const float VeilMax = 8f, VeilFade = 0.35f; // 船が届かない時に諦めるまで・移った後に明けるまで
+    private static bool _veil;
+    private static float _veilAt; // 明け始める時刻
+    private static bool _snap;    // 自分を遠くへ移した: 体が着いてからカメラを合わせる (合わせないと、元の所から流れてくる)
+    private static Vector2 _snapTo;
+    private static float _snapBy;
+
+    private static void VeilOn(float hold = VeilMax)
+    {
+        _veil = true;
+        _veilAt = Time.time + hold;
+        FilmKit.Black(1f);
+    }
+
+    private static void Jump(Vector2 to)
+    {
+        Teleport.Self(to);
+        _snap = true;
+        _snapTo = to;
+        _snapBy = Time.time + 1f;
+    }
+
+    private static void SnapTick()
+    {
+        if (!_snap) return;
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp) { _snap = false; return; }
+        // 送信の空きを待っていてまだ飛んでいない・飛んだ直後で体の位置がまだ替わっていない
+        Vector2 at = lp.transform.position;
+        if (Time.time < _snapBy && (Teleport.Pending || Vector2.Distance(at, _snapTo) > 1f)) return;
+        _snap = false;
+        Watch.PlaceCam(lp);
+    }
+
+    private static void VeilTick()
+    {
+        SnapTick();
+        if (!_veil) return;
+        if (_snap) { _veilAt = Mathf.Max(_veilAt, Time.time); return; } // まだ着いていない
+        float k = 1f - (Time.time - _veilAt) / VeilFade;
+        FilmKit.Black(k);
+        if (k <= 0f) _veil = false;
+    }
+
+    private static void VeilOff()
+    {
+        if (!_veil) return;
+        _veil = false;
+        FilmKit.Black(0f);
     }
 
     private static void MoveIn()
@@ -323,7 +379,9 @@ internal static class ShipSwap
         var lp = PlayerControl.LocalPlayer;
         bool walks = _away && Hangar.StartsHere(lp);
         if (Hangar.Used) Hangar.Begin(walks);
-        if (lp && _away) Teleport.Self((lp.PlayerId == _abyss ? Husk() : walks ? Hangar.SpawnFoot(lp.PlayerId) : SpawnFoot(lp.PlayerId)) + new Vector2(0f, BodyLift));
+        if (walks) _veil = false; // 格納庫が着いた時の明転を受け持つ
+        else if (lp && lp.PlayerId != _abyss) VeilOn(0.1f);
+        if (lp && _away) Jump((lp.PlayerId == _abyss ? Husk() : walks ? Hangar.SpawnFoot(lp.PlayerId) : SpawnFoot(lp.PlayerId)) + new Vector2(0f, BodyLift));
         var c = AmongUsClient.Instance;
         if (!c || !c.AmHost) return;
         foreach (var kv in BotHome)
@@ -352,12 +410,12 @@ internal static class ShipSwap
     // 客は「戻す」が届いて船が戻ってから動く (退く映像がホストより先に終わった客が、スケルドの中を元のマップの座標で歩かない)
     internal static void ReturnHome()
     {
+        if (!Active && !_away) return; // スケルドの試合・映像の間にもう戻った
+        // 船が戻って、元の所に着くまで暗くする (船の無い所や、カメラが遠くから流れてくる所を見せない)
+        VeilOn();
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostEnd();
-        if (Active) { _returnWhenEnded = true; return; }
-        GoBack();
+        if (!Active) GoBack();
     }
-
-    private static bool _returnWhenEnded;
 
     // 囚われの人が棺から戻った (全員の端末で・home = 元のマップの棺の所)。
     // 船を替えている間は運んだ先の棺のそばに立ち、元のマップへ戻る時は元の棺の所へ。替えていなければ戻った所のまま
@@ -379,7 +437,8 @@ internal static class ShipSwap
         if (!_away) return;
         _away = false;
         var lp = PlayerControl.LocalPlayer;
-        if (lp) Teleport.Self(_home3);
+        if (lp) Jump(_home3);
+        if (_veil) VeilOn(0.1f); // 暗くして待っていた: 着いてから明ける
         var c = AmongUsClient.Instance;
         if (c && c.AmHost)
             foreach (var kv in BotHome)
@@ -479,6 +538,7 @@ internal static class ShipSwap
     {
         _loading = false;
         _away = false;
+        VeilOff();
         BotHome.Clear();
         _home = null;
         _swapped = null;
