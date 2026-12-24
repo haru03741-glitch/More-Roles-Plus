@@ -11,7 +11,7 @@ namespace MoreRolesPlus.Flight;
 internal static partial class Hangar
 {
     internal const string MapLayer = "MrpHangarMap";
-    private const float MapWest = 12f, MapY = -11.7f, MapK = 0.27f; // 絵の船の側の端・部屋の真ん中の高さ (船の座標)・縮み
+    private const float MapWest = 12f, MapY = -11.7f, MapK = 0.235f; // 絵の船の側の端・部屋の真ん中の高さ (船の座標)・縮み
     private const float PathY = -18.05f;    // 昇降口から来る点線が船の下を通る高さ
     private const float MapZ = -0.1f;
 
@@ -22,7 +22,7 @@ internal static partial class Hangar
     private const int Dots = 30;
 
     // 部屋の真ん中を置く x。シールドの右の空いた所 (反転した船では左)。中の向きは反転しない
-    private static float MapX => ShipSwap.FlipX > 0f ? MapWest - L * MapK : -MapWest - R * MapK;
+    private static float MapX => ShipSwap.FlipX > 0f ? MapWest - WestEnd * MapK : -MapWest - R * MapK;
 
     private static Sprite MapArt() => _mapArt ? _mapArt : _mapArt = ButtonIcons.Decode("MapArt", "hangar_map", MapPpu, new Vector2(MapPivotX, MapPivotY));
 
@@ -49,7 +49,7 @@ internal static partial class Hangar
         CountHere(map.countOverlay);
         MapTint();
         // 倉庫の昇降口から船の下を回って階段まで、同じ間で点を打つ
-        float x0 = HoleX * ShipSwap.FlipX - MapX, y0 = LineY - MapY, y1 = PathY - MapY, x2 = (StairX + DownX) * 0.5f * MapK, y3 = (AlcoveS - 1.2f) * MapK;
+        float x0 = Stairs[0].HoleX - MapX, y0 = Stairs[0].LineY - MapY, y1 = PathY - MapY, x2 = (StairX + DownX) * 0.5f * MapK, y3 = (AlcoveS - 0.8f) * MapK;
         float a = y0 - y1, b = FxMath.Abs(x2 - x0), step = (a + b + y3 - y1) / (Dots - 1), dir = x2 > x0 ? 1f : -1f;
         for (int i = 0; i < Dots; i++)
         {

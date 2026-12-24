@@ -25,8 +25,8 @@ internal static class SkeldDock
     private const float PlankX = -13.9f;                       // 本編の甲板の板の真ん中
     // 形の 1 単位が 2D の何単位か (全長 約 35)。中の乗船口はマップと同じ実寸なので、船が小さいと乗船口だけの船に見える
     private const float PerModel = 0.74f, Big = PerModel / 0.55f;
-    // 停まった時の船の原点。ハッチ (形の座標で前へ 3.91) が板の真上に、船体の上の縁 (原点から 9.545) が板の先に来る所
-    private const float DockX = PlankX + 3.91f * PerModel, DockY = -17.35f - 9.545f * PerModel;
+    // 停まった時の船の原点。乗船口の外扉 (形の座標で後ろへ 12.23・格納庫の左隣) が板の真上に、そこの船体の上の縁 (原点から 7.7) が板の先に来る所
+    private const float DockX = PlankX - 12.23f * PerModel, DockY = -17.35f - 7.7f * PerModel;
     private const float SeeFrom = -16.4f, SeeTo = -18.7f;      // 足がこの間を下りるほど、自分の画面の船体が透ける
     private const float LaneTop = -16.5f, LaneHalf = 0.34f;    // ここから下は本編の床の外 (当たりを切って板の幅の中だけを歩かせる)
     private const float BoardY = -17.7f;                       // 船の通り口へ入った所 (乗った扱いになる)
@@ -41,6 +41,8 @@ internal static class SkeldDock
     internal const float ReadySec = 7.4f;                      // 現れ始めてから渡れるようになるまで
     private const float WaitSec = 0.9f, ComeSec = 4.6f, HatchSec = 0.9f, PlankAt = 6.1f, PlankSec = 1.1f;
     private const float LeaveSec = 6.0f, PullSec = 0.95f, PullAt = 0.9f, SealSec = 0.75f, CloseAt = 0.95f, CloseSec = 0.8f, ShutAt = 1.45f, BurnAt = 2.5f, GoAt = 3.3f;
+    // 停まっている間は制動を強く掛けたままにして、背の太陽電池の翼を機首の側へたたむ (渡し板と展望デッキに掛からない)
+    private const float BrakeFold = 5.6f; // 動く角度に上限のある部品だけに掛ける倍率
     // ---- カメラ ----
     private const float Elev = 0.6187f;                        // 見下ろす角度 (本編の絵の床の縮み 0.58)
     private static readonly float SinE = MathF.Sin(Elev), CosE = MathF.Cos(Elev);
@@ -76,7 +78,7 @@ internal static class SkeldDock
     private static NV[] _p;
     private static float[] _w;
     private static int _partsId, _bossId, _bossFxId;
-    private static float _x, _y, _roll, _pitch, _power, _hatch;
+    private static float _x, _y, _roll, _pitch, _power, _hatch, _brake;
 
     internal static bool On => _phase != Phase.Off;
     internal static bool Holding => _hold;
@@ -333,6 +335,7 @@ internal static class SkeldDock
         _roll = -16f * r * Ease(k * 5f) + 0.25f * idle * FxMath.Sin(t * 0.9f);
         _pitch = 7f * r * r;
         _power = 0.12f + 0.75f * r * r + 0.35f * Bump(k, 0.62f, 0.3f);
+        _brake = Ease(k * 1.5f - 0.35f);
         _hatch = Ease((t - WaitSec - ComeSec - 0.15f) / HatchSec);
         Plank(Ease((t - PlankAt) / PlankSec));
         Shade(Ease(k * 1.4f - 0.4f));
@@ -347,6 +350,7 @@ internal static class SkeldDock
         _roll = -13f * Ease((t - BurnAt - 0.2f) / 1.3f);
         _pitch = -5f * Ease(g / 0.9f);
         _power = 0.12f + 0.4f * Ease((t - BurnAt) / 0.5f) + 0.5f * Ease(g / 0.5f);
+        _brake = 1f - Ease((t - GoAt) / 1.1f);
         _hatch = 1f - Ease((t - ShutAt) / 0.8f);
         // 中の人から見て: 外扉が閉まり、船体が元どおりになってから離れる
         EntryRoom.SetHatch(1f - Ease(t / SealSec));
@@ -402,8 +406,8 @@ internal static class SkeldDock
         for (int i = 0; i < parts.Length; i++)
         {
             ref var d = ref parts[i];
-            // 信号: 転 = 傾きの動き・加速・常に 1・ハッチ
-            float v = d.W[2] * (_roll / -30f) + d.W[4] * FxMath.Clamp01(_power) + d.W[8] + d.W[13] * _hatch;
+            // 信号: 転 = 傾きの動き・加速・制動・常に 1・ハッチ
+            float v = d.W[2] * (_roll / -30f) + d.W[4] * FxMath.Clamp01(_power) * (1f - _brake) + d.W[5] * _brake * (d.Hi < 1000f ? BrakeFold : 1f) + d.W[8] + d.W[13] * _hatch;
             v = FxMath.Clamp(v, d.Lo, d.Hi) + (d.Spin != 0f ? dish : 0f);
             NV pv = new(d.Px, d.Py, d.Pz), ax = new(d.Ax, d.Ay, d.Az), o;
             NQ q = NQ.Identity;
@@ -563,7 +567,7 @@ internal static class SkeldDock
         if (see > 0f && !_room)
         {
             _room = true;
-            EntryRoom.Place(_m * PlankX, RoomY, RoomZ, true);
+            EntryRoom.Dock(_m * PlankX, RoomY, RoomZ);
             if (_phase == Phase.Leave) EntryRoom.SetHatch(0f);
         }
         if (_room) EntryRoom.Show(see);

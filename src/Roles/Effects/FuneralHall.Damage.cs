@@ -142,7 +142,7 @@ internal static partial class FuneralHall
         {
             var d = doors[i];
             if (inside && d.Room != room) continue;
-            var m = Annex.Mouth(_venue, d.Room, d.Dir);
+            var m = Annex.Mouth(_venue, d);
             var src = inside ? m : d;
             var dst = inside ? d : m;
             Annex.LineOf(src, c.x, c.y, out float along, out float depth);

@@ -2676,6 +2676,7 @@ Voyage.RunAirship: 船ごと魔界へ引きずり込まれた。スケルドが{
 Voyage.BoardedAirship: スケルドに乗り移った。船が離れるまで乗船口で待て
 Place.Hangar: 格納庫
 Place.Hall: 葬儀場
+Place.Entry: 乗船口
 Hangar.Started: 警報: 巨大な化物が船を襲っている。黄色い矢印の先の階段から船内へ出て、航行の席でスケルドを操るか、どこかにある抜け殻を探せ
 Entry.Started: 警報: 巨大な化物が船を襲っている。扉が開いたら格納庫へ出て、どちらかの階段から船内へ上がり、航行の席でスケルドを操るか、どこかにある抜け殻を探せ
 Hangar.DoorBlocked: 扉の上に人がいるので開けられない

@@ -246,7 +246,7 @@ internal static class AnnexPool
         {
             float deep = AnnexWater.Outside(doors[i]);
             if (deep <= 0.01f) continue;
-            var m = Annex.Mouth(v, doors[i].Room, doors[i].Dir);
+            var m = Annex.Mouth(v, doors[i]);
             Annex.Into(m.Dir, out float ix, out float iy);
             int k = FloorNear(m.X + ix * 0.2f, m.Y + iy * 0.2f);
             if (k < 0) continue;

@@ -7,6 +7,7 @@ internal static partial class EntryRoom
     internal const float HalfW = 3.2f, South = 1.45f, North = 4.3f, VentX = 1.9f, VentY = 2.2f, ArmLamp = 4.988f, Corner = 0.6f, WallTop = 6.174f;
     internal const float PassHalf = 0.74f, HatchHalf = 0.92f, TunnelEnd = 5.9f;
     private const int Frames = 8;
+    internal const float HallX0 = -1.58f, HallX1 = 3.62f, HallY1 = 1.75f, HallS = -1.5f, HallW = -1.08f; // 格納庫への通路: 絵の左右の端と上の端・床の手前と左の端
     private const float HatchX0 = -1.1f, HatchY0 = 4.1f, DoorX0 = -0.9f, DoorY0 = -0.1f, PortX0 = -2.82f, PortY1 = 5.82f;
 
     // 当たりの箱 (Solid が偽なら当たりなし)・並び順の足元・絵の左上 (Ax, Ay) と大きさ・全景での左上 (画素)

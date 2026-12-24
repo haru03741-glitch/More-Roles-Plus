@@ -107,7 +107,7 @@ internal static class AnnexWater
                 DoorQ[i] = q;
                 if (q > 0f && Front[r] < 0f && Level[r] > Dry * 0.5f)
                 {
-                    var m = Annex.Mouth(v, r, d.Dir);
+                    var m = Annex.Mouth(v, d);
                     Origin[r] = Inward(m, 0.15f);
                     Front[r] = 0f;
                 }
@@ -141,7 +141,7 @@ internal static class AnnexWater
         for (int i = 0; i < doors.Count && i < Lip.Length; i++)
         {
             if (doors[i].Room != room || Lip[i] <= 0f) continue;
-            var m = Annex.Mouth(v, room, doors[i].Dir);
+            var m = Annex.Mouth(v, doors[i]);
             Annex.Into(m.Dir, out LmIx[n], out LmIy[n]);
             LmX[n] = m.X; LmY[n] = m.Y; LmHalf[n] = m.Half; LmReach[n] = Lip[i];
             n++;
@@ -195,7 +195,7 @@ internal static class AnnexWater
         {
             var d = doors[i];
             if (d.Room != r || DoorQ[i] == 0f) continue;
-            var m = Annex.Mouth(v, r, d.Dir);
+            var m = Annex.Mouth(v, d);
             float mx = p.x - m.X, my = p.y - m.Y, dist = System.MathF.Sqrt(mx * mx + my * my);
             if (dist > RushNear) continue;
             float speed = FxMath.Clamp(DoorQ[i] / (d.Half * 2f * FxMath.Max(depth, 0.1f)), -RushMax, RushMax) * (1f - dist / RushNear);

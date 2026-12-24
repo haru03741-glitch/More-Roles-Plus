@@ -7,21 +7,17 @@ using Object = UnityEngine.Object;
 
 namespace MoreRolesPlus.Flight;
 
-// スケルドの乗船口 (気密室)。横付けした船から渡って来た人が最初に入る部屋で、食堂の北の壁の外に張り出している。
+// スケルドの乗船口 (気密室)。横付けした船から渡って来た人が最初に入る部屋で、下の階の格納庫の左隣にある。
 // 使う所は 2 つで、部屋の絵と当たりは同じ物:
 //   - エアシップの乗り込み: 横付けしたスケルドの船体の中に置く (SkeldDock)。外扉は開いていて、内扉はまだ閉まっている
-//   - 化物との戦いの始まり: 替えたスケルドの食堂の外に置く。外扉は閉まっていて、圧がそろうと内扉が開き、食堂へ歩いて入る
-// 食堂の扉の真ん中の足元が原点。食堂とは同じ座標でつながっているので、移す処理も電文も要らない (全員の端末が戦いの始まりの合図から自分で置く)
+//   - 格納庫の隣: 外扉は閉まっている。エアシップから来た戦いでは、圧がそろうと内扉が開き、短い通路から格納庫へ歩いて出る。ほかでは内扉は開いたまま
+// 内扉の真ん中の足元が原点。格納庫と同じ空間の中にあるので、移す処理も電文も要らない
 internal static partial class EntryRoom
 {
-    internal const float WalkSec = 6f;      // 操縦席が空いたまま船体が減り始めるまでに足す、部屋を抜ける時間
-    private const float DoorX = -1.12f, DoorY = 5.945f; // 反転していないスケルドの食堂の北の壁 (窓 2 枚分の真ん中)
-    private const float ShipFloorZ = 7.9f;  // 食堂の絵 (z 8) のすぐ手前
+    internal const float HallShade = 1.42f; // 通路の奥の壁の絵の上の端 (視界を切る高さ)
     private const float BodyLift = 0.3636f, GlowZ = -1.5f;
     private const int ShipLayer = 9, ShadowLayer = 10, GlowOrder = 150;
-    private const float ArriveDark = 0.3f, ArriveFade = 0.6f;
     private const float VentAt = 0.9f, OpenAt = 2.5f, OpenSec = 0.9f; // 着いてから圧を抜く・内扉が開き始める・開ききるまで
-    private const int StartWait = 2;        // 替えた船の反転が掛かるのを待つコマ
     private const int PuffMax = 14;
 
     private static GameObject _root;
@@ -30,12 +26,12 @@ internal static partial class EntryRoom
     private static int _hatchFrame, _doorFrame;
     private static GameObject _doorGate;
     private static readonly SpriteRenderer[] Status = new SpriteRenderer[4], Beacon = new SpriteRenderer[2];
-    private static Sprite _base, _port, _glowArt, _soft;
+    private static Sprite _base, _hallArt, _port, _glowArt, _soft;
     private static Sprite[] _things, _hatches, _doors;
 
-    private static bool _pending, _open, _mine;
-    private static int _frame, _cue;
-    private static float _at;
+    private static int _cue;
+    private static bool _arrive;            // この戦いはここから始まった (エアシップから来た)
+    private static bool _hall;              // 格納庫の隣に置いてある
     private static ShipStatus _stepShip;
     private static Il2CppReferenceArray<IStepWatcher> _stepWas;
 
@@ -51,21 +47,23 @@ internal static partial class EntryRoom
         }
     }
 
-    internal static bool StartsHere(PlayerControl p) => p && Used && p.PlayerId != Battle.AbyssId && !Captive.Is(p.PlayerId);
-
     // ---- 素材 ----
+    internal static bool Ready => _base && _hallArt && _things != null && _hatches != null && _doors != null && _glowArt;
+    internal static GameObject Gate => _doorGate;
+
     internal static void Warm()
     {
-        if (!Used) return;
+        Preload.Image("MapArt", "entry_hall", () => HallArt());
         Preload.Image("MapArt", "entry_base", () => Base());
         Preload.Image("MapArt", "entry_props", () => Cuts());
         Preload.Image("MapArt", "entry_hatch", () => HatchArt());
         Preload.Image("MapArt", "entry_door", () => DoorArt());
         Preload.Image("MapArt", "entry_glow", () => GlowArt());
-        Preload.Image("MapArt", "entry_port", () => PortArt());
+        if (Used) Preload.Image("MapArt", "entry_port", () => PortArt());
     }
 
     private static Sprite Base() => _base ? _base : _base = ButtonIcons.Decode("MapArt", "entry_base", Ppu, new Vector2(0f, 1f));
+    private static Sprite HallArt() => _hallArt ? _hallArt : _hallArt = ButtonIcons.Decode("MapArt", "entry_hall", Ppu, new Vector2(0f, 1f));
     private static Sprite PortArt() => _port ? _port : _port = ButtonIcons.Decode("MapArt", "entry_port", Ppu, new Vector2(0f, 1f));
     private static Sprite GlowArt() => _glowArt ? _glowArt : _glowArt = ButtonIcons.Decode("MapArt", "entry_glow", Ppu / 4f, new Vector2(0f, 1f));
     private static Sprite[] HatchArt() => _hatches is { } a && a[0] ? a : _hatches = Strip("entry_hatch");
@@ -99,19 +97,24 @@ internal static partial class EntryRoom
     }
 
     // ---- 部屋を置く ----
-    // (x, y) = 食堂の扉の真ん中の足元・z = 床の絵の奥行き・docked = 横付けしている間 (外扉が開いていて、丸窓の外は飛行船の横腹)
-    internal static void Place(float x, float y, float z, bool docked)
+    // (x, y) = 内扉の真ん中の足元・z = 床の絵の奥行き。横付けしている間: 外扉が開いていて、丸窓の外は飛行船の横腹
+    internal static void Dock(float x, float y, float z) => Place(null, x, y, z, FuneralHall.ShipRoomMaterial(), null);
+
+    // 格納庫の隣 (under の下) に置く。lit = 格納庫の灯りと一緒に明るさの変わる絵の一覧
+    internal static void Place(Transform under, float x, float y, float z, Material mat, List<SpriteRenderer> lit)
     {
+        bool docked = !under;
         Remove();
+        _hall = !docked;
         _ox = x; _oy = y;
         _seen = 1f;
-        _root = FxRoot.New("MrpEntryRoom", ShipLayer);
+        _root = under ? FxRoot.New("MrpEntryRoom", ShipLayer, under) : FxRoot.New("MrpEntryRoom", ShipLayer);
         var root = _root.transform;
         root.position = FxMath.V3(x, y, 0f);
-        var mat = FuneralHall.ShipRoomMaterial();
         if (!_soft) _soft = FxSprites.Rect(64, 64, FxSprites.Soft, "MrpEntrySoft");
         if (docked) Put(root, "MrpEntryPort", PortArt(), PortX0, PortY1, z + 0.01f, mat);
         Put(root, "MrpEntryBase", Base(), ViewX0, ViewY1, z, mat);
+        if (!docked) Put(root, "MrpEntryHall", HallArt(), HallX0, HallY1, z - 0.001f, mat);
         var cuts = Cuts();
         for (int i = 0; i < Things.Length; i++)
         {
@@ -131,10 +134,17 @@ internal static partial class EntryRoom
             Status[i + 2] = Light(root, q * 0.75f, 1.34f, 0.5f);  // 内扉の状態
             Beacon[i] = Light(root, q * 1.62f, ArmLamp, 3f);
         }
+        if (lit != null)
+            foreach (var sr in _root.GetComponentsInChildren<SpriteRenderer>(true))
+                if (sr.gameObject.layer == ShipLayer) lit.Add(sr);
         SetHatch(docked ? 1f : 0f);
-        SetDoor(0f);
         Walls(root, docked);
-        Steps(docked ? 2.2f : 1f);
+        _arrive = Used;
+        bool open = !docked && (!_arrive || _cue >= 2);
+        SetDoor(open ? 1f : 0f);
+        // 同じコマで水の格子が当たりを読むので、開いている時の仕切りはその場で消す
+        if (open) { Object.DestroyImmediate(_doorGate); _doorGate = null; }
+        if (docked) Steps(2.2f); // 格納庫の隣では、足音は格納庫が決める
     }
 
     // 見えている割合 (船体が透けていく間)。部屋の絵は手前の船体が隠すが、灯りのにじみは船体より手前にあるので一緒に薄める
@@ -165,6 +175,7 @@ internal static partial class EntryRoom
         if (_root) Object.Destroy(_root);
         _root = null;
         _hatch = _door = _glow = null;
+        _hall = false;
         _doorGate = null;
         Puffs.Clear();
     }
@@ -218,14 +229,20 @@ internal static partial class EntryRoom
             if (p.Solid) Edge(solid, p.X0, p.Y0, p.X1, p.Y0, p.X1, p.Y1, p.X0, p.Y1, p.X0, p.Y0);
         // 視界は奥の壁の絵の上の端で切る (正面の壁の絵が影に沈まない)。食堂の側は、食堂の影の線の切れ目へつなぐ
         var shade = FxRoot.New("MrpAnnexBoundary", ShadowLayer, root);
-        float w = HalfW + 0.05f, p0 = PassHalf + 0.06f, low = ShadeGap;
+        float w = HalfW + 0.05f, p0 = PassHalf + 0.06f;
         if (docked)
         {
             Edge(shade, HatchHalf, TunnelEnd + 0.7f, HatchHalf, WallTop, w, WallTop, w, South + Corner, HalfW - Corner, South - 0.1f, p0, South - 0.1f, p0, 0f,
                 -p0, 0f, -p0, South - 0.1f, -HalfW + Corner, South - 0.1f, -w, South + Corner, -w, WallTop, -HatchHalf, WallTop, -HatchHalf, TunnelEnd + 0.7f);
             return;
         }
-        Edge(shade, p0, low, p0, South - 0.1f, HalfW - Corner, South - 0.1f, w, South + Corner, w, WallTop, -w, WallTop, -w, South + Corner, -HalfW + Corner, South - 0.1f, -p0, South - 0.1f, -p0, low);
+        // 部屋を囲み、内扉の上から短い通路の奥の壁 (左右) へつなぐ
+        float hw = HallW, hs = HallS - 0.3f, hx = HallX1 + 0.28f;
+        Edge(shade, hx, HallShade, p0, HallShade, HalfW - Corner, HallShade, w, South + Corner, w, WallTop, -w, WallTop, -w, South + Corner, -HalfW + Corner, HallShade, -p0, HallShade, hw, HallShade, hw, hs, hx, hs);
+        // 通路の当たり: 左と手前の壁・右の端は格納庫の左の壁の口
+        float gx = HallX1 + 0.48f;
+        Edge(solid, -PassHalf, -0.02f, hw + 0.13f, -0.02f, hw + 0.13f, HallS + 0.12f, gx, HallS + 0.12f);
+        Edge(solid, PassHalf, -0.02f, gx, -0.02f);
     }
 
     private static void Edge(GameObject go, params float[] xy)
@@ -268,122 +285,45 @@ internal static partial class EntryRoom
         return new IStepWatcher(w.Pointer);
     }
 
-    // ---- 食堂の壁に口を開ける ----
-    private const float ShadeGap = 1.02f; // 食堂の影の線の高さ (原点から)
+    // ---- 戦いの始まり ----
+    // 部屋の中に 5 人ずつ 3 列 (足元)。(x, y) = 部屋の原点
+    internal static Vector2 SpawnFoot(byte id, float x, float y) => new(x + (id % 5 - 2) * 0.5f, y + North - 0.85f - id / 5 % 3 * 0.5f);
 
-    // 食堂の北の壁の当たりと影の線から、扉の幅だけを抜く。替えた船は戦いの後に消えるので、元へは戻さない
-    private static void OpenWall(ShipStatus ship)
+    internal static void Reset() => _cue = 0;
+
+    private static void OpenGate()
     {
-        int cut = 0;
-        foreach (var col in ship.GetComponentsInChildren<EdgeCollider2D>(true))
+        if (_doorGate) Object.Destroy(_doorGate);
+        _doorGate = null;
+    }
+
+    // FixedUpdate (格納庫が開いている間)。t = 開いてからの秒
+    internal static void Tick(float t)
+    {
+        if (!_root || !_hall) return;
+        if (_arrive)
         {
-            int layer = col ? col.gameObject.layer : 0;
-            if (layer != ShipLayer && layer != ShadowLayer || col.name.StartsWith("MrpAnnex")) continue;
-            float half = layer == ShipLayer ? PassHalf : PassHalf + 0.06f;
-            var t = col.transform;
-            var pts = col.points;
-            var off = col.offset;
-            for (int i = 0; i + 1 < pts.Length; i++)
+            if (_cue == 0 && t >= VentAt)
             {
-                Vector2 a = t.TransformPoint(pts[i] + off), b = t.TransformPoint(pts[i + 1] + off);
-                float lo = System.Math.Min(a.x, b.x), hi = System.Math.Max(a.x, b.x);
-                if (lo > _ox - half || hi < _ox + half || a.y < _oy - 0.4f || a.y > _oy + 1.4f || b.y < _oy - 0.4f || b.y > _oy + 1.4f) continue;
-                float dir = a.x < b.x ? 1f : -1f;
-                Vector2 At(float x) => (Vector2)t.InverseTransformPoint(Vector2.Lerp(a, b, (x - a.x) / (b.x - a.x))) - off;
-                var head = new Vector2[i + 2];
-                for (int k = 0; k <= i; k++) head[k] = pts[k];
-                head[i + 1] = At(_ox - dir * half);
-                var tail = new Vector2[pts.Length - i];
-                tail[0] = At(_ox + dir * half);
-                for (int k = i + 1; k < pts.Length; k++) tail[k - i] = pts[k];
-                var rest = col.gameObject.AddComponent<EdgeCollider2D>();
-                rest.offset = off;
-                rest.edgeRadius = col.edgeRadius;
-                // 滑りの材質は写さない (Android の Unity に口が無い)
-                rest.points = tail;
-                col.points = head;
-                cut++;
-                break;
+                _cue = 1;
+                Vent();
+                Hearing.At("noise_steam", _ox, _oy + VentY, 9f, 0.5f, pitch: 0.8f);
+            }
+            if (_cue == 1 && t >= OpenAt)
+            {
+                _cue = 2;
+                Hearing.At("station_up", _ox, _oy + 1f, 9f, 0.45f);
+                Hearing.At("noise_flt_gate_open", _ox, _oy + 0.5f, 11f, 0.5f, pitch: 1.1f);
+            }
+            if (_cue == 2)
+            {
+                float k = FxMath.Clamp01((t - OpenAt) / OpenSec);
+                SetDoor(k * k * (3f - 2f * k));
+                if (k > 0.6f) OpenGate();
+                if (k >= 1f) _cue = 3;
             }
         }
-        // 季節の飾りなど、口の前に掛かる壁の飾りを外す
-        foreach (var sr in ship.GetComponentsInChildren<SpriteRenderer>())
-        {
-            float z = sr.transform.position.z;
-            var b = sr.bounds;
-            if (z < 0.5f || z > ShipFloorZ - 0.05f || sr.name.StartsWith("MrpEntry") || b.min.x > _ox + PassHalf || b.max.x < _ox - PassHalf || b.min.y > _oy + 0.9f || b.max.y < _oy + 0.1f || b.size.y > 2f) continue;
-            sr.enabled = false;
-        }
-        Plugin.Logger.LogInfo($"[EntryRoom] wall opened cuts={cut} at={_ox:0.##},{_oy:0.##}");
-    }
-
-    // ---- 戦いの始まり ----
-    // 部屋の中に 5 人ずつ 3 列 (足元)
-    internal static Vector2 SpawnFoot(byte id) => new(DoorX * ShipSwap.FlipX + (id % 5 - 2) * 0.5f, DoorY + North - 0.85f - id / 5 % 3 * 0.5f);
-
-    // 全員: 替えたスケルドへ移る時に呼ぶ。mine = 自分もここから始める
-    internal static void Begin(bool mine)
-    {
-        End();
-        _pending = true;
-        _mine = mine;
-        _frame = Time.frameCount;
-        if (mine) FilmKit.Black(1f);
-    }
-
-    internal static void End()
-    {
-        if (!_pending && !_open) return;
-        if (_mine) FilmKit.Black(0f);
-        _pending = _open = _mine = false;
-        Remove();
-    }
-
-    // FixedUpdate (ShipSwap.Tick から)
-    internal static void Tick()
-    {
-        if (_pending)
-        {
-            if (!ShipSwap.Swapped || Time.frameCount - _frame < StartWait) return;
-            _pending = false;
-            _open = true; // 途中で失敗しても片付け (暗転を明けるのも) が回るように、先に立てる
-            _at = Time.time;
-            _cue = 0;
-            // 歩ける所の地図は、口を開ける前の形で作る (部屋は船の外に付いた物として扱い、水や吸い出しの計算に入れない)
-            Terrain.SolidMap.Ensure();
-            Place(DoorX * ShipSwap.FlipX, DoorY, ShipFloorZ, false);
-            OpenWall(ShipStatus.Instance);
-            Plugin.Logger.LogInfo($"[EntryRoom] open mine={_mine} flip={ShipSwap.FlipX}");
-        }
-        if (!_open) return;
-        if (!_root) { End(); return; }
-        float t = Time.time - _at;
-        if (_mine)
-        {
-            float k = MeetingHud.Instance ? 0f : 1f - (t - ArriveDark) / ArriveFade; // 会議が始まったらすぐ明ける
-            FilmKit.Black(k);
-            if (k <= 0f) _mine = false;
-        }
-        if (_cue == 0 && t >= VentAt)
-        {
-            _cue = 1;
-            Vent();
-            Hearing.At("noise_steam", _ox, _oy + VentY, 9f, 0.5f, pitch: 0.8f);
-        }
-        if (_cue == 1 && t >= OpenAt)
-        {
-            _cue = 2;
-            Hearing.At("station_up", _ox, _oy + 1f, 9f, 0.45f);
-            Hearing.At("noise_flt_gate_open", _ox, _oy + 0.5f, 11f, 0.5f, pitch: 1.1f);
-        }
-        if (_cue == 2)
-        {
-            float k = FxMath.Clamp01((t - OpenAt) / OpenSec);
-            SetDoor(k * k * (3f - 2f * k));
-            if (k > 0.6f && _doorGate) { Object.Destroy(_doorGate); _doorGate = null; }
-            if (k >= 1f) _cue = 3;
-        }
-        Live(Time.time, 1f);
+        if (Hangar.LocalInside) Live(Time.time, _arrive ? 1f : 0f);
     }
 
     // 赤い回転灯と蒸気 (alarm = 回転灯の強さ)
@@ -437,5 +377,5 @@ internal static partial class EntryRoom
         }
     }
 
-    internal static string Describe() => $"used={Used} pending={_pending} open={_open} shown={Shown} at=({_ox:0.##},{_oy:0.##}) cue={_cue} hatch={_hatchFrame} door={_doorFrame} puffs={Puffs.Count}";
+    internal static string Describe() => $"used={Used} hall={_hall} shown={Shown} at=({_ox:0.##},{_oy:0.##}) cue={_cue} hatch={_hatchFrame} door={_doorFrame} puffs={Puffs.Count}";
 }

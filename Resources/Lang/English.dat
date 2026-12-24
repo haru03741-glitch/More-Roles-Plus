@@ -2676,6 +2676,7 @@ Voyage.RunAirship: The whole ship has been dragged into the underworld. The Skel
 Voyage.BoardedAirship: You made it aboard the Skeld. Wait in the airlock until it departs
 Place.Hangar: Hangar
 Place.Hall: Funeral Hall
+Place.Entry: Airlock
 Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow arrows up the stairs, then take the Navigation seat to fly the Skeld, or find the empty husk somewhere aboard
 Entry.Started: Alert: a giant monster is attacking the ship. When the door opens, go through the hangar and up either staircase, then take the Navigation seat to fly the Skeld, or find the empty husk somewhere aboard
 Hangar.DoorBlocked: Someone is standing on the bay doors
