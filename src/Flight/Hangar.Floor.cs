@@ -30,7 +30,8 @@ internal static partial class Hangar
         public float Top => StairTop + Dy;
         public float Line => StairLine + Dy;
 
-        public Sprite Art, Under, LightArt, BeamArt, UnderLight;
+        public Sprite Art, Under, LightArt, BeamArt, UnderLight, UpperArt, UpperEdge; // UpperArt・UpperEdge = 上の階の床の切れ端と、船に被られる角 (Hangar.Upper.cs)
+        public Texture2D UpperTex, EdgeTex;
         public GameObject Floor, Gate;
         public SpriteRenderer Sr, Up, Light, Beam, HoleLight; // 床の昇降口・格納庫の側の同じ物・上の階から差す光 (段に落ちる光・空気の筋)・穴の中の段に落ちる光
         public bool Open;
@@ -109,7 +110,8 @@ internal static partial class Hangar
         foreach (var s in Stairs)
         {
             Lit.Add(Put(root, "MrpHangarStair", StairArt(s), s.ArtX, s.ArtY, FloorZ - 0.002f, ShipLayer, mat));
-            Lit.Add(s.Up = Put(root, "MrpHangarUpperHatch", FloorArt()?[FrameNow(s)], s.X, s.Top, FloorZ - 0.0025f, ShipLayer, mat));
+            UpperPut(s, root, mat);
+            Lit.Add(s.Up = Put(root, "MrpHangarUpperHatch", FloorArt()?[FrameNow(s)], s.X, s.Top, s.UpperArt ? UpperZ(s) - 0.00002f : FloorZ - 0.0025f, ShipLayer, mat));
             Lit.Add(Put(root, "MrpHangarUpperFront", FloorFrontArt(), s.X, s.Top, (Cy + LandS + s.Dy - 1f) / 1000f, ShipLayer, mat));
             s.Light = Put(root, "MrpHangarSkyLight", LightArt(s), s.ArtX, s.ArtY, FloorZ - 0.0022f, ShipLayer, mat);
             s.Beam = Put(root, "MrpHangarSkyBeam", BeamArt(s), s.ArtX, s.ArtY, GlowZ, 0, null);
@@ -148,7 +150,6 @@ internal static partial class Hangar
             WorldEdge(s.Gate, x - InnerHalf, n, x + InnerHalf, n);
             ShowFloor(s);
         }
-        ClearVents();
     }
 
     // 昇降口の縁に掛かる通気口を、重ならない所まで奥へ寄せる (食堂の右下の 1 つ・0.24)。

@@ -202,6 +202,7 @@ internal static partial class Hangar
         _pending = _mine = _open = false;
         if (_venue != null) Annex.LocalShut(Kind);
         FloorClear();
+        UpperClear();
         _hatchOut = _hatchIn = null;
         _gate = null;
         HangarSound.Stop();
@@ -222,6 +223,8 @@ internal static partial class Hangar
         _hatch = -1f;
         _rough = Wrecked;
         _hatchHeard = false;
+        ClearVents();
+        UpperTake();
         FloorBuild();
         HangarSound.Floors(Cx, Cy, F);
         bool ok = OpenSpace();
