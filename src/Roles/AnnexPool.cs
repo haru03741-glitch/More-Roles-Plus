@@ -22,6 +22,10 @@ internal static class AnnexPool
         public Slope[] Slopes = Array.Empty<Slope>();
         public Rect[] Drains = Array.Empty<Rect>();
         public GameObject[] Skip = Array.Empty<GameObject>(); // 一時的に塞いでいる当たり判定 (升を作る時に見ない)
+        public Rect[] Blocks = Array.Empty<Rect>(); // 床の水を入れない所 (立体の水が流れる階段)
+        public AnnexDrops.Fall[] Falls = Array.Empty<AnnexDrops.Fall>();
+        public AnnexDrops.Fall[] Wells = Array.Empty<AnnexDrops.Fall>(); // 大扉の下へ落ちる水
+        public float WellZ;                 // 大扉の下へ落ちる水の奥行き (床の絵より奥)
         public float Z;                     // 水面の絵の奥行き
     }
 
@@ -96,6 +100,14 @@ internal static class AnnexPool
             if (k >= 0) Fill(FineOpen, 1, k, fw, fh, stack);
         }
 
+        // 床の水を入れない所は部屋の外と同じ扱い (絵も描かない)
+        foreach (var b in s.Blocks)
+        {
+            int x0 = (int)((b.xMin - X0) / Fine), x1 = (int)((b.xMax - X0) / Fine), y0 = (int)((b.yMin - Y0) / Fine), y1 = (int)((b.yMax - Y0) / Fine);
+            for (int y = FxMath.Max(y0, 0); y < y1 && y < fh; y++)
+                for (int x = FxMath.Max(x0, 0); x < x1 && x < fw; x++) { FineOpen[y * fw + x] = 0; FineKind[y * fw + x] = Outer; }
+        }
+
         Open = new byte[n]; Lvl = new sbyte[n]; Hgt = new int[n]; Flux = new int[n * 4];
         _edge = new byte[n]; _bed = new short[n]; _move = new int[n * 4]; _act = new int[n]; _inList = new byte[n]; _stir = new byte[n];
         _zero = new byte[n]; _zeroS = new short[n]; _zeroI = new int[n]; _fo = new int[3];
@@ -133,6 +145,7 @@ internal static class AnnexPool
             }
         On = true;
         AnnexPoolArt.Build(root, s.Z);
+        AnnexDrops.Build(root, s.Falls, s.Wells, s.Z - 0.001f, s.WellZ);
         int open = 0;
         foreach (byte b in Open) open += b;
         Plugin.Logger.LogInfo($"[AnnexPool] {W}x{H} open={open} ms={(System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.0}");
@@ -153,6 +166,7 @@ internal static class AnnexPool
         Taps.Clear();
         Dirty.Clear();
         AnnexPoolArt.Clear();
+        AnnexDrops.Clear();
     }
 
     private static int FineAt(float x, float y)
@@ -220,7 +234,7 @@ internal static class AnnexPool
     }
 
     // 点から一番近い、床のある升 (無ければ -1)
-    private static int FloorNear(float x, float y)
+    internal static int FloorNear(float x, float y)
     {
         int k = CellAt(x, y);
         if (k < 0) return -1;
@@ -245,7 +259,7 @@ internal static class AnnexPool
         for (int i = 0; i < doors.Count && inf < InfK.Length; i++)
         {
             float deep = AnnexWater.Outside(doors[i]);
-            if (deep <= 0.01f) continue;
+            if (AnnexDrops.Feed(i, deep > 0.01f ? InFlow * doors[i].Half * 2f * deep * FxMath.Sqrt(deep) : 0f) || deep <= 0.01f) continue;
             var m = Annex.Mouth(v, doors[i]);
             Annex.Into(m.Dir, out float ix, out float iy);
             int k = FloorNear(m.X + ix * 0.2f, m.Y + iy * 0.2f);
@@ -261,7 +275,8 @@ internal static class AnnexPool
             InfK[inf] = Taps[i].K;
             InfRate[inf++] = Taps[i].Rate;
         }
-        if (inf == 0 && _actN == 0 && !Wet) { _acc = 0f; return; }
+        AnnexDrops.Tick(dt);
+        if (inf == 0 && _actN == 0 && !Wet && !AnnexDrops.Any) { _acc = 0f; return; }
         _acc = FxMath.Min(_acc + dt * GameClock.Hz, MaxSteps);
         for (; _acc >= 1f; _acc -= 1f) if (!Run(inf)) return;
         AnnexPoolArt.Tick();
@@ -307,6 +322,7 @@ internal static class AnnexPool
             for (int i = 0; i < f.DirtyN; i++) { Dirty.Add(dirty[i]); td[dirty[i]] = 0; }
             left = f.ActN;
         }
+        AnnexDrops.Spill();
         // 水も流れも無い升と、動いていない濡れた升を外す (隣が変わると計算が起こす)
         int o = 0;
         for (int i = 0; i < left; i++)
@@ -320,7 +336,7 @@ internal static class AnnexPool
             _act[o++] = k;
         }
         _actN = o;
-        Wet = o > 0 || AnyWater();
+        Wet = o > 0 || AnnexDrops.Any || AnyWater();
         return true;
     }
 
@@ -335,7 +351,9 @@ internal static class AnnexPool
     {
         vx = vy = 0f;
         int k = On && Wet ? CellAt(x, y) : -1;
-        if (k < 0 || Hgt[k] <= 0) return 0f;
+        if (k < 0) return 0f;
+        if (Open[k] == 0) return AnnexDrops.CurrentAt(x, y, out vx, out vy);
+        if (Hgt[k] <= 0) return 0f;
         Speed(k, out vx, out vy);
         return Hgt[k] / (float)Full;
     }
@@ -349,6 +367,15 @@ internal static class AnnexPool
         vy = qy * f;
     }
 
+    // 升 k へ水を足す (立体の水が床に着いた分)
+    internal static void Pour(int k, int amount)
+    {
+        Hgt[k] += amount;
+        _stir[k] = 1;
+        if (_inList[k] == 0) { _inList[k] = 1; _act[_actN++] = k; }
+        Poured += amount;
+    }
+
     // 損傷の列から (全員の端末で同じ順に): 爆発と押しは水を外へ押す・放水と浸水は水を注ぐ
     internal static void Damaged(in ResolvedDamage r)
     {
@@ -356,7 +383,7 @@ internal static class AnnexPool
         float x = r.Position.x, y = r.Position.y;
         switch (r.Kind)
         {
-            case DamageKind.Explosion: Shock(x, y, r.Size * 1.6f + 0.5f, 0f, 0f, 1f); break;
+            case DamageKind.Explosion: AnnexDrops.Blast(x, y, r.Size * 1.3f + 0.3f); Shock(x, y, r.Size * 1.6f + 0.5f, 0f, 0f, 1f); break;
             case DamageKind.Push: Shock(x, y, r.Size, r.Direction.x, r.Direction.y, r.Force); break;
             case DamageKind.Water: AddTap(x + r.Direction.x * 0.4f, y + r.Direction.y * 0.4f, 160, (WaterSim.FullSteps + WaterSim.FadeSteps * 0.5f) / GameClock.Hz); break;
             case DamageKind.Flood: AddTap(x, y, (int)(Full * 2 * r.Force), r.Size > 0f ? r.Size * 10f : 1e9f); break;
@@ -393,8 +420,8 @@ internal static class AnnexPool
     internal static string Describe()
     {
         if (!On) return "off";
-        long sum = 0; int wet = 0, max = 0;
-        foreach (int h in Hgt) if (h > 0) { sum += h; wet++; if (h > max) max = h; }
-        return $"{W}x{H} act={_actN} wet={wet} vol={sum} max={max / (float)Full:0.00} in={Poured} out={Drained} taps={Taps.Count} step={(_steps > 0 ? _ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _steps : 0):0.000}ms {AnnexPoolArt.Describe()}";
+        long sum = 0; int wet = 0, at = 0;
+        for (int k = 0; k < Hgt.Length; k++) if (Hgt[k] > 0) { sum += Hgt[k]; wet++; if (Hgt[k] > Hgt[at]) at = k; }
+        return $"{W}x{H} act={_actN} wet={wet} vol={sum} max={Hgt[at] / (float)Full:0.00}@{X0 + (at % W + 0.5f) * Cell:0.0},{Y0 + (at / W + 0.5f) * Cell:0.0} in={Poured} out={Drained} taps={Taps.Count} step={(_steps > 0 ? _ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / _steps : 0):0.000}ms {AnnexPoolArt.Describe()} {AnnexDrops.Describe()}";
     }
 }

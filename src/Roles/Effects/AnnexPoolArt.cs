@@ -6,13 +6,12 @@ namespace MoreRolesPlus.Roles;
 
 // AnnexPool の水面の絵。船の水と同じシェーダ (MRP/Water の水たまり) に、16 升四方のタイルごとの絵を渡す。
 // 絵の端の画素はタイルの境目ちょうどの値なので、隣のタイルと継ぎ目なくつながる。
-// 描き直すのは水の動いたタイルだけ (Redraw 秒に 1 回まで)。水の縁を越えて大扉へ落ちる所は、扉の縁から下へ伸びる水の幕を足す
+// 描き直すのは水の動いたタイルだけ (Redraw 秒に 1 回まで)。床の大扉へ落ちる水は AnnexDrops が描く
 internal static class AnnexPoolArt
 {
     private const float Redraw = 0.066f;
     private const int Px = AnnexPool.Tile * AnnexPool.Sub + 1, Fw = AnnexPool.Tile + 2;
     private const float RUnits = 1600f / 1024f, FlowMax = 4f; // シェーダの _RUnits・_FlowMax と同じ
-    private const float FallLong = 1.7f, FallSpeed = 3.6f;
     private const float WetDepth = 0.012f;
 
     private sealed class Pane
@@ -28,14 +27,12 @@ internal static class AnnexPoolArt
     private static readonly byte[] Buf = new byte[Px * Px * 4], FlowBuf = new byte[Fw * Fw * 4];
     private static readonly System.Collections.Generic.List<int> Queue = new();
     private static Transform _root;
-    private const int PerTick = 2, RestEvery = 8;
+    private const int PerTick = 5, RestEvery = 4;
     private static float _z;
     private static int _tick;
     private static long Ticks;
     private static Color _tint = Color.white;
     private static int[] _near;     // 歩けない升 → 一番近い床の升 (物の足元と壁際の水の深さ)
-    private static float[] _fall;   // 大扉の升 → 上の縁からの距離 (-1 = 水の幕の届かない所)
-    private static int[] _lip;      // 大扉の升 → 水の落ちてくる床の升
     internal static int Draws;
 
     private static readonly int MainTexId = Shader.PropertyToID("_MainTex"), FloorTexId = Shader.PropertyToID("_FloorMask"), FloorOnId = Shader.PropertyToID("_FloorOn"), FlowTexId = Shader.PropertyToID("_FlowTex");
@@ -63,21 +60,6 @@ internal static class AnnexPoolArt
             if (k >= w) Reach(k - w, k); if (k < n - w) Reach(k + w, k);
         }
         void Reach(int to, int from) { if (_near[to] < 0) { _near[to] = _near[from]; q[tail++] = to; } }
-        // 大扉の縁: 奥 (北) の縁からは、見えている船底の壁を伝って水が落ちる (左右と手前の縁の下は見えない)
-        _fall = new float[n];
-        _lip = new int[n];
-        Array.Fill(_fall, -1f);
-        for (int k = w; k < n - w; k++)
-        {
-            if (AnnexPool.Lvl[k] >= 0) continue;
-            for (int d = 1; d * AnnexPool.Cell <= FallLong + AnnexPool.Cell && k + d * w < n; d++)
-            {
-                int up = k + d * w;
-                if (AnnexPool.Lvl[up] < 0) continue;
-                if (AnnexPool.Open[up] != 0) { _fall[k] = (d - 0.5f) * AnnexPool.Cell; _lip[k] = up; }
-                break;
-            }
-        }
     }
 
     internal static void Clear()
@@ -100,6 +82,7 @@ internal static class AnnexPoolArt
     internal static void SetTint(Color c)
     {
         AnnexWaterArt.SetTint(0, c);
+        AnnexDrops.SetTint(c);
         if (_tint == c) return;
         _tint = c;
         foreach (var p in _panes) if (p?.Sr) p.Sr.color = c;
@@ -110,7 +93,6 @@ internal static class AnnexPoolArt
         foreach (int t in AnnexPool.Dirty)
         {
             Add(t);
-            if (t >= AnnexPool.Tw) Add(t - AnnexPool.Tw); // 縁から下へ伸びる水の幕は、下のタイルに掛かることがある
         }
         AnnexPool.Dirty.Clear();
         if (Queue.Count == 0) return;
@@ -229,14 +211,9 @@ internal static class AnnexPoolArt
                     float d, on;
                     if (AnnexPool.Lvl[k] < 0)
                     {
-                        if (_fall[k] < 0f) { sum += a; continue; }
-                        // 縁の升は薄い水が出たり切れたりするので、両隣と深い方をとる
-                        int e = _lip[k];
-                        d = FxMath.Max(AnnexPool.Hgt[e], FxMath.Max(AnnexPool.Hgt[e - 1], AnnexPool.Hgt[e + 1])) / (float)AnnexPool.Full;
-                        on = d > WetDepth ? 1f : 0f;
-                        d *= 0.6f;
-                        // 落ちるほど散って薄れる (長さは列ごとに少し違う)。濡れた所の縁 (B) で切ると濃い輪郭が付くので、見せてよいか (G) で薄める
-                        see += a * FxMath.Clamp01(0.75f - 0.4f * _fall[k] / (FallLong * (0.85f + 0.15f * FxMath.Sin(i * 1.3f + FxMath.Sin(i * 0.7f) * 2f))));
+                        // 縁のすぐ下は水の粒 (AnnexDrops) が描く
+                        sum += a;
+                        continue;
                     }
                     else
                     {
@@ -272,8 +249,7 @@ internal static class AnnexPoolArt
                 if (i > 0 && j > 0 && i < w - 1 && j < h - 1)
                 {
                     int k = j * w + i;
-                    if (AnnexPool.Lvl[k] < 0) vy = _fall[k] >= 0f ? -FallSpeed : 0f;
-                    else if (AnnexPool.Hgt[k] > 0) AnnexPool.Speed(k, out vx, out vy);
+                    if (AnnexPool.Hgt[k] > 0) AnnexPool.Speed(k, out vx, out vy);
                 }
                 FlowBuf[o] = (byte)FxMath.Clamp(128f + vx / FlowMax * 127f, 0f, 255f);
                 FlowBuf[o + 1] = (byte)FxMath.Clamp(128f + vy / FlowMax * 127f, 0f, 255f);

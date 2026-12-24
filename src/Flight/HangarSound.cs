@@ -9,7 +9,7 @@ namespace MoreRolesPlus.Flight;
 // 続く音 (換気・発電機・炉心) は中にいる間だけ、立っている所からの近さで混ぜる
 internal static class HangarSound
 {
-    private const float AirVol = 0.34f, GenVol = 0.42f, CoreVol = 0.38f, WindVol = 0.62f;
+    private const float AirVol = 0.34f, GenVol = 0.42f, CoreVol = 0.38f, WindVol = 0.62f, FallVol = 0.95f, StreamVol = 0.6f;
     private const float FadeIn = 1.6f, FadeOut = 0.3f;      // 続く音が立ち上がる・消えるまで
     private const float FarMin = 4.5f, FarMax = 9f;         // 遠くの音の間
     private const int StepEvery = 3;
@@ -17,6 +17,7 @@ internal static class HangarSound
     private sealed class Loop
     {
         public string Clip;
+        public System.Func<float> Force;     // 場面で変わる勢い (0〜1・null = いつも同じ)
         public float X, Y, Range, Vol;       // Range 0 = どこでも同じ大きさ
         public AudioSource Src;
         public int QVol = -1, QPan = 99;
@@ -26,7 +27,10 @@ internal static class HangarSound
         new() { Clip = "hangar_air", Vol = AirVol },
         new() { Clip = "hangar_gen", X = 5.38f, Y = -1.8f, Range = 9f, Vol = GenVol },
         new() { Clip = "hangar_core", X = 2.6f, Y = 2.2f, Range = 6.5f, Vol = CoreVol },
-        new() { Clip = "hangar_wind", X = -9.07f, Y = -8.6f, Range = 13f, Vol = WindVol }, // 開いた発着口から吹き上げる風
+        new() { Clip = "hangar_wind", X = -9.07f, Y = -8.6f, Range = 13f, Vol = WindVol, Force = () => Hangar.Draught }, // 開いた発着口から吹き上げる風
+        new() { Clip = "hangar_fall", X = -6f, Y = -5.5f, Range = 15f, Vol = FallVol, Force = () => AnnexDrops.Roar },
+        new() { Clip = "hangar_stream", X = Hangar.StreamAt(0).x, Y = Hangar.StreamAt(0).y, Range = 9f, Vol = StreamVol, Force = () => AnnexDrops.Stream(0) },
+        new() { Clip = "hangar_stream", X = Hangar.StreamAt(1).x, Y = Hangar.StreamAt(1).y, Range = 9f, Vol = StreamVol, Force = () => AnnexDrops.Stream(1) },
     };
 
     private static ShipStatus _ship;
@@ -154,7 +158,7 @@ internal static class HangarSound
             {
                 float dx = cx + l.X * f - me.x, dy = cy + l.Y - me.y, near = 1f - FxMath.Sqrt(dx * dx + dy * dy) / l.Range;
                 vol = near > 0f ? vol * near * near : 0f;
-                if (l == Loops[3]) vol *= Hangar.Draught;
+                if (l.Force != null && vol > 0f) vol *= l.Force();
                 pan = FxMath.Clamp(dx / 8f, -0.6f, 0.6f);
             }
             int qv = (int)(vol * sfx * 128f + 0.5f), qp = (int)(pan * 16f);
@@ -208,5 +212,5 @@ internal static class HangarSound
         foreach (var l in Loops) l.Src = null;
     }
 
-    internal static string Describe() => $"level={_level:0.00} air={Loops[0].QVol} gen={Loops[1].QVol} core={Loops[2].QVol} wind={Loops[3].QVol} floors={(_ship ? 1 : 0)}";
+    internal static string Describe() => $"level={_level:0.00} air={Loops[0].QVol} gen={Loops[1].QVol} core={Loops[2].QVol} wind={Loops[3].QVol} fall={Loops[4].QVol} stream={Loops[5].QVol}/{Loops[6].QVol} floors={(_ship ? 1 : 0)}";
 }
