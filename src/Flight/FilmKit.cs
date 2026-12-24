@@ -127,6 +127,8 @@ internal static class FilmKit
     internal static void VoteTick(bool watching)
     {
         if (_onAll == null) return;
+        HostRecount();
+        if (_onAll == null) return; // 数え直して揃った: 映像はもう終わっている
         if (!watching) { HideSkip(); return; }
         if (!_voted && Pressed())
         {
@@ -151,12 +153,37 @@ internal static class FilmKit
         return false;
     }
 
-    internal static void TestVote() => VoteAsk.Send(0);
+    internal static void TestVote()
+    {
+        _voted = true;
+        VoteAsk.Send(0);
+    }
+
+    // ホスト: 押していない人が抜けると、残りの全員が押していても次の 1 票が来ないので、人数が変わったら数え直す
+    private static float _recountAt;
+    private static void HostRecount()
+    {
+        if (_solo || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
+        if (Votes.Count == 0 || Time.time < _recountAt) return;
+        _recountAt = Time.time + 0.5f;
+        if (CountPeople(null) != _voters) HostCount();
+    }
+
+    // ホストが替わった: 飛ばすと決めた人の控えは前のホストにしか無いので、押してある人が新しいホストへ送り直す
+    internal static void OnHostChanged()
+    {
+        if (On && _voted && _onAll != null && !_solo) VoteAsk.Send(0);
+    }
 
     private static void HostVote(PlayerControl s)
     {
         if (!On || _onAll == null || _solo || !Counts(s)) return;
         Votes.Add(s.PlayerId);
+        HostCount();
+    }
+
+    private static void HostCount()
+    {
         int all = CountPeople(null), n = CountPeople(Votes);
         bool cut = n >= all;
         VoteCall.Send(((byte)n, (byte)all, cut));
