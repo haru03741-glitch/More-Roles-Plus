@@ -732,8 +732,8 @@ internal static unsafe class Arena
         _retFar = conv;
         // 席の船 = 手前に輪・奥に点。化物の人 = 途中に白菊・狙いの先に遺影の額 (狙われた船が額に収まる)
         bool abyssArt = LocalModel == 1;
-        _ret1 = Reticle("MrpFlightReticle1", 2.2f, abyssArt ? "flt_ret_abyss_far" : "flt_ret_ship_near", out _ret1R);
-        _ret2 = Reticle("MrpFlightReticle2", 3.2f, abyssArt ? "flt_ret_abyss_near" : "flt_ret_ship_far", out _ret2R);
+        _ret1 = Reticle("MrpFlightReticle1", 2.2f, abyssArt ? "flt_ret_abyss_far" : "flt_ret_ship_near", out _ret1R, !abyssArt);
+        _ret2 = Reticle("MrpFlightReticle2", 3.2f, abyssArt ? "flt_ret_abyss_near" : "flt_ret_ship_far", out _ret2R, !abyssArt);
         _retTint = 0;
         // 席の船の溜め撃ち: 溜まるにつれて外から手前の輪へ締まってくる輪
         _retCharge = Reticle("MrpFlightReticleCharge", 2.2f, "flt_ret_ship_charge", out _retChargeR);
@@ -778,7 +778,7 @@ internal static unsafe class Arena
         _gaugeBack = Bar("MrpFlightRiteGaugeBack", new Color32(0, 0, 0, 200), 99, out _);
         _gaugeFill = Bar("MrpFlightRiteGauge", new Color32(120, 255, 170, 230), 100, out _gaugeFillR);
         _gaugeState = -1;
-        _bossK = -1;
+        _bossK = -1; BossDist = -1f; _aimOk = false;
         _gaugeBack.gameObject.SetActive(false);
         _gaugeFill.gameObject.SetActive(false);
 
@@ -1095,7 +1095,7 @@ internal static unsafe class Arena
 
     // 照準の絵 (256px)。輪の直径が前の枠 (一辺 4) より少し大きくなる大きさで読む
     private const float RetPpu = 44f;
-    private static Transform Reticle(string name, float scale, string art, out SpriteRenderer sr)
+    private static Transform Reticle(string name, float scale, string art, out SpriteRenderer sr, bool shade = false)
     {
         var go = new GameObject(name) { layer = Layer };
         go.transform.SetParent(_root.transform, false);
@@ -1104,6 +1104,17 @@ internal static unsafe class Arena
         sr.sprite = Roles.ButtonIcons.Load(art, RetPpu, new Vector2(0.5f, 0.5f));
         sr.color = RetColors[0];
         sr.sortingOrder = 100;
+        if (shade)
+        {
+            // 明るい花びらの上でも線が読めるように、暗い影を敷く
+            var sg = new GameObject("Shade") { layer = Layer };
+            sg.transform.SetParent(go.transform, false);
+            sg.transform.localPosition = new Vector3(0.05f, -0.05f, 0.02f);
+            var ss = sg.AddComponent<SpriteRenderer>();
+            ss.sprite = sr.sprite;
+            ss.color = new Color32(20, 0, 4, 150);
+            ss.sortingOrder = 99;
+        }
         return go.transform;
     }
 
@@ -1489,6 +1500,8 @@ internal static unsafe class Arena
                 float dx = lo[0] - boss.x, dy = lo[1] - boss.y, dz = lo[2] - boss.z;
                 bdist = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
             }
+            BossDist = bossK == _local ? -1f : bdist;
+            _bossX = boss.x; _bossY = boss.y; _bossZ = boss.z;
             FlightSound.TickMonster(fdt, bdist, bossK == _local);
             // 停電の前線が自分の船の所を通る間は、船の電気も吸われて照準がまたたく (席の画面だけ)
             if (bossK >= 0 && bossK != _local && _local >= 0)
@@ -1532,6 +1545,7 @@ internal static unsafe class Arena
                 float r = Monster.AimRange;
                 var aimAt = sp + fwd * r;
                 var near = OnSight(aimAt, cp, RetNear);
+                _aimOk = false;
                 // 照準の下の街 (カメラから照準を通る線が地面に当たる所) = 画面で照準が重なって見える街区
                 {
                     float gy = aimAt.y - cp.y;
@@ -1554,6 +1568,8 @@ internal static unsafe class Arena
             {
                 _ret1.localPosition = sp + fwd * _retNear;
                 _ret2.localPosition = sp + fwd * _retFar;
+                _aimX = o[0] + fwd.x * _retFar; _aimY = o[1] + fwd.y * _retFar; _aimZ = o[2] + fwd.z * _retFar;
+                _aimOk = true;
                 // 船の練習戦: 化物を画面の外へ見失った時に、いる向きの縁へ矢印を出す (技の予告は化物の体に出るので、見えていないと避けられない)
                 if (Spar.Pilot)
                 {
@@ -1667,6 +1683,52 @@ internal static unsafe class Arena
         v = new Vector3(o[3], o[4], o[5]);
         q = new Quaternion(o[6], o[7], o[8], o[9]);
         return true;
+    }
+
+    // ---- 席の人の画面の知らせ (FlightReact) が読む値 ----
+    internal static float BoostLeft => _hud == null ? 0f : _hud[1];
+    internal static float DodgeWait => _hud == null ? 0f : _hud[3]; // かわすの待ちの残り (1→0)
+    internal static float BossDist { get; private set; } = -1f;      // 相手の化物までの距離 (いなければ負)
+    private static float _bossX, _bossY, _bossZ, _aimX, _aimY, _aimZ;
+    private static bool _aimOk;
+
+    // カメラの右・上・前の軸で見た点 (場面の座標)
+    private static void InView(float x, float y, float z, out float r, out float u, out float f)
+    {
+        float vx = x - _camOut[0], vy = y - _camOut[1], vz = z - _camOut[2], a = _camOut[3], b = _camOut[4], c = _camOut[5], w = _camOut[6];
+        r = vx * (1f - 2f * (b * b + c * c)) + vy * 2f * (a * b + w * c) + vz * 2f * (a * c - w * b);
+        u = vx * 2f * (a * b - w * c) + vy * (1f - 2f * (a * a + c * c)) + vz * 2f * (b * c + w * a);
+        f = vx * 2f * (a * c + w * b) + vy * 2f * (b * c - w * a) + vz * (1f - 2f * (a * a + b * b));
+    }
+
+    // 奥の照準の画面の中での位置 (−1..1)。画面の外なら偽
+    internal static bool AimOnScreen(out float nx, out float ny)
+    {
+        nx = ny = 0f;
+        if (!_aimOk || _retDark || _camOut == null) return false;
+        InView(_aimX, _aimY, _aimZ, out float r, out float u, out float f);
+        if (f < 1f) return false;
+        float th = MathF.Tan(_fov * 0.008726646f);
+        nx = r / (f * th * _foeAspect); ny = u / (f * th);
+        return MathF.Abs(nx) < 0.95f && MathF.Abs(ny) < 0.95f;
+    }
+
+    // 化物のいる向き (画面の上での角度・ラジアン)。正面にいる時は上から、後ろなら下からとして見せる
+    internal static bool BossAngle(out float ang)
+    {
+        ang = 0f;
+        if (BossDist <= 0f || _camOut == null) return false;
+        InView(_bossX, _bossY, _bossZ, out float r, out float u, out float f);
+        ang = MathF.Atan2(u + f * 0.6f, r);
+        return true;
+    }
+
+    // 世界の水平の向きが、画面の右側か
+    internal static bool ScreenRight(float dx, float dz)
+    {
+        if (_camOut == null) return true;
+        InView(_camOut[0] + dx, _camOut[1], _camOut[2] + dz, out float r, out _, out _);
+        return r >= 0f;
     }
 
     // 自分の船の前の向き (確かめ用)
@@ -1786,6 +1848,7 @@ internal static unsafe class Arena
         float* d = stackalloc float[3] { dx / l, dy / l, dz / l };
         // 1 = 自分の船を押し出す・2 = 押し出さないが自分の船 (画面が揺れて傾く)
         if (ram) RamDir(a, d);
+        if (ram && pid == me) FlightReact.NoteRam();
         FlightNative.Breach(_world, ts, d, power, (push ? 1 : pid == me ? 2 : 0) | (ram ? 4 : 0));
         // 技ごとの船体の音: 船に乗る人には中で聞く音・ほかの人 (化物の人) には当たった所から届くこもった音
         FlightSound.Struck(kind, power > 1f ? 1f : 0.6f + 0.4f * power, pid == me, push, a[0], a[1], a[2]);
@@ -1934,6 +1997,7 @@ internal static unsafe class Arena
         if (l < 1e-3f) return;
         float* d = stackalloc float[3] { dx / l, dy / l, dz / l };
         if (ram) RamDir(a, d);
+        if (ram) FlightReact.NoteRam();
         FlightNative.Breach(_world, _local, d, power, (push ? 1 : 2) | (ram ? 4 : 0));
         FlightSound.Struck(kind, power > 1f ? 1f : 0.6f + 0.4f * power, true, push);
     }
@@ -2167,6 +2231,9 @@ internal static unsafe class Arena
             }
             bool mine = (e.C & 0x10000) != 0;
             if (target < 0 || target >= FlightNative.MaxShips) continue;
+            if (e.A < 0 && target == _local) FlightReact.NoteCrash();
+            // 弾が化物に当たった印 (口と目 = 弱点は色を替える)
+            if (mine && ShipModel[target] == 1) FlightReact.NoteHit((e.C & 0xFFFF) is 1 or 2);
             // 自分の船がビルにぶつかった傷 (撃った船が無い)。戦いの間の船体の耐久はホストが持つので、席の人が送る
             if (e.A < 0 && target == _local && Battle.LocalSeated)
             {

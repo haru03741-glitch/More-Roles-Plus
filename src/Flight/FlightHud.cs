@@ -8,7 +8,8 @@ using Object = UnityEngine.Object;
 namespace MoreRolesPlus.Flight;
 
 // 化物との戦い (本番と練習戦) の 3D の間の画面。シューティングの定石の並びに、計器の細い線を少し混ぜる:
-//   上の真ん中 = 残り時間 (大きく) と相手の耐久の棒 (席の人には出さず、本編のタスクの棒の場所に出す = FlightHijack)・下の真ん中 = 自分の耐久の棒・
+//   上の真ん中 = 残り時間 (大きく) と相手の耐久の棒 (席の人には出さず、本編のタスクの棒の場所に出す = FlightHijack)・左下 = 自分の耐久 (数と目盛り)・
+//   右下 = 席の人の加速の残りとかわすの待ち (スマホは両端がスティックとボタンなので、下の真ん中に小さく重ねる)・照準のまわりの手応えと知らせ = FlightReact・
 //   下 = 入ってから少しの間だけ操作の案内・化物の人には見え方を替えた時の名前 (相手の船の印と画面の外の矢印は Arena が 3D の中に出す)。
 // 2D のタスク一覧の行 (TaskNotice の「残り・船体・化物」) は 3D の間は出さない (Battle / Spar の TickReadout)。
 // 部品は HudManager の子なので、場面が替わると壊れ、次に要る時に作り直す (_top が null に見える)。
@@ -20,14 +21,23 @@ internal static class FlightHud
     private static float _hintAt;
     private static bool _gripHint;
     private static float _stationsAt;
-    private const float TopW = 5.2f, TopH = 0.15f, LowW = 3.6f, LowH = 0.11f;
+    private const float TopW = 5.2f, TopH = 0.15f;
+    private const int HullSegs = 16, BoostSegs = 12;
     private static readonly Color AbyssCol = new(0.86f, 0.22f, 0.32f), HullCol = new(0.45f, 0.95f, 0.75f), Rim = new(1f, 1f, 1f, 0.35f);
 
+    private static readonly Color WarnCol = new(1f, 0.72f, 0.28f), DangerCol = new(1f, 0.3f, 0.26f), BoostCol = new(0.42f, 0.8f, 1f), WaitCol = new(0.55f, 0.58f, 0.64f, 0.7f);
+    private static GameObject _hullBox, _boostBox;
+    private static FlightGauge _hullG, _boostG;
+    private static SpriteRenderer _dodgeIcon, _hullPlate;
+    private static Transform _hullTf;
+    private static Vector3 _hullPos;
+    private static float _hullShake, _hullWas;
+    private static bool _dodgeReady, _touchLaid;
     private static GameObject _top, _low, _mid, _topBar;
     private static TextMeshPro _stations;
     private static string _stationsShown;
-    private static TextMeshPro _timer, _goal, _topLabel, _topPct, _lowLabel, _lowPct, _hint, _view;
-    private static SpriteRenderer _topFill, _lowFill;
+    private static TextMeshPro _timer, _goal, _topLabel, _topPct, _lowLabel, _lowNum, _hint, _view;
+    private static SpriteRenderer _topFill;
     private static Sprite _white;
     private static float _enteredAt = -1f;
     private static bool _shown, _asAbyss;
@@ -65,8 +75,13 @@ internal static class FlightHud
             _topLabel.text = new Text(abyss ? "Battle.Hud.Hull" : "Battle.Hud.Monster");
             _lowLabel.text = new Text(abyss ? "Battle.Hud.Monster" : "Battle.Hud.Hull");
             _topFill.color = abyss ? HullCol : AbyssCol;
-            _lowFill.color = abyss ? AbyssCol : HullCol;
+            _hullG.Reset(); _boostG.Reset(); _hullWas = -1f; _hullShake = 0f;
+            _hullTf.localPosition = _hullPos;
+            _hullPlate.color = PlateCol;
             Show(true);
+            Lay();
+            if (_boostBox.activeSelf != !abyss) _boostBox.SetActive(!abyss);
+            FlightReact.Show(!abyss);
             // 席の人には化物の耐久を本編のタスクの棒の場所に出すので、上の棒は化物の人の画面だけ
             if (_topBar.activeSelf != abyss) _topBar.SetActive(abyss);
         }
@@ -82,7 +97,9 @@ internal static class FlightHud
             _timer.color = sec <= 10 ? new Color(1f, 0.35f, 0.3f) : Color.white;
         }
         if (abyss) SetBar(_topFill, _topPct, TopW, TopH, hull, ref _topK);
-        SetBar(_lowFill, _lowPct, LowW, LowH, abyss ? mon : hull, ref _lowK);
+        if (FlightTouch.Wanted != _touchLaid) Lay();
+        bool hurt = TickHull(abyss ? mon : hull, abyss);
+        if (!abyss) { TickBoost(); FlightReact.Tick(Time.time, hull, hurt); }
 
         // 船の受け持ちの調子 (本番の戦いの席の人だけ)
         bool st = !abyss && Battle.Active && !CabinView.Back;
@@ -95,7 +112,7 @@ internal static class FlightHud
         }
 
         float t = Time.time - _enteredAt;
-        SetAlpha(_goal, Fade(t, GoalSec));
+        SetAlpha(_goal, !abyss && FlightReact.Warning ? 0f : Fade(t, GoalSec));
         // 最終形態に入ると攻撃のボタンの中身が変わるので、案内を出し直す
         if (abyss && CityGrip.Usable != _gripHint)
         {
@@ -116,6 +133,61 @@ internal static class FlightHud
         SetAlpha(_view, abyss ? Fade(tv, _viewSec) : 0f);
     }
 
+    // 自分の耐久: 数と目盛り。減った瞬間は板ごと揺れ、少ない間は赤く瞬く。船体が目に見えて減ったら真
+    private static bool TickHull(float f, bool abyss)
+    {
+        f = Mathf.Clamp01(f);
+        float now = Time.time;
+        bool hurt = _hullWas >= 0f && f < _hullWas - 0.004f;
+        if (hurt) _hullShake = Math.Min(1f, 0.35f + (_hullWas - f) * 8f);
+        _hullWas = f;
+        var col = abyss ? AbyssCol : f > 0.5f ? HullCol : f > 0.25f ? WarnCol : DangerCol;
+        if (!abyss && f <= 0.25f && now * 3f - Mathf.Floor(now * 3f) > 0.6f) col = new Color(0.62f, 0.14f, 0.14f);
+        _hullG.Set(f, col, now);
+        int k = Mathf.CeilToInt(f * 100f);
+        if (k != _lowK) { _lowK = k; _lowNum.text = k.ToString(); _lowNum.color = !abyss && f <= 0.25f ? DangerCol : Color.white; }
+        if (_hullShake > 0f)
+        {
+            _hullShake = Math.Max(0f, _hullShake - Time.deltaTime * 2.6f);
+            float a = _hullShake * _hullShake * 0.14f;
+            _hullTf.localPosition = new Vector3(_hullPos.x + a * MathF.Sin(now * 83f), _hullPos.y + a * MathF.Sin(now * 61f + 1f), _hullPos.z);
+            _hullPlate.color = Color.Lerp(PlateCol, DangerCol, _hullShake);
+        }
+        return hurt;
+    }
+
+    private static readonly Color PlateCol = new(1f, 1f, 1f, 0.8f);
+
+    private static void TickBoost()
+    {
+        float b = Arena.BoostLeft;
+        _boostG.Set(b, b < 0.2f ? WarnCol : BoostCol, Time.time);
+        bool ready = Arena.DodgeWait <= 0f;
+        if (ready == _dodgeReady) return;
+        _dodgeReady = ready;
+        _dodgeIcon.color = ready ? Color.white : WaitCol;
+        // 使えるようになった瞬間が目の端で分かるように、待ちの間は小さくする
+        _dodgeIcon.transform.localScale = Vector3.one * (ready ? 1f : 0.78f);
+    }
+
+    // 棒の置き場: 普段は左下と右下・スマホは両端がスティックとボタンなので下の真ん中に小さく重ねる
+    private static void Lay()
+    {
+        _touchLaid = FlightTouch.Wanted;
+        Place(_hullBox, _touchLaid ? AspectPosition.EdgeAlignments.Bottom : AspectPosition.EdgeAlignments.LeftBottom, _touchLaid ? new Vector3(-0.35f, 0.4f, -20f) : new Vector3(1.9f, 0.54f, -20f), _touchLaid ? 0.72f : 0.86f);
+        Place(_boostBox, _touchLaid ? AspectPosition.EdgeAlignments.Bottom : AspectPosition.EdgeAlignments.RightBottom, _touchLaid ? new Vector3(-0.35f, 0.95f, -20f) : new Vector3(1.9f, 0.54f, -20f), _touchLaid ? 0.6f : 0.86f);
+        FitHint();
+    }
+
+    private static void Place(GameObject go, AspectPosition.EdgeAlignments al, Vector3 edge, float scale)
+    {
+        var ap = go.GetComponent<AspectPosition>();
+        ap.Alignment = al;
+        ap.DistanceFromEdge = edge;
+        ap.AdjustPosition();
+        go.transform.localScale = new Vector3(scale, scale, 1f);
+    }
+
     // スマホでは右下にボタンの扇があるので、案内はその左の空いた所に収めて折り返す (下の行に揃えて上へ伸ばす)
     private static void FitHint()
     {
@@ -126,7 +198,7 @@ internal static class FlightHud
             rt.sizeDelta = new Vector2(9f, 0.32f);
             _hint.enableWordWrapping = false;
             _hint.alignment = TextAlignmentOptions.Center;
-            _hint.transform.localPosition = new Vector3(0f, 0.5f, 0f);
+            _hint.transform.localPosition = new Vector3(0f, 0.68f, 0f); // 左右の棒の上
             return;
         }
         float w = cam.orthographicSize * cam.aspect;
@@ -134,7 +206,7 @@ internal static class FlightHud
         rt.sizeDelta = new Vector2(right - left, 0.32f);
         _hint.enableWordWrapping = true;
         _hint.alignment = TextAlignmentOptions.Bottom;
-        _hint.transform.localPosition = new Vector3((left + right) / 2f, 0.5f, 0f);
+        _hint.transform.localPosition = new Vector3((left + right) / 2f, 0.95f, 0f);
     }
 
     // スマホの操作が出ている端末では、ボタンの名前で書いた案内にする
@@ -165,6 +237,9 @@ internal static class FlightHud
         _shown = on;
         if (_top) _top.SetActive(on);
         if (_low) _low.SetActive(on);
+        if (_hullBox) _hullBox.SetActive(on);
+        if (_boostBox) _boostBox.SetActive(on && !_asAbyss);
+        FlightReact.Show(on && !_asAbyss);
         if (_mid) _mid.SetActive(on);
     }
 
@@ -217,10 +292,28 @@ internal static class FlightHud
         _topPct = Label(src, _topBar.transform, new Vector3(TopW / 2f + 0.45f, -0.45f, 0f), 0.8f, 0.3f, 1.2f, TextAlignmentOptions.Left);
 
         _low = Root("MrpFlightHudLow", AspectPosition.EdgeAlignments.Bottom, new Vector3(0f, 0.45f, -20f));
-        _lowFill = BarSet(_low.transform, 0f, LowW, LowH);
-        _lowLabel = Label(src, _low.transform, new Vector3(-LowW / 2f - 0.5f, 0f, 0f), 1f, 0.28f, 1.1f, TextAlignmentOptions.Right);
-        _lowPct = Label(src, _low.transform, new Vector3(LowW / 2f + 0.42f, 0f, 0f), 0.8f, 0.28f, 1.1f, TextAlignmentOptions.Left);
-        _stations = Label(src, _low.transform, new Vector3(0f, 0.22f, 0f), 6f, 0.28f, 1.15f, TextAlignmentOptions.Center);
+        _hullBox = Root("MrpFlightHudHull", AspectPosition.EdgeAlignments.LeftBottom, new Vector3(2.2f, 0.62f, -20f));
+        _hullTf = Inner(_hullBox);
+        _hullPos = _hullTf.localPosition;
+        _hullPlate = FlightGauge.Part(_hullTf, "flt_hud_plate", Vector3.zero, 1f, 256f);
+        _hullPlate.color = PlateCol;
+        _lowNum = Label(src, _hullTf, new Vector3(-1.27f, -0.02f, -0.1f), 1.2f, 0.6f, 3.6f, TextAlignmentOptions.Center);
+        _lowNum.fontStyle = FontStyles.Bold | FontStyles.Italic;
+        _lowLabel = Label(src, _hullTf, new Vector3(-0.1f, 0.2f, -0.1f), 1.4f, 0.28f, 1.15f, TextAlignmentOptions.Left);
+        _hullG = new FlightGauge(_hullTf, new Vector3(-0.72f, -0.1f, -0.05f), HullSegs, 0.153f, 1f);
+        _stations = Label(src, _hullTf, new Vector3(0.1f, 0.52f, -0.1f), 4f, 0.28f, 1.15f, TextAlignmentOptions.Center);
+
+        _boostBox = Root("MrpFlightHudBoost", AspectPosition.EdgeAlignments.RightBottom, new Vector3(2.2f, 0.62f, -20f));
+        var bt = Inner(_boostBox);
+        FlightGauge.Part(bt, "flt_hud_plate", Vector3.zero, 1f, 256f).color = PlateCol;
+        var bl = Label(src, bt, new Vector3(-0.92f, 0.2f, -0.1f), 1.4f, 0.28f, 1.15f, TextAlignmentOptions.Left);
+        bl.text = new Text("Battle.Hud.Boost");
+        _boostG = new FlightGauge(bt, new Vector3(-1.52f, -0.1f, -0.05f), BoostSegs, 0.153f, 1f) { Trail = false };
+        _dodgeIcon = FlightGauge.Part(bt, "flt_touch_dodge", new Vector3(1.05f, 0.02f, -0.1f), 1f, 620f);
+        var dl = Label(src, bt, new Vector3(0.62f, 0.2f, -0.1f), 0.9f, 0.28f, 1f, TextAlignmentOptions.Center);
+        dl.text = new Text("Battle.Hud.Dodge");
+        _dodgeReady = true;
+        FlightReact.Build(src);
         _stationsShown = null;
         _hint = Label(src, _low.transform, new Vector3(0f, 0.5f, 0f), 9f, 0.32f, 1.4f, TextAlignmentOptions.Center);
 
@@ -228,6 +321,14 @@ internal static class FlightHud
         _view = Label(src, _mid.transform, new Vector3(0f, 1.3f, 0f), 4f, 0.4f, 1.8f, TextAlignmentOptions.Center);
         Show(false);
         return true;
+    }
+
+    // 揺らすための中の親 (外側の置き場は AspectPosition が書き直す)
+    private static Transform Inner(GameObject root)
+    {
+        var go = new GameObject("Inner") { layer = 5 };
+        go.transform.SetParent(root.transform, false);
+        return go.transform;
     }
 
     private static GameObject Root(string name, AspectPosition.EdgeAlignments al, Vector3 edge)

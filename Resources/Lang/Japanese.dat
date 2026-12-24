@@ -2509,6 +2509,12 @@ Spar.Final: 化物は倒れない。街が目を覚ます
 Spar.PilotHull: スケルドが落とされた
 Battle.Hud.Monster: 化物
 Battle.Hud.Hull: 船体
+Battle.Hud.Boost: 加速
+Battle.Hud.Dodge: かわす
+Battle.Hud.Power: 威力
+Battle.Hud.Lunge: 突進が来る！
+Battle.Hud.Recover: 右クリック (かわす) で立て直せ
+Battle.Hud.RecoverTouch: 「かわす」で立て直せ
 Battle.Hud.GoalAbyss: 時間切れまで耐えれば勝ち
 Battle.Hud.GoalSeat: 時間内に化物を退けろ
 Battle.Hud.HintAbyss: 左クリック  短く=噛む  長く=光の柱  離さず=薙ぎ払い　／　右クリック=大技　／　Shift 長押し→離す=突進　／　V=見え方

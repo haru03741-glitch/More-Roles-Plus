@@ -2509,6 +2509,12 @@ Spar.Final: The monster will not fall. The city awakens
 Spar.PilotHull: The Skeld was brought down
 Battle.Hud.Monster: Monster
 Battle.Hud.Hull: Hull
+Battle.Hud.Boost: Boost
+Battle.Hud.Dodge: Dodge
+Battle.Hud.Power: Power
+Battle.Hud.Lunge: CHARGE INCOMING!
+Battle.Hud.Recover: Right click (Dodge) to recover
+Battle.Hud.RecoverTouch: Dodge to recover
 Battle.Hud.GoalAbyss: Hold out until time runs out
 Battle.Hud.GoalSeat: Drive the monster off in time
 Battle.Hud.HintAbyss: Left click  tap = Bite  hold = Beam  keep holding = Sweep   /   Right click = Ultimate   /   Hold Shift, release = Charge   /   V = View
