@@ -8,11 +8,12 @@ namespace MoreRolesPlus.Flight;
 
 // 隠れる段の見せ方。だるまさんがころんだの区切りを、字でなく音と灯りで伝える:
 //   数える = 空襲警報のサイレンが巻き上がり、警告音が詰まっていくたびに船内の灯りが 1 段落ちる (高さで、あとどれだけ動けるかが分かる)
-//   見られている = サイレンがぷつりと切れて灯りも機械の音も消える。船のいる方を向いていれば、巨大な目の形の光が床に開き、
-//                  瞳が人から人へ飛び移って探す。止まっている人は身を縮め、足元から長い影が伸びる。違う方なら暗いまま
-//   動いた = 瞳がその人へ飛びつき、床を割った根が足を掴む
+//   見られている = サイレンがぷつりと切れて灯りも機械の音も消える。船のいる方を向いていれば、闇の中で巨大な目が開き、
+//                  瞳が人から人へ動いて探す。止まっている人は身を縮める。違う方なら薄暗いだけで、目は開かない
+//   動いた = 瞳がその人に据わって瞳孔が縮み、床を割った根が足を掴む
 //   終わる = サイレンが下がっていき、灯りが戻る
-// 見つかるまでの残りは、画面の上の化物の目で見せる (気配が漏れるたびに瞼が開き、見開き切ると見つかる)
+// 見つかるまでの残りは、画面の上に並ぶ化物の目で見せる (気配が漏れるたびに 1 つ開き、ぜんぶ開くと見つかる)。
+// 次にどうすればよいかは、その目の下に短い字で添える
 internal static class HideShow
 {
     private const int Beats = 7;
@@ -25,6 +26,7 @@ internal static class HideShow
     private static float _from, _len, _gazeAt, _pulse, _backAt = -9f;
     private static int _beat;
     private static bool _opened;
+    private static int _counts;                        // この戦いで数えた回数 (字の案内は初めの何回かだけ)
 
     // 数え始めから k 打目までの割合。だんだん詰まる
     private static float BeatAt(int k) => 1f - MathF.Pow(1f - k / (Beats - 1f), 1.35f);
@@ -41,6 +43,7 @@ internal static class HideShow
         _len = MathF.Max(0.4f, sec);
         _beat = 0;
         _opened = false;
+        _counts++;
         Siren(SirenSec / _len);
     }
 
@@ -61,10 +64,13 @@ internal static class HideShow
         _backAt = -9f;
         Quiet(false);
         CutSiren();
+        CutBreath();
         DropShadows();
         FreePoses();
         if (_veilGo) UnityEngine.Object.Destroy(_veilGo);
-        _veilGo = null; _veilSr = _castSr = null;
+        _veilGo = null; _veilSr = _ballSr = _lidSr = null;
+        _eyeOpen = 0f; _gazeLit = false;
+        _counts = 0;
         foreach (var g in Grips) if (g.Go) UnityEngine.Object.Destroy(g.Go);
         Grips.Clear();
         DropEye();
@@ -72,26 +78,34 @@ internal static class HideShow
 
     private static void Halt()
     {
-        if (_phase == Phase.Idle && _veil <= 0f && !_quiet && Shadows.Count == 0 && Posed.Count == 0) return;
+        if (_phase == Phase.Idle && _veil <= 0f && !_quiet && Shadows.Count == 0 && Posed.Count == 0 && !_breathOn) return;
         _phase = Phase.Idle;
         _backAt = -9f;
-        _veil = _red = _pulse = 0f;
+        _veil = _red = _pulse = _eyeOpen = 0f; _gazeLit = false;
         Quiet(false);
         CutSiren();
+        CutBreath();
         DropShadows();
         FreePoses();
-        DrawVeil(0f);
+        DrawVeil(0f, false);
     }
 
     // 毎フレーム。open = 目が開いている・lit = 船が照らされている
     internal static void Tick(float dt, bool hidden, bool open, bool lit)
     {
         TickGrips();
+        if (Time.time - _lookedAt > 0.1f || Time.time < _lookedAt)
+        {
+            _lookedAt = Time.time;
+            var hud = Vanilla.Hud;
+            _covered = hud && (hud.GameMenu && hud.GameMenu.IsOpen || hud.KillOverlay && hud.KillOverlay.IsOpen) || MapBehaviour.Instance && MapBehaviour.Instance.IsOpen;
+            _plays = Hide.LocalPlays;
+        }
         TickEye(dt);
         // 会議の画面には何も残さない (灯りの点き直しも見せない)
         if (MeetingHud.Instance || ExileController.Instance) { Halt(); return; }
         if (!hidden && _phase != Phase.Idle) { _phase = Phase.Idle; _backAt = Time.time; CutSiren(); }
-        if (!hidden && _veil <= 0f && Shadows.Count == 0 && !_quiet) return;
+        if (!hidden && _veil <= 0f && _eyeOpen <= 0f && Shadows.Count == 0 && !_quiet && !_breathOn) return;
         float now = Time.time;
         bool mine = Battle.LocalIsAbyss;
         if (_phase == Phase.Count)
@@ -108,8 +122,7 @@ internal static class HideShow
             {
                 _phase = Phase.Gaze;
                 _gazeAt = now;
-                _eyeOpen = 0f; _lockId = 255; _lookAt = 0f;
-                if (!mine) Hearing.Self("abyss_presence", 0.35f, 0.8f);
+                _lockId = 255; _lookAt = 0f; _gazeLit = false;
                 Quiet(true);
             }
         }
@@ -132,15 +145,20 @@ internal static class HideShow
         if (_phase != Phase.Gaze) Quiet(false);
         _pulse = MathF.Max(0f, _pulse - dt * 7f);
         bool seen = lit && _phase == Phase.Gaze;
+        // 瞼が開き切るのは、動くと数えられ始める頃 (照らされてから 0.4 秒)
+        if (seen && !_gazeLit && !mine) { Hearing.Self("hide_lid", 0.75f); Breathe(); }
+        _gazeLit = seen && !mine;
+        _eyeOpen = FxMath.Clamp01(_eyeOpen + (seen ? dt / 0.42f : -dt / 0.16f));
+        if (!seen) CutBreath(dt);
         // 灯り: 1 打ごとに落ち、打った瞬間はもう一段沈む。戻る時は蛍光灯のように 1 度つかえてから点く
-        float want = _phase == Phase.Count ? 0.075f * _beat + 0.10f * _pulse : _phase == Phase.Gaze ? 0.66f : 0f;
+        float want = _phase == Phase.Count ? 0.075f * _beat + 0.10f * _pulse : _phase == Phase.Gaze ? (seen || _eyeOpen > 0f ? 0.80f : 0.42f) : 0f;
         if (_phase == Phase.Idle && now - _backAt < 0.34f) want = now - _backAt is > 0.10f and < 0.2f ? 0.12f : 0.42f;
         _veil += (want - _veil) * MathF.Min(1f, dt * (want > _veil ? 26f : 20f));
         if (want == 0f && _veil < 0.004f) _veil = 0f;
         _red += ((seen ? 1f : 0f) - _red) * MathF.Min(1f, dt * (seen ? 16f : 22f));
         if (!seen && _red < 0.004f) _red = 0f;
         if (seen) Look(now);
-        DrawVeil(dt);
+        DrawVeil(dt, _eyeOpen > 0f);
         if (seen && !Arena.Active) { DrawShadows(dt); HoldBreath(now); }
         else { if (Shadows.Count > 0) DropShadows(); if (Posed.Count > 0) FreePoses(); }
     }
@@ -156,18 +174,19 @@ internal static class HideShow
 
     // ---- サイレン (途中で切れるように、専用の音の口で鳴らす) ----
     private static AudioSource _siren;
+    private static AudioSource NewVoice(string name)
+    {
+        var a = new GameObject(name) { hideFlags = HideFlags.HideAndDontSave }.AddComponent<AudioSource>();
+        a.playOnAwake = false;
+        a.spatialBlend = 0f;
+        return a;
+    }
     private static float _sirenVol;
     private static void Siren(float pitch)
     {
         var clip = Hearing.Clip("hide_siren_up");
         if (!clip) return;
-        if (!_siren)
-        {
-            var go = new GameObject("MrpHideSiren") { hideFlags = HideFlags.HideAndDontSave };
-            _siren = go.AddComponent<AudioSource>();
-            _siren.playOnAwake = false;
-            _siren.spatialBlend = 0f;
-        }
+        if (!_siren) _siren = NewVoice("MrpHideSiren");
         _siren.clip = clip;
         _siren.pitch = pitch;
         _siren.volume = _sirenVol = AmongUs.Data.DataManager.Settings.Audio.SfxVolume * (Battle.LocalIsAbyss ? 0.6f : 0.8f);
@@ -175,23 +194,69 @@ internal static class HideShow
     }
     private static void CutSiren() { if (_siren && _siren.isPlaying) _siren.Stop(); }
 
-    // ---- 灯りの幕と、床に映る目 ----
-    private static float _veil, _red;
+    // 見られている間だけ、すぐそばで何かが息をしている (目が閉じたら途中でも消える)
+    private static AudioSource _breath;
+    private static bool _gazeLit;
+    private static void Breathe()
+    {
+        var clip = Hearing.Clip("hide_breath");
+        if (!clip) return;
+        if (!_breath) _breath = NewVoice("MrpHideBreath");
+        _breath.clip = clip;
+        _breath.volume = AmongUs.Data.DataManager.Settings.Audio.SfxVolume * 0.8f;
+        _breath.Play();
+        _breathOn = true;
+    }
+    private static bool _breathOn;
+    private static void CutBreath(float dt = 9f)
+    {
+        if (!_breathOn) return;
+        float left = _breath ? _breath.volume - dt * 4f : 0f;
+        if (left > 0f) { _breath.volume = left; return; }
+        if (_breath) _breath.Stop();
+        _breathOn = false;
+    }
+
+    // ---- 灯りの幕と、闇の中で開く巨大な目 ----
+    private const float BallWide = 8.3f, LidWide = 11.9f; // 目玉と瞼の絵の幅 (世界の大きさ)
+    private const int LidFrames = 6;
+    private const float RollX = 0.45f, RollY = 0.25f;     // 瞼の中で目玉が動ける幅
+    private static float _veil, _red, _eyeOpen, _lookAt, _pinch, _boardA = -1f;
+    private static float _tx, _ty, _bx, _by, _lx, _ly;    // 見る先・目玉・瞼の位置
+    private static byte _lockId = 255;
     private static GameObject _veilGo;
-    private static SpriteRenderer _veilSr, _castSr;
-    private static Transform _castT;
+    private static SpriteRenderer _veilSr, _ballSr, _lidSr;
+    private static Transform _ballT, _lidT;
     private static Sprite _white;
-    private static void DrawVeil(float dt)
+    private static Sprite[] _ballArt, _lidArt;
+    private static int _ballShown = -1, _lidShown = -1;
+
+    // 絵の展開は裏で済ませ、切り分けだけを主スレッドでする
+    internal static void Warm()
+    {
+        Preload.Icon("hide_ball", 512f, FxMath.V2(0.5f, 0.5f));
+        Preload.Icon("hide_lids", 600f, FxMath.V2(0.5f, 0.5f));
+        Preload.Icon("hide_eye", 150f, FxMath.V2(0.5f, 0.5f));
+        Preload.Step(WarmArt);
+    }
+
+    private static void WarmArt()
+    {
+        _eyeArt ??= ButtonIcons.Frames("hide_eye", EyeFrames, 150f);
+        _ballArt ??= ButtonIcons.Frames("hide_ball", 3, 512f);
+        _lidArt ??= ButtonIcons.Frames("hide_lids", LidFrames, 600f);
+    }
+
+    private static void DrawVeil(float dt, bool eye)
     {
         bool show = _veil > 0f && !Arena.Active;
         if (!show) { if (_veilGo && _veilGo.activeSelf) _veilGo.SetActive(false); return; }
         if (!_veilGo && !MakeVeil()) return;
         if (!_veilGo.activeSelf) _veilGo.SetActive(true);
-        // 照らされている間は、目の光の照り返しで暗がりが赤くなる (明滅はさせない)
-        _veilSr.color = FxMath.Rgba(0.20f * _red, 0.004f * _red, 0.01f * _red, _veil);
-        bool cast = _red > 0.01f && _castSr.sprite;
-        if (_castSr.enabled != cast) _castSr.enabled = cast;
-        if (cast) Cast(dt);
+        _veilSr.color = FxMath.Rgba(0.05f * _red, 0.004f * _red, 0.008f * _red, _veil);
+        eye &= !_covered && _ballArt != null && _lidArt != null;
+        if (_ballSr.enabled != eye) _ballSr.enabled = _lidSr.enabled = eye;
+        if (eye) Stare(dt);
     }
 
     private static bool MakeVeil()
@@ -202,11 +267,17 @@ internal static class HideShow
         float h = hud.UICamera ? hud.UICamera.orthographicSize * 2f : 6f, w = h * (hud.UICamera ? hud.UICamera.aspect : 1.78f);
         float side = MathF.Sqrt(h * h + w * w) + 1f;
         if (!_white) _white = FxSprites.Rect(4, 4, (_, _) => 1f, "MrpHideWhite");
+        WarmArt();
         _veilGo.transform.localPosition = FxMath.V3(0f, 0f, BlackZ);
         _veilSr = Board("dark", _white, out var dark);
         dark.localScale = FxMath.V3(side, side, 1f);
-        _castSr = Board("cast", ButtonIcons.Load("hide_cast", 512f, FxMath.V2(0.5f, 0.5f)), out _castT);
-        _castSr.enabled = false;
+        _ballSr = Board("ball", null, out _ballT);
+        _lidSr = Board("lids", null, out _lidT);
+        _ballT.localScale = FxMath.V3(BallWide, BallWide, 1f);
+        _lidT.localScale = FxMath.V3(LidWide, LidWide, 1f);
+        _ballSr.enabled = _lidSr.enabled = false;
+        _ballShown = _lidShown = -1;
+        _boardA = -1f;
         return true;
     }
 
@@ -220,35 +291,45 @@ internal static class HideShow
         return r;
     }
 
-    // 床に映る目: 瞼が開くように縦へ開き、瞳は人から人へすばやく飛び移っては止まる。動いた人がいれば、その人に据わる
-    private const float CastWide = 8.6f;
-    private static float _eyeOpen, _lookAt, _cx, _cy, _tx, _ty;
-    private static byte _lockId = 255;
-    private static void Cast(float dt)
+    // 瞳は人から人へすばやく移っては止まり、瞼は遅れて付いてくる。動いた人がいれば、その人に据わって瞳孔が縮む
+    private static void Stare(float dt)
     {
         var cam = Camera.main;
         if (!cam) return;
         var c = cam.transform.position;
         float now = Time.time;
-        bool first = _eyeOpen <= 0f;
-        _eyeOpen = MathF.Min(1f, _eyeOpen + dt / 0.16f);
         if (_lockId != 255 && !Seen[_lockId]) _lockId = 255;
         var locked = _lockId != 255 ? PortKit.ById(_lockId) : null;
-        if (locked) { var p = locked.transform.position; _tx = p.x; _ty = p.y - 0.1f; }
+        if (locked) { var p = locked.transform.position; _tx = p.x; _ty = p.y; }
         else if (now >= _lookAt)
         {
-            _lookAt = now + FxMath.Range(0.38f, 0.75f);
+            bool first = _lookAt <= 0f;
+            _lookAt = now + (first ? 0.9f : FxMath.Range(0.5f, 0.95f));
             PickTarget(c.x, c.y);
+            if (first) { _bx = _lx = _tx; _by = _ly = _ty; _pinch = 0f; }
         }
-        if (first) { _cx = _tx; _cy = _ty; }
-        float k = MathF.Min(1f, dt * (locked ? 24f : 17f));
-        _cx += (_tx - _cx) * k;
-        _cy += (_ty - _cy) * k;
+        float k = MathF.Min(1f, dt * (locked ? 26f : 15f)), slow = MathF.Min(1f, dt * 5f);
+        _bx += (_tx - _bx) * k;
+        _by += (_ty - _by) * k;
+        _lx += (_bx - _lx) * slow;
+        _ly += (_by - _ly) * slow;
+        // 目玉が瞼の外へ出そうなら、瞼を引きずる
+        _lx = Math.Clamp(_lx, _bx - RollX, _bx + RollX);
+        _ly = Math.Clamp(_ly, _by - RollY, _by + RollY);
         // 据わっている時も、生き物の目の細かい震えを残す
-        float jx = 0.03f * MathF.Sin(now * 37f), jy = 0.02f * MathF.Sin(now * 29f + 1f), size = CastWide * (locked ? 0.8f : 1f), o = _eyeOpen * _eyeOpen * (3f - 2f * _eyeOpen);
-        _castT.localPosition = FxMath.V3(_cx - c.x + jx, _cy - c.y + jy, -0.01f);
-        _castT.localScale = FxMath.V3(size, size * (0.06f + 0.94f * o) * _red, 1f);
-        _castSr.color = FxMath.Rgba(1f, 0.16f, 0.07f, (locked ? 0.72f : 0.8f) * _red);
+        float jx = 0.02f * MathF.Sin(now * 37f), jy = 0.015f * MathF.Sin(now * 29f + 1f), a = MathF.Min(1f, _eyeOpen * 4f);
+        _ballT.localPosition = FxMath.V3(_bx - c.x + jx, _by - c.y + jy, -0.01f);
+        _lidT.localPosition = FxMath.V3(_lx - c.x, _ly - c.y, -0.02f);
+        _pinch = locked ? MathF.Min(1f, _pinch + dt / 0.12f) : MathF.Max(0f, _pinch - dt / 0.6f);
+        int pupil = _pinch > 0.6f ? 2 : _pinch > 0.15f ? 1 : 0;
+        if (pupil != _ballShown) { _ballShown = pupil; _ballSr.sprite = _ballArt[pupil]; }
+        float o = _eyeOpen * _eyeOpen * (3f - 2f * _eyeOpen);
+        int lid = Math.Clamp((int)(o * (LidFrames - 1) + 0.5f), 0, LidFrames - 1);
+        if (lid != _lidShown) { _lidShown = lid; _lidSr.sprite = _lidArt[lid]; }
+        if (a == _boardA) return;
+        _boardA = a;
+        _ballSr.color = FxMath.Rgba(1f, 1f, 1f, 0.72f * a);
+        _lidSr.color = FxMath.Rgba(1f, 1f, 1f, 0.96f * a);
     }
 
     private static void PickTarget(float x, float y)
@@ -266,11 +347,11 @@ internal static class HideShow
             var at = p.transform.position;
             if (MathF.Abs(at.x - x) > 5f || MathF.Abs(at.y - y) > 2.8f) continue;
             if (all.Count > 1 && MathF.Abs(at.x - ox) < 0.2f && MathF.Abs(at.y - oy) < 0.3f && seen == 0 && FxMath.Value < 0.6f) continue;
-            if (FxMath.Range(0f, ++seen) < 1f) { _tx = at.x; _ty = at.y - 0.1f; }
+            if (FxMath.Range(0f, ++seen) < 1f) { _tx = at.x; _ty = at.y; }
         }
     }
 
-    // 目と影が知らせてよい人: 自分の画面に映っている人だけ (壁の向こうや透明の人の居場所を、床の目や伸びた影で教えない)
+    // 目と影が知らせてよい人: 自分の画面に映っている人だけ (壁の向こうや透明の人の居場所を、巨大な目や伸びた影で教えない)
     private static readonly bool[] Seen = new bool[256];
     private static float _seenAt;
     private static void Look(float now)
@@ -434,6 +515,7 @@ internal static class HideShow
         Hearing.At("hide_caught", p, 14f, p.AmOwner ? 0.8f : 0.55f);
         if (p.AmOwner) ShipMotion.Tremble(0.75f);
         _lockId = p.PlayerId;
+        if (p.AmOwner && !Hide.HasLeaked(p.PlayerId)) _selfAt = Time.time; // 2 回目からは段が進まない
         for (int i = Grips.Count - 1; i >= 0; i--) if (Grips[i].Id == p.PlayerId) { if (Grips[i].Go) UnityEngine.Object.Destroy(Grips[i].Go); Grips.RemoveAt(i); }
         var art = CreepArt.Art();
         if (art == null) return;
@@ -469,60 +551,84 @@ internal static class HideShow
         }
     }
 
-    // ---- 残り: 画面の上の化物の目 ----
+    // ---- 残り: 画面の上に並ぶ化物の目 (残りの回数と同じ数だけ閉じている) と、その下の短い案内 ----
     private const int EyeFrames = 6;
+    private const float EyeSize = 0.78f, EyePop = 1.18f, EyeShake = 0.04f, EyeGap = 0.06f;
+    private sealed class Small { public SpriteRenderer R; public Transform T; public float K, Hit = -9f; public int Shown = -1; public bool Still; }
+    private static readonly List<Small> Eyes = new();
     private static GameObject _eyeGo;
-    private static SpriteRenderer _eyeSr, _eyeGlow;
     private static Sprite[] _eyeArt;
-    private static Sprite _glow;
-    private static float _eyeGone = -1f, _eyeFrom, _eyeK, _eyeWant, _eyeHit = -9f;
-    private static int _eyeShown = -1;
-    private static float _eyeStill;
+    private static int _eyeShown;                      // 開いている数
+    private static float _eyeGone = -1f, _eyeFrom, _selfAt = -9f, _size, _rowX, _rowY, _aspect;
+    private static bool _flying;
+    private static TMPro.TextMeshPro _cue;
+    private static string _cueText;
+    private static float _leakAt = -9f, _lookedAt = -9f;
+    private static bool _covered, _plays;
+    private static bool _leakMine;
+    private static int _leakLeft;
 
     // total 段のうち left 段が残っている
     internal static void SetLeft(int total, int left)
     {
-        if (!_eyeGo && !MakeEye()) return;
+        if (total <= 0) return;
+        if (!_eyeGo || Eyes.Count != total) { DropEye(); if (!MakeEyes(total)) return; }
         _eyeGone = -1f;
-        float want = total <= 0 ? 0f : left >= total ? 0f : 0.1f + 0.85f * (total - left) / total;
-        if (want > _eyeWant + 0.01f) _eyeHit = Time.time;
-        _eyeWant = want;
+        int open = Math.Clamp(total - left, 0, total);
+        if (open > _eyeShown)
+        {
+            _leakAt = Time.time;
+            _leakMine = Time.time - _selfAt < 0.8f;
+            _leakLeft = left;
+        }
+        Open(open);
     }
 
-    // 隠れる段が終わった: 見つかったなら見開き切り、席に着いたなら閉じて消える
+    private static void Open(int n)
+    {
+        for (int i = _eyeShown; i < n && i < Eyes.Count; i++) { Eyes[i].Hit = Time.time; Eyes[i].Still = false; }
+        _eyeShown = n;
+    }
+
+    // 隠れる段が終わった: 見つかったならぜんぶ見開き、席に着いたなら消える
     internal static void LeaveEye(bool found)
     {
         if (!_eyeGo) return;
-        if (found) _eyeHit = Time.time;
-        _eyeWant = found ? 1f : 0f;
+        if (found) Open(Eyes.Count);
+        _leakAt = -9f;
         _eyeGone = Time.time + (found ? 1.6f : 0.5f);
     }
 
-    private static bool MakeEye()
+    private static bool MakeEyes(int n)
     {
         _eyeArt ??= ButtonIcons.Frames("hide_eye", EyeFrames, 150f);
-        _eyeGo = _eyeArt == null ? null : FxRoot.NewHud("MrpHideEye");
+        _eyeGo = _eyeArt == null ? null : FxRoot.NewHud("MrpHideEye", 5);
         if (!_eyeGo) return false;
         _eyeFrom = Time.time;
-        _eyeK = _eyeWant = 0f;
-        _eyeShown = -1;
-        _eyeStill = 0f;
-        if (!_glow) _glow = FxSprites.Rect(48, 48, (x, y) => { float d = MathF.Max(0f, 1f - MathF.Sqrt(x * x + y * y) * 2f); return d * d; }, "MrpHideGlow");
-        _eyeGlow = Piece("glow", _glow, 0.01f, 32590);
-        _eyeGlow.transform.localScale = FxMath.V3(2.6f, 1.9f, 1f);
-        _eyeSr = Piece("eye", _eyeArt[0], 0f, 32600);
+        _eyeShown = 0;
+        _aspect = -1f;
+        for (int i = 0; i < n; i++)
+        {
+            var go = FxRoot.New("eye", _eyeGo.layer, _eyeGo.transform);
+            var r = go.AddComponent<SpriteRenderer>();
+            r.sortingOrder = 32600;
+            Eyes.Add(new Small { R = r, T = go.transform });
+        }
         return true;
     }
 
-    private static SpriteRenderer Piece(string name, Sprite s, float z, int order)
+    // 船内 = タスクの欄と右上のボタンの間・3D = 船体の棒の左。幅が足りない画面では 1 段下げる
+    private static void PlaceRow(float h, float w)
     {
-        var go = FxRoot.New(name, _eyeGo.layer, _eyeGo.transform);
-        go.transform.localPosition = FxMath.V3(0f, 0f, z);
-        go.transform.localScale = FxMath.V3(1f, 1f, 1f);
-        var r = go.AddComponent<SpriteRenderer>();
-        r.sprite = s;
-        r.sortingOrder = order;
-        return r;
+        float l = _flying ? -w + 0.15f : -w + 4.9f, r = _flying ? -3.05f : w - 2.65f, down = 0f;
+        if (r - l < 1.5f) { down = 0.95f; r = _flying ? -w + 2.9f : w - 0.15f; }
+        _size = MathF.Min(EyeSize, (r - l) / Eyes.Count);
+        _rowX = (l + r) * 0.5f;
+        // いちばん大きく跳ねた時でも、画面の上の端に触れない高さ
+        _rowY = h - EyeGap - EyeShake - _size * 0.5f * EyePop - down;
+        _eyeGo.transform.localPosition = FxMath.V3(_rowX, _rowY, -520f);
+        if (_cue) _cue.transform.localPosition = FxMath.V3(0f, -_size * 0.5f - 0.24f, 0f);
+        foreach (var e in Eyes) e.Still = false;
     }
 
     private static void TickEye(float dt)
@@ -530,31 +636,74 @@ internal static class HideShow
         if (!_eyeGo) return;
         float now = Time.time, a = FxMath.Clamp01((now - _eyeFrom) / 0.6f);
         if (_eyeGone >= 0f) { a = MathF.Min(a, FxMath.Clamp01(1f - (now - _eyeGone) / 0.6f)); if (now > _eyeGone + 0.6f) { DropEye(); return; } }
-        bool show = !MeetingHud.Instance && !FilmKit.On && !(MapBehaviour.Instance && MapBehaviour.Instance.IsOpen);
+        bool show = !MeetingHud.Instance && !FilmKit.On && !_covered;
         if (_eyeGo.activeSelf != show) _eyeGo.SetActive(show);
         if (!show) return;
         var hud = Vanilla.Hud;
-        float h = hud && hud.UICamera ? hud.UICamera.orthographicSize : 3f;
-        // 漏れた瞬間は、行き過ぎるほど開いてから、その段に落ち着く
-        float hit = FxMath.Clamp01(1f - (now - _eyeHit) / 0.7f), want = MathF.Min(1f, _eyeWant + 0.3f * hit * hit);
-        _eyeK += (want - _eyeK) * MathF.Min(1f, dt * (want > _eyeK ? 22f : 6f));
-        int f = Math.Clamp((int)(_eyeK * (EyeFrames - 1) + 0.5f), 0, EyeFrames - 1);
-        if (f != _eyeShown) { _eyeShown = f; _eyeSr.sprite = _eyeArt[f]; }
-        float s = 1f + 0.22f * hit * hit, shake = 0.05f * hit, still = Arena.Active ? -h : h;
-        if (hit <= 0f && a >= 1f && still == _eyeStill && MathF.Abs(want - _eyeK) < 0.002f) return; // 動きの無い間は書かない
-        _eyeStill = hit <= 0f && a >= 1f ? still : 0f;
-        // 3D では船体の棒の左・船内では画面の上の真ん中
-        _eyeGo.transform.localPosition = FxMath.V3((Arena.Active ? -3.95f : 0.45f) + shake * MathF.Sin(now * 71f), h - 0.62f + shake * MathF.Sin(now * 57f), -520f);
-        _eyeGo.transform.localScale = FxMath.V3(s, s, 1f);
-        _eyeSr.color = FxMath.Rgba(1f, 1f, 1f, a);
-        _eyeGlow.color = FxMath.Rgba(1f, 0.12f, 0.05f, a * (0.10f * _eyeShown + 0.35f * hit));
+        var ui = hud ? hud.UICamera : null;
+        float aspect = ui ? ui.aspect : 1.78f, h = ui ? ui.orthographicSize : 3f;
+        if (aspect != _aspect || _flying != Arena.Active) { _aspect = aspect; _flying = Arena.Active; PlaceRow(h, h * aspect); }
+        for (int i = 0; i < Eyes.Count; i++)
+        {
+            var e = Eyes[i];
+            if (e.Still && a >= 1f) continue; // 動きの無い間は書かない
+            // 開いた瞬間は行き過ぎるほど見開いてから、少し細める。見つかった時は見開いたまま
+            float hit = FxMath.Clamp01(1f - (now - e.Hit) / 0.7f), want = i >= _eyeShown ? 0.12f : _eyeGone >= 0f && _eyeShown == Eyes.Count ? 1f : 0.72f + 0.28f * hit;
+            e.K += (want - e.K) * MathF.Min(1f, dt * (want > e.K ? 20f : 6f));
+            int f = Math.Clamp((int)(e.K * (EyeFrames - 1) + 0.5f), 0, EyeFrames - 1);
+            if (f != e.Shown) { e.Shown = f; e.R.sprite = _eyeArt[f]; }
+            float s = _size * (1f + (EyePop - 1f) * hit * hit), shake = EyeShake * hit;
+            e.T.localPosition = FxMath.V3((i - (Eyes.Count - 1) * 0.5f) * _size + shake * MathF.Sin(now * 71f), shake * MathF.Sin(now * 57f), -0.001f * i);
+            e.T.localScale = FxMath.V3(s, s, 1f);
+            // まだ閉じている目は暗く沈めて、開いた数がひと目で分かるように (街の夜空の上では、沈めると見えなくなる)
+            float lum = i < _eyeShown || _flying ? 1f : 0.62f;
+            e.R.color = FxMath.Rgba(lum, lum, lum, a);
+            e.Still = hit <= 0f && a >= 1f && MathF.Abs(want - e.K) < 0.002f;
+        }
+        TickCue(now);
     }
+
+    // 次にどうするか。止まる合図は毎回・言葉の説明は初めの 2 回だけ
+    private const float LeakSec = 2.6f;
+    private static void TickCue(float now)
+    {
+        if (Battle.LocalIsAbyss) return;
+        string key = "", s = "";
+        if (_plays)
+        {
+            // 目が閉じてから、なぜ開いたかを伝える
+            if (_gazeLit) { key = "Hide.CueStop"; if (now - _leakAt < LeakSec) _leakAt = now; }
+            else if (now - _leakAt < LeakSec && _eyeGone < 0f) key = _leakMine ? "Hide.CueMoved" : "Hide.CueLeak";
+            else if (_phase == Phase.Count && _counts <= 2) key = "Hide.CueCount";
+            else if (_phase == Phase.Gaze && _counts <= 2 && now - _gazeAt > 0.7f && _eyeOpen <= 0f) key = "Hide.CueAway";
+        }
+        if (key == _cueKey && _leakLeft == _cueLeft) return;
+        _cueKey = key; _cueLeft = _leakLeft;
+        if (key != "") s = new Text(key).With("n", _leakLeft);
+        if (!_cue)
+        {
+            var src = Vanilla.Hud && Vanilla.Hud.TaskPanel ? Vanilla.Hud.TaskPanel.taskText : null;
+            if (!src || s == "") { _cueKey = ""; return; }
+            _cue = FlightHud.Label(src, _eyeGo.transform, FxMath.V3(0f, -_size * 0.5f - 0.24f, 0f), 5f, 0.4f, 2f, TMPro.TextAlignmentOptions.Top);
+            _cue.sortingOrder = 32600;
+            _cueText = null;
+        }
+        if (s == _cueText) return;
+        _cue.text = _cueText = s;
+        bool stop = key == "Hide.CueStop";
+        _cue.fontSize = stop ? 4.2f : 2f;
+        _cue.color = FxMath.Rgba(1f, 0.95f, 0.91f, 1f);
+    }
+    private static string _cueKey = "";
+    private static int _cueLeft;
 
     private static void DropEye()
     {
         if (_eyeGo) UnityEngine.Object.Destroy(_eyeGo);
-        _eyeGo = null; _eyeSr = _eyeGlow = null;
+        _eyeGo = null; _cue = null; _cueText = null; _cueKey = "";
+        Eyes.Clear();
+        _eyeShown = 0;
         _eyeGone = -1f;
-        _eyeWant = 0f;
+        _leakAt = -9f;
     }
 }

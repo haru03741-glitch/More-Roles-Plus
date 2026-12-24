@@ -16,7 +16,7 @@ internal static class BattleWarm
         "abyss_presence", "flight_turn_loop", "abyss_body", "abyss_turn", "flight_bank_1", "flight_bank_2", "abyss_bite", "abyss_bite_m",
         "abyss_quake_m", "grip_stop", "retreat_look",
         // 隠れる段
-        "hide_siren_up", "hide_alarm", "hide_siren_down", "hide_caught", "rite_roots_burst", "rite_orin",
+        "hide_siren_up", "hide_alarm", "hide_siren_down", "hide_caught", "hide_lid", "hide_breath", "rite_roots_burst", "rite_orin",
         // 戦い
         "abyss_charge", "abyss_beam", "abyss_beam_arc", "abyss_rage", "abyss_cut", "abyss_flinch", "hull_groan", "grip_lift", "grip_slide", "bloom_higan",
         "bloom_kiku", "bloom_sange", "rite_roots_crawl", "rite_curtain_fall", "rite_curtain_close", "rite_coffin_gather",
@@ -37,6 +37,7 @@ internal static class BattleWarm
         }
         for (int i = 0; i < 5; i++) Preload.Sound(Sounds[i]);
         CrewFlip.Warm("brace");
+        HideShow.Warm();
         ModelBank.Warm(0);
         ModelBank.Warm(1);
         ModelBank.Warm(ModelBank.Drone);

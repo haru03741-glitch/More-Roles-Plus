@@ -449,6 +449,12 @@ internal static unsafe class Hide
     private static bool Counts(PlayerControl p) =>
         PortKit.Alive(p) && p.PlayerId != Battle.AbyssId && p.PlayerId != Battle.SeatPid && !Captive.Is(p.PlayerId);
 
+    // もう 1 回漏らした人か (1 人が段を進めるのは 1 回だけ)
+    internal static bool HasLeaked(byte id) => id < 32 && (_mask & (1u << id)) != 0;
+
+    // 自分が隠れる側として遊んでいるか (囚われと死んだ人は、席にも着けず、動いても数えられない)
+    internal static bool LocalPlays => PlayerControl.LocalPlayer && Counts(PlayerControl.LocalPlayer);
+
     // 自分で動こうとしたか (水や揺れに流された分は数えない)
     internal static bool FakeMove; // 確かめ用: 動こうとしている扱いにする
     private static bool Moving(PlayerControl p)
@@ -756,9 +762,9 @@ internal static unsafe class Hide
             _notice = new TaskNotice(_noticeLife, new Color(1f, 0.45f, 0.4f));
             _noticeText = null;
         }
-        // 隠れている間に出すのは、始めの行き先だけ (止まる・動くは音と灯りで分かる)
+        // 隠れている間に出すのは、始めの行き先だけ (止まる・動くは、上の目の下に出す)
         bool show = !Arena.Active && (Chasing || FlightWire.Mono() - _t0 < TextSec + Walk);
-        string s = Chasing ? new Text("Hide.LineChase") : new Text("Hide.LineHidden");
+        string s = new Text(Chasing ? LocalPlays ? "Hide.LineChase" : "Hide.LineChaseIdle" : LocalPlays ? "Hide.LineHidden" : "Hide.LineHiddenIdle");
         if (s != _noticeText || !show) { _noticeText = s; _notice.Set(show, s); }
         else _notice.Keep(show);
     }
@@ -776,7 +782,7 @@ internal static unsafe class Hide
             : Chasing ? now - _chaseAt < 6.0 ? new Text("Hide.CapChase") : ""
             : now < _missUntil ? new Text("Hide.CapMiss")
             : now - _t0 < TextSec ? new Text("Hide.CapStart")
-            : now - _t0 >= SafeSec + Walk && now - _t0 < SafeSec + Walk + TextSec ? new Text("Hide.Cap") : "";
+            : now - _t0 >= SafeSec + Walk && now - _t0 < SafeSec + Walk + TextSec ? new Text(Left < Steps ? "Hide.CapSeek" : "Hide.Cap") : ""; // 灯りの揺らぎは、気配が 1 回漏れてから出る
         if (s != _captionText) _caption.text = _captionText = s;
     }
 
