@@ -28,7 +28,7 @@ public sealed class Sonar : RoleBase
     public static readonly BoolOpt ShareBroken = new("Sonar.ShareBroken", false);
 
     private sealed class Antenna { public Vector2 At; public SpriteRenderer Art; public bool Broken; }
-    private readonly List<Antenna> _antennas = new();
+    [Carry] private readonly List<Antenna> _antennas = new();
     private static readonly BodyKind AntennaKind = new("SonarAntenna", BodyMaterial.Metal, BodySize.Small, 0f, shared: false);
 
     public override void OnAssigned()
@@ -51,9 +51,18 @@ public sealed class Sonar : RoleBase
         var art = FloorPropArt.Place(Lifespan, at, "antenna");
         var ant = new Antenna { At = at, Art = art };
         _antennas.Add(ant);
-        Rewind.Undo(_ => _antennas.Remove(ant)); // 絵は置き物の側が消す
+        Rewind.Undo(_ => { _antennas.Remove(ant); if (ant.Art) Object.Destroy(ant.Art.gameObject); });
         Bodies.Prop(AntennaKind, art.transform, 0.2f, 0.25f); // 壊れると聞けなくなるので、当たっても火花だけ
         return true;
+    }
+
+    internal override void OnReattached()
+    {
+        foreach (var a in _antennas)
+        {
+            a.Art = FloorPropArt.Place(Lifespan, a.At, a.Broken ? "antenna_broken" : "antenna");
+            Bodies.Prop(AntennaKind, a.Art.transform, 0.2f, 0.25f);
+        }
     }
 
     // 自分の端末: アンテナの近くでキル

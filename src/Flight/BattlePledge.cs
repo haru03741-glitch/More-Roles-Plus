@@ -138,6 +138,8 @@ internal static class BattlePledge
     {
         if (!sender || !Battle.Active || !Asked.Contains(sender.PlayerId) || !PortKit.Alive(sender)) return;
         if (!Allied.Add(sender.PlayerId)) return;
+        byte who = sender.PlayerId;
+        Rewind.Undo(_ => { Allied.Remove(who); HostRecalc(); });
         Last = $"sided {sender.PlayerId}";
         Plugin.Logger.LogInfo($"pledge: {sender.PlayerId} sided with the monster");
         HostRecalc();
@@ -233,9 +235,20 @@ internal static class BattlePledge
 
     // ---- 本人 ----
 
+    private const byte NotBound = 255; // 時が戻った後: ホストは与するの答えを受けていない
+
     private static void OnBound(byte pid)
     {
         var lp = PlayerControl.LocalPlayer;
+        if (pid == NotBound)
+        {
+            // 答えが届くまでの間に境目が来て、手元だけ与したままになっていた: 答え直せるようにする
+            if (_local != Sided) return;
+            _local = None;
+            _endsAt = FlightWire.Mono() + 5.0;
+            DropButtons();
+            return;
+        }
         if (!lp || lp.PlayerId != pid || _local == Sided) return;
         _local = Sided;
         _endsAt = -1;
@@ -246,6 +259,8 @@ internal static class BattlePledge
     private static void Answer(bool yes)
     {
         if (_endsAt < 0) return;
+        double left = System.Math.Max(1.0, _endsAt - FlightWire.Mono());
+        Rewind.Undo(_ => { _local = None; _endsAt = FlightWire.Mono() + left; DropButtons(); }); // 答える前へ戻れば、答え直せる
         _endsAt = -1;
         DropButtons();
         if (!yes)
@@ -257,6 +272,17 @@ internal static class BattlePledge
         _local = Waiting;
         if (AmongUsClient.Instance.AmHost) HostAnswer(PlayerControl.LocalPlayer);
         else AnswerCall.Send(0);
+    }
+
+    // ホスト: 時が戻った後、聞いた人の画面をホストの控えに合わせる
+    internal static void HostRewound()
+    {
+        if (!Battle.Active) return;
+        foreach (var id in Asked)
+        {
+            var p = PortKit.ById(id);
+            if (p && !p.AmOwner && !Dev.Dummy.Owns(p)) BoundCall.Send(Allied.Contains(id) ? id : NotBound, p.OwnerId);
+        }
     }
 
     // 確かめ用 (本人): 窓のボタンを押したのと同じ道

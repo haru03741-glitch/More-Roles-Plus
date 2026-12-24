@@ -38,7 +38,7 @@ internal static class TimeRewind
     private static readonly bool[] InAnnex = new bool[Slots];   // 船の外の部屋 (格納庫など) にいた
     private static readonly int[] InVent = new int[Slots];      // 入っていたベントの番号 (-1 = 外)
     private static readonly float[] VRole = new float[Slots * RoleFloatsPer];
-    private static readonly IntPtr[] VRolePtr = new IntPtr[Slots];
+    private static readonly int[] VRoleKind = new int[Slots]; // 本編の役職の種類 (-1 = 無い)
     private static readonly int[] TaskN = new int[Slots];
     private static readonly uint[] TaskId = new uint[Slots * MaxTasks];
     private static readonly int[] TaskStep = new int[Slots * MaxTasks];
@@ -48,9 +48,8 @@ internal static class TimeRewind
     private static readonly byte[] TaskDataLen = new byte[Slots * MaxTasks];
     private static readonly byte[] TaskData = new byte[Slots * MaxTasks * MaxData];
     // ---- 全員 (能力と役職の値。並びは RoleState.All の順。人の数が変わったら古い記録は使わない) ----
-    private static readonly int[] Layout = new int[Slots];
-    private static int _layout;
-    private static int _layoutCount = -1;
+    private static readonly int[] Layout = new int[Slots]; // 役職とアドオンの並びの印。欄は並びの順なので、同じ並びの時だけ読める
+    private static readonly int[] RoleSeq = new int[Slots]; // 付け替えの通し番号 (RoleRewind)
     private static readonly int[] AbUses = new int[Slots * MaxAbilities];
     private static readonly float[] AbLeft = new float[Slots * MaxAbilities], AbEffect = new float[Slots * MaxAbilities];
     private static readonly long[] AbHostMs = new long[Slots * MaxAbilities];
@@ -88,21 +87,24 @@ internal static class TimeRewind
     internal static string LastNote = "-";
 
     // 合図 (ホスト → 全員): 戻す秒数 (ms)・生き返らせる人・倒れた体を片付ける抜けた人 (戻し先では生きていた)
+    // ・戻し先での役職の付け替えの通し番号 (これより後の付け替えを戻す)
     private readonly struct Go
     {
         public readonly ushort BackMs;
+        public readonly int RoleSeq;
         public readonly byte[] Revive, Gone;
-        public Go(ushort backMs, byte[] revive, byte[] gone) { BackMs = backMs; Revive = revive; Gone = gone; }
+        public Go(ushort backMs, int roleSeq, byte[] revive, byte[] gone) { BackMs = backMs; RoleSeq = roleSeq; Revive = revive; Gone = gone; }
     }
 
-    private static readonly RemoteCall<Go> GoCall = new("TimeRewind.Go2", Route.HostToAll,
+    private static readonly RemoteCall<Go> GoCall = new("TimeRewind.Go3", Route.HostToAll,
         (w, g) =>
         {
             w.Write(g.BackMs);
+            w.WritePacked(g.RoleSeq);
             WriteIds(w, g.Revive);
             WriteIds(w, g.Gone);
         },
-        r => new Go(r.ReadUInt16(), ReadIds(r), ReadIds(r)),
+        r => new Go(r.ReadUInt16(), r.ReadPackedInt32(), ReadIds(r), ReadIds(r)),
         (_, g) => Apply(g));
 
     private static void WriteIds(MessageWriter w, byte[] ids)
@@ -160,7 +162,10 @@ internal static class TimeRewind
         _poseNextMs = 0;
         _nextMs = 0;
         _tasksCount = -1;
-        _layoutCount = -1;
+        _lateSlot = -1;
+        // 逆再生の途中で会議になった: 端末ごとに違う所まで戻っていると役職が食い違うので、役職だけは戻しきる
+        if (_playing) Step("role changes", () => RoleRewind.RevertTo(_play.RoleSeq));
+        RoleRewind.Clear();
         Tasks.Clear();
         TaskInfos.Clear();
         for (int i = 0; i < MaxSystems; i++) Systems[i] = null;
@@ -196,6 +201,11 @@ internal static class TimeRewind
         {
             try { PendStep(now); }
             catch (Exception e) { _pend = PendNone; Plugin.Logger.LogError($"TimeRewind pending: {e}"); }
+        }
+        if (_lateSlot >= 0 && !_playing)
+        {
+            try { LateTasks(now); }
+            catch (Exception e) { _lateSlot = -1; Plugin.Logger.LogError($"TimeRewind tasks: {e}"); }
         }
         if (now < _nextMs) return;
         _nextMs = now + StepMs;
@@ -249,7 +259,7 @@ internal static class TimeRewind
     private static void CaptureVanillaRole(int s, PlayerControl lp)
     {
         var rb = lp.Data != null ? lp.Data.Role : null;
-        VRolePtr[s] = rb ? rb.Pointer : IntPtr.Zero;
+        VRoleKind[s] = rb ? (int)rb.Role : -1;
         if (!rb) return;
         int o = s * RoleFloatsPer;
         switch (rb.Role)
@@ -298,7 +308,7 @@ internal static class TimeRewind
     private static void RestoreVanillaRole(int s, PlayerControl lp)
     {
         var rb = lp.Data != null ? lp.Data.Role : null;
-        if (!rb || rb.Pointer != VRolePtr[s]) return;
+        if (!rb || (int)rb.Role != VRoleKind[s]) return;
         int o = s * RoleFloatsPer;
         switch (rb.Role)
         {
@@ -335,8 +345,7 @@ internal static class TimeRewind
         }
     }
 
-    // 自分のタスクの進み。タスクの一覧はサボタージュの修理のタスクが出入りした時だけ作り直す
-    private static void CaptureTasks(int s, PlayerControl lp)
+    private static void RefreshTasks(PlayerControl lp)
     {
         var list = lp.myTasks;
         int n = list != null ? list.Count : 0;
@@ -357,6 +366,12 @@ internal static class TimeRewind
                 TaskInfos.Add(lp.Data != null ? lp.Data.FindTaskById(t.Id) : null);
             }
         }
+    }
+
+    // 自分のタスクの進み。タスクの一覧はサボタージュの修理のタスクが出入りした時だけ作り直す
+    private static void CaptureTasks(int s, PlayerControl lp)
+    {
+        RefreshTasks(lp);
         int k = 0;
         for (int i = 0; i < Tasks.Count; i++)
         {
@@ -397,16 +412,8 @@ internal static class TimeRewind
     {
         var all = RoleState.All;
         var addons = RoleState.AllAddons;
-        // 並びが変わったら (人数だけでなく役職の型も) 古い記録の欄は使わない
-        int key = all.Count + addons.Count;
-        foreach (var x in all) key = key * 31 + x.GetType().GetHashCode();
-        foreach (var x in addons) key = key * 31 + x.GetType().GetHashCode();
-        if (key != _layoutCount)
-        {
-            _layoutCount = key;
-            _layout++;
-        }
-        Layout[s] = _layout;
+        Layout[s] = LayoutNow();
+        RoleSeq[s] = RoleRewind.Seq;
         int a = 0, f = 0;
         foreach (var role in all)
         {
@@ -430,6 +437,17 @@ internal static class TimeRewind
         int k = 0;
         foreach (var role in all) SaveTracked(role, s, ref k);
         foreach (var addon in addons) SaveTracked(addon, s, ref k);
+    }
+
+    // 並びが違えば (人数だけでなく、誰がどの役職かも) 古い記録の欄は使わない
+    private static int LayoutNow()
+    {
+        var all = RoleState.All;
+        var addons = RoleState.AllAddons;
+        int key = all.Count * 397 + addons.Count;
+        foreach (var x in all) key = (key * 31 + x.PlayerId) * 31 + x.GetType().GetHashCode();
+        foreach (var x in addons) key = (key * 31 + x.PlayerId) * 31 + x.GetType().GetHashCode();
+        return key;
     }
 
     private static void SaveTracked(Assignable a, int s, ref int k)
@@ -585,8 +603,9 @@ internal static class TimeRewind
         if (Flight.Battle.Active) seconds = Math.Min(seconds, Span);
         ushort back = (ushort)Math.Clamp((int)(seconds * 1000f), 0, 60000);
         HostLists(Environment.TickCount64 - back, out var revive, out var gone);
-        var go = new Go(back, revive, gone);
-        Flight.BattleRewind.HostSend(Find(Environment.TickCount64 - back));
+        int at = Find(Environment.TickCount64 - back);
+        var go = new Go(back, at >= 0 ? RoleSeq[at] : RoleRewind.Seq, revive, gone);
+        Flight.BattleRewind.HostSend(at);
         GoCall.Send(go);
         Apply(go); // 配る電文は送った本人 (ホスト) の手元では動かない
         // 水・火・減圧・物は壊した結果と同じ列で配り、全員が同じ刻みで戻す
@@ -714,9 +733,11 @@ internal static class TimeRewind
     {
         if ((++_abTick & 3) != 0) return; // 4 刻みに 1 回 (字の書き換えを減らす)
         int a = Find(t);
-        if (a < 0 || Layout[a] != _layout) return;
+        if (a < 0) return;
+        int layout = LayoutNow();
+        if (Layout[a] != layout) return;
         int newest = (_head - 1 + Slots) % Slots, b = (a + 1) % Slots;
-        bool hasB = a != newest && SlotMs[b] > SlotMs[a] && Layout[b] == _layout;
+        bool hasB = a != newest && SlotMs[b] > SlotMs[a] && Layout[b] == layout;
         float u = hasB ? Math.Clamp((t - SlotMs[a]) / (float)(SlotMs[b] - SlotMs[a]), 0f, 1f) : 0f;
         int i = 0;
         foreach (var role in RoleState.All)
@@ -745,6 +766,7 @@ internal static class TimeRewind
         Flight.BattleRewind.Show(t, Find(t));
         try { ShowAbilities(t); }
         catch (Exception e) { Plugin.Logger.LogError($"TimeRewind abilities: {e}"); } // 見せるだけなので逆再生は止めない
+        RoleRewind.PlayTo(t, _play.RoleSeq);
         RewindJournal.UndoAfter(t);
         foreach (var pid in _play.Gone)
         {
@@ -786,15 +808,26 @@ internal static class TimeRewind
         LastGone = g.Gone.Length;
         int s = _playSlot;
         if (s < 0 || SlotMs[s] != _playSlotMs) s = Find(_playStart - g.BackMs); // 逆再生の間の記録に枠を使われた
-        if (s < 0) { Flight.BattleRewind.End(false); return; }
+        if (s < 0) { Step("role changes", () => RoleRewind.RevertTo(g.RoleSeq)); Flight.BattleRewind.End(false); return; }
         LastSlotAgeMs = (int)(_playStart - SlotMs[s]);
+        PortKit.MarkUndone(SlotMs[s]);
+        UchuKit.MarkUndone(SlotMs[s]);
         Rewinds++;
+        // 役職を先に戻す (待ち時間・回数・役職の値は、戻った役職の欄へ入れる)。どこまで戻すかはホストの番号で決める
+        Step("role changes", () =>
+        {
+            RoleRewind.PlayTo(SlotMs[s], g.RoleSeq);
+            RoleRewind.RevertTo(g.RoleSeq);
+        });
         RewindJournal.UndoAfter(SlotMs[s]);
         Step("effects", () => StatusEffects.Rewound(now - SlotMs[s]));
         Step("self", () => RestoreSelf(s));
-        Step("roles", () => RestoreRoles(s, now - SlotMs[s]));
+        int rs = RolesSlot(s, g.RoleSeq);
+        Step("roles", () => RestoreRoles(rs, now - SlotMs[rs]));
         if (AmongUsClient.Instance.AmHost) Step("host", () => RestoreHost(s, now - SlotMs[s]));
         Step("battle", () => Flight.BattleRewind.End(true));
+        if (AmongUsClient.Instance.AmHost) Step("kin", Flight.BattleKin.HostRewound);
+        if (AmongUsClient.Instance.AmHost) Step("pledge", Flight.BattlePledge.HostRewound);
         NotifyRewound();
         Step("view", () => RewindPlayback.HideBornAfter(SlotMs[s]));
         // 戻した所より後の記録は無かったことになる
@@ -955,9 +988,44 @@ internal static class TimeRewind
         }
     }
 
+    // 配り直されたタスクを戻すと、本編がタスクの物を作り終わるまで数フレームかかる。揃ってから進みを入れる
+    private static int _lateSlot = -1;
+    private static long _lateUntil;
+
+    private static void LateTasks(long now)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (now > _lateUntil || !lp || MeetingHud.Instance) { _lateSlot = -1; return; }
+        RefreshTasks(lp);
+        if (!TasksReady(_lateSlot)) return;
+        int s = _lateSlot;
+        _lateSlot = -1;
+        RestoreTasks(s, lp);
+    }
+
+    // 記録の時のタスクが全部手元にあるか
+    private static bool TasksReady(int s)
+    {
+        for (int k = 0; k < TaskN[s]; k++)
+        {
+            uint id = TaskId[s * MaxTasks + k];
+            bool has = false;
+            foreach (var t in Tasks) if (t && t.Id == id) { has = true; break; }
+            if (!has) return false;
+        }
+        return true;
+    }
+
     private static void RestoreTasks(int s, PlayerControl lp)
     {
         Undone.Clear();
+        RefreshTasks(lp);
+        if (!TasksReady(s))
+        {
+            _lateSlot = s;
+            _lateUntil = Environment.TickCount64 + 3000;
+            return;
+        }
         int n = TaskN[s];
         for (int i = 0; i < Tasks.Count; i++)
         {
@@ -1006,10 +1074,24 @@ internal static class TimeRewind
         Flight.Battle.TasksRewound();
     }
 
+    // 役職の値を読む枠。枠は端末ごとの時刻で選ぶので、戻し先が付け替えの直前直後だと、替わる前後の反対側の枠になることがある。
+    // 戻した後の役職と同じ番号の、一番近い枠を使う
+    private static int RolesSlot(int s, int seq)
+    {
+        if (RoleSeq[s] == seq) return s;
+        int newest = (_head - 1 + Slots) % Slots, back = s, ahead = s;
+        for (int k = 0; k < 8; k++)
+        {
+            if (back != Oldest) { back = (back - 1 + Slots) % Slots; if (RoleSeq[back] == seq) return back; }
+            if (ahead != newest) { ahead = (ahead + 1) % Slots; if (RoleSeq[ahead] == seq) return ahead; }
+        }
+        return s;
+    }
+
     // 能力の回数・ボタン・役職の手元の値。ホストの確かめの時刻は戻した秒数ぶん後へずらす (経った時間を記録の時のままにする)
     private static void RestoreRoles(int s, long shiftMs)
     {
-        if (Layout[s] != _layout) return;
+        if (Layout[s] != LayoutNow()) { Plugin.Logger.LogWarning("TimeRewind: role layout differs, abilities not restored"); return; }
         int a = 0, f = 0;
         foreach (var role in RoleState.All)
         {

@@ -55,6 +55,15 @@ public static class RoleState
         role.PlayerId = p.PlayerId;
         role.Chance = proto.Chance;
         role.Count = proto.Count;
+        Enter(p, role, null);
+        // アドオンは役職の後 (役職の OnAssigned で作った物を前提にできるように)
+        AttachAddons(p, addonProtos, role.Lifespan);
+        Shown(p, role);
+    }
+
+    // kept = 時戻しで同じ実体を付け直す時の中身 (新しく付ける時は null)
+    private static void Enter(PlayerControl p, RoleBase role, object[] kept)
+    {
         ByPlayer[p.PlayerId] = role;
         Active.Add(role);
         Rules.TeamCount.Record(p.PlayerId, role);
@@ -66,10 +75,20 @@ public static class RoleState
         if (role.CanVent != null) Rules.GameRules.ApplyRoleVent(role);
         try { role.OnAssigned(); }
         catch (Exception e) { Plugin.Logger.LogError($"{role.Id}.OnAssigned: {e}"); }
+        if (kept != null) Reattached(role, kept);
         Abilities.OnAssigned(role);
         RoleFrame.OnAssigned(role);
-        // アドオンは役職の後 (役職の OnAssigned で作った物を前提にできるように)
-        AttachAddons(p, addonProtos, role.Lifespan);
+    }
+
+    private static void Reattached(Assignable a, object[] kept)
+    {
+        RoleFields.Refill(a, kept); // OnAssigned が入れた初めの値の上から
+        try { a.OnReattached(); }
+        catch (Exception e) { Plugin.Logger.LogError($"{a.Id}.OnReattached: {e}"); }
+    }
+
+    private static void Shown(PlayerControl p, RoleBase role)
+    {
         if (role.IsVanilla) RoleDisplay.OnAddonsOnly(p);
         else RoleDisplay.OnAssigned(role);
         if (Dev.DevGod.On) Dev.DevGod.Refresh();
@@ -87,52 +106,176 @@ public static class RoleState
         {
             var ap = Options.Registry.Addons.Find(x => x.Id == a.Id);
             if (ap != null) addonProtos.Add(ap);
-            RoleFrame.Remove(a);
-            ActiveAddons.Remove(a);
-            a.Lifespan?.Release();
         }
-        AddonsByPlayer[pid] = null;
+        Leave(p, proto is { CanKill: true });
+        if (proto == null) AssignAddonsOnly(p, addonProtos);
+        else Assign(p, proto, addonProtos);
+        Announce(p, old);
+    }
+
+    // 替えられた本人には、タスク欄の役職が黙って変わるだけにしない (サイドキックにされた・ジャッカルに上がったなど)
+    private static void Announce(PlayerControl p, RoleBase old)
+    {
+        var now = ByPlayer[p.PlayerId];
+        if (p.AmOwner && now is { IsVanilla: false } && now.Id != old?.Id)
+        {
+            PortKit.Flash(RoleDisplay.ParseColor(now.ShownColor));
+            PortKit.Notice(new Text("RoleState.Changed").With("role", now.ShownColoredName).ToString());
+        }
+        MatchLog.NoteRole(p.PlayerId);
+        Plugin.Logger.LogInfo($"role changed: {p.PlayerId} {old?.Id ?? "-"} -> {now?.Id ?? "-"}");
+    }
+
+    // その人の役職とアドオンを外す。willKill = 次の役職もキルできる
+    private static void Leave(PlayerControl p, bool willKill)
+    {
+        var old = ByPlayer[p.PlayerId];
+        Detach(p.PlayerId);
         if (old != null)
         {
-            RoleFrame.Remove(old);
-            Active.Remove(old);
-            ByPlayer[pid] = null;
-            old.Lifespan?.Release();
+            if (old.CanVent != null) Rules.GameRules.DropRoleVent(p);
             // キルできなくなる時は本編のキルボタンを外す (インポスターの土台は本編のまま)
             var rb = p.Data?.Role;
-            if (old.CanKill && proto is not { CanKill: true } && rb && !rb.IsImpostor)
+            if (old.CanKill && !willKill && rb && !rb.IsImpostor)
             {
                 rb.CanUseKillButton = false;
                 if (p.AmOwner && Vanilla.Hud) Vanilla.Hud.KillButton.ToggleVisible(false);
             }
         }
-        if (p.AmOwner)
+        if (!p.AmOwner) return;
+        Local = null;
+        Abilities.Clear();
+        KillAbility.Clear();
+        RoleDisplay.Clear();
+    }
+
+    // 一覧と購読から外して寿命を切る (抜けた人にも使う)
+    private static void Detach(byte pid)
+    {
+        foreach (var a in AddonsOf(pid).ToArray()) DetachAddon(a);
+        AddonsByPlayer[pid] = null;
+        if (ByPlayer[pid] is not { } old) return;
+        RoleFrame.Remove(old);
+        Active.Remove(old);
+        ByPlayer[pid] = null;
+        Release(old);
+    }
+
+    private static void DetachAddon(AddonBase a)
+    {
+        RoleFrame.Remove(a);
+        ActiveAddons.Remove(a);
+        Release(a);
+    }
+
+    // 寿命を切る。時戻しのいる試合では同じ実体を付け直すことがあるので、片付けで消される中身を残しておく
+    private static void Release(Assignable a)
+    {
+        var kept = TimeRewind.On ? RoleFields.Keep(a) : null;
+        a.Lifespan?.Release();
+        if (kept != null) RoleFields.Refill(a, kept);
+    }
+
+    // 時戻し (全員の端末で): 付け替えを 1 つ戻す
+    internal static void Revert(RoleRewind.Change c)
+    {
+        var p = PortKit.ById(c.Pid);
+        bool here = p && p.Data != null && !p.Data.Disconnected;
+        try
         {
-            Local = null;
-            Abilities.Clear();
-            KillAbility.Clear();
-            RoleDisplay.Clear();
+            GameEnd.ForgetImpostorCount();
+            if (ByPlayer[c.Pid] == c.Role && c.Role != null) DropAddedAddons(p, c, here); // アドオンが付いただけ: 役職には触らない
+            else if (here) Swap(p, c);
+            else Detach(c.Pid); // もう抜けた人: 並びだけを揃える (揃わないと、ほかの人の能力の控えが読めない)
         }
-        if (proto == null) AssignAddonsOnly(p, addonProtos);
-        else Assign(p, proto, addonProtos);
-        // 替えられた本人には、タスク欄の役職が黙って変わるだけにしない (サイドキックにされた・ジャッカルに上がったなど)
-        if (p.AmOwner && ByPlayer[pid] is { IsVanilla: false } now && now.Id != old?.Id)
+        finally
         {
-            PortKit.Flash(RoleDisplay.ParseColor(now.ShownColor));
-            PortKit.Notice(new Text("RoleState.Changed").With("role", now.ShownColoredName).ToString());
+            // 途中で失敗しても、一覧は控えのとおりにする (この端末だけ並びがずれると、以後の能力の控えも読めない)。
+            // 控えの後から付いた人 (体が遅れて届いたダミーなど) は後ろに残す
+            ByPlayer[c.Pid] = c.Role;
+            AddonsByPlayer[c.Pid] = c.Addons.Count > 0 ? new List<AddonBase>(c.Addons) : null;
+            var late = Active.Where(r => r.PlayerId != c.Pid && Array.IndexOf(c.Roles, r) < 0).ToArray();
+            var lateAddons = ActiveAddons.Where(a => a.PlayerId != c.Pid && Array.IndexOf(c.AllAddons, a) < 0).ToArray();
+            Active.Clear();
+            Active.AddRange(c.Roles);
+            Active.AddRange(late);
+            ActiveAddons.Clear();
+            ActiveAddons.AddRange(c.AllAddons);
+            ActiveAddons.AddRange(lateAddons);
         }
-        MatchLog.NoteRole(pid);
-        Plugin.Logger.LogInfo($"role changed: {pid} {old?.Id ?? "-"} -> {proto?.Id ?? "-"}");
+    }
+
+    private static void Swap(PlayerControl p, RoleRewind.Change c)
+    {
+        var was = ByPlayer[c.Pid];
+        Leave(p, c.Role is { CanKill: true });
+        if (c.Base is { } vanilla && !p.Data.IsDead && p.Data.Role && p.Data.Role.Role != vanilla) RoleManager.Instance.SetRole(p, vanilla);
+        if (c.Role != null) Reuse(p, c.Role);
+        foreach (var a in c.Addons) ReuseAddon(p, a, c.Role?.Lifespan ?? Match);
+        if (c.Role != null)
+        {
+            Abilities.OnAssigned(c.Role); // アドオンが足した能力のボタン
+            Shown(p, c.Role);
+        }
+        else RoleDisplay.OnAddonsOnly(p);
+        Announce(p, was);
+    }
+
+    private static void DropAddedAddons(PlayerControl p, RoleRewind.Change c, bool here)
+    {
+        foreach (var a in AddonsOf(c.Pid).ToArray())
+            if (!c.Addons.Contains(a)) DetachAddon(a);
+        var abilities = c.Role.Abilities;
+        for (int i = abilities.Count - 1; i >= c.Abilities; i--)
+        {
+            abilities[i].Button?.Drop();
+            abilities.RemoveAt(i);
+        }
+        if (!here || !p.AmOwner) return;
+        AddonsByPlayer[c.Pid] = c.Addons.Count > 0 ? new List<AddonBase>(c.Addons) : null;
+        RoleDisplay.Clear();
+        Shown(p, c.Role);
+    }
+
+    private static void Reuse(PlayerControl p, RoleBase role)
+    {
+        var kept = RoleFields.Keep(role);
+        var before = role.Abilities.ToArray();
+        RoleFields.ResetRest(role);
+        role.Abilities.Clear();
+        Enter(p, role, kept);
+        // 時戻しでも戻らない能力 (時戻しそのもの) は、外れる前の回数のまま
+        for (int i = 0; i < before.Length && i < role.Abilities.Count; i++)
+        {
+            if (!role.Abilities[i].KeepOnRewind) continue;
+            role.Abilities[i].RestoreUses(before[i].UsesLeft);
+            role.Abilities[i].HostLastMs = before[i].HostLastMs;
+            if (before[i].Button is { } b) role.Abilities[i].Button?.RewindTo(b.Left, 0f);
+        }
+    }
+
+    private static void ReuseAddon(PlayerControl p, AddonBase addon, Lifespan parent)
+    {
+        var kept = RoleFields.Keep(addon);
+        RoleFields.ResetRest(addon);
+        EnterAddon(p, addon, parent, kept);
     }
 
     // ホスト: その人の役職を替えて全員に配る (本編の土台の役職も合わせる)。proto = null で MRP の役職を外す
     public static void Change(PlayerControl p, RoleBase proto)
     {
         if (!p || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
+        if (TimeRewind.Playing) return; // 時が戻る途中の出来事は、起きなかったことになる
         var vanilla = p.Data?.Role;
-        if (proto != null && vanilla && !p.Data.IsDead && vanilla.Role != proto.BaseRole) p.RpcSetRole(proto.BaseRole, true);
+        RoleTypes? was = null;
+        if (proto != null && vanilla && !p.Data.IsDead && vanilla.Role != proto.BaseRole)
+        {
+            was = vanilla.Role;
+            p.RpcSetRole(proto.BaseRole, true);
+        }
         int idx = proto == null ? -1 : Options.Registry.Roles.IndexOf(proto);
-        ChangeCall.Send((p.PlayerId, idx));
+        ChangeCall.Send((p.PlayerId, idx, was));
+        RoleRewind.Note(p.PlayerId, was);
         Replace(p, proto);
     }
 
@@ -141,7 +284,7 @@ public static class RoleState
     {
         if (!p || proto == null || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
         int idx = Options.Registry.Addons.IndexOf(proto);
-        if (idx < 0) return;
+        if (idx < 0 || TimeRewind.Playing) return;
         AddAddonCall.Send((p.PlayerId, idx));
         Attach(p.PlayerId, idx);
     }
@@ -152,6 +295,7 @@ public static class RoleState
 
     private static void Attach(byte pid, int idx)
     {
+        RoleRewind.Note(pid, null);
         var p = GameData.Instance ? GameData.Instance.GetPlayerById(pid)?.Object : null;
         if (!p || idx < 0 || idx >= Options.Registry.Addons.Count) return;
         AttachAddons(p, new[] { Options.Registry.Addons[idx] }, ByPlayer[pid]?.Lifespan ?? Match);
@@ -163,10 +307,13 @@ public static class RoleState
     // 役職のクラスから設定画面の見本 (Registry の物) を引く
     public static RoleBase Proto<T>() where T : RoleBase => Options.Registry.Roles.Find(r => r is T);
 
-    private static readonly RemoteCall<(byte pid, int role)> ChangeCall = new("RoleState.Change", Route.HostToAll,
-        (w, m) => { w.Write(m.pid); w.WritePacked(m.role); }, r => (r.ReadByte(), r.ReadPackedInt32()),
+    // was = 替わる前の本編の役職 + 1 (0 = 本編の役職は替えていない)。受け手には本編の役職の RPC が先に届くので、ホストが控えて配る
+    private static readonly RemoteCall<(byte pid, int role, RoleTypes? was)> ChangeCall = new("RoleState.Change", Route.HostToAll,
+        (w, m) => { w.Write(m.pid); w.WritePacked(m.role); w.WritePacked(m.was is { } b ? (int)b + 1 : 0); },
+        r => (r.ReadByte(), r.ReadPackedInt32(), r.ReadPackedInt32() is var b && b > 0 ? (RoleTypes?)(b - 1) : null),
         (_, m) =>
         {
+            RoleRewind.Note(m.pid, m.was);
             var p = GameData.Instance ? GameData.Instance.GetPlayerById(m.pid)?.Object : null;
             var proto = m.role >= 0 && m.role < Options.Registry.Roles.Count ? Options.Registry.Roles[m.role] : null;
             // 試合中にホストが出したダミーは、体が動き出すまで客の一覧に無い (役職の方が先に届く)
@@ -187,30 +334,37 @@ public static class RoleState
         foreach (var ap in addonProtos)
         {
             var addon = (AddonBase)Activator.CreateInstance(ap.GetType());
-            addon.Player = p;
-            addon.PlayerId = p.PlayerId;
             addon.Chance = ap.Chance;
             addon.Count = ap.Count;
             addon.OnCrew = ap.OnCrew;
             addon.OnMadmate = ap.OnMadmate;
             addon.OnImpostor = ap.OnImpostor;
             addon.OnNeutral = ap.OnNeutral;
-            if (addon.NeedsMrpEnd) AnyNeutral = true;
-            (AddonsByPlayer[p.PlayerId] ??= new List<AddonBase>()).Add(addon);
-            ActiveAddons.Add(addon);
-            addon.Lifespan = parent.Child();
-            EventBinder.Bind(addon);
-            try { addon.OnAssigned(); }
-            catch (Exception e) { Plugin.Logger.LogError($"{addon.Id}.OnAssigned: {e}"); }
-            RoleFrame.OnAssigned(addon);
+            EnterAddon(p, addon, parent, null);
         }
         // アドオンが役職に足した能力のボタンを作る (作ってある物はそのまま)
         var owner = ByPlayer[p.PlayerId];
         if (owner != null) Abilities.OnAssigned(owner);
     }
 
+    private static void EnterAddon(PlayerControl p, AddonBase addon, Lifespan parent, object[] kept)
+    {
+        addon.Player = p;
+        addon.PlayerId = p.PlayerId;
+        if (addon.NeedsMrpEnd) AnyNeutral = true;
+        (AddonsByPlayer[p.PlayerId] ??= new List<AddonBase>()).Add(addon);
+        ActiveAddons.Add(addon);
+        addon.Lifespan = parent.Child();
+        EventBinder.Bind(addon);
+        try { addon.OnAssigned(); }
+        catch (Exception e) { Plugin.Logger.LogError($"{addon.Id}.OnAssigned: {e}"); }
+        if (kept != null) Reattached(addon, kept);
+        RoleFrame.OnAssigned(addon);
+    }
+
     internal static void Clear(bool gameEnded)
     {
+        RoleRewind.Reset();
         if (gameEnded && Active.Count > 0) Events<GameEndEvent>.Run(new GameEndEvent { Result = GameEnd.Last });
         foreach (var r in Active) ByPlayer[r.PlayerId] = null;
         foreach (var a in ActiveAddons) AddonsByPlayer[a.PlayerId] = null;

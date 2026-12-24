@@ -145,13 +145,20 @@ internal sealed class ModButton
         }
         else
         {
-            _button.SetCoolDown(0f, Cooldown);
+            ShowReady();
             Paint();
         }
     }
 
+    // 待ち時間の表示を消す。待ち時間 0 のボタンに 0 を渡すと、本編の割合が 0÷0 になって絵が消える
+    private void ShowReady() => _button.SetCoolDown(0f, Math.Max(Cooldown, 0.01f));
+
     // 時戻しで効果を打ち切っている最中か。終わりに何かが成り立つ能力 (塗り終わる・唱え終わる) は、OnEffectEnd の中でこれを見て成立させない
     internal static bool EndingByRewind { get; private set; }
+
+    // 寿命より先に外す
+    internal void Drop() => _drop?.Invoke();
+    private Action _drop;
 
     internal void RewindTo(float left, float effect)
     {
@@ -186,7 +193,7 @@ internal sealed class ModButton
             _button.SetDisabled();
             return;
         }
-        _button.SetCoolDown(0f, Cooldown);
+        ShowReady();
         Paint();
     }
 
@@ -231,9 +238,9 @@ internal sealed class ModButton
 
         var mb = new ModButton(b, cooldown, onClick) { _inGrid = inGrid, _ghost = ghost };
         All.Add(mb);
-        life.OnRelease(() =>
+        life.OnRelease(mb._drop = () =>
         {
-            All.Remove(mb);
+            if (!All.Remove(mb)) return;
             // 待ち時間の表示で複製されたマテリアルは GameObject と一緒には消えない
             if (b && b.graphic) UnityEngine.Object.Destroy(b.graphic.material);
             // Destroy は遅れて効くので、先に並びから外す (同じフレームの並べ直しが消えかけのボタンを読んで落ちる)
@@ -662,7 +669,7 @@ internal sealed class ModButton
             if (done)
             {
                 b._left = 0f;
-                b._button.SetCoolDown(0f, b.Cooldown);
+                b.ShowReady();
                 b.Paint();
                 b.UpdateHint();
             }

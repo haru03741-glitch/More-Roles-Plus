@@ -35,6 +35,7 @@ public sealed class Null : RoleBase
 
     public override void OnAssigned()
     {
+        if (IsLocal) Lifespan.OnRelease(() => StatusEffects.Hide("Null"));
         _gauge = AddAbility(new Ability(new Text("Null.Phase1"), "null_phase")
         {
             CooldownAtStart = false,

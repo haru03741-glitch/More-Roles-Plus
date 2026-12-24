@@ -49,6 +49,7 @@ public sealed partial class Ubiquitous : RoleBase
 
     // 飛んでいるドローン (自分の端末だけ)
     private GameObject _drone;
+    [Carry] private bool _out; // ドローンが出ている
     private readonly Tracked<Vector2> _droneAt = new(); // 時戻しで戻すドローンの位置 (本人の端末)
     private Rigidbody2D _body;
     private SpriteRenderer _rend;
@@ -120,7 +121,7 @@ public sealed partial class Ubiquitous : RoleBase
         Lifespan.OnRelease(() =>
         {
             if (!local) return;
-            DestroyDrone();
+            DestroyDrone(undo: false); // 役職ごと戻った時は OnReattached が作り直す
             Follow(null);
             foreach (var h in _herePoints ?? new SpriteRenderer[0]) if (h) Object.Destroy(h.gameObject);
         });
@@ -220,8 +221,14 @@ public sealed partial class Ubiquitous : RoleBase
             _light.AddComponent<MeshRenderer>().material.shader = src.LightCutawayMaterial.shader;
         }
         _droneAt.Value = at;
+        _out = true;
         FxRoot.TrackWorld(_drone);
         Rewind.Undo(_ => DestroyDrone()); // 呼ぶ前へ戻るとドローンは無くなる
+    }
+
+    internal override void OnReattached()
+    {
+        if (IsLocal && _out && !_drone && PortKit.Alive(Player)) CreateDrone(_droneAt.Value);
     }
 
     // 時戻しの後: 戻った位置へドローンを置く (逆再生の間は隠していたので、止まっていた羽音も鳴らし直す)
@@ -236,15 +243,16 @@ public sealed partial class Ubiquitous : RoleBase
     }
 
     // spinDown = 回転が落ちる音を鳴らす (自分で戻した時だけ。会議・死亡・試合の終わりでは鳴らさない)
-    private void DestroyDrone(bool spinDown = false)
+    private void DestroyDrone(bool spinDown = false, bool undo = true)
     {
+        _out = false;
         if (_operate != null && _operate.InEffect) _operate.EndEffect();
         RemoveFlyingBody();
         ShareGone();
         if (_drone)
         {
             Vector2 was = _drone.transform.position;
-            Rewind.Undo(_ => { if (!_drone && PortKit.Alive(Player)) CreateDrone(was); }); // 戻す前へ戻るとドローンが戻る
+            if (undo) Rewind.Undo(_ => { if (!_drone && PortKit.Alive(Player)) CreateDrone(was); }); // 戻す前へ戻るとドローンが戻る
             if (spinDown)
             {
                 Vector2 at = _drone.transform.position;

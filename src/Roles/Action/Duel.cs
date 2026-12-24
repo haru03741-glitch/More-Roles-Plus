@@ -246,7 +246,7 @@ internal static class Duel
     // vanish = 倒れる一撃で死体を残さない (突き落とすなど)
     internal static void HostSmash(PlayerControl attacker, PlayerControl v, int dmg, float snapMark = 0f, bool vanish = false)
     {
-        if (!attacker || !v) return;
+        if (!attacker || !v || PortKit.HostBarred) return;
         byte id = v.PlayerId;
         int left = HpOf(id);
         if (dmg < 0) dmg = 0;

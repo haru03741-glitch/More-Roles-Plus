@@ -46,12 +46,12 @@ public sealed class Scarlet : RoleBase, IGuessBlock
 
     // 恋人 (全員の端末で同じ)。値 = 本命か
     private readonly Dictionary<byte, bool> _lovers = new();
-    private byte _favorite = 255;
+    [Carry] private byte _favorite = 255;
     private readonly Tracked<float> _gauge = new(); // 本人の端末が数えて配る
     private int _warnSec = -1;
     private readonly Tracked<float> _grace = new(); // 本人の端末: 本命を決めるまでの残り
     private float _afterMeeting;
-    private int _leftCommand;
+    [Carry] private int _leftCommand;
     private float _shareIn = 0.5f;
     private float _progressGrace;
     private bool _inProgress;
@@ -113,7 +113,7 @@ public sealed class Scarlet : RoleBase, IGuessBlock
             if (!lp || lp.PlayerId == PlayerId || !IsLover(lp.PlayerId)) return null;
             return seen.PlayerId == lp.PlayerId || seen.PlayerId == PlayerId ? $"<color={Hex}>♡</color>" : null;
         });
-        if (PreAssignedLovers && AmongUsClient.Instance && AmongUsClient.Instance.AmHost) PortKit.After(0.5f, PreAssign);
+        if (PreAssignedLovers && !RoleRewind.Restoring && AmongUsClient.Instance && AmongUsClient.Instance.AmHost) PortKit.After(0.5f, PreAssign);
         if (IsLocal) Lifespan.OnRelease(() => { StatusEffects.Hide("Scarlet"); _arrows.Clear(); });
     }
 

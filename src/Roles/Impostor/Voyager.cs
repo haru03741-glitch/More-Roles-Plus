@@ -36,6 +36,16 @@ public sealed class Voyager : RoleBase
         // 潜伏の間も体はあるので水と粉に跡が残る。その代わり水の流れと外壁の穴の吸い出しに押されない
         CrewTraits.Set(PlayerId, CrewTraits.Trait.Trace, () => _diving);
         CrewTraits.Set(PlayerId, CrewTraits.Trait.Steady, () => _diving);
+        bool local = IsLocal;
+        Lifespan.OnRelease(() =>
+        {
+            bool was = _diving;
+            _diving = false; // 潜伏の途中で役職が替わっても、消えたままにしない
+            if (!local || !was) return;
+            MoveSpeed.Remove("VoyagerDive");
+            RestoreLooks();
+            Tint(false);
+        });
         AddAbility(new Ability(new Text("Voyager.Dive"), "voyager_dive")
         {
             Cooldown = () => DiveCooldown,

@@ -417,7 +417,7 @@ public sealed partial class Nova : RoleBase
         (sender, m) => { if (RoleState.Of(sender) is Nova n && n.AcceptFire()) OnFire(n, m.angle, m.level); });
 
     // 受けた側の端末で: 待ち時間より明らかに早い溜め・発射は無視する
-    private float _lastFireAt = -999f;
+    [Carry] private float _lastFireAt = -999f;
 
     private bool AcceptCharge() => Time.time - _lastFireAt >= Cooldown * 0.5f || Dev.DevCooldown.Zero;
 
@@ -532,7 +532,7 @@ public sealed partial class Nova : RoleBase
         UchuKit.Every(() =>
         {
             if (Time.time >= end) return false;
-            if (p && PortKit.Alive(p) && !MeetingHud.Instance && ShipStatus.Instance) return true;
+            if (!PortKit.Undone && p && PortKit.Alive(p) && !MeetingHud.Instance && ShipStatus.Instance) return true;
             if (p) NovaFx.CutBeam(p);
             if (mine) MoveSpeed.Remove("NovaCharge");
             return false;
@@ -549,7 +549,7 @@ public sealed partial class Nova : RoleBase
         var puppets = new System.Collections.Generic.HashSet<byte>();
         UchuKit.Every(() =>
         {
-            if (!PortKit.Alive(invoker) || MeetingHud.Instance || !ShipStatus.Instance) return false;
+            if (PortKit.Undone || !PortKit.Alive(invoker) || MeetingHud.Instance || !ShipStatus.Instance) return false;
             float now = Time.time;
             if (now >= end) return false;
             if (now < next) return true;

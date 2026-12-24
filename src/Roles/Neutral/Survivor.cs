@@ -27,7 +27,7 @@ public sealed class Survivor : RoleBase
     public static readonly FloatOpt ScatterTime = new("Survivor.ScatterTimer", 25f, 5f, 120f, 2.5f, "s") { When = () => ScatterOn };
 
     // ベストを脱ぐ時刻 (各端末の Time.time・全員の端末で持つ。判定に使うのはホストの値)
-    private float _vestUntil;
+    [Carry] private float _vestUntil;
 
     public override bool AlsoWins(GameResult result) => Player && (!Player.Data.IsDead || Captive.Is(PlayerId));
 
@@ -149,8 +149,8 @@ public sealed class Survivor : RoleBase
     }
 
     // ホストが受け付けたベストの回数と時刻 (待ち時間と回数を守らない送り主の分は捨てる)
-    private int _worn;
-    private float _wornAt = -999f;
+    [Carry] private int _worn;
+    [Carry] private float _wornAt = -999f;
 
     private void WearFromRemote()
     {

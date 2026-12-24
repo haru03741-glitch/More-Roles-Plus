@@ -58,7 +58,9 @@ public sealed class Alchemist : RoleBase
         });
         RubbleBlocks.Keepers++; // 瓦礫の塊の絵を床に焼かずに残す (使うと消える)
         Lifespan.OnRelease(() => RubbleBlocks.Keepers--);
-        if (IsLocal) ShowCount();
+        if (!IsLocal) return;
+        ShowCount();
+        Lifespan.OnRelease(() => StatusEffects.Hide("Alchemist"));
     }
 
     // 自分: 使える瓦礫とふさげる穴を手元で確かめてからホストへ頼む (無ければ待ち時間を使わない)

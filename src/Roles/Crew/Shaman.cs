@@ -32,9 +32,9 @@ public sealed class Shaman : RoleBase
     private WorldArrow _arrow;
     private Vector2 _castAt;
     private bool _casting, _failed;
-    private string _pending;                          // 降霊が成功した時点で決めた結果 (次の会議で見せる)
+    [Carry] private string _pending;                          // 降霊が成功した時点で決めた結果 (次の会議で見せる)
     private readonly List<string> _marks = new();     // 今までの結果の短い形 (会議の間、自分の名札の横に出し続ける)
-    private string _pendingMark;
+    [Carry] private string _pendingMark;
     private Ability _ability;
 
     public override void OnAssigned()

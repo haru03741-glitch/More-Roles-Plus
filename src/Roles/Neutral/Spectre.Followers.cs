@@ -22,7 +22,7 @@ public sealed class SpectreFollower : RoleBase, ISpectreTeam
     public static readonly BoolOpt ShowDishesOnMap = new("SpectreFollower.ShowDishesOnMap", true);
 
     public override bool? CanVent => Vent;
-    public byte SpectreId { get; set; } = 255;
+    [Carry] public byte SpectreId { get; set; } = 255;
     private Spectre MySpectre => SpectreId == 255 ? null : RoleState.Of(SpectreId) as Spectre;
     private Ability _eat;
 
@@ -70,7 +70,7 @@ public sealed class SpectreImmoralist : RoleBase, ISpectreTeam
     public static readonly BoolOpt ShowKillFlash = new("SpectreImmoralist.ShowKillFlash", true);
 
     public override bool? CanVent => Vent;
-    public byte SpectreId { get; set; } = 255;
+    [Carry] public byte SpectreId { get; set; } = 255;
     private Spectre MySpectre => SpectreId == 255 ? null : RoleState.Of(SpectreId) as Spectre;
     private Ability _place, _remove;
     private int _placing = -1;

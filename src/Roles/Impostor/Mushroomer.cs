@@ -34,7 +34,7 @@ public sealed class Mushroomer : RoleBase
     public static readonly BoolOpt ActiveUsedMushroom = new("Mushroomer.ActiveUsedMushroom", true);
 
     private Ability _plant;
-    private readonly List<Mushroom> _nextTurn = new();
+    [Carry] private readonly List<Mushroom> _nextTurn = new();
 
     public override void OnAssigned()
     {

@@ -72,7 +72,7 @@ public sealed class Abyss : RoleBase
     internal static bool AnyInMatch => All.Count > 0;
     private static readonly List<(byte id, Vector2 at)> SiteBuf = new();
 
-    private int _needed;
+    [Carry] private int _needed;
     private Ability _riteAbility;
 
     // 儀式 (全員の端末で同じ)
@@ -80,7 +80,7 @@ public sealed class Abyss : RoleBase
     private float _riteEnds;       // Time.time
     private float _riteDelay;      // 会場の中の爆発で遅れた秒の合計 (全員の端末で同じ・Delay で足す)
     private float _hostDelayAt = -10f, _hostDelayRecent; // ホスト: 最後に遅れを送った時刻と、その前後 DelayInFlight 秒に送った合計
-    private bool _riteBlocked;     // 引き剥がされた・自分でやめた後、次の会議が終わるまで儀式はできない
+    [Carry] private bool _riteBlocked;     // 引き剥がされた・自分でやめた後、次の会議が終わるまで儀式はできない
     private float _peel;           // 綱引きの目盛り (0 = 根付いている・1 = 剥がれる)
     private int _peelCount;
     private uint _peelMask;        // 掴んでいる人 (全員の端末で同じ・体の姿勢と根の束を出す)
@@ -232,7 +232,7 @@ public sealed class Abyss : RoleBase
         FuneralHall.Register();
         FuneralHall.OnOpenClose(OnHallOpened, OnHallClosed);
         // 会場の設えを決めて、全員に絵を先に読ませる (役職が全員へ配り終わってから)
-        if (AmongUsClient.Instance.AmHost)
+        if (AmongUsClient.Instance.AmHost && !RoleRewind.Restoring)
             PortKit.After(2f, () =>
             {
                 if (All.Count == 0) return;
@@ -390,7 +390,7 @@ public sealed class Abyss : RoleBase
     }
 
     // 化物が倒された後: 生贄も儀式も使えず、普通のキルを持つインポスターになる
-    private bool _spent;
+    [Carry] private bool _spent;
     public bool Spent => _spent;
 
     private static void OnBattleEnded(Flight.Battle.EndReason why, byte abyss)
@@ -432,7 +432,16 @@ public sealed class Abyss : RoleBase
     // 本人がやめた (全員の端末で): 次の会議が終わるまで始め直せない。儀式の間は会議を開けないので、始めてはやめるのを繰り返させない
     private static void Quit(PlayerControl p)
     {
-        if (RoleState.Of(p) is Abyss a && a._rite) a._riteBlocked = true;
+        if (RoleState.Of(p) is Abyss a && a._rite) a.BlockRite();
+    }
+
+    // 始め直せなくする。始める前へ時が戻れば、また始められる
+    private void BlockRite()
+    {
+        bool was = _riteBlocked;
+        float stun = _stunUntil;
+        Rewind.Undo(_ => { _riteBlocked = was; _stunUntil = stun; });
+        _riteBlocked = true;
     }
 
     private static void SetRite(PlayerControl p, bool on)
@@ -604,7 +613,7 @@ public sealed class Abyss : RoleBase
         // 呑まれた姿のまま抜け殻になる (戦いの始まりが届くまで姿勢を保つ)
         a._kneelUntil = Time.time + 3f;
         a._peelers.Clear();
-        a._riteBlocked = true;
+        a.BlockRite();
         StopLocalPeel(id);
         Hearing.Self("hall_orin", 0.8f);
         PortKit.Notice(new Text("Abyss.RiteDone").ToString());
@@ -753,7 +762,7 @@ public sealed class Abyss : RoleBase
         a._rite = false;
         RefreshRiteOn();
         a._peelers.Clear();
-        a._riteBlocked = true;
+        a.BlockRite();
         StopLocalPeel(id);
         Annex.HostShut();
         a.Rip(mask);

@@ -22,8 +22,8 @@ public sealed class FakeJester : RoleBase
     public static readonly IntOpt AwakenMeetings = new("FakeJester.AwakenMeetings", 3, 3, 5);
     public static readonly BoolOpt AdditionalWin = new("FakeJester.AdditionalWin", true);
 
-    private int _meetings;
-    private bool _awake, _revealed;
+    [Carry] private int _meetings;
+    [Carry] private bool _awake, _revealed;
 
     // 試合の中で、まだ自覚していない (設定画面の見本と試合の終わりの後は本当の名前)
     private bool Disguised => Player && !_awake && !_revealed;
@@ -42,7 +42,18 @@ public sealed class FakeJester : RoleBase
         PortKit.Notice(new Text("FakeJester.Awaken").ToString());
         PortKit.Flash(RoleDisplay.ParseColor(Color), 0.8f);
         RoleDisplay.Relabel(this);
+        ShowAwake();
+    }
+
+    private void ShowAwake()
+    {
         StatusEffects.ShowUntil("FakeJester", new Text("FakeJester.AwakenedLabel"), Color, Text.Raw(""));
+        Lifespan.OnRelease(() => StatusEffects.Hide("FakeJester"));
+    }
+
+    internal override void OnReattached()
+    {
+        if (IsLocal && _awake) ShowAwake();
     }
 
     private void OnGameEnd(GameEndEvent e) => _revealed = true;

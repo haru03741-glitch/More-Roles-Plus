@@ -79,7 +79,8 @@ public sealed class Jackal : RoleBase
         {
             if (r is not Sidekick || !PortKit.Alive(r.Player)) continue;
             if (Promoted.Count == 0) RoleState.Match.OnRelease(Promoted.Clear);
-            Promoted.Add(r.PlayerId);
+            byte up = r.PlayerId;
+            if (Promoted.Add(up)) Rewind.Undo(_ => Promoted.Remove(up));
             if (AmongUsClient.Instance.AmHost) RoleState.Change(r.Player, RoleState.Proto<Jackal>());
             return; // 上げるのは 1 人だけ
         }

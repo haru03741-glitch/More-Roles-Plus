@@ -21,6 +21,7 @@ internal static class GhostRoles
 
     private static void Give(byte id)
     {
+        if (TimeRewind.Playing) { PortKit.After(0.5f, () => Give(id)); return; } // 生き返るかが決まってから
         var p = PortKit.ById(id);
         if (!p || p.Data == null || !p.Data.IsDead || p.Data.Disconnected) return;
         var role = RoleState.Of(p);

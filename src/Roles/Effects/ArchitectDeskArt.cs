@@ -120,6 +120,16 @@ internal static class ArchitectDeskArt
         return true;
     }
 
+    // 外れた構築士が時戻しで付け直された: 同じ台の絵を作り直す (壊れていた台は残骸なしの空の番号のまま)
+    internal static bool Rebuild(Handle h)
+    {
+        if (h.Broken) return false;
+        h.Hits = 0;
+        if (!Build(h)) return false;
+        Live.Add(h);
+        return true;
+    }
+
     internal static void Remove(Handle h)
     {
         if (h == null) return;

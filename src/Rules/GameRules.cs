@@ -101,6 +101,23 @@ public static class GameRules
         if (mrp.CanVent is not bool can || !p || p.Data == null) return;
         var role = p.Data.Role;
         if (!role || RoleManager.IsGhostRole(role.Role)) return;
+        SetVent(p, role, can);
+    }
+
+    // ベントの可否を決めていた役職が試合の途中で外れた: 本編の役職の初めの値へ戻す (残すと、替わった後のクルーがベントに入れる)
+    internal static void DropRoleVent(PlayerControl p)
+    {
+        var role = p && p.Data != null ? p.Data.Role : null;
+        if (!role || RoleManager.IsGhostRole(role.Role)) return;
+        bool can = role.IsImpostor;
+        foreach (var r in RoleManager.Instance.AllRoles)
+            if (r && r.Role == role.Role) { can = r.CanVent; break; }
+        SetVent(p, role, can);
+        OnRoleSet(p); // 全員がベントを使えるルール
+    }
+
+    private static void SetVent(PlayerControl p, RoleBehaviour role, bool can)
+    {
         role.CanVent = can;
         if (!p.AmOwner) return;
         var hud = Vanilla.Hud;

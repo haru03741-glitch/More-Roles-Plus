@@ -30,12 +30,12 @@ public sealed partial class Samurai
     private const float LungeSpeed = 7f, LungeTime = 0.07f;
 
     // 自分の端末の値
-    private float _ki = KiMax, _kiT = -1f;
+    [Carry] private float _ki = KiMax, _kiT = -1f;
     private float _spentUntil = -10f;
     private float _moveX, _moveY;
     private bool _moving;
     // ホストと他人の端末の見積もり (振った姿と尽きた知らせから)
-    private float _hostKi = KiMax, _hostKiT = -1f;
+    [Carry] private float _hostKi = KiMax, _hostKiT = -1f;
 
     // 自分のサムライ (毎フレームの入力はこれだけ見る)
     private static Samurai _local;

@@ -20,7 +20,7 @@ public sealed class Waraningyou : RoleBase
     public static readonly IntOpt DefaultVote = new("Waraningyou.DefaultVote", 0, 0, 15);
     public static readonly BoolOpt AllowSkip = new("Waraningyou.AllowSkip", false);
 
-    private int _stored = -1;   // 貯めた票 (全員の端末で同じ。-1 = まだ初期値を入れていない)
+    [Carry] private int _stored = -1;   // 貯めた票 (全員の端末で同じ。-1 = まだ初期値を入れていない)
     private bool _cursed;       // この会議で呪った
 
     private int Stored => _stored < 0 ? DefaultVote : _stored;

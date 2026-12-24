@@ -34,9 +34,12 @@ public sealed class Anchor : RoleBase
     private readonly List<Vector2> _anchors = new(); // 全員の端末で同じ
     private bool _picking;                            // 自分の端末: 幻聴で地図を開いている
     private readonly List<SpriteRenderer> _pins = new();
+    private readonly List<SpriteRenderer> _arts = new(); // _anchors と同じ並び
 
     public override void OnAssigned()
     {
+        var pins = _pins;
+        Lifespan.OnRelease(() => { foreach (var pin in pins) if (pin) Object.Destroy(pin.gameObject); });
         AddAbility(new Ability(new Text("Anchor.Place"), "anchor_anchor")
         {
             Cooldown = () => PlaceCooldown,
@@ -81,17 +84,34 @@ public sealed class Anchor : RoleBase
         _anchors.Add(at);
         Rewind.Undo(_ => Unplace(at));
         CrewTraits.AddHold(at); // 重い錨: そばの人は掴まって、水の流れと吸い出しに押されない
-        Bodies.Prop(AnchorKind, FloorPropArt.Place(Lifespan, at, "anchor").transform, 0.05f, 0.3f); // 重い錨は当たっても火花だけ
+        Show(at);
         MoreRolesPlus.Fx.Hearing.At("anchor_drop", at.x, at.y, 8f, 0.7f, Player);
         Notify(at);
     }
 
-    // 置く前へ時を戻した: 数と地図のピンも戻す (絵と掴まる所は置き物の側が消す)
+    private void Show(Vector2 at)
+    {
+        var art = FloorPropArt.Place(Lifespan, at, "anchor");
+        _arts.Add(art);
+        Bodies.Prop(AnchorKind, art.transform, 0.05f, 0.3f); // 重い錨は当たっても火花だけ
+    }
+
+    internal override void OnReattached()
+    {
+        foreach (var at in _anchors) Show(at);
+    }
+
+    // 置く前へ時を戻した: 数と絵と地図のピンも戻す (掴まる所は CrewTraits が消す)
     private void Unplace(Vector2 at)
     {
         int i = _anchors.LastIndexOf(at);
         if (i < 0) return;
         _anchors.RemoveAt(i);
+        if (i < _arts.Count)
+        {
+            if (_arts[i]) Object.Destroy(_arts[i].gameObject);
+            _arts.RemoveAt(i);
+        }
         if (i >= _pins.Count) return;
         if (_pins[i]) Object.Destroy(_pins[i].gameObject);
         _pins.RemoveAt(i);

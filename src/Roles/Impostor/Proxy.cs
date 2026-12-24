@@ -24,7 +24,7 @@ public sealed class Proxy : RoleBase
         new Text("Proxy.FollowDeath.None"), new Text("Proxy.FollowDeath.Proxy"), new Text("Proxy.FollowDeath.Monitor"), new Text("Proxy.FollowDeath.Either"));
 
     // 相方 (全員の端末で同じ。255 = まだいない)
-    internal byte Partner = 255;
+    [Carry] internal byte Partner = 255;
 
     public override void OnAssigned()
     {
@@ -40,7 +40,7 @@ public sealed class Proxy : RoleBase
             },
         });
         // ホスト: 配られた時に相方を作る (交換で替わった時はすぐ相方が決まるので作らない)
-        if (AmongUsClient.Instance.AmHost)
+        if (AmongUsClient.Instance.AmHost && !RoleRewind.Restoring)
         {
             byte me = PlayerId;
             PortKit.After(1f, () => MakePartner(me));
@@ -60,6 +60,7 @@ public sealed class Proxy : RoleBase
 
     private static void MakePartner(byte proxy)
     {
+        if (TimeRewind.Playing) { PortKit.After(0.5f, () => MakePartner(proxy)); return; }
         if (RoleState.Of(proxy) is not Proxy p || p.Partner != 255) return;
         var pool = RoleState.All.Where(r => r.PlayerId != proxy && UchuKit.TrueCrew(r.Player) && PortKit.Alive(r.Player) && r is not Monitor).ToList();
         if (pool.Count == 0) return;

@@ -38,7 +38,7 @@ public sealed class Madmate : RoleBase
 
     public override void OnAssigned()
     {
-        if (IsLocal && KnowImpostors && SpecialTasks)
+        if (IsLocal && KnowImpostors && SpecialTasks && !RoleRewind.Restoring)
             PortKit.After(0.5f, () =>
             {
                 if (RoleState.Local == this) SnrKit.AssignOwnTasks(SpecialCommon, SpecialShort, SpecialLong);

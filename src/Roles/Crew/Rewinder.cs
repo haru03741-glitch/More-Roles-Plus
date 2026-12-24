@@ -23,7 +23,7 @@ public sealed class Rewinder : RoleBase
     private const float CooldownSlack = 1.5f; // ホストが待ち時間を確かめる時の通信の遅れの分 (秒)
 
     private Ability _rewind;
-    private int _hostUsed;
+    [Carry] private int _hostUsed;
 
     public override void OnAssigned()
     {

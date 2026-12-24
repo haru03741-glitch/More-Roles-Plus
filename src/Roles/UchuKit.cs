@@ -10,7 +10,7 @@ namespace MoreRolesPlus.Roles;
 // Uchu から移した役職で共通に使う物
 public static class UchuKit
 {
-    private static readonly List<Func<bool>> Ticks = new();
+    private static readonly List<Loop> Ticks = new();
     private static object _match;
 
     // 自分の端末で毎 FixedUpdate に呼ぶ。false を返すと止まる。試合が終わると捨てる
@@ -21,15 +21,29 @@ public static class UchuKit
             _match = RoleState.Match;
             RoleState.Match.OnRelease(() => { Ticks.Clear(); _match = null; });
         }
-        Ticks.Add(tick);
+        Ticks.Add(new Loop { Tick = tick, Ms = Environment.TickCount64 });
+    }
+
+    private sealed class Loop
+    {
+        public Func<bool> Tick;
+        public long Ms;     // 始めた時刻
+        public bool Undone; // 時戻しで、始めた出来事ごと無かったことになった (PortKit.Undone)
+    }
+
+    // 時が ms まで戻った: それより後に始まった物に印を付ける
+    internal static void MarkUndone(long ms)
+    {
+        foreach (var l in Ticks) if (l.Ms > ms) l.Undone = true;
     }
 
     internal static void Tick()
     {
-        for (int i = Ticks.Count - 1; i >= 0; i--)
+        for (int i = Ticks.Count - 1; i >= 0 && !TimeRewind.Playing; i--) // 逆再生の間は時が進まない
         {
             bool keep;
-            try { keep = Ticks[i](); }
+            var loop = Ticks[i];
+            try { keep = PortKit.RunUndone(loop.Undone, loop.Tick); }
             catch (Exception e) { Plugin.Logger.LogError($"UchuKit.Every: {e}"); keep = false; }
             if (!keep && i < Ticks.Count) Ticks.RemoveAt(i);
         }

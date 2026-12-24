@@ -44,8 +44,29 @@ public static class SnrKit
         }
         var ids = new byte[list.Count];
         for (int i = 0; i < ids.Length; i++) ids[i] = list[i];
-        TasksCall.Send(ids);
-        SetTasks(lp, ids);
+        // 配り直す前へ時を戻したら、前のタスク (終えた印ごと) に戻す。進みの途中は時戻しの控えが入れる
+        var old = lp.Data.Tasks;
+        if (Rewind.Recording && old != null && !RoleRewind.Restoring)
+        {
+            var wasIds = new byte[old.Count];
+            var done = new byte[old.Count];
+            for (int i = 0; i < wasIds.Length; i++) { wasIds[i] = KindOf(lp, old[i]); done[i] = (byte)(old[i].Complete ? 1 : 0); }
+            Rewind.Undo(_ =>
+            {
+                TasksCall.Send((wasIds, done));
+                SetTasks(PlayerControl.LocalPlayer, wasIds, done);
+            });
+        }
+        TasksCall.Send((ids, new byte[0]));
+        SetTasks(lp, ids, new byte[0]);
+    }
+
+    // タスクの種類。ホストから同期された印 (TaskInfo) には種類が入っていない (0 になる) ので、手元のタスクの物から読む
+    private static byte KindOf(PlayerControl lp, NetworkedPlayerInfo.TaskInfo info)
+    {
+        foreach (var t in lp.myTasks)
+            if (t && t.Id == info.Id && t.TryCast<NormalPlayerTask>() is { } own) return (byte)own.Index;
+        return info.TypeId;
     }
 
     // 本編の設定のタスクの数で配り直す
@@ -66,13 +87,18 @@ public static class SnrKit
         ship.AddTasksFromList(ref start, count, into, types, shuffled);
     }
 
-    private static readonly RemoteCall<byte[]> TasksCall = new("SnrKit.Tasks", Route.Anyone,
-        (w, ids) => w.WriteBytesAndSize(ids), r => r.ReadBytesAndSize(), (sender, ids) => SetTasks(sender, ids));
+    // done = 終えた印 (空 = どれも終えていない)
+    private static readonly RemoteCall<(byte[] ids, byte[] done)> TasksCall = new("SnrKit.Tasks", Route.Anyone,
+        (w, m) => { w.WriteBytesAndSize(m.ids); w.WriteBytesAndSize(m.done); }, r => (r.ReadBytesAndSize(), r.ReadBytesAndSize()),
+        (sender, m) => SetTasks(sender, m.ids, m.done));
 
-    private static void SetTasks(PlayerControl p, byte[] ids)
+    private static void SetTasks(PlayerControl p, byte[] ids, byte[] done)
     {
         if (!p || p.Data == null) return;
         p.Data.SetTasks(ids);
+        if (done.Length == 0 || p.Data.Tasks == null) return;
+        for (int i = 0; i < done.Length && i < p.Data.Tasks.Count; i++) p.Data.Tasks[i].Complete = done[i] != 0;
+        if (GameData.Instance) GameData.Instance.RecomputeTaskCounts();
     }
 
     // ---- サボタージュの修理 ----

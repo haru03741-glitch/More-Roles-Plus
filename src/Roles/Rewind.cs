@@ -24,7 +24,7 @@ namespace MoreRolesPlus.Roles;
 public static class Rewind
 {
     // 時戻しのいる試合で、記録している間か (逆再生の間と、取り消しを当てている間は記録しない)
-    public static bool Recording => TimeRewind.On && !TimeRewind.Playing && !RewindJournal.Undoing;
+    public static bool Recording => TimeRewind.On && !TimeRewind.Playing && !RewindJournal.Undoing && !RoleRewind.Restoring;
 
     public static void Undo(Action<long> undo)
     {

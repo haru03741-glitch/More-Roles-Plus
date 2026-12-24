@@ -96,6 +96,10 @@ public abstract class Assignable
     // 時戻しで戻し終わった後 (全員の端末で)。Tracked の値はもう戻っているので、それに合わせて見た目を作り直す
     public virtual void OnRewound() { }
 
+    // 時戻しで、外れていたこの役職が付け直された直後 (全員の端末で)。Tracked・値の一覧・[Carry] の欄は外れる前の中身が入っている。
+    // 外れた時に片付けた物 (置き物の絵など) をここで作り直す
+    internal virtual void OnReattached() { }
+
     private ITracked[] _tracked;
     internal ITracked[] TrackedValues => _tracked ??= TrackedFields.Of(this);
 

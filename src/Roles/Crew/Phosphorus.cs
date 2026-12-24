@@ -52,7 +52,7 @@ public sealed partial class Phosphorus : RoleBase
         public Body Hit;
     }
 
-    private readonly List<Lantern> _lanterns = new();
+    [Carry] private readonly List<Lantern> _lanterns = new();
     private bool _manual;                                         // 「点灯」の効果中か
     private static readonly List<Lantern> All = new();            // 全員のランタン (爆発の当たりを見る)
     private static readonly List<(Vector2 at, bool lit, int ship)> SpillDue = new(); // 倒れたランタンの油と火 (全員が積み、次の刻みでホストだけが入れる)
@@ -132,6 +132,26 @@ public sealed partial class Phosphorus : RoleBase
     // 全員の端末で: ランタンを置く (置いた本人には薄く見え、ほかの人には見えない)
     private void Put(Vector2 at)
     {
+        var l = new Lantern { Owner = this, X = at.x, Y = at.y, Phase = FxMath.Range(0f, 6.28f) };
+        Make(l);
+        _lanterns.Add(l);
+        Rewind.Undo(_ => Remove(l)); // 置く前へ戻るとランタンは無くなる (置いた回数は能力が戻す)
+    }
+
+    internal override void OnReattached()
+    {
+        foreach (var l in _lanterns)
+        {
+            l.Shown = false;
+            Make(l);
+            l.Body.color = l.Active ? UnityEngine.Color.white : FxMath.Rgba(1f, 1f, 1f, IsLocal ? 0.5f : 0f);
+            Refresh(l, Time.time);
+        }
+    }
+
+    private void Make(Lantern l)
+    {
+        Vector2 at = FxMath.V2(l.X, l.Y);
         EnsureArt();
         var go = new GameObject("MrpLantern") { layer = 9 };
         go.transform.position = FxMath.V3(at.x, at.y, at.y / 1000f + 0.001f);
@@ -158,11 +178,9 @@ public sealed partial class Phosphorus : RoleBase
         if (mat) mr.sharedMaterial = mat;
         mr.enabled = false;
 
-        var l = new Lantern { Owner = this, Go = go, Body = body, Glow = glow, LightGo = lg, LightR = mr, Mesh = mesh, X = at.x, Y = at.y, Phase = FxMath.Range(0f, 6.28f) };
-        _lanterns.Add(l);
+        l.Go = go; l.Body = body; l.Glow = glow; l.LightGo = lg; l.LightR = mr; l.Mesh = mesh;
         All.Add(l);
         AddBody(l);
-        Rewind.Undo(_ => Remove(l)); // 置く前へ戻るとランタンは無くなる (置いた回数は能力が戻す)
         FxRoot.TrackWorld(go); // 逆再生の間は控えの絵で出す (光は視界の影を切るので今のまま)
     }
 

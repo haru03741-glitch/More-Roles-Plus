@@ -27,8 +27,19 @@ public sealed class Vulture : RoleBase
 
     public override bool? CanVent => Vent ? true : null;
 
+    private void ShowCount() =>
+        StatusEffects.ShowUntil("Vulture", new Text("Vulture.Count").With("n", _eaten.Value).With("max", RequiredBodies.Value), Color, Text.Raw(""));
+
+    public override void OnRewound()
+    {
+        if (!IsLocal) return;
+        if (_eaten > 0) ShowCount();
+        else StatusEffects.Hide("Vulture");
+    }
+
     public override void OnAssigned()
     {
+        if (IsLocal) Lifespan.OnRelease(() => StatusEffects.Hide("Vulture"));
         AddAbility(new Ability(new Text("Vulture.Eat"), "snr_eat")
         {
             Cooldown = () => EatCooldown,
@@ -87,7 +98,7 @@ public sealed class Vulture : RoleBase
                 PortKit.RemoveBody(b);
             }
         v._eaten.Value++;
-        if (v.IsLocal) StatusEffects.ShowUntil("Vulture", new Text("Vulture.Count").With("n", v._eaten.Value).With("max", RequiredBodies.Value), v.Color, Text.Raw(""));
+        if (v.IsLocal) v.ShowCount();
         if (v._eaten >= RequiredBodies && v._winAt <= 0f) v._winAt.Value = Time.time + BodyConsume.DevourSeconds;
     }
 }

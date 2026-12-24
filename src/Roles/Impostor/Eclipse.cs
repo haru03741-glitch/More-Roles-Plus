@@ -32,7 +32,7 @@ public sealed partial class Eclipse : RoleBase
 
     private const float FallSoundLength = 1f, SoundReach = 25f;
 
-    private Vector2? _mark;
+    [Carry] private Vector2? _mark;
     private Ability _markAbility, _blast;
 
     public override void OnAssigned()
@@ -51,7 +51,12 @@ public sealed partial class Eclipse : RoleBase
         if (IsLocal) Lifespan.OnRelease(EclipseFx.HideMark);
     }
 
-    private int _markStage; // 印を付けた時の船
+    [Carry] private int _markStage; // 印を付けた時の船
+
+    internal override void OnReattached()
+    {
+        if (IsLocal && _mark is Vector2 at) EclipseFx.ShowMark(at, Size);
+    }
 
     private bool PlaceMark()
     {
@@ -112,8 +117,8 @@ public sealed partial class Eclipse : RoleBase
         (sender, m) => { if (RoleState.Of(sender) is Eclipse e && e.AcceptBlast()) OnBlast(e, FxMath.V2(m.x, m.y), Size); });
 
     // 受けた側の端末で: 回数と待ち時間を超えた爆発は無視する。大きさは届いた値でなく設定の値を使う
-    private int _blastsSeen;
-    private float _lastBlastAt = -999f;
+    [Carry] private int _blastsSeen;
+    [Carry] private float _lastBlastAt = -999f;
 
     private bool AcceptBlast()
     {

@@ -27,8 +27,8 @@ public abstract class RaccoonBase : RoleBase
 
     private readonly Tracked<byte> _grabbed = new(255);     // 全員の端末で同じ
     internal byte Grabbed => _grabbed;
-    private byte _investigated = 255; // 自分の端末: 役職が分かった人
-    private PlainShipRoom _room;     // 自分の端末: 行き先
+    [Carry] private byte _investigated = 255; // 自分の端末: 役職が分かった人
+    [Carry] private PlainShipRoom _room;     // 自分の端末: 行き先
     private WorldArrow _arrow;
     private HudReadout _readout;
     private Ability _grab;

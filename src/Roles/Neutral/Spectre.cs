@@ -103,7 +103,7 @@ public sealed class Spectre : RoleBase
             return mine || spectre ? $"<color={Hex}>★</color>" : null;
         });
 
-        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost)
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost && !RoleRewind.Restoring)
         {
             PortKit.After(0.5f, () => SpectreDishes.HostSpawn(NumOfDishes));
             PortKit.After(1f, AssignFollower);

@@ -64,7 +64,7 @@ public static class PortKit
     // 頑丈な役職への物理の一撃は体力を減らして吹き飛ばすだけ (0 になった一撃で倒れる)
     public static bool HostKill(PlayerControl killer, PlayerControl target, Harm harm)
     {
-        if (!AmHost || !killer || !target || target.Data == null || target.Data.IsDead) return false;
+        if (!AmHost || HostBarred || !killer || !target || target.Data == null || target.Data.IsDead) return false;
         if (Warded(target, harm) != null) return false;
         if (TakesHit(killer, target, harm))
         {
@@ -81,7 +81,7 @@ public static class PortKit
     public static void HostKillAnytime(PlayerControl killer, PlayerControl target, Harm harm)
     {
         if (!MeetingHud.Instance && !ExileController.Instance) { HostKill(killer, target, harm); return; }
-        if (!AmHost || !killer || !target || target.Data == null || target.Data.IsDead) return;
+        if (!AmHost || HostBarred || !killer || !target || target.Data == null || target.Data.IsDead) return;
         if (Warded(target, harm) != null) return;
         if (killer.PlayerId != target.PlayerId && BeforeMurderEvent.Ask(killer, target) != null) return;
         HostVanish(killer, target, harm);
@@ -90,7 +90,7 @@ public static class PortKit
     // ホストの端末でだけ: キルを防ぐ役職に聞き終えた後で倒す (演出の間を置いてから倒す時)。頑丈な役職は HostKill と同じく体で受ける
     public static void HostKillAsked(PlayerControl killer, PlayerControl target, Harm harm)
     {
-        if (!AmHost || !killer || !target || target.Data == null || target.Data.IsDead) return;
+        if (!AmHost || HostBarred || !killer || !target || target.Data == null || target.Data.IsDead) return;
         if (Warded(target, harm) != null) return;
         if (TakesHit(killer, target, harm)) { Duel.HostSmash(killer, target, ToughDamage); return; }
         killer.RpcMurderPlayer(target, true);
@@ -103,7 +103,7 @@ public static class PortKit
     // 全員の端末で本編の追放の死に方を借り、倒された出来事 (PlayerMurderedEvent) を起こす
     public static void HostVanish(PlayerControl killer, PlayerControl target, Harm harm)
     {
-        if (!AmHost || !killer || !target || target.Data == null || target.Data.IsDead) return;
+        if (!AmHost || HostBarred || !killer || !target || target.Data == null || target.Data.IsDead) return;
         if (killer.PlayerId != target.PlayerId && Warded(target, harm) != null) return;
         if (TakesHit(killer, target, harm))
         {
@@ -487,7 +487,15 @@ public static class PortKit
 
     // ---- 少し後で ----
 
-    private static readonly System.Collections.Generic.List<(float left, System.Action act)> Later = new();
+    private sealed class Delayed
+    {
+        public float Left;
+        public System.Action Act;
+        public long Ms;     // 予約した時刻
+        public bool Undone; // 時戻しで、予約した出来事ごと無かったことになった
+    }
+
+    private static readonly System.Collections.Generic.List<Delayed> Later = new();
     private static object _laterMatch; // Later を空にする後始末を足した試合 (1 試合に 1 回だけ足す)
 
     // 自分の端末で seconds 秒後に呼ぶ。試合が終わると呼ばずに捨てる
@@ -498,21 +506,40 @@ public static class PortKit
             _laterMatch = RoleState.Match;
             RoleState.Match.OnRelease(() => { Later.Clear(); _laterMatch = null; });
         }
-        Later.Add((seconds, act));
+        Later.Add(new Delayed { Left = seconds, Act = act, Ms = System.Environment.TickCount64 });
+    }
+
+    // 今呼ばれている遅れた処理は、時戻しで無かったことになった出来事の続きか (片付けのために呼びはするが、人には何も起こさない)
+    internal static bool Undone { get; private set; }
+
+    // ホスト: 人を倒す・囚えるのを止める間 (逆再生の間と、無かったことになった出来事の続き)
+    internal static bool HostBarred => Undone || TimeRewind.Playing;
+
+    internal static T RunUndone<T>(bool undone, System.Func<T> act)
+    {
+        Undone = undone;
+        try { return act(); }
+        finally { Undone = false; }
+    }
+
+    // 時が ms まで戻った: それより後に予約した物に印を付ける
+    internal static void MarkUndone(long ms)
+    {
+        foreach (var d in Later) if (d.Ms > ms) d.Undone = true;
     }
 
     // 毎 FixedUpdate (RoleFrame.Tick から)
     internal static void TickLater()
     {
-        if (Later.Count == 0) return;
+        if (Later.Count == 0 || TimeRewind.Playing) return; // 逆再生の間は時が進まない
         float dt = Time.fixedDeltaTime;
         for (int i = Later.Count - 1; i >= 0; i--)
         {
-            var (left, act) = Later[i];
-            left -= dt;
-            if (left > 0f) { Later[i] = (left, act); continue; }
+            var d = Later[i];
+            d.Left -= dt;
+            if (d.Left > 0f) continue;
             Later.RemoveAt(i);
-            try { act(); }
+            try { RunUndone(d.Undone, () => { d.Act(); return true; }); }
             catch (System.Exception e) { Plugin.Logger.LogError($"PortKit.After: {e}"); }
         }
     }

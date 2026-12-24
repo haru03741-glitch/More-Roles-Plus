@@ -198,7 +198,7 @@ public static class Captive
     // ホストの端末でだけ: by が target を囚える (会議・追放の最中は囚えない)。囚えたら true
     public static bool HostTake(PlayerControl by, PlayerControl target)
     {
-        if (!AmHost || !by || !PortKit.Alive(target) || MeetingHud.Instance || ExileController.Instance) return false;
+        if (!AmHost || PortKit.HostBarred || !by || !PortKit.Alive(target) || MeetingHud.Instance || ExileController.Instance) return false;
         Vector2 at = target.GetTruePosition();
         TakeCall.Send((by.PlayerId, target.PlayerId));
         OnTake(by.PlayerId, target.PlayerId);

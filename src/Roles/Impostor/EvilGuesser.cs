@@ -22,7 +22,7 @@ public sealed class EvilGuesser : RoleBase, IGuesser, IGuessRules
     public bool NoCrewmate => CannotShootCrewmate;
 
     // 終わった会議の数 (最初の会議かの判定。全員の端末で数える)
-    private int _turn;
+    [Carry] private int _turn;
     private void OnMeetingEnd(MeetingEndEvent e) => _turn++;
 
     public override void OnAssigned()

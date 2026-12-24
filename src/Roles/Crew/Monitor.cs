@@ -24,7 +24,7 @@ public sealed class Monitor : RoleBase, IRepairLimit
     public static readonly BoolOpt Vent = new("Monitor.CanVent", false);
     public static readonly BoolOpt VentMove = new("Monitor.VentMove", false) { When = () => Vent };
 
-    internal byte Partner = 255;
+    [Carry] internal byte Partner = 255;
 
     public bool CanFixLights => FixLights;
     public bool CanFixComms => FixComms;
@@ -53,7 +53,7 @@ public sealed class Monitor : RoleBase, IRepairLimit
                 Proxy.Swap(t, user);
             },
         });
-        if (IsLocal) PortKit.After(0.5f, () => { if (RoleState.Local == this) SnrKit.AssignOwnTasks(0, 0, 0); });
+        if (IsLocal && !RoleRewind.Restoring) PortKit.After(0.5f, () => { if (RoleState.Local == this) SnrKit.AssignOwnTasks(0, 0, 0); });
         // 交換で替わった時は、前の相方をそのまま引き継ぐ
         foreach (var r in RoleState.All)
             if (r is Proxy p && p.Partner == PlayerId) Partner = p.PlayerId;

@@ -114,6 +114,7 @@ public sealed partial class Kunoichi : RoleBase
             KunaiHand.Show(Player, false, 0f);
             HeldBody(false);
             if (_local && _equipped && Stick) FireStick.Arm(false);
+            if (_local && _hidden) Cloak.Self(0f);
         });
     }
 
@@ -218,7 +219,7 @@ public sealed partial class Kunoichi : RoleBase
         UchuKit.Every(() =>
         {
             if (!sr) { k.DropKunai(seq); return false; }
-            if (MeetingHud.Instance || !ShipStatus.Instance) { k.EndKunai(seq); return false; }
+            if (PortKit.Undone || MeetingHud.Instance || !ShipStatus.Instance) { k.EndKunai(seq); return false; }
             float step = speed * Time.fixedDeltaTime;
             Vector2 next = at + dir * step;
             if (WallStops && PhysicsHelpers.AnythingBetween(at, next, Constants.ShipOnlyMask, false)) { k.EndKunai(seq); return false; }

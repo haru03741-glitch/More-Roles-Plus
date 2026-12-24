@@ -60,7 +60,7 @@ public sealed class Baiting : AddonBase
         var body = Player.Data;
         PortKit.After(delay, () =>
         {
-            if (!PortKit.Alive(killer) || MeetingHud.Instance || ExileController.Instance) return;
+            if (PortKit.Undone || !PortKit.Alive(killer) || MeetingHud.Instance || ExileController.Instance) return;
             killer.CmdReportDeadBody(body);
         });
     }

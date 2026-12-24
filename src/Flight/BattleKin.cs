@@ -80,6 +80,8 @@ internal static class BattleKin
     {
         if (!sender || sender.PlayerId != _offeredTo) return;
         _offeredTo = 255;
+        byte who = sender.PlayerId;
+        Rewind.Undo(_ => { KinId = 255; _offeredTo = who; BattlePledge.HostRecalc(); }); // 答える前へ戻れば、取引はまだ返事待ち
         Last = $"{(yes ? "accepted" : "refused")} {sender.PlayerId}";
         Plugin.Logger.LogInfo($"kin: {sender.PlayerId} {(yes ? "accepted" : "refused")}");
         if (!yes || KinId != 255 || !Battle.Active || !Captive.Is(sender.PlayerId)) return;
@@ -96,6 +98,17 @@ internal static class BattleKin
         KinId = pid;
         BattlePledge.HostRecalc();
         Plugin.Logger.LogInfo($"kin: {pid} claimed after host change");
+    }
+
+    // ホスト: 時が戻った後、本人の画面をホストの控えに合わせる (答えが届くまでの間に境目が来ると食い違う)
+    internal static void HostRewound()
+    {
+        if (!Battle.Active) return;
+        byte id = KinId != 255 ? KinId : _offeredTo;
+        var p = id == 255 ? null : PortKit.ById(id);
+        if (!p || p.AmOwner || Dev.Dummy.Owns(p)) return;
+        if (KinId != 255) BoundCall.Send(id, p.OwnerId);
+        else OfferCall.Send(id, p.OwnerId);
     }
 
     // 確かめ用 (ホスト): ダミーの答えを出す
@@ -120,7 +133,10 @@ internal static class BattleKin
     private static void OnOffer(byte pid)
     {
         var lp = PlayerControl.LocalPlayer;
-        if (!lp || lp.PlayerId != pid || KinId != 255) return;
+        if (!lp || lp.PlayerId != pid) return;
+        // 時が戻った後の配り直し: ホストでは返事待ちなのに、手元は境目のずれで眷属のまま
+        if (KinId == pid && !AmongUsClient.Instance.AmHost) KinId = 255;
+        if (KinId != 255 || _offerEndsAt >= 0) return;
         Ensure();
         _offerEndsAt = FlightWire.Mono() + AnswerSec;
         PortKit.Notice(new Text("Kin.Offer"));
@@ -131,6 +147,8 @@ internal static class BattleKin
         var lp = PlayerControl.LocalPlayer;
         if (!lp || lp.PlayerId != pid) return;
         Ensure();
+        if (KinId == pid && _offerEndsAt < 0) { if (AmongUsClient.Instance.AmHost) { DropButtons(); PortKit.Notice(new Text("Kin.Bound")); } return; }
+        if (!AmongUsClient.Instance.AmHost) Rewind.Undo(_ => KinId = 255); // ホストの分は答えを受けた所で積んでいる
         KinId = pid;
         _offerEndsAt = -1;
         DropButtons();
@@ -140,6 +158,8 @@ internal static class BattleKin
     private static void Answer(bool yes)
     {
         if (_offerEndsAt < 0) return;
+        double left = System.Math.Max(1.0, _offerEndsAt - FlightWire.Mono());
+        Rewind.Undo(_ => _offerEndsAt = FlightWire.Mono() + left); // 答える前へ戻れば、答え直せる
         _offerEndsAt = -1;
         DropButtons();
         AnswerCall.Send(yes);

@@ -115,7 +115,7 @@ public sealed partial class Architect : RoleBase
     private static bool _listening;
     private static int _wallsGen = -1;
 
-    private readonly List<ArchitectDeskArt.Handle> _desks = new();
+    [Carry] private readonly List<ArchitectDeskArt.Handle> _desks = new();
     private Ability _plan;
     private int _check, _hostCheck;
     private float _dt;
@@ -195,6 +195,17 @@ public sealed partial class Architect : RoleBase
             _user = NoUser;
             if (ArchitectPlan.Owner == this) ArchitectPlan.Close();
         });
+    }
+
+    internal override void OnReattached()
+    {
+        foreach (var d in _desks)
+        {
+            if (!ArchitectDeskArt.Rebuild(d) || d.Broken) continue;
+            AddBody(d);
+        }
+        _shownGauge = -1;
+        RefreshDrone();
     }
 
     private static Architect Of(PlayerControl sender) => sender == null ? null : RoleState.Of(sender.PlayerId) as Architect;

@@ -36,7 +36,7 @@ public sealed class JackalFriends : RoleBase
 
     public override void OnAssigned()
     {
-        if (IsLocal && KnowJackals && SpecialTasks)
+        if (IsLocal && KnowJackals && SpecialTasks && !RoleRewind.Restoring)
             PortKit.After(0.5f, () =>
             {
                 if (RoleState.Local == this) SnrKit.AssignOwnTasks(SpecialCommon, SpecialShort, SpecialLong);
