@@ -201,7 +201,7 @@ internal static class Annex
     }
 
     // 空間の中で受ける損傷の種類 (爆発・押し・火・放水)。壁を叩く物は断る (空間の壁は線で持っていない)
-    internal static bool Takes(DamageKind k) => k is DamageKind.Explosion or DamageKind.Push or DamageKind.Water || k.IsFire();
+    internal static bool Takes(DamageKind k) => k is DamageKind.Explosion or DamageKind.Push or DamageKind.Water || k.IsFire() || (k == DamageKind.Flood && AnnexPool.On);
 
     private static bool InRoom(Venue v, int room, float x, float y, float margin)
     {
@@ -413,6 +413,7 @@ internal static class Annex
         Doors.Clear();
         AnnexWater.Reset();
         AnnexWaterArt.Clear();
+        AnnexPool.Clear();
         AnnexFire.Clear();
         Plugin.Logger.LogInfo("[Annex] shut");
         try { venue?.Closed?.Invoke(); }

@@ -161,6 +161,7 @@ internal static partial class Hangar
             X = Cx + midX, Y = Cy + midY, HalfW = (R - L) * 0.5f + 0.6f, HalfH = (BayTop - Front) * 0.5f + 0.6f,
             Build = Build, OwnerExit = true, ExitStep = LandY - LineY, FrontZ = FloorZ - 0.02f,
             Place = AnnexPlaces.Hangar, OnMap = MapPos,
+            Damaged = OnDamaged, Frame = (_, _) => AnnexFire.Tick(),
         };
         // 使う口は上の段の途中 (南へ下りて入る) の 1 つだけ。ほかの向きは越えられない遠くに置く
         for (int i = 0; i < 4; i++) _venue.Mouths[i] = new Annex.Door { X = Cx, Y = Cy - 500f, Half = 0.5f, Dir = 0 };
@@ -318,6 +319,7 @@ internal static partial class Hangar
         _hatchIn.enabled = false;
         _hatch = -1f;
         Walls(root, true);
+        TerrainBuild(root);
     }
 
     // 船の無い部屋: 壁の外の闇 (発着口と観測窓の下だけは抜いて、外の景色を見せる)・床と壁・立っている物・灯り。open = 開けておく戸
@@ -424,6 +426,7 @@ internal static partial class Hangar
             _lamp = lamp;
             foreach (var s in Lit) if (s) s.color = FxMath.Rgba(lamp, lamp, lamp, 1f);
             if (_glow) _glow.color = FxMath.Rgba(1f, 1f, 1f, lamp);
+            AnnexPoolArt.SetTint(FxMath.Rgba(lamp, lamp, lamp, 1f));
         }
         Glimmer(now);
     }

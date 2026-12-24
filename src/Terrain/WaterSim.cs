@@ -1686,7 +1686,7 @@ internal static partial class WaterSim
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    private unsafe struct FlowArgs
+    internal unsafe struct FlowArgs
     {
         public int* Hgt, Flux, Move;
         public byte* Open, Edge; public sbyte* Lvl;
@@ -1709,7 +1709,7 @@ internal static partial class WaterSim
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    private unsafe struct StepArgs
+    internal unsafe struct StepArgs
     {
         public FlowArgs F;
         public int* InfK, InfRate; public int InfN;

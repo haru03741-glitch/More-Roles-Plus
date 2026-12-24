@@ -127,6 +127,8 @@ internal static class AnnexFire
                     int k = (py - 1) * tc + (x - side);
                     float dx = x + 0.5f - cx, dy = py + 0.5f - cy, d = System.MathF.Sqrt(dx * dx + dy * dy);
                     float w = 1f - d / rc;
+                    // 広い空間では、壁の上と床の大扉の口へははみ出さない
+                    if (AnnexPool.On && d < rc * 1.8f && !AnnexPool.FloorAt(s.X + dx * cell, s.Y + dy * cell)) { p[0] = p[1] = p[2] = 0; p[3] = FireArt.OpenA; continue; }
                     float burn = 0f, heat = 0f;
                     if (w > 0f && f > 0f)
                     {
