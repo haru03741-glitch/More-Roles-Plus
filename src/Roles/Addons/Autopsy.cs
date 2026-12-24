@@ -40,6 +40,12 @@ public sealed class Autopsy : AddonBase
     private readonly List<Label> _labels = new();
     private int _tick;
 
+    public override void OnAssigned() => Lifespan.OnRelease(() =>
+    {
+        foreach (var l in _labels) if (l.Go) Object.Destroy(l.Go); // 字は死体の子なので、外れた後も残ってしまう
+        _labels.Clear();
+    });
+
     public override string NameMark(PlayerControl seen)
     {
         if (seen.Data == null || !seen.Data.IsDead) return null;

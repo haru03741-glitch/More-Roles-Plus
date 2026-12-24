@@ -329,6 +329,8 @@ internal static class CutCorpse
             }
             // 死体が消えた (会議・生き返り・食べられた) ら片も消す
             if (check && !c.Body) { Drop(c); _live.RemoveAt(i); continue; }
+            // 食べられた死体は、時戻しで戻せる間は隠してあるだけなので、片も一緒に隠す
+            if (check) ShowPieces(c, c.Body.gameObject.activeSelf);
             if (c.Settled) continue;
             bool all = true;
             for (int k = 0; k < 2; k++)
@@ -339,6 +341,12 @@ internal static class CutCorpse
             }
             if (all) c.Settled = true;
         }
+    }
+
+    private static void ShowPieces(Corpse c, bool on)
+    {
+        foreach (var p in c.Pcs)
+            if (p != null && p.Go && p.Go.activeSelf != on) p.Go.SetActive(on);
     }
 
     // 本編の死体が出た: 片を出す (死体の出た所が写した時の位置とずれていたら同じだけ寄せる)
