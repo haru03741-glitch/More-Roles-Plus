@@ -314,7 +314,6 @@ internal static partial class CrewFlip
                 s.Cur = -1;
                 continue;
             }
-            Hide(s);
             // 倒れる流し方は始めた時の向きのまま (動けない人でも他人の画面では位置の補正で本編が向きを変えることがあり、
             // 伏せた姿と死体が倒れた時と逆を向く)。LateTick で体の向きを書き戻す
             // 左右を返して流す絵では体の向きを書き換えているので、本来の向きは着せ替えから読む
@@ -336,6 +335,8 @@ internal static partial class CrewFlip
         {
             var s = Live[i];
             if (s.Cur < 0 || !s.Body) continue;
+            // 帽子を出し直すと (頭の無い絵が終わった時・他の演出が終わった時・本編の描き直し) 服も一緒に出るので、描く直前に隠す
+            Hide(s);
             s.Body.sprite = s.C.Sprites[s.Cur];
             if (s.Under) LayUnder(s);
             if (s.Face >= 0)
@@ -443,6 +444,12 @@ internal static partial class CrewFlip
         }
     }
 
+    // ほかの演出がこのコマの後の方で着せ替えを出し直した: 流している人の服をすぐ隠し直す (次のコマまで待つと、立ち姿の服が 1 コマ見える)
+    internal static void KeepSkinHidden(byte id)
+    {
+        foreach (var s in Live) if (s.Id == id && s.Cur >= 0) Hide(s);
+    }
+
     private static void End(Show s)
     {
         // 根に呑まれている途中で死んだ: 姿勢と帽子の位置を戻す前に、今の姿をヘドロへ渡す
@@ -484,8 +491,9 @@ internal static partial class CrewFlip
         if ((s.Fallen || s.C.Mirror) && s.Body) s.Body.flipX = s.Pc.cosmetics.FlipX;
         // ベントの中などで本編が隠している人と、別の演出が着せ替えを隠している人は出さない (それぞれ終わる時に戻る)
         bool show = s.Pc.Visible;
-        if (s.SkinHidden && s.Skin) s.Skin.enabled = show;
-        if (s.CosHidden && show && !CosmeticsHold.Others(s.Id, CosmeticsHold.By.Flip)) s.Pc.cosmetics.SetBodyCosmeticsVisible(true);
+        bool free = show && !CosmeticsHold.Others(s.Id, CosmeticsHold.By.Flip);
+        if (s.SkinHidden && s.Skin) s.Skin.enabled = free;
+        if (s.CosHidden && free) s.Pc.cosmetics.SetBodyCosmeticsVisible(true);
     }
 
     private static Clip Find(string name)

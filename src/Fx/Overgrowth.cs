@@ -105,6 +105,7 @@ internal static partial class Overgrowth
         if (bare == v.Bare || !v.Pc || v.Pc.cosmetics == null) return;
         v.Bare = bare;
         if (bare || !CosmeticsHold.Others(v.Id, CosmeticsHold.By.Vine)) v.Pc.cosmetics.SetBodyCosmeticsVisible(!bare);
+        if (!bare) CrewFlip.KeepSkinHidden(v.Id);
         v.Pc.cosmetics.SetPetVisible(!bare);
     }
 
@@ -281,6 +282,7 @@ internal static partial class Overgrowth
         if (v.Bare && v.Pc && v.Pc.cosmetics != null && (v.Pc.Visible || v.Pc.Data is { IsDead: true }))
         {
             if (!CosmeticsHold.Others(v.Id, CosmeticsHold.By.Vine)) v.Pc.cosmetics.SetBodyCosmeticsVisible(true);
+            CrewFlip.KeepSkinHidden(v.Id);
             v.Pc.cosmetics.SetPetVisible(true);
         }
         Fell(v);
