@@ -2738,6 +2738,8 @@ Hide.LineHidden: Reach the helm to fight back\nThe ship is found once every eye 
 Hide.LineChase: Found! The ship is fleeing on autopilot. Take the helm
 Hide.LineHiddenIdle: The ship is hiding behind a tower
 Hide.LineChaseIdle: Found! The ship is fleeing on autopilot
+Hide.LineAgain: The pilot seat is empty. The ship is fleeing on autopilot. Take the helm
+Hide.LineAgainIdle: The pilot seat is empty. The ship is fleeing on autopilot
 Hide.IdleHeld: Knock from inside near your coffin to help whoever is opening it
 Hide.CueCount: The eye is about to open. Freeze
 Hide.CueStop: DON'T MOVE
@@ -2775,6 +2777,7 @@ Hide.DoMarked: Facing your mark. Light it up now
 Hide.BtnMark: Mark
 Hide.CapMiss: Missed. Stunned for {n} s
 Hide.CapChase: The ship is fleeing. Hold attack and hit it with your beam
+Hide.CapAgain: The pilot seat is empty. Hit the fleeing ship with your beam
 
 # ── Settings screen ──
 MenuSection.Play: Play

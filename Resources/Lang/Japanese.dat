@@ -2738,6 +2738,8 @@ Hide.LineHidden: 操縦席に着けば反撃できる\n上の目がぜんぶ開�
 Hide.LineChase: 見つかった。船は自動操縦で逃げている。席に着いて操縦を代われ
 Hide.LineHiddenIdle: 船は棟の裏に隠れている
 Hide.LineChaseIdle: 見つかった。船は自動操縦で逃げている
+Hide.LineAgain: 操縦席が空いた。船は自動操縦で逃げている。席に着いて操縦を代われ
+Hide.LineAgainIdle: 操縦席が空いた。船は自動操縦で逃げている
 Hide.IdleHeld: 棺のそばで【中から叩く】と、開けている人の手助けができる
 Hide.CueCount: もうすぐ目が開く。止まれ
 Hide.CueStop: 動くな
@@ -2775,6 +2777,7 @@ Hide.DoMarked: 印の方へ向いた。今すぐ照らせ
 Hide.BtnMark: 印
 Hide.CapMiss: 外した。あと {n} 秒動けない
 Hide.CapChase: 船が逃げる。攻撃を押し続けて、光の柱を当てろ
+Hide.CapAgain: 操縦席が空いた。自動操縦で逃げる船に、光の柱を当てろ
 
 # ── 設定画面 (分かれ道・あそび方・配役) ──
 MenuSection.Play: あそび方

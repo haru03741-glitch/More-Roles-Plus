@@ -297,6 +297,7 @@ internal static class FlightWire
         if (!Arena.Active) return;
         if (respawn || pl.Slot < 0 || !Arena.SlotIs(pl.Slot, pid))
         {
+            if (Hide.Again && pid != Battle.AbyssId) return; // 席を降りた人の、遅れて届いた姿 (自動操縦の船と二重に出さない)
             pl.Slot = Arena.RemoteSlot(pid, model, team, p, q);
             if (pl.Slot < 0) return;
         }

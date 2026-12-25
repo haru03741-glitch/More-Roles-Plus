@@ -582,7 +582,8 @@ internal static class TimeRewind
     // 戦いや儀式の状態が食い違うので戻さない。押した人には理由を出す
     internal static bool Frozen => Flight.Battle.Active ? BattleFrozen : Impostor.Abyss.RiteOn || Annex.LocalInside || Flight.FilmKit.On || Flight.Voyage.On;
     // 戦いの間は戻せる (Flight.BattleRewind)。映像の間・船を替えて移っている途中・記録がまだ無い間だけ断る
-    private static bool BattleFrozen => Flight.Hide.On || !Flight.BattleRewind.Ready || Flight.FilmKit.On || _count == 0;
+    // (戦いの途中で席が空いて自動操縦で逃げている間は戻せる = 操縦者が倒された所を戻せるように)
+    private static bool BattleFrozen => (Flight.Hide.On && !Flight.Hide.Again) || !Flight.BattleRewind.Ready || Flight.FilmKit.On || _count == 0;
 
     private static void HostAsk(PlayerControl sender, ushort elapsedMs, byte seconds)
     {

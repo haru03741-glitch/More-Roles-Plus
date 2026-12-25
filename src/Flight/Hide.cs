@@ -12,6 +12,7 @@ namespace MoreRolesPlus.Flight;
 //     船の噴射も決まった間隔で咳き込んで気配を漏らすので、誰も動かなくても、いつかは見つかる。
 //     気配の段が進むほど、化物の人の画面で灯りの揺らぐ範囲が狭くなる。怪しい棟は崩せる (外れると少し動けない)。
 //   見つかった (Chase): 船が飛び出して自動操縦で逃げる。化物は光の柱と噛みつきを当てる。誰かが席に着けば、その場から操縦を継ぐ。
+//   戦いの途中で席が空いた時も、船はその場から自動操縦で逃げる (Chase)。攻撃する相手がいない時間を作らない。
 //   先に席へ着いた: 着いてからの最初の命中が不意打ちになり、化物が長く怯む (段が残っているほど長い)。
 // 隠れている間は戦いの残り時間も、空席の船の傷みも止まる。
 // 決めるのはホスト (段・漏らした人の印・見つかったか)。全員が同じ写しを持つので、ホストが替わっても続く。
@@ -29,7 +30,7 @@ internal static unsafe class Hide
     internal static float MissSec = 4f, DustSec = 6f;   // 違う棟を崩した時に動けない秒・土煙でその方角を照らせない秒
     internal static float RootSec = 1.5f, StainSec = 20f; // 動いた人が足を取られる秒・花びらが体に残る秒
     internal static float AmbushIn = 5f, AmbushLong = 3f, AmbushShort = 1.5f, AmbushMul = 1.5f;
-    internal static float ChaseCap = 0.15f, ChaseFree = 12f; // 逃げる間に減る船体の上限 (満タンに対する割合)・空席の傷みが始まるまで
+    internal static float ChaseFree = 12f;       // 見つかってから、空席の傷みが始まるまで (席を立った後は待たない)
     private const float CoughGap = 4f;          // 人が漏らしてから、船が咳き込むまでの最短
     private const float Slack = 0.4f;           // 照らされてから数え始めるまで (届くまでの遅れの分)
     private const float ConeCos = 0.94f;        // 光の扇の半分の角 (約 20 度)
@@ -55,6 +56,12 @@ internal static unsafe class Hide
     private static double _t0, _nextCough, _chaseAt;    // 手元の時計
     internal static int Movers => System.Numerics.BitOperations.PopCount(_mask);
     private static int _moversToTell, _tellGen;
+    private static bool _again;                         // 戦いの途中で席が空いて逃げている (見つかって逃げ始めたのではない)
+    internal static bool Again => Chasing && _again;
+    private static int _lastSeat = -1;                  // 最後に席にいた人 (逃げる船は、その人の船のいた所から続ける)
+    private static bool _hasStart;
+    private static Vector3 _startP;
+    private static Quaternion _startQ = Quaternion.identity;
     private static void KeepMovers() { _moversToTell = Movers; _tellGen = Terrain.GameClock.ShipGen; }
 
     // ---- 電文 ----
@@ -136,7 +143,8 @@ internal static unsafe class Hide
         _openUntil = _openNext = _countEnd = 0;
         HideShow.Clear();
         _jaw = 0f; _shown = -1f;
-        _hasShip = false;
+        _hasShip = _again = _hasStart = false;
+        _lastSeat = -1;
         DropShip();
         ClearStains();
         ShowLight(0f, 0f, 1f, 0f);
@@ -187,7 +195,11 @@ internal static unsafe class Hide
         {
             _chaseAt = now;
             _hasShip = false;
-            Hearing.Self("abyss_rage", Battle.LocalIsAbyss ? 0.8f : 0.5f);
+            _again = was == Step.Off;
+            if (_again && Battle.LocalIsAbyss) Arena.RemoteGone(Arena.SlotOf(_lastSeat)); // 降りた人の船と二重に見せない
+            // 立ったり座ったりを繰り返されても、咆哮を鳴らし続けない
+            if (!_again || now - _rageAt > 8.0) Hearing.Self("abyss_rage", Battle.LocalIsAbyss ? 0.8f : 0.5f);
+            _rageAt = now;
             Hearing.Self("ship_lurch_creak", 0.8f);
         }
         if (was != Step.Off && Now == Step.Off)
@@ -200,7 +212,8 @@ internal static unsafe class Hide
             HideGuide.Clear();        // ここから先は毎フレームの処理が呼ばれないので、出した物はここで片付ける
             DropArrow();
             OnTower = false;
-            TimeRewind.Clear();       // 隠れていた所より前へは戻さない
+            if (!_again) TimeRewind.Clear(); // 隠れていた所より前へは戻さない
+            _again = false;
         }
     }
 
@@ -210,7 +223,8 @@ internal static unsafe class Hide
     {
         double gone = _tickAt > 0 ? Math.Clamp(now - _tickAt, 0.0, 1.0) : 0.0;
         _tickAt = now;
-        if (!On) return;
+        // 席が空いているのに逃げ始めていない = 前のホストが席だけ配って抜けた
+        if (!On) { if (Battle.SeatPid < 0) HostVacated(); return; }
         // 席が埋まっているのに隠れたまま = 前のホストが席だけ配って抜けた
         if (Battle.SeatPid >= 0) { HostSeated(); return; }
         if (!Hidden) return;
@@ -288,15 +302,34 @@ internal static unsafe class Hide
         Changed(was, Left, amb);
     }
 
+    private static double _rageAt = -1e9;
+
+    // 席の人の船の姿を控えておく (全員の端末で・0.1 秒ごと)。席が空いた時に、自動操縦の船をそこから続ける。
+    // 空いてから聞くと、切断で姿が途切れていたり、本人の船がもう片付いていたりする
+    internal static void NotePilot()
+    {
+        if (Battle.SeatPid < 0) return;
+        if (Battle.LocalSeated ? Arena.LocalMotionPose(out var p, out var q) : FlightWire.PilotPos(Battle.SeatPid, out p, out q)) { _startP = p; _startQ = q; _hasStart = true; }
+    }
+
+    // ホスト: 自動操縦の船に技が届く所か (化物の人の申告だけで船を落とさせない)
+    internal static bool ShipWithin(Vector3 from, float reach) => !_hasShip || (from - _sp).sqrMagnitude <= reach * reach;
+
+    // 席の人が替わった (全員の端末で・Battle.OnSeat から)
+    internal static void NoteSeat(int pid) { if (pid >= 0) _lastSeat = pid; }
+
+    // 戦いの途中で席が空いた (Battle.HostSeat の後)
+    internal static void HostVacated()
+    {
+        if (!Wanted || On || !AmHost || !Battle.Active || Battle.HullHp <= 0f || Battle.MonsterHp <= 0f) return;
+        Now = Step.Chase;
+        Plugin.Logger.LogInfo($"hide: seat empty -> autopilot (last={_lastSeat})");
+        SendState(0);
+        Changed(Step.Off, Left, 0);
+    }
+
     // 空席の船の傷みを止めている間か
-    internal static bool HoldsDrain(double now) => Hidden || (Chasing && now - _chaseAt < ChaseFree);
-
-    // 逃げる船に化物の技が当たった (Battle.HostStrike から)。減らす船体を返す (0 = 上限まで減った)。
-    // 上限は全員が持つ船体の値から決める (ホストが替わっても数え直しにならない)
-    internal static float HostChaseDamage(float dmg) => Math.Clamp(Battle.HullHp - Battle.HullMax * (1f - ChaseCap), 0f, dmg);
-
-    // 逃げる船を、技で壊せる所まで壊した
-    internal static bool ChaseSpent => Chasing && Battle.HullHp <= Battle.HullMax * (1f - ChaseCap) + 0.5f;
+    internal static bool HoldsDrain(double now) => Hidden || (Chasing && !_again && now - _chaseAt < ChaseFree);
 
     // ---- 不意打ち ----
     private static int _ambLevel;
@@ -659,7 +692,8 @@ internal static unsafe class Hide
         {
             if (!_hasShip)
             {
-                Pose(out _p, out var q0);
+                Quaternion q0;
+                ShipPose(out _p, out _, out q0, out _);
                 _f = _out = q0 * Vector3.forward;
                 _speed = 60f;
                 // 化物の向いている側から離れる回り
@@ -745,6 +779,7 @@ internal static unsafe class Hide
         p = v = default; q = Quaternion.identity; at = 0;
         if (!On) return false;
         if (Chasing && _hasShip) { p = _sp; v = _sv; q = _sq; at = _sAt; return true; }
+        if (_again) { if (_hasStart) { p = _startP; q = _startQ; } else p = new Vector3(0f, 40f, -1150f); return true; }
         Pose(out p, out q);
         return true;
     }
@@ -839,7 +874,7 @@ internal static unsafe class Hide
         }
         // 行き先と、見つかる条件 (止まる・動くは、上の目の下に出す)
         bool show = !Arena.Active;
-        string s = new Text(Chasing ? LocalPlays ? "Hide.LineChase" : "Hide.LineChaseIdle" : LocalPlays ? "Hide.LineHidden" : "Hide.LineHiddenIdle");
+        string s = new Text(Chasing ? _again ? LocalPlays ? "Hide.LineAgain" : "Hide.LineAgainIdle" : LocalPlays ? "Hide.LineChase" : "Hide.LineChaseIdle" : LocalPlays ? "Hide.LineHidden" : "Hide.LineHiddenIdle");
         // 席に着けない人にも、この間にできる事を添える
         if (Captive.LocalHeld) s += "\n" + new Text("Hide.IdleHeld");
         else if (!LocalPlays && PlayerControl.LocalPlayer && PortKit.IsCrewSide(PlayerControl.LocalPlayer) && !Spectate.IsWatching(PlayerControl.LocalPlayer.PlayerId)) s += "\n" + new Text(Battle.TasksLeft(PlayerControl.LocalPlayer) ? "Battle.Goal.Ghost" : "Battle.Todo.Watch");

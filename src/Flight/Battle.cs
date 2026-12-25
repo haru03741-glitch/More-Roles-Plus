@@ -222,6 +222,7 @@ internal static class Battle
         SeatCall.Send(pid < 0 ? (byte)255 : (byte)pid);
         OnSeat(pid);
         if (pid >= 0 && SeatPid == pid) Hide.HostSeated(); // 3D に入れずに、その場で席を立っていることがある
+        else if (SeatPid < 0) Hide.HostVacated();
     }
 
     internal static void HostEnd(EndReason why, int who = 255)
@@ -439,9 +440,10 @@ internal static class Battle
         double now = FlightWire.Mono();
         int stage = MonsterStage;
         if (kind == 0 ? now - _hostTongueAt < Monster.TongueWaitAt(stage) * 0.8 - Monster.BeamHitSpanAt(stage) : now - _hostBiteAt < Monster.BiteWaitAt(stage) * 0.8) { StrikesRefused++; return; }
+        if (kind == 1 && !FlightWire.PilotJawWithin(AbyssId, true, 1.0)) { StrikesRefused++; return; }
+        if (!FlightWire.HostPilotPos(AbyssId, out var mp) || !Hide.ShipWithin(mp, Monster.StrikeRange(kind) + StrikeSlack * Mathf.Max(1f, Arena.DrawScale(1)))) { StrikesRefused++; return; }
         if (kind == 0) _hostTongueAt = now; else _hostBiteAt = now;
-        float dmg = Hide.HostChaseDamage((kind == 0 ? Monster.TongueDmgAt(stage) : Monster.BiteDmgAt(stage)) * Roles.Impostor.Abyss.StrengthMul);
-        if (dmg <= 0f) return;
+        float dmg = (kind == 0 ? Monster.TongueDmgAt(stage) : Monster.BiteDmgAt(stage)) * Roles.Impostor.Abyss.StrengthMul;
         HullHp = Mathf.Max(0f, HullHp - dmg);
         HullStress.Hit(-1, dmg);
         HullCall.Send((ushort)Mathf.RoundToInt(HullHp * 10f));
@@ -895,6 +897,7 @@ internal static class Battle
         if (!Active) return;
         int was = SeatPid;
         SeatPid = pid;
+        Hide.NoteSeat(pid);
         ClearGun();
         PilotChair.Sit(pid);
         var lp = PlayerControl.LocalPlayer;
@@ -1266,6 +1269,7 @@ internal static class Battle
             CabinView.Scan();
             TickReadout();
             BattleSeat.TickLocal();
+            Hide.NotePilot();
             BattleComms.Tick();
             BattleBlight.TickLocal();
             if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) HostTick(now);
@@ -1354,7 +1358,7 @@ internal static class Battle
         // 本編のタスク一覧の頭に行で出す。3D の間は 3D の画面 (FlightHud) が同じ物を出すので隠す
         bool show = !Arena.Active && !Hide.Hidden;
         _stationsOut.Set(show, show ? BattleStations.Line() : null);
-        bool gun = show && !_todoSeat; // 席が空いている事は「今できる事」の行が言う
+        bool gun = show && !_todoSeat && !(Hide.On && SeatPid < 0); // 席が空いている事は「今できる事」と逃げる船の行が言う
         _gunOut.Set(gun, gun ? GunLine() : null);
         if (sec == _shownSec && hull == _shownHull && monster == _shownMonster && show == _shownOn) { _readout.Keep(show); _todoOut.Keep(_todoShown); return; }
         var todo = show ? Todo() : null;
