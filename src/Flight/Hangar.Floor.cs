@@ -91,6 +91,8 @@ internal static partial class Hangar
         ? Cut(whole.texture, (x - FloorHalf) * Ppu, y * Ppu, FloorHalf * 2f * Ppu, FloorLong * Ppu, new Vector2(0.5f, 1f))
         : null;
 
+    private static bool StairsReady => _floorFront && _floors != null && Stairs[0].Art && Stairs[0].LightArt && Stairs[0].BeamArt && Stairs[1].Art && Stairs[1].LightArt && Stairs[1].BeamArt;
+
     private static void StairWarm()
     {
         foreach (var s in Stairs)

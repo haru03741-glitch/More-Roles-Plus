@@ -31,8 +31,15 @@ internal static partial class Hangar
     private static GameObject _lobbyRoot;
     private static float _lobbyShow, _lobbyT;       // 格納庫の現れ具合・蓋が下り始めてからの秒
     private static bool _lobbyOpen, _lobbyWarm, _lobbyOut;
+    private const float HostWait = 3f;              // ホストの版の知らせを待つ長さ (自分のキャラが出てから)
+    private const float ArtWait = 8f, ConfirmWait = 8f;
+    private static float _artWait, _lobbyAsk, _menuIn, _shroudA;
+    private static bool _menuWarm, _lobbySure;
+    private static SpriteRenderer _shroud;
     private static SpriteRenderer _panel, _lobbyRamp;
     private static SpriteRenderer[] _rearParts;
+    private static Sprite _rearArt;
+    private static readonly System.Collections.Generic.Dictionary<int, Sprite> RearCuts = new(); // 切り出した絵 (左上の画素から)
     private static GameObject _cityQuad;
     private static Material _cityMat;
     private static float _cityT;
@@ -45,18 +52,13 @@ internal static partial class Hangar
         var lobby = LobbyBehaviour.Instance;
         if (!lobby || ShipStatus.Instance)
         {
-            if (_lobbyRoot || _lobbyWarm) LobbyEnd();
+            if (_lobby is not null) LobbyEnd();
+            if (!_menuWarm) MenuWarm(dt);
             return;
         }
-        if (_lobby != lobby) { if (_lobbyWarm) LobbyEnd(); _lobby = lobby; }
-        if (!_lobbyRoot)
-        {
-            var c = AmongUsClient.Instance;
-            if (!c || !(c.AmHost || VersionCheck.HostSame) || !PlayerControl.LocalPlayer) return;
-            if (!_lobbyWarm) { _lobbyWarm = true; LobbyWarm(); return; }
-            if (!_base || _things == null || !_glowArt || !_inArt || !DockReady || !EntryRoom.Ready) return;
-            LobbyBuild();
-        }
+        bool first = _lobby != lobby;
+        if (first) { if (_lobby is not null) LobbyEnd(); _lobby = lobby; }
+        if (!_lobbyRoot && !LobbyStart(first, dt)) return;
         if (_lobbyShow < 1f)
         {
             _lobbyShow = FxMath.Min(1f, _lobbyShow + dt / LobbyFade);
@@ -64,7 +66,10 @@ internal static partial class Hangar
             foreach (var s in Voids) if (s) s.color = FxMath.Rgba(0f, 0f, 0f, _lobbyShow);
             if (_glow) _glow.color = FxMath.Rgba(1f, 1f, 1f, _lobbyShow);
             EntryRoom.Show(_lobbyShow);
+            if (_lobbyShow >= 1f) DropShroud();
         }
+        if (!PlayerControl.LocalPlayer) return;
+        if (!_lobbySure && !LobbyConfirm(dt)) return;
         _lobbyTick++;
         if (_lobbyTick % 6 == 0) LobbyLook();
         if (_lobbyTick % 3 == 0 && _lobbyShow >= 1f) Glimmer(Time.time);
@@ -72,6 +77,99 @@ internal static partial class Hangar
         LobbyLid(dt);
         DockTick(dt);
         LobbyCity(dt);
+    }
+
+    // 格納庫を組む (戻り値 = 組んである)。ロビーが初めて映る時に組めたら、初めから見えている形で出す。
+    // 絵がまだの時と、ホストが同じ版の MRP か分からない間は、星空を隠して待つ (星空から格納庫へ替わって見えないように)
+    private static bool LobbyStart(bool first, float dt)
+    {
+        var c = AmongUsClient.Instance;
+        if (!c) return false;
+        if (!c.AmHost && !VersionCheck.HostLikelySame)
+        {
+            if (VersionCheck.HostLikelyOther) { LiftShroud(dt); return false; } // MRP の無いホストの部屋は、本編の星空のまま
+            if (first) Shroud();
+            if (PlayerControl.LocalPlayer) _lobbyAsk += dt;
+            if (_lobbyAsk > HostWait) VersionCheck.NoteHostSilent();
+            return false;
+        }
+        if (!ArtReady)
+        {
+            if (first) Shroud();
+            // メニューで頼んだ分がまだ並んでいる間は頼み直さない
+            if (!_lobbyWarm && (!_menuWarm || Preload.Idle)) { _lobbyWarm = true; LobbyWarm(); }
+            _artWait += dt;
+            if (_artWait > ArtWait) LiftShroud(dt); // 絵が読めない時に、闇のままにしない
+            return false;
+        }
+        LobbyBuild();
+        if (first) _lobbyShow = 1f - 1e-4f; // すぐ下の現れる所で仕上げる
+        return true;
+    }
+
+    // 前の結果を当てにして組んだ時は、ホストの知らせが改めて届くまで蓋を開けない。届かなければ本編の星空に戻す
+    private static bool LobbyConfirm(float dt)
+    {
+        if (AmongUsClient.Instance.AmHost || VersionCheck.HostSame) return _lobbySure = true;
+        _lobbyAsk += dt;
+        if (!VersionCheck.HostDiffers && _lobbyAsk < ConfirmWait) return true;
+        VersionCheck.NoteHostSilent();
+        LobbyFlames(true);
+        LobbyEnd();
+        return false;
+    }
+
+    private static bool ArtReady => _base && _things != null && _glowArt && _inArt && DockReady && EntryRoom.Ready && StairsReady;
+
+    // メニューにいる間に絵を開いておく (部屋に入ってから開くと 1 秒あまり掛かる)
+    private static void MenuWarm(float dt)
+    {
+        _menuIn -= dt;
+        if (_menuIn > 0f) return;
+        _menuIn = 0.5f;
+        if (!MrpBundle.FlightReady || !Preload.Idle || !Menu.MenuSkin.InMenu()) return;
+        _menuWarm = true;
+        if (!ArtReady) LobbyWarm();
+    }
+
+    // 船の外の星空を隠す闇
+    private static void Shroud()
+    {
+        if (!_dark) _dark = FxSprites.Rect(4, 4, (_, _) => 1f, "MrpHangarDark");
+        var go = FxRoot.New("MrpLobbyShroud", 0, _lobby.transform);
+        go.transform.position = FxMath.V3(0f, 0f, LobbyFloorZ + 0.5f);
+        var s = _dark.bounds.size;
+        go.transform.localScale = FxMath.V3(80f / s.x, 80f / s.y, 1f);
+        _shroud = go.AddComponent<SpriteRenderer>();
+        _shroud.sprite = _dark;
+        _shroud.color = Color.black;
+        _shroudA = 1f;
+        LobbyFlames(false);
+    }
+
+    private static void LiftShroud(float dt)
+    {
+        if (_shroudA <= 0f) return;
+        if (_shroudA >= 1f) LobbyFlames(true);
+        _shroudA -= dt / LobbyFade;
+        if (_shroudA <= 0f) DropShroud();
+        else if (_shroud) _shroud.color = FxMath.Rgba(0f, 0f, 0f, _shroudA);
+    }
+
+    private static void DropShroud()
+    {
+        if (_shroud) Object.Destroy(_shroud.gameObject);
+        _shroud = null;
+        _shroudA = 0f;
+    }
+
+    private static void LobbyFlames(bool on)
+    {
+        foreach (string n in new[] { "RightEngine", "LeftEngine" })
+        {
+            var e = _lobby.transform.Find(n);
+            if (e) e.gameObject.SetActive(on);
+        }
     }
 
     private static void LobbyWarm()
@@ -83,8 +181,8 @@ internal static partial class Hangar
         DockWarm();
         Preload.Image("MapArt", "hangar_glow", () => GlowArt());
         Preload.Image("MapArt", "hangar_hatch_in", () => InArt());
-        Preload.Image("MapArt", "dropship_rear", null);
-        HangarSound.Warm();
+        if (!_rearArt) Preload.Image("MapArt", "dropship_rear", null);
+        Preload.Step(HangarSound.Warm);
         MrpBundle.WantHull();
     }
 
@@ -106,11 +204,7 @@ internal static partial class Hangar
         if (_glow) _glow.color = Color.clear;
         EntryRoom.Show(0f);
         // 停まっている船なので、噴射の炎は消す
-        foreach (string n in new[] { "RightEngine", "LeftEngine" })
-        {
-            var e = _lobby.transform.Find(n);
-            if (e) e.gameObject.SetActive(false);
-        }
+        LobbyFlames(false);
         HangarSound.LobbyFloors(_lobby, Cx, Cy);
         // 船の中は本編のロビーのままなので、名前が出るのは降りた先の床だけ
         static Rect Here(Rect r) => new(r.position + Origin, r.size);
@@ -121,6 +215,8 @@ internal static partial class Hangar
 
     private static void LobbyEnd()
     {
+        DropShroud();
+        _lobbyAsk = _artWait = 0f;
         CityLens.Close(CityOwner);
         Roles.AnnexPlaces.Remove(_lobbyRoot ? _lobbyRoot.transform : null);
         if (_lobbyRoot) Object.Destroy(_lobbyRoot);
@@ -129,7 +225,7 @@ internal static partial class Hangar
         _panel = _lobbyRamp = null;
         _rearParts = null;
         _lobby = null;
-        _lobbyWarm = _lobbyOpen = _lobbyOut = false;
+        _lobbyWarm = _lobbyOpen = _lobbyOut = _lobbySure = false;
         HangarSound.Stop();
         _shutMask = 0;
         if (!_open) { DockClear(); Lit.Clear(); Voids.Clear(); _glow = _core = null; }
@@ -142,7 +238,7 @@ internal static partial class Hangar
         if (!lp) return;
         var me = lp.GetTruePosition();
         _lobbyOut = me.y < LobbySillY + 0.2f || me.x > LobbySillX + 3.2f;
-        if (_lobbyOpen || _lobbyShow < 1f) return;
+        if (_lobbyOpen || _lobbyShow < 1f || !_lobbySure) return;
         foreach (var p in PlayerControl.AllPlayerControls)
         {
             if (!p) continue;
@@ -159,7 +255,7 @@ internal static partial class Hangar
         var bg = _lobby.transform.Find("Background");
         var rear = bg ? bg.Find("dropship_rear") : null;
         var src = rear ? rear.GetComponent<SpriteRenderer>() : null;
-        var art = ButtonIcons.Decode("MapArt", "dropship_rear", 100f, new Vector2(0.5f, 0.5f));
+        var art = _rearArt ? _rearArt : _rearArt = ButtonIcons.Decode("MapArt", "dropship_rear", 100f, new Vector2(0.5f, 0.5f));
         if (!src || !art) { _lobbyOpen = true; _lobbyT = -1f; Plugin.Logger.LogWarning("[Hangar] lobby lid not found"); return; }
         _lobbyOpen = true;
         _lobbyT = already ? 60f : 0f;
@@ -183,8 +279,13 @@ internal static partial class Hangar
     // 絵の一部を、元の絵と同じ所に置く (基準点は下の縁の真ん中 = 蝶番)
     private static SpriteRenderer Piece(Transform root, Texture2D tex, int x, int y, int w, int h, float z)
     {
-        var sp = Sprite.Create(tex, new Rect(x, RearH - y - h, w, h), new Vector2(0.5f, 0f), 100f, 0, SpriteMeshType.FullRect);
-        sp.hideFlags = HideFlags.HideAndDontSave;
+        int key = y * RearW + x;
+        if (!RearCuts.TryGetValue(key, out var sp) || !sp)
+        {
+            sp = Sprite.Create(tex, new Rect(x, RearH - y - h, w, h), new Vector2(0.5f, 0f), 100f, 0, SpriteMeshType.FullRect);
+            sp.hideFlags = HideFlags.HideAndDontSave;
+            RearCuts[key] = sp;
+        }
         var go = FxRoot.New("MrpLobbyRear", 0, root);
         go.transform.position = FxMath.V3(RearX + (x + w * 0.5f - RearW * 0.5f) / 100f, RearY + (RearH * 0.5f - y - h) / 100f, z);
         var sr = go.AddComponent<SpriteRenderer>();

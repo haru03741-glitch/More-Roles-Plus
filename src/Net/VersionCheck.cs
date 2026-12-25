@@ -162,6 +162,8 @@ internal static class VersionCheck
         Plugin.Logger.LogInfo($"hello from host: {version} fp={fp:X8} abi={abi}");
         VersionBanner.HostSeen();
         HostSame = version == Plugin.Version && abi == Native.MrpNative.Abi && fp == Registry.Fingerprint;
+        HostDiffers = !HostSame;
+        Know(host.OwnerId, HostSame);
         if (_notedHost == host.OwnerId) return;
         string reason = null;
         if (version != Plugin.Version) reason = new Text("ModCheck.YouDifferVersion").With("host", version).With("mine", Plugin.Version);
@@ -246,6 +248,26 @@ internal static class VersionCheck
     // 客の側: 今の部屋のホストが同じ版の MRP か (ホストの版の知らせが届いて一致した)
     internal static bool HostSame { get; private set; }
 
+    // ホストの版の知らせが届いて、自分と違っていた
+    internal static bool HostDiffers { get; private set; }
+
+    // 知らせが届く前の見込み: 同じ部屋の同じホストなら、前の結果と同じと見る (試合からロビーへ戻った時)。見た目だけに使う
+    internal static bool HostLikelySame => HostSame || !HostDiffers && _knownSame && Known;
+    internal static bool HostLikelyOther => !HostSame && (HostDiffers || !_knownSame && Known);
+    private static bool Known => _knownHost >= 0 && AmongUsClient.Instance.HostId == _knownHost && AmongUsClient.Instance.GameId == _knownRoom;
+    private static int _knownHost = -1, _knownRoom;
+    private static bool _knownSame;
+
+    // 待ってもホストから知らせが来なかった (MRP を入れていない)
+    internal static void NoteHostSilent() => Know(AmongUsClient.Instance.HostId, false);
+
+    private static void Know(int host, bool same)
+    {
+        _knownHost = host;
+        _knownRoom = AmongUsClient.Instance.GameId;
+        _knownSame = same;
+    }
+
     // 部屋に入る (自分が立てた時も) たびに、前の部屋の照合結果と送った記録を捨てる
     public static void OnJoined()
     {
@@ -257,7 +279,7 @@ internal static class VersionCheck
         _startPendingUntil = 0;
         _host = -1;
         _notedHost = -1;
-        HostSame = false;
+        HostSame = HostDiffers = false;
         Menu.ChatNotes.Clear();
         VersionBanner.Clear();
         _helloSentFor = System.IntPtr.Zero;
@@ -278,6 +300,7 @@ internal static class VersionCheck
     // LAN の部屋はどれも同じ番号で、入った時だけでは見分けられないので、部屋を抜けた時にも呼ぶ
     public static void ForgetRoom()
     {
+        _knownHost = -1;
         Roles.Spectate.ForgetRoom();
         Rules.VanillaTweaks.ForgetRoom();
         Flight.Hangar.ForgetRoom();
