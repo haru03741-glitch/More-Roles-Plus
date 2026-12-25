@@ -73,7 +73,7 @@ internal static class FallenCorpse
             if (!hatVisor || e.HatShed) return;
             e.HatShed = true;
             int had = e.Pieces.Count;
-            if (cos.hat) Launch(e, cos.hat.transform, false, layer, color, ground, -face, 0f, 0f, 20f);
+            if (cos.hat) Launch(e, cos.hat.transform, false, layer, color, ground, -face, 0f, 0f, 20f, true);
             if (cos.visor) Launch(e, cos.visor.transform, false, layer, color, ground, face, 0f, 0f, 34f);
             for (int i = had; i < e.Pieces.Count; i++)
             {
@@ -90,13 +90,13 @@ internal static class FallenCorpse
             if (hatVisor && !e.HatShed)
             {
                 e.HatShed = true;
-                if (cos.hat) Launch(e, cos.hat.transform, false, layer, color, ground, face, 0.35f, 0.35f, 90f);
+                if (cos.hat) Launch(e, cos.hat.transform, false, layer, color, ground, face, 0.35f, 0.35f, 90f, true);
                 if (cos.visor) Launch(e, cos.visor.transform, false, layer, color, ground, face, 0.45f, 0.25f, 180f);
             }
             if (skin && !e.SkinShed && cos.skin)
             {
                 e.SkinShed = true;
-                Launch(e, cos.skin.transform, true, layer, color, ground, face, 0.3f, 0.2f, 90f);
+                Launch(e, cos.skin.transform, true, layer, color, ground, face, 0.3f, 0.2f, 90f, false);
             }
             return;
         }
@@ -104,14 +104,14 @@ internal static class FallenCorpse
         {
             e.HatShed = true;
             // 帽子は後ろへ高く・バイザーは前へ低く
-            if (cos.hat) Launch(e, cos.hat.transform, false, layer, color, ground, -face, 0.55f, 1.55f, 90f);
+            if (cos.hat) Launch(e, cos.hat.transform, false, layer, color, ground, -face, 0.55f, 1.55f, 90f, true);
             if (cos.visor) Launch(e, cos.visor.transform, false, layer, color, ground, face, 0.65f, 0.9f, 180f);
         }
         if (skin && !e.SkinShed && cos.skin)
         {
             e.SkinShed = true;
             // 服は体からずり落ちて横に広がる (隠れた後でも絵は残っているので、止めてある描画物から写す)
-            Launch(e, cos.skin.transform, true, layer, color, ground, -face, 0.25f, 0.35f, 90f);
+            Launch(e, cos.skin.transform, true, layer, color, ground, -face, 0.25f, 0.35f, 90f, false);
         }
     }
 
@@ -209,9 +209,12 @@ internal static class FallenCorpse
     }
 
     // root の下の見えている絵をまとめて 1 つの落ちる物にする (着せ替えの絵は本人の色で塗り直す)
-    private static void Launch(Entry e, Transform root, bool evenIfHidden, int layer, int color, float ground, float side, float speed, float up, float rest)
+    private static void Launch(Entry e, Transform root, bool evenIfHidden, int layer, int color, float ground, float side, float speed, float up, float rest, bool? worn = null)
     {
-        var srcs = root.GetComponentsInChildren<SpriteRenderer>(true);
+        var srcs = new List<SpriteRenderer>();
+        foreach (var s in root.GetComponentsInChildren<SpriteRenderer>(true)) srcs.Add(s);
+        // 重ねる絵の着せ替え (true = 頭の物は帽子と・false = 胴の物は服と一緒に落とす)
+        if (worn is bool head && e.Pc) foreach (var (r, h, _) in Menu.MrpBodySkin.Worn(e.Pc.cosmetics)) if (h == head) srcs.Add(r);
         var go = Roles.FxRoot.New("MrpFallenCosmetic", layer);
         var tf = go.transform;
         int n = 0;

@@ -71,6 +71,7 @@ internal static class PushFall
             if (cos.hat.BackLayer) Add(f, cos.hat.BackLayer, c, pz, layer, color, false);
             if (cos.hat.FrontLayer) Add(f, cos.hat.FrontLayer, c, pz, layer, color, false);
         }
+        foreach (var (sr, _, _) in Menu.MrpBodySkin.Worn(cos)) Add(f, sr, c, pz, layer, color, false);
         if (ladderTo is Vector2 to)
         {
             f.Ladder = true;

@@ -492,6 +492,24 @@ internal static partial class MrpBodySkin
         if (o > 0f && bm.HasProperty(OutlineColorId)) lv.M.SetColor(OutlineColorId, bm.GetColor(OutlineColorId));
     }
 
+    // 今見えている重ねる絵 (体を写して描く演出が、本編の帽子や服と一緒に写す)。Head = 頭の物 (帽子と同じ扱い)・Back = 体の奥の絵
+    internal static List<(SpriteRenderer R, bool Head, bool Back)> Worn(CosmeticsLayer cos)
+    {
+        var list = new List<(SpriteRenderer, bool, bool)>();
+        if (!cos || !cos.hat) return list;
+        var key = cos.hat.Pointer;
+        if (BodyLayerViews.TryGetValue(key, out var b)) Add(b, false);
+        if (HeadLayerViews.TryGetValue(key, out var h)) Add(h, true);
+        return list;
+
+        void Add(LayerView lv, bool head)
+        {
+            if (!lv.Shown) return;
+            if (lv.B && lv.B.sprite) list.Add((lv.B, head, true));
+            if (lv.F && lv.F.sprite) list.Add((lv.F, head, false));
+        }
+    }
+
     internal static string DescribeLayers()
     {
         int n = 0;

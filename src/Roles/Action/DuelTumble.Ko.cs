@@ -85,6 +85,8 @@ internal static partial class DuelTumble
         int n = Copy(tf, body, layer, true, pc.cosmetics.ColorId);
         foreach (var sr in pc.cosmetics.GetComponentsInChildren<SpriteRenderer>(false))
             n += Copy(tf, sr, layer, false, pc.cosmetics.ColorId);
+        foreach (var (sr, _, _) in Menu.MrpBodySkin.Worn(pc.cosmetics))
+            n += Copy(tf, sr, layer, false, pc.cosmetics.ColorId);
         if (n == 0) { Object.Destroy(go); return false; }
         ko.Go = go;
         ko.Tf = tf;

@@ -78,6 +78,14 @@ internal static unsafe partial class KatanaCinematic
             (cos.visor ? cos.visor.Image : null, true, false, 2),
             (cos.hat ? cos.hat.FrontLayer : null, true, false, 3),
         };
+        var worn = Menu.MrpBodySkin.Worn(cos);
+        if (worn.Count > 0)
+        {
+            var all = new System.Collections.Generic.List<(SpriteRenderer sr, bool rigid, bool back, int order)>(srcs);
+            // 奥の絵は重ねない (見える割合の記録はバイザーの所を抜いていないので、頭巾の内側が顔に被さる)
+            foreach (var (sr, head, back) in worn) if (!back) all.Add((sr, head, false, head ? 3 : 1));
+            srcs = all.ToArray();
+        }
         float aspect = _w / (float)_h;
         foreach (var (sr, rigid, back, order) in srcs)
         {

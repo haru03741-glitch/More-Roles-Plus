@@ -137,6 +137,8 @@ internal static class CutCorpse
             if (cos.hat.BackLayer) srcs.Add((cos.hat.BackLayer, false, false));
             if (cos.hat.FrontLayer) srcs.Add((cos.hat.FrontLayer, false, false));
         }
+        // 頭の物は帽子と同じに切らずに頭の片へ載せ、胴の物は服と同じに切る
+        foreach (var (sr, head, _) in Menu.MrpBodySkin.Worn(cos)) srcs.Add((sr, !head, false));
         int color = cos.ColorId;
         var ship = ShipStatus.Instance;
         for (int k = 0; k < 2; k++)

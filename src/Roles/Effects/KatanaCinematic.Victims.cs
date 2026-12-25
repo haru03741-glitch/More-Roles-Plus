@@ -36,8 +36,8 @@ internal static unsafe partial class KatanaCinematic
         public SpriteRenderer Body, Flash;
         public Material BodyMat;
         public readonly System.Collections.Generic.List<(MeshRenderer mr, Mesh mesh, Material mat)> Items = new();
-        public readonly float[][] ItemCorners = new float[3][];   // 帽子の後ろ・バイザー・帽子の前の四隅 (立ち絵の画素)
-        public readonly Rect[] ItemUv = new Rect[3];
+        public readonly float[][] ItemCorners = new float[ItemMax][];   // 帽子の後ろ・バイザー・帽子の前の四隅 (立ち絵の画素)
+        public readonly Rect[] ItemUv = new Rect[ItemMax];
         public int Pose = -2;
     }
 
@@ -119,6 +119,7 @@ internal static unsafe partial class KatanaCinematic
     }
 
     // 帽子 (後ろ・前) とバイザーを、本物の体との位置関係から立ち絵の画素の四隅に直して持つ (ポーズごとのアフィンで写して置く)
+    private const int ItemMax = 5;
     private static void BuildItems(Victim v, int layer)
     {
         var cos = v.Pc.cosmetics;
@@ -133,9 +134,11 @@ internal static unsafe partial class KatanaCinematic
             cos.hat ? cos.hat.BackLayer : null,
             cos.visor ? cos.visor.Image : null,
             cos.hat ? cos.hat.FrontLayer : null,
+            null, null, // 重ねる絵の頭の物 (奥・手前)
         };
-        int[] orders = { Order + 3, Order + 5, Order + 6 };
-        for (int s = 0; s < 3; s++)
+        foreach (var (r, head, back) in Menu.MrpBodySkin.Worn(cos)) if (head) srcs[back ? 3 : 4] = r;
+        int[] orders = { Order + 3, Order + 5, Order + 6, Order + 3, Order + 6 };
+        for (int s = 0; s < ItemMax; s++)
         {
             var sr = srcs[s];
             if (!sr || !sr.enabled || !sr.sprite) continue;
@@ -170,7 +173,7 @@ internal static unsafe partial class KatanaCinematic
         var A = PoseAffine[pose];
         float w = pose == 0 ? IdleW : PoseTex[pose].width;
         int it = 0;
-        for (int s = 0; s < 3; s++)
+        for (int s = 0; s < ItemMax; s++)
         {
             var c = v.ItemCorners[s];
             if (c == null) continue;
