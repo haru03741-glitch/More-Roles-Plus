@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using MoreRolesPlus.Roles;
 using MoreRolesPlus.UI;
 using TMPro;
 using UnityEngine;
@@ -7,7 +7,7 @@ using Object = UnityEngine.Object;
 
 namespace MoreRolesPlus.Options;
 
-// 設定画面の「あそび方」の頁。真ん中 = モードの札 (クルーの絵と名前)・マップの札・左右反転、
+// 設定画面の「あそび方」の頁。真ん中 = モードの札 (一場面の絵と名前)・マップの札・左右反転、
 // 右 = 選んでいる (当てている) モードの決まりと、次に開く頁へのボタン
 // Based on https://github.com/haru03741-glitch/TownOfHost_L Modules/SettingsMenu/ModePage.cs (GPL-3.0)
 internal static class PlayPage
@@ -17,33 +17,25 @@ internal static class PlayPage
     // 頁の置き場 (役職の頁と同じ)
     private static readonly Vector3 Center = new(4.41f, -2.2f, -6f);
     private const float W = 6.3f, H = 4.15f, SideW = 2.1f, ListW = W - SideW - 0.15f;
-    private const float Gap = 0.09f, CardH = 1.72f, SceneH = 1.2f, MapH = 1.08f;
+    private const float Gap = 0.09f, CardH = 1.72f, Rim = 0.07f, MapH = 1.08f;
     private static readonly Color Line = new(0.3f, 0.32f, 0.37f, 1f), Ground = new(0.055f, 0.06f, 0.075f, 1f);
 
-    // モードの札に並べるクルー: ポーズ・色・足元の位置 (札の絵の幅と高さに対する割合)・高さ
-    private readonly struct Actor
+    // モードの札: 色と一場面の絵 (Resources/Illus/<名前>.jpg・縦長)
+    private static readonly (string Key, string Art, Color Color)[] Looks =
     {
-        public readonly int Pose;
-        public readonly Color Color;
-        public readonly float X, Y, Size;
-        public readonly bool Flip;
-        public Actor(int pose, uint rgb, float x, float y, float size, bool flip = false)
-        {
-            Pose = pose;
-            Color = new Color((rgb >> 16 & 255) / 255f, (rgb >> 8 & 255) / 255f, (rgb & 255) / 255f);
-            X = x;
-            Y = y;
-            Size = size;
-            Flip = flip;
-        }
-    }
-
-    private static readonly (string Key, Color Color, Actor[] Scene)[] Looks =
-    {
-        ("Classic", new Color(0.55f, 0.9f, 0.6f), new[] { new Actor(5, 0x38E1DD, 0.21f, 0.22f, 0.44f), new Actor(5, 0xC61111, 0.79f, 0.22f, 0.44f), new Actor(5, 0xF6F657, 0.5f, 0.14f, 0.52f) }),
-        ("Hide", new Color(1f, 0.75f, 0.35f), new[] { new Actor(0, 0xC61111, 0.36f, 0.14f, 0.6f), new Actor(2, 0x50EF3A, 0.83f, 0.14f, 0.3f) }),
-        ("Sudden", new Color(1f, 0.42f, 0.38f), new[] { new Actor(1, 0xEF7D0E, 0.27f, 0.16f, 0.5f), new Actor(1, 0x6B2FBC, 0.73f, 0.16f, 0.5f, true) }),
+        ("Classic", "Mode_Classic", new Color(1f, 0.42f, 0.4f)),
+        ("Hide", "Mode_Hide", new Color(0.55f, 0.72f, 1f)),
+        ("Sudden", "Mode_Sudden", new Color(1f, 0.66f, 0.3f)),
     };
+
+    // 3 枚だけなので、一度開いたら持ち続ける
+    private static readonly Sprite[] Arts = new Sprite[3];
+
+    private static Sprite Art(int i)
+    {
+        if (!Arts[i]) Arts[i] = ButtonIcons.Decode("Illus", Looks[i].Art, 100f, new Vector2(0.5f, 0.5f), "jpg");
+        return Arts[i];
+    }
 
     private static GameObject _root;
     private static UiScreen _screen;
@@ -135,21 +127,21 @@ internal static class PlayPage
     private static Widget ModeCard(int i, float w)
     {
         var (name, index) = Modes.Items[i];
-        var (_, color, scene) = Looks[i];
+        var color = Looks[i].Color;
         bool on = Modes.Current() == index;
         var card = new Layers(w, CardH);
-        Stage stage = null;
+        SceneArt art = null;
         card.Add(new Button((Widget)null, () => { if (SettingsPages.CanEdit() && Modes.Current() != index) Modes.Select(index); })
         {
             Size = new Vector2(w, CardH),
             Color = on ? color : Line,
-            Fill = on ? Color.Lerp(Color.black, color, 0.25f) : Ground,
-            OnHover = () => { stage?.Hop(); Hover(i); },
-            OnUnhover = () => { if (_hover == i) Hover(-1); },
+            Fill = Ground,
+            OnHover = () => { art.Light(true); Hover(i); },
+            OnUnhover = () => { art.Light(false); if (_hover == i) Hover(-1); },
         }, 0f, 0f);
-        stage = new Stage(new Vector2(w - 0.16f, SceneH), scene, on ? 1f : 0.6f);
-        card.Add(stage, 0.08f, 0.1f);
-        card.Add(new Label(name(), 1.55f) { Bold = true, NoWrap = true, MinFontSize = 0.9f, Width = w - 0.16f, TextAlign = TextAlignmentOptions.Center, Color = on ? Color.Lerp(color, Color.white, 0.25f) : Color.white }, 0.08f, 0.1f, false, true);
+        art = new SceneArt(Art(i), new Vector2(w - Rim * 2f, CardH - Rim * 2f), on);
+        card.Add(art, Rim, Rim);
+        card.Add(new Label(name(), 1.6f) { MenuFont = true, Outline = 0.25f, NoWrap = true, MinFontSize = 0.9f, Width = w - 0.16f, TextAlign = TextAlignmentOptions.Center, Color = on ? Color.white : new Color(0.8f, 0.82f, 0.88f) }, 0.08f, 0.14f, false, true);
         return card;
     }
 
@@ -183,7 +175,7 @@ internal static class PlayPage
         var col = new Stack(false) { Gap = 0.09f, Width = SideW };
         if (i < 0) return col;
         bool on = i == cur;
-        var (key, color, _) = Looks[i];
+        var (key, _, color) = Looks[i];
         col.Add(RoleBrowser.Hero(SideW, color, null, Modes.Items[i].Name(), new Text(on ? "PlayPage.Now" : "PlayPage.Click")));
         col.Add(new Label(new Text("PlayPage.About" + key), 1.25f) { Width = SideW, Align = Align.Start });
         if (!on || _hover >= 0) return col;
@@ -197,54 +189,38 @@ internal static class PlayPage
         new Button(new Label(new Text(key), 1.35f) { Bold = true, Width = SideW - 0.3f, MinFontSize = 0.8f, NoWrap = true, TextAlign = TextAlignmentOptions.Center },
             () => SettingsMenu.PickSection(to)) { Size = new Vector2(SideW, 0.42f), Color = c };
 
-    // 札の中の絵: 本編のクルーを並べた一場面。当てると跳ねる
-    private sealed class Stage : Widget
+    // 札いっぱいの一場面。選んでいない札は暗く、当てると明るくなる
+    private sealed class SceneArt : Widget
     {
+        private readonly Sprite _sprite;
         private readonly Vector2 _size;
-        private readonly Actor[] _actors;
-        private readonly float _light;
-        private readonly List<Transform> _built = new();
+        private readonly float _rest;
+        private SpriteRenderer _sr;
+        private float _now;
 
-        public Stage(Vector2 size, Actor[] actors, float light)
+        public SceneArt(Sprite sprite, Vector2 size, bool on)
         {
+            _sprite = sprite;
             _size = size;
-            _actors = actors;
-            _light = light;
+            _now = _rest = on ? 1f : 0.68f;
         }
 
         public override GameObject Build(Transform parent, BuildCtx ctx, float maxWidth, out Vector2 size)
         {
-            size = _size;
-            var go = Node("Stage", parent, ctx.Layer);
-            _built.Clear();
-            foreach (var a in _actors)
-            {
-                // 選んでいない札は色を落とす (絵の明るさは体の色で変える)
-                var c = new Color(a.Color.r * _light, a.Color.g * _light, a.Color.b * _light);
-                var foot = Node("Actor", go.transform, ctx.Layer).transform;
-                foot.localPosition = new Vector3((a.X - 0.5f) * _size.x, (a.Y - 0.5f) * _size.y, -0.01f);
-                var sr = CrewArt.Place(foot, a.Pose, c, Vector3.zero, a.Size * _size.y, ctx.Layer, 0);
-                if (!sr) continue;
-                if (a.Flip) foot.localScale = new Vector3(-1f, 1f, 1f);
-                _built.Add(foot);
-            }
+            var go = new Picture(_sprite, _size.x, _size.y) { Color = new Color(_rest, _rest, _rest, 1f) }.Build(parent, ctx, maxWidth, out size);
+            _sr = go.GetComponent<SpriteRenderer>();
             return go;
         }
 
-        public void Hop()
+        public void Light(bool lit)
         {
-            for (int i = 0; i < _built.Count; i++)
+            if (!_sr) return;
+            float from = _now, to = lit ? 1f : _rest;
+            UiFx.Play(_sr, UiFx.ChannelColor, 0.15f, p =>
             {
-                var t = _built[i];
-                if (!t) continue;
-                float baseY = (_actors[i].Y - 0.5f) * _size.y, delay = i * 0.05f, total = delay + 0.24f;
-                UiFx.Play(t, UiFx.ChannelMove, total, p =>
-                {
-                    float q = Math.Clamp((p * total - delay) / 0.24f, 0f, 1f);
-                    var at = t.localPosition;
-                    t.localPosition = new Vector3(at.x, baseY + 0.32f * q * (1f - q), at.z);
-                });
-            }
+                _now = from + (to - from) * p;
+                _sr.color = new Color(_now, _now, _now, 1f);
+            });
         }
     }
 }
