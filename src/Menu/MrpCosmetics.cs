@@ -27,6 +27,8 @@ internal static class MrpCosmetics
         public string Id, Author;
         public Kind Kind;
         public bool Adaptive;              // 赤・青の所を体の色・影の色で塗る
+        public string Over;                // Front の上に重ねる、体の色に染めない絵 (手だけを染めて顔は元の色のまま見せるバイザー用)
+        public string Card;                // 一覧の札の絵 (無ければ Front)。体の色に染めずに出す
         public string Front, Climb, ClimbLeft; // Resources/Cosmetics の絵の名前 (梯子の絵は無ければ梯子の間は出さない)
         public bool FullBody;              // 体を丸ごと包む物 (着ている間は中の体・肌着を描かない。はみ出して見えるので)
         public bool ClimbSteps;            // 梯子の絵に足を動かす絵 (<Climb>0..3 / <ClimbLeft>0..3) がある
@@ -62,7 +64,7 @@ internal static class MrpCosmetics
         new() { Id = "shitapero", Author = "あいぬあ", Kind = Kind.Hat, Adaptive = true, Front = "shitapero_front" },
         new() { Id = "irofood", Author = "ポテサラ", Kind = Kind.Hat, Adaptive = true, Front = "irofood_front", Climb = "irofood_climb" },
         new() { Id = "owo", Author = "ポテサラ", Kind = Kind.Visor, Front = "owo_front" },
-        new() { Id = "face_good", Author = "ポテサラ", Kind = Kind.Visor, Adaptive = true, Front = "face_good_front" },
+        new() { Id = "face_good", Author = "ポテサラ", Kind = Kind.Visor, Adaptive = true, Front = "face_good_front", Over = "face_good_over", Card = "face_good_card" },
         new() { Id = "face_nemu", Author = "ポテサラ", Kind = Kind.Visor, Front = "face_nemu_front" },
         new() { Id = "face_ten", Author = "ポテサラ", Kind = Kind.Visor, Front = "face_ten_front" },
         new() { Id = "face_mashiro", Author = "ポテサラ", Kind = Kind.Visor, Front = "face_mashiro_front" },
@@ -76,7 +78,7 @@ internal static class MrpCosmetics
         new() { Id = "face_komari", Author = "ポテサラ", Kind = Kind.Visor, Front = "face_komari_front" },
         new() { Id = "face_okori", Author = "ポテサラ", Kind = Kind.Visor, Front = "face_okori_front" },
         new() { Id = "face_wink", Author = "ポテサラ", Kind = Kind.Visor, Front = "face_wink_front" },
-        new() { Id = "face_nagekiss", Author = "ポテサラ", Kind = Kind.Visor, Adaptive = true, Front = "face_nagekiss_front" },
+        new() { Id = "face_nagekiss", Author = "ポテサラ", Kind = Kind.Visor, Adaptive = true, Front = "face_nagekiss_front", Over = "face_nagekiss_over", Card = "face_nagekiss_card" },
         // 背中に浮かぶ輪 (部品をシェーダで動かす。Front は一覧の札の絵だけ)
         new() { Id = "candyraiko", Author = "MRP", Kind = Kind.Back, Front = "candyraiko_thumb", Owned = true },
         // 体の絵ごと描き替える装甲と、体から流れる帯 (体の絵を塗るシェーダと帯のメッシュで動かす。Front は一覧の札の絵だけ)
@@ -115,10 +117,10 @@ internal static class MrpCosmetics
     {
         if (item == null) return null;
         if (Thumbs.TryGetValue(item.Id, out var sp) && sp) return sp;
-        var full = Art(item.Front);
+        var full = Art(item.Card ?? item.Front);
         if (!full) return null;
         var tex = full.texture;
-        var bb = Bounds(item.Front);
+        var bb = Bounds(item.Card ?? item.Front);
         int x0 = 0, y0 = 0, x1 = -1, y1 = -1;
         if (bb != null) { x0 = (int)bb.Value.x; y0 = (int)bb.Value.y; x1 = (int)bb.Value.z; y1 = (int)bb.Value.w; }
         if (x1 < x0) { x0 = 0; y0 = 0; x1 = tex.width - 1; y1 = tex.height - 1; }
@@ -615,7 +617,7 @@ internal static class MrpCosmetics
     private sealed class State
     {
         public bool HatOn, VisorOn, Climb, Visible = true, BodyHidden, Drew, BackOn, BodyOn;
-        public SpriteRenderer Visor, Hat2;
+        public SpriteRenderer Visor, VisorOver, Hat2;
     }
 
     private static readonly Dictionary<IntPtr, State> States = new();
@@ -761,12 +763,26 @@ internal static class MrpCosmetics
             r.color = new Color(1f, 1f, 1f, a);
             SetMaterial(r, visor.Adaptive, layer.ColorId, CardLayer(layer));
             r.enabled = show && sp && !st.Climb;
+            var over = visor.Over != null ? Art(visor.Over) : null;
+            if (over)
+            {
+                var o = Extra(ref st.VisorOver, "MrpVisorOver", hp, f);
+                if (o.sprite != over) o.sprite = over;
+                o.flipX = r.flipX;
+                Follow(o, f, Z(2) - StepZ * 0.5f);
+                if (inMouth) IntoMouth(o, f, visor, suit, layer.FlipX);
+                o.color = r.color;
+                SetMaterial(o, false, layer.ColorId, CardLayer(layer));
+                o.enabled = r.enabled;
+            }
+            else if (st.VisorOver) st.VisorOver.enabled = false;
             st.VisorOn = true;
         }
         else if (st.VisorOn && !Leaving(layer))
         {
             st.VisorOn = false;
             if (st.Visor) st.Visor.enabled = false;
+            if (st.VisorOver) st.VisorOver.enabled = false;
             var vl = layer.visor;
             try
             {

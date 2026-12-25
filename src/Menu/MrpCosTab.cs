@@ -200,7 +200,7 @@ internal static class MrpCosTab
             var at = InventoryGrid.Cell(i, slotY);
             var chip = g.Chip("MrpSlot" + i, at, () => { _slot = slot; Rebuild(); }, ContentSlots);
             InventoryGrid.Mark(chip, false, false, slot == _slot);
-            if (item != null) InventoryGrid.Picture(chip, MrpCosmetics.Thumb(item), 0.6f, -0.1f, item.Adaptive, color);
+            if (item != null) InventoryGrid.Picture(chip, MrpCosmetics.Thumb(item), 0.6f, -0.1f, item.Adaptive && item.Card == null, color);
             Fit(g.Text(new Text(SlotKeys[slot]).ToString(), new Vector2(at.x, at.y + 0.32f), 1.2f, TextAlignmentOptions.Center, new Vector2(0.8f, 0.2f)), 0.6f);
             InventoryGrid.Hover(chip, () => Show(item), () => Show(InSlot(_slot)), ContentSlots);
         }
@@ -251,7 +251,7 @@ internal static class MrpCosTab
             }, ContentSlots);
             // 本編と同じく、着けている物は印と縁の両方 (この画面は押すとすぐ着けるので、選んでいる物 = 着けている物)
             InventoryGrid.Mark(chip, item == mine, item != null && item == other, item == mine);
-            if (item != null) InventoryGrid.Picture(chip, MrpCosmetics.Thumb(item), 0.8f, 0f, item.Adaptive, color);
+            if (item != null) InventoryGrid.Picture(chip, MrpCosmetics.Thumb(item), 0.8f, 0f, item.Adaptive && item.Card == null, color);
             InventoryGrid.Hover(chip, () => Show(item), () => Show(InSlot(_slot)), ContentSlots);
         }
         g.FitScroll();
