@@ -49,6 +49,13 @@ internal static class Emotes
     private static string _fanInfo = "";
     private static bool _retry, _iconDim, _lobby, _armed;
     private static SpriteRenderer _mainIcon;
+    private static int _handColor = -1; // 手の絵を塗った体の色 (ロビーでは、入った後で色が決まる)
+
+    private static int MyColor()
+    {
+        var lp = PlayerControl.LocalPlayer;
+        return lp && lp.Data != null ? lp.Data.DefaultOutfit.ColorId : -1;
+    }
     private static readonly System.Collections.Generic.List<(Transform T, Vector3 Scale)> Hidden = new();
     private static int _frame;
     internal static int Dropped;
@@ -117,6 +124,7 @@ internal static class Emotes
         _ring.SetActive(false);
         // 扇の 4 つの枠には、持ち物の「エモート」で選んだ物を入れる
         _loadoutVersion = Loadout.Version;
+        _handColor = MyColor();
         for (int slot = 0; slot < Loadout.EmoteSlots; slot++)
         {
             byte kind = Loadout.Emote(slot);
@@ -323,8 +331,8 @@ internal static class Emotes
         // ロビーで作ったボタンは試合が始まったら作り直す (並びの中身と HUD の出入りが試合用に替わる)・逆も同じ
         if (++_frame % 30 == 0)
         {
-            // 枠の中身を替えた (ロビーの持ち物で) か、ロビーと試合が替わったら作り直す
-            if (_lobby == (bool)ShipStatus.Instance || _loadoutVersion != Loadout.Version && !RingOpen)
+            // 枠の中身を替えた (ロビーの持ち物で) か、体の色が決まった・替わったか、ロビーと試合が替わったら作り直す
+            if (_lobby == (bool)ShipStatus.Instance || (_loadoutVersion != Loadout.Version || _handColor != MyColor()) && !RingOpen)
             {
                 _life?.Release();
                 _life = null;
