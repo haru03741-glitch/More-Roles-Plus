@@ -14,8 +14,13 @@ namespace MoreRolesPlus.Flight;
 // 乗り込みの間は会議・キル・サボタージュ・勝ち負けの判定を止める。決めるのはホストで、乗った人と乗り遅れた人はホストが配る
 internal static class Voyage
 {
-    internal const float BoardSec = 20f;   // 乗り込める時間
-    internal const float AirshipSec = 30f; // エアシップは広く、スケルドが横付けするまで乗れないので長め
+    // 乗り込める時間 = 一番遠い所にいた人がすぐ走り出せば間に合う長さ (下の BoardTime)。短くてもこの秒
+    private const float BoardMin = 20f, AirshipMin = 30f; // エアシップは広く、スケルドが横付けするまで乗れないので長め
+    private const float BoardMax = 75f;
+    private const float BoardSpare = 5f;   // 知らせを読んで走り出すまでと、道に迷う分
+    // 乗り込む所までの道のりの一番長い所 (床の地図の最短の道を測った値・はしごとジップラインは歩く長さに直した)。
+    // Gate = 除染室を通る所からの道のり (歩く分のほかに、扉が開くのを待つ)
+    private const float MiraFar = 49.8f, MiraGate = 39.6f, PolusFar = 28.4f, PolusGate = 39f, FungleFar = 48.8f, AirshipFar = 71f;
     private const float SkyTurnSec = 15f;  // エアシップの空が魔界の街へ替わりきるまで (渡り始める頃には、足元を流れる街が見えている)
     private const double CloseSlack = 0.4; // 時間が来てから、ホストが締め切るまで
     private const float LostSec = 1.6f;    // 粒になって消え始めてから倒れるまで
@@ -41,7 +46,28 @@ internal static class Voyage
     private static double _askAt;
     private static bool _airship;
     private static float Wait => _airship ? DockWait : LiftWait;
-    private static float Sec => _airship ? AirshipSec : BoardSec;
+    private static float Sec = BoardMin;
+
+    // 足の速さの設定と除染の設定から決める (設定は全員の端末で同じ値なので、秒も同じになる)
+    private static float BoardTime(ShipStatus ship)
+    {
+        var o = GameOptionsManager.Instance?.CurrentGameOptions;
+        float speed = 2.5f * FxMath.Clamp(o != null ? o.GetFloat(AmongUs.GameOptions.FloatOptionNames.PlayerSpeedMod) : 1f, 0.25f, 5f);
+        var (far, gate) = _airship ? (AirshipFar, 0f) : ship.Type switch
+        {
+            ShipStatus.MapType.Hq => (MiraFar, MiraGate),
+            ShipStatus.MapType.Pb => (PolusFar, PolusGate),
+            _ => (FungleFar, 0f),
+        };
+        float t = far / speed;
+        if (gate > 0f)
+        {
+            float wait = 6f;
+            foreach (var d in Object.FindObjectsOfType<DeconSystem>()) wait = FxMath.Max(wait, d.DeconTime + d.DoorOpenTime);
+            t = FxMath.Max(t, gate / speed + wait + 1f);
+        }
+        return System.MathF.Ceiling(FxMath.Clamp(t + BoardSpare, _airship ? AirshipMin : BoardMin, BoardMax));
+    }
 
     // 乗り込む所 (ロビーの船が停まっている部屋)。エアシップとスケルドには無い
     internal static bool Has(out SystemTypes room)
@@ -95,6 +121,7 @@ internal static class Voyage
         _husk = husk;
         _room = room;
         _airship = IsAirship(ShipStatus.Instance);
+        Sec = BoardTime(ShipStatus.Instance);
         _end = FlightWire.Mono() + Sec;
         _closed = _lifted = _finished = false;
         _liftSec = _airship ? SkeldDock.Length(ShipStatus.Instance) : DropshipLift.Length(ShipStatus.Instance);
@@ -120,7 +147,7 @@ internal static class Voyage
         if (_airship) Fx.ShipLurch.Begin(1.6f);
         DropshipLift.Open();
         if (_airship) SkeldDock.Begin();
-        Plugin.Logger.LogInfo($"[Voyage] begin abyss={abyss} room={room}");
+        Plugin.Logger.LogInfo($"[Voyage] begin abyss={abyss} room={room} sec={Sec:0}");
     }
 
     // 船が出るまでの秒 (全員のタスク一覧)。先に乗って待つ人と、化物の人・囚われの人にも、いつ終わるかが分かるように出し続ける
