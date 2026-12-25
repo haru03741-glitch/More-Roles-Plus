@@ -106,7 +106,7 @@ internal static class DummyBrain
             var b = Bodies[i];
             if (!Roles.PortKit.Reportable(b) || (KilledBy.TryGetValue(b.ParentId, out byte k) && k == pc.PlayerId)) continue;
             var bp = b.TruePosition;
-            if (Dist(bp.x, bp.y, pos.x, pos.y) > ReportRange) continue;
+            if (Dist(bp.x, bp.y, pos.x, pos.y) > ReportRange || Blocked(pos, bp)) continue;
             var info = GameData.Instance.GetPlayerById(b.ParentId);
             if (info == null) continue;
             Dummy.StopWalk(pc);
@@ -232,6 +232,9 @@ internal static class DummyBrain
         return cands.Count == 0 ? (byte)253 : cands[Rng.Next(cands.Count)];
     }
 
+    // 間に壁や閉じた扉があるか (本物の人の通報とキルと同じく、越えては届かない)
+    private static bool Blocked(Vector2 from, Vector2 to) => PhysicsHelpers.AnythingBetween(from, to, Constants.ShipAndObjectsMask, false);
+
     private static PlayerControl KillTarget(PlayerControl self, float x, float y)
     {
         float reach = Roles.KillAbility.Reach(self);
@@ -246,7 +249,7 @@ internal static class DummyBrain
             var q = p.GetTruePosition();
             float d = Dist(q.x, q.y, x, y);
             if (d <= WitnessRange) near++;
-            if (d <= reach && d < bestD) { bestD = d; best = p; }
+            if (d <= reach && d < bestD && !Blocked(FxMath.V2(x, y), q)) { bestD = d; best = p; }
         }
         // 目撃者 (相手のほかに近くにいる人) がいたらやめる
         return best && near <= 1 ? best : null;
@@ -265,7 +268,7 @@ internal static class DummyBrain
             if (imp && p.Data.Role && p.Data.Role.IsImpostor) continue;
             var q = p.GetTruePosition();
             float d = Dist(q.x, q.y, x, y);
-            if (d >= bestD || PhysicsHelpers.AnythingBetween(from, q, Constants.ShipAndObjectsMask, false)) continue;
+            if (d >= bestD || Blocked(from, q)) continue;
             bestD = d;
             best = p;
         }
