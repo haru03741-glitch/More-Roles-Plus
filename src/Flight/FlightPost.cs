@@ -298,12 +298,21 @@ internal static class FlightPost
         }
     }
 
+    // 露出に掛ける倍率 (暗がりから明ける演出が使う)。映像の暗転は Exposure を控えて戻すので、同じ値を取り合わないよう分ける
+    private static float _gain = 1f;
+    internal static void SetGain(float k)
+    {
+        if (k == _gain) return;
+        _gain = k;
+        ApplyLook();
+    }
+
     internal static void ApplyLook()
     {
         if (!_composite) return;
         float sharp = _scale < 0.99f ? Sharpen : 0f;
-        foreach (var m in _mats) m.SetVector("_Post", new Vector4(Threshold, Knee, Bloom, Exposure));
-        _composite.SetVector("_Post", new Vector4(Threshold, Knee, Bloom / _levels, Exposure));
+        foreach (var m in _mats) m.SetVector("_Post", new Vector4(Threshold, Knee, Bloom, Exposure * _gain));
+        _composite.SetVector("_Post", new Vector4(Threshold, Knee, Bloom / _levels, Exposure * _gain));
         _sharp = sharp;
         _composite.SetVector(_sunColId, SunColor);
         _aspect = (float)_w / _h;

@@ -637,7 +637,7 @@ internal static class HideShow
         if (!_eyeGo) return;
         float now = Time.time, a = FxMath.Clamp01((now - _eyeFrom) / 0.6f);
         if (_eyeGone >= 0f) { a = MathF.Min(a, FxMath.Clamp01(1f - (now - _eyeGone) / 0.6f)); if (now > _eyeGone + 0.6f) { DropEye(); return; } }
-        bool show = !MeetingHud.Instance && !FilmKit.On && !_covered;
+        bool show = !MeetingHud.Instance && !FilmKit.On && !Awaken.On && !_covered;
         if (_eyeGo.activeSelf != show) _eyeGo.SetActive(show);
         if (!show) return;
         var hud = Vanilla.Hud;

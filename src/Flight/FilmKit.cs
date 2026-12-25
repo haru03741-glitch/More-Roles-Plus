@@ -31,6 +31,7 @@ internal static class FilmKit
     internal static void Black(float a)
     {
         a = FxMath.Clamp01(a);
+        _open = -1f;
         if (a == _blackA && (a <= 0f || _blackSr)) return;
         _blackA = a;
         if (a <= 0f)
@@ -55,6 +56,25 @@ internal static class FilmKit
             _black.transform.localScale = FxMath.V3((h * aspect + 1f) / b.x, (h + 1f) / b.y, 1f);
         }
         _blackSr.color = FxMath.Rgba(0f, 0f, 0f, a);
+    }
+
+    // 黒を外す: 覆っていたら、いきなり消さずに明けていく (戻った先の船内が急に明るくならないように)
+    private const float OpenSec = 0.7f;
+    private static float _open = -1f, _openFrom;
+    internal static void Open()
+    {
+        if (_blackA <= 0f || !_blackSr) { Black(0f); return; }
+        _openFrom = _blackA;
+        _open = 0f;
+    }
+
+    // 毎フレーム
+    internal static void Tick()
+    {
+        if (_open < 0f) return;
+        float t = _open + Math.Min(Time.unscaledDeltaTime, 0.05f), k = Math.Min(t / OpenSec, 1f);
+        Black(_openFrom * (1f - k * k * (3f - 2f * k)));
+        if (k < 1f && _blackSr) _open = t;
     }
 
     // ---- 表 ----

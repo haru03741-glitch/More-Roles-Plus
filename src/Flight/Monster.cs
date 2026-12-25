@@ -66,7 +66,7 @@ internal static unsafe class Monster
     // 噛む点から船の中心までの、噛める距離 (顎の届く所 + 船の幅の半分)
     private static float BiteRadius => BiteReach * _shapeK + SkeldRadius;
 
-    private static void ReadShape()
+    internal static void ReadShape()
     {
         float K = Arena.DrawScale(1);
         if (_shapeK == K) return;

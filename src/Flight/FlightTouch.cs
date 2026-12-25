@@ -130,7 +130,7 @@ internal static class FlightTouch
     }
 
     // 映像・会議・窓 (取引の窓・本編の Minigame = 始まりの部屋選びなど) の間は出さない。船を探している間の会議だけは、印を付けるために出す
-    private static bool Usable => Arena.Active && !FilmKit.On && (!MeetingHud.Instance || HideMark.Open) && !OfferWindow.Open && !Minigame.Instance && !FlightGear.MenuOpen;
+    private static bool Usable => Arena.Active && !FilmKit.On && !Awaken.On && (!MeetingHud.Instance || HideMark.Open) && !OfferWindow.Open && !Minigame.Instance && !FlightGear.MenuOpen;
 
     // 3D を出た時 (Arena.Exit)
     internal static void Reset()

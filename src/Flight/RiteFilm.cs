@@ -136,7 +136,7 @@ internal static class RiteFilm
         Arena.HoldHud(false); // 3D に入らずに終わった時
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) Annex.HostShutReturning(); // 会場を閉じる時刻より前に終わった時
         if (!_entered && _melting) ScreenMelt.Stop(); // 3D へ入る前に打ち切られた: 溶けて暗いまま残さない
-        Black(0f);
+        FilmKit.Open();
         FilmKit.VoteEnd();
         MrpBundle.WantBossSkin(4, false);
         if (!Battle.Active) MournPhotos.Clear();

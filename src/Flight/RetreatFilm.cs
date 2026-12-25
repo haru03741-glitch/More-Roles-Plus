@@ -83,7 +83,7 @@ internal static class RetreatFilm
         FlightCineChain.Stop();
         Leave();
         Arena.HoldHud(false);
-        FilmKit.Black(0f);
+        FilmKit.Open();
         FilmKit.VoteEnd();
         MrpBundle.WantBossSkin(8, false);
         MournPhotos.Clear();

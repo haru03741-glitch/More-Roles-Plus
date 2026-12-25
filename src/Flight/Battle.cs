@@ -860,13 +860,18 @@ internal static class Battle
         _alarmFlash = true;
         Late = false;
         var lp = PlayerControl.LocalPlayer;
-        PortKit.Notice(StartText(lp));
-        if (lp && lp.PlayerId == abyss)
+        bool mine = lp && lp.PlayerId == abyss;
+        if (!mine) PortKit.Notice(StartText(lp));
+        if (mine)
         {
             MoveSpeed.Add(HuskKey, 0f, 9999f);
             if (Hide.Hides) _fromRot = Quaternion.Euler(0f, Hide.SearchYaw, 0f); // 隠れる段はこの後で始まる
             EnterArena(1, 1);
             _fromRot = null;
+            FilmKit.Black(0f); // ここから先の明け方は始まりの演出が持つ
+            // 知らせの字は、演出が明けてから出す
+            if (_inArena) Awaken.Begin(() => { if (Active) PortKit.Notice(StartText(PlayerControl.LocalPlayer)); });
+            else PortKit.Notice(StartText(lp));
         }
         else Rules.GameRules.ShowReport();
         if (Active) Hide.OnBattleStart(); // 化物の人が 3D に入れず、始まってすぐ打ち切ったことがある

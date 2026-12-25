@@ -421,6 +421,7 @@ internal static unsafe class Arena
         Rites.Reset();
         Bloom.Reset();
         Lunge.OnArenaExit();
+        Awaken.Stop();
         FlightCine.Reset();
         Spar.OnArenaExit();
         FlightTouch.Reset();
@@ -1016,6 +1017,7 @@ internal static unsafe class Arena
     private static void PlaceFoeMark(bool foe, float ex, float ey, float ez, Vector3 cp, Quaternion cq, bool edgeOnly, Color32 color, float edgeY = 0f)
     {
         if (edgeY <= 0f) edgeY = FoeEdgeY;
+        if (Awaken.On) foe = false;
         if (foe && (_foeCol.r != color.r || _foeCol.g != color.g || _foeCol.b != color.b)) { _foeCol = color; _foeR.color = color; }
         if (foe)
         {
@@ -1153,7 +1155,7 @@ internal static unsafe class Arena
     private static Quaternion _mvQ;
     private static void MonsterViewCam(float dt)
     {
-        if (Input.GetKeyDown(KeyCode.V) && !FlightGear.MenuOpen) ToggleMonsterView();
+        if (Input.GetKeyDown(KeyCode.V) && !FlightGear.MenuOpen && !Awaken.On) ToggleMonsterView();
         float* g = stackalloc float[10];
         FlightNative.Get(_world, _local, g);
         var p = new Vector3(g[0], g[1], g[2]);
@@ -1211,11 +1213,20 @@ internal static unsafe class Arena
         _mvP = Vector3.Lerp(_mvP, want, kp);
         _mvQ = NLerp(_mvQ, wq, 1f - MathF.Exp((Lunge.Busy ? -6f : -14f) * dt));
         float fxK = FlightParams.Get("shakeK");
-        var outP = _mvP + shake;
+        Vector3 camP = _mvP;
+        Quaternion camQ = _mvQ;
+        if (Awaken.On)
+        {
+            float* bite = stackalloc float[3];
+            Vector3 core = FlightNative.AbyssBite(_world, _local, bite) != 0 ? new Vector3(bite[0], bite[1], bite[2]) : p + Vector3.up * (124f * MonsterScale);
+            Awaken.Cam(ref camP, ref camQ, core, hf);
+            _camOut[7] += Awaken.FovAdd * fxK;
+        }
+        var outP = camP + shake;
         outP.y += Lunge.CamDip * fxK;
         _camOut[7] += Lunge.FovAdd * fxK;
         _camOut[0] = outP.x; _camOut[1] = outP.y; _camOut[2] = outP.z;
-        _camOut[3] = _mvQ.x; _camOut[4] = _mvQ.y; _camOut[5] = _mvQ.z; _camOut[6] = _mvQ.w;
+        _camOut[3] = camQ.x; _camOut[4] = camQ.y; _camOut[5] = camQ.z; _camOut[6] = camQ.w;
     }
 
     // 四元数の補間 (Quaternion.Slerp は Android の本編の libunity に無い呼び出しなので自前で・小さな角度の追従用)
@@ -1352,13 +1363,15 @@ internal static unsafe class Arena
         BattleReplay.Tick();
         BattleRewind.TickPilot();
         FlightGear.Tick();
+        Awaken.Tick();
         var input = FlightInput.Read(out bool leave);
         if (leave && !Battle.LocksLeave) { Exit(); return; }
         if (leave) FlightGear.Press(); // 自分では出られない間の Esc は、普段と同じく設定
         FlightQuality.Tick(Health.LastModMs, FlightCine.On);
         CabinView.Steer(ref input);
         if (MonsterRooted && LocalModel == 1) AimToRate(ref input);
-        Monster.TickLocal(_world, _local, LocalModel, ref input, Time.deltaTime);
+        if (Awaken.On) input = default; // 化物になった始まりの間: 体は演出が動かす
+        else Monster.TickLocal(_world, _local, LocalModel, ref input, Time.deltaTime);
         Hide.TickShip(_world, Time.deltaTime);
         FlightCity.SlideToNative(_world, Time.deltaTime);
         if (Spar.On)
@@ -1403,8 +1416,9 @@ internal static unsafe class Arena
         };
         if (_dummyBeamT >= 0f) DummyBeam(Time.deltaTime);
         // 化物の大技の反り (どの画面でも大技の経過時間から)。化物の番号は前のフレームの描く所で見つけた物
-        if (_bossK >= 0) FlightNative.Aux(_world, _bossK, FlightNative.AuxRear, FlightCine.BodyOn ? FlightCine.BodyRear : Rites.BodyRear + Lunge.BodyRear);
+        if (_bossK >= 0) FlightNative.Aux(_world, _bossK, FlightNative.AuxRear, FlightCine.BodyOn ? FlightCine.BodyRear : Awaken.On ? Awaken.Rear : Rites.BodyRear + Lunge.BodyRear);
         if (_bossK >= 0 && FlightCine.BodyOn) FlightNative.Aux(_world, _bossK, FlightNative.AuxHatch, FlightCine.BodyJaw);
+        else if (_bossK >= 0 && Awaken.On) FlightNative.Aux(_world, _bossK, FlightNative.AuxHatch, Awaken.Jaw);
         // 映像が体に付けた幹を出している間は、模型の幹と地を這う根を隠す。C++ がこの刻みで進める時刻で決める
         // (前のフレームに置いた幹で決めると、出し始めのコマに両方の幹が写る)
         if (_bossK >= 0)
@@ -1588,7 +1602,7 @@ internal static unsafe class Arena
                 // 船を探している間は、狙う枠だけを残す (大技のゲージと途中の印は使わない)
                 bool seek = Hide.Hidden && Battle.LocalIsAbyss;
                 if (seek != _retSeek) { _retSeek = seek; _ret1R.enabled = !seek; }
-                if (seek) { SetGauge(-1); SetCool(-1); SetPress(-1); } else PlaceGauge(near, RetNear / 120f, cq);
+                if (seek || Awaken.On) { SetGauge(-1); SetCool(-1); SetPress(-1); } else PlaceGauge(near, RetNear / 120f, cq);
                 SetRetTint(Monster.AimTint);
                 // 相手の船の印: カメラから船への線の上・照準より少し奥。カメラの後ろにいる間は出さない
                 // 探している間は、光る所が画面の外にある時だけ縁に矢印を出す (街の上に印を重ねると、船に照準が合っているように見える)
@@ -2384,7 +2398,7 @@ internal static unsafe class Arena
             if (h < 0f) h += 1f;
             dark = h < 0.18f;
         }
-        if (CineHideAim) dark = true;
+        if (CineHideAim || Awaken.On) dark = true;
         if (dark == _retDark || _ret1 is null) return;
         _retDark = dark;
         if (dark && BattleComms.Down) CommsBlinks++;

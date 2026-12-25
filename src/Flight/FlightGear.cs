@@ -35,7 +35,7 @@ internal static class FlightGear
     // 毎フレーム (Arena.Tick)。映像と会議の間は出さない
     internal static void Tick()
     {
-        bool want = !FilmKit.On && !MeetingHud.Instance;
+        bool want = !FilmKit.On && !Awaken.On && !MeetingHud.Instance;
         if (want && !_gear) Build();
         if (!_gear || want == _shown) return;
         _shown = want;

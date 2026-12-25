@@ -107,6 +107,13 @@ internal static class MonsterFx
         if (kind is 1 or 3) _flareT = 0f;
     }
 
+    // 化物になった人が初めて吠える: 衝撃波と突風に、街の灯を呑んですぐに返す停電の前線を足す
+    internal static void Wake()
+    {
+        CineRoar(3);
+        Add(KSpread, 0f, 1300f, 1f, 0.3f, 2.5f);
+    }
+
     // 映像: 巣から広がる停電の前線を 1 本だけにする (始まってから age 秒たった所から)。地響きと天気は動かさない
     internal static void CineFront(float age, float r0, float speed, float hold, float restore)
     {

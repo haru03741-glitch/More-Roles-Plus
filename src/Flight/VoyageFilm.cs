@@ -106,7 +106,7 @@ internal static class VoyageFilm
         Leave();
         Battle.Voyaging = false;
         Arena.HoldHud(false);
-        FilmKit.Black(0f);
+        FilmKit.Open();
         FilmKit.VoteEnd();
         Fx.MrpBundle.WantBossSkin(4, false);
         Plugin.Logger.LogInfo("[VoyageFilm] end");

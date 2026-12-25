@@ -48,7 +48,7 @@ internal static class HideGuide
     // 毎フレーム (Hide.Tick から・化物の人だけ)
     internal static void Tick()
     {
-        bool show = Hide.On && Arena.Active && !MeetingHud.Instance && !FilmKit.On && !FlightGear.MenuOpen;
+        bool show = Hide.On && Arena.Active && !MeetingHud.Instance && !FilmKit.On && !Awaken.On && !FlightGear.MenuOpen;
         if (!show) { if (_shown && _root) _root.SetActive(false); _shown = _litNow = false; _quietAt = 0f; return; }
         if (!_root && !Build()) return;
         if (!_shown) { _shown = true; _root.SetActive(true); }

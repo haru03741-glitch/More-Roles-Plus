@@ -931,6 +931,14 @@ internal static class FlightSound
         else if (kind == 1) _duckHold = 0f;
     }
 
+    // 化物になった人が初めて吠える (自分の体の中から響く低い地鳴りを重ねる)
+    internal static void Wake()
+    {
+        if (!Ensure()) return;
+        Shot(Hearing.Clip("abyss_rage"), 1f, float.NaN, 0f, 0f);
+        Shot(Hearing.Clip("abyss_quake"), 0.8f, float.NaN, 0f, 0f);
+    }
+
     // 化物の技の地面の波が自分の所を通った (k = 強さ 0..1)。弱い揺れはこもった音で
     internal static void Quake(float k)
     {
