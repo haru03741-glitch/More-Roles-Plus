@@ -287,8 +287,15 @@ internal static class ShipSwap
     // 隠す船の通気口の光を消す (本編は近くの通気口を光らせたまま覚えていて、隠した後も毎フレーム光らせようとして落ちる)
     private static void Unlight(ShipStatus ship)
     {
-        if (!ship || ship.AllVents == null) return;
-        foreach (var v in ship.AllVents) if (v) v.SetOutline(false, false);
+        if (ship && ship.AllVents != null)
+            foreach (var v in ship.AllVents) if (v) v.SetOutline(false, false);
+        // 本編は「そばにある物」の一覧から、離れた物の光を消した後で外す。動けない間 (映像・暗転) は見直されないので、
+        // 船ごと消えた通気口が残り、その後ずっと毎フレーム落ちて、使う物の見直しが止まる。船が替わる時に一覧ごと空にする
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp) return;
+        lp.itemsInRange?.Clear();
+        lp.newItemsInRange?.Clear();
+        lp.closest = null;
     }
 
     // ---- 戦いの間の居場所 ----
