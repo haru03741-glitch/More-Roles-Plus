@@ -244,6 +244,8 @@ internal static class RoleDictionary
         _holder = null;
         if (_search != null) SearchBox.Forget(_search);
         _search = null;
+        // 後ろで設定画面が開いている時は、そちらが使っているかもしれないので閉じる時に任せる
+        if (!GameSettingMenu.Instance) RoleArt.ReleaseMoving();
         if (!_dirty) return;
         _dirty = false;
         SettingsMenu.CommitHostEdits();

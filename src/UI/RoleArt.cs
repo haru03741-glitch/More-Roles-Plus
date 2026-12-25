@@ -148,6 +148,72 @@ internal static class RoleArt
     // 役職の一枚絵 (横長 2:1・右の欄の見出しに明るく出す)。無い役職は null
     public static Sprite Banner(Assignable a) => a == null ? null : Illustration("Role_" + a.Id);
 
+    // ---- 動く一枚絵 (特別枠の役職だけ・Resources/Illus/RoleAnim_<Id>.jpg = 512x256 のコマを横 6 つずつ) ----
+
+    public const float BannerFps = 15f;
+    private const int BannerW = 512, BannerH = 256, BannerCols = 6;
+
+    // コマごとに何刻み (1/15 秒) 見せるか。斬りや明かりの落ちる所だけ短い
+    private static int[] BannerTicks(string id) => id switch
+    {
+        "Samurai" => new[] { 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1, 1, 1, 1 },
+        "Abyss" => new[] { 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 3, 3 },
+        _ => null,
+    };
+
+    // 大きいので持つのは 1 役職だけ (別の役職を開いた時と、画面を閉じた時に捨てる)
+    private static string _movingId;
+    private static Sprite _movingSheet;
+    private static Sprite[] _moving;   // 1/15 秒ごとに見せるコマ (同じコマが続く所は同じ絵を並べる)
+
+    public static float MovingSince { get; private set; }   // 選んだ時刻 (値を変えて欄を作り直しても、動きは続きから)
+
+    public static Sprite[] MovingBanner(Assignable a)
+    {
+        var ticks = a != null ? BannerTicks(a.Id) : null;
+        if (ticks == null) return null;
+        if (_movingId == a.Id && _moving != null && _moving[0]) return _moving;
+        ReleaseMoving();
+        var sheet = ButtonIcons.Decode("Illus", "RoleAnim_" + a.Id, 100f, new Vector2(0.5f, 0.5f), "jpg");
+        if (!sheet) return null;
+        var tex = sheet.texture;
+        int rows = tex.height / BannerH;
+        var list = new List<Sprite>();
+        for (int i = 0; i < ticks.Length; i++)
+        {
+            // 絵の上が 1 行目 (テクスチャの y は下から)
+            var sp = Sprite.Create(tex, new Rect(i % BannerCols * BannerW, (rows - 1 - i / BannerCols) * BannerH, BannerW, BannerH), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+            sp.hideFlags = HideFlags.HideAndDontSave;
+            for (int k = 0; k < ticks[i]; k++) list.Add(sp);
+        }
+        _movingId = a.Id;
+        MovingSince = Time.unscaledTime;
+        _movingSheet = sheet;
+        return _moving = list.ToArray();
+    }
+
+    public static void ReleaseMoving()
+    {
+        if (_moving != null)
+        {
+            Sprite last = null;
+            foreach (var sp in _moving)
+            {
+                if (ReferenceEquals(sp, last)) continue;
+                last = sp;
+                if (sp) Object.Destroy(sp);
+            }
+            if (_movingSheet)
+            {
+                Object.Destroy(_movingSheet.texture);
+                Object.Destroy(_movingSheet);
+            }
+        }
+        _moving = null;
+        _movingSheet = null;
+        _movingId = null;
+    }
+
     // id = 役職の Id (本編の役職は RoleTypes の名前)・マップは "Map_<番号>"
     public static Sprite Illustration(string id)
     {

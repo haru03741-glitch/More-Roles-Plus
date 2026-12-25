@@ -753,7 +753,10 @@ internal sealed class RoleBrowser
         var art = RoleArt.Banner(sec.Role);
         if (!art) return Hero(c, HeroCrew(KindIndex(sec), c, sec.Role), sec.Title.ToString(), HeroSub(sec), tools);
         var hero = new Layers(SideW, BannerH);
-        hero.Add(new Picture(art, SideW - 0.08f, BannerH - 0.08f), 0.04f, 0.04f);
+        float aw = SideW - 0.08f, ah = BannerH - 0.08f;
+        // 特別枠の役職の絵は動く
+        var moving = RoleArt.MovingBanner(sec.Role);
+        hero.Add(moving != null ? new AnimatedPicture(moving, RoleArt.BannerFps, aw, ah) { StartAt = RoleArt.MovingSince } : new Picture(art, aw, ah), 0.04f, 0.04f);
         hero.Add(new Box(null) { Size = new Vector2(SideW, BannerH), Color = Color.Lerp(c, Color.black, 0.35f), Hollow = true }, 0f, 0f);
         hero.Add(new Stack(false,
             new Label(sec.Title.ToString(), 2.0f) { MenuFont = true, Outline = 0.3f, NoWrap = true, Color = Color.Lerp(c, Color.white, 0.75f), Width = SideW - 0.3f, MinFontSize = 1.2f, Align = Align.Start },
@@ -1225,16 +1228,18 @@ internal sealed class RoleBrowser
     {
         _slider = null;
         bool edit = Editable;
-        const float btn = 0.36f, gap = 0.05f;
+        // 一枚絵の上に乗る時は小さく (指で押すスマホは大きいまま)
+        float btn = !Touch && !Cast && RoleArt.Banner(sec.Role) ? 0.27f : 0.36f;
+        const float gap = 0.05f;
         // 見出しの左上: 前後の役職・お気に入り・閉じる
         var tools = new Stack(true) { Gap = gap };
         if (Neighbors(sec) is var (prev, next))
         {
-            tools.Add(new Button("◀", () => Select(prev), 1.3f) { Size = new Vector2(btn, btn), Padding = Vector2.zero });
-            tools.Add(new Button("▶", () => Select(next), 1.3f) { Size = new Vector2(btn, btn), Padding = Vector2.zero });
+            tools.Add(new Button("◀", () => Select(prev), btn * 3.6f) { Size = new Vector2(btn, btn), Padding = Vector2.zero });
+            tools.Add(new Button("▶", () => Select(next), btn * 3.6f) { Size = new Vector2(btn, btn), Padding = Vector2.zero });
         }
         if (sec.Role != null && !Cast) tools.Add(FavButton(sec, btn));
-        tools.Add(new Button("×", () => Select(null), 1.5f) { Size = new Vector2(btn, btn), Padding = Vector2.zero });
+        tools.Add(new Button("×", () => Select(null), btn * 4.2f) { Size = new Vector2(btn, btn), Padding = Vector2.zero });
 
         var col = new Stack(false) { Gap = 0.05f, Width = SideW };
         col.Add(Cast ? SmallHead(sec, tools) : HeroOf(sec, tools));

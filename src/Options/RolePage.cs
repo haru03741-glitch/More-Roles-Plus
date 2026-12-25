@@ -66,6 +66,7 @@ internal static class RolePage
     public static void Forget()
     {
         Browser.Detach();
+        RoleArt.ReleaseMoving();
         _root = null;
         _built = false;
         _query = "";

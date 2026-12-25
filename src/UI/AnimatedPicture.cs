@@ -14,6 +14,7 @@ internal sealed class AnimatedPicture : Widget
     public Vector2 Size;
     public Color Color = Color.white;
     public bool Fit;
+    public float StartAt;    // 最初のコマの時刻 (付けない物は全部が同じ拍で動く)
 
     private GameObject _go;
     private SpriteRenderer _sr;
@@ -66,7 +67,7 @@ internal sealed class AnimatedPicture : Widget
         }
     }
 
-    private int Frame(float t) => (int)(t * Fps) % Frames.Length;
+    private int Frame(float t) => (int)((t - StartAt) * Fps) % Frames.Length;
 
     private void Apply(float t)
     {
