@@ -620,6 +620,7 @@ public static class TerrainDeath
         if (!CrewFlip.Play(p, "dodge", DodgeTime) || !p.AmOwner) return;
         LocalDodge = id;
         PortKit.After(DodgeTime, () => { if (LocalDodge == id) LocalDodge = 255; });
+        RoleState.Match.OnRelease(() => LocalDodge = 255); // 伏せている間に試合が終わると、上の予定は捨てられる
     }
 
     private static void Crush(in ResolvedDamage r)
