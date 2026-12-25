@@ -26,7 +26,7 @@ public static class Captive
         public string Role;   // 囚えた時の、囚えた人の役職
         public float LostFor; // ホスト: 囚えた人がいなくなってからの秒
         public bool Due;      // 囚われた後に会議が 1 回終わった (ホストが替わっても、明かし残しを新しいホストが明かせる)
-        public float Waited;  // 会議の無い試合で、囚われてから歩ける間に過ぎた秒 (全員の端末で数える)
+        public float Waited;  // 囚われてから歩ける間に過ぎた秒 (全員の端末で数える)
     }
 
     private static readonly Dictionary<byte, Entry> Taken = new();
@@ -270,8 +270,20 @@ public static class Captive
         OnSite(id, at);
     }
 
-    // 会議の無い試合 (会議なしの設定・緊急ボタン 0 回) では「次の会議の後」が来ないかもしれないので、代わりにこの秒で明かす
-    internal const float NoMeetingSec = 60f;
+    // 死体が残らないので会議がなかなか開かれない事がある。次の会議の後か、この秒が過ぎた時の早い方で明かす
+    // (会議なしの設定・緊急ボタン 0 回の試合は会議を待てないので短め)
+    internal static float WaitSec => NoMeetingGame ? 60f : 90f;
+    // by が囚えた人の場が need か所そろうまでの秒 (会議が開かれなかった時)。そろっているか、囚えた数が足りなければ 0
+    internal static int SitesReadyIn(byte by, int need)
+    {
+        WaitBuf.Clear();
+        foreach (var e in Taken.Values) if (e.By == by) WaitBuf.Add(e.Shown ? 0f : System.Math.Max(0f, WaitSec - e.Waited));
+        if (need <= 0 || WaitBuf.Count < need) return 0;
+        WaitBuf.Sort();
+        return (int)System.MathF.Ceiling(WaitBuf[need - 1]);
+    }
+    private static readonly List<float> WaitBuf = new();
+
     internal static bool NoMeetingGame
     {
         get
@@ -454,11 +466,13 @@ public static class Captive
         if (Taken.Count == 0 || ++_watch < WatchEvery) return;
         _watch = 0;
         bool busy = Busy() != null;
-        if (!busy && NoMeetingGame) foreach (var e in Taken.Values) e.Waited += WatchEvery * Time.fixedDeltaTime;
+        bool still = busy || Impostor.Abyss.RiteOn; // 儀式の間は場を増やさない (掛かっている幕の部屋・要る人数と食い違う)
+        if (!still) foreach (var e in Taken.Values) e.Waited += WatchEvery * Time.fixedDeltaTime;
         if (!AmHost) return;
-        if (!busy)
+        float wait = WaitSec;
+        if (!still)
             foreach (var kv in Taken)
-                if (!kv.Value.Shown && (kv.Value.Due || kv.Value.Waited >= NoMeetingSec)) HostShow(kv.Key, kv.Value);
+                if (!kv.Value.Shown && (kv.Value.Due || kv.Value.Waited >= wait)) HostShow(kv.Key, kv.Value);
         int lost = -1;
         foreach (var e in Taken.Values)
         {
