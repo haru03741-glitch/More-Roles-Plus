@@ -321,7 +321,6 @@ internal sealed class RoleBrowser
         var c = _team < 0 ? RoleMenu.KindColor(kind) : Color.Lerp(RoleMenu.KindColor(kind), Color.white, 0.35f);
         var style = RoleStyles.Of(first.Role);
         string name = _team < 0 ? RoleMenu.KindName(kind) : first.Role == null ? new Text("RolePage.Common") : RoleStyles.Name(style);
-        string icon = _team < 0 ? KindIcon(kind) : first.Role == null ? VanillaArt.Cog : RoleStyles.Icon(style);
         string Text()
         {
             int on = 0, all = 0;
@@ -336,18 +335,17 @@ internal sealed class RoleBrowser
         var label = new Label(Text(), 1.5f) { Bold = true, Color = c, NoWrap = true };
         _heads.Add((label, Text));
         if (_team >= 0 && first.Role != null) _jumps.Add((style, label));
-        return new Stack(true, VanillaArt.Icon(icon, HeadH - 0.03f, c), label) { Gap = 0.08f, Align = Align.Start };
+        Widget art = _team < 0 ? KindArt(kind, HeadH) : first.Role == null ? VanillaArt.Icon(VanillaArt.Cog, HeadH - 0.03f, c) : RoleStyles.Picture(style, HeadH, c);
+        return new Stack(true, art, label) { Gap = 0.08f, Align = Align.Start };
     }
 
-    private static string KindIcon(int kind) => RoleMenu.KindTab(kind) switch
+    // 陣営の印 = 左の列のボタンと同じ、陣営の色とポーズのクルー
+    private static Widget KindArt(int kind, float size)
     {
-        Tab.Impostor => VanillaArt.Impostor,
-        Tab.Madmate => VanillaArt.Viper,
-        Tab.Neutral => VanillaArt.Star,
-        Tab.Addon => VanillaArt.Copy,
-        Tab.Ghost => VanillaArt.Ghost,
-        _ => VanillaArt.Crowd,
-    };
+        var pose = CrewArt.Pose(KindPose[kind]);
+        var mat = pose ? CrewArt.Material(RoleMenu.KindColor(kind)) : null;
+        return mat ? new Picture(pose, size, size) { Fit = true, Material = mat } : VanillaArt.Icon(VanillaArt.Crowd, size, RoleMenu.KindColor(kind));
+    }
 
     // 持ち味の絵の札 (1 列)。押すとその見出しへ飛ぶ (ほかの持ち味は隠さない)。見出しが少ない陣営では出さない
     private Widget StyleBar()
@@ -358,7 +356,7 @@ internal sealed class RoleBrowser
         var accent = RoleMenu.KindColor(Math.Max(_team, 0));
         var bar = new Stack(true) { Gap = gap, Align = Align.Start };
         foreach (var (style, label) in _jumps)
-            bar.Add(new IconChip(new Vector2(w, StyleH), VanillaArt.Icon(RoleStyles.Icon(style), StyleH - 0.08f, Color.white), false, accent, () => Jump(label)) { Tip = RoleStyles.Name(style) });
+            bar.Add(new IconChip(new Vector2(w, StyleH), RoleStyles.Picture(style, StyleH - 0.05f, Color.white), false, accent, () => Jump(label)) { Tip = RoleStyles.Name(style) });
         return new Stack(false, bar) { Width = ListW };
     }
 
@@ -622,7 +620,7 @@ internal sealed class RoleBrowser
         var text = new Stack(false, name) { Gap = 0.01f, Width = width - 1.4f };
         if (desc.Content.Length > 0) text.Add(desc);
         var icon = RoleArt.Of(a);
-        Widget art = icon ? new Picture(icon, 0.36f, 0.36f) { Fit = true, Color = on ? Color.white : new Color(1f, 1f, 1f, 0.38f) } : new Spacer(0.36f, 0.36f);
+        Widget art = icon ? new Picture(icon, 0.36f, 0.36f) { Fit = true, Color = on ? Color.white : new Color(1f, 1f, 1f, 0.62f) } : new Spacer(0.36f, 0.36f);
         var card = new Button(new Stack(true, art, text, values) { Gap = 0.09f }, () => OnCard(sec))
         {
             Size = new Vector2(width, 0f),
@@ -863,7 +861,7 @@ internal sealed class RoleBrowser
             var parts = new List<string>();
             if (sure > 0) parts.Add(new Text("CastStage.Sure").With("n", sure));
             if (maybe > 0) parts.Add(new Text("CastStage.Maybe").With("n", maybe));
-            col.Add(new Stack(true, VanillaArt.Icon(KindIcon(k), 0.28f, c), new Stack(false,
+            col.Add(new Stack(true, KindArt(k, 0.32f), new Stack(false,
                 new Label(RoleMenu.KindName(k), 1.3f) { Bold = true, Color = c, Width = w - 0.4f, Align = Align.Start },
                 new Label(string.Join("   ", parts), 1.15f) { Width = w - 0.4f, Align = Align.Start }) { Gap = 0f, Width = w - 0.4f }) { Gap = 0.08f, Align = Align.Start });
         }

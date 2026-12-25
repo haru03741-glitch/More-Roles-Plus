@@ -189,7 +189,7 @@ internal sealed class RoleCard : Widget
             if (title != _name.Content) { _name.Content = title; _name.Built.text = title; }
             _name.Built.color = on ? _color : Color.Lerp(_color, Gray, 0.55f);
         }
-        var tint = on ? Color.white : new Color(1f, 1f, 1f, 0.38f);
+        var tint = on ? Color.white : new Color(1f, 1f, 1f, 0.62f);
         if (_art) _art.color = tint;
         if (_mark) _mark.color = tint;
         _check?.Set(on, animate, CheckFrame(on));

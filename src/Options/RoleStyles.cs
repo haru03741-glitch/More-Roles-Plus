@@ -49,19 +49,29 @@ internal static class RoleStyles
 
     public static Text Name(RoleStyle style) => new("RoleStyle." + style);
 
-    public static string Icon(RoleStyle style) => style switch
+    // 見出しと飛び先の札の絵。能力ボタンの絵で、その持ち味の代表の道具を見せる
+    public static UnityEngine.Sprite Art(RoleStyle style) => style switch
     {
-        RoleStyle.Terrain => VanillaArt.Sabotage,
-        RoleStyle.Kill => VanillaArt.Impostor,
-        RoleStyle.Info => VanillaArt.Detective,
-        RoleStyle.Meeting => VanillaArt.Judge,
-        RoleStyle.Guise => VanillaArt.Phantom,
-        RoleStyle.Ally => VanillaArt.Angel,
-        RoleStyle.Win => VanillaArt.Star,
-        RoleStyle.Body => VanillaArt.Shapeshifter,
+        RoleStyle.Terrain => ButtonIcons.Get("hammer"),
+        RoleStyle.Kill => ButtonIcons.Get("spectre_suicide"),
+        RoleStyle.Info => ButtonIcons.Get("polaris_vision"),
+        RoleStyle.Meeting => ButtonIcons.Get("scarlet_command"),
+        RoleStyle.Guise => ButtonIcons.Get("snr_camo"),
+        RoleStyle.Ally => ButtonIcons.Get("guardian_guard"),
+        RoleStyle.Win => ButtonIcons.Get("mrp_coin"),
+        RoleStyle.Body => ButtonIcons.Get("survivor_vest"),
+        _ => null,
+    };
+
+    private static string Icon(RoleStyle style) => style switch
+    {
         RoleStyle.Vanilla => VanillaArt.Crowd,
         _ => VanillaArt.Turn,
     };
+
+    // size の中に収めた絵 (本編の役職と「そのほか」は本編の白い絵に色を付ける)
+    public static Widget Picture(RoleStyle style, float size, UnityEngine.Color tint) =>
+        Art(style) is { } sp && sp ? new Picture(sp, size, size) { Fit = true } : VanillaArt.Icon(Icon(style), size, tint);
 
     // ---- カードに出す「何をする役職か」の短い文 = 要約の最初の文から、すぐ分かる結び (「〜クルーです。」) を落とした物 ----
 

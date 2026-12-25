@@ -19,13 +19,13 @@ internal static class VanillaArt
         Noisemaker = "ICON-NoisemakerS", Detective = "ICON-DetectiveS", Judge = "ICON-JudgeS", Camera = "ICON-SpiritGuideS",
         Runner = "ICON-PLAYb", Crowd = "ICON-FriendList", Heart = "ICON-Friend", Clock = "ICON-RecentPlayers", Block = "ICON-Block",
         Copy = "ICON-CopyCode", Cog = "SettingsCog", Sabotage = "sabotage", Report = "report", Admin = "mapAdmin", Ghost = "haunt",
-        Star = "UI_Currency_Star", Turn = "icon-invert", Mouse = "icon-mouse", Lobby = "ICON-Lobby",
+        Star = "UI_Currency_Star", Turn = "icon-invert", Mouse = "icon-mouse", Lobby = "ICON-Lobby", Stick = "icon-joystick",
         CheckBox = "BUTTON-CheckboxInactive", CheckBoxOver = "BUTTON-CheckboxHighlight", CheckMark = "IMAGE-CheckMark";
 
     private static readonly HashSet<string> Wanted = new(StringComparer.Ordinal)
     {
         Impostor, Shapeshifter, Phantom, Viper, Engineer, Scientist, Angel, Tracker, Noisemaker, Detective, Judge, Camera, Runner, Crowd,
-        Heart, Clock, Block, Copy, Cog, Sabotage, Report, Admin, Ghost, Star, Turn, Mouse, Lobby, CheckBox, CheckBoxOver, CheckMark,
+        Heart, Clock, Block, Copy, Cog, Sabotage, Report, Admin, Ghost, Star, Turn, Mouse, Lobby, Stick, CheckBox, CheckBoxOver, CheckMark,
     };
 
     // 元から色の付いた絵 (役職の色を掛けると濁るので、白のまま出す)

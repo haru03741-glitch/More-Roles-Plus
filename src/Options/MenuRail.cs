@@ -19,7 +19,7 @@ internal static class MenuRail
 
     private static readonly (MenuSection section, string icon, Color color)[] Items =
     {
-        (MenuSection.Play, VanillaArt.Runner, PlayPage.TabColor),
+        (MenuSection.Play, VanillaArt.Stick, PlayPage.TabColor),
         (MenuSection.Roles, VanillaArt.Crowd, new Color(1f, 0.62f, 0.4f, 1f)),
         (MenuSection.Rules, VanillaArt.Cog, new Color(0.54f, 0.68f, 1f, 1f)),
         (MenuSection.Presets, VanillaArt.Copy, PresetPage.TabColor),

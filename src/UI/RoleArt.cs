@@ -6,8 +6,8 @@ using UnityEngine;
 
 namespace MoreRolesPlus.UI;
 
-// 役職の絵。本編の役職は本編の役職アイコン、MRP の役職は本編と同じ描き方 (白の塗り・黒の太い縁・陣営色の差し色) の
-// 自前の絵 (Resources/Icons/role_<Id>.png)。本編の役職の型に絵が付いていないクルーメイトは自前の絵、
+// 役職の絵。本編の役職は本編の役職アイコン、MRP の役職は自分の能力ボタンと同じ絵 (AbilityIcon の表)。
+// 絵で表せるボタンの無い役職は自前の記号 (Resources/Icons/role_<Id>.png)。本編の役職の型に絵が付いていないクルーメイトは自前の絵、
 // インポスターは本編の役職アイコンの絵の中から名前で探す。
 internal static class RoleArt
 {
@@ -16,10 +16,58 @@ internal static class RoleArt
     private static Sprite _impostor;
     private static int _scans; // 見つからない版・絵が捨てられた時に、開くたびに全部の絵を走査し続けないため
 
+    // 役職をいちばんよく表す能力ボタンの絵 (試合で押すボタンと同じ絵なので、一覧で見た絵がそのまま手元に出る)
+    private static Sprite AbilityIcon(string id) => id switch
+    {
+        "Alchemist" => ButtonIcons.Get("alchemist_alchemy"),
+        "Bakery" => ButtonIcons.Get("bakery_bread"),
+        "Comet" => ButtonIcons.Get("comet_boost"),
+        "Demolisher" => ButtonIcons.Get("hammer"),
+        "Doppelganger" => ButtonIcons.Get("doppelganger_despawn"),
+        "Guardian" => ButtonIcons.Get("guardian_guard"),
+        "Phosphorus" => ButtonIcons.Get("snr_light"),
+        "Polaris" => ButtonIcons.Get("polaris_kill"),
+        "PortalMaker" => ButtonIcons.Get("portal"),
+        "Rewinder" => ButtonIcons.Get("rewind"),
+        "Shaman" => ButtonIcons.Get("shaman_necromancy"),
+        "Sheriff" => ButtonIcons.Get("snr_execute"),
+        "Sonar" => ButtonIcons.Get("sonar_antenna"),
+        "Ubiquitous" => ButtonIcons.Get("snr_drone"),
+        "Waraningyou" => ButtonIcons.Get("waraningyou_curse"),
+        "Abyss" => ButtonIcons.Get("abyss_sacrifice"),
+        "Architect" => ButtonIcons.Get("blueprint"),
+        "Camouflager" => ButtonIcons.Get("snr_camo"),
+        "Eclipse" => ButtonIcons.Get("eclipse_meteor"),
+        "Kunoichi" => ButtonIcons.Get("kunoichi_equip"),
+        "Magician" => ButtonIcons.Get("magician_magic"),
+        "Mushroomer" => ButtonIcons.Get("snr_mushroom"),
+        "Nova" => ButtonIcons.Get("nova_fire"),
+        "Proxy" => ButtonIcons.Get("proxy_swap"),
+        "Pusher" => ButtonIcons.Get("snr_push"),
+        "RemoteController" => ButtonIcons.Get("snr_remote"),
+        "RocketLauncher" => ButtonIcons.Get("snr_rocket"),
+        "SerialKiller" => ButtonIcons.Get("serialkiller_suicide"),
+        "TriggerHappy" => ButtonIcons.Get("snr_gun"),
+        "Voyager" => ButtonIcons.Get("voyager_dive"),
+        "Witch" => ButtonIcons.Get("witch_spell"),
+        "Anchor" => ButtonIcons.Get("anchor_anchor"),
+        "Arsonist" => ButtonIcons.Get("snr_oil"),
+        "Null" => ButtonIcons.Get("null_phase"),
+        "RaccoonChild" => ButtonIcons.Get("raccoon_child"),
+        "Scarlet" => ButtonIcons.Get("scarlet_keep"),
+        "Spectre" => ButtonIcons.Get("spectre_eat"),
+        "SpectreFollower" => ButtonIcons.Get("spectre_eat"),
+        "SpectreImmoralist" => ButtonIcons.Get("spectre_place"),
+        "Survivor" => ButtonIcons.Get("survivor_vest"),
+        "Hawkeye" => ButtonIcons.Get("hawkeye_vision"),
+        "WardSpirit" => ButtonIcons.Get("ward_save"),
+        _ => null,
+    };
+
     public static Sprite Of(Assignable a)
     {
         if (a == null) return null;
-        if (a is not Roles.Builtin.VanillaRole v) return Own(a.Id);
+        if (a is not Roles.Builtin.VanillaRole v) return AbilityIcon(a.Id) is { } own && own ? own : Own(a.Id);
         // 本編の役職の一覧を総なめするので 1 回だけ (無い役職の null も覚える・消えた絵は探し直す)
         if (!VanillaIcons.TryGetValue(v.Type, out var s) || (!ReferenceEquals(s, null) && !s))
         {
