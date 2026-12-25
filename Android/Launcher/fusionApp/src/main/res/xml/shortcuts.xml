@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- While the game runs, the app icon returns to it; this shortcut opens the launcher screen. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut
+      android:shortcutId="choose_mod"
+      android:enabled="true"
+      android:icon="@mipmap/app_icon"
+      android:shortcutShortLabel="@string/shortcut_choose_mod">
+    <intent
+        android:action="android.intent.action.VIEW"
+        android:targetPackage="dev.waffleful.morerolesplus"
+        android:targetClass="dev.allofus.fusioncore.SelectorActivity" />
+  </shortcut>
+</shortcuts>

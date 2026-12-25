@@ -57,6 +57,7 @@
         <category android:name="android.intent.category.LAUNCHER" />
         <action android:name="android.intent.action.MAIN" />
       </intent-filter>
+      <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
     </activity>
     <!-- Reached only through the Google sign-in tab's toolbar button (a PendingIntent of this app) -->
     <activity

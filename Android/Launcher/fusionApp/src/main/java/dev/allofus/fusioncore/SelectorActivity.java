@@ -83,6 +83,13 @@ public class SelectorActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState == null && openedFromIcon(getIntent()) && BootstrapActivity.isGameActivityStarted() && moveGameTaskToFront()) {
+            // The game lives in its own task, so the app icon opens this screen instead of the
+            // running match. Go straight back to it; the "choose a mod" shortcut still opens this screen.
+            // Not finishAndRemoveTask(): Android may end the whole process with the task, and the game with it.
+            finish();
+            return;
+        }
         setContentView(R.layout.activity_selector);
         Utilities.initStorage(this);
 
@@ -822,6 +829,10 @@ public class SelectorActivity extends AppCompatActivity {
                     launchBootstrap(packageName);
                 }
             });
+
+    private static boolean openedFromIcon(Intent intent) {
+        return intent != null && Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_LAUNCHER);
+    }
 
     private boolean moveGameTaskToFront() {
         ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);

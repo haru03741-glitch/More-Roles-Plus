@@ -50,6 +50,7 @@
     <string name="join_link_joining">Joining room %1$s…</string>
     <string name="screen_record_channel">Screen recording</string>
     <string name="keep_room_channel">Room kept open</string>
+    <string name="shortcut_choose_mod">Choose a mod</string>
     <string name="keep_room_title">Hosting a room</string>
     <string name="keep_room_text">Your room stays open while you use other apps. Tap to return to the game.</string>
     <string name="screen_record_notice">Recording the screen (Launcher)</string>
