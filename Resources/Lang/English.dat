@@ -2703,6 +2703,7 @@ Pledge.BoundBlight: You sided with the monster. You win if it wins, and are take
 Pledge.OwnPath: You chose your own path. You lose if the monster wins. The game goes on after it is driven off.
 Pledge.OwnPathMad: You chose your own path. You lose if the monster wins. If no enemy who can kill is left when it is driven off, the crew wins.
 Pledge.Line: Sided: you win if the monster wins
+Pledge.OfferLineSide: Side with the monster? {sec}s left (no answer means you side with it)
 Offer.Open: Answer
 Blight.Cut: Sever Roots
 Blight.Armed: Next time the monster's attack hits the ship, roots will burst into {room}

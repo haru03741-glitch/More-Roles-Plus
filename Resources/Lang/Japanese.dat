@@ -2703,6 +2703,7 @@ Pledge.BoundBlight: 化物に与した。化物が勝てば勝ち、退けられ
 Pledge.OwnPath: 己の道を選んだ。化物が勝てば負け。化物を退けた後も試合は続く。
 Pledge.OwnPathMad: 己の道を選んだ。化物が勝てば負け。化物が退けられた時にキルのできる敵が残っていなければ、クルーの勝ちになる。
 Pledge.Line: 与した: 化物が勝てば勝ち
+Pledge.OfferLineSide: 化物に与するか あと {sec} 秒 (答えなければ与する)
 Offer.Open: 答える
 Blight.Cut: 根を断つ
 Blight.Armed: 次に化物の技が船に当たった時、{room} に根が這い出す

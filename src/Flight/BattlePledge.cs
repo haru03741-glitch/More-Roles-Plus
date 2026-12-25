@@ -9,13 +9,14 @@ namespace MoreRolesPlus.Flight;
 // 化物に与するか、自分の勝ち筋を守るかを選ぶ。答えは本人にしか見えず、誰が選んだかは誰にも出さない。
 //   与した人: 化物が勝てば一緒に勝つ (自分の勝ち筋は捨てる)。退けられたら化物と一緒に連れて行かれる (体を残さず死ぬ)。
 //             眷属と同じ根の侵食・窓のヘドロを仕掛けられる。1 人ごとに化物は傷を受けにくく (ホストが割り引く)、技の待ちが短くなる。
-//   己の道:   化物の勝ちを分け合わない (インポスターでも負け)。退けた後も残り、試合を続ける。答えなければこちら。
+//   己の道:   化物の勝ちを分け合わない (インポスターでも負け)。退けた後も残り、試合を続ける。
+// 答えなければ、もともとインポスターと勝つ人 (インポスター・マッドメイト) は与する・第三陣営は己の道
 // 化物を退けた時、己の道の敵が 1 人も残っていなければ、その場でクルーの勝ち。
 // 聞いた人は全員の端末が戦いの始まりに同じように数える (役職は全員が知っている)。与した人はホストと本人だけが知っている。
 // 眷属 (棺の中の取引に応じた人) は与した人と同じ扱い
 internal static class BattlePledge
 {
-    internal static float AnswerSec = 20f;   // 答えるまでの秒 (過ぎたら己の道)
+    internal static float AnswerSec = 20f;   // 答えるまでの秒 (過ぎたら DefaultSide)
     internal static float HpPer = 0.10f;     // 与した 1 人ごとの化物の耐久 (傷を 1/(1 + n × これ) にする)
     internal static float WaitPer = 0.05f;   // 与した 1 人ごとに縮める化物の技の待ち
     private const float WaitFloor = 0.8f;    // 待ちの倍率の下限 (ホストの確かめの余白と同じ)
@@ -78,6 +79,9 @@ internal static class BattlePledge
         var role = RoleState.Of(p);
         return role != null && (role.WinsWithTeam == Team.Impostor || role is { Team: Team.Neutral, IsKiller: true });
     }
+
+    // 答えなかった時に与するか: もともと化物と同じ陣営で勝つ人は、見落としただけで味方の勝ちに負けないようにする
+    private static bool DefaultSide(PlayerControl p) => p && (PortKit.IsImpostor(p) || RoleState.Of(p)?.WinsWithTeam == Team.Impostor);
 
     // キルで試合を続けられる敵か (退けた後に「己の道の敵が残っているか」を数える)
     private static bool Hostile(PlayerControl p) =>
@@ -325,6 +329,7 @@ internal static class BattlePledge
                 AutoOpen = false, // 開いている間は歩けないので、問われた人だと周りに分からないよう本人が開く
             };
             _ask.Total = AnswerSec;
+            _ask.Plate = DefaultSide(PlayerControl.LocalPlayer) ? "Pledge.OfferLineSide" : "Pledge.OfferLine";
             return _ask;
         }
     }
@@ -345,7 +350,7 @@ internal static class BattlePledge
         if (_endsAt >= 0)
         {
             double left = _endsAt - FlightWire.Mono();
-            if (left <= 0 || !Battle.Active) { Answer(false); return; }
+            if (left <= 0 || !Battle.Active) { Answer(Battle.Active && DefaultSide(PlayerControl.LocalPlayer)); return; }
             UI.OfferWindow.Keep(OfferAsk, left);
             return;
         }
