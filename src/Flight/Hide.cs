@@ -384,14 +384,20 @@ internal static unsafe class Hide
         double now = FlightWire.Mono();
         bool fire = input.Fire != 0;
         bool heavy = Rites.TakePress();
-        // 会議の間は探せない (数えの途中なら、やめた扱いにする)
-        if (MeetingHud.Instance || ExileController.Instance) fire = heavy = false;
+        bool pressed = fire;
+        // 会議の間は探せない (数えの途中なら、やめた扱いにする)。船を探している間なら、次に照らす所へ印を付けられる
+        bool talk = MeetingHud.Instance || ExileController.Instance;
+        if (talk)
+        {
+            if (HideMark.Open && LookOf(out float at, out _)) HideMark.TickMeeting(fire, at);
+            fire = heavy = false;
+        }
         input.Fire = 0; input.Dodge = 0; input.UTurn = 0; input.Boost = 0;
         bool stuck = now < _missUntil;
         // 押すと数え始め、数え切ると目が開く。数えている途中で離せば、見開かずにやめられる
         if (fire && !_firePrev && !stuck && _countEnd <= 0 && now >= _openNext && now >= _openUntil)
         {
-            float len = CountMin + UnityEngine.Random.value * (CountMax - CountMin);
+            float len = HideMark.Has ? CountMin : CountMin + UnityEngine.Random.value * (CountMax - CountMin);
             _countEnd = now + len;
             CountCall.Send((ushort)(len * 1000f));
             HideShow.Count(len);
@@ -401,15 +407,16 @@ internal static unsafe class Hide
             if (stuck || !fire || now > _countEnd + 0.5) { _countEnd = 0; _openNext = now + FeintSec; CountCall.Send(0); HideShow.Cancel(); }
             else if (now >= _countEnd) { _countEnd = 0; _openUntil = now + OpenSec + WarnSec; Hearing.Self("retreat_look", 0.6f); }
         }
-        _firePrev = fire;
+        _firePrev = pressed;
         // 離すか、開いていられる秒が過ぎたら閉じる
         bool open = now < _openUntil && !stuck;
         if (open && !fire && _openUntil - now < OpenSec) open = false;
-        if (!open && _openUntil > 0) { _openUntil = 0; _openNext = now + BlinkSec; }
+        if (!open && _openUntil > 0) { _openUntil = 0; _openNext = now + BlinkSec; HideMark.Spend(); }
         _jaw = Math.Clamp(_jaw + (open ? dt / WarnSec : -dt / 0.25f), 0f, 1f);
         if (Time.time >= _aimNext) { _aimNext = Time.time + 0.1f; OnTower = !stuck && BreakIn <= 0f && Judge(world, out _, out _, out _) >= 0; }
         if (stuck) { input.Yaw = 0f; input.Pitch = 0f; }
-        else if (heavy && now - _t0 >= SafeSec + Walk) Strike(world, now);
+        else if (heavy && now - _t0 >= SafeSec + Walk) { HideMark.Spend(); Strike(world, now); }
+        if (!stuck && !talk && LookOf(out float yaw, out _)) HideMark.Steer(ref input, yaw);
         return _jaw;
     }
 

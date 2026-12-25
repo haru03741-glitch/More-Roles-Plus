@@ -1074,6 +1074,7 @@ internal static unsafe class Arena
     private static readonly Color32 FoeColor = new(120, 225, 255, 245);
     private static Color32 _foeCol;
     private static readonly Color32 GlowColor = new(255, 176, 70, 245);
+    private static readonly Color32 MarkColor = new(240, 232, 255, 250); // 会議の間に自分で付けた印
     private static bool _retSeek;
     private static readonly Color32 ThreatColor = new(255, 120, 90, 245); // 船から見た化物のいる向き
     private static SpriteRenderer _foeR, _foeShadeR;
@@ -1577,8 +1578,13 @@ internal static unsafe class Arena
                 if (seek)
                 {
                     float gx = 0f, gy = 0f, gz = 0f;
-                    bool glow = !MeetingHud.Instance && Hide.GlowAt(out gx, out gy, out gz);
-                    PlaceFoeMark(glow, gx, gy, gz, cp, cq, true, GlowColor, 0.5f);
+                    // 自分で付けた印がある間は、そちらを出す (会議が明けて印の方を向いたら、案内の字に重なるので消す)
+                    if (HideMark.Has && (HideMark.Open || !HideMark.Facing)) PlaceFoeMark(true, HideMark.X, HideMark.Y, HideMark.Z, cp, cq, false, MarkColor, 0.5f);
+                    else
+                    {
+                        bool glow = !MeetingHud.Instance && !HideMark.Has && Hide.GlowAt(out gx, out gy, out gz);
+                        PlaceFoeMark(glow, gx, gy, gz, cp, cq, true, GlowColor, 0.5f);
+                    }
                 }
                 else PlaceFoeMark(Monster.FoePos(out float ex, out float ey, out float ez), ex, ey, ez, cp, cq, false, FoeColor);
             }

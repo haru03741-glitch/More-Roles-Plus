@@ -272,6 +272,7 @@ internal static class BattleMeeting
         byte me = PlayerControl.LocalPlayer.PlayerId;
         foreach (var pva in mh.playerStates) if (pva && !pva.AmDead && pva.VotedForId.Value == me) n++;
         string s = Battle.LocalIsAbyss ? new Text("Battle.Meeting.Aboard") : new Text("Battle.Meeting.OnYou").With("n", n);
+        if (HideMark.Open) s += "\n" + HideMark.Line; // 探している間の会議: 化物の人は次に照らす所へ印を付けられる
         if (s == _youShown) return;
         _youShown = s;
         _you.text = s;

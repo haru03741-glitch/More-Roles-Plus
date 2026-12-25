@@ -38,6 +38,7 @@ internal static class HideGuide
 
     internal static void Clear()
     {
+        HideMark.Clear();
         _say = null; _quietAt = 0f; _litNow = _leakInGaze = _glint = false;
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null; _goal = _line = null; _look = _break = null;
@@ -86,6 +87,8 @@ internal static class HideGuide
         if (miss > 0f) return new Text("Hide.CapMiss").With("n", (int)MathF.Ceiling(miss));
         if (eye == Hide.EyeStep.Count) return new Text("Hide.DoHold");
         if (eye == Hide.EyeStep.Open && !_glint) return new Text("Hide.DoWatch");
+        if (HideMark.Turning) return new Text("Hide.DoTurning");
+        if (HideMark.Facing) return new Text("Hide.DoMarked");
         if (_say != null && now < _sayUntil) return new Text(_say);
         // 残り 1 つ = 光る範囲がいちばん狭い。ここまで来たら崩す方が早い
         if (Hide.Left <= 1 && Hide.BreakIn <= 0f) return new Text("Hide.DoBreak");

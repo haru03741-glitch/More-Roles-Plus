@@ -2767,6 +2767,12 @@ Hide.BtnBreak: ビルを崩す
 Hide.BtnBreakShort: 崩す
 Hide.BtnBreakKey: 右クリック
 Hide.BtnWait: あと {n} 秒で使える
+Hide.MarkAsk: 怪しい所に狙いを合わせて、左クリックで印を付けろ
+Hide.MarkAskTouch: 怪しい所に狙いを合わせて、印を付けろ
+Hide.MarkSet: 印を付けた。会議が明けたら、そこへ向き直る
+Hide.DoTurning: 印の方へ向き直っている
+Hide.DoMarked: 印の方へ向いた。今すぐ照らせ
+Hide.BtnMark: 印
 Hide.CapMiss: 外した。あと {n} 秒動けない
 Hide.CapChase: 船が逃げる。攻撃を押し続けて、光の柱を当てろ
 

@@ -2767,6 +2767,12 @@ Hide.BtnBreak: Crush tower
 Hide.BtnBreakShort: Crush
 Hide.BtnBreakKey: Right click
 Hide.BtnWait: Ready in {n} s
+Hide.MarkAsk: Aim at a suspicious spot and left click to mark it
+Hide.MarkAskTouch: Aim at a suspicious spot and mark it
+Hide.MarkSet: Marked. You will turn there when the meeting ends
+Hide.DoTurning: Turning to your mark
+Hide.DoMarked: Facing your mark. Light it up now
+Hide.BtnMark: Mark
 Hide.CapMiss: Missed. Stunned for {n} s
 Hide.CapChase: The ship is fleeing. Hold attack and hit it with your beam
 
