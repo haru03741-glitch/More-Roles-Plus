@@ -160,6 +160,23 @@ internal static partial class CrewFlip
         foreach (var s in Live) if (s.Id == id) s.Face = (sbyte)(left ? 1 : 0);
     }
 
+    // この体の描画物に流している絵の、立ち姿の頭からの動き (体の描画物の中の位置・右向きの時)。流していない・頭の無い絵なら false
+    internal static bool HeadMove(IntPtr body, out float x, out float y)
+    {
+        x = y = 0f;
+        foreach (var s in Live)
+        {
+            if (s.Cur < 0 || s.CosHidden || s.C.Ax == null || !s.Body || s.Body.Pointer != body) continue;
+            float ax = s.C.Ax[s.Cur];
+            if (float.IsNaN(ax)) return false;
+            // 体の絵は足元を合わせるために動かしてあるので、その分を引く (Feet と同じ値)
+            x = ax - (s.C.Oxs != null ? s.C.Oxs[s.Cur] : s.C.Ox);
+            y = s.C.Ay[s.Cur] - s.C.Oy;
+            return true;
+        }
+        return false;
+    }
+
     // 流している間、体と帽子をこの高さ (絵の単位) だけ持ち上げる。毎フレーム呼んでよい (変わった時だけ書く)
     internal static void Lift(byte id, float y)
     {

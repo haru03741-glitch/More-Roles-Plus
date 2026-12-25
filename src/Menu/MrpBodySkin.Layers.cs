@@ -74,6 +74,15 @@ internal static partial class MrpBodySkin
             back = got.Back;
         }
 
+        // 立ち姿の絵 (専用の絵が無い姿勢の間、頭に付けて動かす)
+        public void Standing(out Sprite front, out Sprite back)
+        {
+            var got = Lookup("idle");
+            if (!Alive(got.Front) || !Alive(got.Back)) got = default; // 捨てられていたら、次に立った時の作り直しに任せる
+            front = got.Front;
+            back = got.Back;
+        }
+
         // 絵が無い (null) のは正しい。捨てられた絵 (中身の無い参照) だけを外れとみなす
         private static bool Alive(Sprite s) => ReferenceEquals(s, null) || s;
 
@@ -176,6 +185,7 @@ internal static partial class MrpBodySkin
         public IntPtr BodyPtr, BodyMat, Sprite;
         public int Color = -1, Order = int.MinValue, SortLayer;
         public bool Ready, Shown, Flip, Placed;
+        public float OffX, OffY;         // 体の原点からのずらし (姿勢の連番の間、立ち姿の絵を頭の位置に合わせる分)
         public Color Tint = new(-1f, -1f, -1f, -1f), BodyColor;
         public float Outline = -1f, CheckAt, ZF = float.NaN, ZB = float.NaN;
         public bool NameRaised;
@@ -299,6 +309,12 @@ internal static partial class MrpBodySkin
             lv.Sprite = ptr;
             art.For(sp, out lv.FS, out lv.BS, out lv.Loop);
             lv.LoopIx = -1;
+            // 頭の物は、専用の絵が無い姿勢の連番 (身を縮める・棺に入る・根に引かれるなど) の間も消さない。
+            // 本編の帽子と同じに、立ち姿の絵を連番の頭の位置へ付けて動かす (胴の物は、本編の服と同じに隠す)
+            float ox = 0f, oy = 0f;
+            if (head && lv.FS is null && lv.BS is null && Fx.CrewFlip.HeadMove(bf.BodyPtr, out ox, out oy))
+                (art == MournVeilOn ? MournVeil : art).Standing(out lv.FS, out lv.BS); // 胴の物は隠れているので、抜いていない絵にする
+            if (ox != lv.OffX || oy != lv.OffY) { lv.OffX = ox; lv.OffY = oy; lv.Placed = false; }
         }
         // 風のループ: 位相のコマが替わった時だけ絵を差し替える (毎秒 LoopFps 回)
         bool phase = false;
@@ -366,6 +382,11 @@ internal static partial class MrpBodySkin
             lv.Placed = true;
             lv.F.flipX = flip;
             lv.B.flipX = flip;
+            float x = flip ? -lv.OffX : lv.OffX;
+            var at = lv.FT.localPosition;
+            lv.FT.localPosition = new Vector3(x, lv.OffY, at.z);
+            at = lv.BT.localPosition;
+            lv.BT.localPosition = new Vector3(x, lv.OffY, at.z);
         }
         // 手前の絵は体と本編のスキンのすぐ手前 (本編の帽子とバイザーより奥)・奥の絵は体のすぐ奥。
         // 頭の組は胴の組の手前 (手前の絵は 1.5 倍離す・奥の絵は半分の所)。
