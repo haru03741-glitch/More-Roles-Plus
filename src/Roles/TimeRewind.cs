@@ -566,14 +566,26 @@ internal static class TimeRewind
     internal static bool Ask(int elapsedMs, int seconds = 0)
     {
         if (!_on || _count == 0) return false;
+        _refusedHere = false;
         AskCall.Send(((ushort)Math.Clamp(elapsedMs, 0, MaxElapsedMs), (byte)Math.Clamp(seconds, 0, 255)));
-        return true;
+        return !_refusedHere; // ホスト自身の依頼は Send の中で答えが出る
     }
 
     // 依頼 (押した人 → ホスト)。押した人が生きた時戻しかはホストが確かめる
     private static readonly RemoteCall<(ushort Elapsed, byte Seconds)> AskCall = new("TimeRewind.Ask3", Route.ToHost,
         (w, v) => { w.Write(v.Elapsed); w.Write(v.Seconds); }, r => (r.ReadUInt16(), r.ReadByte()),
         (sender, v) => HostAsk(sender, v.Elapsed, v.Seconds));
+
+    private static bool _refusedHere;
+
+    // 断られた (ホスト → 押した人)。減った回数と始まった待ち時間を返す
+    private static readonly RemoteCall<byte> RefusedCall = new("TimeRewind.Refused", Route.HostToAll,
+        (w, id) => w.Write(id), r => r.ReadByte(), (_, id) => { var lp = PlayerControl.LocalPlayer; if (!lp || lp.PlayerId != id) return; (RoleState.Local as Crew.Rewinder)?.Refund(); NoteFrozen(); });
+
+    private static void NoteFrozen()
+    {
+        if (Frozen) PortKit.Notice(new Text("Rewinder.Frozen"));
+    }
 
     private static long _hostLastGo = long.MinValue / 2;
     private const long MinGapMs = 1500; // 続けて届いた依頼を 2 回効かせない
@@ -590,8 +602,15 @@ internal static class TimeRewind
         if (!sender || sender.Data == null || sender.Data.IsDead) return;
         if (RoleState.Of(sender) is not Crew.Rewinder rw) return;
         long now = Environment.TickCount64;
+        // 押してから届くまでの間に儀式や会議が始まった・別の時戻しと重なった: 戻さず、押した人の手元で減った回数を返させる
+        if (now - _hostLastGo < MinGapMs || _playing || MeetingHud.Instance || (Flight.Battle.Active ? BattleFrozen : Impostor.Abyss.RiteOn || Flight.FilmKit.On || Flight.Voyage.On) || _count == 0)
+        {
+            if (sender.AmOwner) { _refusedHere = true; NoteFrozen(); }
+            else if (!Dev.Dummy.Owns(sender)) RefusedCall.Send(sender.PlayerId, sender.OwnerId);
+            return;
+        }
         // 回数と待ち時間を数えるのは、戻すと決まった時だけ
-        if (now - _hostLastGo < MinGapMs || _playing || MeetingHud.Instance || (Flight.Battle.Active ? BattleFrozen : Impostor.Abyss.RiteOn || Flight.FilmKit.On || Flight.Voyage.On) || _count == 0 || !rw.HostAllows()) return;
+        if (!rw.HostAllows()) return;
         _hostLastGo = now;
         float max = Crew.Rewinder.Seconds;
         float back = seconds == 0 ? max : Math.Clamp(seconds, Crew.Rewinder.MinSeconds, max);

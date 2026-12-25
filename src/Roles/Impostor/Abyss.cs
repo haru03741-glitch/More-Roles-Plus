@@ -136,7 +136,8 @@ public sealed class Abyss : RoleBase
         if (RiteOn == on) return;
         RiteOn = on;
         // 儀式の間には戻れない (会場の中にいた人の位置や儀式の進みと食い違う)。会議と同じく、終わった時に時戻しの記録を捨てる
-        if (!on) TimeRewind.Clear();
+        // 時が戻っている途中に始まって断られた儀式では捨てない (捨てると、位置やタスクが戻らないまま終わる)
+        if (!on && !TimeRewind.Playing) TimeRewind.Clear();
         // 止めていた通報のボタンを戻す (戦いが始まっていれば、会議を開ける間だけ戻る)
         if (!on && !RoleState.Match.IsDead) Rules.GameRules.ShowReport();
     }
@@ -579,7 +580,8 @@ public sealed class Abyss : RoleBase
     {
         if (a == null || a._rite == on) return;
         // 生贄の数や場の公開は端末ごとに届く時がずれるので、受け手は条件を見ない。ホストだけが確かめて、合わなければ止める
-        if (on && AmongUsClient.Instance.AmHost && (!a.CanStartRite() || !PortKit.Alive(a.Player) || a.Player.inVent))
+        // (時が戻る合図と入れ違いに届いた始まりも止める: 戻った先では始まっていない)
+        if (on && AmongUsClient.Instance.AmHost && (TimeRewind.Playing || !a.CanStartRite() || !PortKit.Alive(a.Player) || a.Player.inVent))
         {
             HaltCall.Send(a.PlayerId);
             if (a.IsLocal && a._riteAbility.InEffect) a._riteAbility.EndEffect();

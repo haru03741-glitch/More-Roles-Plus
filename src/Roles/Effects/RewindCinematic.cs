@@ -137,6 +137,14 @@ internal static unsafe class RewindCinematic
                 // 依頼を出した後の会議: 時戻しは起きているので、画面とカメラだけ片付ける
                 if (MeetingHud.Instance) { Teardown(); return; }
             }
+            // 依頼を出す前に儀式や映像が始まった: もう戻せないので、会議の時と同じく割ってやめ、回数を返す
+            if (!_asked && TimeRewind.Frozen)
+            {
+                Refund();
+                PortKit.Notice(new Text("Rewinder.Frozen"));
+                StartShatter();
+                return;
+            }
             // TickCount64 は約 15.6ms 刻みで 60 コマだと飛ぶ。始めたフレームは開始の処理で長く、時刻がフレームの途中になるので、
             // 次のフレーム (同じ位置で呼ばれる) で 1 コマ前に合わせ直す → 以後のフレームはコマの境目の上に来るので半コマ足して境目から離す
             // (揺れで同じコマが 2 回・次が飛ぶのを防ぐ)
