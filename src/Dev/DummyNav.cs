@@ -16,6 +16,12 @@ internal static class DummyNav
     private static readonly int[] Di = { 1, -1, 0, 0, 1, 1, -1, -1 };
     private static readonly int[] Dj = { 0, 0, 1, -1, 1, -1, 1, -1 };
 
+    // 細い階段 (幅 0.56 など) は、升の真ん中だけを見ると壁に近すぎて途切れる。真ん中が駄目な升は少しずらした点でも試し、通る点を覚える
+    private const float Shift = Cell / 3f;
+    private static byte[] _shift; // 0 = 真ん中・1〜8 = Di/Dj の向きへ Shift ずらした点
+    private static float X(int k) => _ox + (k % _w + 0.5f) * Cell + (_shift[k] == 0 ? 0f : Di[_shift[k] - 1] * Shift);
+    private static float Y(int k) => _oy + (k / _w + 0.5f) * Cell + (_shift[k] == 0 ? 0f : Dj[_shift[k] - 1] * Shift);
+
     private static bool[] _free;
     // 人が止まる物 (机などの家具・押せる家具・扉・瓦礫と設計台) も避けた升。地図 (SolidMap) は壁の線だけなので別に描く。
     // 当たり判定の無い物を歩かせる時 (ドッペルゲンガーの分身) に使う。作り直しは _free と同じ間隔で、頼まれた時だけ
@@ -39,20 +45,63 @@ internal static class DummyNav
         _w = (int)(SolidMap.W / SolidMap.Ppu / Cell) + 1;
         _h = (int)(SolidMap.H / SolidMap.Ppu / Cell) + 1;
         int n = _w * _h;
-        if (_free == null || _free.Length != n) { _free = new bool[n]; _prev = new int[n]; _queue = new int[n]; }
+        if (_free == null || _free.Length != n) { _free = new bool[n]; _shift = new byte[n]; _prev = new int[n]; _queue = new int[n]; }
         for (int j = 0; j < _h; j++)
         {
             float y = _oy + (j + 0.5f) * Cell;
             for (int i = 0; i < _w; i++)
             {
                 float x = _ox + (i + 0.5f) * Cell;
-                _free[j * _w + i] = !SolidMap.Solid(x, y) && !SolidMap.Solid(x + Clear, y) && !SolidMap.Solid(x - Clear, y)
-                                    && !SolidMap.Solid(x, y + Clear) && !SolidMap.Solid(x, y - Clear);
+                int k = j * _w + i;
+                _shift[k] = 0;
+                _free[k] = !SolidMap.Solid(x, y);
+                if (_free[k] && !Settle(k, x, y)) _free[k] = Roomy(x, y); // 角には触れるが、滑って通れる
             }
         }
         _gen = GameClock.TerrainGen;
         _builtMs = now;
         return true;
+    }
+
+    // 壁から体の幅だけ離れているか
+    private static bool Roomy(float x, float y) =>
+        !SolidMap.Solid(x, y) && !SolidMap.Solid(x + Clear, y) && !SolidMap.Solid(x - Clear, y)
+        && !SolidMap.Solid(x, y + Clear) && !SolidMap.Solid(x, y - Clear);
+
+    // 本編の体の当たりは半径 0.22 で、壁の当たりは地図の歩けない升より 0.06 ほど外まである
+    private const float Wide = 0.28f;
+    private static readonly float[] Gaps = { Wide, 0.24f, Clear };
+
+    // 升の中で、壁からいちばん離せる点を選ぶ (同じだけ離せるなら真ん中)
+    private static bool Settle(int k, float x, float y)
+    {
+        foreach (float r in Gaps)
+        {
+            if (Round(x, y, r)) return true;
+            int d = Shifted(x, y, r);
+            if (d == 0) continue;
+            _shift[k] = (byte)d;
+            return true;
+        }
+        return false;
+    }
+
+    // 前後左右と斜めが r だけ離れているか (曲がり角の先に体が引っ掛からない点)
+    private static bool Round(float x, float y, float r)
+    {
+        float g = r * 0.7071f;
+        return !SolidMap.Solid(x, y) && !SolidMap.Solid(x + r, y) && !SolidMap.Solid(x - r, y)
+            && !SolidMap.Solid(x, y + r) && !SolidMap.Solid(x, y - r)
+            && !SolidMap.Solid(x + g, y + g) && !SolidMap.Solid(x - g, y + g)
+            && !SolidMap.Solid(x + g, y - g) && !SolidMap.Solid(x - g, y - g);
+    }
+
+    // 真ん中から Shift ずらして r だけ離れる向き (1〜8・無ければ 0)
+    private static int Shifted(float x, float y, float r)
+    {
+        for (int d = 0; d < 8; d++)
+            if (Round(x + Di[d] * Shift, y + Dj[d] * Shift, r)) return d + 1;
+        return 0;
     }
 
     // 人が止まる物を _free に重ねた升を作る (家具・扉・瓦礫の当たり判定の周り Clear まで)
@@ -71,8 +120,8 @@ internal static class DummyNav
         {
             if (!c || c.isTrigger || !c.enabled) continue;
             var go = c.gameObject;
-            // 壁の線は地図に入っている。地図が外す物 (押せる家具・扉・瓦礫と設計台) だけを足す
-            if (go.layer == 9 && !SolidMap.BlocksOnly(go.name) && !c.GetComponentInParent<OpenableDoor>()
+            // 壁の線は地図に入っている。地図が外す物 (押せる家具・扉・瓦礫と設計台) と、試合ごとに閉まる所が変わる電気室の仕切りだけを足す
+            if (go.layer == 9 && !SolidMap.BlocksOnly(go.name) && !c.GetComponentInParent<OpenableDoor>() && !c.GetComponentInParent<StaticDoor>()
                 && !FurnitureKinds.TryGet(c.transform, shipName, out _)) continue;
             var b = c.bounds;
             Vector3 mn = b.min, mx = b.max;
@@ -80,15 +129,16 @@ internal static class DummyNav
             int j0 = Math.Max(0, (int)MathF.Floor((mn.y - Clear - _oy) / Cell)), j1 = Math.Min(_h - 1, (int)MathF.Floor((mx.y + Clear - _oy) / Cell));
             for (int j = j0; j <= j1; j++)
             {
-                float y = _oy + (j + 0.5f) * Cell;
                 for (int i = i0; i <= i1; i++)
                 {
                     int k = j * _w + i;
                     if (!_freeSolid[k]) continue;
-                    float x = _ox + (i + 0.5f) * Cell;
-                    if (c.OverlapPoint(FxMath.V2(x, y)) || c.OverlapPoint(FxMath.V2(x + Clear, y)) || c.OverlapPoint(FxMath.V2(x - Clear, y))
-                        || c.OverlapPoint(FxMath.V2(x, y + Clear)) || c.OverlapPoint(FxMath.V2(x, y - Clear)))
-                        _freeSolid[k] = false;
+                    float x = X(k), y = Y(k);
+                    if (!Hits(c, x, y)) continue;
+                    // ずらした先だけが家具に当たるなら真ん中へ戻す
+                    float mx0 = _ox + (i + 0.5f) * Cell, my0 = _oy + (j + 0.5f) * Cell;
+                    if (_shift[k] != 0 && Roomy(mx0, my0) && !Hits(c, mx0, my0)) _shift[k] = 0;
+                    else _freeSolid[k] = false;
                 }
             }
         }
@@ -96,6 +146,10 @@ internal static class DummyNav
         _solidMs = _builtMs;
         return true;
     }
+
+    private static bool Hits(Collider2D c, float x, float y) =>
+        c.OverlapPoint(FxMath.V2(x, y)) || c.OverlapPoint(FxMath.V2(x + Clear, y)) || c.OverlapPoint(FxMath.V2(x - Clear, y))
+        || c.OverlapPoint(FxMath.V2(x, y + Clear)) || c.OverlapPoint(FxMath.V2(x, y - Clear));
 
     // 点 (足元) が人の止まる物の中か。ドッペルゲンガーの入れ替わりの行き先を確かめる
     public static bool InsideObject(float x, float y)
@@ -141,16 +195,18 @@ internal static class DummyNav
         for (int c = g; c != s; c = _prev[c]) Cells.Add(c);
         Cells.Reverse();
         int from = s;
+        // 壁ぎわから出る時は、先に壁から離れる (角に触れたまま横へ歩くと引っ掛かる)
+        if (_shift[s] != 0) { xs.Add(X(s)); ys.Add(Y(s)); }
         for (int i = 0; i < Cells.Count; i++)
         {
             int far = i;
             while (far + 1 < Cells.Count && Visible(free, from, Cells[far + 1])) far++;
             from = Cells[far];
-            xs.Add(_ox + (from % _w + 0.5f) * Cell);
-            ys.Add(_oy + (from / _w + 0.5f) * Cell);
+            xs.Add(X(from));
+            ys.Add(Y(from));
             i = far;
         }
-        if (xs.Count == 0) { xs.Add(_ox + (g % _w + 0.5f) * Cell); ys.Add(_oy + (g / _w + 0.5f) * Cell); }
+        if (xs.Count == 0) { xs.Add(X(g)); ys.Add(Y(g)); }
         return true;
     }
 
@@ -170,17 +226,18 @@ internal static class DummyNav
         return best;
     }
 
-    // 2 升の間をまっすぐ歩けるか (半升ごとに確かめる)
+    // 2 升の間をまっすぐ歩けるか (半升ごとに、その線の上でも体が壁から離れているかを見る)
     private static bool Visible(bool[] free, int a, int b)
     {
-        float ax = a % _w + 0.5f, ay = a / _w + 0.5f, bx = b % _w + 0.5f, by = b / _w + 0.5f;
+        float ax = (X(a) - _ox) / Cell, ay = (Y(a) - _oy) / Cell, bx = (X(b) - _ox) / Cell, by = (Y(b) - _oy) / Cell;
         float dx = bx - ax, dy = by - ay;
         int steps = (int)(MathF.Sqrt(dx * dx + dy * dy) * 2f) + 1;
         for (int t = 1; t < steps; t++)
         {
             float f = (float)t / steps;
-            int i = (int)(ax + dx * f), j = (int)(ay + dy * f);
-            if (!free[j * _w + i]) return false;
+            float px = ax + dx * f, py = ay + dy * f;
+            int k = (int)py * _w + (int)px;
+            if (!free[k] || !Round(_ox + px * Cell, _oy + py * Cell, Wide)) return false;
         }
         return true;
     }

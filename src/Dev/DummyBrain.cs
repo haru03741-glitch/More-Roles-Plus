@@ -109,11 +109,44 @@ internal static class DummyBrain
         BotPlay.Engage(pc, null); // 使っている途中の能力は止める
         if (Flight.Voyage.BotBoard(pc)) { Dummy.StopWalk(pc); return; }
         if (!pc.CanMove || Dummy.IsWalking(pc.PlayerId) || !Flight.Voyage.BotSpot(Rng, out var at)) return;
-        Dummy.TakeStuck(pc.PlayerId);
         var pos = pc.GetTruePosition();
+        if (Dummy.TakeStuck(pc.PlayerId) && !OpenDoor(pos) && StepAside(pc, pos)) return;
         // 家具と閉じた扉をよける道が無ければ、壁だけを見た道で行けるところまで行く
         if (DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys, solid: true) || DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys))
             Dummy.WalkPath(pc, Xs.ToArray(), Ys.ToArray());
+    }
+
+    // 家具の角などに引っ掛かったら、空いている向きへ半歩よけてから道を引き直す
+    private static bool StepAside(PlayerControl pc, Vector2 pos)
+    {
+        float turn = (float)Rng.NextDouble() * 6.283f;
+        for (int i = 0; i < 8; i++)
+        {
+            float a = turn + i * 0.7854f, x = pos.x + FxMath.Cos(a) * 0.5f, y = pos.y + FxMath.Sin(a) * 0.5f;
+            if (!Terrain.StandSpot.Open(FxMath.V2(x, y), 0.25f)) continue;
+            Dummy.WalkTo(pc, x, y);
+            return true;
+        }
+        return false;
+    }
+
+    // 閉じた扉に突き当たったら、人が扉の画面を解いた時と同じ送信で開ける
+    private static bool OpenDoor(Vector2 pos)
+    {
+        var ship = ShipStatus.Instance;
+        if (!ship || ship.AllDoors == null || !ship.Systems.ContainsKey(SystemTypes.Doors)) return false;
+        OpenableDoor near = null;
+        float best = 1.5f;
+        foreach (var d in ship.AllDoors)
+        {
+            if (!d || d.IsOpen || d.Room == SystemTypes.Decontamination) continue;
+            Vector3 at = d.transform.position;
+            float dist = Dist(at.x, at.y, pos.x, pos.y);
+            if (dist < best) { best = dist; near = d; }
+        }
+        if (!near) return false;
+        ship.RpcUpdateSystem(SystemTypes.Doors, (byte)(near.Id | 64));
+        return true;
     }
 
     private static bool Think(PlayerControl pc, Mind m, long now)

@@ -101,6 +101,7 @@ internal static class Dummy
         public int Next;
         public long CheckMs;   // 詰まりを確かめる時刻
         public float CheckD;   // その時の次の点までの距離
+        public float LastD = float.MaxValue; // 前のフレームの次の点までの距離
     }
     private static readonly Dictionary<byte, Walk> Walking = new();
     private static readonly HashSet<byte> Stuck = new();
@@ -185,7 +186,10 @@ internal static class Dummy
             if (!pc.CanMove) { body.velocity = FxMath.V2(0f, 0f); continue; }
             var pos = pc.GetTruePosition();
             float dx = w.Xs[w.Next] - pos.x, dy = w.Ys[w.Next] - pos.y, dist = MathF.Sqrt(dx * dx + dy * dy);
-            if (dist < 0.15f)
+            // 点のいちばん近くまで行ってから次へ曲がる (手前で曲がると角の内側へ切れ込んで壁に引っ掛かる)
+            bool there = dist < 0.04f || (dist < 0.15f && dist > w.LastD - 0.001f);
+            w.LastD = dist;
+            if (there)
             {
                 if (++w.Next >= w.Xs.Length)
                 {
@@ -193,7 +197,7 @@ internal static class Dummy
                     (done ??= new()).Add(id);
                     continue;
                 }
-                w.CheckD = float.MaxValue;
+                w.CheckD = w.LastD = float.MaxValue;
                 dx = w.Xs[w.Next] - pos.x; dy = w.Ys[w.Next] - pos.y; dist = MathF.Sqrt(dx * dx + dy * dy);
             }
             if (now >= w.CheckMs)
