@@ -8,7 +8,7 @@ namespace MoreRolesPlus.Flight;
 
 // スケルド以外のマップ (ミラHQ・ポーラス・ファングル) で深淵の儀式が成った後、化物との戦いの前の乗り込み。
 // マップが魔界の赤い街へ溶けていく間に、全員が小さな船 (ロビーの船が停まっている所) へ走る。
-// 船の場所に入った人は乗った扱いになり、動けなくなって姿が消える (船の中で待つ)。
+// 船の場所に入った人は乗った扱いになり、船の中の自分の場所まで自動で歩いて待つ (DropshipCrew・飛び立つ時も中に見える)。
 // 時間までに乗れなかった人は体が粒になって消える (死体は残らない)。囚われの人・幽霊・深淵本人は受けない。
 // 時間が来たら、ホストが旅の映像と化物との戦いを始める (戦いはスケルドへ船を替えて行う)。
 // 乗り込みの間は会議・キル・サボタージュ・勝ち負けの判定を止める。決めるのはホストで、乗った人と乗り遅れた人はホストが配る
@@ -146,6 +146,7 @@ internal static class Voyage
         if (r && r.roomArea) MapMelt.Begin(r.roomArea.bounds.center, _airship ? SkyTurnSec : Sec + 2.5f, outside: _airship);
         if (_airship) Fx.ShipLurch.Begin(1.6f);
         DropshipLift.Open();
+        if (!_airship) DropshipCrew.Warm();
         if (_airship) SkeldDock.Begin();
         Plugin.Logger.LogInfo($"[Voyage] begin abyss={abyss} room={room} sec={Sec:0}");
     }
@@ -207,6 +208,7 @@ internal static class Voyage
     {
         MapMelt.Tick();
         SkeldDock.Walk();
+        DropshipCrew.Walk();
         if (!On) return;
         if (_shipGen != Terrain.GameClock.ShipGen || !ShipStatus.Instance) { Stop(); DropshipLift.Stop(); SkeldDock.Stop(); MapMelt.Stop(); return; }
         double now = FlightWire.Mono();
@@ -280,7 +282,7 @@ internal static class Voyage
         var p = PortKit.ById(id);
         if (!p) return;
         if (_airship) SkeldDock.Embark(p, FlightWire.Mono() > _end - 2.5); // 歩いて中へ入った人はそのまま船の中で待つ。板の途中の人は渡り切らせる
-        else p.Visible = false;
+        else DropshipCrew.Board(p, FlightWire.Mono() > _end - 2.5);
         if (p.AmOwner)
         {
             if (!_airship) p.moveable = false;
@@ -359,6 +361,7 @@ internal static class Voyage
         DropshipLift.Stop();
         SkeldDock.Stop();
         MapMelt.Stop();
+        TimeRewind.Clear(); // 船の中へ歩いて入っていた間の位置へは戻さない
         Rules.GameRules.ShowReport();
         Plugin.Logger.LogInfo("[Voyage] canceled");
     }
@@ -372,6 +375,7 @@ internal static class Voyage
         _arrow?.Destroy();
         _arrow = null;
         SkeldDock.Land();
+        DropshipCrew.Land();
         foreach (byte id in Boarded)
         {
             var p = PortKit.ById(id);

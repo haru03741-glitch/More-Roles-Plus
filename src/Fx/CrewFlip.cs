@@ -527,6 +527,23 @@ internal static partial class CrewFlip
                 Preload.Image("Icons", "crewflip_" + name, () => Load(c));
     }
 
+    // 連番の 1 枚と、その置き方 (体を複製した絵に同じ姿勢を取らせる使い手)。(ox, oy) = 足元合わせ・(ax, ay) = 頭の動き (NaN = 頭の無い絵)・mirror = 左を向いて描かれた絵
+    internal static bool Art(string name, int i, out Sprite sp, out float ox, out float oy, out float ax, out float ay, out bool mirror)
+    {
+        sp = null;
+        ox = oy = ax = ay = 0f;
+        mirror = false;
+        var c = Find(name);
+        if (c == null || !Load(c) || i < 0 || i >= c.Sprites.Length) return false;
+        sp = c.Sprites[i];
+        ox = c.Oxs != null ? c.Oxs[i] : c.Ox;
+        oy = c.Oy;
+        ax = c.Ax != null ? c.Ax[i] : float.NaN;
+        ay = c.Ay != null ? c.Ay[i] : 0f;
+        mirror = c.Mirror;
+        return sp;
+    }
+
     private static bool Load(Clip c)
     {
         if (c.Sprites != null && c.Sprites.Length > 0 && c.Sprites[0]) return true;

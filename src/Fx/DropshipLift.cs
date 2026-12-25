@@ -34,7 +34,9 @@ internal static class DropshipLift
     private static readonly Plan MiraPlan = new() { Fold = 0.8f, Lid = -1f, Spin = 2.1f, Rise = 3.3f, Go = 5.5f, End = 8.2f, DirX = 0f, DirY = 1f };
     private static readonly Plan PolusPlan = new() { Fold = 0.8f, Lid = 1.9f, Spin = 3.0f, Rise = 4.3f, Go = 6.5f, End = 9.2f, DirX = 0f, DirY = 1f };
     private static readonly Plan FunglePlan = new() { Fold = -1f, Lid = 0.95f, Spin = 3.35f, Rise = 4.2f, Go = 7.85f, End = 10.2f, DirX = 0.42f, DirY = -0.91f }; // 向き = 船尾の側 (引かれる向き)
-    private const float TowAt = 0.2f, TowSec = 0.85f, Yank1 = 5.55f, Yank2 = 6.9f; // 幹が這ってくる・引き戻される時刻
+    private const float TowAt = 0.2f, TowSec = 0.85f;             // 幹が這ってくる時刻
+    internal const float Yank1 = 5.55f, Yank2 = 6.9f;             // 引き戻される時刻
+    private const float RootZ = -0.50f;    // 巻き付く幹のいちばん奥
     private const float FoldSec = 1.05f, LidSec = 1.25f, RiseSec = 2.1f;
 
     private static bool _on, _open, _hold;
@@ -232,6 +234,40 @@ internal static class DropshipLift
         Hearing.At("noise_gat_lower", _x, _y - 2f, 12f, 0.8f, pitch: 0.72f);
     }
 
+    // ---- 乗った人の場所 (船の単位・足元)。番号の小さい人から、見えやすい真ん中へ ----
+    private static readonly Vector2[] MiraBerths = Rows(0.80f, -2.42f, -2.15f, -1.88f), PolusBerths = Rows(0.88f, 1.8f, 1.2f, 2.4f);
+    // ファングルは床が斜めで、きのこと工具箱が載り、巻き付いた幹が上を渡る。幹の間から見える所を 1 つずつ
+    // (世界の単位・反転していない時)。z = 引き戻された時に船首の側へ滑れる長さ (その先は幹の陰か壁)
+    private static readonly Vector3[] FungleBerths =
+    {
+        new(-0.40f, -0.70f, 0.45f), new(-0.20f, -2.50f, 0.20f), new(-0.75f, -2.65f, 0.25f), new(0.35f, -2.30f, 0.15f), new(-0.80f, -3.25f, 0.50f),
+        new(-0.25f, -3.05f, 0.50f), new(-0.45f, -0.10f, 0.15f), new(0.10f, -0.35f, 0.30f), new(0.30f, -2.80f, 0.45f), new(-1.30f, -2.75f, 0.20f),
+        new(-0.90f, -0.85f, 0.35f), new(-1.35f, -3.35f, 0.50f), new(0.85f, -2.65f, 0.35f), new(0.05f, 0.05f, 0.10f), new(1.30f, -2.60f, 0.30f),
+    };
+    internal static float Slack(byte id) => FungleBerths[id % 15].z;
+
+    private static Vector2[] Rows(float gap, params float[] ys)
+    {
+        var list = new Vector2[ys.Length * 5];
+        int n = 0;
+        // 1 列が埋まってから次の列へ。後ろの列は半人分ずらして、前の人の陰に入らないようにする
+        for (int r = 0; r < ys.Length; r++)
+            foreach (int c in new[] { 0, -1, 1, -2, 2 }) list[n++] = new Vector2((c + (r == 0 ? 0f : r == 1 ? 0.5f : -0.5f)) * gap, ys[r]);
+        return list;
+    }
+
+    // 船の中の自分の場所 (足元・世界) と、そこへ入る手前の所。小さな船の無いマップは偽
+    internal static bool Berth(byte id, out Vector2 gate, out Vector2 seat)
+    {
+        gate = seat = default;
+        if (!_src || _gen != GameClock.TerrainGen) { if (_on || !Find()) return false; }
+        Vector2 at = _craft switch { Craft.Mira => MiraBerths[id % 15], Craft.Polus => PolusBerths[id % 15], _ => FungleBerths[id % 15] };
+        seat = _craft == Craft.Fungle ? FxMath.V2(_x + (_sx < 0f ? -at.x : at.x), _y + at.y) : FxMath.V2(_x + at.x * _sx, _y + at.y * _sy);
+        // 後ろの渡し板の手前から、まっすぐ入る
+        gate = _craft == Craft.Fungle ? seat : FxMath.V2(_x + 0.5f * at.x * _sx, _y - 3.6f * _sy);
+        return true;
+    }
+
     private static void MakeRoot(float z)
     {
         _root = FxRoot.New("MrpDropship");
@@ -243,9 +279,10 @@ internal static class DropshipLift
     }
     private static float _rootSx, _rootSy;
 
-    private static void MakeDoor(float z)
+    // behind = 扉から船室の絵までの奥行き (間に人が入る)
+    private static void MakeDoor(float z, float behind = 0f)
     {
-        _cabin = MakeQuad("MrpDropshipCabin", _cabinSp, _root.transform, z);
+        _cabin = MakeQuad("MrpDropshipCabin", _cabinSp, _root.transform, z + behind);
         float l = RearX + (DoorL - 0.5f) * RearW, r = RearX + (DoorR - 0.5f) * RearW, t = RearY + (0.5f - DoorT) * RearH, b = RearY + (0.5f - DoorB) * RearH;
         _cabin.Set(l, b, r, b, r, t, l, t);
         _door = MakeQuad("MrpDropshipDoor", _rearSp, _root.transform, z - 0.02f);
@@ -280,7 +317,7 @@ internal static class DropshipLift
         CopyShip();
         if (_craft != Craft.Fungle)
         {
-            MakeDoor(-0.30f);
+            MakeDoor(-0.30f, _craft == Craft.Mira ? 0.10f : 0f);
             if (_craft == Craft.Polus)
             {
                 _frame = MakeQuad("MrpDropshipRear", _rearSp, _root.transform, -0.24f);
@@ -298,9 +335,10 @@ internal static class DropshipLift
         else
         {
             MakeRoughJets();
-            DropshipRoots.Make(_root.transform, -0.50f);
+            DropshipRoots.Make(_root.transform, RootZ);
             DropshipTow.Make(_ground.transform, ZShip + 0.05f);
         }
+        DropshipCrew.Lift(_root.transform, _x, _y, _sx, _sy, _craft == Craft.Fungle, _p.DirX, _p.DirY, RiderZ, _craft == Craft.Fungle ? float.MaxValue : ShutAt);
         _shadow = MakeSprite("MrpDropshipShadow", _shadowSp, _ground.transform, ZShadow);
         _light = MakeSprite("MrpDropshipLight", _soft, _ground.transform, ZLight);
         _shadow.color = _light.color = FxMath.Rgba(0f, 0f, 0f, 0f);
@@ -313,7 +351,9 @@ internal static class DropshipLift
         Arena.HoldHud(true);
         FilmKit.ClearNotices();
         var c = Center();
-        CameraLean.Begin(c.x, c.y, 2.2f, 1.1f);
+        // 中の人が見える所まで寄せて始め、浮く時に引く
+        if (_craft == Craft.Fungle) CameraLean.Begin(c.x + 0.5f * _sx, c.y - 0.5f, 1.45f, 0.9f);
+        else CameraLean.Begin(c.x, c.y - 0.5f, 1.65f, 0.9f);
         MapMelt.ClearShip(c, ShutAt);
         Plugin.Logger.LogInfo($"dropship lift: begin {_craft} at=({_x:0.0},{_y:0.0}) scale=({_sx:0.00},{_sy:0.00}) parts={Hidden.Count}");
         return true;
@@ -349,6 +389,8 @@ internal static class DropshipLift
             list.Add((sr, sr.transform.position.z));
         }
         list.Sort((a, b) => b.z.CompareTo(a.z));
+        PartZ.Clear();
+        foreach (var e in list) PartZ.Add(e.z);
         for (int i = 0; i < list.Count; i++)
         {
             var sr = list[i].sr;
@@ -376,6 +418,18 @@ internal static class DropshipLift
             float rz = sr.transform.eulerAngles.z;
             if (rz != 0f) copy.transform.localRotation = FxMath.RotZ(_sx < 0f ? -rz : rz);
         }
+    }
+
+    // 乗っている人の奥行き (船の絵の親の中)。元の絵の並びのまま、手前の壁や物には隠れる。y = 足元 (船の単位)
+    private static readonly List<float> PartZ = new();
+    private static float RiderZ(float y)
+    {
+        float wy = _y + y * _sy;
+        if (_craft == Craft.Mira) return -0.25f + 0.006f * y; // 船室の絵と扉の間
+        if (_craft == Craft.Fungle) return RootZ + 0.01f + 0.0005f * y; // 巻き付く幹のすぐ奥
+        int n = 0;
+        while (n < PartZ.Count && PartZ[n] > wy / 1000f) n++;
+        return -0.004f * n + 0.002f + 0.0001f * y;
     }
 
     private static (Sprite ship, Sprite sand)? CleanOf(string name) => name switch
@@ -630,6 +684,7 @@ internal static class DropshipLift
             Fire[i].color = FxMath.Rgba(1f, 1f, 1f, FxMath.Clamp01(e * 1.5f));
             Fire[i].transform.localScale = FxMath.V3(1f, 0.55f + 0.5f * e + 0.55f * go, 1f);
         }
+        DropshipCrew.Tick(t, jolt);
         if (_craft == Craft.Fungle)
         {
             DropshipRoots.Tick(t - _p.Lid);
@@ -731,7 +786,7 @@ internal static class DropshipLift
                     // 全開で逃げようとする
                     Hearing.Self("noise_flt_ignite", 0.85f, 0.85f);
                     ShipLurch.Begin(1.2f, gloom: 0f, power: 0.5f);
-                    CameraLean.Aim(c.x, c.y, 2.4f, 2.0f);
+                    CameraLean.Aim(c.x + 0.4f * _sx, c.y - 0.2f, 1.65f, 1.4f);
                     Kick(OperatingSystem.IsAndroid() ? 24 : 40, 3.0f);
                 }
                 if (_craft != Craft.Polus) break;
@@ -756,7 +811,7 @@ internal static class DropshipLift
             case 6:
                 Hearing.Self("flight_bank_1", 0.8f);
                 float dx = _p.DirX * (_sx < 0f ? -1f : 1f);
-                CameraLean.Aim(c.x + dx * 11f, c.y + _p.DirY * 11f, 2.65f, 2.6f);
+                CameraLean.Aim(c.x + dx * 11f, c.y + _p.DirY * 11f, fungle ? 2.2f : 2.65f, 2.6f);
                 break;
             case 7:
                 Hearing.Self("noise_flt_pass_2", 0.9f, 0.9f);
@@ -955,6 +1010,7 @@ internal static class DropshipLift
         Hood(false);
         DropshipRoots.Drop();
         DropshipTow.Drop();
+        DropshipCrew.Drop();
         Sand.Clear();
         foreach (var sr in Hidden) if (sr) sr.enabled = true;
         Hidden.Clear();
@@ -972,5 +1028,5 @@ internal static class DropshipLift
         _emit = 0f;
     }
 
-    internal static string Stat() => $"on={_on} open={_open} hold={_hold} craft={_craft} t={(_on ? Time.time - _t0 : 0f):0.0}/{_p.End:0.0} alt={_alt:0.0} power={_power:0.00} grains={Grains.Count}";
+    internal static string Stat() => $"on={_on} open={_open} hold={_hold} craft={_craft} t={(_on ? Time.time - _t0 : 0f):0.0}/{_p.End:0.0} alt={_alt:0.0} power={_power:0.00} grains={Grains.Count} {DropshipCrew.Stat()}";
 }
