@@ -9,13 +9,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
-import android.os.FileObserver;
 import android.os.IBinder;
 import android.util.Log;
 
 import java.io.File;
 
 import dev.allofus.fusioncore.bridge.UnityActivityHost;
+import dev.allofus.fusioncore.tools.GameSignals;
 
 /**
  * Keeps a phone host's room alive while the host is in another app (pasting the room code into a
@@ -37,33 +37,15 @@ public final class HostKeepAlive {
     private static final String CHANNEL = "openhost_keep_room";
     private static final int NOTIFICATION_ID = 42;
 
-    private static FileObserver observer;
     private static boolean on;
 
     private HostKeepAlive() {
     }
 
     /** Starts watching for the mod's marker. Runs in the process that hosts the game. */
-    @SuppressWarnings("deprecation")
-    public static synchronized void watch(Context context, File dir) {
-        if (observer != null || dir == null) {
-            return;
-        }
-        if (!dir.isDirectory() && !dir.mkdirs()) {
-            return;
-        }
+    public static void watch(Context context, File dir) {
         Context app = context.getApplicationContext();
-        new File(dir, MARKER_NAME).delete(); // a marker left by a previous run is stale
-        observer = new FileObserver(dir.getAbsolutePath(),
-                FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO | FileObserver.DELETE | FileObserver.MOVED_FROM) {
-            @Override
-            public void onEvent(int event, String path) {
-                if (MARKER_NAME.equals(path)) {
-                    apply(app, new File(dir, MARKER_NAME).isFile());
-                }
-            }
-        };
-        observer.startWatching();
+        GameSignals.watch(dir, MARKER_NAME, () -> apply(app, new File(dir, MARKER_NAME).isFile()));
     }
 
     private static synchronized void apply(Context app, boolean want) {
