@@ -36,7 +36,8 @@ public sealed class Tuna : RoleBase
     private readonly Tracked<float> _left = new(-1f), _total = new(-1f), _gauge = new();
     private float _grace = 10f, _gaugeGrace;
     private int _warnSec = -1;
-    private bool _counting, _hasAt, _still, _died, _won, _wasDead;
+    private bool _counting, _hasAt, _still, _died, _wasDead;
+    private int _wonTo = -1; // 勝ちを届けたホスト
     private Vector2 _at;
     private HudReadout _readout;
 
@@ -102,8 +103,14 @@ public sealed class Tuna : RoleBase
     // 生きている人の近くにいると貯まる (止まっていると StopRatio 倍)。満タンで単独勝ち
     private void Gauge(float dt, bool paused)
     {
-        if (_won || !PortKit.Alive(Player)) return;
-        if (_gauge >= RequiredGauge) { _won = true; WinCall.Send(0); return; }
+        if (!PortKit.Alive(Player)) return;
+        if (_gauge >= RequiredGauge)
+        {
+            // 化物との戦いの間は、勝ちをホストだけが控える。ホストが替わったら新しいホストへ届け直す
+            int host = AmongUsClient.Instance.HostId;
+            if (_wonTo != host) { _wonTo = host; WinCall.Send(0); }
+            return;
+        }
         if (paused) return;
         if (_gaugeGrace > 0f) { _gaugeGrace -= dt; return; }
         if (!Player.CanMove || !_counting) return;

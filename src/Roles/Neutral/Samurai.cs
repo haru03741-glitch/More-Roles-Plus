@@ -610,12 +610,12 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
             TickKi(Player);
             TickControls();
         }
+        UltTick();
         if (!AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
         Duel.HostTick();
         HostClashTick();
         if (_botPending.Count > 0) HostBotPendingTick();
         if (_botChargeSent) HostBotChargeTick();
-        HostUltTick();
         long now = Environment.TickCount64;
         if (_fallen && now >= _nextWinCheck)
         {

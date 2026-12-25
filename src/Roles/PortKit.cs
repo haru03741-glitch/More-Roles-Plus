@@ -494,6 +494,7 @@ public static class PortKit
     {
         public float Left;
         public System.Action Act;
+        public System.Func<bool> Need; // ホストだけが呼ぶ物 (AfterByHost): まだ済んでいないか
         public long Ms;     // 予約した時刻
         public bool Undone; // 時戻しで、予約した出来事ごと無かったことになった
     }
@@ -510,6 +511,13 @@ public static class PortKit
             RoleState.Match.OnRelease(() => { Later.Clear(); _laterMatch = null; });
         }
         Later.Add(new Delayed { Left = seconds, Act = act, Ms = System.Environment.TickCount64 });
+    }
+
+    // 全員が予約し、その時のホストだけが呼ぶ。ホストが突然落ちて替わりが決まるまでの間は、need が真の (まだ済んでいない) 限り待つ
+    public static void AfterByHost(float seconds, System.Func<bool> need, System.Action act)
+    {
+        After(seconds, act);
+        Later[^1].Need = need;
     }
 
     // 今呼ばれている遅れた処理は、時戻しで無かったことになった出来事の続きか (片付けのために呼びはするが、人には何も起こさない)
@@ -541,6 +549,11 @@ public static class PortKit
             var d = Later[i];
             d.Left -= dt;
             if (d.Left > 0f) continue;
+            if (d.Need != null && !AmHost)
+            {
+                if (d.Left < -Flight.FilmKit.HostLostSec || d.Undone || !d.Need()) Later.RemoveAt(i);
+                continue;
+            }
             Later.RemoveAt(i);
             try { RunUndone(d.Undone, () => { d.Act(); return true; }); }
             catch (System.Exception e) { Plugin.Logger.LogError($"PortKit.After: {e}"); }

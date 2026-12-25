@@ -147,8 +147,8 @@ public sealed class Alchemist : RoleBase
             ShowCount();
             MeetingAbilities.Refresh();
         }
-        if (!AmongUsClient.Instance.AmHost) return;
-        PortKit.After(GuessShotFx.HitAt + 0.15f, () =>
+        // 間でホストが替わっても、弾だけ減って倒れないことが無いよう、全員が予約する
+        PortKit.AfterByHost(GuessShotFx.HitAt + 0.15f, () => PortKit.Alive(target), () =>
         {
             if (!PortKit.Alive(target)) return;
             // 試合中のキルと同じく守り (会議中に効くのは守護者だけ) に聞く。止められたら弾は使ったまま、知らせは守る側が出す

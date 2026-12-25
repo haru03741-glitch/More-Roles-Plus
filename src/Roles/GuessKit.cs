@@ -91,7 +91,6 @@ internal static class GuessKit
         // 先に全員の画面で撃ち抜く演出を始め、照準が縮み切って撃った少し後に倒す (名札の ✕ が銃声より先に出ないように)
         ShotCall.Send((user.PlayerId, deadId));
         Shot(user.PlayerId, deadId);
-        Due.Add((UnityEngine.Time.time + KillDelay, user.PlayerId, deadId, Terrain.GameClock.ShipGen));
     }
 
     private const float KillDelay = GuessShotFx.HitAt + 0.15f;
@@ -105,9 +104,10 @@ internal static class GuessKit
     {
         Abilities.SpendConfirmed(userId);
         GuessShotFx.Begin(deadId);
+        Due.Add((UnityEngine.Time.time + KillDelay, userId, deadId, Terrain.GameClock.ShipGen));
     }
 
-    // ホスト: 撃った演出の後に倒す。会議が先に閉じていても倒す (撃ったことは取り消さない)。別の試合になっていたら捨てる (番号が使い回される)
+    // 全員が予約し、その時のホストが倒す (間でホストが替わっても倒しそこねない)。会議が先に閉じていても倒す (撃ったことは取り消さない)。別の試合になっていたら捨てる (番号が使い回される)
     internal static void HostTick()
     {
         if (Due.Count == 0) return;
@@ -116,6 +116,8 @@ internal static class GuessKit
         {
             var d = Due[i];
             if (now < d.at) continue;
+            // ホストが突然落ちて替わりが決まるまでの間は、まだ倒れていない限り待つ
+            if (d.ship == Terrain.GameClock.ShipGen && AmongUsClient.Instance && !AmongUsClient.Instance.AmHost && now < d.at + Flight.FilmKit.HostLostSec && PortKit.Alive(PortKit.ById(d.dead))) continue;
             Due.RemoveAt(i);
             if (d.ship != Terrain.GameClock.ShipGen || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) continue;
             var user = PortKit.ById(d.user);

@@ -130,10 +130,10 @@ public sealed partial class Samurai
         return true;
     }
 
-    // ホスト: 出来事を時刻どおりに (OnFixedUpdate)。会議・追放・試合の終わり・斬った人が倒れたら打ち切る
-    private void HostUltTick()
+    // 出来事を時刻どおりに (OnFixedUpdate)。全員が数え、起こすのはその時のホスト (途中でホストが替わっても続きの斬りが起きる)。会議・追放・試合の終わり・斬った人が倒れたら打ち切る
+    private void UltTick()
     {
-        if (_ultStart < 0f) return;
+        if (_ultStart < 0f || !AmongUsClient.Instance) return;
         var p = Player;
         if (AmongUsClient.Instance.IsGameOver || !ShipStatus.Instance || MeetingHud.Instance || ExileController.Instance || !p || p.Data == null || p.Data.IsDead)
         {
@@ -145,6 +145,7 @@ public sealed partial class Samurai
         while (_ultNext < _ultEvents.Count && _ultEvents[_ultNext].t <= t)
         {
             var e = _ultEvents[_ultNext++];
+            if (!AmongUsClient.Instance.AmHost) continue;
             if (e.kind == 0) HostUltKill();
             else SpaceRifts.HostCut(FxMath.V2(e.x, e.y), e.deg, 4, PlayerId);
         }
@@ -194,7 +195,19 @@ public sealed partial class Samurai
 
     private void OnUlt(in UltMsg m)
     {
-        if (!AmongUsClient.Instance.AmHost) _ultUsed.Value = true;
+        if (!AmongUsClient.Instance.AmHost)
+        {
+            _ultUsed.Value = true;
+            _ultVictims.Clear();
+            _ultVictims.AddRange(m.Victims);
+            if (Player)
+            {
+                _ultStart = Time.time;
+                _ultNext = 0;
+                _ultOrigin = Player.transform.position;
+                BuildUltEvents();
+            }
+        }
         // 斬られる人は全員の画面で斬れた形の死体になる (今の姿を写しておく)
         CutCorpse.Expect(m.Victims);
         var lp = PlayerControl.LocalPlayer;
