@@ -13,7 +13,8 @@ public class GoogleSignInStartActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        GoogleAuth.startSignIn(this, GoogleAuthReturnActivity.class, getString(R.string.google_return_button), R.drawable.ic_back);
+        GoogleAuth.Mode mode = getIntent().getBooleanExtra(GoogleAuth.EXTRA_QUIET, false) ? GoogleAuth.Mode.QUIET : GoogleAuth.Mode.QUIET_THEN_ASK;
+        GoogleAuth.startSignIn(this, SelectorActivity.TARGET_PACKAGE, mode, GoogleAuthReturnActivity.class, getString(R.string.google_return_button), R.drawable.ic_back);
         finish();
     }
 }

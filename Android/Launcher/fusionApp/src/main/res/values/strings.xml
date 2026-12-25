@@ -57,6 +57,11 @@
     <string name="home_row_google">Google</string>
     <string name="google_sign_in_done">Signed in with Google.</string>
     <string name="google_sign_in_failed">Google sign-in did not complete. Tap the return button once the Among Us account page has opened.</string>
+    <string name="google_sign_in_failed_retry">Google sign-in did not complete. Please try again.</string>
+    <string name="google_auto_title">Stay signed in automatically</string>
+    <string name="google_auto_message">The Google sign-in lasts one hour. Change one setting and the launcher renews it for you.\n\nOn the next screen, turn on \"Open supported links\", tap \"Add link\", and tick accounts.innersloth.com. Then come back and sign in.</string>
+    <string name="google_auto_open_settings">Open settings</string>
+    <string name="google_auto_skip">Not now</string>
     <string name="google_return_button">Back to the launcher</string>
     <string name="google_sign_in_hint">After choosing your account, tap the return button at the top of the page.</string>
     <string name="selector_google_expires">signed in (%1$d min left)</string>

@@ -111,8 +111,7 @@ public class SelectorActivity extends AppCompatActivity {
                 GoogleAuth.signOut(this, TARGET_PACKAGE);
                 refreshSignInStatus();
             } else {
-                android.widget.Toast.makeText(this, R.string.google_sign_in_hint, android.widget.Toast.LENGTH_LONG).show();
-                GoogleAuth.startSignIn(this, GoogleAuthReturnActivity.class, getString(R.string.google_return_button), R.drawable.ic_back);
+                signInOrOfferAutomatic();
             }
         });
         launchCard.setOnClickListener(v -> {
@@ -164,12 +163,67 @@ public class SelectorActivity extends AppCompatActivity {
                     if (askMicrophoneOnce()) {
                         return;
                     }
-                    if (canAutoLaunch() && signedIn) {
-                        startCountdown();
-                    }
+                    launchOrRenew(signedIn);
                 });
             }, "home-load").start();
         }, 100);
+    }
+
+    /** Starts the countdown when signed in; renews an expired sign-in first when that needs no tap. */
+    private void launchOrRenew(boolean signedIn) {
+        if (signedIn) {
+            if (canAutoLaunch()) {
+                startCountdown();
+            }
+            return;
+        }
+        // Once a minute at most: a refusal comes back to this screen.
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!targetInstalled || (lastRenewal != 0 && now - lastRenewal < 60000L)) {
+            return;
+        }
+        lastRenewal = now;
+        startSignIn(GoogleAuth.Mode.QUIET);
+    }
+
+    private static long lastRenewal;
+
+    private boolean startSignIn(GoogleAuth.Mode mode) {
+        return GoogleAuth.startSignIn(this, TARGET_PACKAGE, mode, GoogleAuthReturnActivity.class, getString(R.string.google_return_button), R.drawable.ic_back);
+    }
+
+    /**
+     * Signs in; while Google's answer cannot come back by itself, first offers the system setting
+     * that allows it (Android 12+; older versions ask which app opens the link on their own).
+     */
+    private void signInOrOfferAutomatic() {
+        if (GoogleAuth.canReturnByItself(this)) {
+            startSignIn(GoogleAuth.Mode.ASK);
+            return;
+        }
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
+            signInWithButton();
+            return;
+        }
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.google_auto_title)
+                .setMessage(R.string.google_auto_message)
+                .setPositiveButton(R.string.google_auto_open_settings, (d, w) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
+                                android.net.Uri.parse("package:" + getPackageName())));
+                    } catch (Exception e) {
+                        Log.w(TAG, "The link settings are not available", e);
+                        signInWithButton();
+                    }
+                })
+                .setNegativeButton(R.string.google_auto_skip, (d, w) -> signInWithButton())
+                .show();
+    }
+
+    private void signInWithButton() {
+        android.widget.Toast.makeText(this, R.string.google_sign_in_hint, android.widget.Toast.LENGTH_LONG).show();
+        startSignIn(GoogleAuth.Mode.ASK);
     }
 
     private static final int REQUEST_MICROPHONE = 7;
@@ -196,10 +250,7 @@ public class SelectorActivity extends AppCompatActivity {
         if (requestCode != REQUEST_MICROPHONE || isFinishing() || isDestroyed()) {
             return;
         }
-        boolean signedIn = refreshSignInStatus();
-        if (canAutoLaunch() && signedIn) {
-            startCountdown();
-        }
+        launchOrRenew(refreshSignInStatus());
     }
 
     /**

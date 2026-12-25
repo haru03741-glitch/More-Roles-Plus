@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
@@ -16,8 +19,11 @@ import androidx.core.content.ContextCompat;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.UUID;
 import org.json.JSONObject;
 
 /**
@@ -31,7 +37,10 @@ import org.json.JSONObject;
  * the token (encrypted) and passes it to the game through {@link #TOKEN_ENV}.
  *
  * <p>Google ID tokens last one hour, so a stored token is only handed over while it still has
- * {@link #MIN_SECONDS_LEFT} seconds left; after that the player signs in again with one tap.
+ * {@link #MIN_SECONDS_LEFT} seconds left. When the player lets this app open the account site's
+ * links ({@link #canReturnByItself}), Google's answer comes straight to {@code GoogleLinkActivity}:
+ * no return button, and a sign-in that is about to expire is renewed without any tap
+ * ({@code prompt=none}: Google answers at once from the browser's own session, or refuses).
  */
 public final class GoogleAuth {
     private static final String TAG = "GoogleAuth";
@@ -41,6 +50,41 @@ public final class GoogleAuth {
     private static final String AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
     private static final String REDIRECT_URI = "https://accounts.innersloth.com/google";
     private static final String RETURN_HOST = "accounts.innersloth.com";
+    private static final String RETURN_PATH = "/google";
+
+    /** How a sign-in may behave when Google cannot answer without the player. */
+    public enum Mode {
+        /** Show the account chooser. */
+        ASK,
+        /** Renew without a tap, and show the account chooser only when Google refuses. */
+        QUIET_THEN_ASK,
+        /** Renew without a tap or not at all (nobody pressed anything). */
+        QUIET
+    }
+
+    /** The sign-in an answer belongs to. */
+    public static final class Request {
+        public final Mode mode;
+        final boolean retried;
+
+        Request(Mode mode, boolean retried) {
+            this.mode = mode;
+            this.retried = retried;
+        }
+    }
+
+    private static final String PREFS = "google_auth";
+    private static final String PREF_STATE = "state";
+    private static final String PREF_MODE = "mode";
+    private static final String PREF_RETRIED = "retried";
+    private static final String PREF_STARTED = "started";
+    /** An answer that takes longer than this is not matched to the request any more. */
+    private static final long ANSWER_WINDOW_MS = 15 * 60 * 1000L;
+    private static final int MAX_REDIRECTS = 4;
+    /** Tells the game that a renewal needs no tap (keep in sync with the mod). */
+    public static final String AUTO_ENV = "MRP_GOOGLE_AUTO";
+    /** Content of the request file when the game asks by itself rather than for a tap. */
+    private static final String REQUEST_QUIET = "auto";
 
     /** Environment variable name the game reads (keep in sync with the mod). */
     public static final String TOKEN_ENV = "MRP_GOOGLE_ID_TOKEN";
@@ -56,6 +100,8 @@ public final class GoogleAuth {
      * (it cannot call into this app's classes or open links by itself).
      */
     public static final String REQUEST_FILE_NAME = "MoreRolesPlus.GoogleSignIn.request";
+    /** Set on the activity that serves the request when the game asked by itself. */
+    public static final String EXTRA_QUIET = "quiet";
     /** A token closer than this to its expiry is not handed to the game. */
     public static final long MIN_SECONDS_LEFT = 600;
 
@@ -66,18 +112,68 @@ public final class GoogleAuth {
         return new File(new File(context.getFilesDir(), targetPackage), ENCRYPTED_FILE_NAME);
     }
 
+    /** True when the account site's sign-in address opens in this app instead of the browser. */
+    public static boolean canReturnByItself(Context context) {
+        Intent link = new Intent(Intent.ACTION_VIEW, Uri.parse(REDIRECT_URI)).addCategory(Intent.CATEGORY_BROWSABLE);
+        ResolveInfo info = context.getPackageManager().resolveActivity(link, PackageManager.MATCH_DEFAULT_ONLY);
+        return info != null && info.activityInfo != null && context.getPackageName().equals(info.activityInfo.packageName);
+    }
+
     /**
-     * Opens the Google sign-in page of the account site. When the page reaches the account
-     * site, the toolbar button returns its address to {@code returnActivity}.
+     * Opens the Google sign-in page of the account site. The answer reaches {@code
+     * GoogleLinkActivity} by itself when {@link #canReturnByItself}; otherwise the toolbar button
+     * returns the account site's address to {@code returnActivity}. Returns false when nothing was
+     * opened.
      */
-    public static void startSignIn(Activity activity, Class<? extends Activity> returnActivity, String buttonLabel, int iconRes) {
-        Uri uri = Uri.parse(AUTHORIZE_URL).buildUpon()
+    public static boolean startSignIn(Activity activity, String targetPackage, Mode mode, Class<? extends Activity> returnActivity, String buttonLabel, int iconRes) {
+        String account = null;
+        if (mode != Mode.ASK) {
+            account = canReturnByItself(activity) ? storedAccount(activity, targetPackage) : null;
+            if (account == null) {
+                if (mode == Mode.QUIET) {
+                    return false;
+                }
+                mode = Mode.ASK;
+            }
+        }
+        return open(activity, mode, false, "login_hint", account, returnActivity, buttonLabel, iconRes);
+    }
+
+    /**
+     * Asks Google once more for the account that just answered, without a tap: the account site
+     * now and then fails to turn an answer into a sign-in, and an answer works only once.
+     * Returns false when this was the second try already or Google itself had refused.
+     */
+    public static boolean retry(Activity activity, Request request, Uri answer, Class<? extends Activity> returnActivity, String buttonLabel, int iconRes) {
+        String account = answer.getQueryParameter("authuser");
+        if (request.retried || account == null || answer.getQueryParameter("code") == null) {
+            return false;
+        }
+        Log.i(TAG, "Asking Google once more");
+        return open(activity, request.mode, true, "authuser", account, returnActivity, buttonLabel, iconRes);
+    }
+
+    /** Opens the page; with an account no chooser is shown, and Google answers or refuses at once. */
+    private static boolean open(Activity activity, Mode mode, boolean retried, String accountKey, String account,
+                                Class<? extends Activity> returnActivity, String buttonLabel, int iconRes) {
+        String state = UUID.randomUUID().toString();
+        activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(PREF_STATE, state)
+                .putString(PREF_MODE, mode.name())
+                .putBoolean(PREF_RETRIED, retried)
+                .putLong(PREF_STARTED, System.currentTimeMillis())
+                .apply();
+        Uri.Builder page = Uri.parse(AUTHORIZE_URL).buildUpon()
                 .appendQueryParameter("client_id", CLIENT_ID)
                 .appendQueryParameter("redirect_uri", REDIRECT_URI)
                 .appendQueryParameter("response_type", "code")
                 .appendQueryParameter("scope", "openid profile")
-                .appendQueryParameter("prompt", "select_account")
-                .build();
+                .appendQueryParameter("state", state)
+                .appendQueryParameter("prompt", account == null ? "select_account" : "none");
+        if (account != null) {
+            page.appendQueryParameter(accountKey, account);
+        }
+        Uri uri = page.build();
         // The tab fills in the page address as the intent data, so the intent must stay mutable.
         Intent back = new Intent(activity, returnActivity);
         PendingIntent pending = PendingIntent.getActivity(activity, 0, back,
@@ -89,9 +185,84 @@ public final class GoogleAuth {
         }
         try {
             builder.build().launchUrl(activity, uri);
+            return true;
         } catch (Exception e) {
             Log.e(TAG, "Custom tab unavailable; Google sign-in needs a browser that supports it", e);
+            return false;
         }
+    }
+
+    /** True for the address Google sends the browser to after a sign-in. */
+    public static boolean isAnswer(Uri uri) {
+        return uri != null && "https".equals(uri.getScheme()) && RETURN_HOST.equals(uri.getHost()) && RETURN_PATH.equals(uri.getPath());
+    }
+
+    /**
+     * The sign-in this answer belongs to, or null when this app did not ask for it
+     * (the player signing in to the account site in the browser). Each request matches once.
+     */
+    public static Request takeRequest(Context context, Uri answer) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String state = prefs.getString(PREF_STATE, null);
+        long age = System.currentTimeMillis() - prefs.getLong(PREF_STARTED, 0);
+        if (state == null || age < 0 || age > ANSWER_WINDOW_MS || !state.equals(answer.getQueryParameter("state"))) {
+            return null;
+        }
+        Request request = new Request(Mode.valueOf(prefs.getString(PREF_MODE, Mode.ASK.name())), prefs.getBoolean(PREF_RETRIED, false));
+        prefs.edit().clear().apply();
+        return request;
+    }
+
+    /**
+     * Lets the account site turn Google's answer into the token, exactly as the browser would
+     * have, and stores it. Uses the network: not for the main thread.
+     */
+    public static boolean redeem(Context context, String targetPackage, Uri answer) {
+        if (!isAnswer(answer) || answer.getQueryParameter("code") == null) {
+            Log.w(TAG, "Google gave no sign-in: " + answer.getQueryParameter("error"));
+            return false;
+        }
+        Uri page = answer;
+        for (int hop = 0; hop < MAX_REDIRECTS; hop++) {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(page.toString()).openConnection();
+                connection.setInstanceFollowRedirects(false);
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(15000);
+                int status = connection.getResponseCode();
+                String location = connection.getHeaderField("Location");
+                if (location == null) {
+                    Log.w(TAG, "The account site answered " + status + " at " + page.getPath() + " without a sign-in");
+                    return false;
+                }
+                page = Uri.parse(new URL(connection.getURL(), location).toString());
+            } catch (IOException e) {
+                Log.w(TAG, "The account site could not be reached (" + e.getClass().getSimpleName() + ")");
+                return false;
+            } finally {
+                if (connection != null) {
+                    connection.disconnect();
+                }
+            }
+            // Names only: the values are the sign-in itself.
+            Log.i(TAG, "The account site leads to " + page.getHost() + page.getPath() + " " + page.getQueryParameterNames());
+            if (!"https".equals(page.getScheme()) || !RETURN_HOST.equals(page.getHost())) {
+                return false;
+            }
+            if (page.getQueryParameter("token") != null) {
+                return handleReturn(context, targetPackage, page);
+            }
+        }
+        return false;
+    }
+
+    /** Google's id of the account signed in last, or null. */
+    private static String storedAccount(Context context, String targetPackage) {
+        String token = loadToken(context, targetPackage);
+        JSONObject claims = token == null ? null : claims(token);
+        String account = claims == null ? "" : claims.optString("sub");
+        return account.isEmpty() ? null : account;
     }
 
     private static Bitmap toBitmap(Context context, int res) {
@@ -134,23 +305,25 @@ public final class GoogleAuth {
      * account site. The signature is checked by the sign-in service, not here.
      */
     static long secondsLeft(String token) {
+        JSONObject claims = claims(token);
+        return claims == null ? -1 : claims.optLong("exp", 0) - System.currentTimeMillis() / 1000;
+    }
+
+    private static JSONObject claims(String token) {
         try {
             String[] parts = token.split("\\.");
             if (parts.length != 3) {
-                return -1;
+                return null;
             }
             byte[] json = Base64.decode(parts[1], Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
             JSONObject claims = new JSONObject(new String(json, StandardCharsets.UTF_8));
             String iss = claims.optString("iss");
             if (!"accounts.google.com".equals(iss) && !"https://accounts.google.com".equals(iss)) {
-                return -1;
+                return null;
             }
-            if (!CLIENT_ID.equals(claims.optString("aud"))) {
-                return -1;
-            }
-            return claims.optLong("exp", 0) - System.currentTimeMillis() / 1000;
+            return CLIENT_ID.equals(claims.optString("aud")) ? claims : null;
         } catch (Exception e) {
-            return -1;
+            return null;
         }
     }
 
@@ -235,6 +408,11 @@ public final class GoogleAuth {
     public static boolean exportToEnvironment(Context context, String targetPackage) {
         String token = loadToken(context, targetPackage);
         try {
+            if (canReturnByItself(context)) {
+                Os.setenv(AUTO_ENV, "1", true);
+            } else {
+                Os.unsetenv(AUTO_ENV);
+            }
             if (token == null || secondsLeft(token) < MIN_SECONDS_LEFT) {
                 Os.unsetenv(TOKEN_ENV);
                 return false;
@@ -256,11 +434,19 @@ public final class GoogleAuth {
         File dir = encryptedFile(context, targetPackage).getParentFile();
         Context app = context.getApplicationContext();
         GameSignals.watch(dir, REQUEST_FILE_NAME, () -> {
-            if (!new File(dir, REQUEST_FILE_NAME).delete()) {
+            File request = new File(dir, REQUEST_FILE_NAME);
+            boolean quiet;
+            try {
+                quiet = REQUEST_QUIET.equals(new String(Files.readAllBytes(request.toPath()), StandardCharsets.UTF_8).trim());
+            } catch (IOException e) {
+                return; // our own delete below
+            }
+            if (!request.delete()) {
                 return;
             }
-            Log.i(TAG, "The game asked for a fresh Google sign-in");
+            Log.i(TAG, "The game asked for a fresh Google sign-in" + (quiet ? " (by itself)" : ""));
             Intent intent = new Intent(app, startActivity);
+            intent.putExtra(EXTRA_QUIET, quiet);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try {
                 app.startActivity(intent);

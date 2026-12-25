@@ -57,6 +57,11 @@
     <string name="home_row_google">Google</string>
     <string name="google_sign_in_done">Google でログインしました。</string>
     <string name="google_sign_in_failed">Google のログインが完了しませんでした。Among Us のアカウントのページが開いてから、上の戻るボタンを押してください。</string>
+    <string name="google_sign_in_failed_retry">Google のログインが完了しませんでした。もう一度お試しください。</string>
+    <string name="google_auto_title">ログインを自動で続ける</string>
+    <string name="google_auto_message">Google のログインは 1 時間で切れます。設定を 1 か所変えると、ランチャーが自動でログインし直します。\n\n次の画面で「対応リンクを開く」をオンにし、「リンクを追加」から accounts.innersloth.com にチェックを入れてください。そのあと、この画面に戻ってログインしてください。</string>
+    <string name="google_auto_open_settings">設定を開く</string>
+    <string name="google_auto_skip">今はしない</string>
     <string name="google_return_button">ランチャーに戻る</string>
     <string name="google_sign_in_hint">アカウントを選んだら、ページの上の戻るボタンを押してください。</string>
     <string name="selector_google_expires">ログイン済み (残り %1$d 分)</string>

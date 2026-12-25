@@ -32,6 +32,11 @@ internal static class ItchLogin
     private const string GoogleLiveFileName = "MoreRolesPlus.GoogleIdToken.live";
     // ランチャーが見張っている依頼のファイル (ゲームからはランチャーのクラスもリンクも呼べないので、書いて知らせる)
     private const string GoogleSignInRequestName = "MoreRolesPlus.GoogleSignIn.request";
+    // ランチャーが Google の返事を自分で受け取れる (= 誰も押さなくても取り直せる) 時に 1
+    private const string GoogleAutoEnv = "MRP_GOOGLE_AUTO";
+    private const int AutoRenewSeconds = 600; // 残りがこれを切ったら自動で取り直す
+    private static long googleRenewed;   // 自動で取り直しを頼んだ時の googleExp (同じ期限で何度も頼まない)
+    private static float renewDeadline;  // これを過ぎても届かなければ、今までどおり知らせを出す
     private static int googleAttempts;
     private static long googleExp;       // 今のログインに使った Google のトークンの期限 (UNIX 秒・0 = Google で入っていない)
     private static long googlePrompted;  // 知らせを出した時の googleExp (同じ期限で何度も出さない)
@@ -116,6 +121,15 @@ internal static class ItchLogin
         }
         if (googleExp == 0) return; // Google で入っていない (itch・ゲスト) 時は期限を知らせない
         long left = googleExp - NowSec;
+        if (left <= AutoRenewSeconds && googleRenewed != googleExp && menu && Environment.GetEnvironmentVariable(GoogleAutoEnv) == "1")
+        {
+            googleRenewed = googleExp;
+            renewDeadline = UnityEngine.Time.unscaledTime + 30f;
+            Plugin.Logger.LogInfo($"google: sign-in expires in {left} s, renewing without a tap");
+            RequestSignIn("auto");
+            return;
+        }
+        if (UnityEngine.Time.unscaledTime < renewDeadline) return;
         if (left > 300 || googlePrompted == googleExp || !menu) return;
         googlePrompted = googleExp;
         Plugin.Logger.LogInfo($"google: sign-in expires in {left} s, asking to sign in again");
@@ -124,13 +138,14 @@ internal static class ItchLogin
             new Text("GoogleLogin.Later"), Menu.ModUpdate.CloseNotice);
     }
 
-    private static void RequestSignIn()
+    // "auto" = 画面を出さずに取り直せる時だけ・"1" = 押された (だめならアカウントの選択を出す)
+    private static void RequestSignIn(string how = "1")
     {
         try
         {
             if (string.IsNullOrEmpty(PrivateDir)) return;
             var path = Path.Combine(PrivateDir, GoogleSignInRequestName);
-            File.WriteAllText(path + ".tmp", "1");
+            File.WriteAllText(path + ".tmp", how);
             File.Move(path + ".tmp", path, true);
         }
         catch (Exception e) { Plugin.Logger.LogWarning("google: could not ask for a sign-in: " + e.Message); }

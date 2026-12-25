@@ -57,6 +57,11 @@
     <string name="home_row_google">Google</string>
     <string name="google_sign_in_done">已使用 Google 登录。</string>
     <string name="google_sign_in_failed">Google 登录未完成。请在 Among Us 账户页面打开后点按顶部的返回按钮。</string>
+    <string name="google_sign_in_failed_retry">Google 登录未完成，请重试。</string>
+    <string name="google_auto_title">自动保持登录</string>
+    <string name="google_auto_message">Google 登录的有效期为一小时。更改一项设置后，启动器会自动为您续期。\n\n在下一个界面开启“打开支持的链接”，点按“添加链接”，然后勾选 accounts.innersloth.com。完成后返回此处登录。</string>
+    <string name="google_auto_open_settings">打开设置</string>
+    <string name="google_auto_skip">暂不</string>
     <string name="google_return_button">返回启动器</string>
     <string name="google_sign_in_hint">选择账户后，请点按页面顶部的返回按钮。</string>
     <string name="selector_google_expires">已登录（剩余 %1$d 分钟）</string>
