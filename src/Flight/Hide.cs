@@ -130,6 +130,7 @@ internal static unsafe class Hide
         Now = Step.Off;
         _mask = 0;
         _ambLevel = 0; _ambUntil = _ambEnd = 0;
+        _seen = false; _seenSince = -1;
         _litSince = -1; _moved = false; _usedOpening = _paused = false;
         _missUntil = _missDustUntil = 0;
         _openUntil = _openNext = _countEnd = 0;
@@ -512,14 +513,17 @@ internal static unsafe class Hide
             // 数えている間の花の人には、これから照らす向きが細い筋で見える
             int beat = Battle.LocalIsAbyss ? HideShow.BeatNow : 0;
             if (look && beat > 0 && jaw < 0.05f) ShowLight(yaw, 0.40f + 0.014f * beat + 0.16f * HideShow.Pulse, 1f, 0.9985f - 0.0012f * beat);
-            else if (look) ShowLight(yaw, jaw, 1f, ConeCos); else ShowLight(0f, 0f, 1f, 0f);
+            // 目を閉じている間も、花の人にだけは、照らす幅が薄く見える (どこを照らすのかを押す前に選べる)
+            else if (look) ShowLight(yaw, Battle.LocalIsAbyss && MissLeft <= 0f ? MathF.Max(jaw, AimFan) : jaw, 1f, ConeCos); else ShowLight(0f, 0f, 1f, 0f);
             if (Battle.LocalIsAbyss) ShowHush(Glow);
         }
+        else if (Hidden) ShowLight(0f, 0f, 1f, 0f); // 会議の間は照らせない (化物の人は会議中も街が見えている)
         if (Battle.LocalIsAbyss) HideGuide.Tick(); else TickArrow();
         var lp = PlayerControl.LocalPlayer;
         bool faces = Hidden && look && !MeetingHud.Instance && Faces(yaw, ConeCos) && !Dusty(yaw);
         bool lit = faces && jaw >= LitOpen;
         LocalLit = lit;
+        if (Battle.LocalIsAbyss) TickSeen(lit && _placed, now);
         HideShow.Tick(dt, Hidden, look && jaw >= 0.5f, lit);
         if (!Battle.LocalIsAbyss && lp && Hidden)
         {
@@ -557,6 +561,7 @@ internal static unsafe class Hide
     // ---- 光と、灯りの揺らぎ (街のシェーダの値) ----
     private static readonly int GazeId = Shader.PropertyToID("_MrpFltGaze"), GazeDirId = Shader.PropertyToID("_MrpFltGazeDir"), HushId = Shader.PropertyToID("_MrpFltHush");
     private static float _shown = -1f, _shownYaw;
+    internal static float GazePower = 20f, AimFan = 0.3f; // 見開いた目の光の強さ・閉じている間に見える幅の濃さ
     private static void ShowLight(float yaw, float k, float reach, float cos)
     {
         if (k <= 0.001f) { if (_shown == 0f) return; _shown = 0f; Shader.SetGlobalVector(GazeId, Vector4.zero); return; }
@@ -564,14 +569,29 @@ internal static unsafe class Hide
         if (_shown > 0f && MathF.Abs(k - _shown) < 0.002f && MathF.Abs(yaw - _shownYaw) < 0.0005f) return;
         _shown = k; _shownYaw = yaw;
         var o = Arena.OriginPos;
-        Shader.SetGlobalVector(GazeDirId, new Vector4(MathF.Sin(yaw), MathF.Cos(yaw), cos, 2400f * reach));
-        Shader.SetGlobalVector(GazeId, new Vector4(o.x + Battle.NestPos.x, o.y + Battle.NestPos.y + 160f, o.z + Battle.NestPos.z, 7f * k * k));
+        Shader.SetGlobalVector(GazeDirId, FxMath.V4(MathF.Sin(yaw), MathF.Cos(yaw), cos, 2400f * reach));
+        Shader.SetGlobalVector(GazeId, FxMath.V4(o.x + Battle.NestPos.x, o.y + Battle.NestPos.y + 160f, o.z + Battle.NestPos.z, GazePower * k * k));
     }
 
-    // 最初から広い範囲を光らせるか (false = 気配が 1 回漏れるまで手がかりは出ない)
-    internal static bool FirstGlow = true;
+    // 最初から広い範囲を光らせるか (確かめ用)。普段は、目の光が船に掛かるか、気配が漏れるまで手がかりは出ない
+    internal static bool FirstGlow;
+    private static bool _seen;        // 目の光が一度でも船に掛かった (化物の人の手元だけ)
+    private const float SeenSec = 0.3f; // 光が掛かり続けて、船体の照り返しに気付くまで
+    private static double _seenSince = -1;
+    // 化物の人: 照らした光が船に掛かった → そのあたりが光って、探す範囲が絞れる
+    private static void TickSeen(bool lit, double now)
+    {
+        if (!lit) { _seenSince = -1; return; }
+        if (_seenSince < 0) _seenSince = now;
+        if (now - _seenSince < SeenSec) return;
+        if (!_seen && !HasGlow) { _hushAt = Time.time; Hearing.Self("ship_lurch_creak", 0.45f); HideGuide.Glint(); }
+        _seen = true;
+    }
+    // 化物が 3D に出る時の向き (度)。どの隠れ場所も最初の光の扇に入らない 2 つの方角から選ぶ
+    internal static float StartYaw => Hidden ? SearchYaw : 180f;
+    internal static float SearchYaw => UnityEngine.Random.value < 0.7f ? UnityEngine.Random.Range(268f, 303f) : UnityEngine.Random.Range(23f, 34f);
     private static bool _placed; // 隠れ場所がホストから届いた (届くまでは、仮の場所を光らせない)
-    private static int Glow => !_placed ? 0 : Steps - Left + (FirstGlow ? 1 : 0);
+    private static int Glow => _placed && (FirstGlow || _seen || Left < Steps) ? Steps - Left + 1 : 0;
     internal static bool HasGlow => Glow > 0;
     // 光っている所の真ん中 (画面の外にある時に、縁の矢印で向きを示す)
     internal static bool GlowAt(out float x, out float y, out float z)
@@ -600,7 +620,7 @@ internal static unsafe class Hide
     private static void HushArea(int n, out float x, out float z, out float r)
     {
         var s = Spots[_spot];
-        int last = Steps - (FirstGlow ? 1 : 2); // いちばん狭くなるまでの段
+        int last = Steps - 1; // いちばん狭くなるまでの段
         r = 760f - 590f * (last <= 0 ? 1f : Math.Clamp((n - 1f) / last, 0f, 1f));
         float a = (_spot * 2.399f + n * 1.7f) % (2f * MathF.PI), off = r * 0.55f;
         x = s.x + MathF.Cos(a) * off;
@@ -855,6 +875,7 @@ internal static unsafe class Hide
     }
     // 化物を自動で動かす (2 窓の確かめ用): 船のいる方を間を置いて照らし、逃げる船には光の柱を先読みして撃つ
     internal static bool Bot;
+    internal static bool BotBlind; // 船の場所を使わず、画面の手がかりだけで動く
     internal static float BotOff; // 照らす向きを船からずらす (度)
     private static int _botSpot = -1;
     private static float _botFor, _botYaw, _botPitch;
@@ -863,6 +884,15 @@ internal static unsafe class Hide
     {
         if (!Bot || !On || !LookOf(out float yaw, out _)) return;
         double now = FlightWire.Mono();
+        if (BotBlind && Hidden)
+        {
+            // 船の場所を知らない人の代わり: 画面に出ている手がかりだけで向きを決める。無ければ街を見回す
+            float turn = GlowAt(out float gx, out _, out float gz) ? Turn(MathF.Atan2(gx, gz) - yaw) : 0.12f;
+            input.Yaw = Math.Clamp(turn * 4f, -1f, 1f);
+            input.Pitch = Arena.LocalMotion(out _, out var bq) ? Math.Clamp((-0.3f - MathF.Asin(Math.Clamp(2f * (bq.w * bq.x - bq.y * bq.z) * -1f, -1f, 1f))) * 4f, -1f, 1f) : 0f;
+            input.Fire = now % 7.0 < 5.8 ? 1 : 0;
+            return;
+        }
         ShipPose(out var p, out var v, out _, out _);
         if (Chasing) p = new Vector3(p.x + v.x * 0.9f, p.y + v.y * 0.9f, p.z + v.z * 0.9f);
         float d = Turn(MathF.Atan2(p.x, p.z) - yaw);

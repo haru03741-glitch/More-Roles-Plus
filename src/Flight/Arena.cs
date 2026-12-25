@@ -1572,8 +1572,8 @@ internal static unsafe class Arena
                 if (seek) { SetGauge(-1); SetCool(-1); SetPress(-1); } else PlaceGauge(near, RetNear / 120f, cq);
                 SetRetTint(Monster.AimTint);
                 // 相手の船の印: カメラから船への線の上・照準より少し奥。カメラの後ろにいる間は出さない
-                // 探している間は、船のいそうな光る所の真ん中に印を置く (画面の外なら縁の矢印になる)
-                if (seek) PlaceFoeMark(Hide.GlowAt(out float gx, out float gy, out float gz), gx, gy, gz, cp, cq, false, GlowColor, 0.5f);
+                // 探している間は、光る所が画面の外にある時だけ縁に矢印を出す (街の上に印を重ねると、船に照準が合っているように見える)
+                if (seek) PlaceFoeMark(Hide.GlowAt(out float gx, out float gy, out float gz), gx, gy, gz, cp, cq, true, GlowColor, 0.5f);
                 else PlaceFoeMark(Monster.FoePos(out float ex, out float ey, out float ez), ex, ey, ez, cp, cq, false, FoeColor);
             }
             else

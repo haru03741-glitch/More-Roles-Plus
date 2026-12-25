@@ -69,20 +69,39 @@ float3 HushGlow(float3 wp)
     return float3(1.0, 0.16, 0.1) * (_MrpFltHush.w * smoothstep(1.0, 0.55, d) * (0.5 + 3.0 * beat * beat));
 }
 
+// 扇の中のどこか: x = 扇に入っている割合・y = 真ん中ほど 1・z = 縁の明るみ・w = 目からの水平の距離
+float4 GazeFan(float3 wp)
+{
+    float2 r = wp.xz - _MrpFltGaze.xz;
+    float h = length(r) + 1e-3;
+    float c = dot(r / h, _MrpFltGazeDir.xy);
+    float e = _MrpFltGazeDir.z;
+    return float4(smoothstep(e - 0.012, e + 0.012, c), smoothstep(e, 1.0, c), 1.0 - smoothstep(e + 0.004, e + 0.03, c), h);
+}
+// 強い光ほど真ん中が白く焼ける (気配の赤い明るみと見分けられる)
+float3 GazeColor(float core) { return lerp(float3(1.0, 0.13, 0.09), float3(1.0, 0.60, 0.40), saturate(core * 1.4) * saturate(_MrpFltGaze.w / 14.0)); }
+
 float3 GazeLight(float3 wp, float3 n)
 {
     float3 hush = HushGlow(wp);
     if (_MrpFltGaze.w <= 0.0) return hush;
-    float3 L = _MrpFltGaze.xyz - wp;
-    float h = length(L.xz) + 1e-3;
-    float c = dot(-L.xz / h, _MrpFltGazeDir.xy);
-    float e = _MrpFltGazeDir.z;
-    float m = smoothstep(e - 0.012, e + 0.012, c);
-    if (m <= 0.0) return hush;
-    float rim = 1.0 + 1.1 * (1.0 - smoothstep(e + 0.004, e + 0.03, c));
-    float att = saturate(1.0 - h / _MrpFltGazeDir.w);
-    float ndl = saturate(dot(n, normalize(L)) * 0.8 + 0.2);
-    return hush + float3(1.0, 0.13, 0.09) * (_MrpFltGaze.w * m * rim * ndl * (0.35 + 0.65 * att));
+    float4 g = GazeFan(wp);
+    if (g.x <= 0.0) return hush;
+    float att = saturate(1.0 - g.w / _MrpFltGazeDir.w);
+    float ndl = saturate(dot(n, normalize(_MrpFltGaze.xyz - wp)) * 0.8 + 0.2);
+    // 目のすぐ前 (花の体) は照らさない
+    return hush + GazeColor(g.y) * (_MrpFltGaze.w * g.x * (1.0 + 1.1 * g.z) * ndl * (0.35 + 0.65 * att) * smoothstep(60.0, 220.0, g.w) * (1.0 - 0.9 * smoothstep(1900.0, 3900.0, g.w)));
+}
+
+// 光の通り道の霞が明るむ分。街の端の手前で闇に溶かす (空まで掛けると、扇の縁が空に四角く切れて見える)
+float3 GazeHaze(float3 wp)
+{
+    float w = _MrpFltGaze.w - 3.0; // 目を閉じている間の薄い光では霞まない (その間は計算もしない)
+    if (w <= 0.0) return 0;
+    float4 g = GazeFan(wp);
+    if (g.x <= 0.0) return 0;
+    float up = (wp.y - _MrpFltGaze.y) / g.w;
+    return GazeColor(g.y * 0.6) * (w * 0.015 * g.x * (1.0 + 0.8 * g.z) * (1.0 - smoothstep(-0.12, -0.03, up)) * (1.0 - exp(-g.w / 1100.0)) * (1.0 - smoothstep(1500.0, 3700.0, g.w)));
 }
 
 // 化物に電気を吸われた明かりの明るさの倍率 (seed = 建物や灯の種)。前線が届いた建物から消える。
@@ -140,7 +159,8 @@ float3 BossSpec(float3 wp, float3 n, float3 v, float power)
 // (atan((d - b) / h) - atan(-b / h)) / h になる。光の芯 (y) より内側は芯の距離で止め、無限に明るくしない。
 float3 BossScatter(float3 wp)
 {
-    if (_MrpFltBoss.w <= 0.0) return 0;
+    float3 gz = GazeHaze(wp);
+    if (_MrpFltBoss.w <= 0.0) return gz;
     float3 r = wp - _WorldSpaceCameraPos;
     float d = length(r);
     float3 v = r / max(d, 1e-3);
@@ -150,7 +170,7 @@ float3 BossScatter(float3 wp)
     float h = sqrt(max(dot(pc, pc) - b * b, h0 * h0));
     // 霞は通る間に光を吸うので、光から離れた視線ほど届く量が減る (芯の半径の 2.5 倍ごとに 1/e)
     float I = (atan((d - b) / h) - atan(-b / h)) * (h0 / h) * exp((h0 - h) / (2.5 * h0));
-    return _MrpFltBossCol.rgb * (_MrpFltBoss.w * _MrpFltBossFx.x * I);
+    return gz + _MrpFltBossCol.rgb * (_MrpFltBoss.w * _MrpFltBossFx.x * I);
 }
 
 // 周りの映り込み (向き r・粗さ 0..1・映す点 wp)。夜空は暗く、地平は街明かりで赤く明るい帯、下は街の灯の海。

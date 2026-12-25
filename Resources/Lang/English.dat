@@ -2730,13 +2730,15 @@ Hide.Movers: Players who moved in the light while the ship was hiding: {n}
 Hide.CueGo: Get to the helm while you can
 Hide.Goal: FIND THE SHIP
 Hide.DoLook: Aim at the glowing area and light it up
-Hide.DoLookBlind: Aim somewhere suspicious and light it up
+Hide.DoLookBlind: The ship is behind a building. Turn and light up the city
 Hide.DoHold: Keep holding until the eye opens
 Hide.DoWatch: If anyone moves in the light, the search area shrinks
 Hide.DoBreak: You are close. Crush a tower in the glowing area
 Hide.SayMoved: Someone moved! The glowing area shrank
 Hide.SayCreak: The hull creaked. The glowing area shrank
-Hide.SayNothing: Nothing stirred. Turn and light up another spot
+Hide.SayGlint: Metal glinted! The ship is hiding around here
+Hide.SayNothing: Nothing here. Turn and light up another spot
+Hide.SayNothingNear: Nothing stirred. Light up the glowing area again
 Hide.BtnLook: Light up
 Hide.BtnLookKey: Hold left click
 Hide.BtnBreak: Crush tower

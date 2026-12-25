@@ -23,7 +23,7 @@ internal static class HideGuide
     private static Sprite _white;
     private static string _lineText, _say;
     private static float _sayUntil, _h, _wordsAt, _quietAt;
-    private static bool _low, _words, _shown, _litNow, _leakInGaze;
+    private static bool _low, _words, _shown, _litNow, _leakInGaze, _glint;
     private static int _eyeK = -1, _mode = -1;
 
     // 気配が漏れた (moved = 光の中で動いた人がいた・違えば船のきしみ)
@@ -32,11 +32,13 @@ internal static class HideGuide
         _leakInGaze = true;
         Say(moved ? "Hide.SayMoved" : "Hide.SayCreak");
     }
+    // 照らした光が船に掛かった
+    internal static void Glint() { _leakInGaze = _glint = true; Say("Hide.SayGlint"); }
     private static void Say(string key) { _say = key; _sayUntil = Time.time + SaySec; }
 
     internal static void Clear()
     {
-        _say = null; _quietAt = 0f; _litNow = _leakInGaze = false;
+        _say = null; _quietAt = 0f; _litNow = _leakInGaze = _glint = false;
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null; _goal = _line = null; _look = _break = null;
         _lineText = null; _shown = false; _eyeK = _mode = -1;
@@ -66,10 +68,10 @@ internal static class HideGuide
         bool lit = eye == Hide.EyeStep.Open;
         // 目を閉じた時に何も起きていなければ、そう伝える (照らしたのに手応えが無い、を残さない)
         // 動いた知らせはホストから遅れて届くので、少し待ってから決める
-        if (lit && !_litNow) { _leakInGaze = false; _quietAt = 0f; }
+        if (lit && !_litNow) { _leakInGaze = _glint = false; _quietAt = 0f; }
         if (!lit && _litNow) _quietAt = now + 0.5f;
         _litNow = lit;
-        if (_quietAt > 0f && now >= _quietAt) { _quietAt = 0f; if (hidden && !_leakInGaze) Say("Hide.SayNothing"); }
+        if (_quietAt > 0f && now >= _quietAt) { _quietAt = 0f; if (hidden && !_leakInGaze) Say(Hide.HasGlow ? "Hide.SayNothingNear" : "Hide.SayNothing"); }
         // 字は 0.1 秒ごとに作る (棒と絵は毎フレーム)
         _words = now >= _wordsAt;
         if (_words) { _wordsAt = now + 0.1f; Put(_line, ref _lineText, LineNow(now, hidden, eye)); }
@@ -82,7 +84,7 @@ internal static class HideGuide
         float miss = Hide.MissLeft;
         if (miss > 0f) return new Text("Hide.CapMiss").With("n", (int)MathF.Ceiling(miss));
         if (eye == Hide.EyeStep.Count) return new Text("Hide.DoHold");
-        if (eye == Hide.EyeStep.Open) return new Text("Hide.DoWatch");
+        if (eye == Hide.EyeStep.Open && !_glint) return new Text("Hide.DoWatch");
         if (_say != null && now < _sayUntil) return new Text(_say);
         // 残り 1 つ = 光る範囲がいちばん狭い。ここまで来たら崩す方が早い
         if (Hide.Left <= 1 && Hide.BreakIn <= 0f) return new Text("Hide.DoBreak");

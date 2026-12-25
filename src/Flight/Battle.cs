@@ -851,7 +851,9 @@ internal static class Battle
         if (lp && lp.PlayerId == abyss)
         {
             MoveSpeed.Add(HuskKey, 0f, 9999f);
+            if (Hide.Wanted) _fromRot = Quaternion.Euler(0f, Hide.SearchYaw, 0f); // 隠れる段はこの後で始まる
             EnterArena(1, 1);
+            _fromRot = null;
         }
         else Rules.GameRules.ShowReport();
         Hide.OnBattleStart();
@@ -1088,7 +1090,7 @@ internal static class Battle
         Arena.MonsterScale = MonsterScale;
         Arena.MonsterAnchored = true;
         Arena.SpawnAt = _fromAt ?? (model == 1 ? Lunge.Home : SeatSpawn); // 入り直した化物は、突進で動いた先から
-        Arena.SpawnRot = _fromRot ?? (model == 1 ? Quaternion.Euler(0f, 180f, 0f) : Quaternion.identity);
+        Arena.SpawnRot = _fromRot ?? (model == 1 ? Quaternion.Euler(0f, Hide.StartYaw, 0f) : Quaternion.identity);
         string r;
         try { r = Arena.Enter(0); }
         catch (System.Exception e) { Plugin.Logger.LogError($"battle: enter {e}"); Arena.Exit(); r = e.GetType().Name; }
