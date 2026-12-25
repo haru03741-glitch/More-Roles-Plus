@@ -269,7 +269,7 @@ public sealed class Abyss : RoleBase
             // 掴んでいた人の姿勢と手を残さない
             SetPullers(0);
             if (_resistOwner == PlayerId) DropResistButton();
-            if (All.Count == 0) { DropGuide(); DropPeelButton(); CasketWork.Clear(); TestPull.Clear(); TapBudget.Clear(); _testResist = 0f; }
+            if (All.Count == 0) { DropGuide(); DropPeelButton(); CasketWork.Clear(); CasketPry.Clear(); TestPull.Clear(); TapBudget.Clear(); _testResist = 0f; }
         });
         HookArt();
     }
@@ -1076,7 +1076,7 @@ public sealed class Abyss : RoleBase
         int need = HostNeed();
         float per = 1f / (FxMath.Max(PullSeconds, 0.5f) * MashRate);
         float grip = 1f + RootGrip * RiteProgress;
-        float d = _hostPull * per / (need * grip) - _hostResist * per * ResistShare;
+        float d = _hostPull * per * CasketPry.PullMul(PlayerId) / (need * grip) - _hostResist * per * ResistShare;
         float now = Time.time;
         if (_hostPull > 0f) _lastPullAt = now;
         _hostPull = _hostResist = 0f;
@@ -1317,6 +1317,7 @@ public sealed class Abyss : RoleBase
         if (Captive.Quiet || MeetingHud.Instance) { CoffinArt.HideSite(id); CoffinRide.Stop(id); }
         else CoffinArt.Release(id, at);
         CasketWork.Forget(id);
+        CasketPry.Forget(id);
     }
 
     private static float KillCooldown()
@@ -1358,6 +1359,7 @@ public sealed class Abyss : RoleBase
             TickPeelButton();
             TickGuide();
             CasketWork.TickLocal();
+            CasketPry.TickLocal();
             if (Flight.Battle.Active && AmongUsClient.Instance.AmHost) CasketWork.HostTick(Dt);
         }
     }

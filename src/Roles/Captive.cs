@@ -70,6 +70,9 @@ public static class Captive
         PortKit.After(seconds, () => LocalStill = false);
     }
 
+    // その人を囚えた人 (囚われていなければ 255)
+    internal static byte CaptorOf(byte id) => Taken.TryGetValue(id, out var e) ? e.By : (byte)255;
+
     // by が囚えている人数
     public static int CountBy(byte by)
     {

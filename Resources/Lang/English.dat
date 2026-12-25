@@ -2618,7 +2618,7 @@ Abyss.Name: Encoffiner
 Abyss.Blurb: Gather sacrifices and call the abyss
 Abyss.Summary: An Impostor who takes nearby players as sacrifices instead of killing.
 Abyss.Sacrifice: Sacrifice
-Abyss.Sacrifice.Help: Takes a nearby player as a sacrifice. They vanish without a body and are listed as missing in meetings. The place is revealed to everyone after the next meeting, or 90 seconds after they are taken. Roots then cover the room around it, and nobody can do tasks or repairs there until the roots are severed. To sever them, press Sever Roots near the core where they broke through the floor, and cut through the four thick roots that pin the core to the floor with a machete (one is enough during a reactor, oxygen, or other sabotage that ends the game when time runs out). Severing the roots does not bring the sacrificed player back. Severed roots grow back after a while. If the Encoffiner is ejected or killed, the sacrificed players return alive where they were taken. Players whose coffins are opened during the battle with the monster also return, as do those still held when the monster is driven off. The Encoffiner cannot kill normally until the monster is driven off.
+Abyss.Sacrifice.Help: Takes a nearby player as a sacrifice. They vanish without a body and are listed as missing in meetings. The place is revealed to everyone after the next meeting, or 90 seconds after they are taken. Roots then cover the room around it, and nobody can do tasks or repairs there until the roots are severed. To sever them, press Sever Roots near the core where they broke through the floor, and cut through the four thick roots that pin the core to the floor with a machete (one is enough during a reactor, oxygen, or other sabotage that ends the game when time runs out). Severing the roots does not bring the sacrificed player back. Severed roots grow back after a while. If the Encoffiner is ejected or killed, the sacrificed players return alive where they were taken. Players whose coffins are opened during the battle with the monster also return, as do those still held when the monster is driven off. Sacrificed players can loosen the nails of their own coffin from inside: press Loosen Nail beside it, then press again near the end of the gauge (twice per nail, up to four nails). The more nails are loose, the stronger the pull during the rite and the faster the coffins open during the battle. The Encoffiner can press Hammer Nail beside a loosened coffin to drive one nail back in, but the noise carries far and they cannot move while hammering. The Encoffiner cannot kill normally until the monster is driven off.
 Abyss.Sacrifice.Short: Take a nearby player as a sacrifice
 Abyss.Needed: Sacrifices to gather
 Abyss.NeededSmall: Sacrifices with 9 or fewer players
@@ -2683,10 +2683,17 @@ Casket.Hint.Wait: Your side is done. Waiting for the other side
 Casket.Hint.Lid: Keep pushing to slide the lid off
 Casket.Mate.Left: You have the left side · {name} has the right
 Casket.Mate.Right: You have the right side · {name} has the left
+Pry.Start: Loosen nail
+Pry.Wait: Not yet
+Pry.Now: Pull!
+Pry.Rest: Rest
+Pry.Hammer: Hammer nail
+Pry.Line: Loosened coffins: {rooms}
+Pry.Hall: Hallway
 Captive.Missing: Missing
 Captive.Taken: You have been taken. You return when your captor falls or your coffin is opened during the battle with the monster
 Captive.Freed: You are free
-Captive.Header: You are being held. You return when your captor falls or your coffin is opened during the battle with the monster.\nYou can still do tasks, but you move slowly.
+Captive.Header: You are being held. You return when your captor falls or your coffin is opened during the battle with the monster.\nYou can still do tasks, but you move slowly.\nBeside your own coffin, use Loosen Nail from inside to help your friends.
 Kin.Offer: Inside the coffin, the monster offers you a deal. Accept and you become its kin: you win if the monster wins, and you are taken away with it if it is driven off. No one will know you accepted.
 Kin.OfferLine: The monster's deal: {sec}s left (no answer means refusal)
 Kin.Accept: Accept

@@ -165,6 +165,18 @@ internal static class CasketWork
         Share(s);
     }
 
+    // ホスト: 戦いの始まりに、中から緩めてあった分の釘を抜いておく (左右から 1 本ずつ)
+    internal static void HostLoosen(byte site, int nails)
+    {
+        var s = Get(site);
+        for (int k = 0; k < nails && k < Nails; k++)
+        {
+            int n = s.Loose(k % 2);
+            if (n >= 0) s.Nail[n] = NailOut;
+        }
+        Share(s);
+    }
+
     private static void Drop(State s, byte pid)
     {
         if (!s.Has(pid)) return;

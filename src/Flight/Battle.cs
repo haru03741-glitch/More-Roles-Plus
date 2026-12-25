@@ -189,6 +189,7 @@ internal static class Battle
         Roles.Duel.HostLeave(abyss.PlayerId);
         StartCall.Send((abyss.PlayerId, at.x, at.y, DurationSec, full));
         OnStart(abyss.PlayerId, DurationSec, full, at);
+        if (Active) Roles.CasketPry.HostSeed();
         if (Active) BattleKin.HostOffer(abyss.PlayerId);
         return null;
     }
