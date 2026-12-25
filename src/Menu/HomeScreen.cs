@@ -66,7 +66,7 @@ internal static class HomeScreen
     // FixedUpdate から
     public static void Tick()
     {
-        if (_menu is null || ++_tick % VisibilityEvery != 0) return;
+        if (_menu is null || ++_tick % VisibilityEvery != 0 && _made) return; // 作るのは待たない (本編の絵が見えてしまう)
         if (!_menu)
         {
             _menu = null;
