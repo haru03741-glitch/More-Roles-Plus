@@ -745,7 +745,8 @@ internal sealed class RoleBrowser
     private float HeadNow(Registry.Section sec) => Cast ? SmallHeadH : RoleArt.Banner(sec.Role) ? BannerH : HeroH;
 
     // 一枚絵のある役職の見出し: 絵を枠いっぱいに敷き、名前は暗く落とした左下に乗せる
-    private float BannerH => SideW / 2f;
+    private float BannerH => _bannerFit > 0f ? _bannerFit : SideW / 2f;
+    private float _bannerFit; // 欄が低い時に縮めた絵の高さ (0 = 欄の幅いっぱい)
 
     private Widget HeroOf(Registry.Section sec, Widget tools = null)
     {
@@ -753,14 +754,16 @@ internal sealed class RoleBrowser
         var art = RoleArt.Banner(sec.Role);
         if (!art) return Hero(c, HeroCrew(KindIndex(sec), c, sec.Role), sec.Title.ToString(), HeroSub(sec), tools);
         var hero = new Layers(SideW, BannerH);
-        float aw = SideW - 0.08f, ah = BannerH - 0.08f;
+        // 縮めた時は、絵の比を保って真ん中に置く
+        float bw = BannerH * 2f, bx = (SideW - bw) / 2f;
+        float aw = bw - 0.08f, ah = BannerH - 0.08f;
         // 特別枠の役職の絵は動く
         var moving = RoleArt.MovingBanner(sec.Role);
-        hero.Add(moving != null ? new AnimatedPicture(moving, RoleArt.BannerFps, aw, ah) { StartAt = RoleArt.MovingSince } : new Picture(art, aw, ah), 0.04f, 0.04f);
-        hero.Add(new Box(null) { Size = new Vector2(SideW, BannerH), Color = Color.Lerp(c, Color.black, 0.35f), Hollow = true }, 0f, 0f);
+        hero.Add(moving != null ? new AnimatedPicture(moving, RoleArt.BannerFps, aw, ah) { StartAt = RoleArt.MovingSince } : new Picture(art, aw, ah), bx + 0.04f, 0.04f);
+        hero.Add(new Box(null) { Size = new Vector2(bw, BannerH), Color = Color.Lerp(c, Color.black, 0.35f), Hollow = true }, bx, 0f);
         hero.Add(new Stack(false,
             new Label(sec.Title.ToString(), 2.0f) { MenuFont = true, Outline = 0.3f, NoWrap = true, Color = Color.Lerp(c, Color.white, 0.75f), Width = SideW - 0.3f, MinFontSize = 1.2f, Align = Align.Start },
-            new Label(HeroSub(sec), 1.05f) { Color = Color.white, Width = SideW - 0.3f, Align = Align.Start }) { Gap = 0f, Width = SideW - 0.3f }, 0.14f, 0.07f, false, true);
+            new Label(HeroSub(sec), 1.05f) { Color = Color.white, Width = SideW - 0.3f, Align = Align.Start }) { Gap = 0f, Width = SideW - 0.3f }, bx + 0.14f, 0.07f, false, true);
         if (tools != null) hero.Add(tools, 0.1f, 0.08f);
         return hero;
     }
@@ -802,12 +805,19 @@ internal sealed class RoleBrowser
         return tags.Length > 0 ? $"{team}・{tags}" : team;
     }
 
+    private const float SideBtnH = 0.42f; // スマホの要約の下のボタン
+
     private Widget Summary(Registry.Section sec)
     {
         var col = new Stack(false) { Gap = 0.03f, Width = SideW };
+        string s = SideText(sec);
+        // 見出しの絵を除いた高さ (間隔は col.Gap が子の数だけ入る)
+        float rest = 0.03f + 0.03f + 0.03f + (s.Length > 0 ? Label.MeasureHeight(s, 1.2f, false, SideW) + 0.03f : 0f) + 0.06f + 0.03f
+                     + (Touch ? 0.08f + 0.03f + SideBtnH + 0.03f : 0f);
+        // スマホは下にボタンが付くので、行の欄が残らない時は絵を縮める (縮めないとボタンが枠の外へ押し出される)
+        _bannerFit = Touch && !Cast && RoleArt.Banner(sec.Role) ? Math.Clamp(_sideH - rest - 0.62f, 1f, SideW / 2f) : 0f;
         col.Add(Cast ? SmallHead(sec, null) : HeroOf(sec));
         col.Add(new Spacer(0.1f, 0.03f));
-        string s = SideText(sec);
         if (s.Length > 0) col.Add(new Label(s, 1.2f) { Color = SubText, Width = SideW, Align = Align.Start });
         col.Add(new Spacer(0.1f, 0.06f));
         // 設定の行 (多い役職は欄の下からはみ出すので、この中だけスクロール)
@@ -825,16 +835,18 @@ internal sealed class RoleBrowser
             rows.Add(new Label($"{PairTitle(false)}: {PairSummary(rb, false)}", 1.25f) { Width = rowW, Align = Align.Start });
             rows.Add(new Label($"{PairTitle(true)}: {PairSummary(rb, true)}", 1.25f) { Width = rowW, Align = Align.Start });
         }
-        // 見出し・説明・下のボタンの高さを測って、残りを行の欄にする (間隔は col.Gap が子の数だけ入る)
-        float used = HeadNow(sec) + 0.03f + 0.03f + 0.03f + (s.Length > 0 ? Label.MeasureHeight(s, 1.2f, false, SideW) + 0.03f : 0f) + 0.06f + 0.03f
-                     + (Touch ? 0.08f + 0.03f + (0.4f + 0.03f) * 2f : 0f);
-        _sideList = new ScrollView(new Vector2(SideW, Math.Max(_sideH - used, 1f)), rows) { Tag = _tag + ":summary:" + (sec.Role?.Id ?? sec.Title.ToString()) };
+        // 残りを行の欄にする
+        float used = HeadNow(sec) + rest;
+        _bannerFit = 0f;
+        _sideList = new ScrollView(new Vector2(SideW, Math.Max(_sideH - used, 0.4f)), rows) { Tag = _tag + ":summary:" + (sec.Role?.Id ?? sec.Title.ToString()) };
         col.Add(_sideList);
         if (Touch)
         {
             col.Add(new Spacer(0.1f, 0.08f));
-            col.Add(new Button(new Text("RolePage.OpenSettings"), () => OpenSection(sec), 1.4f) { Size = new Vector2(SideW, 0.4f) });
-            col.Add(new Button(new Text(_settings ? "RolePage.BackToBulk" : "RoleDictionary.BackToHint"), () => { _picked = null; ShowSide(null); }, 1.4f) { Size = new Vector2(SideW, 0.4f) });
+            float half = (SideW - 0.08f) / 2f;
+            col.Add(new Stack(true,
+                new Button(new Text("RolePage.OpenSettings"), () => OpenSection(sec), 1.35f) { Size = new Vector2(half, SideBtnH) },
+                new Button(new Text(_settings ? "RolePage.BackToBulk" : "RoleDictionary.BackToHint"), () => { _picked = null; ShowSide(null); }, 1.35f) { Size = new Vector2(half, SideBtnH) }) { Gap = 0.08f });
         }
         return col;
     }
