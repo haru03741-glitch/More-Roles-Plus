@@ -200,6 +200,36 @@ internal static class Voyage
         return p && r && PortKit.InRoom(r, p);
     }
 
+    // ---- ボット (ホストの端末だけで考える) ----
+    // 乗り込みの間、船へ走る側のボットか (乗った後も true。普段の行動へは戻さない)
+    internal static bool BotRuns(PlayerControl p) => On && Runs(p);
+
+    // 乗り込む所に着いていれば乗せる。歩く必要がもう無ければ true
+    internal static bool BotBoard(PlayerControl p)
+    {
+        if (_closed || Boarded.Contains(p.PlayerId)) return true;
+        if (!InBoardRoom(p)) return false;
+        HostBoard(p); // 渡し板がまだ掛かっていなければ断られるので、部屋の中で待つ
+        return true;
+    }
+
+    // ボットの行き先: 乗り込む部屋の中の点 (一点に固まらないよう散らす)
+    internal static bool BotSpot(System.Random rng, out Vector2 at)
+    {
+        at = default;
+        var r = Room();
+        if (!r || !r.roomArea) return false;
+        var b = r.roomArea.bounds;
+        Vector3 mn = b.min, size = b.size;
+        for (int i = 0; i < 12; i++)
+        {
+            at = FxMath.V2(mn.x + size.x * (float)rng.NextDouble(), mn.y + size.y * (float)rng.NextDouble());
+            if (r.roomArea.OverlapPoint(at)) return true;
+        }
+        at = b.center;
+        return true;
+    }
+
     private static string RoomName(SystemTypes room) =>
         TranslationController.Instance ? TranslationController.Instance.GetString(room) : room.ToString();
 

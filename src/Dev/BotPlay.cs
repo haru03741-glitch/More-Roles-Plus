@@ -181,6 +181,7 @@ internal static class BotPlay
             if (Minds.TryGetValue(id, out var m) && now < m.NextThink) continue;
             var pc = PortKit.ById(id);
             if (!PortKit.Alive(pc) || !pc.isDummy || pc == DummyPilot.Possessed || !BotRound.Ready(id)) continue;
+            if (Flight.Voyage.BotRuns(pc)) continue; // 小さな船へ走る間は DummyBrain が動かす
             if (m == null) Minds[id] = m = new Mind();
             m.NextThink = now + ThinkGap;
             try { Think(pc, m, target, now); }

@@ -25,7 +25,7 @@ internal static class DummyBrain
     private sealed class Mind
     {
         public long NextThinkMs, WorkUntilMs, KillReadyMs, VoteAtMs;
-        public bool HasGoal, Working, Voted;
+        public bool HasGoal, Working, Voted, Boarding;
         public uint TaskId;
         public bool TaskIsReal;
     }
@@ -84,14 +84,36 @@ internal static class DummyBrain
             var pc = all[i];
             if (!pc || pc.Data == null || pc.Data.IsDead || pc.Data.Disconnected || pc == DummyPilot.Possessed) continue;
             if (Roles.DuelBot.Has(pc.PlayerId)) continue; // 練習の相手は自分で動く
+            // 小さな船へ乗り込む間は、ロビーのボットも一緒に走る (立っているだけの的は動かさない)
+            bool still = BotPlay.Handles(pc.PlayerId) && BotPlay.Current == BotPlay.Mode.Stand;
+            if (!still && Flight.Voyage.BotRuns(pc)) { RunToShip(pc, now); continue; }
             if (BotPlay.Handles(pc.PlayerId)) continue; // ロビーのボットは BotPlay が動かす
             if (BotPlay.IsOurs(pc.PlayerId) && !BotRound.Ready(pc.PlayerId)) continue; // 湧くまで動かない (本物の人と同じ)
             if (!Minds.TryGetValue(pc.PlayerId, out var m))
                 Minds[pc.PlayerId] = m = new Mind { KillReadyMs = now + FirstKillMs };
+            m.Boarding = false;
             if (now < m.NextThinkMs) continue;
             m.NextThinkMs = now + ThinkMs;
             if (Think(pc, m, now)) return; // 会議を開いた・キルした時はこのフレームの残りを考えない
         }
+    }
+
+    // 乗り込む所へ歩き、着いたら乗る
+    private static void RunToShip(PlayerControl pc, long now)
+    {
+        if (!Minds.TryGetValue(pc.PlayerId, out var m)) Minds[pc.PlayerId] = m = new Mind { KillReadyMs = now + FirstKillMs };
+        if (now < m.NextThinkMs) return;
+        m.NextThinkMs = now + ThinkMs;
+        // タスクの途中や、タスクへ向かう道は捨てる
+        if (!m.Boarding) { m.Boarding = true; m.HasGoal = m.Working = false; Dummy.StopWalk(pc); }
+        BotPlay.Engage(pc, null); // 使っている途中の能力は止める
+        if (Flight.Voyage.BotBoard(pc)) { Dummy.StopWalk(pc); return; }
+        if (!pc.CanMove || Dummy.IsWalking(pc.PlayerId) || !Flight.Voyage.BotSpot(Rng, out var at)) return;
+        Dummy.TakeStuck(pc.PlayerId);
+        var pos = pc.GetTruePosition();
+        // 家具と閉じた扉をよける道が無ければ、壁だけを見た道で行けるところまで行く
+        if (DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys, solid: true) || DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys))
+            Dummy.WalkPath(pc, Xs.ToArray(), Ys.ToArray());
     }
 
     private static bool Think(PlayerControl pc, Mind m, long now)
