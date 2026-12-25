@@ -38,6 +38,9 @@ internal static partial class Annex
         public System.Action Opened;             // 開いた時 (全員の端末で・絵ができた後)
         public System.Action Closed;             // 閉じた時 (全員の端末で)
         public System.Action<float, float> View; // 開いている間、自分の足元を数 tick ごとに渡す (見る側で変わる物の切り替え用)
+        public bool Builds;                      // 中の床に仕掛け壁と設計台を立てられる
+        public System.Func<float, float, bool> BuildAt; // その点 (世界) に立てられるか。null = 4 つの口の線が囲む四角の中
+        public System.Func<Vector4> BuildRect;   // 設計図に映す四角 (世界の左・下・右・上)。null = 4 つの口の線
         public bool HoldsCritical;               // 開いている間、時間切れで負けるサボタージュを起こさせない
         // 開く時と閉じる時に絵を動かす長さ (秒・0 = すぐ)。開ききるまでは誰も越えられない。
         // 閉じる時は、始めてから CloseReturn 秒で中の人を戻し、CloseSeconds 秒で絵を片付ける (中の人は空間が消える所を、外の人は幕が外れる所を見る)
@@ -192,6 +195,7 @@ internal static partial class Annex
     // その点が、どれかの空間の置き場の中か (開いているかに関わらず形だけで決める = 損傷の列を当てる時に端末で割れない)
     internal static bool InArea(float x, float y)
     {
+        if (y < _areaMinY) return false;
         foreach (var v in Kinds.Values) if (InAnyRoom(v, x, y, 0f)) return true;
         return false;
     }
@@ -530,6 +534,7 @@ internal static partial class Annex
     // FixedUpdate (Teleport.Tick より前)
     internal static void Tick()
     {
+        AnnexWalls.Tick();
         if (_phase == Phase.None)
         {
             if (_everOpened && ++_stranded >= StrandedEvery) { _stranded = 0; Stranded(); }

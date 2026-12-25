@@ -2747,6 +2747,7 @@ Hangar.Started: 警報: 巨大な化物が船を襲っている。黄色い矢�
 Entry.Started: 警報: 巨大な化物が船を襲っている。扉が開いたら格納庫へ出て、どちらかの階段から船内へ上がれる。階段の手前の操作盤では臨時会議を開ける。{goal}
 Hangar.DoorBlocked: 扉の上に人がいるので開けられない
 ShipSwap.NoPlace: 魔界から戻るまで物は置けない
+Placement.NoAnnex: この場所には置けない。船に戻ってから置く
 Hide.LineHidden: 操縦席に着けば反撃できる\n上の目がぜんぶ開くと船が見つかる
 Hide.LineChase: 見つかった。船は自動操縦で逃げている。席に着いて操縦を代われ
 Hide.LineHiddenIdle: 船は棟の裏に隠れている

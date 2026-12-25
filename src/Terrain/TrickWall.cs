@@ -36,6 +36,9 @@ internal static class TrickWall
     // 立った (全員の端末で・連番の順)。名前 (この端末の中で壁ごとに違う)・真ん中・長さ・立てた人 (ResolvedDamage.NoActor = 人でない)
     internal static event Action<string, Vector2, float, byte> Placed;
 
+    // 立てられない床か。マップの外の空間の中は、空間が決めた床だけを立てられる所と見る
+    internal static bool Solid(float x, float y) => Roles.Annex.InArea(x, y) ? !Roles.AnnexWalls.Buildable(x, y) : SolidMap.Solid(x, y);
+
     // ホスト: 置く依頼を置ける形に決める
     public static bool TryResolve(in DamageEvent e, out ResolvedDamage r, out string why)
     {
@@ -44,7 +47,7 @@ internal static class TrickWall
         if (!SolidMap.Ensure() || !SolidMap.Valid) { why = "wall no map"; return false; }
         Vector2 t = e.Direction.sqrMagnitude > 1e-6f ? e.Direction.normalized : Vector2.right;
         Vector2 c = e.Position;
-        if (SolidMap.Solid(c)) { why = "wall not on floor"; return false; }
+        if (Solid(c.x, c.y)) { why = "wall not on floor"; return false; }
         float half = Math.Clamp(e.Size, MinLength, TerrainPermit.MaxWallLength) * 0.5f;
         float plus = Reach(c, t, half), minus = Reach(c, -t, half);
         if (plus + minus < MinLength) { why = "wall too short here"; return false; }
@@ -107,7 +110,7 @@ internal static class TrickWall
             }
         const float step = 0.05f;
         for (float s = step; s < end; s += step)
-            if (SolidMap.Solid(c.x + dir.x * s, c.y + dir.y * s)) { end = Math.Min(end, s + EndOverlap); break; }
+            if (Solid(c.x + dir.x * s, c.y + dir.y * s)) { end = Math.Min(end, s + EndOverlap); break; }
         return end;
     }
 
@@ -167,7 +170,7 @@ internal static class TrickWall
     // 離れた所から立てる壁 (人に掛かってもよい) をこの点に通してよいか。立てる前に線を床と物で切るのに使う
     internal static bool FreeForPushWall(Vector2 at)
     {
-        if (!SolidMap.Valid || SolidMap.Solid(at.x, at.y)) return false;
+        if (!SolidMap.Valid || Solid(at.x, at.y)) return false;
         return ProbeAt(at, true, true) == null;
     }
 
@@ -175,7 +178,7 @@ internal static class TrickWall
     internal static string WhyNotFreeForPushWall(Vector2 at)
     {
         if (!SolidMap.Valid) return "no map";
-        if (SolidMap.Solid(at.x, at.y)) return "solid";
+        if (Solid(at.x, at.y)) return "solid";
         return ProbeAt(at, true, true) ?? "free";
     }
 
@@ -256,6 +259,106 @@ internal static class TrickWall
         return $"{(plate ? "plate" : "wall")} placed {name}{used} at=({c.x:0.00},{c.y:0.00}) dir=({t.x:0.00},{t.y:0.00}) len={len:0.00} cells={filled} slices={art.Slices.Count}{pushed} art={(t1 - t0) * k:0.0}ms {ArtMs} rest={(System.Diagnostics.Stopwatch.GetTimestamp() - t1) * k:0.0}ms";
     }
 
+    // ---- 地形の列に載せない壁 (マップの外の空間に立てる物) ----
+
+    internal sealed class Loose
+    {
+        public float X, Y;
+        internal GameObject Root;
+        internal SpriteRenderer Master;
+        internal float ScaleX, ScaleY, FloorY;
+        internal List<UnityEngine.Object> Owned; // この壁のために作った絵 (欠片が消えたら捨てる)
+    }
+
+    // 絵・当たり判定・視界の影・せり上がる動き・音は船の仕掛け壁と同じ。歩ける所の地図と壊れる家具の一覧には入れない
+    // quiet = 時戻しで戻す壁 (立ち終えた形で出し、音・土ぼこり・押し出しは無し)
+    internal static Loose PlaceLoose(Vector2 c, Vector2 t, float len, ushort seed, bool quiet = false)
+    {
+        var ship = ShipStatus.Instance;
+        if (!ship || !GameClock.ShipAlive) return null;
+        Vector2 n = new(-t.y, t.x), ht = t * (len * 0.5f), hn = n * (Thickness * 0.5f);
+        var foot = new[] { c - ht - hn, c + ht - hn, c + ht + hn, c - ht + hn };
+        string name = $"{Name}{++_count}";
+        var root = new GameObject(name);
+        root.transform.SetParent(ship.transform, false);
+        root.transform.position = FxMath.V3(c.x, c.y, 0f);
+        var body = new GameObject(name + "-body") { layer = ShipLayer };
+        body.transform.SetParent(root.transform, false);
+        var poly = body.AddComponent<PolygonCollider2D>();
+        poly.points = Local(body.transform, foot);
+        Vector2 d = n.y < 0f ? n : -n, back = -d;
+        float backExtra = BackExtra(back);
+        if (backExtra > 0f)
+        {
+            var stop = new GameObject(name + "-back") { layer = ShipLayer };
+            stop.transform.SetParent(root.transform, false);
+            Vector2 b0 = back * (Thickness * 0.5f - 0.01f), b1 = back * (Thickness * 0.5f + backExtra);
+            var sp = stop.AddComponent<PolygonCollider2D>();
+            sp.points = Local(stop.transform, new[] { c - ht + b0, c + ht + b0, c + ht + b1, c - ht + b1 });
+        }
+        var loop = new Vector2[5];
+        for (int i = 0; i < 4; i++) loop[i] = foot[i];
+        loop[4] = loop[0];
+        AddShade(new Shade(name, root.transform, poly, Hull(foot), loop, MathF.Abs(t.x) >= FaceMin, c, back));
+        var art = Art(root.transform, name, foot, c, t, len, PanelLook);
+        if (quiet) art.Root.localScale = FxMath.V3(art.ScaleX, art.ScaleY, 1f);
+        else
+        {
+            _riseGen = GameClock.TerrainGen;
+            Rising.Add(new Rise { Root = art.Root, ScaleX = art.ScaleX, ScaleY = art.ScaleY, Start = Environment.TickCount64, X = c.x, Y = c.y, Pitch = 0.6f, Slices = art.Slices, Loose = true });
+            BreakNoise.PlayAt("noise_rubble_metal", c.x, c.y, SoundRange, SoundMuffle, 0.55f, 0.75f);
+            DustCloud.Kick(c + n * (Thickness * 0.5f + 0.3f), DustRadius, seed);
+            DustCloud.Kick(c - n * (Thickness * 0.5f + 0.3f), DustRadius, (ushort)(seed + 1));
+            PushOut(c, t, n, len, n.y * back.y + n.x * back.x > 0f ? 1f : -1f, backExtra);
+        }
+        float floor = MathF.Min(MathF.Min(foot[0].y, foot[1].y), MathF.Min(foot[2].y, foot[3].y));
+        return new Loose { X = c.x, Y = c.y, Root = root, Master = art.Master, ScaleX = art.ScaleX, ScaleY = art.ScaleY, FloorY = floor, Owned = art.Owned };
+    }
+
+    // 崩さずに消す (絵は持ち主が捨てる)
+    internal static void RemoveLoose(Loose w)
+    {
+        if (w == null || !w.Root) return;
+        w.Root.SetActive(false);
+        UnityEngine.Object.Destroy(w.Root);
+        w.Root = null;
+    }
+
+    // 絵を升に割った欠片が、力の来た所と反対へ飛んで床に散らばり、床に呑まれて消える。当たり判定と影はすぐ消える
+    internal static void BreakLoose(Loose w, float fromX, float fromY, ushort seed)
+    {
+        if (w == null || !w.Root) return;
+        var parts = new List<(Sprite Sp, Vector2 At, float FloorY)>();
+        var full = w.Master ? w.Master.sprite : null;
+        if (full && full.texture)
+        {
+            const float cell = 0.3f;
+            var tex = full.texture;
+            Vector3 o = w.Master.transform.position;
+            int tw = tex.width, th = tex.height, cols = Math.Max(1, (int)MathF.Round(tw / Ppu / cell)), rows = Math.Max(1, (int)MathF.Round(th / Ppu / cell));
+            for (int r = 0; r < rows; r++)
+                for (int k = 0; k < cols; k++)
+                {
+                    int x0 = k * tw / cols, x1 = (k + 1) * tw / cols, y0 = r * th / rows, y1 = (r + 1) * th / rows;
+                    // 斜めの壁の絵の角は透明なので、何も描かれていない升は欠片にしない
+                    if (tex.GetPixel((x0 + x1) / 2, (y0 + y1) / 2).a < 0.5f) continue;
+                    var sp = Sprite.Create(tex, new Rect(x0, y0, x1 - x0, y1 - y0), FxMath.V2(0.5f, 0.5f), Ppu, 0, SpriteMeshType.FullRect);
+                    sp.name = "MrpLooseWallPiece";
+                    w.Owned.Add(sp);
+                    parts.Add((sp, FxMath.V2(o.x + (x0 + x1) * 0.5f / Ppu, o.y + (y0 + y1) * 0.5f / Ppu), w.FloorY));
+                }
+        }
+        w.Root.SetActive(false);
+        UnityEngine.Object.Destroy(w.Root);
+        w.Root = null;
+        float dx = w.X - fromX, dy = w.Y - fromY, m = MathF.Sqrt(dx * dx + dy * dy);
+        var dir = m > 0.01f ? FxMath.V2(dx / m, dy / m) : FxMath.V2(0f, -1f);
+        var at = FxMath.V2(w.X, w.Y);
+        Roles.AnnexWalls.Scatter(parts, dir.x, dir.y, w.Owned, seed);
+        DustCloud.Kick(at, DustRadius, seed);
+        BreakNoise.PlayAt("noise_crumble_metal", w.X, w.Y, SoundRange, SoundMuffle, 0.9f, 0.9f);
+    }
+
     // 立った所に自分が掛かっていたら (届くまでの間に歩いて入った)、近い側の床へ出して転ばせる。動かすのは自分の体だけ
     // backSide = 奥が n の向きなら 1・逆なら -1。奥の側は歩き止めの分 (backExtra) だけ厚い
     private static string PushOut(Vector2 c, Vector2 t, Vector2 n, float len, float backSide, float backExtra)
@@ -272,9 +375,10 @@ internal static class TrickWall
         float want = side * (half + PushClear + 0.05f) - across;
         float tx = me.x + n.x * want, ty = me.y + n.y * want;
         // 出す先に別の壁・台・瓦礫・家具があれば、その近くの空いた所へ (この壁の中は当たり判定があるので選ばれない)
-        if (SolidMap.Valid && !StandSpot.Open(FxMath.V2(tx, ty)))
+        bool annex = Roles.Annex.InArea(me.x, me.y); // マップの外の空間は歩ける所の地図に無い
+        if (annex || SolidMap.Valid && !StandSpot.Open(FxMath.V2(tx, ty)))
         {
-            if (!StandSpot.TryNear(FxMath.V2(tx, ty), 1.5f, out var open)) return " push=none";
+            if (!(annex ? Roles.AnnexWalls.TryStand(FxMath.V2(tx, ty), 1.5f, out var open) : StandSpot.TryNear(FxMath.V2(tx, ty), 1.5f, out open))) return " push=none";
             tx = open.x; ty = open.y;
         }
         var rootPos = lp.transform.position;
@@ -292,6 +396,7 @@ internal static class TrickWall
         public long Start;
         public float Pitch;
         public List<SpriteRenderer> Slices;
+        public bool Loose; // 水面の板と前後させる一覧に入れない
     }
 
     private static readonly List<Rise> Rising = new();
@@ -491,7 +596,7 @@ internal static class TrickWall
             w.Root.localScale = FxMath.V3(w.ScaleX, w.ScaleY, 1f);
             BreakNoise.PlayAt("noise_hit_metal", w.X, w.Y, SoundRange, SoundMuffle, 0.8f, w.Pitch);
             Rising.Remove(w);
-            foreach (var sr in w.Slices) PropSim.AddFront(sr); // 水面の板は伸び切った形で測る
+            if (!w.Loose) foreach (var sr in w.Slices) PropSim.AddFront(sr); // 水面の板は伸び切った形で測る
             return;
         }
         // 後ろへ戻る曲線 (行き過ぎの山 ≈ 6%)

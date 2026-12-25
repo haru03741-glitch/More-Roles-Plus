@@ -32,7 +32,7 @@ internal static partial class Hangar
     internal static void OnMapShown(MapBehaviour map)
     {
         var ship = ShipStatus.Instance;
-        if (!_open || !map || !map.HerePoint || !ship)
+        if (!_open || !map || !map.HerePoint || !ship || Roles.ArchitectPlan.InHall) // 会場の床を映す設計図には船の側の小さな絵を重ねない
         {
             if (_mapLayer) _mapLayer.SetActive(false);
             return;

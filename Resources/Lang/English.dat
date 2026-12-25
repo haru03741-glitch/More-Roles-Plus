@@ -2747,6 +2747,7 @@ Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow 
 Entry.Started: Alert: a giant monster is attacking the ship. When the door opens, go through the hangar and up either staircase into the ship. The control panel by the stairs can call an emergency meeting. {goal}
 Hangar.DoorBlocked: Someone is standing on the bay doors
 ShipSwap.NoPlace: You cannot place anything until you return from the underworld
+Placement.NoAnnex: You cannot place it here. Go back to the ship first
 Hide.LineHidden: Reach the helm to fight back\nThe ship is found once every eye above opens
 Hide.LineChase: Found! The ship is fleeing on autopilot. Take the helm
 Hide.LineHiddenIdle: The ship is hiding behind a tower

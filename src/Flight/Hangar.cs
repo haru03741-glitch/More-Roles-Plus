@@ -181,10 +181,26 @@ internal static partial class Hangar
             Build = Build, OwnerExit = true, ExitStep = LandUp + LineDown, FrontZ = FloorZ - 0.02f,
             Place = AnnexPlaces.Hangar, OnMap = MapPos, Stack = () => Origin - UnderShip, Mouths = new Annex.Door[8],
             Damaged = OnDamaged, Frame = (_, _) => AnnexFire.Tick(),
+            Builds = true, BuildAt = BuildAt,
+            BuildRect = () => FxMath.V4(F > 0f ? Wx(L) : Wx(R), Cy + Front, F > 0f ? Wx(R) : Wx(L), Cy + T),
         };
         // 使う口は、2 本の階段の上の段の途中 (南へ下りて入る)。ほかは越えられない遠くに置く
         for (int i = 0; i < _venue.Mouths.Length; i++) _venue.Mouths[i] = new Annex.Door { X = BattleX, Y = BattleY - 500f, Half = 0.5f, Dir = 0 };
         Annex.Register(Kind, _venue);
+    }
+
+    // 仕掛け壁と設計台を立てられる床か: 甲板と機械の通路。床の大扉と観測窓の上・渡し板・2 本の階段の入り込みの前は空ける
+    // (扉が開くと足元が無くなる・下りてくる人と上がる人を閉じ込めない)。立っている機械は当たり判定の側で断られる
+    private static bool BuildAt(float x, float y)
+    {
+        x = (x - Cx) * F; y -= Cy;
+        if (x <= L || x >= R || y <= Front || y >= (x < SplitX ? SillY : T)) return false;
+        if (x > SplitX && y < B) return false;
+        if (OnDoors(x, y)) return false;
+        if (x > PaneX0 - 0.3f && x < PaneX1 + 0.3f && y > PaneY0 - 0.3f && y < PaneY1 + 0.3f) return false;
+        if (x > HatchX - HatchHalf - 0.4f && x < HatchX + HatchHalf + 0.4f && y > RampFoot - 0.8f) return false;
+        if (x > AlcoveX0 - 0.3f && x < AlcoveX1 + 0.3f && y < Front + 1.2f) return false;
+        return !(x > Stair2X - StairHalf - 0.6f && x < Down2X + StairHalf + 0.6f && y > LandS + Stair2Dy - 1.2f);
     }
 
     // 替えた船の向きに合わせて、部屋の置き場と階段の口を決める。裏返すと右へ伸びるので、置き場も反対側へ移す

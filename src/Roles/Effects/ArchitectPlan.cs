@@ -66,7 +66,24 @@ internal static class ArchitectPlan
     private static byte[] _px;
     private static int _texW, _texH;
     private static float _ppu;
-    private static float _scale = 1f, _sign = 1f;
+    private static float _scale = 1f, _sign = 1f;       // 世界の長さ / 地図の長さ・左右の向き
+    private static float _wx, _wy, _mx, _my;             // 世界の点 (_wx, _wy) を地図の点 (_mx, _my) に置く (船は 0,0 どうし・会場は床の真ん中を地図の真ん中に)
+    private static float MapX(float x) => _mx + (x - _wx) * _sign / _scale;
+    private static float MapY(float y) => _my + (y - _wy) / _scale;
+    // 会場の中で開いた時の設計図: 船の地図の代わりに、会場の床だけを大きく映す
+    private const float HallPpu = 16f, HallMargin = 0.5f, HallFill = 0.78f;
+    private static bool _hall;
+    private static byte[] _hallOpen;
+    private static int _hallW, _hallH;
+    private static Vector2 _hallOrg;
+    private static SpriteRenderer _back, _self;
+    private static GameObject _names;   // 隠した地図の部屋の名前
+    private static MapBehaviour _shipMap; // 部屋の名前と印を隠した地図 (null = 隠していない)。船を替えると本編の地図も替わるので、戻す相手を覚えておく
+    private static int GridW => _hall ? _hallW : SolidMap.W;
+    private static int GridH => _hall ? _hallH : SolidMap.H;
+    private static byte[] GridOpen => _hall ? _hallOpen : SolidMap.OpenCells;
+    private static float GridPpu => _hall ? HallPpu : SolidMap.Ppu;
+    private static Vector2 GridOrg => _hall ? _hallOrg : SolidMap.Org;
     private static readonly List<SpriteRenderer> Shades = new();
     private static int _shown, _tick, _opens;
     private static Transform _droneMark;
@@ -112,6 +129,7 @@ internal static class ArchitectPlan
     private static double _waterMs;
 
     internal static bool IsOpen => _open;
+    internal static bool InHall => _open && _hall; // 会場の床を映す設計図か
     // 開いている設計図の構築士 (閉じていれば null)
     internal static Impostor.Architect Owner => _open ? _owner : null;
 
@@ -142,7 +160,122 @@ internal static class ArchitectPlan
     {
         CancelLine();
         if (_layer) _layer.SetActive(false);
+        ShowShipMap(true);
         _open = false;
+    }
+
+    // 自分が会場の中にいる時は、会場の床を映す設計図にする (床の升は、4 つの口の線が囲む四角)
+    private static void SetHall(MapBehaviour map)
+    {
+        var lp = PlayerControl.LocalPlayer;
+        var v = Annex.Current;
+        Vector2 me = lp ? lp.GetTruePosition() : default;
+        int room = v != null && v.Builds && Annex.Open ? Annex.RoomAt(v, me.x, me.y) : -1;
+        _hall = room >= 0;
+        ShowShipMap(!_hall);
+        if (!_hall) return;
+        AnnexWalls.Rect(v, room, out float l, out float b, out float r, out float t);
+        _hallOrg = FxMath.V2(l - HallMargin, b - HallMargin);
+        _hallW = (int)MathF.Ceiling((r - l + HallMargin * 2f) * HallPpu);
+        _hallH = (int)MathF.Ceiling((t - b + HallMargin * 2f) * HallPpu);
+        if (_hallOpen == null || _hallOpen.Length != _hallW * _hallH) _hallOpen = new byte[_hallW * _hallH];
+        _hallVenue = v;
+        _hallRoom = room;
+        FillHall();
+        _wx = (l + r) * 0.5f; _wy = (b + t) * 0.5f;
+        _mx = (_bounds.xMin + _bounds.xMax) * 0.5f; _my = (_bounds.yMin + _bounds.yMax) * 0.5f;
+        _sign = 1f; // 会場は左右を返さない
+        _scale = Math.Max((r - l) / (_bounds.width * HallFill), (t - b) / (_bounds.height * HallFill));
+        if (!_back)
+        {
+            _back = NewSprite(_layer.transform, "hallBack", WhiteSprite(), new Color32(WallRgba[0], WallRgba[1], WallRgba[2], 255));
+            _back.transform.localPosition = FxMath.V3(_mx, _my, FloorZ + 0.01f);
+            _back.transform.localScale = FxMath.V3(_bounds.width, _bounds.height, 1f);
+        }
+        if (!_self)
+        {
+            _self = Object.Instantiate(map.HerePoint, _layer.transform);
+            _self.name = "self";
+            _self.enabled = true;
+        }
+        if (lp && lp.Data != null) PlayerMaterial.SetColors(lp.Data.DefaultOutfit.ColorId, _self);
+        _self.transform.localPosition = FxMath.V3(MapX(me.x), MapY(me.y + 0.3636f), -1f);
+        ShowShipMap(false);
+    }
+
+    private static Annex.Venue _hallVenue;
+    private static int _hallRoom;
+
+    // 会場の床の升。立っている壁の所は、船の設計図と同じく歩けない所として抜く
+    private static void FillHall()
+    {
+        for (int y = 0; y < _hallH; y++)
+            for (int x = 0; x < _hallW; x++)
+            {
+                float px = _hallOrg.x + (x + 0.5f) / HallPpu, py = _hallOrg.y + (y + 0.5f) / HallPpu;
+                _hallOpen[y * _hallW + x] = AnnexWalls.OnFloor(_hallVenue, _hallRoom, px, py) && !AnnexWalls.InWall(px, py) ? (byte)1 : (byte)0;
+            }
+    }
+
+    // 会場の床で壁を立てられない所 (椅子などの物・幕の口の前・儀式をしている人のそば)。立てる時と同じ判定を 0.25 単位ごとに調べる
+    private static void HallFixtures()
+    {
+        const int step = (int)(HallPpu * 0.25f);
+        HallMark(0, 0, _hallW - 1, _hallH - 1, step, false);
+        // 当たり判定に尋ねるのは物のそばだけ (部屋じゅうを尋ねると、広い格納庫で開くたびに固まる)。部屋を囲む線は床の形の側で除いてある
+        float l = _hallOrg.x, b = _hallOrg.y, r = l + _hallW / HallPpu, t = b + _hallH / HallPpu;
+        const float pad = TrickWall.Thickness * 0.5f + 0.05f;
+        foreach (var col in Object.FindObjectsOfType<Collider2D>())
+        {
+            if (!col || !col.enabled) continue;
+            var box = col.bounds;
+            Vector3 lo = box.min, hi = box.max;
+            if (hi.x < l || lo.x > r || hi.y < b || lo.y > t || (hi.x - lo.x) * (hi.y - lo.y) > 40f || !Stops(col)) continue;
+            int x0 = Math.Max(0, (int)((lo.x - pad - l) * HallPpu)) / step * step, y0 = Math.Max(0, (int)((lo.y - pad - b) * HallPpu)) / step * step;
+            HallMark(x0, y0, Math.Min(_hallW - 1, (int)((hi.x + pad - l) * HallPpu)), Math.Min(_hallH - 1, (int)((hi.y + pad - b) * HallPpu)), step, true);
+        }
+    }
+
+    // 升の四角の中で、壁を立てられない所を塗る。physics = 当たり判定まで見る (偽 = 床の決まりだけ)
+    private static void HallMark(int x0, int y0, int x1, int y1, int step, bool physics)
+    {
+        for (int y = y0; y <= y1; y += step)
+            for (int x = x0; x <= x1; x += step)
+            {
+                int k = y * _hallW + x;
+                if (_hallOpen[k] == 0 || _fixture[k] != 0) continue;
+                float px = _hallOrg.x + (x + step * 0.5f) / HallPpu, py = _hallOrg.y + (y + step * 0.5f) / HallPpu;
+                if (physics ? TrickWall.FreeForPushWall(FxMath.V2(px, py)) : AnnexWalls.Buildable(px, py)) continue;
+                for (int yy = y; yy < Math.Min(_hallH, y + step); yy++)
+                    for (int xx = x; xx < Math.Min(_hallW, x + step); xx++) _fixture[yy * _hallW + xx] = 1;
+                _fixtureCount++;
+            }
+    }
+
+    // 船の地図の部屋の名前と自分の印 (会場の設計図の間は隠す)
+    private static void ShowShipMap(bool on)
+    {
+        if (_back) _back.gameObject.SetActive(!on);
+        if (_self) _self.gameObject.SetActive(!on);
+        var now = MapBehaviour.Instance;
+        if (_shipMap && (on || !now || _shipMap.Pointer != now.Pointer))
+        {
+            SetShipMap(_shipMap, true);
+            _shipMap = null;
+        }
+        if (on || !now || _shipMap) return;
+        var n = now.transform.Find("RoomNames (1)");
+        if (!n) n = now.transform.Find("RoomNames");
+        _names = n ? n.gameObject : null;
+        _shipMap = now;
+        SetShipMap(now, false);
+    }
+
+    private static void SetShipMap(MapBehaviour map, bool on)
+    {
+        if (_names) _names.SetActive(on);
+        if (map.HerePoint) map.HerePoint.enabled = on;
+        if (map.taskOverlay) map.taskOverlay.gameObject.SetActive(on);
     }
 
     internal static void OnMapShown(MapBehaviour map, MapOptions opts)
@@ -161,8 +294,8 @@ internal static class ArchitectPlan
         _me = lp ? lp.GetTruePosition() : default;
         float d = Impostor.Architect.Reach * 2f / _scale;
         // マップの外の空間 (会場) の中では、地図の上はつながる入り口の部屋に置く
-        var ringAt = Annex.MapPoint(out var mapAt) ? mapAt : _me;
-        _ring.localPosition = FxMath.V3(ringAt.x * _sign / _scale, ringAt.y / _scale, RingZ);
+        var ringAt = !_hall && Annex.MapPoint(out var mapAt) ? mapAt : _me;
+        _ring.localPosition = FxMath.V3(MapX(ringAt.x), MapY(ringAt.y), RingZ);
         _ring.localScale = FxMath.V3(d, d, 1f);
         _barShown = -1f;
         _nextWater = 0f;
@@ -213,6 +346,7 @@ internal static class ArchitectPlan
             _shown = 0; // 前の層で出していた影の数 (残すと次に開いた時に空の一覧を読む)
             _droneMark = null;
             _droneShown = false;
+            _back = _self = null; // 前の層と一緒に消える (消えるのはコマの終わりなので、この時はまだ生きて見える)
             _layer = new GameObject(LayerName) { layer = map.gameObject.layer };
             _layer.transform.SetParent(parent, false);
             var fgo = new GameObject("floor") { layer = _layer.layer };
@@ -227,11 +361,13 @@ internal static class ArchitectPlan
         }
         _scale = ship.MapScale > 0f ? ship.MapScale : 1f;
         _sign = ship.transform.localScale.x < 0f ? -1f : 1f;
+        _wx = _wy = _mx = _my = 0f;
+        SetHall(map);
         BakeFixtures(); // 家具は壊れることがあるので開くたびに
         BakeFloor();
         _floor.sprite = _sprite;
-        Vector2 org = SolidMap.Org;
-        _floorTf.localPosition = FxMath.V3(org.x * _sign / _scale, org.y / _scale, FloorZ);
+        Vector2 org = GridOrg;
+        _floorTf.localPosition = FxMath.V3(MapX(org.x), MapY(org.y), FloorZ);
         _floorTf.localScale = FxMath.V3(_sign / _scale, 1f / _scale, 1f);
         return true;
     }
@@ -239,7 +375,7 @@ internal static class ArchitectPlan
     // 床の水の絵: 水の格子の升ごとに、浅い水 = 水色・深い水 = 濃い水色・無い所 = 透明 (色は水と同じにしてぼかしの縁を黒くしない)
     private static unsafe void BakeWater()
     {
-        if (!WaterSim.Ready || !_waterSr)
+        if (_hall || !WaterSim.Ready || !_waterSr)
         {
             if (_waterSr) _waterSr.enabled = false;
             _hadWater = false;
@@ -283,7 +419,7 @@ internal static class ArchitectPlan
         _waterSr.sprite = _waterSprite;
         Vector2 org = WaterSim.Origin;
         var tf = _waterSr.transform;
-        tf.localPosition = FxMath.V3(org.x * _sign / _scale, org.y / _scale, WaterZ);
+        tf.localPosition = FxMath.V3(MapX(org.x), MapY(org.y), WaterZ);
         tf.localScale = FxMath.V3(_sign / _scale, 1f / _scale, 1f);
         _waterMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
     }
@@ -299,9 +435,10 @@ internal static class ArchitectPlan
     // 歩ける所 = 青・その縁 = 白・1 単位ごとの方眼・歩ける所の近くの壁 = 紺・それより外は透明 (本編の地図の絵)
     private static unsafe void BakeFloor()
     {
-        int w = SolidMap.W, h = SolidMap.H;
-        var open = SolidMap.OpenCells;
-        _ppu = SolidMap.Ppu;
+        if (_hall) FillHall();
+        int w = GridW, h = GridH;
+        var open = GridOpen;
+        _ppu = GridPpu;
         if (_tex == null || _texW != w || _texH != h)
         {
             if (_sprite) Object.Destroy(_sprite);
@@ -317,7 +454,7 @@ internal static class ArchitectPlan
         var near = NearOpen(open, w, h, band);
         _bakes++;
         int grid = Math.Max(1, (int)MathF.Round(_ppu));
-        var wet = WetRooms(w, h);
+        var wet = _hall ? null : WetRooms(w, h);
         var fix = _fixture != null && _fixture.Length == w * h ? _fixture : null;
         var px = _px;
         for (int y = 0; y < h; y++)
@@ -331,7 +468,7 @@ internal static class ArchitectPlan
                 {
                     bool edge = x == 0 || y == 0 || x == w - 1 || y == h - 1
                         || open[k - 1] == 0 || open[k + 1] == 0 || open[k - w] == 0 || open[k + w] == 0;
-                    bool wr = wet[k] != 0;
+                    bool wr = wet != null && wet[k] != 0;
                     c = edge ? (wr ? WetEdgeRgba : EdgeRgba)
                         : fix != null && fix[k] != 0 ? (((x + y) & 3) == 0 ? FixtureHatchRgba : FixtureRgba)
                         : (x % grid == 0 || y % grid == 0) ? (wr ? WetGridRgba : GridRgba)
@@ -357,16 +494,22 @@ internal static class ArchitectPlan
     // (TrickWall.FreeForPushWall) と同じ物を、当たり判定ごとに 0.125 単位で調べて塗り、壁の厚みの半分だけ太らせる
     private static void BakeFixtures()
     {
-        int w = SolidMap.W, h = SolidMap.H;
+        int w = GridW, h = GridH;
         if (w <= 0 || h <= 0) return;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (_fixture == null || _fixture.Length != w * h) { _fixture = new byte[w * h]; _fixtureGrow = new bool[w * h]; }
         else Array.Clear(_fixture, 0, _fixture.Length);
-        var open = SolidMap.OpenCells;
-        float ppu = SolidMap.Ppu;
-        Vector2 so = SolidMap.Org;
+        var open = GridOpen;
+        float ppu = GridPpu;
+        Vector2 so = GridOrg;
         int step = Math.Max(1, (int)MathF.Round(ppu * 0.125f));
         _fixtureCount = 0;
+        if (_hall)
+        {
+            HallFixtures();
+            _fixtureMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            return;
+        }
         foreach (var col in Object.FindObjectsOfType<Collider2D>())
         {
             if (!col || !col.enabled || !col.gameObject.activeInHierarchy || !Stops(col)) continue;
@@ -485,9 +628,11 @@ internal static class ArchitectPlan
             var sr = Shade(n, map);
             if (!sr) break;
             Vector3 p = pc.transform.position;
-            if (Annex.MapPoint(pc.PlayerId, out var mapAt)) p = mapAt; // マップの外の空間 (会場) の中の人は、つながる入り口の部屋に
-            sr.transform.localPosition = FxMath.V3(p.x * _sign / _scale, p.y / _scale, ShadeZ);
-            if (n >= _shown) sr.gameObject.SetActive(true);
+            // 会場の設計図には、同じ会場の中の人だけ。船の設計図では、会場の中の人はつながる入り口の部屋に
+            if (_hall) { if (p.x < _hallOrg.x || p.y < _hallOrg.y || p.x > _hallOrg.x + _hallW / HallPpu || p.y > _hallOrg.y + _hallH / HallPpu) { sr.gameObject.SetActive(false); continue; } }
+            else if (Annex.MapPoint(pc.PlayerId, out var mapAt)) p = mapAt;
+            sr.transform.localPosition = FxMath.V3(MapX(p.x), MapY(p.y), ShadeZ);
+            sr.gameObject.SetActive(true);
             n++;
         }
         for (int i = n; i < _shown; i++) Shades[i].gameObject.SetActive(false);
@@ -518,8 +663,8 @@ internal static class ArchitectPlan
             NewSprite(_droneMark, "body", sp, DroneColor);
             _droneShown = true;
         }
-        _droneMx = d.X * _sign / _scale;
-        _droneMy = d.Y / _scale;
+        _droneMx = MapX(d.X);
+        _droneMy = MapY(d.Y);
         _droneMark.localPosition = FxMath.V3(_droneMx, _droneMy, DroneZ);
         if (!_droneShown) { _droneMark.gameObject.SetActive(true); _droneShown = true; }
     }
@@ -612,7 +757,7 @@ internal static class ArchitectPlan
         var cam = Camera.main;
         if (!cam) return;
         Vector3 l3 = _layer.transform.InverseTransformPoint(cam.ScreenToWorldPoint(UI.OneFinger.Pos));
-        var w = FxMath.V2(l3.x * _scale * _sign, l3.y * _scale);
+        var w = FxMath.V2(_wx + (l3.x - _mx) * _scale * _sign, _wy + (l3.y - _my) * _scale);
         if (down)
         {
             CancelLine();
@@ -672,7 +817,7 @@ internal static class ArchitectPlan
     // 線の 1 区間 = 白い 1 画素の絵を長さと太さに伸ばして回した板 (地図の座標で置く)
     private static void AddSeg(Vector2 a, Vector2 b)
     {
-        float ax = a.x * _sign / _scale, ay = a.y / _scale, bx = b.x * _sign / _scale, by = b.y / _scale;
+        float ax = MapX(a.x), ay = MapY(a.y), bx = MapX(b.x), by = MapY(b.y);
         SpriteRenderer sr;
         if (_segsUsed < Segs.Count) sr = Segs[_segsUsed];
         else { sr = NewSprite(_ink, "seg", WhiteSprite(), InkColor); Segs.Add(sr); }

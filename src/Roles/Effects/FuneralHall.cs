@@ -125,7 +125,7 @@ internal static partial class FuneralHall
         {
             HalfW = 4.5f + Stub + 0.5f, HalfH = 3.25f + Stub + 0.5f,
             FloorW = R - L, FloorH = T - B,
-            Vision = 0.75f, Build = build, View = View, HoldsCritical = true,
+            Vision = 0.75f, Builds = true, BuildAt = BuildAt, Build = build, View = View, HoldsCritical = true,
             OpenSeconds = OpenSeconds, CloseSeconds = CloseSeconds, CloseReturn = CloseReturn,
             Reveal = Reveal, Frame = Frame, Passed = Passed, Damaged = OnDamaged, Cut = true, CutIn = "hall_form", CutOut = "hall_melt",
             Place = AnnexPlaces.Hall,
@@ -134,6 +134,17 @@ internal static partial class FuneralHall
         venue.Rooms = new Vector2[] { default, new Vector2(EmptyDx, 0f) };
         PlaceVenue(venue);
         return venue;
+    }
+
+    // 仕掛け壁と設計台を立てられる床か: 部屋の床から、祭壇・棺・焼香台の上を除く (当たりは縁の線だけなので、中は当たり判定では分からない)
+    private static bool BuildAt(float x, float y)
+    {
+        x -= Cx; y -= Cy;
+        if (x > EmptyDx * 0.5f) x -= EmptyDx;
+        if (x <= L || x >= R || y <= B || y >= T) return false;
+        if (x > AltarL && x < AltarR && y > AltarB) return false;
+        if (x > CoffinL && x < CoffinR && y > CoffinB) return false;
+        return !(x > CenserL && x < CenserR && y > CenserB);
     }
 
     // 外枠の中心と向きごとの口を、今のマップの置き場へ

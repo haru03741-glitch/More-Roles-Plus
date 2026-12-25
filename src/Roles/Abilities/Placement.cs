@@ -21,6 +21,8 @@ public sealed class PlaceSpec
     public Vector4? ArtBox { get; init; }
     // 今は置く能力か (null = いつも)。false の間は普通の押し (OnUse) になる (置き終わった後に片付けへ切り替わる能力)
     public Func<bool> When { get; init; }
+    // 船をスケルドへ替えている間も置ける物か (戻る時に、持ち主の役職が片付ける)
+    public bool Away { get; init; }
     // 床の上で物が占める半径 (壁・端末・人との間を見る)
     public float Radius { get; init; } = 0.3f;
     // 置ける所か (足元, 置く点)。理由を返す (よければ null)。null = 決まった見方 (Placement.Why)
@@ -85,6 +87,9 @@ internal static class Placement
         _valid = (LastWhy = Why(a, lp.GetTruePosition(), _at)) == null;
         if (!_valid)
         {
+            // 葬儀場などの中では、どこへ向けても置けない物がある。向きを変えて探し続けないよう、訳を伝える
+            Vector2 me = lp.GetTruePosition();
+            if (Annex.InArea(me.x, me.y) && a.Role is not Impostor.Architect) { Cancel(); PortKit.Notice(new Text("Placement.NoAnnex").ToString()); return false; }
             _flashUntil = Time.time + 0.35f;
             Paint();
             return false;

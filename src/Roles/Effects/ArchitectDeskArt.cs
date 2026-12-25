@@ -17,6 +17,10 @@ internal static class ArchitectDeskArt
         public GameObject Root;
         public int Hits;       // ハンマーで叩かれた回数 (全員が控える)
         public bool Broken;    // 壊れた (番号は電文が指すので一覧からは外さない)
+        public bool Annex;     // マップの外の空間の中に置いた (空間が閉じると消える)
+        public bool SeenOpen;  // 置いてから、その空間が開いているのをこの端末で見た
+        public bool Melted;    // 空間と一緒に消えた (置ける数に数えない)
+        public bool Away;      // 船をスケルドへ替えている間に、その船に置いた (元のマップへ戻ると消える)
     }
 
     // 絵の範囲 (床の点が原点・単位は世界の長さ)。絵は 1 単位 200px で、この範囲ちょうどの大きさ
@@ -170,6 +174,20 @@ internal static class ArchitectDeskArt
         BreakNoise.PlayAt("noise_hit_metal", h.X, h.Y + 0.4f, 9f, 5f, 0.9f, FxMath.Range(0.8f, 0.9f));
     }
 
+    // 会場と一緒に消える: 升に割れて崩れ、床に呑まれる
+    internal static void Melt(Handle h)
+    {
+        if (h == null || h.Broken) return;
+        h.Broken = true;
+        Live.Remove(h);
+        if (!h.Root) return;
+        UnityEngine.Object.Destroy(h.Root);
+        h.Root = null;
+        var parts = new List<(Sprite Sp, Vector2 At, float FloorY)>(Cols * Rows);
+        foreach (var (sp, lx, ly) in Pieces()) if (sp) parts.Add((sp, FxMath.V2(h.X + lx, h.Y + ly), h.Y));
+        AnnexWalls.Scatter(parts, 0f, -1f);
+    }
+
     private const float TiltPerHit = 2.5f;    // 叩かれた回数ごとに傾く角度
     private const int Cols = 3, Rows = 3, BreakSparks = 8;
     private static (Sprite Sp, float Lx, float Ly)[] _pieces;
@@ -200,8 +218,10 @@ internal static class ArchitectDeskArt
     {
         var ship = ShipStatus.Instance;
         if (!ship || !GameClock.ShipAlive) return null;
-        if (_gen == GameClock.ShipGen && _container) return _container;
-        Live.Clear();
+        // 船を替えている間は、替えた船の側に入れ物を持つ (元の船の子にすると、船ごと隠れる)
+        bool same = _gen == GameClock.ShipGen;
+        if (same && _container && _container.transform.parent == ship.transform) return _container;
+        if (!same) Live.Clear();
         _container = new GameObject("MrpArchitectDesks");
         _container.transform.SetParent(ship.transform, false);
         Vector3 ls = ship.transform.lossyScale;

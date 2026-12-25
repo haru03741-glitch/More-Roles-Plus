@@ -110,6 +110,7 @@ public sealed partial class Architect : RoleBase
         public Vector2 At;
         public float Length, Since;
         public byte Owner;
+        public bool Away; // 替えた船に立てた壁
     }
     private static readonly List<Built> Walls = new();
     private static bool _listening;
@@ -175,6 +176,7 @@ public sealed partial class Architect : RoleBase
                 Radius = ArchitectDeskArt.FootHalfW,
                 Check = (feet, at) => Spot(feet.x, feet.y, at.x, at.y) ?? TooClose(at.x, at.y),
                 OnPlace = PlaceAt,
+                Away = true,
             },
         });
         _plan = AddAbility(new Ability(new Text("Architect.Plan"), "blueprint")
@@ -253,7 +255,7 @@ public sealed partial class Architect : RoleBase
             if (a.IsLocal) a._gauge.Value = MathF.Max(0f, a._gauge.Value - MathF.Max(0f, length - Joint));
         }
         a.DroneTo(at.x, at.y);
-        var built = new Built { Name = name, At = at, Length = length, Since = Time.time, Owner = a.PlayerId };
+        var built = new Built { Name = name, At = at, Length = length, Since = Time.time, Owner = a.PlayerId, Away = Flight.ShipSwap.Active };
         Walls.Add(built);
         Rewind.Undo(_ => Walls.Remove(built)); // 立つ前へ戻ると壁は消える
     }
@@ -276,12 +278,12 @@ public sealed partial class Architect : RoleBase
         if (IsLocal) ArchitectPlan.MarkDirty();
         if (e.PlayerId == PlayerId && e.Kind == DamageKind.Water) DroneTo(e.Position.x, e.Position.y);
         // 爆発が台に掛かると壊れる。地形の結果と同じ順に全員の端末へ届くので、全員が同じ台を壊す
-        if (e.Kind != DamageKind.Explosion || e.Radius <= 0f || Flight.ShipSwap.Active) return;
+        if (e.Kind != DamageKind.Explosion || e.Radius <= 0f) return;
         Vector2 c = e.Position;
         for (int i = 0; i < _desks.Count; i++)
         {
             var d = _desks[i];
-            if (d.Broken) continue;
+            if (!Here(d)) continue;
             Vector2 q = ClosestOnFoot(d, c.x, c.y);
             float dx = q.x - c.x, dy = q.y - c.y;
             if (dx * dx + dy * dy > e.Radius * e.Radius) continue;
@@ -387,7 +389,7 @@ public sealed partial class Architect : RoleBase
         desk = -1;
         var lp = PlayerControl.LocalPlayer;
         if (!lp || lp.Data == null || lp.Data.IsDead || !lp.CanMove || lp.inVent || lp.onLadder || lp.inMovingPlat) return false;
-        if (MeetingHud.Instance || ArchitectPlan.IsOpen || Flight.ShipSwap.Active) return false; // 設計台は元のマップに残っている
+        if (MeetingHud.Instance || ArchitectPlan.IsOpen) return false;
         Vector2 me = lp.GetTruePosition();
         float bestD = float.MaxValue;
         foreach (var a in All)
@@ -513,14 +515,13 @@ public sealed partial class Architect : RoleBase
     internal static bool HammerTarget(Vector2 at, Vector2 aim, float maxDist, out byte owner, out byte desk, out Vector2 face, out Vector2 toward)
     {
         owner = 0; desk = 0; face = toward = default;
-        if (Flight.ShipSwap.Active) return false;
         float best = float.MaxValue;
         foreach (var a in All)
         {
             for (int i = 0; i < a._desks.Count; i++)
             {
                 var d = a._desks[i];
-                if (d.Broken) continue;
+                if (!Here(d)) continue;
                 Vector2 q = ClosestOnFoot(d, at.x, at.y);
                 float dx = q.x - at.x, dy = q.y - at.y, len = MathF.Sqrt(dx * dx + dy * dy);
                 if (len < 1e-3f || len > maxDist || len >= best || (dx * aim.x + dy * aim.y) < 0.5f * len) continue;
@@ -551,7 +552,7 @@ public sealed partial class Architect : RoleBase
         for (int i = 1; i < n; i++)
         {
             float t = i / (float)n;
-            if (SolidMap.Solid(ax + dx * t, ay + dy * t)) return false;
+            if (TrickWall.Solid(ax + dx * t, ay + dy * t)) return false;
         }
         return true;
     }
@@ -599,6 +600,7 @@ public sealed partial class Architect : RoleBase
         var wasRot = d.Root ? d.Root.transform.rotation : Quaternion.identity;
         Rewind.Undo(_ =>
         {
+            if (d.Melted) return; // 空間と一緒に消えた台は、置いた所ごと無い
             if (d.Broken) { ArchitectDeskArt.Unbreak(d, wasHits, wasRot); AddBody(d); RefreshDrone(); if (IsLocal) ArchitectPlan.MarkDirty(); }
             else ArchitectDeskArt.Unhit(d, wasHits, wasRot);
         });
@@ -607,10 +609,23 @@ public sealed partial class Architect : RoleBase
     // 全員: 台が壊れた。使っていた人は降ろされる (dir = 欠片が飛ぶ向き・home = 壊した側の床の点)
     private void BreakDesk(byte desk, Vector2 dir, Vector2 home, ushort seed)
     {
-        DropBody(_desks[desk]);
         var h = _desks[desk];
-        var sweep = TerrainUndo.Own(() => ArchitectDeskArt.Break(h, dir, home, seed));
-        if (sweep != null) Rewind.Undo(_ => sweep()); // 壊れる前へ戻ると、破片も床に残らない
+        LeaveDesk(desk);
+        // 会場の中の破片は、会場と一緒に消える物にする (船の瓦礫は床に残る)
+        if (h.Annex) ArchitectDeskArt.Melt(h);
+        else
+        {
+            var sweep = TerrainUndo.Own(() => ArchitectDeskArt.Break(h, dir, home, seed));
+            if (sweep != null) Rewind.Undo(_ => sweep()); // 壊れる前へ戻ると、破片も床に残らない
+        }
+        RefreshDrone();
+        if (IsLocal) ArchitectPlan.MarkDirty();
+    }
+
+    // 全員: 台が無くなる。使っていた人の設計図は閉じる
+    private void LeaveDesk(byte desk)
+    {
+        DropBody(_desks[desk]);
         if (_openDesk == desk)
         {
             if (IsLocal && ArchitectPlan.Owner == this) ArchitectPlan.Close(); // 閉じた知らせは SyncPlan が配る
@@ -618,8 +633,6 @@ public sealed partial class Architect : RoleBase
         }
         // 借りた人は設計図を閉じるだけ。離し終えた線の壁は立て終えてから BorrowTick がやめたと配る (それまで壁の許可は貸したまま)
         if (_userDesk == desk && _user == LocalId && ArchitectPlan.Owner == this) ArchitectPlan.Close();
-        RefreshDrone();
-        if (IsLocal) ArchitectPlan.MarkDirty();
     }
 
     private bool PlaceAt(Vector2 at)
@@ -633,10 +646,10 @@ public sealed partial class Architect : RoleBase
     // ほかの台に近すぎる (受け手も同じ幅で断る)
     private string TooClose(float x, float y)
     {
-        if (_desks.Count >= DeskCount) return "no desks left";
+        if (DesksOut >= DeskCount) return "no desks left";
         foreach (var d in _desks)
         {
-            if (d.Broken) continue;
+            if (!Here(d)) continue;
             float dx = x - d.X, dy = y - d.Y;
             if (dx * dx + dy * dy < MinGap * MinGap) return "too close";
         }
@@ -645,7 +658,8 @@ public sealed partial class Architect : RoleBase
 
     private static string Spot(float mx, float my, float x, float y)
     {
-        if (Crew.PortalMaker.NearFixture(FxMath.V2(x, y))) return "fixture";
+        // 会場の中は船の歩ける所の地図の外なので、物の近さは下の Blocked だけで見る
+        if (!Annex.InArea(x, y) && Crew.PortalMaker.NearFixture(FxMath.V2(x, y))) return "fixture";
         if (!Reachable(mx, my, x, y + ArchitectDeskArt.FootFront)) return "behind a wall";
         return Blocked(x, y);
     }
@@ -657,16 +671,17 @@ public sealed partial class Architect : RoleBase
         float dx = tx - mx, dy = ty - my, len = MathF.Sqrt(dx * dx + dy * dy);
         const float skip = 0.3f, step = 0.1f;
         for (float d = skip; d < len; d += step)
-            if (SolidMap.Solid(mx + dx * d / len, my + dy * d / len)) return false;
+            if (TrickWall.Solid(mx + dx * d / len, my + dy * d / len)) return false;
         return true;
     }
 
     private bool TryAdd(float x, float y)
     {
-        if (_desks.Count >= DeskCount || !float.IsFinite(x) || !float.IsFinite(y)) return false;
+        MeltDesks(); // 空間が閉じてすぐ置き直した時に、消えた台を数えて断らない (断ると台の番号が端末でずれる)
+        if (DesksOut >= DeskCount || !float.IsFinite(x) || !float.IsFinite(y)) return false;
         foreach (var d in _desks)
         {
-            if (d.Broken) continue;
+            if (!Here(d)) continue;
             float dx = x - d.X, dy = y - d.Y;
             if (dx * dx + dy * dy < MinGap * MinGap) return false;
         }
@@ -674,6 +689,8 @@ public sealed partial class Architect : RoleBase
         Fx.Hearing.At("architect_desk", x, y, 9f, 0.8f, null, Fx.Ears.All, FxMath.Range(0.96f, 1.04f));
         var h = ArchitectDeskArt.Place(x, y);
         if (h == null) return false;
+        h.Annex = Annex.InArea(x, y);
+        h.Away = Flight.ShipSwap.Active;
         _desks.Add(h);
         AddBody(h);
         // 置く前へ戻ると台は無くなる (台の番号は電文が指すので、いちばん後ろの物だけを外す。取り消しは新しい順なので必ず後ろから)
@@ -726,7 +743,7 @@ public sealed partial class Architect : RoleBase
         for (float d = GapStep; d <= PassGap + 1e-4f; d += GapStep)
         {
             float px = x + dx * d, py = y + dy * d;
-            if (SolidMap.Solid(px, py)) return d - GapStep;
+            if (TrickWall.Solid(px, py)) return d - GapStep;
             foreach (var col in Physics2D.OverlapCircleAll(FxMath.V2(px, py), 0.02f, BlockMask))
                 if (col && !col.isTrigger) return d - GapStep;
         }
@@ -748,9 +765,10 @@ public sealed partial class Architect : RoleBase
         if (me.y - b < best) { best = me.y - b; tx = me.x; ty = b - 0.05f; }
         if (t - me.y < best) { tx = me.x; ty = t + 0.05f; }
         // 出す先に壁・別の台・瓦礫・家具があれば、その近くの空いた所へ (この台の中は当たり判定があるので選ばれない)
-        if (SolidMap.Ensure() && SolidMap.Valid && !StandSpot.Open(FxMath.V2(tx, ty)))
+        bool annex = Annex.InArea(me.x, me.y); // マップの外の空間は歩ける所の地図に無い
+        if (annex || SolidMap.Ensure() && SolidMap.Valid && !StandSpot.Open(FxMath.V2(tx, ty)))
         {
-            if (!StandSpot.TryNear(FxMath.V2(tx, ty), 1.5f, out var open)) return;
+            if (!(annex ? AnnexWalls.TryStand(FxMath.V2(tx, ty), 1.5f, out var open) : StandSpot.TryNear(FxMath.V2(tx, ty), 1.5f, out open))) return;
             tx = open.x; ty = open.y;
         }
         var root = lp.transform.position;
@@ -765,7 +783,7 @@ public sealed partial class Architect : RoleBase
         float bestD = float.MaxValue;
         foreach (var d in _desks)
         {
-            if (d.Broken) continue;
+            if (!Here(d)) continue;
             float dx = px - d.X, dy = py - d.Y;
             if (MathF.Abs(dx) > UseHalfW || dy > UseBack || dy < -UseFront) continue;
             float dd = dx * dx + dy * dy;
@@ -777,7 +795,7 @@ public sealed partial class Architect : RoleBase
     private bool CanPlan(PlayerControl lp)
     {
         if (!lp || lp.Data == null || lp.Data.IsDead || !lp.CanMove || lp.inVent || lp.onLadder || lp.inMovingPlat) return false;
-        if (MeetingHud.Instance || ArchitectPlan.IsOpen || Flight.ShipSwap.Active) return false; // 設計台は元のマップに残っている
+        if (MeetingHud.Instance || ArchitectPlan.IsOpen) return false;
         Vector2 me = lp.GetTruePosition();
         return DeskInReach(me.x, me.y) != null;
     }
@@ -906,11 +924,13 @@ public sealed partial class Architect : RoleBase
         if (_queue.Count == 0 || Time.time < _nextBuild) return;
         var w = _queue.Dequeue();
         _nextBuild = Time.time + BuildGap;
-        var res = TerrainApi.PushWall(w.At, w.Dir, w.Len);
-        if (res.Ok) { _built++; return; }
+        bool annex = Annex.InArea(w.At.x, w.At.y);
+        var res = annex ? default : TerrainApi.PushWall(w.At, w.Dir, w.Len);
+        string no = annex ? AnnexWalls.Ask(PlayerId, w.At, w.Dir, w.Len) : res.Ok ? null : res.Why;
+        if (no == null) { _built++; return; }
         _refused++;
         _gauge.Value = Math.Min(GaugeLength, _gauge.Value + Math.Max(0f, w.Len - Joint));
-        Plugin.Logger.LogInfo($"Architect: wall refused {res.Why}");
+        Plugin.Logger.LogInfo($"Architect: wall refused {no}");
     }
 
     public override void OnFixedUpdate()
@@ -921,6 +941,7 @@ public sealed partial class Architect : RoleBase
         if (++_hostCheck >= HostEvery)
         {
             _hostCheck = 0;
+            MeltDesks();
             if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) CrumbleOld();
             // 持ち主が抜けると閉じた知らせが来ないので、他の端末は自分でドローンを降ろす
             if (!IsLocal && _openDesk >= 0)
@@ -954,15 +975,67 @@ public sealed partial class Architect : RoleBase
         if (shown != _shownGauge) { _shownGauge = shown; b.SetUses(shown); }
     }
 
+    // 今いる船に立っている台か (船を替えている間、元のマップの台はそこに無い)
+    private static bool Here(ArchitectDeskArt.Handle d) => !d.Broken && d.Away == Flight.ShipSwap.Active;
+
+    // 使える (空間と一緒に消えていない) 設計台の数
+    private int DesksOut
+    {
+        get
+        {
+            int n = 0;
+            foreach (var d in _desks) if (!d.Melted) n++;
+            return n;
+        }
+    }
+
+    // 全員: 会場の中に置いた設計台は、会場が閉じると一緒に消える。置ける回数は持ち主へ戻る
+    private void MeltDesks()
+    {
+        for (int i = 0; i < _desks.Count; i++)
+        {
+            var d = _desks[i];
+            // 格納庫は端末ごとに少しずれて開く。まだ開いていない端末で、届いたばかりの台を消さない
+            if (d.Annex && !d.SeenOpen) { if (Annex.Open) d.SeenOpen = true; else if (!d.Away || Flight.ShipSwap.Active) continue; }
+            if (d.Melted || !(d.Annex && !Annex.Open) && !(d.Away && !Flight.ShipSwap.Active)) continue;
+            d.Melted = true;
+            if (d.Broken) continue; // 壊された分は戻らない (船の台と同じ)
+            LeaveDesk((byte)i);
+            // 元のマップへ戻った時は、台のあった船ごと消えている
+            if (d.Away && !Flight.ShipSwap.Active) { ArchitectDeskArt.Remove(d); d.Broken = true; }
+            else ArchitectDeskArt.Melt(d);
+            RefreshDrone();
+            var a = IsLocal && Abilities.Count > 0 ? Abilities[0] : null;
+            if (a != null && a.UsesLeft >= 0) a.RestoreUses(Math.Min(a.UsesLeft + 1, (int)DeskCount));
+        }
+    }
+
+    // 全員: 会場の中に壁が立った (owner = 台の構築士・actor = 線を引いた人)
+    internal static void OnAnnexWall(byte owner, byte actor, Vector2 at, float length)
+    {
+        ArchitectPlan.MarkDirty();
+        if (RoleState.Of(owner) is not Architect a) return;
+        if (actor != owner)
+        {
+            a._lent++;
+            if (a.IsLocal) a._gauge.Value = MathF.Max(0f, a._gauge.Value - MathF.Max(0f, length - Joint));
+        }
+        a.DroneTo(at.x, at.y);
+    }
+
+    internal static void PlanDirty() => ArchitectPlan.MarkDirty();
+
     // ホスト: この構築士の壁で、立ってから時間が経った物を崩す (先に壊れていれば崩す依頼は何もしない)
     private void CrumbleOld()
     {
-        // 船を替えている間は壁が今の船に無い (壊れたと見て忘れると、戻った後に崩れなくなる)
-        if (_wallsGen != GameClock.ShipGen || Walls.Count == 0 || MeetingHud.Instance || Flight.ShipSwap.Active) return;
+        if (_wallsGen != GameClock.ShipGen || Walls.Count == 0 || MeetingHud.Instance) return;
+        bool away = Flight.ShipSwap.Active;
         float now = Time.time, life = WallLife;
         for (int i = Walls.Count - 1; i >= 0; i--)
         {
             var w = Walls[i];
+            // 元のマップの壁は、船を替えている間は今の船に無い (壊れたと見て忘れると、戻った後に崩れなくなる)
+            if (w.Away != away) { if (w.Away) Forget(i); continue; }
             if (w.Owner != PlayerId || now - w.Since < life) continue;
             // 先に壊れた壁は忘れる。崩れの依頼は真ん中の点の物に当たるので、別の壁が真ん中に重なっている間は次の周期に回す
             if (!BreakableProps.Intact(w.Name)) { Forget(i); continue; }
@@ -982,7 +1055,7 @@ public sealed partial class Architect : RoleBase
     {
         var sb = new System.Text.StringBuilder($"desks={_desks.Count}/{(int)DeskCount} gauge={_gauge.Value:0.0}/{(float)GaugeLength:0} queue={_queue.Count} built={_built} refused={_refused} walls={Walls.Count} pipes={_pipes} pipe={_lastPipe} desk={_lastDesk} picked={_picked} user={(_user == NoUser ? "-" : _user.ToString())}@{_userDesk} lent={_lent} drone={(_drone == null ? "-" : _drone.Describe())} plan={ArchitectPlan.Describe()}");
         foreach (var d in _desks) sb.Append($" ({d.X:0.00},{d.Y:0.00}{(d.Broken ? " broken" : d.Hits > 0 ? $" hits={d.Hits}" : "")})");
-        sb.Append(" rubble=").Append(RubbleBlocks.DescribeKept());
+        sb.Append(' ').Append(AnnexWalls.Stat()).Append(" rubble=").Append(RubbleBlocks.DescribeKept());
         return sb.ToString();
     }
 
