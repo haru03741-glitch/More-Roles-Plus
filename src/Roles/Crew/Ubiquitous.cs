@@ -269,6 +269,12 @@ public sealed partial class Ubiquitous : RoleBase
 
     public override void OnFixedUpdate()
     {
+        // 会場の中で呼んだドローンは、幕が閉じたら消す (何も無い所に残り、操作すると暗闇だけが映る)
+        if (_drone && Driven && !Annex.Busy && !RewindPlayback.Active && Annex.InArea(_drone.transform.position.x, _drone.transform.position.y))
+        {
+            if (_operate != null && _operate.InEffect) _operate.EndEffect();
+            DestroyDrone(true);
+        }
         if (!IsLocal) { SeenTick(); return; }
         if (RewindPlayback.Active) return; // 逆再生の間は止める (見えるのは録画の逆再生)
         if (_drone && !PortKit.Alive(Player)) DestroyDrone();
@@ -394,6 +400,7 @@ public sealed partial class Ubiquitous : RoleBase
         byte yaw = (byte)DroneArt.YawIndex(_yaw);
         DestroyDrone();
         Follow(null);
+        if (Annex.InArea(at.x, at.y)) return; // 会場は会議で消えるので、そこには残さない
         IdleCall.Send((at, yaw));
         AddIdle(Player, at, yaw);
     }
