@@ -4,24 +4,21 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Flight;
 
-// 3D の戦いの間、2D の船内にいる人の画面: 船の動きに合わせて世界が傾いて揺れ、衝撃で震え、灯りが落ちかけ、天井から欠片と粉が落ち、
+// 3D の戦いの間、2D の船内にいる人の画面: 船の動きに合わせて世界が傾いて揺れ、衝撃で震え、天井から欠片と粉が落ち、
 // 立っている人がよろける。船の外に足した部屋 (格納庫など) にいる人も同じ。位置・当たり・通信には触らない。
-// 本編の設定の「画面の揺れ」を切っている人には動く物を何も出さず、音と、地形に残る床や壁のひびだけにする
+// 本編の設定の「画面の揺れ」を切っている人には動く物を何も出さず、音と、地形に残る床や壁のひびだけにする。
+// 灯りは ShipLamps
 internal static class ShipSway
 {
     private const float ShiftPer = 0.55f, TiltPer = 4f, TiltMax = 5.5f; // 曲がった時に押される分 (力 1 あたり)
     private const float RumbleFrom = 0.25f, RumblePer = 1.6f, RumbleMax = 1.2f; // 誰かが舵を切っている間の細かい振動 (出始める力・効き・上限)
     private const float ChipFrom = 0.08f, ChipGap = 0.5f;               // 弾で削られた音を鳴らす強さと間
-    private const float BlackZ = -60f;          // HUD の字より奥・世界より手前
     private const float StaggerPower = 0.62f, StaggerGap = 3.2f;
 
     private static FollowerCamera _follow;
     private static bool _tilted, _shakeOk;
     private static int _gen = -1;
-    private static GameObject _dark;
-    private static SpriteRenderer _darkSr;
-    private static Sprite _white;
-    private static float _darkA, _creakAt, _staggerAt, _checkAt, _dropAt, _chipAt;
+    private static float _creakAt, _staggerAt, _checkAt, _dropAt, _chipAt, _groanAt;
     private static readonly List<byte> Braced = new();
     private static bool _hooked;
 
@@ -30,10 +27,6 @@ internal static class ShipSway
         if (_tilted && _follow && !ShipLurch.On) _follow.transform.localRotation = Quaternion.identity;
         _tilted = false;
         _follow = null;
-        if (_dark) Object.Destroy(_dark);
-        _dark = null;
-        _darkSr = null;
-        _darkA = 0f;
         Braced.Clear();
         HullDust.Tick(true);
         Terrain.StrainCracks.SetLoad(0f, 0f, 0f);
@@ -42,7 +35,8 @@ internal static class ShipSway
     // 動く物を出してよいか (本編の設定の「画面の揺れ」)
     internal static bool Moves => _shakeOk;
 
-    private static bool Shown => Battle.Active && !Arena.Active && !MeetingHud.Instance && !ShipLurch.On && !FilmKit.On && !Roles.RewindPlayback.Active;
+    private static bool Shown => Battle.Active && Visible;
+    private static bool Visible => !Arena.Active && !MeetingHud.Instance && !ShipLurch.On && !FilmKit.On && !Roles.RewindPlayback.Active;
 
     // 毎フレーム (本編のカメラが人に付いた後)
     internal static void LateTick()
@@ -52,8 +46,6 @@ internal static class ShipSway
         {
             Plugin.Logger.LogError($"[ShipSway] {e}");
             _follow = null;
-            _dark = null;
-            _darkSr = null;
         }
     }
 
@@ -66,6 +58,7 @@ internal static class ShipSway
         Hangar.LobbyTick(dt);
         MapMelt.LateTick(dt);
         SkeldDock.LateTick(dt);
+        ShipLamps.Tick(dt, Visible);
         bool was = ShipMotion.On;
         ShipMotion.Tick(Time.deltaTime);
         if (!ShipMotion.On) { if (was || _tilted) Reset(); if (HullDust.Any) HullDust.Tick(); return; }
@@ -79,7 +72,7 @@ internal static class ShipSway
             FreeMovers();
         }
         if (HullDust.Any) HullDust.Tick();
-        if (!Shown || _gen != Terrain.GameClock.TerrainGen) { if (_tilted || _dark) Reset(); _gen = Terrain.GameClock.TerrainGen; if (!Shown) return; }
+        if (!Shown || _gen != Terrain.GameClock.TerrainGen) { if (_tilted) Reset(); _gen = Terrain.GameClock.TerrainGen; if (!Shown) return; }
         if (!_follow)
         {
             var hud = Vanilla.Hud;
@@ -108,44 +101,24 @@ internal static class ShipSway
             }
         }
         else if (_tilted) { _follow.transform.localRotation = Quaternion.identity; _tilted = false; }
-        Dim(_shakeOk ? shake : 0f, t);
         // 力が掛かっている間、船体が鳴る (掛かるほど間が詰まる)。大きく傾いた時は粉もこぼれる
         if (t >= _creakAt && ShipMotion.Load > 0.45f)
         {
             _creakAt = t + FxMath.Range(1.5f, 3.4f) / (0.6f + ShipMotion.Load);
             Hearing.Self(FxMath.Value < 0.5f ? "strain_creak_1" : "strain_creak_2", FxMath.Min(0.62f, 0.2f + 0.34f * ShipMotion.Load), FxMath.Range(0.9f, 1.08f));
         }
+        // 遠くで化物が船体を軋ませる低い唸り。警報を鳴らし続ける代わりに、間を空けて襲われていることを思い出させる
+        if (!was) _groanAt = t + FxMath.Range(5f, 8f);
+        else if (t >= _groanAt)
+        {
+            _groanAt = t + FxMath.Range(9f, 16f);
+            if (!Hide.Hidden) Hearing.Self("hull_groan", FxMath.Range(0.16f, 0.26f), FxMath.Range(0.62f, 0.78f));
+        }
         if (t >= _dropAt && ShipMotion.Load > 0.8f)
         {
             _dropAt = t + FxMath.Range(0.8f, 1.6f);
             Drop(0.12f, 0);
         }
-    }
-
-    // 灯り: 衝撃の強さに合わせて不規則に落ちかける
-    private static void Dim(float shake, float t)
-    {
-        float n = FxMath.Sin(t * 31f) * FxMath.Sin(t * 13.7f + 2f) + 0.4f * FxMath.Sin(t * 57f);
-        float a = shake > 0.3f ? FxMath.Min(0.5f, (shake - 0.3f) * (n > 0.3f ? 0.62f : 0.16f)) : 0f;
-        if (a < 0.004f && _darkA < 0.004f) return;
-        if (!_dark && !MakeDark()) return;
-        _darkA = a;
-        _darkSr.color = FxMath.Rgba(0f, 0f, 0f, a);
-    }
-
-    private static bool MakeDark()
-    {
-        var hud = Vanilla.Hud;
-        _dark = hud ? Roles.FxRoot.NewHud("MrpShipSwayDark") : null;
-        if (!_dark) return false;
-        _dark.transform.localPosition = FxMath.V3(0f, 0f, BlackZ);
-        _darkSr = _dark.AddComponent<SpriteRenderer>();
-        if (!_white) _white = FxSprites.Rect(4, 4, (_, _) => 1f, "MrpShipSwayWhite");
-        _darkSr.sprite = _white;
-        float h = hud.UICamera ? hud.UICamera.orthographicSize * 2f : 6f, aspect = hud.UICamera ? hud.UICamera.aspect : 1.78f;
-        var b = _white.bounds.size;
-        _dark.transform.localScale = FxMath.V3((h * aspect + 1f) / b.x, (h + 1f) / b.y, 1f);
-        return true;
     }
 
     // 衝撃が来た (全員の端末で。強さは 0〜1 ほど)
@@ -155,6 +128,7 @@ internal static class ShipSway
         _chipAt = Time.time + ChipGap;
         Hearing.Self(power > 0.5f ? "strain_slam" : "strain_knock", FxMath.Min(0.85f, 0.25f + 0.6f * power), FxMath.Range(0.93f, 1.07f));
         Drop(power, power > 0.45f ? 1 + (int)(power * 2f) : 0);
+        if (_shakeOk) ShipLamps.Hit(power);
         if (_shakeOk && power >= StaggerPower && Time.time >= _staggerAt) Stagger();
     }
 
@@ -213,5 +187,5 @@ internal static class ShipSway
         }
     }
 
-    internal static string Stat() => $"sway(shown={Shown} tilt={_tilted} braced={Braced.Count} added={Last.x:0.000},{Last.y:0.000} moved={DbgMoved.x:0.000},{DbgMoved.y:0.000}) {ShipMotion.Stat()}";
+    internal static string Stat() => $"sway(shown={Shown} tilt={_tilted} braced={Braced.Count} added={Last.x:0.000},{Last.y:0.000} moved={DbgMoved.x:0.000},{DbgMoved.y:0.000}) {ShipLamps.Stat()} {ShipMotion.Stat()}";
 }

@@ -68,6 +68,12 @@ internal static class Battle
     private static float _savedArena, _savedBoltLife;
     private static bool _inArena; // 自分がこの戦いで 3D に入っている
     private static double _alarmAt;
+    private const int AlarmTimes = 3;
+    private static int _alarms;          // これから鳴らす警報の残り
+    private static bool _alarmFlash;     // 次の 1 回は画面も赤く光らせる (始まりの合図)
+    // 残りわずか (短い戦いでは全体の 3 割)
+    internal static float LateSec => System.Math.Min(20f, _sec * 0.3f);
+    internal static bool Late { get; private set; }
     private static readonly Color AlarmRed = new(1f, 0f, 0f, 0.37254903f); // 本編の原子炉の点滅と同じ色
     private const string HuskKey = "BattleHusk", StunKey = "BattleStun";
 
@@ -846,6 +852,9 @@ internal static class Battle
         _emptyAt = FlightWire.Mono() + DrainGrace;
         Plugin.Logger.LogInfo($"battle: start abyss={abyss} sec={sec}");
         _alarmAt = 0;
+        _alarms = AlarmTimes;
+        _alarmFlash = true;
+        Late = false;
         var lp = PlayerControl.LocalPlayer;
         PortKit.Notice(StartText(lp));
         if (lp && lp.PlayerId == abyss)
@@ -1004,15 +1013,21 @@ internal static class Battle
         Rules.GameRules.ShowReport();
     }
 
-    // 全員: 1 秒ごとに原子炉と同じ赤い点滅と警報音 (本編の点滅は原子炉が止まっていると続かないので自分で回す)。
+    // 全員: 始まりと残りわずかになった時に、原子炉と同じ警報音を数回だけ鳴らす。赤く光るのは始まりの 1 回だけ
+    // (戦いは長いので、光らせ続けると目に負担になる。その間の様子は ShipLamps の灯りと船体の軋みで伝える)。
     // 光や音を切る端末の設定はサボタージュの警報と同じ物に従う
     private static void TickAlarm(double now)
     {
-        if (now < _alarmAt || MeetingHud.Instance) return;
+        // 臨時会議や時戻しで残りが増えたら、次にわずかになった時にまた鳴らす
+        if (!Late && Left <= LateSec) { Late = true; _alarms = AlarmTimes; }
+        else if (Late && Left > LateSec + 3f) Late = false;
+        if (_alarms <= 0 || now < _alarmAt || MeetingHud.Instance) return;
         _alarmAt = now + 1.0;
-        if (Hide.Hidden) return; // 息を潜めている間は警報も鳴らさない
+        if (Hide.Hidden) return; // 息を潜めている間は鳴らさず、出てきてから鳴らす
+        _alarms--;
         // 3D の間は全画面を赤く光らせない (照準と的が読めなくなる・残り時間は 3D の画面の上に出る)
-        if (Menu.ClientOptions.SabotageFlash.Value && !Arena.Active) PortKit.Flash(AlarmRed, 0.9f);
+        if (_alarmFlash && Menu.ClientOptions.SabotageFlash.Value && !Arena.Active) PortKit.Flash(AlarmRed, 0.9f);
+        _alarmFlash = false;
         var ship = ShipStatus.Instance;
         if (Menu.ClientOptions.SabotageAlarm.Value && ship && ship.SabotageSound && SoundManager.Instance)
             SoundManager.Instance.PlaySound(ship.SabotageSound, false, 1f, null);
