@@ -109,11 +109,12 @@ public static class RolePicker
         OpenFlag = false;
     }
 
-    // この試合に出うる役職だけ並べる: 出現率も人数も 0 でない物・誰かに作られる物・設定の無い素のクルーとインポスター。
+    // この試合に出うる役職だけ並べる: 出現率も人数も 0 でない物・誰かに作られる物・素のクルーとインポスター
+    // (役職が付かなかった人は出現率 0% でも素のクルーかインポスターになるので、いつも出うる)。
     // 本編の役職 (エンジニアなど) も MRP の出現率と人数で配るので、0% や 0 人なら出さない
     private static bool InPlay(RoleBase r)
     {
-        if (r.MadeByOthers) return true;
+        if (r.MadeByOthers || r is Builtin.VanillaRole { IsPlain: true }) return true;
         if (r.Chance == null) return r.IsVanilla;
         if (r.Chance.Value > 0 && (r.Count == null || r.Count.Value > 0)) return true;
         // マッドメイトとして出る分

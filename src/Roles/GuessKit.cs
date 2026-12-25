@@ -82,7 +82,10 @@ internal static class GuessKit
         if (!PortKit.Alive(target)) return;
         var actual = RoleState.Of(target);
         // マッドメイトとして配られた人は、その役職でもマッドメイトでも当たる (NoS と同じ)
-        bool hit = actual != null && (actual.GetType() == Registry.Roles[roleIdx].GetType() || actual.Madden && Registry.Roles[roleIdx] is Crew.Madmate);
+        // 役職が付かなかった人は RoleState に居ないので、本編の土台の役職 (素のクルーかインポスター) で比べる
+        bool hit = actual != null
+            ? actual.GetType() == Registry.Roles[roleIdx].GetType() || actual.Madden && Registry.Roles[roleIdx] is Crew.Madmate
+            : Registry.Roles[roleIdx] is Builtin.VanillaRole v && target.Data.Role && target.Data.Role.Role == v.Type;
         if (hit)
             foreach (var r in RoleState.All)
                 if (r is IGuessShield s && s.ShieldsFromGuess(targetId)) { hit = false; break; }
