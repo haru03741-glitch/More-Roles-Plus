@@ -415,7 +415,7 @@ internal static class CasketWork
                     if (CasketWindow.Show(_near)) Send(_near, Op.Join);
                 }
                 return false;
-            });
+            }, ghost: kind == 1); // 囚われの人は幽霊の HUD なので、幽霊用にしないとボタンが出ない
         }
     }
 
