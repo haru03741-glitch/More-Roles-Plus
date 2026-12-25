@@ -222,14 +222,23 @@ public static class Captive
     private static void OnTake(byte by, byte id)
     {
         var t = PortKit.ById(id);
-        if (!t || t.Data == null || t.Data.IsDead) return;
+        if (!t || t.Data == null)
+        {
+            Plugin.Logger.LogWarning($"[Captive] take {id} by {by} ignored: body={(t ? 1 : 0)}");
+            return;
+        }
+        // 死んだ印が知らせより先に届いていても受ける (囚えるかはホストが決め終えている。捨てると、この端末がホストを継いだ時に戻せない)
+        bool down = t.Data.IsDead;
         Ensure();
         // 場所は全員が控える (ホストが途中で替わっても、囚われた所に棺が出て、そこへ戻れる)
         Taken[id] = new Entry { By = by, Role = RoleState.Of(by)?.Id, At = t.GetTruePosition(), HasAt = true };
         // 本編の追放の死に方を借りる (死体が出ない)。倒された出来事も追放の出来事も起こさない
-        PortKit.Vanishing = id;
-        try { t.Exiled(); }
-        finally { PortKit.Vanishing = -1; }
+        if (!down)
+        {
+            PortKit.Vanishing = id;
+            try { t.Exiled(); }
+            finally { PortKit.Vanishing = -1; }
+        }
         // 会議の始まりと行き違って届いた時は、会議中に死んだ人と同じに名札と HUD を合わせる
         if (MeetingHud.Instance)
         {
@@ -245,7 +254,7 @@ public static class Captive
             _nextTick = 0;
             PortKit.Notice(new Text("Captive.Taken").ToString());
         }
-        Plugin.Logger.LogInfo($"[Captive] take {id} by {by}");
+        Plugin.Logger.LogInfo($"[Captive] take {id} by {by}{(down ? " (already down)" : "")}");
         try { OnTaken?.Invoke(by, id); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Captive.OnTaken: {e}"); }
     }
@@ -269,8 +278,8 @@ public static class Captive
     {
         if (e.Shown) return;
         Vector2 at = e.HasAt ? e.At : Fallback(id);
-        SiteCall.Send((id, at.x, at.y));
-        OnSite(id, at);
+        SiteCall.Send((id, e.By, at.x, at.y));
+        OnSite(id, e.By, at);
     }
 
     // 死体が残らないので会議がなかなか開かれない事がある。次の会議の後か、この秒が過ぎた時の早い方で明かす
@@ -304,12 +313,14 @@ public static class Captive
         return p ? p.GetTruePosition() : default;
     }
 
-    private static readonly RemoteCall<(byte id, float x, float y)> SiteCall = new("Captive.Site", Route.HostToAll,
-        (w, m) => { w.Write(m.id); w.Write(m.x); w.Write(m.y); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
-        (_, m) => OnSite(m.id, new Vector2(m.x, m.y)));
+    private static readonly RemoteCall<(byte id, byte by, float x, float y)> SiteCall = new("Captive.Site", Route.HostToAll,
+        (w, m) => { w.Write(m.id); w.Write(m.by); w.Write(m.x); w.Write(m.y); }, r => (r.ReadByte(), r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
+        (_, m) => OnSite(m.id, m.by, new Vector2(m.x, m.y)));
 
-    private static void OnSite(byte id, Vector2 at)
+    private static void OnSite(byte id, byte by, Vector2 at)
     {
+        // 囚えた知らせがこの端末に抜けていたら、ここで補う
+        if (!Taken.ContainsKey(id)) OnTake(by, id);
         if (!Taken.TryGetValue(id, out var e) || e.Shown) return;
         e.At = at;
         e.HasAt = true;
