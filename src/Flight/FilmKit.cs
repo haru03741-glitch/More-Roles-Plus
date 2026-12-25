@@ -82,13 +82,16 @@ internal static class FilmKit
         return n;
     }
 
-    // ---- 飛ばす: 全員が押したら、全員の端末で onAll を呼ぶ ----
+    // ---- 飛ばす: 半数以上が押したら、全員の端末で onAll を呼ぶ (席を外した人が 1 人いても飛ばせるように) ----
+    private static int SkipNeed(int people) => System.Math.Max(1, (people + 1) / 2);
     private static readonly RemoteCall<byte> VoteAsk = new("Film.Vote", Route.ToHost,
-        (w, v) => w.Write(v), r => r.ReadByte(), (s, _) => HostVote(s), perSecond: 2);
-    // 飛ばすと決めた人数 (n / 全員)。揃ったら cut = 全員が映像を終える
+        (w, v) => w.Write(v), r => r.ReadByte(), (s, v) => HostVote(s, v), perSecond: 2);
+    // 飛ばすと決めた人数 (n / 見ている人の数)。半数に届いたら cut = 全員が映像を終える
     private static readonly RemoteCall<(byte n, byte all, bool cut)> VoteCall = new("Film.Votes", Route.HostToAll,
         (w, m) => { w.Write(m.n); w.Write(m.all); w.Write(m.cut); }, r => (r.ReadByte(), r.ReadByte(), r.ReadBoolean()), (_, m) => OnVotes(m.n, m.all, m.cut));
     private static readonly HashSet<byte> Votes = new();
+    private static readonly HashSet<byte> Blind = new(); // ホスト: 映像の 3D に入れなかった人 (見ていないので、人数に入れない)
+    private static bool _blind;
     private static byte _votes, _voters;
     private static bool _voted, _solo;
     private static Action _onAll;
@@ -102,6 +105,8 @@ internal static class FilmKit
     {
         _solo = solo;
         Votes.Clear();
+        Blind.Clear();
+        _blind = false;
         _votes = 0;
         _voters = solo ? (byte)1 : (byte)CountPeople(null);
         _voted = false;
@@ -145,7 +150,7 @@ internal static class FilmKit
         if (key == _skipKey && _skipText) return;
         _skipKey = key;
         if (!_skipText) _skipText = FlightHud.Caption("MrpFilmSkip");
-        if (_skipText) _skipText.text = new Text(_voted ? "RiteFilm.Skipping" : OperatingSystem.IsAndroid() ? "RiteFilm.SkipTouch" : "RiteFilm.Skip").With("n", _votes).With("max", _voters).ToString();
+        if (_skipText) _skipText.text = new Text(_voted ? "RiteFilm.Skipping" : OperatingSystem.IsAndroid() ? "RiteFilm.SkipTouch" : "RiteFilm.Skip").With("n", _votes).With("max", SkipNeed(_voters)).ToString();
     }
 
     private static bool Pressed()
@@ -157,12 +162,12 @@ internal static class FilmKit
         return false;
     }
 
-    // 映像の 3D に入れなかった端末: 飛ばす字を出せないので、この人を待って全員が飛ばせなくならないよう、飛ばす側に数えてもらう
+    // 映像の 3D に入れなかった端末: 飛ばす字を出せないので、見ている人の数から外してもらう
     internal static void VoteWithout()
     {
         if (_voted || _solo || _onAll == null) return;
-        _voted = true;
-        VoteAsk.Send(0);
+        _voted = _blind = true;
+        VoteAsk.Send(1);
     }
 
     internal static void TestVote()
@@ -171,33 +176,33 @@ internal static class FilmKit
         VoteAsk.Send(0);
     }
 
-    // ホスト: 押していない人が抜けると、残りの全員が押していても次の 1 票が来ないので、人数が変わったら数え直す
+    // ホスト: 押していない人が抜けると、押した人が半数に届いていても次の 1 票が来ないので、人数が変わったら数え直す
     private static float _recountAt;
     private static void HostRecount()
     {
         if (_solo || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
-        if (Votes.Count == 0 || Time.time < _recountAt) return;
+        if (Votes.Count + Blind.Count == 0 || Time.time < _recountAt) return;
         _recountAt = Time.time + 0.5f;
-        if (CountPeople(null) != _voters) HostCount();
+        if (CountPeople(null) - CountPeople(Blind) != _voters) HostCount();
     }
 
     // ホストが替わった: 飛ばすと決めた人の控えは前のホストにしか無いので、押してある人が新しいホストへ送り直す
     internal static void OnHostChanged()
     {
-        if (On && _voted && _onAll != null && !_solo) VoteAsk.Send(0);
+        if (On && _voted && _onAll != null && !_solo) VoteAsk.Send(_blind ? (byte)1 : (byte)0);
     }
 
-    private static void HostVote(PlayerControl s)
+    private static void HostVote(PlayerControl s, byte kind)
     {
         if (!On || _onAll == null || _solo || !Counts(s)) return;
-        Votes.Add(s.PlayerId);
+        (kind == 1 ? Blind : Votes).Add(s.PlayerId);
         HostCount();
     }
 
     private static void HostCount()
     {
-        int all = CountPeople(null), n = CountPeople(Votes);
-        bool cut = n >= all;
+        int all = CountPeople(null) - CountPeople(Blind), n = CountPeople(Votes);
+        bool cut = n >= SkipNeed(all);
         VoteCall.Send(((byte)n, (byte)all, cut));
         OnVotes((byte)n, (byte)all, cut);
     }

@@ -2657,7 +2657,7 @@ Abyss.NoMeeting: Meetings are disabled during the rite
 Abyss.Quit: You stopped the rite. No rite until the next meeting ends
 RiteFilm.Skip: Press Space to skip ({n}/{max})
 RiteFilm.SkipTouch: Tap to skip ({n}/{max})
-RiteFilm.Skipping: Skips when everyone agrees ({n}/{max})
+RiteFilm.Skipping: Skips when half agree ({n}/{max})
 Abyss.Peeled: You were torn away. No rite until the next meeting ends
 Abyss.QuitNoMeeting: You stopped the rite. No rite for {s}s
 Abyss.PeeledNoMeeting: You were torn away. No rite for {s}s

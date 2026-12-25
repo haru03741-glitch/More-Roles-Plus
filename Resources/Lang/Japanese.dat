@@ -2657,7 +2657,7 @@ Abyss.NoMeeting: 儀式の間は会議を開けない
 Abyss.Quit: 儀式をやめた。次の会議が終わるまで儀式はできない
 RiteFilm.Skip: Space で飛ばす ({n}/{max})
 RiteFilm.SkipTouch: 画面に触れて飛ばす ({n}/{max})
-RiteFilm.Skipping: 全員が押すと飛ばす ({n}/{max})
+RiteFilm.Skipping: 半数が押すと飛ばす ({n}/{max})
 Abyss.Peeled: 引き剥がされた。次の会議が終わるまで儀式はできない
 Abyss.QuitNoMeeting: 儀式をやめた。あと {s} 秒は儀式ができない
 Abyss.PeeledNoMeeting: 引き剥がされた。あと {s} 秒は儀式ができない
