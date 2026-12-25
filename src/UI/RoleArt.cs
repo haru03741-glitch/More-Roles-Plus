@@ -23,7 +23,6 @@ internal static class RoleArt
         "Bakery" => ButtonIcons.Get("bakery_bread"),
         "Comet" => ButtonIcons.Get("comet_boost"),
         "Demolisher" => ButtonIcons.Get("hammer"),
-        "Doppelganger" => ButtonIcons.Get("doppelganger_despawn"),
         "Guardian" => ButtonIcons.Get("guardian_guard"),
         "Phosphorus" => ButtonIcons.Get("snr_light"),
         "Polaris" => ButtonIcons.Get("polaris_kill"),
@@ -145,6 +144,9 @@ internal static class RoleArt
 
     public static Sprite Illustration(Assignable a) =>
         a == null ? null : Illustration(a is Roles.Builtin.VanillaRole v ? v.Type.ToString() : a.Id);
+
+    // 役職の一枚絵 (横長 2:1・右の欄の見出しに明るく出す)。無い役職は null
+    public static Sprite Banner(Assignable a) => a == null ? null : Illustration("Role_" + a.Id);
 
     // id = 役職の Id (本編の役職は RoleTypes の名前)・マップは "Map_<番号>"
     public static Sprite Illustration(string id)

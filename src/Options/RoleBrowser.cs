@@ -742,7 +742,25 @@ internal sealed class RoleBrowser
 
     // 「配役」の頁 (上に試しの配役があって右の欄が低い) の見出し: 名前と操作のボタンの 1 行
     private const float SmallHeadH = 0.38f;
-    private float HeadNow => Cast ? SmallHeadH : HeroH;
+    private float HeadNow(Registry.Section sec) => Cast ? SmallHeadH : RoleArt.Banner(sec.Role) ? BannerH : HeroH;
+
+    // 一枚絵のある役職の見出し: 絵を枠いっぱいに敷き、名前は暗く落とした左下に乗せる
+    private float BannerH => SideW / 2f;
+
+    private Widget HeroOf(Registry.Section sec, Widget tools = null)
+    {
+        var c = TitleColor(sec);
+        var art = RoleArt.Banner(sec.Role);
+        if (!art) return Hero(c, HeroCrew(KindIndex(sec), c, sec.Role), sec.Title.ToString(), HeroSub(sec), tools);
+        var hero = new Layers(SideW, BannerH);
+        hero.Add(new Picture(art, SideW - 0.08f, BannerH - 0.08f), 0.04f, 0.04f);
+        hero.Add(new Box(null) { Size = new Vector2(SideW, BannerH), Color = Color.Lerp(c, Color.black, 0.35f), Hollow = true }, 0f, 0f);
+        hero.Add(new Stack(false,
+            new Label(sec.Title.ToString(), 2.0f) { MenuFont = true, Outline = 0.3f, NoWrap = true, Color = Color.Lerp(c, Color.white, 0.75f), Width = SideW - 0.3f, MinFontSize = 1.2f, Align = Align.Start },
+            new Label(HeroSub(sec), 1.05f) { Color = Color.white, Width = SideW - 0.3f, Align = Align.Start }) { Gap = 0f, Width = SideW - 0.3f }, 0.14f, 0.07f, false, true);
+        if (tools != null) hero.Add(tools, 0.1f, 0.08f);
+        return hero;
+    }
 
     private Widget SmallHead(Registry.Section sec, Stack tools)
     {
@@ -784,7 +802,7 @@ internal sealed class RoleBrowser
     private Widget Summary(Registry.Section sec)
     {
         var col = new Stack(false) { Gap = 0.03f, Width = SideW };
-        col.Add(Cast ? SmallHead(sec, null) : Hero(TitleColor(sec), HeroCrew(KindIndex(sec), TitleColor(sec), sec.Role), sec.Title.ToString(), HeroSub(sec)));
+        col.Add(Cast ? SmallHead(sec, null) : HeroOf(sec));
         col.Add(new Spacer(0.1f, 0.03f));
         string s = SideText(sec);
         if (s.Length > 0) col.Add(new Label(s, 1.2f) { Color = SubText, Width = SideW, Align = Align.Start });
@@ -805,7 +823,7 @@ internal sealed class RoleBrowser
             rows.Add(new Label($"{PairTitle(true)}: {PairSummary(rb, true)}", 1.25f) { Width = rowW, Align = Align.Start });
         }
         // 見出し・説明・下のボタンの高さを測って、残りを行の欄にする (間隔は col.Gap が子の数だけ入る)
-        float used = HeadNow + 0.03f + 0.03f + 0.03f + (s.Length > 0 ? Label.MeasureHeight(s, 1.2f, false, SideW) + 0.03f : 0f) + 0.06f + 0.03f
+        float used = HeadNow(sec) + 0.03f + 0.03f + 0.03f + (s.Length > 0 ? Label.MeasureHeight(s, 1.2f, false, SideW) + 0.03f : 0f) + 0.06f + 0.03f
                      + (Touch ? 0.08f + 0.03f + (0.4f + 0.03f) * 2f : 0f);
         _sideList = new ScrollView(new Vector2(SideW, Math.Max(_sideH - used, 1f)), rows) { Tag = _tag + ":summary:" + (sec.Role?.Id ?? sec.Title.ToString()) };
         col.Add(_sideList);
@@ -1219,7 +1237,7 @@ internal sealed class RoleBrowser
         tools.Add(new Button("×", () => Select(null), 1.5f) { Size = new Vector2(btn, btn), Padding = Vector2.zero });
 
         var col = new Stack(false) { Gap = 0.05f, Width = SideW };
-        col.Add(Cast ? SmallHead(sec, tools) : Hero(TitleColor(sec), HeroCrew(KindIndex(sec), TitleColor(sec), sec.Role), sec.Title.ToString(), HeroSub(sec), tools));
+        col.Add(Cast ? SmallHead(sec, tools) : HeroOf(sec, tools));
         string s = Cast ? "" : SideText(sec); // 「配役」の頁は欄が低いので、説明は出さない (カードに出ている)
         if (s.Length > 0) col.Add(new Label(s, 1.1f) { Color = SubText, Width = SideW, Align = Align.Start });
 
@@ -1298,7 +1316,7 @@ internal sealed class RoleBrowser
         }
 
         // 説明の高さは字の量で変わる (2 行以上の役職もある) ので、組む前に測って残りを行の欄にする
-        float used = HeadNow + 0.05f + (s.Length > 0 ? Label.MeasureHeight(s, 1.1f, false, SideW) + 0.05f : 0f) + (n > 0 ? barH + 0.1f : 0f);
+        float used = HeadNow(sec) + 0.05f + (s.Length > 0 ? Label.MeasureHeight(s, 1.1f, false, SideW) + 0.05f : 0f) + (n > 0 ? barH + 0.1f : 0f);
         // 値を変えて作り直しても同じ所を見せる (役職ごとの位置)
         _sideList = new ScrollView(new Vector2(SideW, Math.Max(_sideH - used, 1f)), rows) { Tag = _tag + ":side:" + (sec.Role?.Id ?? sec.Title.ToString()) };
         col.Add(_sideList);
