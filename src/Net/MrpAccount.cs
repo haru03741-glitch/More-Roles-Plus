@@ -141,7 +141,8 @@ internal static class MrpAccount
         string text = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
         JsonElement root;
         try { root = JsonDocument.Parse(text).RootElement.Clone(); }
-        catch (JsonException) { throw new Exception("bad_reply"); }
+        // サーバーに口が無い時の 404 などは中身が空 (JSON でない) ので、番号で返す
+        catch (JsonException) { throw new Exception(res.IsSuccessStatusCode ? "bad_reply" : "http_" + (int)res.StatusCode); }
         if (!res.IsSuccessStatusCode)
             throw new Exception(root.TryGetProperty("error", out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() : "http_" + (int)res.StatusCode);
         return root;
@@ -295,7 +296,7 @@ internal static class MrpAccount
     // 今日の分を進めてもらう。fc = 自分のフレンドコードのハッシュ (まだ無ければ null)。done(進み, null) か done(null, エラーの鍵)
     public static void ClaimBonus(string fc, Action<JsonElement?, string> done) => Refresh(() =>
     {
-        if (_saved.Id.Length == 0) { done(null, "network"); return; }
+        if (_saved.Id.Length == 0) { done(null, LastError.Length > 0 ? LastError : "network"); return; }
         Run(async () =>
         {
             var v = await Call(HttpMethod.Post, "/mrpbonus/claim", new { fc }).ConfigureAwait(false);
