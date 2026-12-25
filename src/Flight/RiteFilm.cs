@@ -177,7 +177,7 @@ internal static class RiteFilm
             if (!Roles.Impostor.Abyss.Stands(AbyssId, _byAbyss)) { AbortCall.Send(0); Stop(); return; }
             if (now >= _end) { HostFinish(abyss); return; }
         }
-        else if (now >= _end + 4.0) { Stop(); return; } // 戦いの始まりが届かない (切れた・捨てられた) 時に、止まったまま残さない
+        else if (now >= _end + FilmKit.HostLostSec) { Stop(); return; } // 戦いの始まりが届かない (切れた・捨てられた) 時に、止まったまま残さない
         // ホストが替わった・遅れた: 会場が開いたままなら閉じる
         if (host && t > HallShutAt + 0.5f && Annex.Open) Annex.HostShutReturning();
         RiteCut.Tick();

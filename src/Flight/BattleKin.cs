@@ -32,7 +32,9 @@ internal static class BattleKin
     // ホスト → 本人だけ: 眷属になった
     private static readonly RemoteCall<byte> BoundCall = new("Kin.Bound", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnBound(v));
-    // 本人 → 新しいホスト: 自分が眷属だと名乗り直す (前のホストのメモリにしか無かった)
+    private const byte Pending = 255, Agreed = 254; // 名乗り直しの値: 取引にまだ答えていない・応じて返事を待っている
+    private static bool _agreed; // 本人: 応じると答えて、返事を待っている
+    // 本人 → 新しいホスト: 自分が眷属だ・まだ返事待ちだと名乗り直す (前のホストのメモリにしか無かった)
     private static readonly RemoteCall<byte> ClaimCall = new("Kin.Claim", Route.ToHost,
         (w, v) => w.Write(v), r => r.ReadByte(), (s, v) => HostClaim(s, v), perSecond: 1);
 
@@ -45,6 +47,7 @@ internal static class BattleKin
             KinId = 255;
             _offeredTo = 255;
             _offerEndsAt = -1;
+            _agreed = false;
             DropButtons();
             _match = null;
         });
@@ -93,7 +96,17 @@ internal static class BattleKin
 
     private static void HostClaim(PlayerControl sender, byte pid)
     {
-        if (!sender || sender.PlayerId != pid || KinId != 255) return;
+        if (!sender || KinId != 255) return;
+        if (pid is Pending or Agreed)
+        {
+            if (_offeredTo != 255 || !Battle.Active || !Captive.Is(sender.PlayerId)) return;
+            Ensure();
+            _offeredTo = sender.PlayerId;
+            Plugin.Logger.LogInfo($"kin: {sender.PlayerId} {(pid == Agreed ? "agreed" : "still answering")} before host change");
+            if (pid == Agreed) HostAnswer(sender, true);
+            return;
+        }
+        if (sender.PlayerId != pid) return;
         Ensure();
         KinId = pid;
         BattlePledge.HostRecalc();
@@ -124,8 +137,11 @@ internal static class BattleKin
 
     internal static void OnHostChanged()
     {
-        if (!LocalIs || (AmongUsClient.Instance && AmongUsClient.Instance.AmHost)) return;
-        ClaimCall.Send(KinId);
+        var c = AmongUsClient.Instance;
+        if (!c || (!LocalIs && _offerEndsAt < 0 && !_agreed)) return;
+        byte claim = LocalIs ? KinId : _agreed ? Agreed : Pending;
+        if (!c.AmHost) ClaimCall.Send(claim);
+        else if (!LocalIs) HostClaim(PlayerControl.LocalPlayer, claim);
     }
 
     // ---- 本人 ----
@@ -146,6 +162,7 @@ internal static class BattleKin
         var lp = PlayerControl.LocalPlayer;
         if (!lp || lp.PlayerId != pid) return;
         Ensure();
+        _agreed = false;
         if (KinId == pid && _offerEndsAt < 0) { if (AmongUsClient.Instance.AmHost) { DropButtons(); PortKit.Notice(new Text("Kin.Bound")); } return; }
         if (!AmongUsClient.Instance.AmHost) Rewind.Undo(_ => KinId = 255); // ホストの分は答えを受けた所で積んでいる
         KinId = pid;
@@ -158,8 +175,9 @@ internal static class BattleKin
     {
         if (_offerEndsAt < 0) return;
         double left = System.Math.Max(1.0, _offerEndsAt - FlightWire.Mono());
-        Rewind.Undo(_ => _offerEndsAt = FlightWire.Mono() + left); // 答える前へ戻れば、答え直せる
+        Rewind.Undo(_ => { _offerEndsAt = FlightWire.Mono() + left; _agreed = false; }); // 答える前へ戻れば、答え直せる
         _offerEndsAt = -1;
+        _agreed = yes;
         DropButtons();
         AnswerCall.Send(yes);
         if (!yes) PortKit.Notice(new Text("Kin.Refused"));

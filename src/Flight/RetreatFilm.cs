@@ -100,6 +100,12 @@ internal static class RetreatFilm
         _left = true;
     }
 
+    // 自分の端末の映像を、少なくともあと sec 秒は終えない
+    internal static void HoldEnd(float sec)
+    {
+        if (On) _end = System.Math.Max(_end, FlightWire.Mono() + sec);
+    }
+
     internal static void Tick()
     {
         if (!On) return;

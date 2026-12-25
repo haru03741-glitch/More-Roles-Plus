@@ -69,7 +69,7 @@ public sealed class Sonar : RoleBase
     [LocalOnly]
     private void OnMurdered(PlayerMurderedEvent e)
     {
-        if (!e.Target || MeetingHud.Instance || Flight.ShipSwap.Active) return; // アンテナは元のマップに残っている
+        if (!e.Target || Captive.Keeping || MeetingHud.Instance || Flight.ShipSwap.Active) return; // アンテナは元のマップに残っている
         Vector2 dead = e.Target.GetTruePosition();
         foreach (var a in _antennas)
         {

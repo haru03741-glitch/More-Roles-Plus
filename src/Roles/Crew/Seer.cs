@@ -24,7 +24,7 @@ public sealed class Seer : RoleBase
     [LocalOnly]
     private void OnMurdered(PlayerMurderedEvent e)
     {
-        if (!PortKit.Alive(Player) || !e.Target) return;
+        if (!PortKit.Alive(Player) || !e.Target || Captive.Keeping) return;
         if (Mode.Value != 2)
         {
             PortKit.Flash(FlashColor);

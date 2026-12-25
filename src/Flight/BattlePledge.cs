@@ -27,7 +27,9 @@ internal static class BattlePledge
     // ホスト: 与した人 (眷属は BattleKin が持つ)
     private static readonly HashSet<byte> Allied = new();
     private static bool _repelled;            // 全員: この試合で化物を退けた (与した人は勝ち筋を捨てて連れて行かれる)
-    private static bool _resolved;            // ホスト: 退けた後の始末を済ませた
+    private static bool _resolved;            // 全員: 退けた後の始末を、その時のホストが済ませた
+    private static readonly RemoteCall<byte> ResolvedCall = new("Pledge.Resolved", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, _) => _resolved = true);
     private static byte _local;               // 本人の答え
     private static double _endsAt = -1;       // 本人: 答えの期限
     private static byte _abyss = 255;
@@ -195,6 +197,7 @@ internal static class BattlePledge
     {
         var c = AmongUsClient.Instance;
         if (!c || !c.AmHost || _resolved) return;
+        ResolvedCall.Send(0);
         _resolved = true; // 退けた印 (_repelled) は全員が戦いの終わり (Battle.End) で立てている
         var taken = new List<byte>(Allied);
         if (BattleKin.KinId != 255) taken.Add(BattleKin.KinId);
@@ -219,13 +222,22 @@ internal static class BattlePledge
     internal static void OnHostChanged()
     {
         var c = AmongUsClient.Instance;
-        if (!c || Asked.Count == 0) return;
+        if (!c) return;
+        // 退く映像の終わり際に前のホストが落ちた: 映像はもう終わっているので、残った始末 (元のマップへ戻す・連れて行く) は自分がする。
+        // 船は、囚われの人が戻る前に戻す。連れて行くのは、与した人の名乗り直しが届いてから
+        if (c.AmHost && LeftOver)
+        {
+            Plugin.Logger.LogInfo("pledge: finishing after host change");
+            ShipSwap.HostEnd();
+            BattleAftermath.Hold(FlightWire.Mono() + ClaimWait);
+            PortKit.After(ClaimWait, () => { if (AmongUsClient.Instance.AmHost && LeftOver) HostRepelled(_abyss); });
+        }
+        if (Asked.Count == 0) return;
         if (c.AmHost)
         {
-            // 自分が新しいホスト: 前のホストの控えは無い。自分の答えは自分で受け直す (ほかの人の分は名乗り直しで届く)。
-            // 退けた後の始末は、前のホストが済ませていれば済んだ扱い (映像の後に替わった時に、もう一度連れて行かない)
+            RetreatFilm.HoldEnd(ClaimWait); // 映像の終わる直前に替わった時も、名乗り直しが届いてから始末する
+            // 自分が新しいホスト: 前のホストの控えは無い。自分の答えは自分で受け直す (ほかの人の分は名乗り直しで届く)
             Allied.Clear();
-            _resolved = _repelled && !RetreatFilm.On;
             var lp = PlayerControl.LocalPlayer;
             if (lp && (_local == Sided || _local == Waiting)) HostClaim(lp);
             HostRecalc();
@@ -233,6 +245,11 @@ internal static class BattlePledge
         }
         if (_local == Sided || _local == Waiting) ClaimCall.Send(0);
     }
+
+    private const float ClaimWait = 1.5f; // 与した人の名乗り直しが届くのを待つ
+
+    // 化物を退けた後の始末が残っている (映像がまだ続いているなら、終わった時にいつもの道で始末する)
+    internal static bool LeftOver => _repelled && !_resolved && !Battle.Active && !RetreatFilm.On;
 
     // ---- 本人 ----
 

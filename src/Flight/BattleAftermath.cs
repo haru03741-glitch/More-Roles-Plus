@@ -35,6 +35,12 @@ internal static class BattleAftermath
         if (_at >= 0) _at = System.Math.Min(_at, at + Breath);
     }
 
+    // 退けた後の始末が済むまで開かない (始末で試合が終わることがある)
+    internal static void Hold(double until)
+    {
+        if (_at >= 0) _at = System.Math.Max(_at, until + Breath);
+    }
+
     internal static void Cancel(string why)
     {
         if (_at < 0) return;
@@ -62,7 +68,7 @@ internal static class BattleAftermath
         if (now < _at) return;
         var c = AmongUsClient.Instance;
         // ホスト以外は、会議が届くまで少し待ってから予定を下ろす (その間にホストが替わったら自分が開く)
-        if (!c || !c.AmHost) { if (now > _at + 5.0) Cancel("not host"); return; }
+        if (!c || !c.AmHost) { if (now > _at + FilmKit.HostLostSec) Cancel("not host"); return; }
         if (!Wanted || GameEnd.Decided) { Cancel("no meeting"); return; }
         var by = PortKit.ById(_caller);
         if (!PortKit.Alive(by)) by = PlayerControl.LocalPlayer;

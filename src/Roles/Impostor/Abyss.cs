@@ -96,6 +96,7 @@ public sealed class Abyss : RoleBase
     // ホスト
     private readonly HashSet<byte> _peelers = new();
     private float _hostRiteStart, _peelSendT;
+    private bool _hostTicked;      // この儀式を、終わる前からホストとして見ている
     private int _needBase;         // 始めた時に決めた要る人数
     private float _hostPull, _hostResist, _lastPullAt;   // この刻みに届いた引き・引き返しの回数
     private static readonly Dictionary<byte, (float tokens, float at)> TapBudget = new();
@@ -175,10 +176,10 @@ public sealed class Abyss : RoleBase
                 // 納棺: 棺が立ち上がって蓋が閉じるまで、受ける人はその場から動けない
                 if (t.AmOwner) Captive.HoldLocalStill(CoffinRide.ShutAt + 0.3f);
                 CoffinRide.Entomb(t);
-                if (!AmongUsClient.Instance.AmHost) return;
+                // 全員が予約し、蓋が閉じた時のホストが囚える (間でホストが替わっても囚えそこねない)
                 PortKit.After(CoffinRide.ShutAt, () =>
                 {
-                    if (!PortKit.Alive(user) || !PortKit.Alive(t) || _rite || Gathered >= GatherMax) return;
+                    if (!AmongUsClient.Instance.AmHost || !PortKit.Alive(user) || !PortKit.Alive(t) || _rite || Gathered >= GatherMax) return;
                     // 頑丈な役職: 生贄の根は物理の一撃なので体力で受ける。残れば蓋が跳ね開いて離され、尽きる一撃で囚われる。
                     // 根の傷は離れても全快で戻らない (会議まで)
                     if (Duel.Tough(t) && Duel.HpOf(t.PlayerId) > PortKit.ToughDamage)
@@ -295,9 +296,9 @@ public sealed class Abyss : RoleBase
 
     // ---- 葬式会場 ----
 
-    private static byte _hallStyle; // ホスト: この試合の会場の設え
+    private static byte _hallStyle; // この試合の会場の設え (決めるのはホスト・全員が控える)
     private static readonly RemoteCall<byte> StyleCall = new("Abyss.HallStyle", Route.HostToAll,
-        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => FuneralHall.Prepare(v));
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => { _hallStyle = v; FuneralHall.Prepare(v); });
     internal static void HostTestStyle(byte style) { _hallStyle = style; StyleCall.Send(style); FuneralHall.Prepare(style); }
 
     private static readonly List<int> RoomBuf = new();
@@ -475,6 +476,7 @@ public sealed class Abyss : RoleBase
         a._rite = on;
         RefreshRiteOn();
         a._peel = 0f;
+        a._hostTicked = false;
         a._need = a._needBase = 0;
         a._hostPull = a._hostResist = a._lastPullAt = 0f;
         if (on) { TestPull.Clear(); _testResist = 0f; }
@@ -602,20 +604,33 @@ public sealed class Abyss : RoleBase
             // 客の時計との差を見込んでも、始めてから短すぎる完遂は通さない (儀式は止める)
             float inFlight = Time.time - a._hostDelayAt <= DelayInFlight ? a._hostDelayRecent : 0f;
             if (Time.time - a._hostRiteStart < RiteSeconds + a._riteDelay - inFlight - 1.5f) { a.HostHalt(); return; }
-            // まだ明かしていない上乗せの生贄の場も明かす (戦いの間に断てるように)
-            Captive.HostShowSites();
-            DoneCall.Send(id);
-            OnRiteDone(id);
-            // スケルド以外のマップ (小さな船のある所): マップが魔界へ溶ける間に小さな船へ乗り込み、その後に戦いへ
-            if (Flight.Voyage.HostBegin(sender, a._riteAt) == null) { Annex.HostShut(); return; }
-            // 儀式が成った: 映像を流し、終わったら深淵は化物になる (体は抜け殻としてその場に残る)。映像を始められなければすぐ戦いへ
-            string no = Flight.RiteFilm.HostBegin(sender, a._riteAt);
-            if (no == null) { PortKit.After(Flight.RiteFilm.HallShutAt, Annex.HostShutReturning); return; }
-            Plugin.Logger.LogWarning($"[Abyss] film refused: {no}");
-            Annex.HostShut();
-            no = Flight.Battle.HostStart(sender, a._riteAt);
-            if (no != null) Plugin.Logger.LogWarning($"[Abyss] battle refused: {no}");
+            HostComplete(a);
         });
+
+    // ホスト: 儀式を成らせて、乗り込み・映像・戦いのどれかへ進める
+    private static void HostComplete(Abyss a)
+    {
+        var sender = a.Player;
+        // まだ明かしていない上乗せの生贄の場も明かす (戦いの間に断てるように)
+        Captive.HostShowSites();
+        DoneCall.Send(a.PlayerId);
+        OnRiteDone(a.PlayerId);
+        // スケルド以外のマップ (小さな船のある所): マップが魔界へ溶ける間に小さな船へ乗り込み、その後に戦いへ
+        if (Flight.Voyage.HostBegin(sender, a._riteAt) == null) { Annex.HostShut(); return; }
+        // 儀式が成った: 映像を流し、終わったら深淵は化物になる (体は抜け殻としてその場に残る)。映像を始められなければすぐ戦いへ
+        string no = Flight.RiteFilm.HostBegin(sender, a._riteAt);
+        if (no == null) { PortKit.After(Flight.RiteFilm.HallShutAt, Annex.HostShutReturning); return; }
+        Plugin.Logger.LogWarning($"[Abyss] film refused: {no}");
+        Annex.HostShut();
+        no = Flight.Battle.HostStart(sender, a._riteAt);
+        if (no != null) Plugin.Logger.LogWarning($"[Abyss] battle refused: {no}");
+    }
+
+    // ホストが替わった (全員の端末で)。掴んでいる人の控えは前のホストにしか無い
+    internal static void OnHostChanged()
+    {
+        if (_localPeeling != 255) PeelAsk.Send((_localPeeling, true));
+    }
 
     private static readonly RemoteCall<byte> DoneCall = new("Abyss.Done", Route.HostToAll,
         (w, id) => w.Write(id), r => r.ReadByte(), (_, id) => OnRiteDone(id));
@@ -926,6 +941,10 @@ public sealed class Abyss : RoleBase
     // ホスト: 届いた連打で綱を動かす。体が植物に近いほど引く力が割られ、誰も引かないと根が戻る
     private void HostPeelTick()
     {
+        // 終わりの時刻を過ぎてからホストになった: 完遂の頼みは落ちた前のホストへ行って消えているので、ここで成らせる
+        // (やめた・引き剥がされた時は、もう _rite が下りている)
+        if (!_hostTicked && Time.time >= _riteEnds - 0.3f && PortKit.Alive(Player) && !MeetingHud.Instance) { HostComplete(this); return; }
+        _hostTicked = true;
         if (!PortKit.Alive(Player) || MeetingHud.Instance || Time.time - _hostRiteStart > RiteSeconds + _riteDelay + 3f) { HostHalt(); return; }
         _peelers.RemoveWhere(id =>
         {
@@ -1198,7 +1217,7 @@ public sealed class Abyss : RoleBase
         if (All.Count > 0 && All[0] == this) CoffinArt.Tick(CheckEvery);
         if (_rite && AmongUsClient.Instance.AmHost) HostPeelTick();
         // 化物を退けた後に囚われが残っている (戻す前にホストが抜けた)
-        if (_spent && !Flight.FilmKit.On && AmongUsClient.Instance.AmHost && Gathered > 0 && !MeetingHud.Instance && !ExileController.Instance) Captive.HostFreeBy(PlayerId);
+        if (_spent && !Flight.FilmKit.On && !Flight.BattlePledge.LeftOver && AmongUsClient.Instance.AmHost && Gathered > 0 && !MeetingHud.Instance && !ExileController.Instance) Captive.HostFreeBy(PlayerId);
         if (_rite) WarnTick();
         if (_rite || Husk || _handover) MaskName(true);
         else if (_hidName || _hidColor) MaskName(false);
@@ -1206,13 +1225,13 @@ public sealed class Abyss : RoleBase
         if (_peelMask != 0) ShowPull();
         Kneel();
         // 完遂の返事も中止も届かなかった時に、本人が動けないまま残らないようにする
-        if (_rite && IsLocal && Time.time > _riteEnds + 4f)
+        if (_rite && IsLocal && Time.time > _riteEnds + Flight.FilmKit.HostLostSec)
         {
             RiteCall.SendAs(Player, false);
             SetRite(this, false);
         }
         // 終わりの知らせが届かないままの他の人の端末も、会議を止めたままにしない
-        else if (_rite && Time.time > _riteEnds + 6f) SetRite(this, false);
+        else if (_rite && Time.time > _riteEnds + Flight.FilmKit.HostLostSec + 2f) SetRite(this, false);
         if (IsLocal) _nearSite = !_rite && CanStartRite() && FreeToKneel() && NearSite();
         if (IsLocal) TickResistButton();
         if (All.Count > 0 && All[0] == this)

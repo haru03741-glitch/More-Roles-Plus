@@ -20,7 +20,7 @@ public static class Captive
     private sealed class Entry
     {
         public byte By;
-        public Vector2 At;    // 囚われた場所 (ホストは囚えた時から・客は場所が明かされてから)
+        public Vector2 At;    // 囚われた場所 (囚えた時に全員の端末で控え、明かされた時にホストの値へ揃える)
         public bool HasAt;
         public bool Shown;    // 場所が全員に明かされた
         public string Role;   // 囚えた時の、囚えた人の役職
@@ -63,6 +63,7 @@ public static class Captive
     // 自分の端末で: seconds 秒の間動けなくする (囚える演出の間、その場に留める)
     public static void HoldLocalStill(float seconds)
     {
+        Ensure(); // 下ろす予定は試合の終わりで捨てられるので、試合の終わりでも必ず下ろす
         LocalStill = true;
         PortKit.After(seconds, () => LocalStill = false);
     }
@@ -218,7 +219,8 @@ public static class Captive
         var t = PortKit.ById(id);
         if (!t || t.Data == null || t.Data.IsDead) return;
         Ensure();
-        Taken[id] = new Entry { By = by, Role = RoleState.Of(by)?.Id };
+        // 場所は全員が控える (ホストが途中で替わっても、囚われた所に棺が出て、そこへ戻れる)
+        Taken[id] = new Entry { By = by, Role = RoleState.Of(by)?.Id, At = t.GetTruePosition(), HasAt = true };
         // 本編の追放の死に方を借りる (死体が出ない)。倒された出来事も追放の出来事も起こさない
         PortKit.Vanishing = id;
         try { t.Exiled(); }
@@ -391,11 +393,27 @@ public static class Captive
     {
         if (!AmHost || !Taken.ContainsKey(id)) return;
         KeepCall.Send(id);
-        Forget(id);
+        OnKeep(id);
     }
 
     private static readonly RemoteCall<byte> KeepCall = new("Captive.Keep", Route.HostToAll,
-        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => Forget(v));
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnKeep(v));
+
+    // 囚われた時には倒された出来事を起こしていないので、ここで本当に死んだことを知らせる (恋人などが後を追う)
+    private static void OnKeep(byte id)
+    {
+        if (!Taken.ContainsKey(id)) return;
+        Forget(id);
+        var p = PortKit.ById(id);
+        if (!p || RoleState.All.Count == 0) return;
+        MatchLog.OnMurder(p, p);
+        Keeping = true;
+        try { Events<PlayerMurderedEvent>.Run(new PlayerMurderedEvent { Killer = p, Target = p }); }
+        finally { Keeping = false; }
+    }
+
+    // 今の倒された出来事は、囚われの人が連れて行かれた分 (その場で倒れたのではないので、場所に反応する役職は受けない)
+    internal static bool Keeping { get; private set; }
 
     // 全員の端末で: 囚われの人が別の道で生き返った (時戻し・蘇生の命令)。記録を外し、場を片付けさせる
     internal static void Forget(byte id)

@@ -21,7 +21,7 @@ internal static class BattleSeat
     private static readonly List<byte> Buf = new();
     private static float _held;                                       // ホスト: 人数が揃ってからの秒
     private static double _hostAt;
-    private static readonly Dictionary<byte, double> BanUntil = new(); // ホスト: 座れない人
+    private static readonly Dictionary<byte, double> BanUntil = new(); // 全員: 座れない人 (見るのはホスト)
     // 全員: 掴んでいる人数と進み (0..1)
     internal static int Count { get; private set; }
     private static float _fullAt = -1f;
@@ -97,7 +97,6 @@ internal static class BattleSeat
         byte who = (byte)Battle.SeatPid;
         Pullers.Clear();
         _held = 0f;
-        BanUntil[who] = now + BanSec;
         PulledCall.Send(who);
         OnPulled(who);
         Battle.HostVacate();
@@ -152,6 +151,7 @@ internal static class BattleSeat
     private static void OnPulled(byte who)
     {
         Pulled++;
+        BanUntil[who] = FlightWire.Mono() + BanSec;
         var pc = PortKit.ById(who);
         var lp = PlayerControl.LocalPlayer;
         string name = pc && pc.Data != null ? pc.Data.PlayerName : "?";

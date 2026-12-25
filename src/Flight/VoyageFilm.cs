@@ -133,9 +133,9 @@ internal static class VoyageFilm
         }
         if (now >= _end)
         {
-            // ホストが戦いを始める (客は戦いの始まりが届くまで暗いまま待ち、届かなくても少し後に自分で終える)
+            // ホストが戦いを始める (客は戦いの始まりが届くまで暗いまま待ち、届かなければ自分で終える)
             if (!_practice && AmongUsClient.Instance && AmongUsClient.Instance.AmHost) { HostFinish(); return; }
-            if (_practice || now >= _end + 4.0) { Stop(); return; }
+            if (_practice || now >= _end + FilmKit.HostLostSec) { Stop(); return; }
             FilmKit.Black(1f);
             return;
         }

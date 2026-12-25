@@ -113,7 +113,7 @@ internal static class DefeatFilm
         double now = FlightWire.Mono();
         float t = (float)(now - _start);
         HostTick(now);
-        if (now >= _endAt + (_solo ? 0.0 : 3.0)) { Stop(); return; } // 終わりが届かない時の備え (勝利画面へ移れば先に片付く)
+        if (now >= _endAt + (_solo ? 0.0 : FilmKit.HostLostSec)) { Stop(); return; } // 終わりが届かない時の備え (勝利画面へ移れば先に片付く)
         // 3D にいた人: 暗くしてから船の中へ戻る
         if (!_left)
         {

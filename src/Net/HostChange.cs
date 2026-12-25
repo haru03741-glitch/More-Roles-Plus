@@ -29,6 +29,7 @@ internal static class HostChange
         catch (Exception e) { Plugin.Logger.LogWarning($"host change notice: {e.Message}"); }
         AfkGuard.OnHostChanged();
         Flight.FlightWire.OnHostChanged();
+        Roles.Impostor.Abyss.OnHostChanged();
         Flight.BattleKin.OnHostChanged();
         Flight.BattlePledge.OnHostChanged(); // 根とヘドロの仕掛け直しより先に (新しいホストが仕掛けてよい人を知ってから届く)
         Flight.FilmKit.OnHostChanged();

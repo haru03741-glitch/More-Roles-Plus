@@ -13,6 +13,9 @@ namespace MoreRolesPlus.Flight;
 // 同時に流れる映像は 1 つだけ
 internal static class FilmKit
 {
+    // ホストの返事が来ない時に客が待つ秒。ホストが突然落ちると、替わりが決まるまで数秒かかる。先に片付けると、新しいホストが続きを進められない
+    internal const float HostLostSec = 12f;
+
     // 全員が見ている間 (誰も動けず、倒されず、会議も終わりの判定も起きない)
     internal static bool On => RiteFilm.On || RetreatFilm.On || DefeatFilm.On || VoyageFilm.On;
     // 3D の中にいるのが映像のためか (自分からは出られない・位置の電文を送らない)
