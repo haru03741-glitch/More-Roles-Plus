@@ -864,7 +864,7 @@ internal static class Battle
         if (lp && lp.PlayerId == abyss)
         {
             MoveSpeed.Add(HuskKey, 0f, 9999f);
-            if (Hide.Wanted) _fromRot = Quaternion.Euler(0f, Hide.SearchYaw, 0f); // 隠れる段はこの後で始まる
+            if (Hide.Hides) _fromRot = Quaternion.Euler(0f, Hide.SearchYaw, 0f); // 隠れる段はこの後で始まる
             EnterArena(1, 1);
             _fromRot = null;
         }

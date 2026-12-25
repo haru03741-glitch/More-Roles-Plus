@@ -2751,6 +2751,8 @@ Hide.LineHidden: 操縦席に着けば反撃できる\n上の目がぜんぶ開�
 Hide.LineChase: 見つかった。船は自動操縦で逃げている。席に着いて操縦を代われ
 Hide.LineHiddenIdle: 船は棟の裏に隠れている
 Hide.LineChaseIdle: 見つかった。船は自動操縦で逃げている
+Hide.LineFlee: 船は自動操縦で逃げている。席に着いて操縦を代われ
+Hide.LineFleeIdle: 船は自動操縦で逃げている
 Hide.LineAgain: 操縦席が空いた。船は自動操縦で逃げている。席に着いて操縦を代われ
 Hide.LineAgainIdle: 操縦席が空いた。船は自動操縦で逃げている
 Hide.IdleHeld: 棺のそばで【中から叩く】と、開けている人の手助けができる

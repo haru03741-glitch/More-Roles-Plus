@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Flight;
 
-// 戦いの始まり: スケルドは街のどこかの棟の裏に隠れていて、クルーは操縦席へ向かい、化物は目の光で街を照らして探す。
+// 戦いの始まり (エアシップ。ほかのマップは隠れず、逃げている所から始まる): スケルドは街のどこかの棟の裏に隠れていて、クルーは操縦席へ向かい、化物は目の光で街を照らして探す。
 //   隠れている間 (Hidden): 照らされている間に動いた人は気配を漏らし、足を取られて赤い花びらが体に残る。1 人が段を進めるのは 1 回だけ。
 //     船の噴射も決まった間隔で咳き込んで気配を漏らすので、誰も動かなくても、いつかは見つかる。
 //     気配の段が進むほど、化物の人の画面で灯りの揺らぐ範囲が狭くなる。怪しい棟は崩せる (外れると少し動けない)。
@@ -23,6 +23,11 @@ internal static unsafe class Hide
 
     // 値 (確かめ用に hide set で替える)
     internal static bool Wanted = true;
+    // 隠れるのは、戦いの前の映像が船の隠れる所で終わるマップ (エアシップ) だけ。ほかのマップの映像は逃げている所で終わるので、
+    // 戦いも、自動操縦で逃げている所から始める。EveryMap = どのマップでも隠れる (確かめ用)
+    internal static bool EveryMap;
+    private const int AirshipMap = 4;
+    internal static bool Hides => Wanted && (EveryMap || Rules.MapRules.MapId == AirshipMap);
     internal static float TotalSec = 35f;       // 誰も動かなくても見つかるまで
     internal static float SafeSec = 8f;         // 始まりから、見つからないと決めてある秒
     internal static float OpenSec = 3f, BlinkSec = 1.2f, WarnSec = 0.18f; // 見開いていられる秒・次までの秒・見開き切るまで
@@ -58,6 +63,7 @@ internal static unsafe class Hide
     private static int _moversToTell, _tellGen;
     private static bool _again;                         // 戦いの途中で席が空いて逃げている (見つかって逃げ始めたのではない)
     internal static bool Again => Chasing && _again;
+    private static bool _fromStart;                     // 隠れずに、戦いの始まりから逃げている
     private static int _lastSeat = -1;                  // 最後に席にいた人 (逃げる船は、その人の船のいた所から続ける)
     private static bool _hasStart;
     private static Vector3 _startP;
@@ -104,6 +110,17 @@ internal static unsafe class Hide
     {
         Clear();
         if (!Wanted) return;
+        if (!Hides)
+        {
+            // 全員が自分の端末で同じ形から始める (知らせは要らない)
+            Now = Step.Chase;
+            _fromStart = true;
+            Steps = Left = 3;
+            _spot = 0;
+            _t0 = FlightWire.Mono();
+            _chaseAt = _t0 + Walk; // 船内へ上がるまでは、空席の傷みを始めない
+            return;
+        }
         Now = Step.Hidden;
         _placed = AmHost;
         Steps = Left = 3;
@@ -143,7 +160,7 @@ internal static unsafe class Hide
         _openUntil = _openNext = _countEnd = 0;
         HideShow.Clear();
         _jaw = 0f; _shown = -1f;
-        _hasShip = _again = _hasStart = false;
+        _hasShip = _again = _hasStart = _fromStart = false;
         _lastSeat = -1;
         DropShip();
         ClearStains();
@@ -213,7 +230,7 @@ internal static unsafe class Hide
             DropArrow();
             OnTower = false;
             if (!_again) TimeRewind.Clear(); // 隠れていた所より前へは戻さない
-            _again = false;
+            _again = _fromStart = false;
         }
     }
 
@@ -779,7 +796,7 @@ internal static unsafe class Hide
         p = v = default; q = Quaternion.identity; at = 0;
         if (!On) return false;
         if (Chasing && _hasShip) { p = _sp; v = _sv; q = _sq; at = _sAt; return true; }
-        if (_again) { if (_hasStart) { p = _startP; q = _startQ; } else p = new Vector3(0f, 40f, -1150f); return true; }
+        if (_again || _fromStart) { if (_hasStart) { p = _startP; q = _startQ; } else p = new Vector3(0f, 40f, -1150f); return true; }
         Pose(out p, out q);
         return true;
     }
@@ -874,7 +891,7 @@ internal static unsafe class Hide
         }
         // 行き先と、見つかる条件 (止まる・動くは、上の目の下に出す)
         bool show = !Arena.Active;
-        string s = new Text(Chasing ? _again ? LocalPlays ? "Hide.LineAgain" : "Hide.LineAgainIdle" : LocalPlays ? "Hide.LineChase" : "Hide.LineChaseIdle" : LocalPlays ? "Hide.LineHidden" : "Hide.LineHiddenIdle");
+        string s = new Text(_fromStart ? LocalPlays ? "Hide.LineFlee" : "Hide.LineFleeIdle" : Chasing ? _again ? LocalPlays ? "Hide.LineAgain" : "Hide.LineAgainIdle" : LocalPlays ? "Hide.LineChase" : "Hide.LineChaseIdle" : LocalPlays ? "Hide.LineHidden" : "Hide.LineHiddenIdle");
         // 席に着けない人にも、この間にできる事を添える
         if (Captive.LocalHeld) s += "\n" + new Text("Hide.IdleHeld");
         else if (!LocalPlays && PlayerControl.LocalPlayer && PortKit.IsCrewSide(PlayerControl.LocalPlayer) && !Spectate.IsWatching(PlayerControl.LocalPlayer.PlayerId)) s += "\n" + new Text(Battle.TasksLeft(PlayerControl.LocalPlayer) ? "Battle.Goal.Ghost" : "Battle.Todo.Watch");
