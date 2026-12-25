@@ -28,6 +28,9 @@ internal sealed class EpithetLook
     public SkyMaker Sky;
     public Accent Strike;
     public float AccentAt = 1f;         // 発表の始まりから、ひと押しまで (秒)
+    public string Film;                 // 発表の画面いっぱいに流す映像 (Resources/Cinema の名前)。流せない時は Sky と Strike で出す
+    public string FilmSound;            // 映像の頭から鳴らす音
+    public float FilmNameAt;            // 映像の頭から、役職名が出るまで (秒)
 
     internal Color Hue(float pos, float alpha) => Cycle(Hues, pos, alpha);
 
@@ -66,7 +69,8 @@ internal sealed class EpithetLook
         },
     };
 
-    // 蝕星旅団: 皆既の蝕の空・コロナの白金 → 血の紅・役職名の上で蝕の円の縁に一点の光が灯り、おりんが鳴る。
+    // 蝕星旅団: 皆既の蝕の空・コロナの白金 → 血の紅・発表は、弔う後ろ姿 → 迫る根と影 → 棺の蓋が閉まり、
+    // 小窓から目が覗く映像 (流せない時は、役職名の上で蝕の円の縁に一点の光が灯り、おりんが鳴る)。
     // インポスター側なので、名札の飾りは役職が見える人の画面だけ
     private static readonly EpithetLook Brigade = new()
     {
@@ -87,6 +91,9 @@ internal sealed class EpithetLook
             Hearing.Self("rite_orin", 0.8f);
         },
         AccentAt = 1.0f,
+        Film = "reveal_abyss",
+        FilmSound = "reveal_abyss",
+        FilmNameAt = 30f / 24f, // 棺の蓋が叩き付けられるコマ
     };
 
     internal static EpithetLook Of(Epithet e) => e switch

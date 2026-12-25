@@ -61,5 +61,9 @@ internal static class IntroBeginImpostorPatch
 {
     public static void Prefix(Il2CppSystem.Collections.Generic.List<PlayerControl> yourTeam) => IntroTeam.FilterTeam(yourTeam);
 
-    public static void Postfix(IntroCutscene __instance) => IntroTeam.Apply(__instance);
+    public static void Postfix(IntroCutscene __instance)
+    {
+        IntroTeam.Apply(__instance);
+        UI.EpithetIntro.Warm();
+    }
 }

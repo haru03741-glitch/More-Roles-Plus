@@ -11,7 +11,8 @@ namespace MoreRolesPlus.Roles;
 // 儀式が成った深淵本人の画面だけに流す映像 (会場の中で木になり、根を伝って床の下へ落ちる・24 コマ/秒)。
 // 事前に描いたコマ (rite_cut_<設え>.cine) は、体を黒で描いた絵と、本人の色が当たる所の重み 2 枚 (赤い灯りに照らされた分・それ以外)。
 // 重み × 本人の色を足すと、その人の色の絵になる。展開は C++ の部品を作業スレッドで先に回し、主スレッドは絵を写すだけ。
-// 終わっても最後のコマを出したまま待つ (次の場面を裏で用意してから、使い手が Stop を呼ぶ)
+// 終わっても最後のコマを出したまま待つ (次の場面を裏で用意してから、使い手が Stop を呼ぶ)。
+// 役職の発表の映像 (PlayIn・本人の色を使わない絵) も同じ流し方で、板を発表の画面の子に置く
 internal static unsafe class RiteCut
 {
     private const int Head = 32, Rec = 6, Slots = 5, Order = 32000;
@@ -38,7 +39,7 @@ internal static unsafe class RiteCut
     private static SpriteRenderer _sr;
     private static float _lit = 1f;
     private static long _start;
-    private static bool _on;
+    private static bool _on, _wait;
     private static int _missed;
 
     internal static bool On => _on;
@@ -46,15 +47,55 @@ internal static unsafe class RiteCut
 
     internal static bool Play(string style, int colorId)
     {
+        var hud = Vanilla.Hud;
+        if (!hud || !hud.UICamera) return false;
+        float sh = hud.UICamera.orthographicSize * 2f;
+        return Start($"rite_cut_{style}", colorId, false, () =>
+        {
+            var go = FxRoot.NewHud("MrpRiteCut");
+            float z = hud.FullScreen ? hud.FullScreen.transform.localPosition.z : -500f;
+            go.transform.localPosition = FxMath.V3(0f, 0f, z + 0.5f);
+            return go;
+        }, sh * hud.UICamera.aspect, sh);
+    }
+
+    // parent の (x, y, z) を中心に w×h を覆う板で流す (parent が消えると一緒に終わる)。時計は 1 コマ目が出た時から
+    internal static bool PlayIn(string name, Transform parent, float x, float y, float z, float w, float h, int layer) =>
+        Start(name, 0, true, () =>
+        {
+            var go = new GameObject("MrpReveal") { layer = layer };
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = FxMath.V3(x, y, z);
+            return go;
+        }, w, h);
+
+    // 素材を先に一度読んでおく (初めて触る時はディスクから読むので、1 コマ目が遅れる)
+    internal static void Warm(string name) => ThreadPool.QueueUserWorkItem(_ =>
+    {
+        try
+        {
+            using var s = typeof(RiteCut).Assembly.GetManifestResourceStream($"MoreRolesPlus.Resources.Cinema.{name}.cine");
+            if (s == null) return;
+            var buf = new byte[65536];
+            while (s.Read(buf, 0, buf.Length) > 0) { }
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"[RiteCut] warm: {e.Message}"); }
+    });
+
+    // 1 コマ目が出てからの秒 (まだなら -1)
+    internal static float Now => !_on || _shown < 0 ? -1f : (float)((System.Diagnostics.Stopwatch.GetTimestamp() - _start) / (double)System.Diagnostics.Stopwatch.Frequency);
+
+    private static bool Start(string name, int colorId, bool wait, Func<GameObject> board, float w, float h)
+    {
         if (_on || _busy || !MrpNative.Loaded || MrpNative.CineFrame == null) return false;
         // 前の回で作業スレッドが時間内に抜けなかった時の残り
         if (_worker != null) { _worker = null; Close(); Free(); }
         try
         {
-            var hud = Vanilla.Hud;
-            if (!hud || !hud.UICamera || !Open($"MoreRolesPlus.Resources.Cinema.rite_cut_{style}.cine")) return false;
+            if (!Open($"MoreRolesPlus.Resources.Cinema.{name}.cine")) return false;
             SetColor(colorId);
-            Build(hud);
+            Build(board(), wait ? 0 : Order, w, h);
+            _wait = wait;
             for (int i = 0; i < Slots; i++)
             {
                 if (SlotBuf[i] == null || SlotBuf[i].Length < _w * _h * 4)
@@ -108,6 +149,7 @@ internal static unsafe class RiteCut
     {
         if (!_on) return;
         if (!_root) { Stop(); return; } // HUD ごと消えた (場面が替わった)
+        if (_wait && _shown < 0) _start = System.Diagnostics.Stopwatch.GetTimestamp();
         int f = (int)((System.Diagnostics.Stopwatch.GetTimestamp() - _start) * _fps / System.Diagnostics.Stopwatch.Frequency);
         if (f >= _n) f = _n - 1;
         if (f <= _shown) return;
@@ -131,19 +173,16 @@ internal static unsafe class RiteCut
         _sr.color = FxMath.Rgba(k, k, k, 1f);
     }
 
-    private static void Build(HudManager hud)
+    private static void Build(GameObject board, int order, float sw, float sh)
     {
-        _root = FxRoot.NewHud("MrpRiteCut");
-        float z = hud.FullScreen ? hud.FullScreen.transform.localPosition.z : -500f;
-        _root.transform.localPosition = FxMath.V3(0f, 0f, z + 0.5f);
+        _root = board;
         _tex = new Texture2D(_w, _h, TextureFormat.RGB24, false) { wrapMode = TextureWrapMode.Clamp, hideFlags = HideFlags.HideAndDontSave };
         // 全画面の板は四角のまま (既定だと絵の画素から輪郭の網を作り、主スレッドが止まる)
         _sprite = Sprite.Create(_tex, new Rect(0, 0, _w, _h), FxMath.V2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
         var sr = _sr = _root.AddComponent<SpriteRenderer>();
         _lit = 1f;
         sr.sprite = _sprite;
-        sr.sortingOrder = Order;
-        float sh = hud.UICamera.orthographicSize * 2f, sw = sh * hud.UICamera.aspect;
+        sr.sortingOrder = order;
         float k = FxMath.Max(sw / (_w / 100f), sh / (_h / 100f)); // 16:9 の絵で画面を覆う (はみ出しは切れる)
         _root.transform.localScale = FxMath.V3(k, k, 1f);
         _root.SetActive(false); // 1 コマ目が出来るまで出さない
