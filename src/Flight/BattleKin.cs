@@ -20,6 +20,7 @@ internal static class BattleKin
 
     private static byte _offeredTo = 255;     // ホスト: 取引を出した人
     private static double _offerEndsAt = -1;  // 本人: 答えの期限
+    private static double _seenAt = -1;       // 本人: 最後に期限を見た時刻
     private static Lifespan _match;
     internal static string Last = "-";        // 確認用
 
@@ -154,6 +155,7 @@ internal static class BattleKin
         if (KinId == pid && !AmongUsClient.Instance.AmHost) KinId = 255;
         if (KinId != 255 || _offerEndsAt >= 0) return;
         Ensure();
+        _seenAt = -1;
         _offerEndsAt = FlightWire.Mono() + AnswerSec; // 中身はひとりでに開く窓に出る (知らせも出すと、同じ時に出る戦いの始まりの知らせと重なって読めない)
     }
 
@@ -220,7 +222,11 @@ internal static class BattleKin
         _check = 0;
         if (_offerEndsAt >= 0)
         {
-            double left = _offerEndsAt - FlightWire.Mono();
+            // 会議の間は窓を出せないので、答える時間を減らさない
+            double now = FlightWire.Mono();
+            if (MeetingHud.Instance && _seenAt > 0) _offerEndsAt += now - _seenAt;
+            _seenAt = now;
+            double left = _offerEndsAt - now;
             if (left <= 0 || !Battle.Active) { Answer(false); return; }
             UI.OfferWindow.Keep(OfferAsk, left);
             return;

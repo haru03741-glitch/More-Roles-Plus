@@ -105,6 +105,7 @@ internal static class BattlePledge
         _endsAt = -1;
         if (lp && Asked.Contains(lp.PlayerId) && !lp.isDummy)
         {
+            _seenAt = -1;
             _endsAt = FlightWire.Mono() + AnswerSec; // 選べることは戦いの始まりの知らせ (Battle.StartText) が一緒に伝える
         }
         Last = $"asked {Asked.Count}";
@@ -143,7 +144,9 @@ internal static class BattlePledge
 
     private static void HostAnswer(PlayerControl sender)
     {
-        if (!sender || !Battle.Active || !Asked.Contains(sender.PlayerId) || !PortKit.Alive(sender)) return;
+        if (!sender || !Battle.Active || !Asked.Contains(sender.PlayerId)) return;
+        // 答える前に倒れたインポスターも、与したと数える (倒れた時に聞かれていなければ、化物の勝ちに入るのと同じ)
+        if (!PortKit.Alive(sender) && !DefaultSide(sender)) return;
         if (!Allied.Add(sender.PlayerId)) return;
         byte who = sender.PlayerId;
         Rewind.Undo(_ => { Allied.Remove(who); HostRecalc(); });
@@ -316,6 +319,7 @@ internal static class BattlePledge
     private static Lifespan _life;
     private static TaskNotice _line;
     private static int _check;
+    private static double _seenAt = -1; // 最後に期限を見た時刻
 
     private static UI.OfferWindow.Ask _ask;
     // 答えるまでの秒は問いのたびに読み直す
@@ -349,7 +353,11 @@ internal static class BattlePledge
         _check = 0;
         if (_endsAt >= 0)
         {
-            double left = _endsAt - FlightWire.Mono();
+            // 会議の間は窓を出せないので、答える時間を減らさない
+            double now = FlightWire.Mono();
+            if (MeetingHud.Instance && _seenAt > 0) _endsAt += now - _seenAt;
+            _seenAt = now;
+            double left = _endsAt - now;
             if (left <= 0 || !Battle.Active) { Answer(Battle.Active && DefaultSide(PlayerControl.LocalPlayer)); return; }
             UI.OfferWindow.Keep(OfferAsk, left);
             return;
