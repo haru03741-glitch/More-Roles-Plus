@@ -585,7 +585,7 @@ Registry.NeutralsCanHaveIt: Neutrals can have it
 
 # ── RoleMenu ──
 RoleMenu.TabName: Roles
-RoleMenu.Description: Hover a role card to see its settings on the right; press it to open them. Right-click toggles the chance between 0% and 100%.\nEnabled: {enabledCount} / {count}
+RoleMenu.Description: Hover a role card to see its settings on the right; press it to open them. The box on its left (or right-click) turns the role on or off.\nEnabled: {enabledCount} / {count}
 RoleMenu.DescriptionTouch: Tap a role card to see its settings on the right; tap it again to open them.\nEnabled: {enabledCount} / {count}
 RoleMenu.Impostor: Impostor
 RoleMenu.Madmate: Madmate
@@ -618,9 +618,6 @@ RolePage.BulkTeam: Change all {team}
 RolePage.EnabledBig: {n}<size=50%> / {count} enabled</size>
 RolePage.ChanceTo: Chance to {pct}
 RolePage.CountTo: Count to {n}
-RolePage.SwatchOff: Off
-RolePage.SwatchChance: By chance
-RolePage.SwatchAlways: Always
 RolePage.LegendMarks: = changed from the default
 RolePage.LegendFreshLine: Blue NEW = just changed by the host
 RolePage.ChangedNote: Some settings differ from the default
@@ -2733,3 +2730,45 @@ Hide.CapStart: The ship is hiding behind a tower. Hold attack to light up the ci
 Hide.Cap: Hold attack = light up / Heavy = topple the tower you aim at. Traces {n}/{max}
 Hide.CapMiss: Missed. Recovering
 Hide.CapChase: The ship is fleeing. Hold attack and hit it with your beam
+
+# ── Settings screen ──
+MenuSection.Play: Play
+MenuSection.Roles: Roles
+MenuSection.Rules: Rules
+MenuSection.Presets: Presets
+MenuHint.Roles: Box on the left: on / off|Right-click also switches it|Click a card: details
+MenuHint.Cast: Click a crewmate or a card: details|Right-click: on / off
+MenuHint.Rows: Click the list on the right: jump there|Double-click a number: type it in
+SettingsMenu.CatPlay: Mode & Map
+SettingsMenu.CatCast: Lineup
+PlayPage.Map: Map
+PlayPage.Now: Current mode
+PlayPage.Click: Click to switch
+PlayPage.ToRoles: Choose roles
+PlayPage.ToRules: Set the rules
+PlayPage.AboutClassic: Regular Among Us. Crewmates win by tasks or ejections, Impostors by kills or sabotage.\nYou can add MRP roles.
+PlayPage.AboutHide: The original Hide n Seek. Crewmates win by outlasting the seeker.\nMRP roles do not appear.
+PlayPage.AboutSudden: Everyone can kill, and the last one standing wins.\nPlayers keep their MRP roles.
+RolePage.Common: Shared settings
+RolePage.ViewFull: View: Full
+RolePage.ViewCompact: View: Compact
+RolePage.LegendCard: Click the box on the left of a card to turn the role on or off. Click the card for details.
+RolePage.LegendCardTouch: Tap the box on the left of a card to turn the role on or off.
+RoleStyle.Terrain: Break & rebuild the ship
+RoleStyle.Kill: Kill
+RoleStyle.Info: Gather information
+RoleStyle.Meeting: Meetings
+RoleStyle.Guise: Hide & deceive
+RoleStyle.Ally: Protect & team up
+RoleStyle.Win: Own win condition
+RoleStyle.Body: Body & gear
+RoleStyle.Other: Other
+RoleStyle.Vanilla: Vanilla roles
+CastStage.Title: Test deal
+CastStage.Again: Deal again
+CastStage.More: +{n} more
+CastStage.Real: Really appears {pct}%
+CastStage.Sure: {n} for sure
+CastStage.Maybe: {n} by chance
+CastStage.Empty: No roles are on yet. Choose some from the teams on the left.
+CastStage.Hint: Above is an example dealt with the current settings. The real one is decided when the match starts.\n"Really appears" comes from 600 test deals.

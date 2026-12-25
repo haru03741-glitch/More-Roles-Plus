@@ -116,7 +116,7 @@ internal sealed class ScrollView : Widget
         sb.parent = scroller;
         Scroller = scroller;
 
-        Inner = new UiScreen(innerGo.transform) { ClickMask = hit, Anchor = Align.Center, MaxWidth = innerW, BaseOrder = 10 };
+        Inner = new UiScreen(innerGo.transform) { ClickMask = hit, Anchor = Align.Center, MaxWidth = innerW, BaseOrder = 10, Lazy = new List<LazyRow>() };
         ctx.Screens.Add(Inner);
         SetContent(Content);
         size = Size;
@@ -140,7 +140,9 @@ internal sealed class ScrollView : Widget
             go.transform.localPosition = new Vector3(0f, Size.y / 2f - h / 2f, 0f);
             Masked(go.transform);
         }
-        BuildCells(go ? go.transform : null);
+        // 後から中身を作る行がある欄は、その行が自分で出し入れするので、まとまりには分けない
+        if (go && Inner.Lazy.Count > 0) PlaceLazy(go.transform);
+        else BuildCells(go ? go.transform : null);
         var s = Scroller;
         if (!s) return;
         s.SetBounds(new FloatRange(0f, Math.Max(0f, h - Size.y)), null);
@@ -150,6 +152,58 @@ internal sealed class ScrollView : Widget
         s.UpdateScrollBars();
         if (s.ScrollbarY) s.ScrollbarY.gameObject.SetActive(h > Size.y);
         ApplyCells();
+        ApplyLazy(true);
+    }
+
+    // ---- 見える所へ来てから中身を作る行 ----
+
+    private static readonly List<ScrollView> LazyViews = new();
+    private const double LazyMs = 4.0;   // 見えていない行を先回りで作る時間 (1 フレーム)
+    private float _lazyY = float.NaN;
+    private bool _lazyLeft;              // まだ作っていない行がある
+
+    // 見えている行も 1 フレームに 1 行ほどずつ作る (開いた時に引っ掛からないように。作り直しでは付けない = ちらつかせない)
+    public bool Gradual;
+
+    private void PlaceLazy(Transform root)
+    {
+        _cells.Clear();
+        _cellSpans.Clear();
+        _content = root;
+        _lazyY = float.NaN;
+        _lazyLeft = true;
+        foreach (var r in Inner.Lazy) r.Y = root.InverseTransformPoint(r.Root.position).y;
+        if (!LazyViews.Contains(this)) LazyViews.Add(this);
+    }
+
+    private static bool Late(long start) =>
+        (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency > LazyMs;
+
+    // 見えている行はすぐ作る。欄 1 つ分だけ上下に広い範囲の行は、時間を区切って先に作っておく
+    private void ApplyLazy(bool first)
+    {
+        if (Inner == null || Inner.Lazy.Count == 0 || !_content || !Scroller) return;
+        _lazyY = Scroller.Inner.localPosition.y;
+        float offset = _lazyY + _content.localPosition.y, half = Size.y / 2f;
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool filled = false, spent = first; // 組んだフレームは見える所だけ
+        _lazyLeft = false;
+        foreach (var r in Inner.Lazy)
+        {
+            float away = Math.Abs(r.Y + offset) - r.Size.y / 2f - half;
+            bool near = away < Size.y;
+            r.Show(near);
+            if (r.Filled) continue;
+            bool due = away < 0f;
+            // 見えている行: 少しずつ作る時は、このフレームの時間を使い切るまで (必ず 1 行は進む)
+            if (due ? !Gradual || !filled || !Late(start) : near && !spent)
+            {
+                r.Fill(true);
+                filled = true;
+                spent |= Late(start);
+            }
+            else if (near) _lazyLeft = true;
+        }
     }
 
     private void BuildCells(Transform root)
@@ -217,6 +271,12 @@ internal sealed class ScrollView : Widget
             if (!v._content || !v.Scroller || v._cells.Count == 0) { Split.RemoveAt(i); continue; }
             if (v.Scroller.Inner.localPosition.y != v._cellsY) v.ApplyCells();
         }
+        for (int i = LazyViews.Count - 1; i >= 0; i--)
+        {
+            var v = LazyViews[i];
+            if (!v._content || !v.Scroller || v.Inner.Lazy.Count == 0) { LazyViews.RemoveAt(i); continue; }
+            if (v._lazyLeft || v.Scroller.Inner.localPosition.y != v._lazyY) v.ApplyLazy(false);
+        }
     }
 
     // 窓が開いている間は窓の外の欄のホイールを止める。Scroller は手前に何があっても ClickMask の範囲だけを見るので、
@@ -247,6 +307,7 @@ internal sealed class ScrollView : Widget
         s.Inner.localPosition = new Vector3(p.x, Math.Clamp(y, b.min, b.max), p.z);
         s.UpdateScrollBars();
         ApplyCells();
+        ApplyLazy(false);
     }
 
     // 今のスクロールの位置を控える (画面を閉じる前に呼ぶ)

@@ -4,7 +4,6 @@ using AmongUs.GameOptions;
 using MoreRolesPlus.Roles;
 using MoreRolesPlus.Roles.Builtin;
 using MoreRolesPlus.UI;
-using TMPro;
 using UnityEngine;
 
 namespace MoreRolesPlus.Options;
@@ -16,12 +15,13 @@ internal static class SettingsPages
         SettingsMenu.GeneralCatColor, null, GeneralGroups);
 
     public static readonly SectionPage Game = new("gamepage", () => new Text("SettingsMenu.CatGame"),
-        SettingsMenu.GameCatColor, MapImage, GameGroups, MapTop, VanillaGame.Rebuild, TopKey) { HeroSub = MapName };
+        SettingsMenu.GameCatColor, MapImage, GameGroups, null, VanillaGame.Rebuild, TopKey) { HeroSub = MapName };
 
     public static void Forget()
     {
         General.Forget();
         Game.Forget();
+        PlayPage.Forget();
     }
 
     public static void RefreshMarks()
@@ -34,6 +34,7 @@ internal static class SettingsPages
     {
         General.RefreshFromOutside();
         Game.RefreshFromOutside();
+        PlayPage.RefreshFromOutside();
     }
 
     private static List<SectionPage.Group> GeneralGroups()
@@ -96,70 +97,29 @@ internal static class SettingsPages
         return g;
     }
 
-    // ---- ゲームの頁の上の段: マップ・バリエーション・モード ----
-
-    private static readonly Color Accent = new(0.5f, 0.85f, 0.75f, 1f);
-    private static readonly Color ChipDark = new(0.08f, 0.08f, 0.1f, 1f);
-    private const float LabelW = 1.0f, MapBtn = 0.62f, ChipH = 0.34f;
+    // ---- マップとモード (選ぶのは「あそび方」の頁) ----
 
     private static IGameOptions Options => GameOptionsManager.Instance?.CurrentGameOptions;
 
-    // 上の段の見た目が変わる値 (外で変えた時に組み直すかを決める)
-    private static int TopKey()
+    internal static int CurrentMap => Options != null ? Options.MapId : -1;
+
+    // マップ・左右反転・モードの組 (外で変えた時に頁を組み直すかを決める)
+    internal static int TopKey()
     {
-        var o = Options;
-        int map = o != null ? o.MapId : -1;
-        return map * 31 * 31 + MapSettings.Mirror.Index * 31 + (int)GameModeSwitch.Current;
+        var modes = MapVariants.Rows[1];
+        return (CurrentMap * 31 + MapSettings.Mirror.Index) * 31 + modes.Current();
     }
 
-    private static Widget MapTop(bool edit)
+    // 選べるマップと、本編のマップ選びの絵
+    internal static List<(int Id, Sprite Icon)> MapIcons()
     {
-        float rowW = SectionPage.RowW;
-        var col = new Stack(false) { Gap = 0.1f, Width = rowW, Align = Align.Start };
+        var list = new List<(int, Sprite)>();
         var picker = GameSettingMenu.Instance && GameSettingMenu.Instance.GameSettingsTab ? GameSettingMenu.Instance.GameSettingsTab.MapPicker : null;
         var icons = picker ? picker.AllMapIcons : null;
-        if (icons != null && icons.Count > 0)
-        {
-            int cur = Options != null ? Options.MapId : -1;
-            // マップは名前の札を付けず、行の幅いっぱいに並べる (選んだマップの名前は右の見出しに出す)
-            var line = new Stack(true) { Gap = 0.1f };
-            foreach (var icon in icons)
-            {
-                if (icon == null || !icon.MapIcon) continue;
-                int id = (int)icon.Name;
-                bool on = id == cur;
-                line.Add(new Button(new Picture(icon.MapIcon, MapBtn - 0.1f, MapBtn - 0.1f) { Fit = true }, () => SelectMap(id))
-                {
-                    Size = new Vector2(MapBtn, MapBtn),
-                    Padding = Vector2.zero,
-                    Color = on ? Accent : OptEditor.Dim,
-                    Fill = on ? Color.Lerp(Color.black, Accent, 0.35f) : null,
-                });
-            }
-            col.Add(new Stack(true, line) { Width = rowW });
-        }
-        foreach (var row in MapVariants.Rows)
-        {
-            var line = new Stack(true) { Gap = 0.08f, Align = Align.Start };
-            line.Add(new Label(row.Label(), 1.35f) { Bold = true, Width = LabelW, MinFontSize = 0.9f });
-            int cur = row.Current();
-            float w = (rowW - LabelW - 0.08f * row.Items.Length) / row.Items.Length;
-            foreach (var (name, index) in row.Items)
-            {
-                bool on = index == cur;
-                var r = row;
-                int i = index;
-                line.Add(new Button(new Label(name(), 1.3f) { Bold = true, Color = on ? ChipDark : Color.white, Width = w - 0.12f, MinFontSize = 0.9f, TextAlign = TextAlignmentOptions.Center },
-                    () => { if (CanEdit()) r.Select(i); })
-                {
-                    Size = new Vector2(w, ChipH),
-                    Color = on ? Accent : Color.Lerp(Accent, Color.black, 0.3f),
-                    Fill = on ? Accent : null,
-                });
-            }
-            col.Add(line);
-        }
-        return col;
+        if (icons == null) return list;
+        foreach (var icon in icons)
+            if (icon != null && icon.MapIcon) list.Add(((int)icon.Name, icon.MapIcon));
+        return list;
     }
 
     // 選んでいるマップの挿絵 (無いマップは null)
@@ -170,11 +130,16 @@ internal static class SettingsPages
     }
 
     // 選んでいるマップの名前 (左右反転は名前の後ろに添える)
-    private static string MapName()
+    internal static string MapName()
     {
-        var o = Options;
-        if (o == null || !TranslationController.Instance) return "";
-        StringNames? n = o.MapId switch
+        string name = MapNameOf(CurrentMap);
+        return MapSettings.Mirror.Value && name.Length > 0 ? $"{name}・{new Text("MapVariants.Mirrored")}" : name;
+    }
+
+    internal static string MapNameOf(int map)
+    {
+        if (!TranslationController.Instance) return "";
+        StringNames? n = map switch
         {
             0 => StringNames.MapNameSkeld,
             1 => StringNames.MapNameMira,
@@ -183,14 +148,13 @@ internal static class SettingsPages
             5 => StringNames.MapNameFungle,
             _ => null,
         };
-        string name = n.HasValue ? TranslationController.Instance.GetString(n.Value) : "";
-        return MapSettings.Mirror.Value && name.Length > 0 ? $"{name}・{new Text("MapVariants.Mirrored")}" : name;
+        return n.HasValue ? TranslationController.Instance.GetString(n.Value) : "";
     }
 
-    private static bool CanEdit() => AmongUsClient.Instance && AmongUsClient.Instance.AmHost;
+    internal static bool CanEdit() => AmongUsClient.Instance && AmongUsClient.Instance.AmHost;
 
     // 本編のマップ選びと同じ設定の欄へ書く (同期と保存は画面を閉じた時に本編の仕組みで)
-    private static void SelectMap(int id)
+    internal static void SelectMap(int id)
     {
         var o = Options;
         if (o == null || !CanEdit() || o.MapId == id) return;

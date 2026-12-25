@@ -100,8 +100,8 @@ internal static class VoicePanel
 
     private static Widget Toggle(string label, Func<bool> get, Action<bool> set)
     {
-        Switch sw = null;
-        sw = new Switch(get(), () =>
+        CheckBox sw = null;
+        sw = new CheckBox(get(), () =>
         {
             set(!get());
             sw.SetOn(get());

@@ -1074,7 +1074,7 @@ internal static class RoleCommands
         });
 
 
-        TestBridge.Register("clickcat", "<番号> 設定画面の左の列のボタンを押す (0=プリセット 1=ゲーム 2=全般 3=クルー 4=インポスター 5=第三陣営 6=アドオン)", (args, reply) =>
+        TestBridge.Register("clickcat", "<番号> 設定画面の左の列のボタンを押す (0=プリセット 1=ゲーム 2=全般 3=クルー 4=インポスター 5=マッドメイト 6=第三陣営 7=アドオン 8=ゴースト 9=モードとマップ 10=今回の配役)", (args, reply) =>
         {
             if (!int.TryParse(args.Trim(), out int c)) { reply("ERR clickcat number"); return; }
             reply($"OK clickcat {SettingsMenu.ClickCat(c)}");
@@ -1099,10 +1099,10 @@ internal static class RoleCommands
             reply("OK genpage " + SettingsPages.Command(SettingsPages.General, args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries))));
         TestBridge.Register("gamepage", "[map <MapId> | chip <行 0=バリエーション 1=モード> <札の番号 0〜> | imp | jump <n> | reset | undo | rebuild] 設定画面のゲームの頁を操作して、節の並びを返す (imp = インポスターと第三陣営の人数)", (args, reply) =>
             reply("OK gamepage " + SettingsPages.Command(SettingsPages.Game, args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries))));
-        TestBridge.Register("rolepage", "[q <語> | team <-1〜3> | only | hover <Id> | open <Id> | scroll <0〜1> | bulk <0|1|2 (2 = 元に戻す)> | reset (開いている役職を初期値へ) | rebuild] 設定画面の役職タブ (カードの頁) を操作して、並んでいるカードを返す", (args, reply) =>
+        TestBridge.Register("rolepage", "[q <語> | team <-1〜3> | only | toggle <Id> | view <0|1> | jump <n> | players <±n> | hover <Id> | open <Id> | scroll <0〜1> | bulk <0|1|2 (2 = 元に戻す)> | reset (開いている役職を初期値へ) | rebuild] 設定画面の役職タブ (カードの頁) を操作して、並んでいるカードを返す", (args, reply) =>
             reply("OK rolepage " + RolePage.Command(args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries))));
 
-        TestBridge.Register("dict", "[open [役職Id] | close | q <語> | team <-1〜3> | only | hover <Id> | scroll <0〜1> | rebuild | button [click|ensure|look <高さ> <y>|state <Inactive|Active|Selected>]] 役職辞典の窓を開いて操作し、並んでいるカードを返す (button = 右上の辞典のボタン)", (args, reply) =>
+        TestBridge.Register("dict", "[open [役職Id] | close | q <語> | team <-1〜3> | only | toggle <Id> | view <0|1> | jump <n> | players <±n> | hover <Id> | scroll <0〜1> | rebuild | button [click|ensure|look <高さ> <y>|state <Inactive|Active|Selected>]] 役職辞典の窓を開いて操作し、並んでいるカードを返す (button = 右上の辞典のボタン)", (args, reply) =>
             reply("OK dict " + Menu.RoleDictionary.Command(args.Split(' ', System.StringSplitOptions.RemoveEmptyEntries))));
 
         TestBridge.Register("uitree", "<chat|menu|page|gametab|cam|map|GameObject のパス> [深さ=3] 画面の部品の階層 (位置・大きさ・部品の種類・有効か)", (args, reply) =>

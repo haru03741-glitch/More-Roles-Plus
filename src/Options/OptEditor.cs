@@ -21,7 +21,7 @@ internal sealed class OptEditor
     // ± を押し続けた時に 1 つ進める間隔 (秒)
     private const float RepeatSeconds = 0.12f;
 
-    private readonly List<(Opt opt, Label name, Label value, Button toggle, Button minus, Button plus, Button reset)> _rows = new();
+    private readonly List<(Opt opt, Label name, Label value, Widget toggle, Button minus, Button plus, Button reset)> _rows = new();
 
     // 項目の名前の右の小さい点 (初期値から変えた項目・値の字は白のまま)
     internal static readonly string ChangedMark = $"<size=60%> <color=#{ColorUtility.ToHtmlStringRGB(ChangeDot.Color)}>●</color></size>";
@@ -71,13 +71,13 @@ internal sealed class OptEditor
     // 名前が 1 行に入らない時は、名前を上の段 (幅いっぱい)・値を下の段の右に置く
     public const float NarrowFont = 1.35f, NarrowStepW = 0.3f, NarrowValueW = 0.74f, NarrowRowH = 0.34f;
 
-    // ON/OFF はスイッチ (編集できない時は字だけ)
+    // ON/OFF はチェックボックス (編集できない時は字だけ)
     public Widget NarrowRow(Opt opt, bool editable, float width, float indent = 0f, Color? nameColor = null)
     {
         opt.Sync();
         var info = InfoButton(opt);
         const float gap = 0.06f;
-        float controls = opt.IsToggle ? (editable ? Switch.W : NarrowValueW) : NarrowStepW * 2f + NarrowValueW + gap * 2f;
+        float controls = opt.IsToggle ? (editable ? CheckBox.W : NarrowValueW) : NarrowStepW * 2f + NarrowValueW + gap * 2f;
         float infoW = info != null ? InfoW + gap : 0f;
         float nameW = width - indent - controls - gap - infoW;
         bool twoLines = Label.Measure(opt.Label, NarrowFont, true) > nameW;
@@ -101,9 +101,9 @@ internal sealed class OptEditor
         {
             if (editable)
             {
-                var sw = new Switch(opt.Index != 0, () => Changed(opt, 1));
-                ctl.Add(sw);
-                _rows.Add((opt, name, null, sw, null, null, null));
+                var box = new CheckBox(opt.Index != 0, () => Changed(opt, 1));
+                ctl.Add(box);
+                _rows.Add((opt, name, null, box, null, null, null));
                 return row;
             }
             var value = new Label(opt.Display(), NarrowFont) { Width = controls, TextAlign = TextAlignmentOptions.Center, Bold = true, Color = ToggleColor(opt) };
@@ -371,9 +371,9 @@ internal sealed class OptEditor
             var nt = name.Built;
             string ns = NameText(opt);
             if (nt && ns != name.Content) { name.Content = ns; nt.text = ns; }
-            if (toggle is Switch sw)
+            if (toggle is CheckBox box)
             {
-                sw.SetOn(opt.Index != 0);
+                box.SetOn(opt.Index != 0);
                 continue;
             }
             var t = value.Built;
@@ -381,7 +381,7 @@ internal sealed class OptEditor
             if (opt.IsToggle)
             {
                 if (t) t.color = ToggleColor(opt);
-                toggle?.SetColor(ToggleColor(opt));
+                (toggle as Button)?.SetColor(ToggleColor(opt));
                 continue;
             }
             // 数値は端で止まるので、それ以上動かない側を暗くする

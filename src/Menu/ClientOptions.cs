@@ -44,6 +44,7 @@ internal static class ClientOptions
     public static ConfigEntry<bool> TaskOnName { get; private set; }
     public static ConfigEntry<bool> CopyRoomCode { get; private set; }
     public static ConfigEntry<bool> HintsShown { get; private set; } // 初回のヒントを出したか (一覧には並べない)
+    public static ConfigEntry<bool> CompactRoleCards { get; private set; } // 役職の一覧をつめて並べるか (一覧の下の札で切り替える)
     public static ConfigEntry<bool> AutoPlayAgain { get; private set; }
     public static ConfigEntry<bool> Reconnect { get; private set; }
     public static ConfigEntry<bool> Spectate { get; private set; }
@@ -78,6 +79,7 @@ internal static class ClientOptions
         AutoPlayAgain = Add(Cat.Match, "AutoPlayAgain", false, new Text("ClientOptions.AutoReturn"), null);
         Reconnect = Add(Cat.Match, "Reconnect", true, new Text("ClientOptions.AutoRejoin"), null);
         CopyRoomCode = Add(Cat.Match, "CopyRoomCode", true, new Text("ClientOptions.CopyRoomCode"), null);
+        CompactRoleCards = cfg.Bind("Client", "CompactRoleCards", false, "役職の一覧を名前だけで詰めて並べる");
         HintsShown = cfg.Bind("Client", "HintsShown", false, "初回の操作のヒントを出したか");
         // 幽霊・観戦
         Spectate = Add(Cat.Ghost, "Spectate", false, new Text("ClientOptions.Spectate"), Roles.Spectate.OnOptionChanged);

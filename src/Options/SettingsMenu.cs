@@ -4,6 +4,7 @@ using AmongUs.GameOptions;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes;
 using MoreRolesPlus.Net;
+using MoreRolesPlus.UI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -12,6 +13,7 @@ using Object = UnityEngine.Object;
 namespace MoreRolesPlus.Options;
 
 // Based on https://github.com/waffle-ful/Aeterna-End-K-not Patches/GameOptionsMenuPatch.cs (GPL-3.0)
+// and https://github.com/haru03741-glitch/TownOfHost_L Patches/GameSettingMenuPatch.cs (GPL-3.0)
 // 本編の「ゲーム設定」画面に MRP のタブ (全般・役職) を足す。役職のタブの中身は RoleMenu。
 // - タブは本編のタブを複製して作り、行も本編の行の部品 (チェックボックス / 数値) を複製して並べる。
 // - 行の操作 (± / チェック) は本編の処理の前で横取りして MRP の設定項目を書き換える。
@@ -26,23 +28,41 @@ internal static class SettingsMenu
 
     // 左の列 (設定画面の座標)。X は本編のタブのボタンと同じ所 (絵はボタンの位置から左へずれて描かれる)
     // ボタンが CatFitCount 個を超えたら、同じ高さに収まるよう間隔とボタンの高さを詰める (下に絞り込みの札を置く場所を残す)
-    private const float CatX = -2.96f, CatTopY = 1.6f, CatStepY = 0.46f;
-    private const float CatScaleX = 1f, CatScaleY = 0.78f;
-    private const int CatFitCount = 7;
-    private static float _catStep = CatStepY, _catScaleY = CatScaleY;
+    // 上に大きな分かれ道の札 (MenuRail)、その下に選んだ分かれ道の頁だけを並べる
+    private const float CatX = -2.96f, CatTopY = 0.93f, CatStepY = 0.42f;
+    private const float RailY = 1.62f, RailW = 2.62f;
+    private const float CatScaleX = 1f, CatScaleY = 0.74f;
+    private const int CatFitCount = 6;
     private const float CompactX = 0.48f, CompactY = 0.8f;
     // 検索欄は板の上の縁より上・右上の本編のボタンの列に掛からない所
     private const float SearchX = -1.65f, SearchY = 2.6f, SearchW = 3.4f;
 
     // 左の列のボタンの番号 (陣営は CatKind0 + RoleMenu の陣営の番号)
-    private const int CatPresets = 0, CatGame = 1, CatGeneral = 2, CatKind0 = 3;
+    private const int CatPresets = 0, CatGame = 1, CatGeneral = 2, CatKind0 = 3, CatPlay = CatKind0 + RoleMenu.LastKind + 1, CatCast = CatPlay + 1;
     internal static readonly Color GameCatColor = new(0.82f, 0.84f, 0.88f), GeneralCatColor = new(1f, 0.55f, 0.75f);
     private static readonly List<(PassiveButton Btn, int Cat)> Cats = new();
+    // 分かれ道ごとの頁 (上から並べる順)
+    private static readonly int[][] SectionCats =
+    {
+        new[] { CatPlay },
+        new[] { CatCast, CatKind0, CatKind0 + 1, CatKind0 + 2, CatKind0 + 3, CatKind0 + 4, CatKind0 + 5 },
+        new[] { CatGame, CatGeneral },
+        new[] { CatPresets },
+    };
+    private static readonly int[] LastOf = new int[SectionCats.Length]; // 分かれ道ごとに前に開いていた頁 (起動の間だけ)
+    private static int _lastCat = CatPlay;                              // 前に開いていた頁 (次に開いた時もここから)
+    private static (Transform Parent, Vector3 Min, Vector3 Max) _foot;  // 陣営の並びのいちばん下のボタンの四角 (親の座標)
+    internal static readonly Color CastColor = new(0.55f, 0.9f, 0.6f);
+
+    private static bool IsKind(int cat) => cat >= CatKind0 && cat <= CatKind0 + RoleMenu.LastKind;
+    private static MenuSection SectionOf(int cat) => (MenuSection)Array.FindIndex(SectionCats, x => Array.IndexOf(x, cat) >= 0);
+    private static int CatOfTeam => RolePage.Team == RoleBrowser.CastTeam ? CatCast : CatKind0 + RolePage.Team;
 
     private sealed class Page
     {
         public bool Roles;  // false = 全般のタブ
         public bool Presets; // プリセットのタブ
+        public bool Play;    // あそび方のタブ
         public GameOptionsMenu Menu;
     }
 
@@ -66,7 +86,7 @@ internal static class SettingsMenu
     internal static string ClickTabButton(int page)
     {
         if (page < 0 || page >= Pages.Count) return "no page";
-        int cat = Pages[page].Presets ? CatPresets : Pages[page].Roles ? CatKind0 + RolePage.Team : CatGeneral;
+        int cat = Pages[page].Play ? CatPlay : Pages[page].Presets ? CatPresets : Pages[page].Roles ? CatOfTeam : CatGeneral;
         var hit = Cats.Find(c => c.Cat == cat);
         if (!hit.Btn) return "no button";
         hit.Btn.OnClick.Invoke();
@@ -116,15 +136,15 @@ internal static class SettingsMenu
         // 左の列 1 本で全部の設定へ行く: プリセット / ゲーム (本編のゲーム設定) / 全般 / 陣営ごとの役職。
         // 本編のタブのボタンと、左上の題・説明の箱は出さない (この列と同じ役目か、文が多いだけなので)
         var gameBtn = menu.GameSettingsButton;
-        foreach (int kind in new[] { 0, 1, 2 })
+        foreach (int kind in new[] { 0, 1, 2, 3 })
         {
-            bool roles = kind == 1, presets = kind == 2;
+            bool roles = kind == 1, presets = kind == 2, play = kind == 3;
             if (roles ? !RoleMenu.HasContent() : kind == 0 && Registry.SectionsOf(Tab.General).Count == 0) continue;
             var page = Object.Instantiate(_template, _template.transform.parent);
-            page.name = "MrpTab_" + (presets ? "Presets" : roles ? "Roles" : "General");
+            page.name = "MrpTab_" + (play ? "Play" : presets ? "Presets" : roles ? "Roles" : "General");
             page.gameObject.SetActive(false);
             MenuToPage[page.Pointer] = Pages.Count;
-            Pages.Add(new Page { Roles = roles, Presets = presets, Menu = page });
+            Pages.Add(new Page { Roles = roles, Presets = presets, Play = play, Menu = page });
         }
 
         Cats.Clear();
@@ -132,19 +152,26 @@ internal static class SettingsMenu
         CatShown.Clear();
         CatDots.Clear();
         CatArts.Clear();
-        int catCount = 1 + (Pages.Exists(p => p.Presets) ? 1 : 0) + (Pages.Exists(p => !p.Roles && !p.Presets) ? 1 : 0);
-        if (Pages.Exists(p => p.Roles))
-            for (int k = 0; k <= RoleMenu.LastKind; k++)
-                if (RoleMenu.KindShown(k)) catCount++;
-        float fit = catCount > CatFitCount ? (CatFitCount - 1f) / (catCount - 1f) : 1f;
-        _catStep = CatStepY * fit;
-        _catScaleY = CatScaleY * fit;
-        if (Pages.Exists(p => p.Presets)) AddCat(menu, gameBtn, CatPresets, PresetPage.TabName, PresetPage.TabColor);
-        AddCat(menu, gameBtn, CatGame, new Text("SettingsMenu.CatGame"), GameCatColor);
-        if (Pages.Exists(p => !p.Roles && !p.Presets)) AddCat(menu, gameBtn, CatGeneral, new Text("SettingsMenu.CatGeneral"), GeneralCatColor);
-        if (Pages.Exists(p => p.Roles))
-            for (int k = 0; k <= RoleMenu.LastKind; k++)
-                if (RoleMenu.KindShown(k)) AddCat(menu, gameBtn, CatKind0 + k, RoleMenu.KindName(k), RoleMenu.KindColor(k));
+        VanillaArt.Refill();
+        _foot = default;
+        var board = menu.transform.Find("PanelSprite");
+        var boardArt = board ? board.GetComponent<SpriteRenderer>() : null;
+        if (boardArt)
+        {
+            var foot = menu.transform.InverseTransformPoint(new Vector3(boardArt.bounds.center.x, boardArt.bounds.min.y, board.position.z));
+            MenuHints.Create(menu.transform, new Vector3(foot.x, foot.y - 0.17f, gameBtn.transform.localPosition.z - 0.5f), menu.gameObject.layer);
+        }
+        foreach (var cats in SectionCats)
+        {
+            var shown = Array.FindAll(cats, HasPage);
+            // 頁が多い分かれ道は、同じ高さに収まるよう間隔とボタンの高さを詰める (下に絞り込みの札を置く場所を残す)
+            float fit = shown.Length > CatFitCount ? (CatFitCount - 1f) / (shown.Length - 1f) : 1f;
+            for (int i = 0; i < shown.Length; i++) AddCat(menu, gameBtn, shown[i], i, fit);
+        }
+        // 分かれ道の札は、左の列のボタンと同じ幅で真上に
+        float railX = _foot.Parent ? (_foot.Min.x + _foot.Max.x) / 2f : CatX, railW = _foot.Parent ? _foot.Max.x - _foot.Min.x : RailW;
+        MenuRail.Create(gameBtn.transform.parent, new Vector3(railX, RailY, gameBtn.transform.localPosition.z - 0.5f), railW, menu.gameObject.layer, PickSection);
+        MenuRail.AddSelectable(menu.ControllerSelectable);
         RefreshCatCounts();
         foreach (var b in new[] { gameBtn, menu.RoleSettingsButton, menu.GamePresetsButton })
         {
@@ -160,8 +187,8 @@ internal static class SettingsMenu
         if (Pages.Exists(p => p.Roles))
             _search = SearchBox.Create(gameBtn.transform.parent, new Vector3(SearchX, SearchY, gameBtn.transform.localPosition.z), SearchW, 0.42f,
                 new Text("SettingsMenu.SearchEverything"), OnSearch);
-        // 本編は開いた時にプリセットのタブを出すので、ゲーム設定のタブから始める
-        menu.ChangeTab(1, false);
+        // 本編は開いた時にプリセットのタブを出すので、前に開いていた頁 (初めては「あそび方」) から始める
+        SelectCat(Cats.Exists(c => c.Cat == _lastCat) ? _lastCat : CatGame);
         var desc = menu.MenuDescriptionText;
         if (!desc) return;
         var descTr = desc.GetComponent<TextTranslatorTMP>();
@@ -170,13 +197,22 @@ internal static class SettingsMenu
     }
 
     // 左の列のボタン 1 つ (本編のゲーム設定のボタンの複製・押す音と当てた時の見た目は本編のまま)
-    private static void AddCat(GameSettingMenu menu, PassiveButton proto, int cat, Text name, Color c)
+    private static void AddCat(GameSettingMenu menu, PassiveButton proto, int cat, int row, float fit)
     {
+        var (name, c) = cat switch
+        {
+            CatPresets => (PresetPage.TabName, PresetPage.TabColor),
+            CatGame => (new Text("SettingsMenu.CatGame"), GameCatColor),
+            CatGeneral => (new Text("SettingsMenu.CatGeneral"), GeneralCatColor),
+            CatPlay => (new Text("SettingsMenu.CatPlay"), PlayPage.TabColor),
+            CatCast => (new Text("SettingsMenu.CatCast"), CastColor),
+            _ => (RoleMenu.KindName(cat - CatKind0), RoleMenu.KindColor(cat - CatKind0)),
+        };
         var btn = Object.Instantiate(proto, proto.transform.parent);
         btn.name = "MrpCat_" + cat;
         btn.gameObject.SetActive(true);
         var z = proto.transform.localPosition.z;
-        Compact(btn, new Vector3(CatX, CatTopY - Cats.Count * _catStep, z), proto.transform.localScale, CatScaleX, _catScaleY);
+        Compact(btn, new Vector3(CatX, CatTopY - row * CatStepY * fit, z), proto.transform.localScale, CatScaleX, CatScaleY * fit);
         var label = btn.GetComponentInChildren<TextMeshPro>();
         var tr = label.GetComponent<TextTranslatorTMP>();
         if (tr) Object.Destroy(tr);
@@ -185,14 +221,55 @@ internal static class SettingsMenu
         btn.activeSprites.GetComponent<SpriteRenderer>().color = c;
         btn.selectedSprites.GetComponent<SpriteRenderer>().color = c;
         AddCatArt(btn, label, cat, c);
-        if (cat >= CatKind0) CatLabels[cat] = (label, name.ToString());
-        if (cat >= CatGame) AddCatDot(btn, cat);
+        if (IsKind(cat) || cat == CatCast) CatLabels[cat] = (label, name.ToString());
+        if (cat == CatGame || cat == CatGeneral || IsKind(cat)) AddCatDot(btn, cat);
         btn.OnMouseOver = new UnityEvent();
         btn.OnMouseOut = new UnityEvent();
         btn.OnClick = new UnityEngine.UI.Button.ButtonClickedEvent();
         btn.OnClick.AddListener(CatAction(cat));
-        menu.ControllerSelectable.Add(btn);
+        var back = btn.inactiveSprites.GetComponent<SpriteRenderer>();
+        if (IsKind(cat) && back)
+        {
+            var par = btn.transform.parent;
+            _foot = (par, par.InverseTransformPoint(back.bounds.min), par.InverseTransformPoint(back.bounds.max));
+        }
+        btn.gameObject.SetActive(false); // 自分の分かれ道を開いている間だけ出す (ShowSection)
         Cats.Add((btn, cat));
+    }
+
+    private static bool HasPage(int cat) => cat switch
+    {
+        CatGame => true,
+        CatPresets => Pages.Exists(p => p.Presets),
+        CatPlay => Pages.Exists(p => p.Play),
+        CatGeneral => Pages.Exists(p => !p.Roles && !p.Presets && !p.Play),
+        CatCast => Pages.Exists(p => p.Roles),
+        _ => Pages.Exists(p => p.Roles) && RoleMenu.KindShown(cat - CatKind0),
+    };
+
+    // 大きな札を押した: その中の、前に開いていた頁へ
+    internal static void PickSection(MenuSection to)
+    {
+        int cat = LastOf[(int)to];
+        if (Array.IndexOf(SectionCats[(int)to], cat) < 0 || !Cats.Exists(c => c.Cat == cat))
+            cat = Array.Find(SectionCats[(int)to], c => Cats.Exists(x => x.Cat == c));
+        SelectCat(cat);
+    }
+
+    // 左の列に、その分かれ道の頁だけを出す
+    private static void ShowSection(MenuSection to)
+    {
+        var menu = GameSettingMenu.Instance;
+        foreach (var (btn, cat) in Cats)
+        {
+            if (!btn) continue;
+            bool on = SectionOf(cat) == to;
+            if (btn.gameObject.activeSelf == on) continue;
+            btn.gameObject.SetActive(on);
+            if (!menu) continue;
+            if (on) menu.ControllerSelectable.Add(btn);
+            else menu.ControllerSelectable.Remove(btn);
+        }
     }
 
     // 陣営のボタンの名前の右に「出る役職の数/全部の数」、初期値から変えた設定がある時は右上の角に橙の点 (値を変えるたびに書き直す)
@@ -228,13 +305,24 @@ internal static class SettingsMenu
             if (!label) continue;
             int on = 0, all = 0;
             bool changed = false;
+            if (cat == CatCast)
+            {
+                // 配役の頁は、全部の陣営から出る役職の数だけ
+                for (int k = 0; k <= RoleMenu.LastKind; k++)
+                    foreach (var sec in Registry.SectionsOf(RoleMenu.KindTab(k)))
+                        if (sec.Role != null && RoleBrowser.Enabled(sec.Role)) on++;
+                if (CatShown.TryGetValue(cat, out int was) && was == on) continue;
+                CatShown[cat] = on;
+                label.text = $"{name}<size=65%>  {on}</size>";
+                continue;
+            }
             foreach (var sec in Registry.SectionsOf(RoleMenu.KindTab(cat - CatKind0)))
             {
                 if (!changed)
                     foreach (var opt in sec.Opts)
                         if (opt.Changed) { changed = true; break; }
                 var a = sec.Role;
-                if (a == null) continue;
+                if (!RoleBrowser.Dealt(a)) continue;
                 all++;
                 if (a.Chance.Value > 0 && a.Count.Value > 0) on++;
             }
@@ -263,7 +351,7 @@ internal static class SettingsMenu
     }
 
     // 左の列のボタンの左端に、その頁の色のクルーの絵 (メインメニューの絵のポーズ)。字は絵の右の残りの幅へ寄せる
-    private static readonly int[] CatPose = { -1, 5, 5, 1, 2, 4, 3, 0, 1 }; // 番号 = CatPresets..CatKind0+LastKind
+    private static readonly int[] CatPose = { 4, 5, 5, 1, 2, 4, 3, 0, 1, 2, 5 }; // 番号 = CatPresets..CatCast
 
     private static void AddCatArt(PassiveButton btn, TextMeshPro label, int cat, Color c)
     {
@@ -310,11 +398,13 @@ internal static class SettingsMenu
         int page = cat switch
         {
             CatPresets => Pages.FindIndex(p => p.Presets),
-            CatGeneral => Pages.FindIndex(p => !p.Roles && !p.Presets),
-            >= CatKind0 => Pages.FindIndex(p => p.Roles),
-            _ => -1,
+            CatGeneral => Pages.FindIndex(p => !p.Roles && !p.Presets && !p.Play),
+            CatPlay => Pages.FindIndex(p => p.Play),
+            CatGame => -1,
+            _ => Pages.FindIndex(p => p.Roles),
         };
-        if (cat >= CatKind0) RolePage.SetTeam(cat - CatKind0);
+        if (cat == CatCast) RolePage.SetTeam(RoleBrowser.CastTeam);
+        else if (IsKind(cat)) RolePage.SetTeam(cat - CatKind0);
         menu.ChangeTab(page < 0 ? 1 : FirstTab + page, false);
     }
 
@@ -326,8 +416,22 @@ internal static class SettingsMenu
         else if (tabNum >= FirstTab && tabNum - FirstTab < Pages.Count)
         {
             var p = Pages[tabNum - FirstTab];
-            cur = p.Presets ? CatPresets : p.Roles ? CatKind0 + RolePage.Team : CatGeneral;
+            cur = p.Play ? CatPlay : p.Presets ? CatPresets : p.Roles ? CatOfTeam : CatGeneral;
         }
+        if (cur >= 0)
+        {
+            var section = SectionOf(cur);
+            _lastCat = LastOf[(int)section] = cur;
+            ShowSection(section);
+            MenuRail.Select(section);
+        }
+        else
+        {
+            // 検索の結果は役職の頁に出る
+            ShowSection(MenuSection.Roles);
+            MenuRail.Select(null);
+        }
+        MenuHints.Show(cur < 0 || cur == CatPresets || cur == CatPlay ? null : cur == CatCast ? "MenuHint.Cast" : IsKind(cur) ? "MenuHint.Roles" : "MenuHint.Rows");
         foreach (var (btn, cat) in Cats)
             if (btn) btn.SelectButton(cat == cur);
         // 選んだ頁のクルーは少し大きく持ち上げる
@@ -345,13 +449,10 @@ internal static class SettingsMenu
     {
         topLeft = default;
         width = 0f;
-        if (Cats.Count == 0) return false;
-        var btn = Cats[Cats.Count - 1].Btn;
-        var col = btn ? btn.GetComponent<Collider2D>() : null;
-        if (!col) return false;
-        var b = col.bounds;
-        topLeft = new Vector3(b.min.x, b.min.y - b.size.y * 0.25f, b.center.z);
-        width = b.size.x;
+        if (!_foot.Parent) return false;
+        float h = _foot.Max.y - _foot.Min.y;
+        topLeft = _foot.Parent.TransformPoint(new Vector3(_foot.Min.x, _foot.Min.y - h * 0.3f, _foot.Min.z));
+        width = _foot.Parent.TransformPoint(_foot.Max).x - topLeft.x;
         return true;
     }
 
@@ -413,8 +514,8 @@ internal static class SettingsMenu
             menu.GamePresetsButton.SelectButton(false);
             menu.GameSettingsButton.SelectButton(false);
             menu.RoleSettingsButton.SelectButton(false);
-            ShowPage(roles);
             HighlightCat(-1);
+            ShowPage(roles);
             menu.ToggleLeftSideDarkener(true);
             menu.ToggleRightSideDarkener(false);
             RefreshAll(); // 他のタブで変えた値を結果の行へ
@@ -506,7 +607,8 @@ internal static class SettingsMenu
             m.Children = new Il2CppSystem.Collections.Generic.List<OptionBehaviour>();
             try
             {
-                if (Pages[index].Presets) PresetPage.Build(m, GameSettingMenu.Instance);
+                if (Pages[index].Play) PlayPage.Build(m);
+                else if (Pages[index].Presets) PresetPage.Build(m, GameSettingMenu.Instance);
                 else if (Pages[index].Roles) RolePage.Build(m);
                 else SettingsPages.General.Build(m);
             }
@@ -533,6 +635,9 @@ internal static class SettingsMenu
         CatShown.Clear();
         CatDots.Clear();
         CatArts.Clear();
+        MenuRail.Forget();
+        MenuHints.Forget();
+        UI.UiFx.Clear();
         // 閉じた画面の行は破棄され、そのアドレスは別の物に使い回されうるので、ここで全部忘れる
         PresetPage.Forget();
         RolePage.Forget();

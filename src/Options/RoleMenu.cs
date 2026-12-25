@@ -18,7 +18,7 @@ internal static class RoleMenu
 
     public static Text DefaultDescription =>
         new Text(System.OperatingSystem.IsAndroid() ? "RoleMenu.DescriptionTouch" : "RoleMenu.Description")
-            .With("enabledCount", EnabledCount()).With("count", Registry.Roles.Count);
+            .With("enabledCount", EnabledCount()).With("count", Registry.Roles.FindAll(RoleBrowser.Dealt).Count);
 
     private static int EnabledCount()
     {

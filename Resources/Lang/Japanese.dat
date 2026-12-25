@@ -585,7 +585,7 @@ Registry.NeutralsCanHaveIt: 第三陣営に付く
 
 # ── RoleMenu ──
 RoleMenu.TabName: 役職
-RoleMenu.Description: 役職のカードに当てると右に設定の要約が出て、押すと細かい設定が開きます。右クリックで出現率を 0% と 100% に切り替えます。\n出る役職: {enabledCount} / {count}
+RoleMenu.Description: 役職のカードに当てると右に設定の要約が出て、押すと細かい設定が開きます。カードの左の箱か右クリックで、出す / 止めるを切り替えます。\n出る役職: {enabledCount} / {count}
 RoleMenu.DescriptionTouch: 役職のカードを押すと右に設定の要約が出て、もう一度押すと細かい設定が開きます。\n出る役職: {enabledCount} / {count}
 RoleMenu.Impostor: インポスター
 RoleMenu.Madmate: マッドメイト
@@ -618,9 +618,6 @@ RolePage.BulkTeam: {team}をまとめて変える
 RolePage.EnabledBig: {n}<size=50%> / {count} が出る</size>
 RolePage.ChanceTo: 出現率を {pct} に
 RolePage.CountTo: 人数を {n} 人に
-RolePage.SwatchOff: 出ない
-RolePage.SwatchChance: 確率で出る
-RolePage.SwatchAlways: 必ず出る
 RolePage.LegendMarks: = 初期値から変えた設定
 RolePage.LegendFreshLine: 水色の「更新」= ホストが直前に変えた設定
 RolePage.ChangedNote: 初期値から変えた設定があります
@@ -2733,3 +2730,45 @@ Hide.CapStart: 船はどこかの棟の裏にいる。攻撃を押している�
 Hide.Cap: 攻撃を押す=目で照らす　／　大技=狙った棟を崩す　気配 {n}/{max}
 Hide.CapMiss: 外した。体勢を立て直している
 Hide.CapChase: 船が逃げる。攻撃を押し続けて、光の柱を当てろ
+
+# ── 設定画面 (分かれ道・あそび方・配役) ──
+MenuSection.Play: あそび方
+MenuSection.Roles: 役職
+MenuSection.Rules: ルール
+MenuSection.Presets: プリセット
+MenuHint.Roles: 左の箱: 出す / 止める|右クリックでも切り替わる|カードを押す: 細かい設定
+MenuHint.Cast: 並んだ人かカードを押す: 細かい設定|右クリック: 出す / 止める
+MenuHint.Rows: 右の一覧を押す: その項目へ移動|数字をダブルクリック: 直接入力
+SettingsMenu.CatPlay: モードとマップ
+SettingsMenu.CatCast: 今回の配役
+PlayPage.Map: マップ
+PlayPage.Now: 今のモード
+PlayPage.Click: 押すと切り替わります
+PlayPage.ToRoles: 役職を選ぶ
+PlayPage.ToRules: ルールを決める
+PlayPage.AboutClassic: いつもの Among Us です。クルーはタスクか追放で、インポスターはキルかサボタージュで勝ちます。\nMRP の役職を足して遊べます。
+PlayPage.AboutHide: 本編のかくれんぼです。鬼から逃げ切ればクルーの勝ちです。\nMRP の役職は出ません。
+PlayPage.AboutSudden: 全員がキルできる、最後の 1 人になるまでの戦いです。\nMRP の役職を持ったまま戦います。
+RolePage.Common: 共通の設定
+RolePage.ViewFull: 表示: 詳細
+RolePage.ViewCompact: 表示: 簡易
+RolePage.LegendCard: 左の箱を押すと、出す / 止めるを切り替えます。カードを押すと細かい設定が開きます。
+RolePage.LegendCardTouch: カードの左の箱を押すと、出す / 止めるを切り替えます。
+RoleStyle.Terrain: 船を壊す・作り変える
+RoleStyle.Kill: 倒す
+RoleStyle.Info: 情報を集める
+RoleStyle.Meeting: 会議で動く
+RoleStyle.Guise: 隠れる・まどわす
+RoleStyle.Ally: 守る・仲間と組む
+RoleStyle.Win: 独自の条件で勝つ
+RoleStyle.Body: 体や道具が変わる
+RoleStyle.Other: そのほか
+RoleStyle.Vanilla: 本編の役職
+CastStage.Title: 試しに配ってみる
+CastStage.Again: もう一度配る
+CastStage.More: ほか {n} 人
+CastStage.Real: 実際に出る割合 {pct}%
+CastStage.Sure: 必ず {n} 人
+CastStage.Maybe: 確率で {n} 人
+CastStage.Empty: 出る役職がまだありません。左の陣営から選んでください。
+CastStage.Hint: 上は、今の設定で配ってみた例です。本番の配役は試合の始まりに決まります。\n「実際に出る割合」は、600 回試した結果です。
