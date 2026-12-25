@@ -156,10 +156,10 @@ public sealed class Survivor : RoleBase
     {
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost)
         {
-            if (_worn >= MaxVests || Time.time - _wornAt < VestCooldown * 0.8f) return;
+            if (_worn >= MaxVests || PortKit.RealNow - _wornAt < VestCooldown * 0.8f) return;
             float before = _wornAt;
             _worn++;
-            _wornAt = Time.time;
+            _wornAt = PortKit.RealNow;
             Rewind.Undo(_ => { _worn--; _wornAt = before; });
         }
         Wear();

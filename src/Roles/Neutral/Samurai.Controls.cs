@@ -247,7 +247,7 @@ public sealed partial class Samurai
     // ホスト: 時刻から気を見積もる (歩いているかは見ないので、本人の値より多め)
     private float HostKiNow()
     {
-        float now = Time.time;
+        float now = PortKit.RealNow;
         if (_hostKiT >= 0f) _hostKi = FxMath.Min(_hostKi + (Drawn ? RegenStill : RegenSheathed) * (now - _hostKiT), KiMax);
         _hostKiT = now;
         return _hostKi;

@@ -77,7 +77,7 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
     internal static int DrawnCount;
     internal static int Count;   // 試合にいるサムライの数 (いなければ弾ごとの確かめを飛ばす)
     private float _drawnAt = -10f;
-    private float _sheathedAt = -10f; // 納めた時刻 (居合の溜めの上限をホストが見る)
+    private float _sheathedAt = -10f; // 納めた時刻 (PortKit.RealNow・居合の溜めの上限をホストが見る)
     // ホストが数える値。本人の端末には知らせで写す。時戻しで戻る
     private readonly Tracked<int> _impostorKills = new(0);
     private readonly Tracked<int> _otherKills = new(0);
@@ -122,7 +122,7 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
         DrawnCount = Math.Max(DrawnCount + (drawn ? 1 : -1), 0);
         // 居合は抜く動作を済ませた扱い (丸めで「まだ抜いている途中」に見えないよう少し前へ)
         _drawnAt = iai ? Time.time - DrawTime - 0.05f : Time.time;
-        if (!drawn) _sheathedAt = Time.time;
+        if (!drawn) _sheathedAt = PortKit.RealNow;
         else _seenChargeAt = -10f; // 他人の溜めの姿は抜いた所で終わる
         // 抜く時に出ていたエモートは打ち切る (抜いている間は出せない)
         if (drawn) Fx.EmoteArt.Stop(PlayerId);
@@ -135,7 +135,7 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
         if (Drawn) DrawnCount = Math.Max(DrawnCount - 1, 0);
         Drawn = false;
         _iaiStroke = false;
-        _sheathedAt = Time.time;
+        _sheathedAt = PortKit.RealNow;
         _seenChargeAt = -10f;
     }
 
@@ -307,9 +307,9 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
         if (iai)
         {
             // 溜めは客の申告。納めてから経った時間で溜められた分までに丸める
-            charge = FxMath.Min(s.Iai == UltIai ? 1f : s.Iai > 0 ? (s.Iai - 1) / 253f : 0f, ChargeOf(Time.time - _sheathedAt + 0.3f));
+            charge = FxMath.Min(s.Iai == UltIai ? 1f : s.Iai > 0 ? (s.Iai - 1) / 253f : 0f, ChargeOf(PortKit.RealNow - _sheathedAt + 0.3f));
             // 必殺技の溜めも客の申告。納めてから経った時間で溜められたかを確かめる
-            ultAsk = s.Iai == UltIai && UltChargeOf(Time.time - _sheathedAt + 0.3f) >= 1f;
+            ultAsk = s.Iai == UltIai && UltChargeOf(PortKit.RealNow - _sheathedAt + 0.3f) >= 1f;
             SetDrawn(true, iai: true);
         }
         // 段も客の申告。ホストの見積もりの気 (余裕込み) で出せる段までに丸める

@@ -14,7 +14,7 @@ public sealed partial class Samurai
     internal float BotKi => HostKiNow();
     internal bool BotDrawn => Drawn;
     // 納めてから経った秒 (居合の溜めに使える分)
-    internal float BotSheathedFor => Drawn ? 0f : Time.time - _sheathedAt;
+    internal float BotSheathedFor => Drawn ? 0f : PortKit.RealNow - _sheathedAt;
     // ホストが確かめた (通した) 一振りの数。ボットが相手の振りの勢いを数えるのに使う
     internal int BotSeenStrokes => _hostStrokes;
 

@@ -513,6 +513,11 @@ public static class PortKit
         Later.Add(new Delayed { Left = seconds, Act = act, Ms = System.Environment.TickCount64 });
     }
 
+    // 止まらない時計 (秒)。Time.time は、窓をつかんだ・画面が固まった・スマホで別のアプリへ移った間は進まない。
+    // 客の「時間を満たした」頼みをホストが確かめる時はこちらで測る (Time.time だと、固まったホストが早すぎると見て断ってしまう)
+    internal static float RealNow => (System.Environment.TickCount64 - RealZero) / 1000f;
+    private static readonly long RealZero = System.Environment.TickCount64;
+
     // 全員が予約し、その時のホストだけが呼ぶ。ホストが突然落ちて替わりが決まるまでの間は、need が真の (まだ済んでいない) 限り待つ
     public static void AfterByHost(float seconds, System.Func<bool> need, System.Action act)
     {

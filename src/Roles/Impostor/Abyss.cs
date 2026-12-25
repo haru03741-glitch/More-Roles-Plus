@@ -95,7 +95,8 @@ public sealed class Abyss : RoleBase
 
     // ホスト
     private readonly HashSet<byte> _peelers = new();
-    private float _hostRiteStart, _peelSendT;
+    private float _hostRiteStart; // PortKit.RealNow
+    private float _peelSendT;
     private bool _hostTicked;      // この儀式を、終わる前からホストとして見ている
     private int _needBase;         // 始めた時に決めた要る人数
     private float _hostPull, _hostResist, _lastPullAt;   // この刻みに届いた引き・引き返しの回数
@@ -488,7 +489,7 @@ public sealed class Abyss : RoleBase
         {
             float len = RiteSeconds;
             a._riteEnds = Time.time + len;
-            a._hostRiteStart = Time.time;
+            a._hostRiteStart = PortKit.RealNow;
             a._riteDelay = 0f;
             a._hostDelayAt = -10f;
             a._hostDelayRecent = 0f;
@@ -601,9 +602,10 @@ public sealed class Abyss : RoleBase
         (w, id) => w.Write(id), r => r.ReadByte(), (sender, id) =>
         {
             if (RoleState.Of(sender) is not Abyss a || a.PlayerId != id || !a._rite || !PortKit.Alive(sender)) return;
-            // 客の時計との差を見込んでも、始めてから短すぎる完遂は通さない (儀式は止める)
+            // 客の時計との差を見込んでも、始めてから短すぎる完遂は通さない。止めずに聞き流し、時間が来たら HostPeelTick が成らせる
+            // (始めた瞬間にホストの画面が固まると、始まりを受けるのが遅れて、正しい頼みも早すぎに見える)
             float inFlight = Time.time - a._hostDelayAt <= DelayInFlight ? a._hostDelayRecent : 0f;
-            if (Time.time - a._hostRiteStart < RiteSeconds + a._riteDelay - inFlight - 1.5f) { a.HostHalt(); return; }
+            if (PortKit.RealNow - a._hostRiteStart < RiteSeconds + a._riteDelay - inFlight - 1.5f) return;
             HostComplete(a);
         });
 
@@ -938,6 +940,8 @@ public sealed class Abyss : RoleBase
     // 儀式の進み (0〜1・全員の端末で同じ)
     private float RiteProgress => _rite ? FxMath.Clamp01(1f - (_riteEnds - Time.time) / RiteSeconds) : 0f;
 
+    private const float DoneWait = 1.5f; // 終わりの時刻から、本人の完遂の頼み (かやめた知らせ) を待つ秒
+
     // ホスト: 届いた連打で綱を動かす。体が植物に近いほど引く力が割られ、誰も引かないと根が戻る
     private void HostPeelTick()
     {
@@ -945,7 +949,10 @@ public sealed class Abyss : RoleBase
         // (やめた・引き剥がされた時は、もう _rite が下りている)
         if (!_hostTicked && Time.time >= _riteEnds - 0.3f && PortKit.Alive(Player) && !MeetingHud.Instance) { HostComplete(this); return; }
         _hostTicked = true;
-        if (!PortKit.Alive(Player) || MeetingHud.Instance || Time.time - _hostRiteStart > RiteSeconds + _riteDelay + 3f) { HostHalt(); return; }
+        if (!PortKit.Alive(Player) || MeetingHud.Instance) { HostHalt(); return; }
+        // 時間まで続いたのに本人から完遂の頼みが来ない: スマホで別のアプリを見た・画面が固まった間は、本人のゲームの時計が止まって遅れる。
+        // やめた知らせも来ていないので、続いた事にして成らせる
+        if (Time.time > _riteEnds + DoneWait) { HostComplete(this); return; }
         _peelers.RemoveWhere(id =>
         {
             var q = PortKit.ById(id);

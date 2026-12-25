@@ -67,7 +67,7 @@ internal static class DuelDodge
         if (Duel.Moved) return;
         float now = Time.time;
         HostStock[id] = MaxStock;
-        HostStockAt[id] = now;
+        HostStockAt[id] = PortKit.RealNow;
         HostLastUse[id] = -10f;
         SafeUntil[id] = 0f;
         if (id != LocalId || !CanHave(id)) return;
@@ -77,7 +77,7 @@ internal static class DuelDodge
         _lastUse = -10f;
     }
 
-    // ホスト: この人が今回避を使えるか (使えたら 1 回ぶん減らす)
+    // ホスト: この人が今回避を使えるか (使えたら 1 回ぶん減らす)。now = PortKit.RealNow (HostStockAt・HostLastUse も)
     private static bool HostUse(byte id, float now)
     {
         float cur = StockAt(HostStock[id], HostStockAt[id], now);
@@ -190,7 +190,7 @@ internal static class DuelDodge
     // ホスト: 練習の相手 (ダミー) が回避した。使えたら true (動かすのは呼んだ側)
     internal static bool BotDodge(byte id, float dx, float dy)
     {
-        if (!Duel.InDuel(id) || !CanHave(id) || !HostUse(id, Time.time)) return false;
+        if (!Duel.InDuel(id) || !CanHave(id) || !HostUse(id, PortKit.RealNow)) return false;
         byte ang = AngleByte(dx, dy);
         Apply(id, ang);
         BotDodgeCall.Send((ushort)(id | ang << 8));
@@ -215,7 +215,7 @@ internal static class DuelDodge
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost)
         {
             // ボットの回避は BotDodge が数え終えている
-            if (Duel.InDuel(id) && CanHave(id) && (DuelBot.Has(id) || HostUse(id, Time.time)))
+            if (Duel.InDuel(id) && CanHave(id) && (DuelBot.Has(id) || HostUse(id, PortKit.RealNow)))
             {
                 SafeFrom[id] = Time.time;
                 SafeUntil[id] = Time.time + (TestSafe > 0f ? TestSafe : Safe);

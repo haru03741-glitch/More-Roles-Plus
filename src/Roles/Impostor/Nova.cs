@@ -437,7 +437,7 @@ public sealed partial class Nova : RoleBase
         var p = n.Player;
         if (!p) return;
         n._heardStance = false; // 構えのキャノンがそのまま溜めに替わる
-        n._heardChargeAt = Time.time;
+        n._heardChargeAt = PortKit.RealNow;
         Vector2 from0 = p.GetTruePosition();
         NovaFx.BeginCharge(p, angle, Charge, Size, Reach(from0, angle, out _), Charge + HoldLimit);
     }
@@ -448,7 +448,7 @@ public sealed partial class Nova : RoleBase
         var p = n.Player;
         if (!p) return;
         float level = lv / 255f;
-        float heard = n._heardChargeAt < 0f ? 0f : (Time.time - n._heardChargeAt) / Charge + 0.1f;
+        float heard = n._heardChargeAt < 0f ? 0f : (PortKit.RealNow - n._heardChargeAt) / Charge + 0.1f;
         if (level > heard) level = FxMath.Clamp01(heard);
         n._heardChargeAt = -1f;
         RangedKillSnapPatch.Mark(n.PlayerId, WindUp + 2f);
