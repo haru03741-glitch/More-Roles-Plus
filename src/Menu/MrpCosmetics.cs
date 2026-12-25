@@ -57,6 +57,9 @@ internal static class MrpCosmetics
         new() { Id = "tyranno", Author = "あいぬあ", Kind = Kind.Hat, FullBody = true, Front = "tyranno_front", Climb = "tyranno_climb", ClimbLeft = "tyranno_climbleft", Walk = "tyranno_walk", ClimbSteps = true, Mouth = new Vector2(194f, 192f), MouthScale = 0.85f },
         new() { Id = "tyrannocolor", Author = "あいぬあ", Kind = Kind.Hat, Adaptive = true, FullBody = true, Front = "tyrannocolor_front", Climb = "tyrannocolor_climb", ClimbLeft = "tyrannocolor_climbleft", Walk = "tyrannocolor_walk", ClimbSteps = true, Mouth = new Vector2(194f, 192f), MouthScale = 0.85f },
         new() { Id = "wakusei", Author = "あいぬあ", Kind = Kind.Hat, Front = "wakusei_front", Climb = "wakusei_climb" },
+        new() { Id = "kurozukin", Author = "あいぬあ", Kind = Kind.Hat, Front = "kurozukin_front", Climb = "kurozukin_climb" },
+        new() { Id = "ookamituki", Author = "あいぬあ", Kind = Kind.Hat, Adaptive = true, Front = "ookamituki_front", Climb = "ookamituki_climb" },
+        new() { Id = "shitapero", Author = "あいぬあ", Kind = Kind.Hat, Adaptive = true, Front = "shitapero_front" },
         new() { Id = "owo", Author = "ポテサラ", Kind = Kind.Visor, Front = "owo_front" },
         // 背中に浮かぶ輪 (部品をシェーダで動かす。Front は一覧の札の絵だけ)
         new() { Id = "candyraiko", Author = "MRP", Kind = Kind.Back, Front = "candyraiko_thumb", Owned = true },
