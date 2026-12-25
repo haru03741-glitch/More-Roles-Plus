@@ -91,6 +91,7 @@ public sealed class Doppelganger : RoleBase
         _swap?.Button?.SetUsable(has && !_swap.InEffect);
         _despawn?.Button?.SetUsable(has);
         if (!has) _flag = null;
+        else if (Captive.LocalHeld) Despawn(true); // 囚われた時は倒された・追放された出来事が起きない
         // 会場の中に置いた分身は、本人が会場を出たら消す (幕が閉じた後の何も無い所に残り、入れ替わると本人がそこへ飛ぶ)
         else if (!Annex.LocalInside && Annex.InArea(Mine.Root.x, Mine.Root.y)) Despawn(true);
     }
