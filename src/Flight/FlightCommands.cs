@@ -508,6 +508,7 @@ internal static class FlightCommands
                         // 確かめ用。倍率 = 見た目だけの粒の数を上書き・level = 設定の段・set = 自動の今の段・guess = その性能の端末の始めの段
                         int I(int k) => args.Length > k && int.TryParse(args[k], out int iv) ? iv : 0;
                         string qop = args.Length > 1 ? args[1] : "stat";
+                        if (qop == "bench") { FlightBench.Redo(); reply("OK flight quality " + FlightBench.Stat()); return; }
                         if (qop == "level") FlightQuality.DebugLevel(I(2));
                         else if (qop == "set") FlightQuality.DebugAuto(I(2), I(3));
                         else if (qop == "guess")

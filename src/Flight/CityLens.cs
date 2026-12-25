@@ -34,6 +34,7 @@ internal static class CityLens
         Shader.SetGlobalVector(Shader.PropertyToID("_MrpFltOrg"), new Vector4(Arena.OriginPos.x, 0f, 0f, 0f));
         On = true;
         Owner = owner;
+        FlightQuality.EnterView();
         if (!FlightCity.Build(_root.transform, layer, 20261118u, System.IntPtr.Zero, true)) { Close(owner); return false; }
         Arena.StageLight(true);
         Shader.SetGlobalVector(Shader.PropertyToID("_MrpFltBoss"), Vector4.zero);
@@ -98,6 +99,7 @@ internal static class CityLens
     internal static bool Draw(bool want, float dt)
     {
         if (!On) return false;
+        FlightQuality.TickView(want);
         bool remade = false;
         _checkIn -= dt;
         if (_checkIn <= 0f)

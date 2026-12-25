@@ -228,6 +228,7 @@ public class Ticker : MonoBehaviour
         Flight.BattleAftermath.Tick();
         Flight.MournPhotos.Tick();
         Flight.MapEngines.Tick();
+        Flight.FlightBench.Tick();
         Fx.Preload.Tick(); // 裏で展開した絵と音を 1 フレームに 1 つずつ受け取る
         Terrain.RubbleBake.Tick(); t = Bridge.Perf.Lane(17, t);
         Terrain.ShadowPatch.Tick(); t = Bridge.Perf.Lane(18, t);

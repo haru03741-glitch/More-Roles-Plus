@@ -86,7 +86,7 @@ internal static class Perf
                     UnityEngine.QualitySettings.vSyncCount = 0;
 #endif
                     _target = UnityEngine.Application.targetFrameRate;
-                    UnityEngine.Application.targetFrameRate = -1;
+                    UnityEngine.Application.targetFrameRate = OperatingSystem.IsAndroid() ? 120 : -1; // 端末の -1 は 30fps の意味
                     _syncRestore = true;
                 }
                 catch (Exception e) { TestBridge.Log("perf nosync failed: " + e.Message); _nosync = false; }

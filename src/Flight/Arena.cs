@@ -354,9 +354,9 @@ internal static unsafe class Arena
 
         _world = FlightNative.Create((uint)Environment.TickCount);
         _detailId = Shader.PropertyToID("_MrpFltDetail");
+        if (_world == IntPtr.Zero) return "create failed";
         FlightQuality.Enter();
         ApplyQuality();
-        if (_world == IntPtr.Zero) return "create failed";
         bool city = Stage >= 1 && MrpBundle.FlightMaterials[4] && MrpBundle.FlightMaterials[6];
         FlightParams.Values[FlightParams.Find("floorY")] = city ? FlightCity.FloorY : -1e6f;
         FlightParams.Values[FlightParams.Find("floorMargin")] = city ? FlightCity.FloorMargin : 70f;
@@ -416,7 +416,7 @@ internal static unsafe class Arena
         Active = false;
         if (was) _exitFrame = Time.frameCount;
         if (was) FlightWire.OnExit();
-        if (was) FlightQuality.Exit();
+        FlightQuality.Exit(was);
         BattleRewind.ArenaExit();
         Rites.Reset();
         Bloom.Reset();

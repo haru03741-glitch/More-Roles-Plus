@@ -197,7 +197,7 @@ internal static class FlightPost
     }
 
     // 3D の描き先: 明るさの幅の広い 16 ビットの小数 (α つき)。無い端末は 8 ビット (明るすぎる所の取り出しは 1 を超えない範囲で効く)
-    private static GraphicsFormat PickSceneFormat()
+    internal static GraphicsFormat PickSceneFormat()
     {
         if (SystemInfo.IsFormatSupported(GraphicsFormat.R16G16B16A16_SFloat, FormatUsage.Render)) return GraphicsFormat.R16G16B16A16_SFloat;
         return GraphicsFormat.R8G8B8A8_UNorm;
@@ -219,8 +219,9 @@ internal static class FlightPost
         return msaa > 1 ? MakeRt(name, w, h, fmt, depth, 1) : null; // 縁の処理つきで作れない端末では、縁の処理なしで作る
     }
 
-    private static void Draw(CommandBuffer cb, RenderTexture dst, Material mat, int pass)
+    internal static void Draw(CommandBuffer cb, RenderTexture dst, Material mat, int pass)
     {
+        _quad ??= Quad();
         cb.SetRenderTarget(Target(dst));
         cb.DrawMesh(_quad, Matrix4x4.identity, mat, 0, pass);
     }

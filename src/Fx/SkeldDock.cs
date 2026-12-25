@@ -66,6 +66,7 @@ internal static class SkeldDock
     private static Mesh _quadMesh;
     private static RenderTexture _rt;
     private static int _sw, _sh, _rtLevel;
+    private static float _rtScale;
     private static bool _drawing;
     private static SpriteRenderer _plank, _shade;
     private static readonly List<SpriteRenderer> Jets = new();
@@ -246,7 +247,8 @@ internal static class SkeldDock
     {
         _sw = Screen.width; _sh = Screen.height;
         _rtLevel = FlightQuality.OuterMsaa;
-        float k = FxMath.Clamp(FlightQuality.OuterScale * 1.5f, 0.5f, 1f);
+        _rtScale = FlightQuality.OuterScale;
+        float k = FxMath.Clamp(_rtScale * 1.5f, 0.5f, 1f);
         var old = _rt;
         _rt = FlightPost.MakeRt("MrpSkeldDockRt", Math.Max(16, (int)(_sw * k)), Math.Max(16, (int)(_sh * k)), GraphicsFormat.R8G8B8A8_UNorm, GraphicsFormat.D24_UNorm_S8_UInt, Math.Max(2, _rtLevel));
         if (_cam) _cam.targetTexture = _rt;
@@ -456,7 +458,7 @@ internal static class SkeldDock
     {
         var main = Camera.main;
         if (!main) return;
-        if (Screen.width != _sw || Screen.height != _sh || FlightQuality.OuterMsaa != _rtLevel)
+        if (Screen.width != _sw || Screen.height != _sh || FlightQuality.OuterMsaa != _rtLevel || FlightQuality.OuterScale != _rtScale)
             if (!MakeTarget()) { Stop(); return; } // 描き先の無いカメラは画面へ直接描いてしまう
         var c = main.transform.position;
         float half = main.orthographicSize * 1.04f, hw = half * _sw / _sh; // 画面の揺れの分だけ広く
