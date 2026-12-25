@@ -1573,7 +1573,13 @@ internal static unsafe class Arena
                 SetRetTint(Monster.AimTint);
                 // 相手の船の印: カメラから船への線の上・照準より少し奥。カメラの後ろにいる間は出さない
                 // 探している間は、光る所が画面の外にある時だけ縁に矢印を出す (街の上に印を重ねると、船に照準が合っているように見える)
-                if (seek) PlaceFoeMark(Hide.GlowAt(out float gx, out float gy, out float gz), gx, gy, gz, cp, cq, true, GlowColor, 0.5f);
+                // 会議の間は探せず、案内の字も消えているので出さない
+                if (seek)
+                {
+                    float gx = 0f, gy = 0f, gz = 0f;
+                    bool glow = !MeetingHud.Instance && Hide.GlowAt(out gx, out gy, out gz);
+                    PlaceFoeMark(glow, gx, gy, gz, cp, cq, true, GlowColor, 0.5f);
+                }
                 else PlaceFoeMark(Monster.FoePos(out float ex, out float ey, out float ez), ex, ey, ez, cp, cq, false, FoeColor);
             }
             else
