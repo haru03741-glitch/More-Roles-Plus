@@ -58,6 +58,13 @@ public sealed class Visor : AddonBase
         }
     }
 
+    // 開いている間に外れたら、アドミンの地図も閉じる
+    public override void OnAssigned() => Lifespan.OnRelease(() =>
+    {
+        var map = AdminOpen && IsLocal ? MapBehaviour.Instance : null;
+        if (map && map.IsOpen) map.Close();
+    });
+
     [LocalOnly, OnlyMine]
     private void OnTaskCompleted(TaskCompletedEvent e)
     {
@@ -75,6 +82,7 @@ public sealed class Visor : AddonBase
             _charge.Value = FxMath.Max(0f, Charge - Time.fixedDeltaTime);
             if (_charge <= 0f && map) map.Close(); // 充電切れ: マップが閉じる
         }
+        if (AdminOpen && open && !PortKit.Alive(Player)) map.Close(); // 倒れた後まで見え続けない
         Draw();
     }
 

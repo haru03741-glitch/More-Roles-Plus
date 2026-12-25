@@ -62,13 +62,13 @@ internal static class KinSabotage
         if (!hud || !hud.SabotageButton) return;
         var map = MapBehaviour.Instance;
         hud.SabotageButton.ToggleVisible(want && !(map && map.IsOpen));
-        if (!want) Close();
+        if (!want) Close(true);
     }
 
     // 戦いが終わった・船が替わった
     internal static void Drop()
     {
-        Close();
+        Close(true);
         if (!_shown) return;
         _shown = false;
         var hud = Vanilla.Hud;
@@ -94,10 +94,15 @@ internal static class KinSabotage
         }
     }
 
-    internal static void Close()
+    // mapToo = 使えなくなった (戦いが終わった・会議)。地図を閉じた時や普通の地図へ替えた時は、札だけを片付ける
+    internal static void Close(bool mapToo = false)
     {
+        bool was = _open && mapToo;
         _open = false;
         if (_layer) _layer.SetActive(false);
+        // 札だけを消すと、使えないサボタージュの赤い地図が開いたまま残る (戦いが終わった・棺から戻った)
+        var map = was ? MapBehaviour.Instance : null;
+        if (map && map.IsOpen) map.Close();
     }
 
     private static bool Build(MapBehaviour map)
@@ -210,7 +215,8 @@ internal static class KinSabotage
     {
         if (!_open) return;
         var map = MapBehaviour.Instance;
-        if (!_layer || !map || !map.IsOpen || !WantsLocal) { Close(); return; }
+        if (!_layer || !map || !map.IsOpen) { Close(); return; }
+        if (!WantsLocal) { Close(true); return; }
         Refresh();
     }
 

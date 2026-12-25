@@ -258,9 +258,12 @@ internal static class SpectreMinigame
     // 木の卓に置いた長角皿 (角の丸い枠つき)
     private static Sprite Bg() => ButtonIcons.Load("spectre_minigame", HudPpu, new Vector2(0.5f, 0.5f));
 
+    private static RoleBase _by; // 開いた時の役職 (食べている間に役職が替わったら閉じる)
+
     internal static void Open(int dishId, Action onDone)
     {
         Close();
+        _by = RoleState.Local;
         var hud = Vanilla.Hud;
         var lp = PlayerControl.LocalPlayer;
         if (!hud || !lp) return;
@@ -319,7 +322,8 @@ internal static class SpectreMinigame
     {
         if (!_root) return;
         var lp = PlayerControl.LocalPlayer;
-        if (MeetingHud.Instance || !lp || lp.Data == null || lp.Data.IsDead || Input.GetKeyDown(KeyCode.Escape) || (!System.OperatingSystem.IsAndroid() && Input.GetMouseButtonDown(1))) { Close(); return; } // スマホでは 2 本目の指が右クリックに読まれる
+        // 乗り込み・映像・時戻しの間は足を止めたままにしない
+        if (MeetingHud.Instance || !lp || lp.Data == null || lp.Data.IsDead || Flight.Voyage.On || Flight.FilmKit.On || TimeRewind.Playing || !ReferenceEquals(_by, RoleState.Local) || Input.GetKeyDown(KeyCode.Escape) || (!System.OperatingSystem.IsAndroid() && Input.GetMouseButtonDown(1))) { Close(); return; } // スマホでは 2 本目の指が右クリックに読まれる
         if (_closeAt >= 0f)
         {
             if (Time.time >= _closeAt) Close();
