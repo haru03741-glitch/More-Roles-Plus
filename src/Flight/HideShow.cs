@@ -26,13 +26,16 @@ internal static class HideShow
     private static float _from, _len, _gazeAt, _pulse, _backAt = -9f;
     private static int _beat;
     private static bool _opened;
-    private static int _counts;                        // この戦いで数えた回数 (字の案内は初めの何回かだけ)
 
     // 数え始めから k 打目までの割合。だんだん詰まる
     private static float BeatAt(int k) => 1f - MathF.Pow(1f - k / (Beats - 1f), 1.35f);
 
     // 確かめ用
     internal static string Stat() => $"show={_phase} beat={_beat} len={_len:0.0} veil={_veil:0.00} red={_red:0.00} shadows={Shadows.Count} posed={Posed.Count} eye={_eyeShown} siren={(_siren && _siren.isPlaying ? 1 : 0)} quiet={(_quiet ? 1 : 0)} lock={_lockId}";
+    internal static float CountK => _phase == Phase.Count ? FxMath.Clamp01((Time.time - _from) / _len) : 0f; // 数えの進み
+    internal static bool Staring => _gazeLit || _eyeOpen > 0f; // 巨大な目が出ている (閉じ切るまで)
+    internal static bool EyesUp => _eyeGo;             // 目の列が出ている (見つかった直後に消えるまでを含む)
+    internal static Sprite EyeArt(int k) { _eyeArt ??= ButtonIcons.Frames("hide_eye", EyeFrames, 150f); return _eyeArt?[Math.Clamp(k, 0, EyeFrames - 1)]; }
     internal static int BeatNow => _phase == Phase.Count ? _beat : 0;
     internal static float Pulse => _pulse;
 
@@ -43,7 +46,6 @@ internal static class HideShow
         _len = MathF.Max(0.4f, sec);
         _beat = 0;
         _opened = false;
-        _counts++;
         Siren(SirenSec / _len);
     }
 
@@ -70,7 +72,6 @@ internal static class HideShow
         if (_veilGo) UnityEngine.Object.Destroy(_veilGo);
         _veilGo = null; _veilSr = _ballSr = _lidSr = null;
         _eyeOpen = 0f; _gazeLit = false;
-        _counts = 0;
         foreach (var g in Grips) if (g.Go) UnityEngine.Object.Destroy(g.Go);
         Grips.Clear();
         DropEye();
@@ -617,11 +618,11 @@ internal static class HideShow
         return true;
     }
 
-    // 船内 = タスクの欄と右上のボタンの間・3D = 船体の棒の左。幅が足りない画面では 1 段下げる
+    // 船内 = タスクの欄と右上のボタンの間 (幅が足りない画面では 1 段下げる)・3D = 真ん中の「船を探せ」の下
     private static void PlaceRow(float h, float w)
     {
-        float l = _flying ? -w + 0.15f : -w + 4.9f, r = _flying ? -3.05f : w - 2.65f, down = 0f;
-        if (r - l < 1.5f) { down = 0.95f; r = _flying ? -w + 2.9f : w - 0.15f; }
+        float l = _flying ? -2f : -w + 4.9f, r = _flying ? 2f : w - 3.2f, down = _flying ? 0.7f : 0f;
+        if (r - l < 1.5f) { down = 0.95f; r = w - 0.15f; }
         _size = MathF.Min(EyeSize, (r - l) / Eyes.Count);
         _rowX = (l + r) * 0.5f;
         // いちばん大きく跳ねた時でも、画面の上の端に触れない高さ
@@ -663,7 +664,7 @@ internal static class HideShow
         TickCue(now);
     }
 
-    // 次にどうするか。止まる合図は毎回・言葉の説明は初めの 2 回だけ
+    // 次にどうするか
     private const float LeakSec = 2.6f;
     private static void TickCue(float now)
     {
@@ -671,12 +672,14 @@ internal static class HideShow
         string key = "", s = "";
         if (_plays)
         {
-            // 目が閉じてから、なぜ開いたかを伝える
+            // 目が閉じてから、なぜ開いたかを伝える。何も無い間も行き先を出しておく
             if (_gazeLit) { key = "Hide.CueStop"; if (now - _leakAt < LeakSec) _leakAt = now; }
+            else if (_phase == Phase.Count) { key = "Hide.CueCount"; if (now - _leakAt < LeakSec) _leakAt = now; }
             else if (now - _leakAt < LeakSec && _eyeGone < 0f) key = _leakMine ? "Hide.CueMoved" : "Hide.CueLeak";
-            else if (_phase == Phase.Count && _counts <= 2) key = "Hide.CueCount";
-            else if (_phase == Phase.Gaze && _counts <= 2 && now - _gazeAt > 0.7f && _eyeOpen <= 0f) key = "Hide.CueAway";
+            else if (_phase == Phase.Gaze && now - _gazeAt > 0.7f && _eyeOpen <= 0f) key = "Hide.CueAway";
+            else if (_phase != Phase.Gaze && _eyeGone < 0f) key = "Hide.CueGo";
         }
+        CountBar(_plays && _phase == Phase.Count ? 1f - CountK : 0f);
         if (key == _cueKey && _leakLeft == _cueLeft) return;
         _cueKey = key; _cueLeft = _leakLeft;
         if (key != "") s = new Text(key).With("n", _leakLeft);
@@ -691,8 +694,38 @@ internal static class HideShow
         if (s == _cueText) return;
         _cue.text = _cueText = s;
         bool stop = key == "Hide.CueStop";
-        _cue.fontSize = stop ? 4.2f : 2f;
+        _cue.fontSize = stop ? 4.2f : key == "Hide.CueCount" ? 2.6f : 2.3f;
         _cue.color = FxMath.Rgba(1f, 0.95f, 0.91f, 1f);
+    }
+    // 目が開くまでの残り: 案内の下で縮んでいく棒 (無くなった時に動いていると見つかる)
+    private static SpriteRenderer _bar;
+    private static int _barK = -1;
+    private static void CountBar(float f)
+    {
+        int k = (int)(f * 80f + 0.5f);
+        if (k == _barK) return;
+        if (!_bar)
+        {
+            if (k == 0) { _barK = 0; return; }
+            if (!_white) _white = FxSprites.Rect(4, 4, (_, _) => 1f, "MrpHideWhite");
+            _bar = Board2("bar");
+        }
+        _barK = k;
+        _bar.enabled = k > 0;
+        if (k == 0) return;
+        _bar.transform.localPosition = FxMath.V3(0f, -_size * 0.5f - 0.72f, 0f);
+        _bar.transform.localScale = FxMath.V3(2.6f * k / 80f, 0.09f, 1f);
+        // 終わりに近いほど赤く
+        float t = k / 80f;
+        _bar.color = FxMath.Rgba(1f, 0.25f + 0.6f * t, 0.2f + 0.6f * t, 1f);
+    }
+    private static SpriteRenderer Board2(string name)
+    {
+        var go = FxRoot.New(name, _eyeGo.layer, _eyeGo.transform);
+        var r = go.AddComponent<SpriteRenderer>();
+        r.sprite = _white;
+        r.sortingOrder = 32600;
+        return r;
     }
     private static string _cueKey = "";
     private static int _cueLeft;
@@ -700,7 +733,7 @@ internal static class HideShow
     private static void DropEye()
     {
         if (_eyeGo) UnityEngine.Object.Destroy(_eyeGo);
-        _eyeGo = null; _cue = null; _cueText = null; _cueKey = "";
+        _eyeGo = null; _bar = null; _barK = -1; _cue = null; _cueText = null; _cueKey = "";
         Eyes.Clear();
         _eyeShown = 0;
         _eyeGone = -1f;

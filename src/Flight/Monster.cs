@@ -168,7 +168,7 @@ internal static unsafe class Monster
         if (Hide.Hidden && Battle.LocalIsAbyss)
         {
             Jaw = Hide.FlowerTick(world, local, ref input, dt);
-            Tongue = 0f; _tongueAt = -1; _atkMode = 0; _atkPrev = true; _openT = 0f; AimTint = 0;
+            Tongue = 0f; _tongueAt = -1; _atkMode = 0; _atkPrev = true; _openT = 0f; AimTint = Hide.OnTower ? 1 : 0;
             FlightNative.Aux(world, local, FlightNative.AuxHatch, Jaw);
             FlightNative.Aux(world, local, FlightNative.AuxAimPitch, 0f);
             return;

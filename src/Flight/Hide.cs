@@ -98,6 +98,7 @@ internal static unsafe class Hide
         Clear();
         if (!Wanted) return;
         Now = Step.Hidden;
+        _placed = AmHost;
         Steps = Left = 3;
         _spot = 0;
         _t0 = FlightWire.Mono();
@@ -140,6 +141,9 @@ internal static unsafe class Hide
         ShowLight(0f, 0f, 1f, 0f);
         ShowHush(0);
         DropText();
+        HideGuide.Clear();
+        OnTower = false;
+        DropArrow();
         if (was) MoveSpeed.Remove(RootKey);
     }
 
@@ -155,9 +159,12 @@ internal static unsafe class Hide
         if (!Battle.Active || m.step > (byte)Step.Chase || m.spot >= Spots.Length) return;
         var was = Now;
         int left0 = Left;
+        uint mask0 = _mask;
+        _placed = true;
         _spot = m.spot; Left = m.left; Steps = Math.Max(1, (int)m.steps); _mask = m.mask;
         _t0 = FlightWire.Mono() - m.ago / 10.0;
         Now = (Step)m.step;
+        _leakMoved = _mask != mask0;
         Changed(was, left0, m.amb);
     }
 
@@ -189,6 +196,9 @@ internal static unsafe class Hide
             if (amb > 0) PortKit.Notice(new Text(Battle.LocalIsAbyss ? "Hide.SeatedAbyss" : "Hide.SeatedCrew"));
             DropShip();
             DropText();
+            HideGuide.Clear();        // ここから先は毎フレームの処理が呼ばれないので、出した物はここで片付ける
+            DropArrow();
+            OnTower = false;
             TimeRewind.Clear();       // 隠れていた所より前へは戻さない
         }
     }
@@ -236,7 +246,9 @@ internal static unsafe class Hide
         if ((_mask & bit) != 0 || _usedOpening) return;
         _usedOpening = true;
         _mask |= bit;
+        _leakMoved = true;
         HostDrop(now, p.PlayerId);
+        _leakMoved = false; // 段が残って進まなかった時に、次のきしみを人のせいにしない
         _nextCough = Math.Max(_nextCough, now + CoughGap); // 動いた人の直後に船の咳が重なって、目が 2 段いっぺんに開かないように
     }
 
@@ -391,6 +403,7 @@ internal static unsafe class Hide
         if (open && !fire && _openUntil - now < OpenSec) open = false;
         if (!open && _openUntil > 0) { _openUntil = 0; _openNext = now + BlinkSec; }
         _jaw = Math.Clamp(_jaw + (open ? dt / WarnSec : -dt / 0.25f), 0f, 1f);
+        if (Time.time >= _aimNext) { _aimNext = Time.time + 0.1f; OnTower = !stuck && BreakIn <= 0f && Judge(world, out _, out _, out _) >= 0; }
         if (stuck) { input.Yaw = 0f; input.Pitch = 0f; }
         else if (heavy && now - _t0 >= SafeSec + Walk) Strike(world, now);
         return _jaw;
@@ -449,6 +462,23 @@ internal static unsafe class Hide
     private static bool Counts(PlayerControl p) =>
         PortKit.Alive(p) && p.PlayerId != Battle.AbyssId && p.PlayerId != Battle.SeatPid && !Captive.Is(p.PlayerId);
 
+    // ---- 化物の人の画面の案内 (HideGuide・FlightTouch) が読む値 ----
+    internal enum EyeStep { Ready, Count, Open, Wait }
+    internal static EyeStep Eye
+    {
+        get
+        {
+            double now = FlightWire.Mono();
+            return _countEnd > 0 ? EyeStep.Count : now < _openUntil ? EyeStep.Open : now < _openNext ? EyeStep.Wait : EyeStep.Ready;
+        }
+    }
+    internal static float OpenLeft => (float)Math.Clamp((_openUntil - FlightWire.Mono()) / OpenSec, 0.0, 1.0);
+    internal static float MissLeft => (float)Math.Max(0.0, _missUntil - FlightWire.Mono());
+    internal static float BreakIn => (float)Math.Max(0.0, _t0 + SafeSec + Walk - FlightWire.Mono()); // 棟を崩せるようになるまでの秒
+    internal static bool OnTower { get; private set; } // 照準が、崩せる棟に重なっている
+    internal static float ChaseSec => Chasing ? (float)(FlightWire.Mono() - _chaseAt) : 0f;
+    private static float _aimNext;
+
     // もう 1 回漏らした人か (1 人が段を進めるのは 1 回だけ)
     internal static bool HasLeaked(byte id) => id < 32 && (_mask & (1u << id)) != 0;
 
@@ -483,8 +513,9 @@ internal static unsafe class Hide
             int beat = Battle.LocalIsAbyss ? HideShow.BeatNow : 0;
             if (look && beat > 0 && jaw < 0.05f) ShowLight(yaw, 0.40f + 0.014f * beat + 0.16f * HideShow.Pulse, 1f, 0.9985f - 0.0012f * beat);
             else if (look) ShowLight(yaw, jaw, 1f, ConeCos); else ShowLight(0f, 0f, 1f, 0f);
-            if (Battle.LocalIsAbyss) ShowHush(Steps - Left);
+            if (Battle.LocalIsAbyss) ShowHush(Glow);
         }
+        if (Battle.LocalIsAbyss) HideGuide.Tick(); else TickArrow();
         var lp = PlayerControl.LocalPlayer;
         bool faces = Hidden && look && !MeetingHud.Instance && Faces(yaw, ConeCos) && !Dusty(yaw);
         bool lit = faces && jaw >= LitOpen;
@@ -512,11 +543,13 @@ internal static unsafe class Hide
         _textKey = key;
         _textAt = Time.time + 0.2f;
         TickNotice();
-        TickCaption(now);
     }
 
+    private static bool _leakMoved; // 今の漏れは、光の中で動いた人のせいか (違えば船のきしみ)
     private static void Leaked()
     {
+        if (Battle.LocalIsAbyss) HideGuide.Leak(_leakMoved);
+        _leakMoved = false;
         if (Battle.LocalIsAbyss) { Hearing.Self("retreat_call", 0.35f); _hushAt = Time.time; }
         else { Hearing.Self("flight_bank_1", 0.7f, 0.7f); ShipMotion.Jolt(0f, 1f, 0.35f); }
     }
@@ -535,7 +568,21 @@ internal static unsafe class Hide
         Shader.SetGlobalVector(GazeId, new Vector4(o.x + Battle.NestPos.x, o.y + Battle.NestPos.y + 160f, o.z + Battle.NestPos.z, 7f * k * k));
     }
 
+    // 最初から広い範囲を光らせるか (false = 気配が 1 回漏れるまで手がかりは出ない)
+    internal static bool FirstGlow = true;
+    private static bool _placed; // 隠れ場所がホストから届いた (届くまでは、仮の場所を光らせない)
+    private static int Glow => !_placed ? 0 : Steps - Left + (FirstGlow ? 1 : 0);
+    internal static bool HasGlow => Glow > 0;
+    // 光っている所の真ん中 (画面の外にある時に、縁の矢印で向きを示す)
+    internal static bool GlowAt(out float x, out float y, out float z)
+    {
+        x = z = 0f; y = SpotY;
+        if (!Hidden || Glow <= 0) return false;
+        HushArea(Glow, out x, out z, out _);
+        return true;
+    }
     // 気配が漏れるほど、揺らぐ範囲が狭くなる (化物の人の画面だけ)。真ん中は段ごとにずらし、範囲の真ん中が答えにならないようにする
+    internal static float HushPower = 2.2f; // 範囲の明るさ (暗い街の中で、ひと目で見つかる強さ)
     private static int _hush = -1;
     private static float _hushAt = -9f, _hushFlare;
     private static void ShowHush(int n)
@@ -548,12 +595,13 @@ internal static unsafe class Hide
         if (n <= 0) { Shader.SetGlobalVector(HushId, Vector4.zero); return; }
         HushArea(n, out float x, out float z, out float r);
         var o = Arena.OriginPos;
-        Shader.SetGlobalVector(HushId, new Vector4(o.x + x, o.z + z, r, 0.92f + 2.6f * flare * flare));
+        Shader.SetGlobalVector(HushId, new Vector4(o.x + x, o.z + z, r, HushPower + 2.6f * flare * flare));
     }
     private static void HushArea(int n, out float x, out float z, out float r)
     {
         var s = Spots[_spot];
-        r = Mathf.Lerp(760f, 170f, Steps <= 2 ? 1f : Math.Clamp((n - 1f) / (Steps - 2f), 0f, 1f));
+        int last = Steps - (FirstGlow ? 1 : 2); // いちばん狭くなるまでの段
+        r = 760f - 590f * (last <= 0 ? 1f : Math.Clamp((n - 1f) / last, 0f, 1f));
         float a = (_spot * 2.399f + n * 1.7f) % (2f * MathF.PI), off = r * 0.55f;
         x = s.x + MathF.Cos(a) * off;
         z = s.z + MathF.Sin(a) * off;
@@ -744,47 +792,46 @@ internal static unsafe class Hide
     {
         _noticeLife?.Release();
         _noticeLife = null; _notice = null; _noticeText = null;
-        if (_caption) UnityEngine.Object.Destroy(_caption.transform.parent.gameObject);
-        _caption = null; _captionText = null;
         _textKey = -1;
     }
 
     private static Lifespan _noticeLife;
     private static TaskNotice _notice;
     private static string _noticeText;
-    private const float TextSec = 7f; // 案内の字を出しておく秒
     private static void TickNotice()
     {
         if (Battle.LocalIsAbyss) return;
         if (_notice == null || _noticeLife == null || _noticeLife.IsDead)
         {
             _noticeLife = RoleState.Match.Child();
-            _notice = new TaskNotice(_noticeLife, new Color(1f, 0.45f, 0.4f));
+            _notice = new TaskNotice(_noticeLife, new Color(1f, 0.86f, 0.5f));
             _noticeText = null;
         }
-        // 隠れている間に出すのは、始めの行き先だけ (止まる・動くは、上の目の下に出す)
-        bool show = !Arena.Active && (Chasing || FlightWire.Mono() - _t0 < TextSec + Walk);
+        // 行き先と、見つかる条件 (止まる・動くは、上の目の下に出す)
+        bool show = !Arena.Active;
         string s = new Text(Chasing ? LocalPlays ? "Hide.LineChase" : "Hide.LineChaseIdle" : LocalPlays ? "Hide.LineHidden" : "Hide.LineHiddenIdle");
         if (s != _noticeText || !show) { _noticeText = s; _notice.Set(show, s); }
         else _notice.Keep(show);
     }
 
-    // 化物の人の画面の上の 1 行
-    private static TMPro.TextMeshPro _caption;
-    private static string _captionText;
-    private static void TickCaption(double now)
+    // 操縦席への矢印 (隠れている・逃げている間、席が空いていて、自分が席に着ける時だけ。見られている間は動かないので消す)
+    private static WorldArrow _arrow;
+    private static Lifespan _arrowLife;
+    private static void TickArrow()
     {
-        if (!Battle.LocalIsAbyss || !Arena.Active) { if (_caption && _captionText != "") _caption.text = _captionText = ""; return; }
-        if (!_caption) { _caption = FlightHud.TopCaption("MrpHideCaption"); _captionText = null; }
-        if (!_caption) return;
-        _caption.transform.localPosition = new Vector3(0f, -0.28f, 0f); // 船体の棒の下
-        string s = MeetingHud.Instance ? "" // 同じ所に会議中の字が出る
-            : Chasing ? now - _chaseAt < 6.0 ? new Text("Hide.CapChase") : ""
-            : now < _missUntil ? new Text("Hide.CapMiss")
-            : now - _t0 < TextSec ? new Text("Hide.CapStart")
-            : now - _t0 >= SafeSec + Walk && now - _t0 < SafeSec + Walk + TextSec ? new Text(Left < Steps ? "Hide.CapSeek" : "Hide.Cap") : ""; // 灯りの揺らぎは、気配が 1 回漏れてから出る
-        if (s != _captionText) _caption.text = _captionText = s;
+        bool show = LocalPlays && Battle.SeatPid < 0 && !Arena.Active && !FilmKit.On && !MeetingHud.Instance && !HideShow.Staring;
+        if (!show) { if (_arrow != null && _arrow.Alive) _arrow.SetActive(false); return; }
+        if (_arrow == null || !_arrow.Alive)
+        {
+            _arrowLife?.Release();
+            _arrowLife = RoleState.Match.Child();
+            _arrow = new WorldArrow(_arrowLife, new Color(0.55f, 1f, 0.78f));
+        }
+        _arrow.SetActive(true);
+        var f = PilotChair.Floor;
+        _arrow.Update(new Vector3(f.x, f.y, 0f), PlayerControl.LocalPlayer);
     }
+    private static void DropArrow() { _arrowLife?.Release(); _arrowLife = null; _arrow = null; }
 
     // 戦いの後の会議で 1 回だけ: 光の中で動いた人の数 (名前は出さない)
     internal static bool HasMovers => _moversToTell > 0 && _tellGen == Terrain.GameClock.ShipGen; // 戦いで終わった試合の人数を、次の試合の会議へ持ち越さない

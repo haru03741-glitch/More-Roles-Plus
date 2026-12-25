@@ -735,7 +735,7 @@ internal static unsafe class Arena
         bool abyssArt = LocalModel == 1;
         _ret1 = Reticle("MrpFlightReticle1", 2.2f, abyssArt ? "flt_ret_abyss_far" : "flt_ret_ship_near", out _ret1R, !abyssArt);
         _ret2 = Reticle("MrpFlightReticle2", 3.2f, abyssArt ? "flt_ret_abyss_near" : "flt_ret_ship_far", out _ret2R, !abyssArt);
-        _retTint = 0;
+        _retTint = 0; _retSeek = false;
         // 席の船の溜め撃ち: 溜まるにつれて外から手前の輪へ締まってくる輪
         _retCharge = Reticle("MrpFlightReticleCharge", 2.2f, "flt_ret_ship_charge", out _retChargeR);
         // 手前の輪の子にして、位置・向き・またたきを一緒にする (毎フレーム置き直さない)
@@ -1011,8 +1011,10 @@ internal static unsafe class Arena
     // 相手の船の印: 画面の中での大きさ・画面の外の矢印の大きさ・矢印を置く縁 (上下は耐久の棒に重ならない所)
     // 相手の印: カメラから相手への線の上・照準より少し奥。画面の外や後ろにいる間は、その向きの縁に矢印を出す。
     // edgeOnly = 画面の中に見えている間は出さない (船から見た化物は大きいので、見失った時の矢印だけ)
-    private static void PlaceFoeMark(bool foe, float ex, float ey, float ez, Vector3 cp, Quaternion cq, bool edgeOnly, Color32 color)
+    // edgeY = 縁の矢印を置く上下の限り (下に札や案内がある場面では狭める)
+    private static void PlaceFoeMark(bool foe, float ex, float ey, float ez, Vector3 cp, Quaternion cq, bool edgeOnly, Color32 color, float edgeY = 0f)
     {
+        if (edgeY <= 0f) edgeY = FoeEdgeY;
         if (foe && (_foeCol.r != color.r || _foeCol.g != color.g || _foeCol.b != color.b)) { _foeCol = color; _foeR.color = color; }
         if (foe)
         {
@@ -1029,7 +1031,7 @@ internal static unsafe class Arena
                 float th = MathF.Tan(_fov * 0.008726646f), tw = th * _foeAspect;
                 float fd = RetNear + 3f, fs = fd / 120f;
                 float nx = dz > 1f ? dx / (dz * tw) : 9f, ny = dz > 1f ? dy / (dz * th) : 9f;
-                bool edge = nx > FoeEdgeX || nx < -FoeEdgeX || ny > FoeEdgeY || ny < -FoeEdgeY;
+                bool edge = nx > FoeEdgeX || nx < -FoeEdgeX || ny > edgeY || ny < -edgeY;
                 if (edge != _foeEdge)
                 {
                     _foeEdge = edge;
@@ -1051,7 +1053,7 @@ internal static unsafe class Arena
                     float al = MathF.Sqrt(ax * ax + ay * ay);
                     if (al < 1e-4f) { ax = 0f; ay = -1f; al = 1f; }
                     ax /= al; ay /= al;
-                    float kx = MathF.Abs(ax) > 1e-4f ? FoeEdgeX / MathF.Abs(ax) : 1e9f, ky = MathF.Abs(ay) > 1e-4f ? FoeEdgeY / MathF.Abs(ay) : 1e9f;
+                    float kx = MathF.Abs(ax) > 1e-4f ? FoeEdgeX / MathF.Abs(ax) : 1e9f, ky = MathF.Abs(ay) > 1e-4f ? edgeY / MathF.Abs(ay) : 1e9f;
                     float ek = kx < ky ? kx : ky;
                     float lx = ax * ek * tw * fd, ly = ay * ek * th * fd;
                     _foeMark.localPosition = new Vector3(cp.x + crx * lx + cux * ly + cfx * fd, cp.y + cry * lx + cuy * ly + cfy * fd, cp.z + crz * lx + cuz * ly + cfz * fd);
@@ -1071,6 +1073,8 @@ internal static unsafe class Arena
     internal static float FoeScale = 3.4f, FoeArrowScale = 7f, FoeEdgeX = 0.9f, FoeEdgeY = 0.7f;
     private static readonly Color32 FoeColor = new(120, 225, 255, 245);
     private static Color32 _foeCol;
+    private static readonly Color32 GlowColor = new(255, 176, 70, 245);
+    private static bool _retSeek;
     private static readonly Color32 ThreatColor = new(255, 120, 90, 245); // 船から見た化物のいる向き
     private static SpriteRenderer _foeR, _foeShadeR;
     private static Sprite _foeFull, _foeArrow;
@@ -1562,10 +1566,15 @@ internal static unsafe class Arena
                 PlaceReticle(_ret1, OnSight(sp + fwd * (r * 0.55f), cp, RetNear + 2f), 2.2f * (RetNear + 2f) / 120f);
                 PlaceReticle(_ret2, near, 3.2f * RetNear / 120f);
                 _retWide = true;
-                PlaceGauge(near, RetNear / 120f, cq);
+                // 船を探している間は、狙う枠だけを残す (大技のゲージと途中の印は使わない)
+                bool seek = Hide.Hidden && Battle.LocalIsAbyss;
+                if (seek != _retSeek) { _retSeek = seek; _ret1R.enabled = !seek; }
+                if (seek) { SetGauge(-1); SetCool(-1); SetPress(-1); } else PlaceGauge(near, RetNear / 120f, cq);
                 SetRetTint(Monster.AimTint);
                 // 相手の船の印: カメラから船への線の上・照準より少し奥。カメラの後ろにいる間は出さない
-                PlaceFoeMark(Monster.FoePos(out float ex, out float ey, out float ez), ex, ey, ez, cp, cq, false, FoeColor);
+                // 探している間は、船のいそうな光る所の真ん中に印を置く (画面の外なら縁の矢印になる)
+                if (seek) PlaceFoeMark(Hide.GlowAt(out float gx, out float gy, out float gz), gx, gy, gz, cp, cq, false, GlowColor, 0.5f);
+                else PlaceFoeMark(Monster.FoePos(out float ex, out float ey, out float ez), ex, ey, ez, cp, cq, false, FoeColor);
             }
             else
             {

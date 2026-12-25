@@ -2713,24 +2713,37 @@ Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow 
 Entry.Started: Alert: a giant monster is attacking the ship. When the door opens, go through the hangar and up either staircase into the ship. The control panel by the stairs can call an emergency meeting. {goal}
 Hangar.DoorBlocked: Someone is standing on the bay doors
 ShipSwap.NoPlace: You cannot place anything until you return from the underworld
-Hide.LineHidden: The ship is hiding behind a tower. Get to the helm\nIt is found once every eye above opens
+Hide.LineHidden: Reach the helm to fight back\nThe ship is found once every eye above opens
 Hide.LineChase: Found! The ship is fleeing on autopilot. Take the helm
 Hide.LineHiddenIdle: The ship is hiding behind a tower
 Hide.LineChaseIdle: Found! The ship is fleeing on autopilot
-Hide.CueCount: Freeze when the siren stops
+Hide.CueCount: The eye is about to open. Freeze
 Hide.CueStop: DON'T MOVE
-Hide.CueAway: The eye is looking elsewhere
-Hide.CueMoved: You moved, and an eye opened\n{n} left until found
-Hide.CueLeak: An eye opened\n{n} left until found
+Hide.CueAway: It is looking elsewhere. Go
+Hide.CueMoved: You moved and gave the ship away\n{n} left until found
+Hide.CueLeak: The hull creaked and gave the ship away\n{n} left until found
 Hide.SeatedCrew: Someone took the helm. The first hit will be an ambush
 Hide.SeatedAbyss: The ship is moving. Don't let it surprise you
 Hide.AmbushedCrew: The ambush landed! The monster is reeling
 Hide.AmbushedAbyss: You were ambushed and cannot act
 Hide.Movers: Players who moved in the light while the ship was hiding: {n}
-Hide.CapStart: The ship is behind one of the towers. Hold attack: the eye opens when the siren peaks
-Hide.Cap: Heavy attack: crush the tower you aim at (a miss stuns you briefly)
-Hide.CapSeek: The ship is where the lights flicker. Heavy attack: crush the tower you aim at (a miss stuns you briefly)
-Hide.CapMiss: Missed. Recovering
+Hide.CueGo: Get to the helm while you can
+Hide.Goal: FIND THE SHIP
+Hide.DoLook: Aim at the glowing area and light it up
+Hide.DoLookBlind: Aim somewhere suspicious and light it up
+Hide.DoHold: Keep holding until the eye opens
+Hide.DoWatch: If anyone moves in the light, the search area shrinks
+Hide.DoBreak: You are close. Crush a tower in the glowing area
+Hide.SayMoved: Someone moved! The glowing area shrank
+Hide.SayCreak: The hull creaked. The glowing area shrank
+Hide.SayNothing: Nothing stirred. Turn and light up another spot
+Hide.BtnLook: Light up
+Hide.BtnLookKey: Hold left click
+Hide.BtnBreak: Crush tower
+Hide.BtnBreakShort: Crush
+Hide.BtnBreakKey: Right click
+Hide.BtnWait: Ready in {n} s
+Hide.CapMiss: Missed. Stunned for {n} s
 Hide.CapChase: The ship is fleeing. Hold attack and hit it with your beam
 
 # ── Settings screen ──

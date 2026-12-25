@@ -259,8 +259,9 @@ public sealed class WorldArrow
         if (_go && _go.activeSelf != on) _go.SetActive(on);
     }
 
-    // 目標の場所へ向ける。画面に入っていればその上に、外なら画面の端に出す
-    public void Update(Vector3 target)
+    // 目標の場所へ向ける。画面に入っていればその上に、外なら画面の端に出す。
+    // by を渡すと、画面の端でなくその人のすぐ外側に出す (端のボタンや案内に隠れない)
+    public void Update(Vector3 target, PlayerControl by = null)
     {
         var cam = Camera.main;
         if (!_go || !cam) return;
@@ -271,6 +272,12 @@ public sealed class WorldArrow
         Vector2 dir = ((Vector2)(target - center)).normalized;
         Vector3 at;
         if (inside) at = target + new Vector3(0f, 0.6f, 0f);
+        else if (by)
+        {
+            var o = by.transform.position;
+            dir = ((Vector2)(target - o)).normalized;
+            at = o + new Vector3(dir.x * 1.15f, dir.y * 1.15f, 0f);
+        }
         else
         {
             vp.x = Mathf.Clamp(vp.x, 0.06f, 0.94f);

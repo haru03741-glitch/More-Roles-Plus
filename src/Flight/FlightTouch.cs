@@ -58,6 +58,7 @@ internal static class FlightTouch
     private static int _w, _h;
     private static float _hh; // 並べた時の HUD のカメラの広さ
     private static bool? _asMonster;
+    private static bool _seek;
 
     private static int _stickFinger = -1;
     private static Vector2 _stickCenter; // UI の座標
@@ -378,20 +379,22 @@ internal static class FlightTouch
     private static void Layout(Camera cam, bool monster)
     {
         bool leaveOn = !Battle.LocksLeave, rewindOn = !monster && BattleRewind.LocalPilotCan;
+        bool seek = monster && Hide.Hidden; // 船を探している間は、同じボタンの働きが変わる
         // 画面の大きさは時々だけ読む (向きを変えた時など)。立場と離れられるかは毎回見る (手元の値)
         // HUD のカメラの広さも見る (引いた画面のまま 3D に入ると、少し後で元の広さに戻る)
         float hh = cam.orthographicSize;
-        if (_w != 0 && hh == _hh && _asMonster == monster && Slots[(int)Btn.Leave].On == leaveOn && Slots[(int)Btn.Rewind].On == rewindOn && (_stickCheck != 0 || (Screen.width == _w && Screen.height == _h))) return;
+        if (_w != 0 && hh == _hh && _asMonster == monster && Slots[(int)Btn.Leave].On == leaveOn && Slots[(int)Btn.Rewind].On == rewindOn && _seek == seek && (_stickCheck != 0 || (Screen.width == _w && Screen.height == _h))) return;
         _w = Screen.width;
         _h = Screen.height;
         _asMonster = monster;
+        _seek = seek;
         _hh = hh;
         float ww = hh * cam.aspect;
         // 右下に親指の届く扇形: 大きい主ボタン・その左と上に 2 つ・間に 1 つ
         // 船と化物で主ボタンは同じ場所・同じ大きさ (どちらに乗っても親指の覚えた所で押せる)
-        Place(Btn.Main, ww - 1.25f, -hh + 1.25f, 0.78f, monster ? "Battle.Touch.Attack" : "Battle.Touch.Fire", monster ? "flt_touch_attack" : "flt_touch_fire", true);
-        Place(Btn.Second, ww - 2.85f, -hh + 0.85f, 0.55f, monster ? "Battle.Touch.Ult" : "Battle.Touch.Boost", monster ? "flt_touch_ult" : "flt_touch_boost", true);
-        Place(Btn.Third, ww - 0.9f, -hh + 2.85f, 0.55f, monster ? "Battle.Touch.Lunge" : "Battle.Touch.Dodge", monster ? "flt_touch_boost" : "flt_touch_dodge", !monster || Lunge.Usable);
+        Place(Btn.Main, ww - 1.25f, -hh + 1.25f, 0.78f, seek ? "Hide.BtnLook" : monster ? "Battle.Touch.Attack" : "Battle.Touch.Fire", monster ? "flt_touch_attack" : "flt_touch_fire", true);
+        Place(Btn.Second, ww - 2.85f, -hh + 0.85f, 0.55f, seek ? "Hide.BtnBreakShort" : monster ? "Battle.Touch.Ult" : "Battle.Touch.Boost", monster ? "flt_touch_ult" : "flt_touch_boost", true);
+        Place(Btn.Third, ww - 0.9f, -hh + 2.85f, 0.55f, monster ? "Battle.Touch.Lunge" : "Battle.Touch.Dodge", monster ? "flt_touch_boost" : "flt_touch_dodge", !monster || Lunge.Usable && !seek);
         Place(Btn.Fourth, ww - 2.55f, -hh + 2.35f, 0.48f, monster ? "Battle.Touch.View" : "Battle.Touch.Back", monster ? "flt_touch_view" : "flt_touch_back", true);
         Place(Btn.Leave, ww - 0.75f, hh - 1.85f, 0.42f, Spar.On ? "Spar.Quit" : "Battle.Touch.Leave", "flt_touch_leave", leaveOn);
         Place(Btn.Rewind, ww - 4.05f, -hh + 1.75f, 0.48f, "Battle.Touch.Rewind", "rewind", rewindOn);
@@ -441,7 +444,8 @@ internal static class FlightTouch
         {
             ref var s = ref Slots[k];
             if (!s.On) continue;
-            bool dim = monster && (k == (int)Btn.Second ? Rites.Gauge < 1f || Rites.Casting : k == (int)Btn.Third && !Lunge.Ready && !Lunge.Busy);
+            bool dim = _seek ? k == (int)Btn.Main ? Hide.MissLeft > 0f || Hide.Eye == Hide.EyeStep.Wait : k == (int)Btn.Second && (Hide.MissLeft > 0f || Hide.BreakIn > 0f)
+                : monster && (k == (int)Btn.Second ? Rites.Gauge < 1f || Rites.Casting : k == (int)Btn.Third && !Lunge.Ready && !Lunge.Busy);
             int tint = dim ? 1 : 0;
             if (tint != s.Tint) // 今の塗りは手元に持つ (毎フレーム色を書かない)
             {

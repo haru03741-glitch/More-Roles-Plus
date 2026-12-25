@@ -115,6 +115,14 @@ internal static class FlightHud
         float t = Time.time - _enteredAt;
         // 船を探している・追っている間は同じ所に案内が出るので、勝ち方の字は席の人との戦いが始まってから
         bool hunting = abyss && Hide.On;
+        // 船を探している間は、まだ動いていない残り時間と両方の耐久を隠し、探すための案内 (HideGuide) だけにする
+        bool seek = abyss && Battle.Active && (Hide.Hidden || HideShow.EyesUp);
+        if (seek != _seek)
+        {
+            _seek = seek;
+            _top.SetActive(!seek);
+            _hullBox.SetActive(!seek);
+        }
         if (hunting) _enteredAt = _hintAt = Time.time;
         SetAlpha(_goal, hunting || (!abyss && FlightReact.Warning) ? 0f : Fade(t, GoalSec));
         // 最終形態に入ると攻撃のボタンの中身が変わるので、案内を出し直す
@@ -135,7 +143,7 @@ internal static class FlightHud
             if (vk != _viewKey) { _viewKey = vk; _view.text = new Text(Hint(Arena.MonsterView == 1 ? "Battle.Hud.ViewEye" : "Battle.Hud.ViewTurret")); }
         }
         else _viewSec = ViewSec;
-        SetAlpha(_view, abyss ? Fade(tv, _viewSec) : 0f);
+        SetAlpha(_view, abyss && !seek ? Fade(tv, _viewSec) : 0f);
     }
 
     // 自分の耐久: 数と目盛り。減った瞬間は板ごと揺れ、少ない間は赤く瞬く。船体が目に見えて減ったら真
@@ -248,9 +256,11 @@ internal static class FlightHud
         pct.text = k + "%";
     }
 
+    private static bool _seek;
     private static void Show(bool on)
     {
         _shown = on;
+        _seek = false;
         if (_top) _top.SetActive(on);
         if (_low) _low.SetActive(on);
         if (_hullBox) _hullBox.SetActive(on);

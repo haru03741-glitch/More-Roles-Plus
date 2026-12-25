@@ -2713,24 +2713,37 @@ Hangar.Started: 警報: 巨大な化物が船を襲っている。黄色い矢�
 Entry.Started: 警報: 巨大な化物が船を襲っている。扉が開いたら格納庫へ出て、どちらかの階段から船内へ上がれる。階段の手前の操作盤では臨時会議を開ける。{goal}
 Hangar.DoorBlocked: 扉の上に人がいるので開けられない
 ShipSwap.NoPlace: 魔界から戻るまで物は置けない
-Hide.LineHidden: 船は棟の裏に隠れている。操縦席へ急げ\n上の目がぜんぶ開くと見つかる
+Hide.LineHidden: 操縦席に着けば反撃できる\n上の目がぜんぶ開くと船が見つかる
 Hide.LineChase: 見つかった。船は自動操縦で逃げている。席に着いて操縦を代われ
 Hide.LineHiddenIdle: 船は棟の裏に隠れている
 Hide.LineChaseIdle: 見つかった。船は自動操縦で逃げている
-Hide.CueCount: 警報が鳴り終わったら止まれ
+Hide.CueCount: もうすぐ目が開く。止まれ
 Hide.CueStop: 動くな
-Hide.CueAway: 目は別の所を見ている
-Hide.CueMoved: 動いたせいで目が開いた\nあと {n} つで見つかる
-Hide.CueLeak: 目が開いた\nあと {n} つで見つかる
+Hide.CueAway: こっちは見ていない。進め
+Hide.CueMoved: 動いて気配が漏れた\nあと {n} つで見つかる
+Hide.CueLeak: 船がきしんで気配が漏れた\nあと {n} つで見つかる
 Hide.SeatedCrew: 誰かが操縦席に着いた。最初の一撃は不意打ちになる
 Hide.SeatedAbyss: 船が動き出した。不意を突かれるな
 Hide.AmbushedCrew: 不意打ちが決まった！ 化物が怯んでいる
 Hide.AmbushedAbyss: 不意を突かれた。体が動かない
 Hide.Movers: 船が隠れている間、光の中で動いた人: {n} 人
-Hide.CapStart: 船はどこかの棟の裏にいる。攻撃を押し続けると、警報が鳴り切って目が開く
-Hide.Cap: 大技=狙った棟を崩す (外すと少し動けない)
-Hide.CapSeek: 灯りが揺らぐあたりに船がいる。大技=狙った棟を崩す (外すと少し動けない)
-Hide.CapMiss: 外した。体勢を立て直している
+Hide.CueGo: 今のうちに操縦席へ
+Hide.Goal: 船を探せ
+Hide.DoLook: 光っているあたりに狙いを合わせて、照らせ
+Hide.DoLookBlind: 怪しい所に狙いを合わせて、照らせ
+Hide.DoHold: 離すな。押し切ると目が開く
+Hide.DoWatch: 光の中で誰かが動けば、居場所が絞れる
+Hide.DoBreak: もう近い。光っているあたりのビルを崩せ
+Hide.SayMoved: 誰かが動いた！ 光る範囲が狭まった
+Hide.SayCreak: 船がきしんだ。光る範囲が狭まった
+Hide.SayNothing: 動く気配なし。向きを変えて、もう一度照らせ
+Hide.BtnLook: 照らす
+Hide.BtnLookKey: 左クリック 長押し
+Hide.BtnBreak: ビルを崩す
+Hide.BtnBreakShort: 崩す
+Hide.BtnBreakKey: 右クリック
+Hide.BtnWait: あと {n} 秒で使える
+Hide.CapMiss: 外した。あと {n} 秒動けない
 Hide.CapChase: 船が逃げる。攻撃を押し続けて、光の柱を当てろ
 
 # ── 設定画面 (分かれ道・あそび方・配役) ──
