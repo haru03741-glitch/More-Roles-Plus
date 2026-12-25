@@ -42,7 +42,8 @@ public sealed class Polaris : RoleBase
             Target = AbilityTarget.Player,
             Cooldown = () => KillCooldown,
             MaxUses = () => KillUses,
-            CanTarget = (_, t) => !(SealUntilReport && _sealed) && (CanKillHidden || !Hidden(t)),
+            CanTarget = (_, t) => !Flight.Voyage.On && !Flight.FilmKit.On // 乗り込みと映像の間はキルが通らないので、回数だけ減る
+                && !(SealUntilReport && _sealed) && (CanKillHidden || !Hidden(t)),
             OnUsed = (user, t) =>
             {
                 if (SealUntilReport) _sealed.Value = true;

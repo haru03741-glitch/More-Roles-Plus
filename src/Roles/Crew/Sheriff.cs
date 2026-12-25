@@ -32,6 +32,7 @@ public sealed class Sheriff : RoleBase
             Target = AbilityTarget.Player,
             Cooldown = () => KillCooldown,
             MaxUses = () => MaxKills,
+            CanTarget = (_, _) => !Flight.Voyage.On && !Flight.FilmKit.On, // 乗り込みと映像の間はキルが通らないので、回数だけ減る
             OnUsed = Execute,
         });
     }

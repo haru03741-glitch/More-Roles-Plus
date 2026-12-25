@@ -30,6 +30,7 @@ public sealed class Magician : RoleBase
         {
             Cooldown = () => MagicCooldown,
             MaxUses = () => NumOfMagic,
+            Usable = () => !Flight.Voyage.On && !Flight.FilmKit.On, // 乗り込みと映像の間は誰も動かせないので、回数だけ減る
             OnUse = () =>
             {
                 MagicRequest.Send(0); // ホストなら手元で
