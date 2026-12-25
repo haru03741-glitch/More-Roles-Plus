@@ -15,6 +15,7 @@ namespace MoreRolesPlus.Flight;
 // 部品は HudManager の子なので、場面が替わると壊れ、次に要る時に作り直す (_top が null に見える)。
 internal static class FlightHud
 {
+    private static bool _vacant; // 化物の人の画面: 操縦席に誰もいない
     private const float HintSec = 20f, GoalSec = 6f, ViewSec = 3f, ViewFirstSec = 10f;
     private static float _viewSec = ViewSec;
     private static int _viewKey = -1;
@@ -69,6 +70,7 @@ internal static class FlightHud
             if (abyss) { Arena.MonsterViewShownAt = Time.time; _viewSec = ViewFirstSec; _viewKey = -1; }
             _gripHint = false;
             _sec = _topK = _lowK = -1;
+            _vacant = false;
             _goal.text = new Text(abyss ? "Battle.Hud.GoalAbyss" : Battle.Active && BattlePledge.LocalCanBlight ? "Battle.Hud.GoalAllied" : "Battle.Hud.GoalSeat");
             _hint.text = new Text(Hint(abyss ? (Bloom.Usable ? "Battle.Hud.HintAbyssBloom" : "Battle.Hud.HintAbyss") : "Battle.Hud.HintSeat"));
             FitHint();
@@ -124,7 +126,15 @@ internal static class FlightHud
             _hullBox.SetActive(!seek);
         }
         if (hunting) _enteredAt = _hintAt = Time.time;
-        SetAlpha(_goal, hunting || (!abyss && FlightReact.Warning) ? 0f : Fade(t, GoalSec));
+        // 席の人がいない間は的が無く、技を出しても何も起きない。壊れたと思わせないよう、船が傷んでいる事を出し続ける
+        bool vacant = abyss && Battle.Active && !Hide.On && Battle.SeatPid < 0;
+        if (vacant != _vacant)
+        {
+            _vacant = vacant;
+            if (abyss) _goal.text = new Text(vacant ? "Battle.Hud.GoalVacant" : "Battle.Hud.GoalAbyss");
+            if (!vacant) { _enteredAt = Time.time; t = 0f; }
+        }
+        SetAlpha(_goal, hunting || (!abyss && FlightReact.Warning) ? 0f : vacant ? 1f : Fade(t, GoalSec));
         // 最終形態に入ると攻撃のボタンの中身が変わるので、案内を出し直す
         if (abyss && CityGrip.Usable != _gripHint)
         {

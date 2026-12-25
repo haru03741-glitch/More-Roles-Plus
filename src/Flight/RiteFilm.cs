@@ -186,6 +186,7 @@ internal static class RiteFilm
         {
             Plugin.Logger.LogWarning("[RiteFilm] chain stopped early");
             Back(false);
+            FilmKit.VoteWithout();
         }
         if (!_entered) Before(t);
         if (t > VoteAfter) FilmKit.VoteTick(!_left && Watching);
@@ -255,6 +256,7 @@ internal static class RiteFilm
         LeaveStage();
         RiteCut.Stop();
         Black(0f);
+        FilmKit.VoteWithout();
     }
 
     // 2 本目が終わって暗くなった

@@ -80,7 +80,8 @@ internal static class HideGuide
 
     private static string LineNow(float now, bool hidden, Hide.EyeStep eye)
     {
-        if (!hidden) return Hide.ChaseSec < 6f ? new Text("Hide.CapChase") : "";
+        // 逃げる船は決まった所までしか壊せないので、そこから先は待てばよい事を伝える
+        if (!hidden) return new Text(Hide.ChaseSpent ? "Battle.Hud.GoalVacant" : "Hide.CapChase");
         float miss = Hide.MissLeft;
         if (miss > 0f) return new Text("Hide.CapMiss").With("n", (int)MathF.Ceiling(miss));
         if (eye == Hide.EyeStep.Count) return new Text("Hide.DoHold");

@@ -189,7 +189,7 @@ internal static class Battle
         Roles.Duel.HostLeave(abyss.PlayerId);
         StartCall.Send((abyss.PlayerId, at.x, at.y, DurationSec, full));
         OnStart(abyss.PlayerId, DurationSec, full, at);
-        BattleKin.HostOffer(abyss.PlayerId);
+        if (Active) BattleKin.HostOffer(abyss.PlayerId);
         return null;
     }
 
@@ -221,7 +221,7 @@ internal static class Battle
         if (pid >= 0) Roles.Duel.HostLeave((byte)pid); // 2D の斬り合いは置いていく (体力のバーを操縦の画面へ持ち込まない)
         SeatCall.Send(pid < 0 ? (byte)255 : (byte)pid);
         OnSeat(pid);
-        if (pid >= 0) Hide.HostSeated();
+        if (pid >= 0 && SeatPid == pid) Hide.HostSeated(); // 3D に入れずに、その場で席を立っていることがある
     }
 
     internal static void HostEnd(EndReason why, int who = 255)
@@ -733,9 +733,10 @@ internal static class Battle
     }
 
     // 他の人の能力や流れで動かしてはいけない人: 根を張った深淵 (儀式・抜け殻) と、操縦席に着いている人。
-    // どちらも本人は別の場面を見ているので、体だけが動くと戻せない
+    // どちらも本人は別の場面を見ているので、体だけが動くと戻せない。
+    // 小さな船へ走る間 (掴まれたままだと乗り遅れて倒れる) と全員で見る映像の間は、全員
     internal static bool Fixed(byte id) =>
-        (Active && id == SeatPid) || (Roles.Impostor.Abyss.AnyInMatch && RoleState.Of(PortKit.ById(id)) is Roles.Impostor.Abyss { Planted: true });
+        Voyage.On || FilmKit.On || (Active && id == SeatPid) || (Roles.Impostor.Abyss.AnyInMatch && RoleState.Of(PortKit.ById(id)) is Roles.Impostor.Abyss { Planted: true });
     // 自分の端末: 2D の体を動かせない場面にいる (3D の席と化物・小さな船の中・映像)。止まっている秒や猶予を数える役職はこの間を数えない
     internal static bool LocalAway => Arena.Active || FilmKit.On || Voyage.On;
     internal static bool Fixed(PlayerControl p) => p && Fixed(p.PlayerId);
@@ -865,7 +866,7 @@ internal static class Battle
             _fromRot = null;
         }
         else Rules.GameRules.ShowReport();
-        Hide.OnBattleStart();
+        if (Active) Hide.OnBattleStart(); // 化物の人が 3D に入れず、始まってすぐ打ち切ったことがある
     }
 
     // 始まりの知らせ。できる事は人によって違うので (化物の本人・囚われ・幽霊・敵)、その人にできる事だけを伝える
@@ -988,7 +989,7 @@ internal static class Battle
             string name = abyss && abyss.Data != null ? abyss.Data.PlayerName : "?";
             PortKit.Notice(new Text("Battle.TouchedYou").With("name", name));
         }
-        else if (!film && why is EndReason.MonsterDown or EndReason.Touched) PortKit.Notice(why == EndReason.Touched ? new Text("Battle.Severed") : RepelledText(wasAbyss, talk));
+        else if (!film && !lost && why is not (EndReason.Timeout or EndReason.HullDestroyed)) PortKit.Notice(why != EndReason.MonsterDown ? new Text("Battle.Severed") : RepelledText(wasAbyss, talk));
         if (!film) Rules.GameRules.ShowReport();
         try { Ended?.Invoke(why, endedAbyss); }
         catch (System.Exception e) { Plugin.Logger.LogError($"Battle.Ended: {e}"); }
@@ -1223,7 +1224,7 @@ internal static class Battle
 
     private static double _checkAt;
     private static Lifespan _readoutLife;
-    private static TaskNotice _readout, _stationsOut, _gunOut;
+    private static TaskNotice _readout, _stationsOut, _gunOut, _todoOut;
     private static int _shownSec = -1, _shownHull = -1, _shownMonster = -1;
     private static bool _shownOn;
 
@@ -1345,6 +1346,7 @@ internal static class Battle
             _readout = new TaskNotice(_readoutLife, new Color(1f, 0.3f, 0.25f));
             _stationsOut = new TaskNotice(_readoutLife, new Color(0.45f, 0.95f, 0.75f));
             _gunOut = new TaskNotice(_readoutLife, new Color(0.95f, 0.8f, 0.4f));
+            _todoOut = new TaskNotice(_readoutLife, new Color(1f, 0.86f, 0.5f));
             _shownSec = -1;
         }
         int sec = Mathf.CeilToInt(Left);
@@ -1352,10 +1354,39 @@ internal static class Battle
         // 本編のタスク一覧の頭に行で出す。3D の間は 3D の画面 (FlightHud) が同じ物を出すので隠す
         bool show = !Arena.Active && !Hide.Hidden;
         _stationsOut.Set(show, show ? BattleStations.Line() : null);
-        _gunOut.Set(show, show ? GunLine() : null);
-        if (sec == _shownSec && hull == _shownHull && monster == _shownMonster && show == _shownOn) { _readout.Keep(show); return; }
+        bool gun = show && !_todoSeat; // 席が空いている事は「今できる事」の行が言う
+        _gunOut.Set(gun, gun ? GunLine() : null);
+        if (sec == _shownSec && hull == _shownHull && monster == _shownMonster && show == _shownOn) { _readout.Keep(show); _todoOut.Keep(_todoShown); return; }
+        var todo = show ? Todo() : null;
+        _todoShown = todo != null;
+        _todoOut.Set(_todoShown, todo);
         _shownSec = sec; _shownHull = hull; _shownMonster = monster; _shownOn = show;
         _readout.Set(show, new Text("Battle.Readout").With("sec", sec).With("hull", hull).With("monster", monster));
+    }
+
+    // 今できる事の 1 行 (見ている人の立場と残っている仕事で変わる)。仕事を全部終えた人にも、何もない時間を残さない。
+    // 船が隠れている・逃げている間は Hide の行が、化物に与した人には BattlePledge の行が出る
+    private static bool _todoShown, _todoSeat;
+    private static string Todo()
+    {
+        _todoSeat = false;
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp || Hide.On || LocalIsAbyss || LocalSeated || BattlePledge.LocalCanBlight || BattlePledge.LocalAsked) return null;
+        bool crew = PortKit.IsCrewSide(lp), tasks = crew && TasksLeft(lp);
+        if (Captive.LocalHeld) return new Text(tasks ? "Battle.Todo.HeldTasks" : "Hide.IdleHeld");
+        if (!PortKit.Alive(lp)) return crew && !Spectate.IsWatching(lp.PlayerId) ? new Text(tasks ? "Battle.Goal.Ghost" : "Battle.Todo.Watch") : null;
+        if (SeatPid < 0) { _todoSeat = true; return new Text("Battle.Todo.Seat"); }
+        int caskets = crew ? Captive.ShownBy(AbyssId) : 0;
+        if (caskets > 0) return new Text(Final ? "Battle.Todo.CasketFinal" : "Battle.Todo.Casket").With("n", caskets).ToString();
+        return new Text(tasks ? "Battle.Goal.Ghost" : "Battle.Todo.Guard");
+    }
+
+    internal static bool TasksLeft(PlayerControl p)
+    {
+        var list = p.Data != null ? p.Data.Tasks : null;
+        if (list == null) return false;
+        for (int i = 0; i < list.Count; i++) if (list[i] != null && !list[i].Complete) return true;
+        return false;
     }
 
     // 船が替わった・試合を抜けた: 配る物なしで手元を片付ける

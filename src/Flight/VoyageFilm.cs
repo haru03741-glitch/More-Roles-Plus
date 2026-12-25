@@ -144,7 +144,7 @@ internal static class VoyageFilm
             FilmKit.Black(_dark ? 1f : t / (CoverSec * 0.8f));
             if (t >= CoverSec) Enter();
         }
-        else if (!_left && !FlightCineChain.On) Back(); // 表が終わった・途中で出された
+        else if (!_left && !FlightCineChain.On) { Back(); FilmKit.VoteWithout(); } // 表が終わった・途中で出された
         FilmKit.VoteTick(_entered && !_left);
     }
 
@@ -163,8 +163,11 @@ internal static class VoyageFilm
             if (FlightCineChain.One(table, Back)) { FilmKit.Black(0f); return; }
             r = "cine";
         }
+        // 3D に入れない端末: 暗いまま待たせず、船の中を見せて戦いの始まりを待つ
         Plugin.Logger.LogWarning($"[VoyageFilm] stage failed {r}");
         Leave();
+        FilmKit.Black(0f);
+        FilmKit.VoteWithout();
     }
 
     // 表を見終えた: 暗いまま戦いの始まりを待つ

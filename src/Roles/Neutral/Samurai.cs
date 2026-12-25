@@ -429,6 +429,7 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
     {
         iai = !Drawn || IsLocal && s.Iai != 0;
         if (AmongUsClient.Instance.IsGameOver || !ShipStatus.Instance || MeetingHud.Instance || ExileController.Instance) return "not now";
+        if (Flight.Voyage.On || Flight.FilmKit.On) return "not now"; // 小さな船へ走る間と映像の間は誰も倒せないので、斬り合いも始めない
         var p = Player;
         if (!p || p.Data == null || p.Data.IsDead || p.Data.Disconnected) return "user";
         if (p.inVent || p.inMovingPlat) return "user busy";

@@ -157,6 +157,14 @@ internal static class FilmKit
         return false;
     }
 
+    // 映像の 3D に入れなかった端末: 飛ばす字を出せないので、この人を待って全員が飛ばせなくならないよう、飛ばす側に数えてもらう
+    internal static void VoteWithout()
+    {
+        if (_voted || _solo || _onAll == null) return;
+        _voted = true;
+        VoteAsk.Send(0);
+    }
+
     internal static void TestVote()
     {
         _voted = true;

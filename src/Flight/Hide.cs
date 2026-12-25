@@ -295,6 +295,9 @@ internal static unsafe class Hide
     // 上限は全員が持つ船体の値から決める (ホストが替わっても数え直しにならない)
     internal static float HostChaseDamage(float dmg) => Math.Clamp(Battle.HullHp - Battle.HullMax * (1f - ChaseCap), 0f, dmg);
 
+    // 逃げる船を、技で壊せる所まで壊した
+    internal static bool ChaseSpent => Chasing && Battle.HullHp <= Battle.HullMax * (1f - ChaseCap) + 0.5f;
+
     // ---- 不意打ち ----
     private static int _ambLevel;
     private static double _ambUntil, _ambEnd;
@@ -830,6 +833,9 @@ internal static unsafe class Hide
         // 行き先と、見つかる条件 (止まる・動くは、上の目の下に出す)
         bool show = !Arena.Active;
         string s = new Text(Chasing ? LocalPlays ? "Hide.LineChase" : "Hide.LineChaseIdle" : LocalPlays ? "Hide.LineHidden" : "Hide.LineHiddenIdle");
+        // 席に着けない人にも、この間にできる事を添える
+        if (Captive.LocalHeld) s += "\n" + new Text("Hide.IdleHeld");
+        else if (!LocalPlays && PlayerControl.LocalPlayer && PortKit.IsCrewSide(PlayerControl.LocalPlayer) && !Spectate.IsWatching(PlayerControl.LocalPlayer.PlayerId)) s += "\n" + new Text(Battle.TasksLeft(PlayerControl.LocalPlayer) ? "Battle.Goal.Ghost" : "Battle.Todo.Watch");
         if (s != _noticeText || !show) { _noticeText = s; _notice.Set(show, s); }
         else _notice.Keep(show);
     }

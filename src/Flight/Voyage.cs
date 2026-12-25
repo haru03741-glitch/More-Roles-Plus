@@ -123,6 +123,32 @@ internal static class Voyage
         Plugin.Logger.LogInfo($"[Voyage] begin abyss={abyss} room={room}");
     }
 
+    // 船が出るまでの秒 (全員のタスク一覧)。先に乗って待つ人と、化物の人・囚われの人にも、いつ終わるかが分かるように出し続ける
+    private static Lifespan _lineLife;
+    private static TaskNotice _line;
+    private static int _lineSec = -1;
+
+    private static void TickLine(int left)
+    {
+        if (_line == null || _lineLife == null || _lineLife.IsDead)
+        {
+            _lineLife = RoleState.Match.Child();
+            _line = new TaskNotice(_lineLife, new Color(1f, 0.86f, 0.5f));
+            _lineSec = -1;
+        }
+        if (left < 0) left = 0;
+        if (left == _lineSec) { _line.Keep(left > 0); return; }
+        _lineSec = left;
+        _line.Set(left > 0, left > 0 ? new Text(_airship ? "Voyage.LineAirship" : "Voyage.Line").With("s", left).ToString() : null);
+    }
+
+    private static void DropLine()
+    {
+        _lineLife?.Release();
+        _lineLife = null;
+        _line = null;
+    }
+
     // 船へ走る人 (生きていて、深淵でない)
     private static bool Runs(PlayerControl p) => PortKit.Alive(p) && p.PlayerId != _abyss && !Captive.Is(p.PlayerId);
 
@@ -177,6 +203,7 @@ internal static class Voyage
         }
         // 残り 10 秒・5 秒の知らせ
         int left = (int)System.Math.Ceiling(_end - now);
+        TickLine(left);
         if (lp && Runs(lp) && !Boarded.Contains(lp.PlayerId))
         {
             if (left <= 10 && _noticed < 1) { _noticed = 1; PortKit.Notice(new Text("Voyage.Left").With("s", left).ToString()); Hearing.Self("hall_orin", 0.5f); }
@@ -314,6 +341,7 @@ internal static class Voyage
     {
         if (!On) return;
         On = false;
+        DropLine();
         _arrow?.Destroy();
         _arrow = null;
         SkeldDock.Land();

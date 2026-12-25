@@ -119,7 +119,7 @@ internal static class RetreatFilm
             if (!_inside) FilmKit.Black(t / (CoverSec * 0.8f));
             if (t >= CoverSec) Enter();
         }
-        else if (!_left && !FlightCineChain.On) Back(false); // 3D を途中で出された: 取り残さず船の中へ
+        else if (!_left && !FlightCineChain.On) { Back(false); FilmKit.VoteWithout(); } // 3D を途中で出された: 取り残さず船の中へ
         FilmKit.VoteTick(_entered && !_left);
     }
 
@@ -142,6 +142,7 @@ internal static class RetreatFilm
         Plugin.Logger.LogWarning($"[RetreatFilm] stage failed {r}");
         Leave();
         FilmKit.Black(0f);
+        FilmKit.VoteWithout();
     }
 
     private static void Back(bool whole)
