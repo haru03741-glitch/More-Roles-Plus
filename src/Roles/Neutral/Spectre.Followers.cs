@@ -14,7 +14,7 @@ public sealed class SpectreFollower : RoleBase, ISpectreTeam
     public override string Reading => "こぎつね";
     public override Text Blurb => new("SpectreFollower.Blurb");
     public override string Origin => "Nebula";
-    public override bool MadeByOthers => true;
+    public override string MadeBy => "Spectre";
     public override HelpSection[] HelpSections => new HelpSection[] { new("Spectre.Eat", "spectre_eat") };
 
     public static readonly BoolOpt Vent = new("SpectreFollower.Vent", true);
@@ -56,7 +56,7 @@ public sealed class SpectreImmoralist : RoleBase, ISpectreTeam
     public override string Reading => "はいとくしゃ";
     public override Text Blurb => new("SpectreImmoralist.Blurb");
     public override string Origin => "Nebula";
-    public override bool MadeByOthers => true;
+    public override string MadeBy => "Spectre";
     public override HelpSection[] HelpSections => new HelpSection[]
     {
         new("SpectreImmoralist.Place", "spectre_place"), new("SpectreImmoralist.Remove", "spectre_remove"), new("SpectreImmoralist.Suicide", "spectre_suicide"),

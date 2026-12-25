@@ -38,7 +38,7 @@ public abstract class RoleBase : Assignable
     // マッドメイトとして出る確率と人数 (CanBeMadmate の役職だけ・Registry が作る)
     internal Options.IntOpt MadChance, MadCount;
 
-    internal override bool Appears => base.Appears || MadChance != null && Crew.Madmate.MaddenRoles && MadChance.Value > 0;
+    internal override bool Appears => MadeByOthers ? Options.Registry.Roles.Find(r => r.Id == MadeBy)?.Appears == true : base.Appears || MadChance != null && Crew.Madmate.MaddenRoles && MadChance.Value > 0;
 
     // 名前と色。マッドメイトとして配られた人は「マッド」を付けてマッドメイトの色にする
     public Text ShownName => Madden ? Text.Raw(new Text("Madmate.Prefix").ToString() + Name) : Name;
@@ -96,7 +96,9 @@ public abstract class RoleBase : Assignable
     }
 
     // 試合の始めには配られず、他の役職の能力で変わる時だけ付く役職 (サイドキックなど)
-    public virtual bool MadeByOthers => false;
+    public bool MadeByOthers => MadeBy != null;
+    // その役職へ変える役職の Id (サイドキックならジャッカル)。null = ほかの役職から変わるだけの役職ではない
+    public virtual string MadeBy => null;
 
     // 全員の画面で、この役職の人の名前の後ろに付く印 (スターなど)。null なら付けない
     public virtual string PublicMark => null;

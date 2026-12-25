@@ -14,7 +14,7 @@ public sealed class Sidekick : RoleBase
     public override Text Blurb => new("Sidekick.Blurb");
     public override string Origin => "TOR";
     public override string Faction => Jackal.Pack;
-    public override bool MadeByOthers => true;
+    public override string MadeBy => "Jackal";
 
     public static readonly BoolOpt Vent = new("Sidekick.CanVent", true);
 

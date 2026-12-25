@@ -1184,6 +1184,7 @@ SettingNotice.Preset: Switched to the preset "{name}" ({count} settings changed)
 # ── MatchInfo ──
 MatchInfo.Mine: You
 MatchInfo.Count: {count} at {chance}%
+MatchInfo.MadeBy: Appears with {role}
 MatchInfo.NotInRoom: Not in this room
 # ── Match rules (game settings tab) ──
 MapRules.Title: Map rules

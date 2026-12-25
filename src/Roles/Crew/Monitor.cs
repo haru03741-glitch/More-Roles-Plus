@@ -15,7 +15,7 @@ public sealed class Monitor : RoleBase, IRepairLimit
     public override string Reading => "もにたー";
     public override Text Blurb => new("Monitor.Blurb");
     public override string Origin => "Uchu";
-    public override bool MadeByOthers => true;
+    public override string MadeBy => "Proxy";
     public override Team? WinsWithTeam => Team.Impostor;
 
     public static readonly BoolOpt FixLights = new("Monitor.FixLights", false);

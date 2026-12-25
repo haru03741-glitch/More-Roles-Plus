@@ -747,7 +747,7 @@ public static class AssignPlan
     }
 
     // 配り方で配ってよい役職。幽霊になってから付く役職は本編が配る。MRP の役職を切った時は本編の役職だけ
-    private static bool Usable(RoleBase r) => !r.AssignedOnDeath && (r.IsVanilla || RoleSettings.Enabled) && r.AllowedOnMap();
+    private static bool Usable(RoleBase r) => !r.AssignedOnDeath && !r.MadeByOthers && (r.IsVanilla || RoleSettings.Enabled) && r.AllowedOnMap();
 
     // 同時に出ない組 (どちらの側に書いてあっても)。特別枠は同じ二つ名から 1 人まで (航路守と旅団の対は出てよい)
     private static bool Conflicts(RoleBase role, List<RoleBase> chosen)
@@ -785,7 +785,7 @@ public static class AssignPlan
         {
             var a = Registry.Addons[i];
             int chance = a.Chance;
-            if (chance <= 0 || a.Ghost) continue;
+            if (chance <= 0 || a.Ghost || a.MadeByOthers) continue;
             for (int k = 0; k < a.Count.Value; k++)
             {
                 if (chance >= 100) sure.Add(i);

@@ -1184,6 +1184,7 @@ SettingNotice.Preset: プリセット「{name}」を読み込みました ({coun
 # ── MatchInfo ──
 MatchInfo.Mine: あなた
 MatchInfo.Count: {count} 人・{chance}%
+MatchInfo.MadeBy: {role}がいると出ます
 MatchInfo.NotInRoom: 今の部屋では出ません
 # ── 試合のルール (ゲーム設定のタブ) ──
 MapRules.Title: マップのルール

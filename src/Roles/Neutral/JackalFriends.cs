@@ -15,7 +15,7 @@ public sealed class JackalFriends : RoleBase
     public override Text Blurb => new("JackalFriends.Blurb");
     public override string Origin => "SNR";
     public override string WinsWithFaction => Jackal.Pack;
-    public override bool MadeByOthers => true;
+    public override string MadeBy => "Jackal";
 
     public static readonly BoolOpt Vent = new("JackalFriends.CanVent", true);
     public static readonly BoolOpt ImpostorSight = new("JackalFriends.ImpostorVision", true);

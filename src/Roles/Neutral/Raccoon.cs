@@ -253,7 +253,7 @@ public sealed class RaccoonChild : RaccoonBase
     public override string Reading => "あらいぐまのこ";
     public override Text Blurb => new("RaccoonChild.Blurb");
     public override HelpSection[] HelpSections => new HelpSection[] { new("Raccoon.Grab", "raccoon_grab") };
-    public override bool MadeByOthers => true;
+    public override string MadeBy => "Raccoon";
 
     protected override float KillCooldown => Raccoon.ChildKillCooldown;
     protected override bool KillOnMeeting => Raccoon.ChildKillOnMeetingIfGrabbing;

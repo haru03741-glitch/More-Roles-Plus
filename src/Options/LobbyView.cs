@@ -110,7 +110,7 @@ internal static class LobbyView
                 if (!sec.Opts.Exists(o => o.Shown)) continue;
                 Header(pane, ref y, sec.Title, sec.Color);
                 // 出ない役職は出現率だけ見せる (役職が増えても一覧が長くなりすぎないように)
-                bool off = sec.Role != null && sec.Role.Chance.Value == 0;
+                bool off = sec.Role != null && (sec.Role is Roles.RoleBase { MadeByOthers: true } ? !sec.Role.Appears : sec.Role.Chance.Value == 0);
                 int col = 0;
                 foreach (var opt in sec.Opts)
                 {

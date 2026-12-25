@@ -316,6 +316,7 @@ internal static class MatchInfoExtension
         card.roleName.text = head.ToString();
         card.roleCount.text = a.Chance.Value > 0
             ? new Text("MatchInfo.Count").With("count", a.Count != null ? a.Count.Value : 1).With("chance", a.Chance.Value)
+            : a is RoleBase { MadeByOthers: true } made && made.Appears ? new Text("MatchInfo.MadeBy").With("role", Registry.Roles.Find(r => r.Id == made.MadeBy)?.Name ?? made.Name)
             : new Text("MatchInfo.NotInRoom");
 
         bool rows = RoleDoc.Has(a);
