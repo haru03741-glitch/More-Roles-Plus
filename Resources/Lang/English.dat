@@ -2528,6 +2528,11 @@ Spar.Lost: The monster was driven off
 Spar.Final: The monster will not fall. The city awakens
 Spar.PilotHull: The Skeld was brought down
 Spar.Quit: End practice
+Spar.PracticeShip: Try the ship
+Spar.PracticeMonster: Try the monster
+Spar.PracticeNote: Practice the monster battle alone. It runs only on your screen and affects no one else
+Spar.NotHere: You can practice only in the lobby or in Freeplay
+Spar.NotReady: Not ready yet. Wait a moment and press again
 Battle.Hud.Monster: Monster
 Battle.Hud.Hull: Hull
 Battle.Hud.Boost: Boost

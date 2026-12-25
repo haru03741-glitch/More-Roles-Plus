@@ -67,7 +67,7 @@ internal static unsafe class Bloom
     internal static int Casts, Hits;        // 確認用
     internal static int Force;              // 確かめ用: 種類を選んで待ちを無視して出す
 
-    internal static bool Usable => Spar.On && Arena.MonsterRooted;
+    internal static bool Usable => Spar.On && !Spar.Lesson && Arena.MonsterRooted;
     internal static bool Any => _v[0].Kind != 0 || _v[1].Kind != 0 || _v[2].Kind != 0;
     // また出せるまでの割合 (0..1)
     internal static float Cool

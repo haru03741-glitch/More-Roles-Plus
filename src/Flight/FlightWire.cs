@@ -67,7 +67,7 @@ internal static class FlightWire
 
     private static void TickClock(double now, AmongUsClient c)
     {
-        if (c.AmHost || !Arena.Active) return;
+        if (c.AmHost || !Arena.Active || Spar.On) return; // 練習は何も送らない
         if (_clockHost != c.HostId && _pingBurst == 0) _pingBurst = 5;
         if (now < _pingNext) return;
         PingCall.Send((float)(now - PingBase));

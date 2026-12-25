@@ -344,6 +344,7 @@ internal static unsafe class Arena
     {
         if (Active) return "already";
         OuterCity.Stop(); // 街は 1 つしか持てない
+        CityLens.Close(null); // ロビーの格納庫の下の街
         Fx.MapMelt.ReleaseCity();
         if (!FlightNative.Ready()) return "native not ready";
         if (!MrpBundle.FlightReady || !MrpBundle.FlightMaterials[0]) return "materials not loaded";
@@ -1246,7 +1247,7 @@ internal static unsafe class Arena
         if (!hud)
         {
             // 3D の途中で試合が終わった・部屋を出た: HUD ごと消えている。印を残すと、次の試合の HUD を隠さなくなる
-            if (!hide) { _hudHidden = false; HiddenExtra.Clear(); _roomName = null; }
+            if (!hide) { _hudHidden = false; HiddenExtra.Clear(); Shrunk.Clear(); _roomName = null; }
             return;
         }
         if (hide && !_hudHidden)
@@ -1266,6 +1267,12 @@ internal static unsafe class Arena
             HideExtra(hud.SettingsButton ? hud.SettingsButton.transform.parent : null, hud);
             HideExtra(hud.Chat ? hud.Chat.chatButton ? hud.Chat.chatButton.transform : null : null, hud);
             HideExtra(hud.transform.Find("Friends List Button"), hud);
+            // ロビーで練習している間: 部屋の情報と開始のボタンも隠す (撃つクリックで押してしまわないように)
+            if (LobbyBehaviour.Instance)
+            {
+                Shrink(Vanilla.LobbyInfo ? Vanilla.LobbyInfo.transform : null);
+                Shrink(Vanilla.StartManager ? Vanilla.StartManager.transform : null);
+            }
             // 右下の段も段ごと隠す (ベントの中では、本編が「使用」を毎回出し直す)
             HideExtra(hud.UseButton ? hud.UseButton.transform.parent : null, hud);
             // 下の真ん中の部屋の名前は、出し入れを本編のコルーチンが受け持つので、物ごと止めずに字だけを見せない
@@ -1279,6 +1286,8 @@ internal static unsafe class Arena
             // 本編が HUD を出し直した直後 (_hudHidden が下りている) に出ても、隠した段は必ず戻す
             foreach (var go in HiddenExtra) if (go) go.SetActive(true);
             HiddenExtra.Clear();
+            foreach (var (t, size) in Shrunk) if (t) t.localScale = size;
+            Shrunk.Clear();
             if (_roomName) _roomName.enabled = true;
             _roomName = null;
             if (!_hudHidden) return;
@@ -1298,6 +1307,15 @@ internal static unsafe class Arena
 
     private static TMPro.TextMeshPro _roomName;
     private static readonly System.Collections.Generic.List<GameObject> HiddenExtra = new();
+    // ロビーの物は大きさを 0 にして隠す (物ごと止めると、始まりの秒読みまで止まる)
+    private static readonly System.Collections.Generic.List<(Transform t, Vector3 size)> Shrunk = new();
+    private static void Shrink(Transform t)
+    {
+        if (!t || t.localScale.x == 0f) return;
+        Shrunk.Add((t, t.localScale));
+        t.localScale = Vector3.zero;
+    }
+
     private static void HideExtra(Transform t, HudManager hud)
     {
         if (!t || t == hud.transform || !t.gameObject.activeSelf) return;
@@ -1328,7 +1346,7 @@ internal static unsafe class Arena
     internal static void Tick()
     {
         if (!Active) return;
-        if ((MeetingHud.Instance && !BattleMeeting.Keeps3D) || !ShipStatus.Instance || !PlayerControl.LocalPlayer || _world == IntPtr.Zero) { Exit(); return; }
+        if ((MeetingHud.Instance && !BattleMeeting.Keeps3D) || !(Spar.Lesson ? Spar.InPlace : ShipStatus.Instance) || !PlayerControl.LocalPlayer || _world == IntPtr.Zero) { Exit(); return; }
         if (!_hudHidden) HideHud(true);
         if (BattleRewind.HoldArena()) return; // 時が戻る間は止めて、録った絵の逆再生を見せる
         BattleReplay.Tick();

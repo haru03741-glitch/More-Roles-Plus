@@ -23,6 +23,28 @@ internal static unsafe class Spar
     internal static float MonsterHp { get; private set; }
     internal static float Skill = 0.6f;
     internal static float Duration = 0f; // 0 = 本番の制限時間
+    // 役職の設定の頁から始めた練習: 本番の戦いで使える技だけにし、耐久が尽きたらそこで終わる
+    internal static bool Lesson { get; private set; }
+
+    // 練習を始める (pilot = 船を操る・偽 = 化物になる)。ロビーかフリープレイだけ。始められなければ理由の字を返す
+    internal static string Practice(bool pilot)
+    {
+        if (!CanPractice) return new Text("Spar.NotHere");
+        Skill = MonsterSkill = 0.5f;
+        Duration = 0f;
+        PilotAuto = false;
+        Auto = false;
+        Lesson = true;
+        string no = Start(pilot);
+        if (no == null) return null;
+        Lesson = false;
+        Plugin.Logger.LogWarning($"spar practice: {no}");
+        return new Text("Spar.NotReady");
+    }
+
+    internal static bool CanPractice => !Battle.Active && !FilmKit.On && PlayerControl.LocalPlayer && InPlace;
+    // 練習していてよい所か (練習の間に試合が始まったら、すぐ 3D を出る)
+    internal static bool InPlace => LobbyBehaviour.Instance || TutorialManager.InstanceExists;
     internal static bool Trace;
     internal static bool Auto;           // 確かめ用: 化物も自動で動かす (釣り合いを測る)
     internal static bool AimOnly;        // 確かめ用: 自動の化物は船を狙うだけで、技は出さない
@@ -97,7 +119,7 @@ internal static unsafe class Spar
     internal static string Start(bool pilot = false)
     {
         if (Battle.Active) return "battle active";
-        if (On) Stop();
+        if (On) { bool lesson = Lesson; Stop(); Lesson = lesson; }
         HullHp = Battle.HullMax;
         MonsterHp = Battle.MonsterMax;
         // 前の 3D を先に出る (出る時に練習戦の印が下りるので、印はその後に立てる)
@@ -158,6 +180,7 @@ internal static unsafe class Spar
     {
         if (!On) return;
         On = false;
+        Lesson = false;
         Pilot = false;
         FlightInput.ForcedT = 0f; // 自動で入れていた入力を、次に入る 3D へ持ち越さない
         Slot = -1;
@@ -460,7 +483,7 @@ internal static unsafe class Spar
         }
         else _dBody += dmg;
         MonsterHp = Math.Max(0f, MonsterHp - dmg);
-        if (MonsterHp <= 0f && !Final) { EnterFinal(now); return; }
+        if (MonsterHp <= 0f && !Final && !Lesson) { EnterFinal(now); return; }
         if (MonsterHp <= 0f) End("monster down"); else ShowMonsterHp();
     }
 
@@ -661,7 +684,7 @@ internal static unsafe class Spar
         LastResult = $"{why} t={_endShownAt - _startAt:0.0} hull={HullHp:0} monster={MonsterHp:0}";
         Plugin.Logger.LogInfo($"spar: end {LastResult} | {Stat()}");
         // 化物は倒れず、本番と同じ退く映像へ続く (3D を出るので練習戦もここで片付く)
-        if (why == "monster down" && RetreatFilm.Practice()) return;
+        if (why == "monster down" && !Lesson && RetreatFilm.Practice()) return;
         PortKit.Notice(new Text(why == "monster down" ? "Spar.Lost" : why == "timeout" ? "Spar.WonTime" : Pilot ? "Spar.PilotHull" : "Spar.WonHull"));
         if (why == "monster down") { MonsterHp = 0f; ShowMonsterHp(); }
         else if (Pilot && why == "hull destroyed") Arena.SparLocalHp(0f);
@@ -842,7 +865,7 @@ internal static unsafe class Spar
         }
         else _dBody += dmg;
         MonsterHp = Math.Max(0f, MonsterHp - dmg);
-        if (MonsterHp <= 0f && !Final) { EnterFinal(now); return; }
+        if (MonsterHp <= 0f && !Final && !Lesson) { EnterFinal(now); return; }
         if (MonsterHp <= 0f) End("monster down"); else ShowMonsterHp();
     }
 

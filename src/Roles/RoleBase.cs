@@ -60,6 +60,9 @@ public abstract class RoleBase : Assignable
     // 本人が思っている役職 (役職辞典・試合の情報の「自分の役職」・/myrole で開く頁)。思い込みの役職 (フェイクジェスター) は別の役職を返す
     public virtual RoleBase ShownAs => this;
 
+    // 役職の設定の頁に出す練習のボタン (無ければ null)
+    public virtual (Text note, (Text label, System.Func<string> start)[] buttons)? Practice => null;
+
     public virtual bool IsKiller => false;
 
     // 本編のキルボタンを使えるか (インポスター以外の役職でキルさせる時に true)。既定はキル役なら使える

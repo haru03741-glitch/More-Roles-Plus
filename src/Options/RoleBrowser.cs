@@ -1137,6 +1137,25 @@ internal sealed class RoleBrowser
         }
     }
 
+    // 練習のボタンの行 (始められたら画面を閉じる・始められなければ理由を出す)
+    private Widget PracticeRow(Text note, (Text label, Func<string> start)[] buttons) =>
+        new Stack(false, PracticeButtons(buttons, 0f), new Label(note, 1.2f) { Color = SubText, Width = W - 0.4f, Align = Align.Start }) { Gap = 0.05f, Align = Align.Start };
+
+    // width = 1 つの幅 (0 = 字に合わせる)
+    private static Widget PracticeButtons((Text label, Func<string> start)[] buttons, float width)
+    {
+        var row = new Stack(true) { Gap = width > 0f ? 0.08f : 0.1f, Align = Align.Start };
+        foreach (var (label, start) in buttons)
+            row.Add(new Button(label, () =>
+            {
+                string no = start();
+                if (no != null) { SettingNotice.Toast(no); return; }
+                UiWindow.Current?.Close();
+                if (GameSettingMenu.Instance) GameSettingMenu.Instance.Close(); // 設定画面の役職の頁から始めた
+            }, 1.3f) { Size = new Vector2(width, 0.36f), MinSize = new Vector2(width > 0f ? width : 1.5f, 0.36f) });
+        return row;
+    }
+
     // ---- 2 枚目 ----
 
     private Widget DetailPage(Registry.Section sec)
@@ -1157,6 +1176,7 @@ internal sealed class RoleBrowser
         if (sec.Role != null) head.Add(FavButton(sec, 0.5f));
 
         var rows = new Stack(false) { Gap = 0.1f, Width = W - 0.3f };
+        if (sec.Role is RoleBase { Practice: { } practice }) rows.Add(PracticeRow(practice.note, practice.buttons));
         if (!_settings && sec.Role != null)
         {
             // 辞典は役職の説明の本文から (試合の情報・/r と同じ文)
@@ -1261,6 +1281,7 @@ internal sealed class RoleBrowser
         // 項目の行 (多い時はこの中だけスクロール)。人数と出現率は陣営の色の枠にまとめ、0% / 100% のボタンを添える
         float rowW = SideW - 0.18f;
         var rows = new Stack(false) { Gap = 0.06f, Width = rowW };
+        if (!Cast && sec.Role is RoleBase { Practice: { } practice }) rows.Add(PracticeButtons(practice.buttons, (rowW - 0.08f * (practice.buttons.Length - 1)) / practice.buttons.Length));
         var opts = new List<Opt>(SectionOpts(sec));
         _editor.Watch(opts);
         var a = sec.Role;

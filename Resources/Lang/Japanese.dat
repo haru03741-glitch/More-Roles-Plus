@@ -2528,6 +2528,11 @@ Spar.Lost: 化物は退けられた
 Spar.Final: 化物は倒れない。街が目を覚ます
 Spar.PilotHull: スケルドが落とされた
 Spar.Quit: 練習をやめる
+Spar.PracticeShip: 船で練習
+Spar.PracticeMonster: 化物で練習
+Spar.PracticeNote: 化物との戦いを 1 人で練習できます。自分の画面だけで、試合にも他の人にも影響しません
+Spar.NotHere: 練習できるのは、ロビーかフリープレイの間だけです
+Spar.NotReady: まだ準備ができていません。少し待ってからもう一度押してください
 Battle.Hud.Monster: 化物
 Battle.Hud.Hull: 船体
 Battle.Hud.Boost: 加速

@@ -29,6 +29,12 @@ public sealed class Abyss : RoleBase
 
 
 
+    public override (Text note, (Text label, System.Func<string> start)[] buttons)? Practice => (new Text("Spar.PracticeNote"), new (Text, System.Func<string>)[]
+    {
+        (new Text("Spar.PracticeShip"), () => Flight.Spar.Practice(true)),
+        (new Text("Spar.PracticeMonster"), () => Flight.Spar.Practice(false)),
+    });
+
     public static readonly IntOpt Needed = new("Abyss.Needed", 3, 1, 6);
     public static readonly IntOpt NeededSmall = new("Abyss.NeededSmall", 2, 1, 6);
     public static readonly IntOpt NeededLarge = new("Abyss.NeededLarge", 4, 1, 6);

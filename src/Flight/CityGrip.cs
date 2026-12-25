@@ -10,7 +10,7 @@ namespace MoreRolesPlus.Flight;
 internal static class CityGrip
 {
     internal static bool Open { get; private set; }           // 最終形態に入っている (切る線が開いている)
-    internal static bool Usable => Open && Spar.On && Arena.MonsterRooted;
+    internal static bool Usable => Open && Spar.On && !Spar.Lesson && Arena.MonsterRooted;
     internal static int Casts { get; private set; }           // 技を出した回数 (避ける側が新しい技に気づく印)
     internal static bool Busy => _liftN > 0 || _band != 0;
     // 口が開くのは街を動かしている間だけ (予告から動き終わるまで)。上で止めている間と戻す間は閉じる
