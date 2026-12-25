@@ -254,7 +254,7 @@ public static class GameEnd
         }
         var loversWin = Addons.Lovers.SoloResult();
         if (loversWin != null) { info = null; return loversWin; }
-        int imp = 0, crew = 0, nk = 0, heldCrew = 0;
+        int imp = 0, crew = 0, nk = 0, heldCrew = 0, heldKillers = 0;
         Killers.Clear();
         LiveFactions.Clear();
         var all = GameData.Instance.AllPlayers;
@@ -280,16 +280,25 @@ public static class GameEnd
                 Killers.TryGetValue(killer, out int c);
                 Killers[killer] = c + 1;
                 nk++;
+                if (held && Captive.HeldFast(p.PlayerId)) heldKillers++;
             }
             else if (IsImpostor(p)) imp++;
             else
             {
                 crew++;
-                if (held) heldCrew++;
+                if (held && Captive.HeldFast(p.PlayerId)) heldCrew++; // 囚えた人が倒れた後は、まもなく戻るので自由な人と同じに見る
             }
         }
         info = !withInfo ? null : $"imp={imp} crew={crew} killers=[{string.Join(",", Killers.Select(k => $"{k.Key}:{k.Value}"))}]";
 
+        // 残っているキル役が全員囚われている: 誰も倒せないので、囚われのクルーと同じに数える
+        // (囚えた人が倒れた後は、戻ってくるキル役として数える)
+        if (imp > 0 && nk > 0 && heldKillers == nk)
+        {
+            crew += nk;
+            heldCrew += nk;
+            nk = 0;
+        }
         if (nk == 0)
         {
             if (crew == 0 && imp == 0) return new GameResult();

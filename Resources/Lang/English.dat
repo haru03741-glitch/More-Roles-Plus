@@ -2476,6 +2476,12 @@ Battle.Goal.Held: You return if a crewmate opens your coffin or the monster is d
 Battle.Goal.Ghost: Every task you finish weakens the monster
 Battle.Goal.Watch: The monster wins if the ship goes down or time runs out
 Battle.Readout: {sec}s left · Hull {hull}% · Monster {monster}%
+Battle.Todo.Seat: The pilot seat is empty. The ship keeps breaking down until someone sits
+Battle.Todo.Casket: {n} coffins left. Open one to bring a friend back
+Battle.Todo.CasketFinal: {n} coffins left. Open them all to break the monster's guard
+Battle.Todo.Guard: Stay near the pilot seat and protect the pilot
+Battle.Todo.HeldTasks: Each task you finish weakens the monster. Near your coffin, knock from inside to help
+Battle.Todo.Watch: You have done all you can. Watch how the battle ends
 Battle.Sit: Take seat
 Battle.Touch: Touch
 Battle.TouchedYou: The husk was {name}
@@ -2531,6 +2537,7 @@ Battle.Hud.Lunge: CHARGE INCOMING!
 Battle.Hud.Recover: Right click (Dodge) to recover
 Battle.Hud.RecoverTouch: Dodge to recover
 Battle.Hud.GoalAbyss: Bring down the ship or hold out until time runs out
+Battle.Hud.GoalVacant: The pilot seat is empty. The ship breaks down on its own until someone sits
 Battle.Hud.GoalAllied: You win if the monster wins
 Battle.Hud.GoalSeat: Drive the monster off in time
 Battle.Hud.HintAbyss: Left click  tap = Bite  hold = Beam  keep holding = Sweep   /   Right click = Ultimate   /   Hold Shift, release = Charge   /   V = View
@@ -2647,6 +2654,18 @@ RiteFilm.Skip: Press Space to skip ({n}/{max})
 RiteFilm.SkipTouch: Tap to skip ({n}/{max})
 RiteFilm.Skipping: Skips when everyone agrees ({n}/{max})
 Abyss.Peeled: You were torn away. No rite until the next meeting ends
+Abyss.QuitNoMeeting: You stopped the rite. No rite for {s}s
+Abyss.PeeledNoMeeting: You were torn away. No rite for {s}s
+Abyss.Guide.Gather: Sacrifices {n}/{max}: use Sacrifice on someone nearby
+Abyss.Guide.Wait: Sacrifices {n}/{max}: the sites appear after the next meeting, then you can start the rite
+Abyss.Guide.WaitSec: Sacrifices {n}/{max}: the sites will appear soon, then you can start the rite
+Abyss.Guide.Ready: Stand on a sacrifice site to start the Rite
+Abyss.Guide.Critical: The rite cannot start during a reactor-type sabotage
+Abyss.Guide.Blocked: You can start the rite again after the next meeting
+Abyss.Guide.BlockedSec: You can start the rite again in {s}s
+Abyss.Guide.Pull: Rite: {s}s left. Go behind the black-and-white curtains and pull the kneeling one away together
+Abyss.Guide.Kill: Rite: {s}s left. Go behind the black-and-white curtains and kill the kneeling one
+Abyss.Guide.Guard: Rite: {s}s left. Keep others away from the curtains
 Abyss.PeeledBy: The one performing the rite was {name}
 Casket.Open: Open Coffin
 Casket.Tap: Knock from Inside
@@ -2700,6 +2719,8 @@ Blight.SludgeLineFoe: Sludge on the pilot's window
 Blight.SludgeWiping: Sludge on the pilot's window wiping {n}%
 Voyage.Run: The map is being swallowed. Board the small ship at {room} within {s} seconds
 Voyage.Left: {s} seconds until the ship leaves
+Voyage.Line: The small ship leaves in {s}s
+Voyage.LineAirship: The Skeld leaves in {s}s
 Voyage.Boarded: You boarded the small ship
 Voyage.Watch: The crew is fleeing to the small ship at {room}. It leaves in {s} seconds
 Voyage.WatchAirship: The crew is fleeing across the gangplank at {room} to the Skeld. {s} seconds left
@@ -2717,6 +2738,7 @@ Hide.LineHidden: Reach the helm to fight back\nThe ship is found once every eye 
 Hide.LineChase: Found! The ship is fleeing on autopilot. Take the helm
 Hide.LineHiddenIdle: The ship is hiding behind a tower
 Hide.LineChaseIdle: Found! The ship is fleeing on autopilot
+Hide.IdleHeld: Knock from inside near your coffin to help whoever is opening it
 Hide.CueCount: The eye is about to open. Freeze
 Hide.CueStop: DON'T MOVE
 Hide.CueAway: It is looking elsewhere. Go

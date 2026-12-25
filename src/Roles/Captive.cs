@@ -25,6 +25,8 @@ public static class Captive
         public bool Shown;    // 場所が全員に明かされた
         public string Role;   // 囚えた時の、囚えた人の役職
         public float LostFor; // ホスト: 囚えた人がいなくなってからの秒
+        public bool Due;      // 囚われた後に会議が 1 回終わった (ホストが替わっても、明かし残しを新しいホストが明かせる)
+        public float Waited;  // 会議の無い試合で、囚われてから歩ける間に過ぎた秒 (全員の端末で数える)
     }
 
     private static readonly Dictionary<byte, Entry> Taken = new();
@@ -168,7 +170,7 @@ public static class Captive
         });
         RoleFrame.AddExtraMark(life, seen => MeetingHud.Instance && Is(seen.PlayerId) ? MissingMark() : null);
         Events<MeetingStartEvent>.Subscribe(_ => MarkPlates(), life, owner: "Captive.Plates");
-        Events<MeetingEndEvent>.Subscribe(_ => HostShowSites(), life, owner: "Captive.Sites");
+        Events<MeetingEndEvent>.Subscribe(_ => { foreach (var e in Taken.Values) e.Due = true; HostShowSites(); }, life, owner: "Captive.Sites");
         Events<BeforeMurderEvent>.Subscribe(e => { if (!e.Canceled && e.Target && IsRising(e.Target.PlayerId)) e.Cancel("rising"); }, life, owner: "Captive.Rising");
     }
 
@@ -257,13 +259,26 @@ public static class Captive
             foreach (byte by in later) HostFreeBy(by);
         }
         if (Taken.Count == 0) return;
-        foreach (var kv in Taken)
+        foreach (var kv in Taken) HostShow(kv.Key, kv.Value);
+    }
+
+    private static void HostShow(byte id, Entry e)
+    {
+        if (e.Shown) return;
+        Vector2 at = e.HasAt ? e.At : Fallback(id);
+        SiteCall.Send((id, at.x, at.y));
+        OnSite(id, at);
+    }
+
+    // 会議の無い試合 (会議なしの設定・緊急ボタン 0 回) では「次の会議の後」が来ないかもしれないので、代わりにこの秒で明かす
+    internal const float NoMeetingSec = 60f;
+    internal static bool NoMeetingGame
+    {
+        get
         {
-            var e = kv.Value;
-            if (e.Shown) continue;
-            Vector2 at = e.HasAt ? e.At : Fallback(kv.Key);
-            SiteCall.Send((kv.Key, at.x, at.y));
-            OnSite(kv.Key, at);
+            if (Rules.GameRules.NoMeetings) return true;
+            var o = GameOptionsManager.Instance?.CurrentGameOptions;
+            return o != null && o.GetInt(AmongUs.GameOptions.Int32OptionNames.NumEmergencyMeetings) <= 0;
         }
     }
 
@@ -438,8 +453,12 @@ public static class Captive
     {
         if (Taken.Count == 0 || ++_watch < WatchEvery) return;
         _watch = 0;
-        if (!AmHost) return;
         bool busy = Busy() != null;
+        if (!busy && NoMeetingGame) foreach (var e in Taken.Values) e.Waited += WatchEvery * Time.fixedDeltaTime;
+        if (!AmHost) return;
+        if (!busy)
+            foreach (var kv in Taken)
+                if (!kv.Value.Shown && (kv.Value.Due || kv.Value.Waited >= NoMeetingSec)) HostShow(kv.Key, kv.Value);
         int lost = -1;
         foreach (var e in Taken.Values)
         {
@@ -458,6 +477,9 @@ public static class Captive
         var by = PortKit.ById(e.By);
         return by && by.Data != null && !by.Data.Disconnected && !TrulyDead(by) && RoleState.Of(e.By)?.Id == e.Role;
     }
+
+    // 囚えた人が健在で、まだ戻る見込みが無いか (倒れた・抜けた後は、会議の後などに戻ってくる)
+    internal static bool HeldFast(byte id) => Taken.TryGetValue(id, out var e) && Holds(e);
 
     // 囚えた人が部屋を抜けた: その人が囚えた全員を戻す。囚われの人が抜けた分は記録を残す (場所は残る)
     internal static void HostOnLeft(byte leaver)

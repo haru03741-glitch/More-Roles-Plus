@@ -81,6 +81,7 @@ public sealed class Abyss : RoleBase
     private float _riteDelay;      // 会場の中の爆発で遅れた秒の合計 (全員の端末で同じ・Delay で足す)
     private float _hostDelayAt = -10f, _hostDelayRecent; // ホスト: 最後に遅れを送った時刻と、その前後 DelayInFlight 秒に送った合計
     [Carry] private bool _riteBlocked;     // 引き剥がされた・自分でやめた後、次の会議が終わるまで儀式はできない
+    [Carry] private float _blockedFor;     // 会議の無い試合で、できなくなってから過ぎた秒 (Captive.NoMeetingSec で解く)
     private float _peel;           // 綱引きの目盛り (0 = 根付いている・1 = 剥がれる)
     private int _peelCount;
     private uint _peelMask;        // 掴んでいる人 (全員の端末で同じ・体の姿勢と根の束を出す)
@@ -171,7 +172,7 @@ public sealed class Abyss : RoleBase
             Target = AbilityTarget.Player,
             Cooldown = () => KillCooldown() * CooldownMul,
             CanTarget = (_, t) => !PortKit.IsImpostor(t),
-            Usable = () => !_spent && !_rite && Gathered < GatherMax,
+            Usable = () => !_spent && !_rite && Gathered < GatherMax && !Flight.Voyage.On && !Flight.FilmKit.On, // 乗り込みと映像の間は囚えられない
             OnUsed = (user, t) =>
             {
                 // 納棺: 棺が立ち上がって蓋が閉じるまで、受ける人はその場から動けない
@@ -229,7 +230,7 @@ public sealed class Abyss : RoleBase
                     RiteCall.SendAs(Player, false);
                     Quit(this);
                     SetRite(this, false);
-                    if (_cancelled) PortKit.Notice(new Text("Abyss.Quit").ToString());
+                    if (_cancelled) PortKit.Notice(BlockedText("Abyss.Quit"));
                 }
             },
         });
@@ -262,7 +263,7 @@ public sealed class Abyss : RoleBase
             // 掴んでいた人の姿勢と手を残さない
             SetPullers(0);
             if (_resistOwner == PlayerId) DropResistButton();
-            if (All.Count == 0) { DropPeelButton(); CasketWork.Clear(); TestPull.Clear(); TapBudget.Clear(); _testResist = 0f; }
+            if (All.Count == 0) { DropGuide(); DropPeelButton(); CasketWork.Clear(); TestPull.Clear(); TapBudget.Clear(); _testResist = 0f; }
         });
         HookArt();
     }
@@ -448,6 +449,10 @@ public sealed class Abyss : RoleBase
     private static readonly RemoteCall<bool> RiteCall = new("Abyss.Rite", Route.Anyone,
         (w, on) => w.Write(on), r => r.ReadBoolean(), (sender, on) => { var a = RoleState.Of(sender) as Abyss; if (!on) Quit(a); SetRite(a, on); });
 
+    // 会議の無い試合では「次の会議まで」と言わず、待つ秒を言う
+    private static string BlockedText(string key) => Captive.NoMeetingGame
+        ? new Text(key + "NoMeeting").With("s", (int)Captive.NoMeetingSec).ToString() : new Text(key).ToString();
+
     // 本人がやめた (全員の端末で): 次の会議が終わるまで始め直せない。儀式の間は会議を開けないので、始めてはやめるのを繰り返させない
     private static void Quit(Abyss a)
     {
@@ -461,6 +466,70 @@ public sealed class Abyss : RoleBase
         float stun = _stunUntil;
         Rewind.Undo(_ => { _riteBlocked = was; _stunUntil = stun; });
         _riteBlocked = true;
+        _blockedFor = 0f;
+    }
+
+    // 会議の無い試合: 「次の会議が終わるまで」が来ないので、時間で解く。
+    // 解けるのは端末ごとに少しずれるので、始まりを確かめるホストが先に解けるようにする
+    private void TickBlocked()
+    {
+        if (!_riteBlocked || !Captive.NoMeetingGame || MeetingHud.Instance || Flight.Battle.Active || Flight.FilmKit.On || Flight.Voyage.On) return;
+        _blockedFor += Dt;
+        if (_blockedFor < Captive.NoMeetingSec - (AmongUsClient.Instance.AmHost && !IsLocal ? 2f : 0f)) return;
+        Rewind.Undo(_ => { _riteBlocked = true; _blockedFor = Captive.NoMeetingSec - 15f; }); // 解ける前へ戻ったら、戻した分だけ待ち直す
+        _riteBlocked = false;
+    }
+
+    // ---- 次に何をするかの 1 行 (自分の端末のタスク一覧) ----
+    // 納棺師 = 集める / 会議を待つ / 儀式ができる。儀式の間のほかの人 = 残り秒と止め方
+
+    private enum Guide : byte { None, Gather, Wait, WaitSec, Ready, Critical, Blocked, BlockedSec, Pull, Kill, Guard }
+    private static Lifespan _guideLife;
+    private static TaskNotice _guideLine;
+    private static (Guide kind, int a, int b) _guideShown;
+
+    private static void TickGuide()
+    {
+        var want = WantGuide();
+        if (_guideLine == null || _guideLife == null || _guideLife.IsDead)
+        {
+            if (want.kind == Guide.None) return;
+            _guideLife = RoleState.Match.Child();
+            _guideLine = new TaskNotice(_guideLife, new UnityEngine.Color(0.95f, 0.45f, 0.45f));
+            _guideShown = default;
+        }
+        bool on = want.kind != Guide.None;
+        if (want == _guideShown) { _guideLine.Keep(on); return; }
+        _guideShown = want;
+        _guideLine.Set(on, on ? new Text("Abyss.Guide." + want.kind).With("n", want.a).With("max", want.b).With("s", want.a).ToString() : null);
+    }
+
+    private static void DropGuide()
+    {
+        _guideLife?.Release();
+        _guideLife = null;
+        _guideLine = null;
+        _guideShown = default;
+    }
+
+    private static (Guide kind, int a, int b) WantGuide()
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (!PortKit.Alive(lp) || _handover || MeetingHud.Instance || ExileController.Instance || Flight.Battle.Active || Flight.FilmKit.On || Flight.Voyage.On) return default;
+        foreach (var a in All)
+        {
+            if (!a._rite) continue;
+            if (a.IsLocal) return default; // 本人には残り時間の輪が出ている
+            int left = System.Math.Max(0, (int)System.MathF.Ceiling(a._riteEnds - Time.time));
+            return (PortKit.IsImpostor(lp) || PortKit.IsMad(lp) ? Guide.Guard : CanPeel(lp) ? Guide.Pull : Guide.Kill, left, 0);
+        }
+        if (RoleState.Local is not Abyss me || me._spent) return default;
+        bool byTime = Captive.NoMeetingGame;
+        if (me._riteBlocked)
+            return byTime ? (Guide.BlockedSec, System.Math.Max(1, (int)System.MathF.Ceiling(Captive.NoMeetingSec - me._blockedFor)), 0) : (Guide.Blocked, 0, 0);
+        if (Captive.ShownBy(me.PlayerId) >= me._needed) return (CriticalSabotage() ? Guide.Critical : Guide.Ready, 0, 0);
+        int n = me.Gathered;
+        return (n < me._needed ? Guide.Gather : byTime ? Guide.WaitSec : Guide.Wait, n, me._needed);
     }
 
     // 部屋を抜けた深淵は体がもう無いので、体からでなく役職で受ける (体から引くと、抜けた人の儀式を止められない)
@@ -814,7 +883,7 @@ public sealed class Abyss : RoleBase
             // 投げ飛ばされて着地してから動けない時間を数える
             a._stunUntil = Time.time + ThrowSeconds + PeelStun;
             a._riteAbility.EndEffect();
-            PortKit.Notice(new Text("Abyss.Peeled").ToString());
+            PortKit.Notice(BlockedText("Abyss.Peeled"));
         }
         else if (me && (mask & (1u << me.PlayerId)) != 0 && p.Data != null)
             PortKit.Notice(new Text("Abyss.PeeledBy").With("name", p.Data.PlayerName).ToString());
@@ -1226,6 +1295,7 @@ public sealed class Abyss : RoleBase
         // 化物を退けた後に囚われが残っている (戻す前にホストが抜けた)
         if (_spent && !Flight.FilmKit.On && !Flight.BattlePledge.LeftOver && AmongUsClient.Instance.AmHost && Gathered > 0 && !MeetingHud.Instance && !ExileController.Instance) Captive.HostFreeBy(PlayerId);
         if (_rite) WarnTick();
+        TickBlocked();
         if (_rite || Husk || _handover) MaskName(true);
         else if (_hidName || _hidColor) MaskName(false);
         if (_rite) FuneralHall.SetBloom(1f - (_riteEnds - Time.time) / RiteSeconds);
@@ -1244,6 +1314,7 @@ public sealed class Abyss : RoleBase
         if (All.Count > 0 && All[0] == this)
         {
             TickPeelButton();
+            TickGuide();
             CasketWork.TickLocal();
             if (Flight.Battle.Active && AmongUsClient.Instance.AmHost) CasketWork.HostTick(Dt);
         }

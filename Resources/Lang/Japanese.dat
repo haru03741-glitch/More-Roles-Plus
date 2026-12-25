@@ -2476,6 +2476,12 @@ Battle.Goal.Held: 仲間が棺を開けるか、化物が退けられれば戻�
 Battle.Goal.Ghost: タスクを終えるたびに化物は弱る
 Battle.Goal.Watch: 船が落ちるか時間が切れると、化物の勝ちになる
 Battle.Readout: 残り {sec} 秒・船体 {hull}%・化物 {monster}%
+Battle.Todo.Seat: 操縦席が空いている。誰かが座るまで船は傷み続ける
+Battle.Todo.Casket: 棺が残り {n} つ。棺を開ければ仲間が戻る
+Battle.Todo.CasketFinal: 棺が残り {n} つ。全部開ければ化物の守りが解ける
+Battle.Todo.Guard: 操縦席のそばで、操縦している人を守れ
+Battle.Todo.HeldTasks: タスクを終えるたびに化物は弱る。棺のそばでは【中から叩く】で手助けができる
+Battle.Todo.Watch: できる事は全部終えた。戦いの行方を見届けよう
 Battle.Sit: 席に着く
 Battle.Touch: 触る
 Battle.TouchedYou: 抜け殻は {name} だった
@@ -2531,6 +2537,7 @@ Battle.Hud.Lunge: 突進が来る！
 Battle.Hud.Recover: 右クリック (かわす) で立て直せ
 Battle.Hud.RecoverTouch: 「かわす」で立て直せ
 Battle.Hud.GoalAbyss: 船を落とすか、時間切れまで耐えれば勝ち
+Battle.Hud.GoalVacant: 操縦席は空席。誰かが座るまで、船はひとりでに傷んでいく
 Battle.Hud.GoalSeat: 時間内に化物を退けろ
 Battle.Hud.GoalAllied: 化物が勝てば勝ち
 Battle.Hud.HintAbyss: 左クリック  短く=噛む  長く=光の柱  離さず=薙ぎ払い　／　右クリック=大技　／　Shift 長押し→離す=突進　／　V=見え方
@@ -2647,6 +2654,18 @@ RiteFilm.Skip: Space で飛ばす ({n}/{max})
 RiteFilm.SkipTouch: 画面に触れて飛ばす ({n}/{max})
 RiteFilm.Skipping: 全員が押すと飛ばす ({n}/{max})
 Abyss.Peeled: 引き剥がされた。次の会議が終わるまで儀式はできない
+Abyss.QuitNoMeeting: 儀式をやめた。あと {s} 秒は儀式ができない
+Abyss.PeeledNoMeeting: 引き剥がされた。あと {s} 秒は儀式ができない
+Abyss.Guide.Gather: 生贄 {n}/{max} 人: 近くの人に【生贄】を使う
+Abyss.Guide.Wait: 生贄 {n}/{max} 人: 次の会議の後に生贄の場が現れ、儀式を始められる
+Abyss.Guide.WaitSec: 生贄 {n}/{max} 人: まもなく生贄の場が現れ、儀式を始められる
+Abyss.Guide.Ready: 生贄の場の上で【儀式】を始められる
+Abyss.Guide.Critical: 原子炉などのサボタージュの間は、儀式を始められない
+Abyss.Guide.Blocked: 次の会議が終わると、また儀式を始められる
+Abyss.Guide.BlockedSec: あと {s} 秒で、また儀式を始められる
+Abyss.Guide.Pull: 儀式の残り {s} 秒: 白黒の幕の奥でうずくまる者を、皆で引き剥がせ
+Abyss.Guide.Kill: 儀式の残り {s} 秒: 白黒の幕の奥でうずくまる者を倒せ
+Abyss.Guide.Guard: 儀式の残り {s} 秒: 幕の奥へ人を近づけるな
 Abyss.PeeledBy: 儀式をしていたのは {name} だった
 Casket.Open: 棺を開ける
 Casket.Tap: 中から叩く
@@ -2700,6 +2719,8 @@ Blight.SludgeLineFoe: 操縦席の窓にヘドロ
 Blight.SludgeWiping: 操縦席の窓にヘドロ 拭いている {n}%
 Voyage.Run: マップが魔界に飲まれていく。{s} 秒以内に{room}の小さな船へ乗れ
 Voyage.Left: 船が出るまで残り {s} 秒
+Voyage.Line: 小さな船が出るまで {s} 秒
+Voyage.LineAirship: スケルドが離れるまで {s} 秒
 Voyage.Boarded: 小さな船に乗った
 Voyage.Watch: クルーが{room}の小さな船へ逃げていく。船が出るまで {s} 秒
 Voyage.WatchAirship: クルーが{room}の渡し板からスケルドへ逃げていく。あと {s} 秒
@@ -2717,6 +2738,7 @@ Hide.LineHidden: 操縦席に着けば反撃できる\n上の目がぜんぶ開�
 Hide.LineChase: 見つかった。船は自動操縦で逃げている。席に着いて操縦を代われ
 Hide.LineHiddenIdle: 船は棟の裏に隠れている
 Hide.LineChaseIdle: 見つかった。船は自動操縦で逃げている
+Hide.IdleHeld: 棺のそばで【中から叩く】と、開けている人の手助けができる
 Hide.CueCount: もうすぐ目が開く。止まれ
 Hide.CueStop: 動くな
 Hide.CueAway: こっちは見ていない。進め
