@@ -57,11 +57,12 @@ internal static class HullDust
 
     private static bool Spot(float cx, float cy, float hw, float hh, out float x, out float y)
     {
-        for (int k = 0; k < 5 && Terrain.SolidMap.Valid; k++)
+        for (int k = 0; k < 5; k++)
         {
             x = cx + FxMath.Range(-hw, hw);
             y = cy + FxMath.Range(-hh, hh);
-            if (!Terrain.SolidMap.Solid(x, y)) return true;
+            // 船の外に足した部屋 (格納庫など) は床の地図に載っていない
+            if (Roles.Annex.Covers(x, y) || (Terrain.SolidMap.Valid && !Terrain.SolidMap.Solid(x, y))) return true;
         }
         x = y = 0f;
         return false;

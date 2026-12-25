@@ -265,7 +265,7 @@ internal static class OuterCity
         if (Hangar.ViewInside) return Hangar.MouthInView(cam);
         if (!Terrain.SolidMap.Valid) return true;
         Vector3 c = cam.transform.position;
-        float hh = cam.orthographicSize * 1.1f, hw = hh * cam.aspect;
+        float hh = cam.orthographicSize * 1.35f, hw = hh * cam.aspect; // 傾いて揺れた画面の隅まで
         for (int i = 0; i <= 12; i++)
             for (int k = 0; k <= 8; k++)
                 if (Terrain.SolidMap.BareSky(c.x - hw + hw * 2f * i / 12f, c.y - hh + hh * 2f * k / 8f)) return true;

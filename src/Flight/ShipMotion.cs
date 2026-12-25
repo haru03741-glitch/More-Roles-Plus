@@ -73,7 +73,12 @@ internal static class ShipMotion
         if (Shake < 0.004f) Shake = 0f;
         // 船体が削られた分だけ震える
         float hull = Battle.HullHp;
-        if (_lastHull >= 0f && hull < _lastHull - 0.5f) Shake = FxMath.Min(1.6f, Shake + FxMath.Min(0.5f, (_lastHull - hull) / 60f));
+        if (_lastHull >= 0f && hull < _lastHull - 0.5f)
+        {
+            float k = FxMath.Min(0.5f, (_lastHull - hull) / 60f);
+            Shake = FxMath.Min(1.6f, Shake + k);
+            ShipSway.Chip(k);
+        }
         _lastHull = hull;
     }
 

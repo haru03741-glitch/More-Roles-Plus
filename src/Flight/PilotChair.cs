@@ -121,7 +121,7 @@ internal static class PilotChair
         float push = -ShipMotion.X * nose, want = FxMath.Clamp(2f + push * 3.4f, 0f, 4f);
         _frame += (want - _frame) * FxMath.Min(1f, Time.deltaTime * 9f);
         CrewFlip.Pose(id, (int)(_frame + 0.5f));
-        float shake = ShipMotion.Shake * 0.02f;
+        float shake = ShipSway.Moves ? ShipMotion.Shake * 0.035f : 0f;
         CrewFlip.Shift(id, sx + shake * FxMath.Sin(now * 57f), sy + shake * FxMath.Sin(now * 43f + 1f), 0f);
         Hands(pc, now, nose, u < 0.75f);
     }

@@ -61,7 +61,7 @@ internal static partial class Hangar
     internal static bool MouthInView(Camera cam)
     {
         var c = cam.transform.position;
-        float hh = cam.orthographicSize * 1.05f, hw = hh * cam.aspect;
+        float hh = cam.orthographicSize * 1.35f, hw = hh * cam.aspect; // 傾いて揺れた画面の隅まで
         return c.y - hh < Cy + WellY1 && c.y + hh > Cy + PaneY0 && FxMath.Abs(c.x - Wx((WellX0 + WellX1) * 0.5f)) < hw + (WellX1 - WellX0) * 0.5f;
     }
 

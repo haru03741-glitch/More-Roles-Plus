@@ -5,10 +5,13 @@ using UnityEngine;
 namespace MoreRolesPlus.Flight;
 
 // 3D の戦いの間、2D の船内にいる人の画面: 船の動きに合わせて世界が傾いて揺れ、衝撃で震え、灯りが落ちかけ、天井から欠片と粉が落ち、
-// 立っている人がよろける。位置・当たり・通信には触らない。画面の揺れを切っている人には、傾きと震えを出さない
+// 立っている人がよろける。船の外に足した部屋 (格納庫など) にいる人も同じ。位置・当たり・通信には触らない。
+// 本編の設定の「画面の揺れ」を切っている人には動く物を何も出さず、音と、地形に残る床や壁のひびだけにする
 internal static class ShipSway
 {
-    private const float ShiftPer = 0.27f, TiltPer = 1.6f, TiltMax = 3.2f;
+    private const float ShiftPer = 0.55f, TiltPer = 4f, TiltMax = 5.5f; // 曲がった時に押される分 (力 1 あたり)
+    private const float RumbleFrom = 0.25f, RumblePer = 1.6f, RumbleMax = 1.2f; // 誰かが舵を切っている間の細かい振動 (出始める力・効き・上限)
+    private const float ChipFrom = 0.08f, ChipGap = 0.5f;               // 弾で削られた音を鳴らす強さと間
     private const float BlackZ = -60f;          // HUD の字より奥・世界より手前
     private const float StaggerPower = 0.62f, StaggerGap = 3.2f;
 
@@ -18,7 +21,7 @@ internal static class ShipSway
     private static GameObject _dark;
     private static SpriteRenderer _darkSr;
     private static Sprite _white;
-    private static float _darkA, _creakAt, _staggerAt, _checkAt, _dropAt;
+    private static float _darkA, _creakAt, _staggerAt, _checkAt, _dropAt, _chipAt;
     private static readonly List<byte> Braced = new();
     private static bool _hooked;
 
@@ -35,6 +38,9 @@ internal static class ShipSway
         HullDust.Tick(true);
         Terrain.StrainCracks.SetLoad(0f, 0f, 0f);
     }
+
+    // 動く物を出してよいか (本編の設定の「画面の揺れ」)
+    internal static bool Moves => _shakeOk;
 
     private static bool Shown => Battle.Active && !Arena.Active && !MeetingHud.Instance && !ShipLurch.On && !FilmKit.On && !Roles.RewindPlayback.Active;
 
@@ -66,6 +72,12 @@ internal static class ShipSway
         if (!_hooked) { _hooked = true; Terrain.StrainCracks.Ran += OnCrack; }
         float x = ShipMotion.X, y = ShipMotion.Y, shake = ShipMotion.Shake, t = Time.time;
         Terrain.StrainCracks.SetLoad(x, y, ShipMotion.Load);
+        if (t >= _checkAt || !was)
+        {
+            _checkAt = t + 0.1f;
+            _shakeOk = AmongUs.Data.DataManager.Settings.Gameplay.ScreenShake;
+            FreeMovers();
+        }
         if (HullDust.Any) HullDust.Tick();
         if (!Shown || _gen != Terrain.GameClock.TerrainGen) { if (_tilted || _dark) Reset(); _gen = Terrain.GameClock.TerrainGen; if (!Shown) return; }
         if (!_follow)
@@ -74,16 +86,14 @@ internal static class ShipSway
             _follow = hud ? hud.PlayerCam : null;
             if (!_follow) return;
         }
-        if (t >= _checkAt)
-        {
-            _checkAt = t + 0.1f;
-            _shakeOk = AmongUs.Data.DataManager.Settings.Gameplay.ScreenShake;
-            FreeMovers();
-        }
         if (_shakeOk)
         {
-            float deg = FxMath.Clamp(-y * TiltPer * ShipMotion.Nose + x * 0.35f, -TiltMax, TiltMax)
-                + shake * (0.55f * FxMath.Sin(t * 41f) + 0.3f * FxMath.Sin(t * 67f + 1f));
+            // 小さな当たりほど持ち上げる (弾の 1 発も体に感じ、大きな一撃は振り切れない)
+            float jolt = shake * (1.9f - 0.4f * shake);
+            float rumble = Battle.SeatPid >= 0 || Hide.Chasing ? FxMath.Clamp((ShipMotion.Load - RumbleFrom) * RumblePer, 0f, RumbleMax) : 0f;
+            float deg = FxMath.Clamp(-y * TiltPer * ShipMotion.Nose + x * 0.55f, -TiltMax, TiltMax)
+                + jolt * (0.85f * FxMath.Sin(t * 41f) + 0.45f * FxMath.Sin(t * 67f + 1f))
+                + rumble * (0.28f * FxMath.Sin(t * 47f + 2f) + 0.16f * FxMath.Sin(t * 83f));
             var tf = _follow.transform;
             tf.localRotation = FxMath.RotZ(deg);
             _tilted = true;
@@ -92,18 +102,18 @@ internal static class ShipSway
             {
                 var p = tf.position;
                 DbgMoved = new Vector2(p.x - DbgWrote.x, p.y - DbgWrote.y);
-                tf.position = FxMath.V3(p.x - x * ShiftPer + shake * 0.075f * FxMath.Sin(t * 53f), p.y - y * ShiftPer + shake * 0.06f * FxMath.Sin(t * 71f + 1.3f), p.z);
+                tf.position = FxMath.V3(p.x - x * ShiftPer + (jolt * 0.11f + rumble * 0.045f) * FxMath.Sin(t * 53f), p.y - y * ShiftPer + (jolt * 0.09f + rumble * 0.035f) * FxMath.Sin(t * 71f + 1.3f), p.z);
                 Vector3 w = tf.position;
                 Last = new Vector2(w.x - p.x, w.y - p.y); DbgWrote = new Vector2(w.x, w.y);
             }
         }
         else if (_tilted) { _follow.transform.localRotation = Quaternion.identity; _tilted = false; }
-        Dim(shake, t);
+        Dim(_shakeOk ? shake : 0f, t);
         // 力が掛かっている間、船体が鳴る (掛かるほど間が詰まる)。大きく傾いた時は粉もこぼれる
         if (t >= _creakAt && ShipMotion.Load > 0.45f)
         {
             _creakAt = t + FxMath.Range(1.5f, 3.4f) / (0.6f + ShipMotion.Load);
-            Hearing.Self(FxMath.Value < 0.5f ? "strain_creak_1" : "strain_creak_2", FxMath.Min(0.5f, 0.16f + 0.26f * ShipMotion.Load), FxMath.Range(0.9f, 1.08f));
+            Hearing.Self(FxMath.Value < 0.5f ? "strain_creak_1" : "strain_creak_2", FxMath.Min(0.62f, 0.2f + 0.34f * ShipMotion.Load), FxMath.Range(0.9f, 1.08f));
         }
         if (t >= _dropAt && ShipMotion.Load > 0.8f)
         {
@@ -142,9 +152,18 @@ internal static class ShipSway
     internal static void Hit(float power)
     {
         if (!Shown) return;
+        _chipAt = Time.time + ChipGap;
         Hearing.Self(power > 0.5f ? "strain_slam" : "strain_knock", FxMath.Min(0.85f, 0.25f + 0.6f * power), FxMath.Range(0.93f, 1.07f));
         Drop(power, power > 0.45f ? 1 + (int)(power * 2f) : 0);
-        if (power >= StaggerPower && Time.time >= _staggerAt) Stagger();
+        if (_shakeOk && power >= StaggerPower && Time.time >= _staggerAt) Stagger();
+    }
+
+    // 弾で船体が削られた (k = 震えに足した量)
+    internal static void Chip(float k)
+    {
+        if (k < ChipFrom || Time.time < _chipAt || !Shown) return;
+        _chipAt = Time.time + ChipGap;
+        Hearing.Self("strain_knock", 0.18f + 0.6f * k, FxMath.Range(0.88f, 1.05f));
     }
 
     private static void OnCrack(float x, float y, float force)
@@ -156,12 +175,12 @@ internal static class ShipSway
         float dx = p.x - x, dy = p.y - y, near = 1f - FxMath.Min(1f, FxMath.Sqrt(dx * dx + dy * dy) / 8f);
         if (near <= 0f) return;
         ShipMotion.Tremble(0.35f * near * (0.4f + force));
-        HullDust.Drop(x, y, 2.4f, 1.8f, 0.2f * near + 0.15f * force, force > 0.6f ? 1 : 0);
+        if (_shakeOk) HullDust.Drop(x, y, 2.4f, 1.8f, 0.2f * near + 0.15f * force, force > 0.6f ? 1 : 0);
     }
 
     private static void Drop(float power, int sparks)
     {
-        if (!_follow) return;
+        if (!_follow || !_shakeOk) return;
         var p = _follow.transform.position;
         HullDust.Drop(p.x, p.y, 5.2f, 3f, power, sparks);
     }
