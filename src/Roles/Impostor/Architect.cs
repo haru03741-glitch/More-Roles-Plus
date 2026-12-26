@@ -554,7 +554,7 @@ public sealed partial class Architect : RoleBase
             float t = i / (float)n;
             if (TrickWall.Solid(ax + dx * t, ay + dy * t)) return false;
         }
-        return true;
+        return !TrickWall.Between(ax, ay, bx, by);
     }
 
     // ホスト: 叩いた人が本当に台のそばにいてハンマーを持っていれば 1 回と数えて全員へ配る
@@ -669,7 +669,7 @@ public sealed partial class Architect : RoleBase
     {
         if (!SolidMap.Ensure() || !SolidMap.Valid) return false;
         float dx = tx - mx, dy = ty - my, len = MathF.Sqrt(dx * dx + dy * dy);
-        const float skip = 0.3f, step = 0.1f;
+        const float skip = 0.3f, step = 0.05f; // 薄い壁 (0.06) をまたがない間隔
         for (float d = skip; d < len; d += step)
             if (TrickWall.Solid(mx + dx * d / len, my + dy * d / len)) return false;
         return true;

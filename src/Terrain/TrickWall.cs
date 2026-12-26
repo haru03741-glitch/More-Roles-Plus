@@ -39,6 +39,24 @@ internal static class TrickWall
     // 立てられない床か。マップの外の空間の中は、空間が決めた床だけを立てられる所と見る
     internal static bool Solid(float x, float y) => Roles.Annex.InArea(x, y) ? !Roles.AnnexWalls.Buildable(x, y) : SolidMap.Solid(x, y);
 
+    // 二点の間を壁が仕切っているか。薄い壁は地図の 1 升 (0.06) の線なので、それより細かく見る。
+    // 壁際に立つと足元が壁の升に入るので、出だしの壁の升は数えない
+    internal static bool Between(float ax, float ay, float bx, float by)
+    {
+        const float Step = 0.05f;
+        float dx = bx - ax, dy = by - ay;
+        int n = (int)MathF.Ceiling(MathF.Sqrt(dx * dx + dy * dy) / Step);
+        bool left = false;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)n;
+            bool solid = Solid(ax + dx * t, ay + dy * t);
+            if (solid && left) return true;
+            left |= !solid;
+        }
+        return false;
+    }
+
     // ホスト: 置く依頼を置ける形に決める
     public static bool TryResolve(in DamageEvent e, out ResolvedDamage r, out string why)
     {

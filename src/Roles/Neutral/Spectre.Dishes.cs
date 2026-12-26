@@ -100,11 +100,12 @@ internal static class SpectreDishes
         return picked;
     }
 
-    // 端末から少しずつ離れて、壁から体の幅だけ空いた床を探す
+    // 端末から少しずつ離れて、壁から体の幅だけ空いた床を探す。壁の向こうの床は、手前に無い時だけ
     private static bool Floor(Vector3 from, out Vector2 at)
     {
         at = default;
         if (!SolidMap.Ensure()) { at = from; return true; }
+        bool beyond = false;
         for (float r = 0.35f; r <= 1.4f; r += 0.15f)
             for (int k = 0; k < 12; k++)
             {
@@ -112,10 +113,10 @@ internal static class SpectreDishes
                 var p = FxMath.V2(from.x + Mathf.Cos(a) * r, from.y + Mathf.Sin(a) * r);
                 if (SolidMap.Solid(p) || SolidMap.Solid(p.x + 0.25f, p.y) || SolidMap.Solid(p.x - 0.25f, p.y)
                     || SolidMap.Solid(p.x, p.y + 0.25f) || SolidMap.Solid(p.x, p.y - 0.25f)) continue;
-                at = p;
-                return true;
+                if (!TrickWall.Between(from.x, from.y, p.x, p.y)) { at = p; return true; }
+                if (!beyond) { beyond = true; at = p; }
             }
-        return false;
+        return beyond;
     }
 
     // ---- 絵 ----
