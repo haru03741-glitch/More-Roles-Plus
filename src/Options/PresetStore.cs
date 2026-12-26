@@ -123,6 +123,7 @@ internal static class PresetStore
             var keywords = gm.CurrentGameOptions.Keywords;
             if (opts.TryCast<NormalGameOptionsV12>() is { } normal) normal.Keywords = keywords;
             else if (opts.TryCast<HideNSeekGameOptionsV12>() is { } hns) hns.Keywords = keywords;
+            VanillaGame.MarkCustom(opts);
             // 保存されるのはホストの設定の方 (今の設定と別に持っている) なので両方を置き換える
             gm.GameHostOptions = opts;
             gm.CurrentGameOptions = opts;

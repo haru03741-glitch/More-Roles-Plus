@@ -444,6 +444,7 @@ internal sealed class VanillaOpt : Opt
             o.SetInt(_player.OptionName, Index <= 0 || Index > ids.Count ? -1 : ids[Index - 1]);
         }
         else o.SetBool(_check.OptionName, Index != 0);
+        VanillaGame.MarkCustom(o);
         VanillaRoles.Dirty = true;
     }
 }

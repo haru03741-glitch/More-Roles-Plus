@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using AmongUs.GameOptions;
 using MoreRolesPlus.Roles.Builtin;
 
 namespace MoreRolesPlus.Options;
@@ -19,6 +20,23 @@ internal static class VanillaGame
     private static readonly List<Section> Sections = new();
 
     public static IReadOnlyList<Section> All => Sections;
+
+    // 本編の設定を MRP の画面やプリセットで書いた後に呼ぶ。「おすすめのまま」の印 (IsDefaults) が残っていると、
+    // 本編は人が入るたび (試合の後に戻った時も) にキルクール・視界・タスク数などを人数のおすすめの値で上書きする
+    public static void MarkCustom(IGameOptions opts)
+    {
+        if (opts == null) return;
+        if (opts.TryCast<NormalGameOptionsV12>() is { } normal)
+        {
+            normal.IsDefaults = false;
+            normal.RulesPreset = RulesPresets.Custom;
+        }
+        else if (opts.TryCast<HideNSeekGameOptionsV12>() is { } hns)
+        {
+            hns.IsDefaults = false;
+            hns.RulesPreset = RulesPresets.Custom;
+        }
+    }
 
     // 本編の設定 title の書き方で値を書く (「45.0秒」「1.5x」)。本編の設定が見つからなければ null
     public static string Format(StringNames title, float value)

@@ -143,6 +143,7 @@ public static class TeamSizes
             {
                 int max = Math.Min(min.Value, ImpostorCapOf(o));
                 o.SetInt(Int32OptionNames.NumImpostors, max);
+                VanillaGame.MarkCustom(o);
                 min.SetValue(max);
                 vanilla = true;
             }
