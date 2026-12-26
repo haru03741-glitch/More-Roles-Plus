@@ -186,6 +186,11 @@ internal static class Keybinds
             else if (!Typing() && !UI.TextField.Typing) PressButton(s);
             return;
         }
+        if (VentDown())
+        {
+            if (!Emotes.Covered()) Vanilla.Hud.ImpostorVentButton.DoClick();
+            return;
+        }
         int n = Math.Min(3, Roles.Abilities.Local.Count); // 能力の数だけ読む
         if (n == 0 || !Roles.ModButton.HudShown) return;
         for (int i = 0; i < n; i++)
@@ -195,6 +200,16 @@ internal static class Keybinds
             if (!Emotes.Covered()) Roles.Abilities.PressSlot(i, Keys[i]);
             return;
         }
+    }
+
+    // ベントのキー。本編はインポスターが押した時しか見ないので、ベントを使えるほかの役職の分をここで見る
+    private static bool VentDown()
+    {
+        var hud = Vanilla.Hud;
+        if (!hud || !hud.ImpostorVentButton || !hud.ImpostorVentButton.isActiveAndEnabled || !ReInput.isReady) return false;
+        var lp = PlayerControl.LocalPlayer;
+        var role = lp && lp.Data != null ? lp.Data.Role : null;
+        return role && role.CanVent && !role.IsImpostor && ReInput.players.GetPlayer(0).GetButtonDown((int)RewiredConstsEnum.Action.UseVent);
     }
 
     // 右上の段・ロビーの板のボタンを押す (出ていない時・上に画面が出ている時は何もしない)

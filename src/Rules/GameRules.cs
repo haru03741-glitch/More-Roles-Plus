@@ -138,6 +138,46 @@ internal static class EveryoneVentsPatch
     }
 }
 
+// 本編のクルーの役職 (技術者のほか) は、CanVent が立っていてもベントを「使える物」に数えない (RoleBehaviour.CanUse が断る)。
+// ベントを許した人の分は、本編の残りの条件 (掃除中・動ける・距離・壁) をここで見て通す
+[HarmonyPatch(typeof(Vent), nameof(Vent.CanUse))]
+internal static class CrewVentPatch
+{
+    public static void Postfix(Vent __instance, ref float __result, [HarmonyArgument(0)] NetworkedPlayerInfo pc,
+        [HarmonyArgument(1)] ref bool canUse, [HarmonyArgument(2)] ref bool couldUse)
+    {
+        if (couldUse || pc == null || pc.IsDead || !Options.GameModeSwitch.IsNormal) return;
+        var role = pc.Role;
+        if (!role || !role.CanVent || role.IsImpostor || role.Role == AmongUs.GameOptions.RoleTypes.Engineer) return;
+        var p = pc.Object;
+        if (!p || !(p.CanMove || p.inVent)) return;
+        bool inThis = p.inVent && Vent.currentVent && Vent.currentVent.Id == __instance.Id;
+        if (!inThis && p.MustCleanVent(__instance.Id)) return;
+        var ship = ShipStatus.Instance;
+        if (ship && ship.Systems.TryGetValue(SystemTypes.Ventilation, out var sys))
+        {
+            var vs = sys.TryCast<VentilationSystem>();
+            if (vs != null && vs.IsVentCurrentlyBeingCleaned(__instance.Id)) return;
+        }
+        couldUse = true;
+        UnityEngine.Vector2 from = p.Collider.bounds.center, at = __instance.transform.position;
+        __result = UnityEngine.Vector2.Distance(from, at);
+        canUse = __result <= __instance.UsableDistance && !PhysicsHelpers.AnythingBetween(p.Collider, from, at, Constants.ShipOnlyMask, false);
+    }
+}
+
+// 本編は HUD を出し直す時 (地図を閉じた時・会議の後) にベントのボタンをインポスターにしか出さない
+[HarmonyPatch(typeof(HudManager), nameof(HudManager.SetHudActive), typeof(PlayerControl), typeof(RoleBehaviour), typeof(bool))]
+internal static class CrewVentButtonPatch
+{
+    public static void Postfix(HudManager __instance, PlayerControl localPlayer, RoleBehaviour role, bool isActive)
+    {
+        if (!isActive || !role || !role.CanVent || role.IsImpostor || role.Role == AmongUs.GameOptions.RoleTypes.Engineer) return;
+        if (!Options.GameModeSwitch.IsNormal || !ShipStatus.Instance || !localPlayer || localPlayer.Data == null || localPlayer.Data.IsDead) return;
+        if (__instance.ImpostorVentButton) __instance.ImpostorVentButton.ToggleVisible(true);
+    }
+}
+
 // タスクで勝てなくするルールの間と、配られたタスクが 1 つも無い試合 (クルーがいない) では、本編のタスクの勝ちの判定に「まだ」と答える
 // (本編はタスクの総数 0 を「全部済んだ」と数える)。
 // 本編は通報の時にもこれを見て、済んでいれば会議を開かずにタスクの勝ちで終わらせようとする (止めると会議が開けないまま残る)
