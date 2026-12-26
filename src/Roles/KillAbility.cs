@@ -271,9 +271,9 @@ internal static class KillAbility
         float cd = Rules.SuddenDeath.Active ? Rules.SuddenDeath.KillCooldown.Value
             : NeutralKillSettings.Applies(role) ? NeutralKillSettings.KillCooldown
             : GameOptionsManager.Instance.CurrentGameOptions.GetFloat(AmongUs.GameOptions.FloatOptionNames.KillCooldown);
-        cd += Rules.MapRules.ExtraKillSeconds();
+        if (p) role?.ModifyKillCooldown(ref cd);
+        cd += Rules.MapRules.ExtraKillSeconds(); // 自分の秒で置き換える役職にも足す
         if (!p) return cd;
-        role?.ModifyKillCooldown(ref cd);
         var addons = RoleState.AddonsOf(p.PlayerId);
         for (int i = 0; i < addons.Count; i++) addons[i].ModifyKillCooldown(ref cd);
         return cd;

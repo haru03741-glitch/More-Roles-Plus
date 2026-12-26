@@ -71,8 +71,8 @@ internal static class KillCooldownPatch
         if (!lp) return;
         if (Rules.SuddenDeath.Active) __result = Rules.SuddenDeath.KillCooldown.Value;
         else if (NeutralKillSettings.Applies(RoleState.Local)) __result = NeutralKillSettings.KillCooldown;
-        __result += Rules.MapRules.ExtraKillSeconds();
         RoleState.Local?.ModifyKillCooldown(ref __result);
+        __result += Rules.MapRules.ExtraKillSeconds(); // 自分の秒で置き換える役職にも足す
         var addons = RoleState.AddonsOf(lp.PlayerId);
         for (int i = 0; i < addons.Count; i++) addons[i].ModifyKillCooldown(ref __result);
     }
