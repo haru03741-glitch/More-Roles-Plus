@@ -190,6 +190,8 @@ internal static class DuelBot
 
     // ---- 毎フレーム (ホストだけ・ボットがいる時だけ) ----
 
+    private static bool _met; // 会議の間を通った (明けたらキルの待ち時間を最初から)
+
     internal static void Tick()
     {
         if (Bots.Count == 0) return;
@@ -199,14 +201,21 @@ internal static class DuelBot
             Bots.Clear();
             return;
         }
-        if (MeetingHud.Instance || ExileController.Instance) return;
+        if (MeetingHud.Instance || ExileController.Instance) { _met = true; return; }
         float now = Time.time, dt = Time.deltaTime;
+        if (_met)
+        {
+            // 会議の後はキルの待ち時間が最初から (本編と同じ)
+            _met = false;
+            foreach (var b in Bots.Values) b.KillReady = now + FxMath.Max(KillAbility.CooldownOf(Player(b.Id)), 2f);
+        }
         foreach (var b in Bots.Values)
         {
             var pc = Player(b.Id);
             if (!pc || pc.Data == null || pc.Data.IsDead || pc.Data.Disconnected || !pc.MyPhysics) { Gone.Add(b.Id); continue; }
             // 吹っ飛ばされている間は体の速さを DuelTumble に任せ、考えるのも止める
             if (DuelTumble.Busy(b.Id)) continue;
+            if (Dummy.Held(b.Id)) { Dummy.StopWalk(pc); continue; }
             // 踏み込み・回避の飛び退きの間は向きと速さを毎フレーム書く
             if (now < b.DodgeUntil)
             {
@@ -282,7 +291,7 @@ internal static class DuelBot
             bool mate = Duel.SameGroup(b.Id, info.PlayerId) && !(imp && info.Role && info.Role.IsImpostor);
             if (!mate && (bestMate || Bots.ContainsKey(info.PlayerId))) continue;
             var pc = info.Object;
-            if (!pc || pc.inVent || !mate && pc.isDummy) continue;
+            if (!pc || pc.inVent || !mate && (pc.isDummy || Cloak.IsOn(pc.PlayerId))) continue;
             if (mate && !bestMate) { bestMate = true; bestD = float.MaxValue; }
             Vector2 at = pc.GetTruePosition();
             float dx = at.x - me.x, dy = at.y - me.y, d = dx * dx + dy * dy;
@@ -710,7 +719,8 @@ internal static class DuelBot
         }
         if (now >= b.KillReady)
         {
-            if (d > KillAbility.Reach(pc) * 0.85f) { Toward(b, pc, at, now); return; }
+            // 壁や閉じた扉の向こうの人は、本物の人のキルボタンと同じく倒せない
+            if (d > KillAbility.Reach(pc) * 0.85f || Targeting.Unreachable(pc, target, KillAbility.Reach(pc)) != null) { Toward(b, pc, at, now); return; }
             Dummy.StopWalk(pc);
             if (!Roll(Aggro(b) * ThinkEvery * AggroPace)) return;
             if (Dummy.Kill(pc, target) == null)

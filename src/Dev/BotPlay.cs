@@ -182,6 +182,7 @@ internal static class BotPlay
             var pc = PortKit.ById(id);
             if (!PortKit.Alive(pc) || !pc.isDummy || pc == DummyPilot.Possessed || !BotRound.Ready(id)) continue;
             if (Flight.Voyage.BotRuns(pc)) continue; // 小さな船へ走る間は DummyBrain が動かす
+            if (Dummy.Held(id) || (target && Cloak.IsOn(target.PlayerId))) { Stop(pc); continue; } // 透明な相手は本物の人にも狙えない
             if (m == null) Minds[id] = m = new Mind();
             m.NextThink = now + ThinkGap;
             try { Think(pc, m, target, now); }
@@ -283,6 +284,9 @@ internal static class BotPlay
     }
 
     // 狙う相手がいない時: 撃つのをやめて止まる
+    // 動けなくなった・相手を見失った: 歩きと、撃ち続けている能力を止める
+    internal static void Stop(PlayerControl pc) => Halt(pc, RoleState.Of(pc));
+
     private static void Halt(PlayerControl pc, RoleBase role)
     {
         Dummy.StopWalk(pc);

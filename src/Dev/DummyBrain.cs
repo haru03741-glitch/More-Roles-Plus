@@ -88,6 +88,13 @@ internal static class DummyBrain
             var pc = all[i];
             if (!pc || pc.Data == null || pc.Data.IsDead || pc.Data.Disconnected || pc == DummyPilot.Possessed) continue;
             if (Roles.DuelBot.Has(pc.PlayerId)) continue; // 練習の相手は自分で動く
+            if (Dummy.Held(pc.PlayerId))
+            {
+                // 向かっていた先は捨てる (残すと、放された所を着いた所と数えてタスクを終える)
+                if (Minds.TryGetValue(pc.PlayerId, out var held)) held.HasGoal = held.Working = false;
+                BotPlay.Stop(pc);
+                continue;
+            }
             // 小さな船へ乗り込む間は、ロビーのボットも一緒に走る (立っているだけの的は動かさない)
             bool still = BotPlay.Handles(pc.PlayerId) && BotPlay.Current == BotPlay.Mode.Stand;
             if (!still && Flight.Voyage.BotRuns(pc)) { RunToShip(pc, now); continue; }
@@ -175,8 +182,8 @@ internal static class DummyBrain
         var pos = pc.GetTruePosition();
         bool killer = IsKiller(pc);
 
-        // 死体の通報 (かくれんぼには通報も会議も無い)
-        for (int i = 0; Options.GameModeSwitch.IsNormal && i < Bodies.Count; i++)
+        // 死体の通報 (かくれんぼには通報も会議も無い。会議の無い設定では断られ続けて死体の横で止まるので、しない)
+        for (int i = 0; Options.GameModeSwitch.IsNormal && !Rules.GameRules.MeetingsOff && i < Bodies.Count; i++)
         {
             var b = Bodies[i];
             if (!Roles.PortKit.Reportable(b) || (KilledBy.TryGetValue(b.ParentId, out byte k) && k == pc.PlayerId)) continue;
@@ -324,7 +331,7 @@ internal static class DummyBrain
             var q = p.GetTruePosition();
             float d = Dist(q.x, q.y, x, y);
             if (d <= WitnessRange) near++;
-            if (d <= reach && d < bestD && !Blocked(FxMath.V2(x, y), q)) { bestD = d; best = p; }
+            if (d <= reach && d < bestD && !Cloak.IsOn(p.PlayerId) && !Blocked(FxMath.V2(x, y), q)) { bestD = d; best = p; }
         }
         // 目撃者 (相手のほかに近くにいる人) がいたらやめる
         return best && near <= 1 ? best : null;
@@ -343,7 +350,7 @@ internal static class DummyBrain
             if (imp && p.Data.Role && p.Data.Role.IsImpostor) continue;
             var q = p.GetTruePosition();
             float d = Dist(q.x, q.y, x, y);
-            if (d >= bestD || Blocked(from, q)) continue;
+            if (d >= bestD || Cloak.IsOn(p.PlayerId) || Blocked(from, q)) continue;
             bestD = d;
             best = p;
         }
@@ -360,7 +367,7 @@ internal static class DummyBrain
         {
             if (!p || p == self || p.Data == null || p.Data.IsDead || p.Data.Disconnected) continue;
             if (imp && p.Data.Role && p.Data.Role.IsImpostor) continue;
-            cands.Add(p);
+            if (!Cloak.IsOn(p.PlayerId)) cands.Add(p);
         }
         if (cands.Count == 0) return false;
         at = cands[Rng.Next(cands.Count)].GetTruePosition();

@@ -120,6 +120,12 @@ internal static class Dummy
         if (Walking.Remove(pc.PlayerId) && pc && pc.MyPhysics) pc.MyPhysics.body.velocity = FxMath.V2(0f, 0f);
     }
 
+    // 本人の意思で動けない間か (ロケットランチャーに掴まれた・リモコンで操られている・瀕死・助け出しで運ばれている・時が戻っている)。
+    // CanMove が止まるのはその人を持つ端末だけで、持ち主のいないボットでは真のままなので、考える前にここを見る
+    public static bool Held(byte id) =>
+        Roles.TimeRewind.Playing || Roles.Impostor.RocketLauncher.Held.Contains(id) || Roles.Impostor.RemoteController.Controlled.Contains(id)
+        || Roles.TerrainDeath.IsDoomed(id) || Roles.Rescue.Carried(id);
+
     public static bool IsWalking(byte id) => Walking.ContainsKey(id);
 
     // 前の歩きが進まずに止まったか (読んだら消える)
