@@ -127,7 +127,35 @@ internal static class ImpostorCapLobbyPatch
 {
     public static void Postfix()
     {
-        if (GameModeSwitch.IsNormal) ImpostorCap.Refresh();
+        if (!GameModeSwitch.IsNormal) return;
+        ImpostorCap.Refresh();
+        ImpostorZero.OnLobby();
+    }
+}
+
+// 本編は部屋を作る時、インポスター 0 人の設定を 1 人に直して保存する。MRP の設定画面では 0 人も選べるので、ロビーに着いたら 0 人へ戻す
+[HarmonyPatch(typeof(CreateGameOptions), nameof(CreateGameOptions.Confirm))]
+internal static class ImpostorZero
+{
+    private static bool _zero;
+
+    public static void Prefix()
+    {
+        var opts = GameOptionsManager.Instance?.GameHostOptions;
+        _zero = GameModeSwitch.IsNormal && opts != null && opts.NumImpostors == 0
+                && !ServerKind.IsOfficial(ignoreNetworkMode: true, unknownIsOfficial: false);
+    }
+
+    internal static void OnLobby()
+    {
+        if (!_zero) return;
+        _zero = false;
+        var gom = GameOptionsManager.Instance;
+        if (!AmongUsClient.Instance || !AmongUsClient.Instance.AmHost || gom == null) return;
+        gom.GameHostOptions.SetInt(Int32OptionNames.NumImpostors, 0);
+        gom.CurrentGameOptions.SetInt(Int32OptionNames.NumImpostors, 0);
+        Roles.Builtin.VanillaRoles.Dirty = true;
+        Roles.Builtin.VanillaRoles.OnMenuClosed(); // 本編の設定を保存して配る
     }
 }
 
