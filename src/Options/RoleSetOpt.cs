@@ -36,6 +36,9 @@ internal sealed class RoleSetOpt : Opt
         }
     }
 
+    // 続きのビットにだけ役職が入っている時も「変えてある」(設定のコードに書く・印を付ける)
+    internal override bool Changed => !Blank;
+
     private Opt Word(int order) => order < Bits ? this : Parts[order / Bits - 1];
 
     internal bool Has(int order) => order >= 0 && order < Capacity && (Word(order).Index >> (order % Bits) & 1) != 0;
@@ -51,7 +54,7 @@ internal sealed class RoleSetOpt : Opt
     // 値の欄 (ロビーの一覧では狭い) に収まるように、名前は先頭の 1 つだけ (残りは数で)
     internal override string Display()
     {
-        if (Index == 0) return Tr.Get("RoleSetOpt.None");
+        if (Blank) return Tr.Get("RoleSetOpt.None");
         var me = Section?.Role;
         var picked = new System.Collections.Generic.List<string>();
         var rest = new System.Collections.Generic.List<string>();

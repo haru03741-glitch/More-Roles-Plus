@@ -17,13 +17,21 @@ internal static class SettingCode
     private const int MaxText = 256 * 1024;     // 展開した後の上限
 
     // 今の値をコードにする (客の時はホストから届いた値)
-    public static string Make()
+    public static string Make() => Make(PresetStore.VanillaLine());
+
+    // 自分の保存した設定をコードにする (本編の分は、今の部屋の設定でなく自分の部屋の設定から)
+    internal static string MakeOwn()
+    {
+        OptionSync.RestoreOwn();
+        return Make(PresetStore.VanillaLine(own: true));
+    }
+
+    private static string Make(string vanilla)
     {
         var sb = new StringBuilder();
         sb.Append(OptionMigrations.VersionKey).Append('=').Append(OptionMigrations.Current).Append('\n');
         foreach (var o in Registry.All)
             if (o.Changed) sb.Append(o.Key).Append('=').Append(o.Save()).Append('\n');
-        string vanilla = PresetStore.VanillaLine();
         if (vanilla != null) sb.Append(vanilla).Append('\n');
 
         using var ms = new MemoryStream();
@@ -100,10 +108,12 @@ internal static class SettingCode
             var o = Registry.All[i];
             if (o.Index == before[i]) continue;
             OptHistory.Push(o, before[i]);
-            OptEditor.AfterStep(o);
             changed++;
         }
         OptHistory.EndGroup();
+        // 1 項目ずつ押した時の後始末 (OptEditor.AfterStep) は通さない。人数の帯が、コードを作った部屋の人数の値で書き換わる
+        SettingsPages.RefreshMarks();
+        Roles.TeamSizes.Recheck();
 
         PresetLabel.Recheck();
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) OptionSync.SendAll();

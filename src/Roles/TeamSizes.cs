@@ -244,8 +244,27 @@ public static class TeamSizes
         _checkAt = Environment.TickCount64 + SettleMs;
     }
 
+    // 試合の途中で部屋を出た: 引いた数を書く前の値へ戻して控えを捨てる (残すと、次に立てた部屋で選んだ数を上書きする)
+    private static void OnLeft()
+    {
+        var gom = GameOptionsManager.Instance;
+        if (gom == null) return;
+        foreach (var o in new[] { gom.GameHostOptions, gom.CurrentGameOptions })
+        {
+            if (o == null) continue;
+            if (_savedImpostors >= 0 && o.GameMode is AmongUs.GameOptions.GameModes.Normal or AmongUs.GameOptions.GameModes.NormalFools) o.SetInt(Int32OptionNames.NumImpostors, _savedImpostors);
+            Rules.MapPick.OnLeft(o);
+        }
+        _savedImpostors = -1;
+        Rules.MapPick.Forget();
+        Builtin.VanillaRoles.Dirty = true;
+        Builtin.VanillaRoles.OnMenuClosed(); // 本編の設定を保存する
+    }
+
     public static void Tick()
     {
+        if ((_savedImpostors >= 0 || Rules.MapPick.Holding) && AmongUsClient.Instance
+            && AmongUsClient.Instance.GameState == InnerNet.InnerNetClient.GameStates.NotJoined) OnLeft();
         if (_checkAt == 0 || Environment.TickCount64 < _checkAt) return;
         _checkAt = 0;
         if (!AmHost || !LobbyBehaviour.Instance) return;

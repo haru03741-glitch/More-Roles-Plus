@@ -148,6 +148,41 @@ internal static class Ranked
         _searchWin.Body.Set(col);
     }
 
+    // ---- ランクマッチの設定を当てる間、自分の設定を預かる ----
+    // ホストの端末ではサーバーの決めた設定が自分の設定として保存されるので、当てる前にファイルへ控え、メニューへ戻ったら戻す。
+    // ファイルに置くのは、途中でゲームが落ちても次の起動で戻せるように
+
+    private static string OwnPath => System.IO.Path.Combine(PresetStore.Dir, ".ranked-own.tmp");
+    private static bool _ownKept = true; // 起動してすぐは、前の起動の控えが残っているか分からないので 1 回だけ見る
+
+    private static void KeepOwn()
+    {
+        try
+        {
+            if (System.IO.File.Exists(OwnPath)) return; // もう控えてある (続けて遊んでいる)
+            System.IO.Directory.CreateDirectory(PresetStore.Dir);
+            System.IO.File.WriteAllText(OwnPath, SettingCode.MakeOwn());
+            _ownKept = true;
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"ranked: keep own settings {e.Message}"); }
+    }
+
+    private static void GiveBackOwn()
+    {
+        if (!_ownKept || _phase != Phase.Idle) return;
+        var c = AmongUsClient.Instance;
+        if (!c || c.AmConnected || c.GameState != InnerNetClient.GameStates.NotJoined || GameOptionsManager.Instance?.CurrentGameOptions == null) return;
+        _ownKept = false;
+        try
+        {
+            if (!System.IO.File.Exists(OwnPath)) return;
+            string code = System.IO.File.ReadAllText(OwnPath);
+            System.IO.File.Delete(OwnPath);
+            Plugin.Logger.LogInfo($"ranked: own settings back {SettingCode.Apply(code)}");
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"ranked: own settings back {e.Message}"); }
+    }
+
     private static void Create()
     {
         var c = AmongUsClient.Instance;
@@ -155,6 +190,7 @@ internal static class Ranked
         if (!c || gm == null) { Set(Phase.Idle); return; }
         Set(Phase.Creating);
         SearchWindow();
+        KeepOwn();
         try
         {
             gm.GameHostOptions.SetInt(Int32OptionNames.MaxPlayers, MaxPlayers);
@@ -190,6 +226,7 @@ internal static class Ranked
         // 休止中で何も進めていなければ何も見ない (待ち画面の確認でシーンを毎フレーム探さない)。
         // サーバーがランクマッチの部屋と言っている間と、その後の片付けの 1 回はいつも通り回す
         bool ranked = MrpAccount.RoomRanked;
+        GiveBackOwn();
         if (!Open && _phase == Phase.Idle && _searchWin == null && !ranked && !_wasRanked && !_registerWait && !_leaving) return;
         _wasRanked = ranked;
         var c = AmongUsClient.Instance;
@@ -318,6 +355,7 @@ internal static class Ranked
         if (_appliedFor != key && now - _lobbySince > 1f)
         {
             _appliedFor = key;
+            KeepOwn();
             if (!string.IsNullOrEmpty(_settings.SettingCode) && !SettingCode.Apply(_settings.SettingCode))
                 Plugin.Logger.LogWarning("ranked: setting code could not be read");
             try { GameOptionsManager.Instance.CurrentGameOptions.SetInt(Int32OptionNames.MaxPlayers, MaxPlayers); }

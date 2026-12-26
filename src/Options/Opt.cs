@@ -85,7 +85,7 @@ public abstract class Opt
     internal virtual bool HasDefault => true;
 
     // 既定値から変えてあるか
-    internal bool Changed
+    internal virtual bool Changed
     {
         get
         {

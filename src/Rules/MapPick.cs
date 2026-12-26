@@ -71,6 +71,23 @@ internal static class MapPick
         return min > 0 && players < min ? 0 : c.Value;
     }
 
+    // 書き換えたまま戻していないか
+    internal static bool Holding => _savedMap >= 0 || _savedSpeed >= 0f;
+
+    // 試合の途中で部屋を出た: 利用者の設定へ戻して控えを捨てる (残すと、次に立てた部屋で選んだマップと速さを上書きする)
+    internal static void OnLeft(IGameOptions opts)
+    {
+        if (opts == null) return;
+        if (_savedMap >= 0) opts.SetByte(ByteOptionNames.MapId, (byte)_savedMap);
+        if (_savedSpeed >= 0f) opts.SetFloat(FloatOptionNames.PlayerSpeedMod, _savedSpeed);
+    }
+
+    internal static void Forget()
+    {
+        _savedMap = -1;
+        _savedSpeed = -1f;
+    }
+
     // 開始を取りやめた・次のロビー: 書き換えたマップと速さを戻す
     internal static void Restore()
     {

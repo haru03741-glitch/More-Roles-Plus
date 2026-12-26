@@ -74,6 +74,7 @@ internal static class PresetStore
         Registry.Save();
         LoadVanilla(PathOf(name));
         PresetLabel.Remember(name);
+        Roles.TeamSizes.Recheck();
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) OptionSync.SendAll();
         LobbyView.OnOptionsReceived();
         SettingsMenu.RefreshAll();
@@ -92,12 +93,12 @@ internal static class PresetStore
     }
 
     // 本編のゲーム設定の 1 行 (設定のコードにも入れる)。読めなければ null
-    internal static string VanillaLine()
+    internal static string VanillaLine(bool own = false)
     {
         try
         {
             var gm = GameOptionsManager.Instance;
-            var opts = gm?.CurrentGameOptions;
+            var opts = own ? gm?.GameHostOptions : gm?.CurrentGameOptions;
             if (opts == null) return null;
             byte[] bytes = gm.gameOptionsFactory.ToBytes(opts, false);
             return VanillaKey + "=" + Convert.ToBase64String(bytes);
@@ -124,6 +125,8 @@ internal static class PresetStore
             if (opts.TryCast<NormalGameOptionsV12>() is { } normal) normal.Keywords = keywords;
             else if (opts.TryCast<HideNSeekGameOptionsV12>() is { } hns) hns.Keywords = keywords;
             VanillaGame.MarkCustom(opts);
+            // 公式サーバーの部屋にいる間は、本編の上限を超えた定員とインポスターの数を送らない
+            if (AmongUsClient.Instance && AmongUsClient.Instance.AmConnected && ServerKind.IsOfficial()) Crowded.ClampToVanilla(opts);
             // 保存されるのはホストの設定の方 (今の設定と別に持っている) なので両方を置き換える
             gm.GameHostOptions = opts;
             gm.CurrentGameOptions = opts;
