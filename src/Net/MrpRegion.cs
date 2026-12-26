@@ -154,6 +154,7 @@ internal static class MrpRegion
     // 確かめた結果を本編の側 (メインスレッド) で反映する
     public static void Tick()
     {
+        if (FoundRegion.Away && !FoundRegion.TryReturn(Joining)) return;
         if (_fallback != null && _probe == 0 && System.Environment.TickCount64 >= _retryAt) Probe(_host, _port.Value);
         if (_probe < 2) return;
         // 部屋を探す・作る・入る途中では地域を替えない。替えると、公式の部屋へつなぐ途中で MRP のサーバー向けの接続になり
@@ -210,6 +211,7 @@ internal static class MrpRegion
     {
         try
         {
+            if (ServerManager.InstanceExists) FoundRegion.Return();
             if (_name == null || !ServerManager.InstanceExists || !IsCurrent()) return;
             var sm = ServerManager.Instance;
             var back = OtherRegion(sm);
