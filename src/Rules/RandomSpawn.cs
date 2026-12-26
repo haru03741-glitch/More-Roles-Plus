@@ -13,6 +13,9 @@ internal static class RandomSpawn
 {
     private static readonly System.Random Rng = new();
 
+    // かくれんぼの設定画面には MRP の行を出さないので、通常の試合で入れたままの設定を効かせない
+    private static bool On => MapRules.RandomSpawn && Options.GameModeSwitch.IsNormal;
+
     // 部屋の真ん中あたりの床 (本編の向きの座標)
     private static readonly Vector2[] Skeld =
     {
@@ -71,7 +74,7 @@ internal static class RandomSpawn
     // force = 選ぶ画面を出せなかった時の代わり
     internal static void Go(string why, bool force = false)
     {
-        if (!MapRules.RandomSpawn || (SelectSpawn.Active && !force)) return; // 選ぶ画面を出す時はそちらで
+        if (!On || (SelectSpawn.Active && !force)) return; // 選ぶ画面を出す時はそちらで
         var lp = PlayerControl.LocalPlayer;
         if (!lp || lp.Data == null || lp.Data.IsDead || !ShipStatus.Instance) return;
         int map = MapRules.MapId;
@@ -99,8 +102,8 @@ internal static class RandomSpawn
         at = default;
         int map = MapRules.MapId;
         var spots = SpotsFor(map);
-        if (spots == null || (map != 4 && !MapRules.RandomSpawn && !MapRules.SelectSpawn)) return false;
-        int n = map == 4 && !(MapRules.RandomSpawn && MapRules.AirshipAllRooms) ? AirshipVanillaSpots : spots.Length;
+        if (spots == null || (map != 4 && !On && !(MapRules.SelectSpawn && Options.GameModeSwitch.IsNormal))) return false;
+        int n = map == 4 && !(On && MapRules.AirshipAllRooms) ? AirshipVanillaSpots : spots.Length;
         at = ToShip(map, spots[Rng.Next(n)]);
         return true;
     }
@@ -111,7 +114,7 @@ internal static class RandomSpawn
 
     internal static void Tick()
     {
-        if (!MapRules.RandomSpawn || _shipGen == Terrain.GameClock.ShipGen || !Terrain.GameClock.ShipAlive || !ShipStatus.Instance) return;
+        if (!On || _shipGen == Terrain.GameClock.ShipGen || !Terrain.GameClock.ShipAlive || !ShipStatus.Instance) return;
         if (MapRules.MapId == 4) { _shipGen = Terrain.GameClock.ShipGen; return; } // Airship は湧き場所選びの後
         // イントロが終わって動けるようになってから
         var lp = PlayerControl.LocalPlayer;
@@ -129,7 +132,7 @@ internal static class RandomSpawn
 
     private static bool _spawnIn;
 
-    internal static void OnSpawnIn() => _spawnIn = MapRules.RandomSpawn && !_chosen;
+    internal static void OnSpawnIn() => _spawnIn = On && !_chosen;
 
     // ---- Airship の本編の湧き場所選び: ランダムスポーンの時は行き先の 1 つだけを見せる (選んだ所へそのまま降りる) ----
 
@@ -139,7 +142,7 @@ internal static class RandomSpawn
     internal static void BeforeSpawnIn(SpawnInMinigame mg)
     {
         _chosen = false;
-        if (!MapRules.RandomSpawn || MapRules.MapId != 4 || !mg || mg.Locations == null || mg.Locations.Length == 0) return;
+        if (!On || MapRules.MapId != 4 || !mg || mg.Locations == null || mg.Locations.Length == 0) return;
         var vanilla = mg.Locations;
         SpawnInMinigame.SpawnLocation loc;
         _chosenName = null;

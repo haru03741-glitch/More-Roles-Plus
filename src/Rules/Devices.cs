@@ -68,7 +68,7 @@ public static class Devices
         Off.Clear();
         _exemptAt = 0;
         var ship = ShipStatus.Instance;
-        if (!ship) return;
+        if (!ship || !GameModeSwitch.IsNormal) return;
         int map = MapRules.MapId;
         foreach (var c in Object.FindObjectsOfType<MapConsole>())
             if (c && IsOff(map, Kind.Admin, c.name)) Off.Add(c.Pointer);

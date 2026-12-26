@@ -501,6 +501,7 @@ SpectateSettings.Allow: 観戦を選んだ人を試合の始めから幽霊に�
 
 # ── Spectate ──
 Spectate.OnlyInLobby: ロビーで選んでください
+Spectate.NotInHide: かくれんぼでは観戦できません
 Spectate.WillSpectate: 次の試合を観戦します (幽霊で見るだけ)
 Spectate.WillPlay: 次の試合に参加します
 Spectate.Spectating: 観戦中です (幽霊で見るだけ)

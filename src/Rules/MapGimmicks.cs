@@ -20,7 +20,7 @@ internal static class MapGimmicks
 
     internal static bool ZiplineBlocked(NetworkedPlayerInfo pc, bool fromTop)
     {
-        if (!MapRules.ZiplineRules || pc == null) return false;
+        if (!MapRules.ZiplineRules || pc == null || !Options.GameModeSwitch.IsNormal) return false;
         if (fromTop ? MapRules.ZiplineNoDown : MapRules.ZiplineNoUp) return true;
         bool impostor = pc.Role && pc.Role.IsImpostor;
         bool neutral = RoleState.Of(pc.PlayerId) is { Team: Team.Neutral };
@@ -88,7 +88,7 @@ internal static class MapGimmicks
 
     internal static void OnClimb(PlayerPhysics physics, Ladder source)
     {
-        if (!MapRules.LadderDeath || !AmongUsClient.Instance.AmHost || !physics || !source || !source.Destination) return;
+        if (!MapRules.LadderDeath || !Options.GameModeSwitch.IsNormal || !AmongUsClient.Instance.AmHost || !physics || !source || !source.Destination) return;
         var p = physics.myPlayer;
         if (!p || p.Data == null || p.Data.IsDead) return;
         if (source.transform.position.y <= source.Destination.transform.position.y) return; // 上りは落ちない
@@ -130,7 +130,7 @@ internal static class MapGimmicks
     // 除染室の時間 (Mira HQ・Polus)。全員が船ができた時に書く (時間を数えるのはホスト・扉の開いている間は各自)
     private static void SetDecon()
     {
-        if (!MapRules.Decon) return;
+        if (!MapRules.Decon || !Options.GameModeSwitch.IsNormal) return;
         int map = MapRules.MapId;
         if (map is not (1 or 2)) return;
         foreach (var d in UnityEngine.Object.FindObjectsOfType<DeconSystem>())
@@ -164,7 +164,7 @@ internal static class ZiplineHostPatch
 [HarmonyPatch(typeof(PlayerControl), nameof(PlayerControl.CheckSporeTrigger))]
 internal static class SporeHostPatch
 {
-    public static bool Prefix() => !(MapRules.FungleNoSpores && AmongUsClient.Instance.AmHost);
+    public static bool Prefix() => !(MapRules.FungleNoSpores && AmongUsClient.Instance.AmHost && Options.GameModeSwitch.IsNormal);
 }
 
 [HarmonyPatch(typeof(PlayerPhysics), nameof(PlayerPhysics.ClimbLadder))]
@@ -186,7 +186,7 @@ internal static class PlatformPatch
     [HarmonyPatch(nameof(MovingPlatformBehaviour.Start)), HarmonyPrefix]
     public static void Start(MovingPlatformBehaviour __instance)
     {
-        Off = MapRules.AirshipNoPlatform;
+        Off = MapRules.AirshipNoPlatform && Options.GameModeSwitch.IsNormal;
         if (!Off) return;
         __instance.transform.localPosition = __instance.DisabledPosition;
         var air = ShipStatus.Instance ? ShipStatus.Instance.TryCast<AirshipStatus>() : null;

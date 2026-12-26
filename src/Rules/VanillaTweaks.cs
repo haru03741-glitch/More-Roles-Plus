@@ -137,7 +137,7 @@ public static class VanillaTweaks
         _petTick = 0;
         if (NightVisionCams.Active) return;
         int mode = ShipStatus.Instance && Options.GameModeSwitch.IsNormal ? PetsShown.Value : 0;
-        bool withBody = mode == 0 && ShipStatus.Instance && PetGoesWithBody;
+        bool withBody = mode == 0 && ShipStatus.Instance && PetGoesWithBody && Options.GameModeSwitch.IsNormal;
         if (mode == 0 && !withBody && _petsHidden == 0) return;
         if (withBody)
         {
@@ -217,7 +217,7 @@ internal static class ParallelScanPatch
 {
     public static void Prefix(MedScanMinigame __instance)
     {
-        if (!VanillaTweaks.ParallelScan) return;
+        if (!VanillaTweaks.ParallelScan || !Options.GameModeSwitch.IsNormal) return;
         var lp = PlayerControl.LocalPlayer;
         var scan = __instance.medscan;
         if (!lp || scan == null) return;
@@ -239,7 +239,7 @@ internal static class ScanNoWalkPatch
 
     public static bool Prefix(Il2CppObjectBase __instance, ref bool __result)
     {
-        if (!VanillaTweaks.ScanNoWalk) return true;
+        if (!VanillaTweaks.ScanNoWalk || !Options.GameModeSwitch.IsNormal) return true;
         var mg = __instance.GetType().GetProperty("__4__this")?.GetValue(__instance) as MedScanMinigame;
         if (mg == null) return true;
         mg.state = mg.state switch
@@ -260,12 +260,12 @@ internal static class HideVentPatch
 {
     [HarmonyPatch(nameof(Vent.EnterVent)), HarmonyPrefix]
     public static bool Enter(Vent __instance, PlayerControl pc) =>
-        !VanillaTweaks.HideVentOutOfSight || !__instance.EnterVentAnim || VanillaTweaks.InSight(pc);
+        !VanillaTweaks.HideVentOutOfSight || !Options.GameModeSwitch.IsNormal || !__instance.EnterVentAnim || VanillaTweaks.InSight(pc);
 
     [HarmonyPatch(nameof(Vent.ExitVent)), HarmonyPrefix]
     public static bool Exit(Vent __instance, PlayerControl pc, ref Il2CppSystem.Collections.IEnumerator __result)
     {
-        if (!VanillaTweaks.HideVentOutOfSight || !__instance.ExitVentAnim || VanillaTweaks.InSight(pc)) return true;
+        if (!VanillaTweaks.HideVentOutOfSight || !Options.GameModeSwitch.IsNormal || !__instance.ExitVentAnim || VanillaTweaks.InSight(pc)) return true;
         __result = Effects.Wait(0f); // 呼び出し元はこの戻りを待つので空の待ちを返す
         return false;
     }

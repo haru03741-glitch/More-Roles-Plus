@@ -78,6 +78,7 @@ internal static class Spectate
     public static string Command(string _)
     {
         if (ShipStatus.Instance) return new Text("Spectate.OnlyInLobby");
+        if (!Options.GameModeSwitch.IsNormal) return new Text("Spectate.NotInHide");
         var e = Menu.ClientOptions.Spectate;
         e.Value = !e.Value;
         SendMine();

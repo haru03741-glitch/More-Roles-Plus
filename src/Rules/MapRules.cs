@@ -110,7 +110,7 @@ public static class MapRules
 
     internal static float ExtraKillSeconds()
     {
-        if (!ExtraKillCooldown || !Terrain.GameClock.ShipAlive) return 0f;
+        if (!ExtraKillCooldown || !GameModeSwitch.IsNormal || !Terrain.GameClock.ShipAlive) return 0f;
         return ShipMap switch
         {
             2 => PolusKillCooldown,

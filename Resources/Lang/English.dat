@@ -501,6 +501,7 @@ SpectateSettings.Allow: Players who choose to spectate start as ghosts
 
 # ── Spectate ──
 Spectate.OnlyInLobby: Choose this in the lobby
+Spectate.NotInHide: You cannot spectate in Hide and Seek
 Spectate.WillSpectate: You'll spectate the next game (as a ghost)
 Spectate.WillPlay: You'll play the next game
 Spectate.Spectating: You're spectating (as a ghost)

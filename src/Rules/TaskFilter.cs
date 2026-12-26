@@ -108,7 +108,7 @@ internal static class TaskFilterPatch
 {
     public static void Prefix([HarmonyArgument(4)] Il2CppSystem.Collections.Generic.List<NormalPlayerTask> unusedTasks)
     {
-        if (unusedTasks == null || !AmongUsClient.Instance.AmHost || !TaskFilter.AnyOn()) return;
+        if (unusedTasks == null || !AmongUsClient.Instance.AmHost || !GameModeSwitch.IsNormal || !TaskFilter.AnyOn()) return;
         int mapId = MapRules.MapId;
         var keep = new List<NormalPlayerTask>();
         int removed = 0;

@@ -21,7 +21,8 @@ internal static class MapPick
     {
         var client = AmongUsClient.Instance;
         var opts = Options;
-        if (!client || !client.AmHost || opts == null) return;
+        // かくれんぼの設定画面には MRP の行を出さない。隠れた設定でマップと速さが変わらないようにする
+        if (!client || !client.AmHost || opts == null || !MoreRolesPlus.Options.GameModeSwitch.IsNormal) return;
         bool changed = false;
         if (MapRules.RandomMap)
         {
