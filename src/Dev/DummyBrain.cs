@@ -65,12 +65,12 @@ internal static class DummyBrain
         {
             _wasMeeting = meeting;
             foreach (var pc in all) if (pc) Dummy.StopWalk(pc);
-            foreach (var m in Minds.Values)
+            foreach (var (id, m) in Minds)
             {
                 m.HasGoal = m.Working = m.Voted = false;
                 m.VoteAtMs = 0;
                 // 会議の後はキルの待ち時間が最初から (本編と同じ)
-                if (!meeting) m.KillReadyMs = now + KillCooldownMs();
+                if (!meeting) m.KillReadyMs = now + KillCooldownMs(PortKit.ById(id));
             }
         }
         if (hud) { BotChat.Tick(hud); Votes(hud, all, now); return; }
@@ -210,7 +210,7 @@ internal static class DummyBrain
                 if (why == null)
                 {
                     KilledBy[target.PlayerId] = pc.PlayerId;
-                    m.KillReadyMs = now + KillCooldownMs();
+                    m.KillReadyMs = now + KillCooldownMs(pc);
                     if (ours) BotRound.Killed(pc.PlayerId);
                     m.HasGoal = m.Working = false;
                     return true;
@@ -282,7 +282,7 @@ internal static class DummyBrain
             var pc = all[i];
             if (!pc || pc.Data == null || pc.Data.IsDead || pc == DummyPilot.Voter || BotPlay.Handles(pc.PlayerId)) continue;
             // 試合の始めすぐの会議だと、まだ考えたことのないダミーもいる
-            if (!Minds.TryGetValue(pc.PlayerId, out var m)) Minds[pc.PlayerId] = m = new Mind { KillReadyMs = now + KillCooldownMs() };
+            if (!Minds.TryGetValue(pc.PlayerId, out var m)) Minds[pc.PlayerId] = m = new Mind { KillReadyMs = now + KillCooldownMs(pc) };
             if (m.Voted) continue;
             if (m.VoteAtMs == 0) { m.VoteAtMs = now + 2000 + Rng.Next(4000); continue; }
             if (now < m.VoteAtMs) continue;
@@ -370,11 +370,7 @@ internal static class DummyBrain
     private static bool IsKiller(PlayerControl pc) =>
         (pc.Data.Role && pc.Data.Role.IsImpostor) || KillAbility.UsesFor(pc);
 
-    private static long KillCooldownMs()
-    {
-        float cd = GameOptionsManager.Instance.CurrentGameOptions.GetFloat(AmongUs.GameOptions.FloatOptionNames.KillCooldown);
-        return (long)(cd * 1000f);
-    }
+    private static long KillCooldownMs(PlayerControl pc) => (long)(KillAbility.CooldownOf(pc) * 1000f);
 
     private static void BuildConsoles()
     {

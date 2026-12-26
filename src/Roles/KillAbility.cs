@@ -257,16 +257,25 @@ internal static class KillAbility
     // 前のキル (無ければ割り当て) からの経過が待ち時間に届いていないか。最初は試合の始めの待ち時間
     private static bool CoolingDown(PlayerControl killer, RoleBase role)
     {
-        float cd = FirstCooldown;
-        if (_killed[killer.PlayerId])
-        {
-            cd = Rules.SuddenDeath.Active ? Rules.SuddenDeath.KillCooldown.Value
-                : NeutralKillSettings.Applies(role) ? NeutralKillSettings.KillCooldown : GameOptionsManager.Instance.CurrentGameOptions.GetFloat(AmongUs.GameOptions.FloatOptionNames.KillCooldown);
-            role.ModifyKillCooldown(ref cd);
-            var addons = RoleState.AddonsOf(killer.PlayerId);
-            for (int i = 0; i < addons.Count; i++) addons[i].ModifyKillCooldown(ref cd);
-        }
+        float cd = _killed[killer.PlayerId] ? CooldownOf(killer) : FirstCooldown;
         return (Environment.TickCount64 - LastKillMs[killer.PlayerId]) / 1000f < cd - CooldownSlack && !Dev.DevCooldown.Skips(killer);
+    }
+
+    // その人のキルの待ち時間 (設定・ルール・マップ・役職・アドオンを掛けた秒)。
+    // 本編の LogicOptions.GetKillCooldown はこの端末の人の役職を掛けて返す (KillCooldownPatch) ので、ほかの人やボットの分には使わない
+    internal static float CooldownOf(PlayerControl p)
+    {
+        if (!GameModeSwitch.IsNormal) return GameManager.Instance ? GameManager.Instance.LogicOptions.GetKillCooldown() : FirstCooldown;
+        var role = p ? RoleState.Of(p) : null;
+        float cd = Rules.SuddenDeath.Active ? Rules.SuddenDeath.KillCooldown.Value
+            : NeutralKillSettings.Applies(role) ? NeutralKillSettings.KillCooldown
+            : GameOptionsManager.Instance.CurrentGameOptions.GetFloat(AmongUs.GameOptions.FloatOptionNames.KillCooldown);
+        cd += Rules.MapRules.ExtraKillSeconds();
+        if (!p) return cd;
+        role?.ModifyKillCooldown(ref cd);
+        var addons = RoleState.AddonsOf(p.PlayerId);
+        for (int i = 0; i < addons.Count; i++) addons[i].ModifyKillCooldown(ref cd);
+        return cd;
     }
 
     // ホスト: このキル役の人 (インポスター以外) が待ち時間の中か。本編のキルを通さずに倒す能力 (分身へのキルなど) が見る

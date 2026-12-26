@@ -30,9 +30,7 @@ internal static class BotRound
     internal static bool KillReady(byte id) => Ready(id) && KillAt.TryGetValue(id, out float t) && Time.time >= t;
 
     // キルが通った (本人のキルボタンと同じく設定の秒から数え直す)
-    internal static void Killed(byte id) => KillAt[id] = Time.time + KillCooldown();
-
-    private static float KillCooldown() => GameManager.Instance ? GameManager.Instance.LogicOptions.GetKillCooldown() : FirstKill;
+    internal static void Killed(byte id) => KillAt[id] = Time.time + KillAbility.CooldownOf(PortKit.ById(id));
 
     // BotPlay.Tick から (ホストで試合中だけ)
     internal static void Tick(IEnumerable<byte> bots)
@@ -106,7 +104,7 @@ internal static class BotRound
 
     private static void StartTimers(PlayerControl pc)
     {
-        float cd = KillCooldown();
+        float cd = KillAbility.CooldownOf(pc);
         KillAt[pc.PlayerId] = Time.time + (_first ? Math.Min(FirstKill, cd) : cd);
         var role = RoleState.Of(pc);
         if (role == null) return;

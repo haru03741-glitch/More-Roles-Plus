@@ -714,7 +714,7 @@ internal static class DuelBot
             Dummy.StopWalk(pc);
             if (!Roll(Aggro(b) * ThinkEvery * AggroPace)) return;
             if (Dummy.Kill(pc, target) == null)
-                b.KillReady = now + FxMath.Max(GameManager.Instance.LogicOptions.GetKillCooldown(), 2f);
+                b.KillReady = now + FxMath.Max(KillAbility.CooldownOf(pc), 2f);
             else b.KillReady = now + 1f;
             return;
         }

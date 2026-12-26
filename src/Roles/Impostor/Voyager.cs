@@ -77,7 +77,7 @@ public sealed class Voyager : RoleBase
         AddAbility(new Ability(new Text("Voyager.AllyKill"), "voyager_allykill")
         {
             Target = AbilityTarget.Player,
-            Cooldown = () => GameManager.Instance.LogicOptions.GetKillCooldown(),
+            Cooldown = () => KillAbility.CooldownOf(Player),
             CooldownAtStart = false,
             CanTarget = (_, t) => _diving && PortKit.IsImpostor(t),
             OnUsed = (user, t) =>

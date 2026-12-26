@@ -346,7 +346,7 @@ public sealed class Doppelganger : RoleBase
         if (KillAbility.HostCoolingDown(killer)) return true;
         long last = _lastStrikeMs[killer.PlayerId];
         if (last == 0 || !PortKit.IsImpostor(killer)) return false;
-        float cd = GameManager.Instance ? GameManager.Instance.LogicOptions.GetKillCooldown() : 0f;
+        float cd = KillAbility.CooldownOf(killer);
         return (System.Environment.TickCount64 - last) / 1000f < cd - 1f;
     }
 
