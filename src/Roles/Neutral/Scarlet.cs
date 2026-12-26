@@ -184,7 +184,7 @@ public sealed class Scarlet : RoleBase, IGuessBlock
     {
         if (!_lovers.TryGetValue(seen.PlayerId, out bool fav)) return null;
         if (fav) return $"<color={Hex}>♥</color>";
-        var role = RoleState.Of(seen);
+        var role = PortKit.RoleOrPlain(seen);
         string label = role != null ? $" <size=70%>{role.ColoredName}</size>" : "";
         return $"<color={Hex}>♡</color>{label}";
     }

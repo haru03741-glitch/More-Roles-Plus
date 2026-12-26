@@ -153,7 +153,7 @@ public abstract class RaccoonBase : RoleBase
             ReleaseCall.Send(0);
             Release();
             var t = PortKit.ById(_investigated);
-            if (t && RoleState.Of(t) is { } r)
+            if (PortKit.RoleOrPlain(t) is { } r)
                 PortKit.Notice(new Text("Raccoon.Result").With("name", t.Data.PlayerName).With("role", r.ShownColoredName).ToString());
         }
     }
@@ -196,7 +196,7 @@ public abstract class RaccoonBase : RoleBase
 
     // 調べて分かった人の名前の上に役職
     public override string NameMark(PlayerControl seen) =>
-        seen.PlayerId == _investigated && RoleState.Of(seen) is { } r ? $"<size=70%>{r.ShownColoredName}</size>" : null;
+        seen.PlayerId == _investigated && PortKit.RoleOrPlain(seen) is { } r ? $"<size=70%>{r.ShownColoredName}</size>" : null;
 
     public override string MarkSeenBy(PlayerControl viewer) =>
         RoleState.Of(viewer) is RaccoonBase && viewer.PlayerId != PlayerId ? "<color=#a0785a>●</color>" : null;

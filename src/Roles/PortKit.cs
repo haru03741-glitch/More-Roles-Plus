@@ -225,6 +225,16 @@ public static class PortKit
     public static bool IsCrewSide(PlayerControl p) =>
         p && !IsImpostor(p) && !IsNeutral(p) && !IsMad(p) && !IsFriend(p);
 
+    // その人の役職。役職が付かなかった人は RoleState に居ないので、本編の素のクルーかインポスターを返す
+    // (人の役職を見せる・写す・陣営を比べる所で使う。死ぬと本編の役職は幽霊の物に替わるので、陣営だけで決める)
+    public static RoleBase RoleOrPlain(PlayerControl p)
+    {
+        if (!p) return null;
+        if (RoleState.Of(p) is { } role) return role;
+        if (p.Data == null || !p.Data.Role || Spectate.IsWatching(p.PlayerId)) return null;
+        return IsImpostor(p) ? RoleState.Proto<Builtin.VanillaImpostor>() : RoleState.Proto<Builtin.VanillaCrewmate>();
+    }
+
     // キルできる人 (インポスター・キルできる役職)
     public static bool CanKillAnyone(PlayerControl p) => IsImpostor(p) || RoleState.Of(p) is { CanKill: true };
 

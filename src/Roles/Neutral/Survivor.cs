@@ -50,6 +50,7 @@ public sealed class Survivor : RoleBase
             alive++;
             var role = RoleState.Of(p.PlayerId);
             if (role is Survivor s) { first ??= s; ids.Add(p.PlayerId); continue; }
+            if (p.Role && p.Role.IsImpostor) return null; // 役職の付かなかったインポスターも
             if (role == null) continue;
             if (role.CanKill || role.Team == Team.Madmate || role.Madden) return null;
             if (role.Team == Team.Neutral) other = true;

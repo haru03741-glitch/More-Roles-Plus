@@ -24,7 +24,7 @@ internal static class GhostRoles
         if (TimeRewind.Playing) { PortKit.After(0.5f, () => Give(id)); return; } // 生き返るかが決まってから
         var p = PortKit.ById(id);
         if (!p || p.Data == null || !p.Data.IsDead || p.Data.Disconnected) return;
-        var role = RoleState.Of(p);
+        var role = PortKit.RoleOrPlain(p);
         if (role == null) return;
         if (RoleState.AddonsOf(id).Any(a => a.Ghost)) return;
         var pool = Options.Registry.Addons.Where(a => a.Ghost && a.Chance > 0).ToList();

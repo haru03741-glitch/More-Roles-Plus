@@ -50,7 +50,7 @@ public sealed class Amnesia : RoleBase
     private void Copy()
     {
         if (_reported == 255) return;
-        var dead = RoleState.Of(_reported);
+        var dead = PortKit.RoleOrPlain(PortKit.ById(_reported));
         _reported = 255;
         if (dead == null || dead is Amnesia) return;
         var proto = Registry.Roles.Find(r => r.Id == dead.Id);

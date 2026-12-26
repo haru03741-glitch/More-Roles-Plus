@@ -130,7 +130,7 @@ public sealed class Lovers : AddonBase, PortKit.ILovers
     {
         if (seen.PlayerId == PlayerId) return $"<color={Pink}>♥</color>";
         if (seen.PlayerId != Partner) return null;
-        var role = KnowPartnerRole ? RoleState.Of(seen) : null;
+        var role = KnowPartnerRole ? PortKit.RoleOrPlain(seen) : null;
         return $"<color={Pink}>♥</color>" + (role != null ? $" <size=70%>{role.ColoredName}</size>" : "");
     }
 

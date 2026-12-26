@@ -1,6 +1,5 @@
 // Ported from https://github.com/TeamUchuaddon/UchuAddon UchuAddon/Scripts/Role/Impostor/Proxy.cs (role idea and logic)
 // Parts of the logic come from the Jackal role of https://github.com/Dolly1016/Nebula-Public (GPL-3.0), via UchuAddon
-using System.Linq;
 using MoreRolesPlus.Net;
 using MoreRolesPlus.Options;
 using MoreRolesPlus.Roles.Crew;
@@ -63,9 +62,11 @@ public sealed class Proxy : RoleBase
     {
         if (TimeRewind.Playing) { PortKit.After(0.5f, () => MakePartner(proxy)); return; }
         if (RoleState.Of(proxy) is not Proxy p || p.Partner != 255) return;
-        var pool = RoleState.All.Where(r => r.PlayerId != proxy && UchuKit.TrueCrew(r.Player) && PortKit.Alive(r.Player) && r is not Monitor).ToList();
+        var pool = new System.Collections.Generic.List<PlayerControl>();
+        foreach (var c in PlayerControl.AllPlayerControls)
+            if (PortKit.Alive(c) && c.PlayerId != proxy && UchuKit.TrueCrew(c) && RoleState.Of(c) is not Monitor) pool.Add(c);
         if (pool.Count == 0) return;
-        var pick = pool[UnityEngine.Random.Range(0, pool.Count)].Player;
+        var pick = pool[UnityEngine.Random.Range(0, pool.Count)];
         RoleState.Change(pick, RoleState.Proto<Monitor>());
         PairCall.Send((proxy, pick.PlayerId));
         Pair(proxy, pick.PlayerId);

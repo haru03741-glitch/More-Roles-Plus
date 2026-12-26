@@ -94,7 +94,7 @@ public static class UchuKit
 
     // 本当のクルーか (クルー陣営で、インポスター側・第三陣営の勝ちにも付かない)
     public static bool TrueCrew(PlayerControl p) =>
-        RoleState.Of(p) is { } r && r.Team == Team.Crew && r.WinsWithTeam == null && r.WinsWithFaction == null && !PortKit.IsImpostor(p);
+        PortKit.RoleOrPlain(p) is { } r && r.Team == Team.Crew && r.WinsWithTeam == null && r.WinsWithFaction == null && !PortKit.IsImpostor(p);
 
     internal static Color ParseColor(string hex) => RoleDisplay.ParseColor(hex);
 

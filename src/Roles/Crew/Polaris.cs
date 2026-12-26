@@ -106,8 +106,8 @@ public sealed class Polaris : RoleBase
             foreach (var id in ids)
             {
                 var info = GameData.Instance ? GameData.Instance.GetPlayerById(id) : null;
-                var role = RoleState.Of(id);
                 if (info == null) continue;
+                var role = PortKit.RoleOrPlain(info.Object);
                 var result = new Text("Polaris.Result").With("name", info.PlayerName).With("role", role != null ? role.ShownColoredName : "?").ToString();
                 PortKit.Notice(result + TerrainSight(id));
             }
@@ -143,7 +143,7 @@ public sealed class Polaris : RoleBase
     public override string NameMark(PlayerControl seen)
     {
         if (!MeetingHud.Instance || !_known.Contains(seen.PlayerId)) return null;
-        var role = RoleState.Of(seen.PlayerId);
+        var role = PortKit.RoleOrPlain(seen);
         return role == null ? null : $" <size=70%>{role.ShownColoredName}</size>";
     }
 

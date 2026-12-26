@@ -144,8 +144,8 @@ public sealed class FxVisibility : Opt
 
     private static bool SameTeam(byte a, byte b)
     {
-        var ra = RoleState.Of(a);
-        var rb = RoleState.Of(b);
+        var ra = PortKit.RoleOrPlain(PortKit.ById(a));
+        var rb = PortKit.RoleOrPlain(PortKit.ById(b));
         if (ra == null || rb == null || ra.Team != rb.Team) return false;
         return ra.Team != Team.Neutral || ra.GetType() == rb.GetType();
     }
