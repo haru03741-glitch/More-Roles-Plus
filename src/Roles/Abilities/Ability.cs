@@ -474,7 +474,7 @@ internal static class Abilities
         Request.Send(((byte)a.Index, targetId));
     }
 
-    private static float Reach(Ability a) => a.Range > 0f ? a.Range : GameManager.Instance.LogicOptions.GetKillDistance();
+    private static float Reach(Ability a) => a.Range > 0f ? a.Range : KillAbility.Reach(a.Role);
 
     // 狙う相手の縁取り (相手が替わった時だけ書く)
     private static void SetAim(Ability a, PlayerControl aim)

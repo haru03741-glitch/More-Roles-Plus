@@ -1411,11 +1411,12 @@ Jackal.Blurb: Hunt everything with your pack
 Jackal.Summary: A neutral killer who can recruit a partner once.
 Jackal.WinCond: Win when only the Jackal's pack is left alive
 Jackal.Kill: Kill
-Jackal.Kill.Help: Has the vanilla kill button. Vision and kill distance follow the Neutral settings in the Game Settings tab. Cannot kill your pack.
+Jackal.Kill.Help: Has the vanilla kill button. Kill cooldown, vision and kill distance follow the Neutral settings in the Game Settings tab. Cannot kill your pack.
 Jackal.Kill.Short: Has the kill button
 Jackal.Sidekick: Sidekick
 Jackal.Sidekick.Help: Turns a nearby player into the partner chosen in "Partner type" (Sidekick or Jackal Friends), once.
 Jackal.Sidekick.Short: Recruit a nearby player
+Jackal.OwnKillCooldown: Jackal-only kill cooldown
 Jackal.KillCooldown: Kill cooldown
 Jackal.CanVent: Can use vents
 Jackal.CanSidekick: Can recruit
@@ -2312,11 +2313,12 @@ Raccoon.Blurb: Grab, carry and wash out the truth
 Raccoon.Summary: A neutral who "Grabs" people with the kill button. A grabbed player keeps getting pulled to you. Press again to kill them, or carry them to the target room to learn their role. "Make Child" creates a Raccoon Child.
 Raccoon.WinCond: When no other killers remain and the living raccoons equal the living crew, the raccoon family wins
 Raccoon.Grab: Grab
-Raccoon.Grab.Help: Grabs a nearby player. Press again on the grabbed player to kill them (no one else). While grabbing, a target room is shown; reaching it releases them and reveals their role. Trying to grab the parent Raccoon kills you.
+Raccoon.Grab.Help: Grabs a nearby player. Press again on the grabbed player to kill them (no one else). While grabbing, a target room is shown; reaching it releases them and reveals their role. Cooldown, vision and reach follow the Neutral settings in the Game Settings tab. Trying to grab the parent Raccoon kills you.
 Raccoon.Grab.Short: Grab / kill the grabbed
 Raccoon.MakeChild: Make Child
 Raccoon.MakeChild.Help: Turns a nearby player into a Raccoon Child after the next meeting (once).
 Raccoon.MakeChild.Short: Make someone a Raccoon Child
+Raccoon.OwnKillCooldown: Raccoon-only kill cooldown
 Raccoon.KillCooldown: Kill cooldown
 Raccoon.KillOnMeetingIfGrabbing: Kill the grabbed player when a meeting starts
 Raccoon.MakeChildCooldown: Make Child cooldown

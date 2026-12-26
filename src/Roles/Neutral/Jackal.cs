@@ -6,7 +6,7 @@ namespace MoreRolesPlus.Roles.Neutral;
 
 // ジャッカル (第三陣営・キル役): キルボタンを持ち、ジャッカルの仲間だけが残れば勝ち。
 // 1 度だけ近くの人を仲間にできる。仲間の種類 (サイドキック / ジャッカルフレンズ) は設定で選ぶ。
-// 視界とキルの距離は第三陣営のキル役の共通設定
+// キルの待ち時間・視界・キルの距離は第三陣営のキル役の共通設定 (待ち時間だけは、設定でジャッカルだけの秒にできる)
 public sealed class Jackal : RoleBase
 {
     public const string Pack = "Jackal";
@@ -22,7 +22,8 @@ public sealed class Jackal : RoleBase
     public override bool IsKiller => true;
     public override string Faction => Pack;
 
-    public static readonly FloatOpt KillCooldown = new("Jackal.KillCooldown", 30f, 2.5f, 60f, 2.5f, "s");
+    public static readonly BoolOpt OwnKillCooldown = new("Jackal.OwnKillCooldown", false);
+    public static readonly FloatOpt KillCooldown = new("Jackal.KillCooldown", 30f, 2.5f, 60f, 2.5f, "s") { When = () => OwnKillCooldown };
     public static readonly BoolOpt Vent = new("Jackal.CanVent", true);
     public static readonly BoolOpt CanSidekick = new("Jackal.CanSidekick", true);
     public static readonly FloatOpt SidekickCooldown = new("Jackal.SidekickCooldown", 30f, 0f, 120f, 2.5f, "s") { When = () => CanSidekick };
@@ -35,7 +36,10 @@ public sealed class Jackal : RoleBase
 
     public override bool? CanVent => Vent;
 
-    public override void ModifyKillCooldown(ref float seconds) => seconds = KillCooldown;
+    public override void ModifyKillCooldown(ref float seconds)
+    {
+        if (OwnKillCooldown) seconds = KillCooldown;
+    }
 
     public override void OnAssigned()
     {

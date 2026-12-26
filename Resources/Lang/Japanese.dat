@@ -1411,11 +1411,12 @@ Jackal.Blurb: 仲間と共に全てを狩れ
 Jackal.Summary: キルでき、1 度だけ仲間を作れる第三陣営です。
 Jackal.WinCond: ジャッカルの仲間だけが生き残ると勝ち
 Jackal.Kill: キル
-Jackal.Kill.Help: 本編のキルボタンを持ちます。視界とキル可能距離は「ゲーム設定」タブの「第三陣営」で決まります。仲間は倒せません。
+Jackal.Kill.Help: 本編のキルボタンを持ちます。キルの待ち時間・視界・キル可能距離は「ゲーム設定」タブの「第三陣営」で決まります。仲間は倒せません。
 Jackal.Kill.Short: 本編のキルボタンを持つ
 Jackal.Sidekick: サイドキック
 Jackal.Sidekick.Help: 近くの人を、設定「仲間の種類」で選んだ仲間 (サイドキックかジャッカルフレンズ) にします (1 回だけ)。
 Jackal.Sidekick.Short: 近くの人を仲間にする
+Jackal.OwnKillCooldown: ジャッカルだけのキルの待ち時間
 Jackal.KillCooldown: キルのクールダウン
 Jackal.CanVent: ベントを使える
 Jackal.CanSidekick: 仲間を作れる
@@ -2312,11 +2313,12 @@ Raccoon.Blurb: 掴んで運び、正体を洗い出せ
 Raccoon.Summary: キルボタンで人を「掴む」第三陣営です。掴んだ人はあなたの所へ引き寄せられ続けます。もう一度押すと倒し、行き先の部屋へ運ぶとその人の役職が分かります。「子作り」でアライグマの子を作れます。
 Raccoon.WinCond: 他のキル役がいなくなり、生きているアライグマの数が生きているクルーの数に並ぶと、アライグマの親子で勝ち
 Raccoon.Grab: 掴む
-Raccoon.Grab.Help: 近くの人を掴みます。掴んだ人にもう一度押すと倒します (他の人には押せません)。掴んでいる間は行き先の部屋が出て、着くと掴みが解けてその人の役職が分かります。アライグマの親を掴もうとすると自分が死にます。
+Raccoon.Grab.Help: 近くの人を掴みます。掴んだ人にもう一度押すと倒します (他の人には押せません)。掴んでいる間は行き先の部屋が出て、着くと掴みが解けてその人の役職が分かります。待ち時間・視界・掴める距離は「ゲーム設定」タブの「第三陣営」で決まります。アライグマの親を掴もうとすると自分が死にます。
 Raccoon.Grab.Short: 掴む・掴んだ人を倒す
 Raccoon.MakeChild: 子作り
 Raccoon.MakeChild.Help: 近くの人を、次の会議の後にアライグマの子にします (1 回)。
 Raccoon.MakeChild.Short: 近くの人をアライグマの子にする
+Raccoon.OwnKillCooldown: アライグマだけのキルの待ち時間
 Raccoon.KillCooldown: キルの待ち時間
 Raccoon.KillOnMeetingIfGrabbing: 会議が始まる時に掴んでいる人を倒す
 Raccoon.MakeChildCooldown: 子作りの待ち時間

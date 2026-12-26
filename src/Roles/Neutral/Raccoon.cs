@@ -210,13 +210,15 @@ public sealed class Raccoon : RaccoonBase
     public override Text Blurb => new("Raccoon.Blurb");
     public override HelpSection[] HelpSections => new HelpSection[] { new("Raccoon.Grab", "raccoon_grab"), new("Raccoon.MakeChild", "raccoon_child") };
 
-    public static readonly FloatOpt KillCooldownAfterEnd = new("Raccoon.KillCooldown", 30f, 0f, 180f, 0.5f, "s");
+    // 切ってあれば親も子も第三陣営の共通のキルの待ち時間
+    public static readonly BoolOpt OwnKillCooldown = new("Raccoon.OwnKillCooldown", false);
+    public static readonly FloatOpt KillCooldownAfterEnd = new("Raccoon.KillCooldown", 30f, 0f, 180f, 0.5f, "s") { When = () => OwnKillCooldown };
     public static readonly BoolOpt KillOnMeetingIfGrabbing = new("Raccoon.KillOnMeetingIfGrabbing", false);
     public static readonly FloatOpt MakeChildCooldown = new("Raccoon.MakeChildCooldown", 30f, 0f, 180f, 0.5f, "s");
-    public static readonly FloatOpt ChildKillCooldown = new("Raccoon.ChildKillCooldown", 35f, 0f, 180f, 0.5f, "s");
+    public static readonly FloatOpt ChildKillCooldown = new("Raccoon.ChildKillCooldown", 35f, 0f, 180f, 0.5f, "s") { When = () => OwnKillCooldown };
     public static readonly BoolOpt ChildKillOnMeetingIfGrabbing = new("Raccoon.ChildKillOnMeetingIfGrabbing", false);
 
-    protected override float KillCooldown => KillCooldownAfterEnd;
+    protected override float KillCooldown => OwnKillCooldown ? KillCooldownAfterEnd : KillAbility.CooldownOf(Player);
     protected override bool KillOnMeeting => KillOnMeetingIfGrabbing;
 
     private readonly Tracked<byte> _pending = new(255); // 全員の端末で同じ: 次の会議の後に子になる人
@@ -255,7 +257,7 @@ public sealed class RaccoonChild : RaccoonBase
     public override HelpSection[] HelpSections => new HelpSection[] { new("Raccoon.Grab", "raccoon_grab") };
     public override string MadeBy => "Raccoon";
 
-    protected override float KillCooldown => Raccoon.ChildKillCooldown;
+    protected override float KillCooldown => Raccoon.OwnKillCooldown ? Raccoon.ChildKillCooldown : KillAbility.CooldownOf(Player);
     protected override bool KillOnMeeting => Raccoon.ChildKillOnMeetingIfGrabbing;
 
     public override void OnAssigned() => AddGrab();

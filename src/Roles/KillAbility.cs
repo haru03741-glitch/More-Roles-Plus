@@ -24,7 +24,8 @@ public static class NeutralKillSettings
     public static readonly ChoiceOpt KillDistance = new("NeutralKillSettings.KillDistance", 1,
         new Text("NeutralKillSettings.Short"), new Text("NeutralKillSettings.Medium"), new Text("NeutralKillSettings.Long")) { OffTab = true };
 
-    public static bool Applies(RoleBase role) => role is { Team: Team.Neutral, CanKill: true };
+    // 本編のキルボタンでなく自前のボタンで倒すキル役 (アライグマ) にも掛ける
+    public static bool Applies(RoleBase role) => role is { Team: Team.Neutral, IsKiller: true };
 
     // 本編のキルの距離の表 (短い / 普通 / 長い)。毎回 il2cpp の配列を読まないように最初の 1 回で写す
     private static float[] _distances;
