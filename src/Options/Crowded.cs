@@ -62,6 +62,8 @@ internal static class Crowded
     [HarmonyPatch(typeof(ServerManager), nameof(ServerManager.SetRegion)), HarmonyPostfix]
     public static void RegionChanged()
     {
+        // 部屋コードの検索や入る時の切り替えで通るだけの地域に、利用者の設定を合わせない
+        if (FoundRegion.Passing) return;
         var menu = UnityEngine.Object.FindObjectOfType<CreateGameOptions>();
         if (menu && menu.isActiveAndEnabled) FitCapacity(menu);
         else if (MaxFor() == VanillaMaxPlayers) ClampToVanilla(GameOptionsManager.Instance?.GameHostOptions);
