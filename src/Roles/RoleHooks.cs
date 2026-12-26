@@ -83,13 +83,39 @@ internal static class KillCooldownPatch
 [HarmonyPatch(typeof(PlayerControl), nameof(PlayerControl.SetKillTimer))]
 internal static class KillTimerPatch
 {
-    public static void Prefix(PlayerControl __instance, ref float time)
+    private static float _dt;
+
+    public static bool Prefix(PlayerControl __instance, ref float time)
     {
-        if (!__instance || !__instance.AmOwner || !GameManager.Instance || GameOptionsManager.Instance?.CurrentGameOptions == null) return;
-        float raw = GameOptionsManager.Instance.CurrentGameOptions.GetFloat(AmongUs.GameOptions.FloatOptionNames.KillCooldown);
-        if (System.Math.Abs(time - raw) > 0.001f) return;
-        time = GameManager.Instance.LogicOptions.GetKillCooldown();
+        if (!__instance || !__instance.AmOwner || !GameManager.Instance || GameOptionsManager.Instance?.CurrentGameOptions == null) return true;
+        // 本編は FixedUpdate ごとに「今の残り - 1 刻み」でもここを呼ぶ (CanUseKillButton の立った人なら土台がクルーでも)
+        if (_dt <= 0f) _dt = UnityEngine.Time.fixedDeltaTime;
+        bool ticking = System.Math.Abs(time - (__instance.killTimer - _dt)) < 0.0005f;
+        if (KillAbility.Owns)
+        {
+            // キル役の残りは KillAbility.Tick が数える。本編にも減らさせると 2 倍の速さで減る
+            if (!ticking) KillAbility.SetTimer(__instance, Replaced(time));
+            return false;
+        }
+        if (!ticking) time = Replaced(time);
+
+        // 本編は設定のキルクールで頭打ちにする (0 秒の設定なら何も書かない)。役職やルールでそれより長くした分はここで書く
+        float raw = Raw();
+        if (raw > 0f && time <= raw) return true;
+        var role = __instance.Data != null ? __instance.Data.Role : null;
+        if (!role || !role.CanUseKillButton) return true;
+        if (time <= 0f && __instance.killTimer <= 0f) return false;
+        float max = GameManager.Instance.LogicOptions.GetKillCooldown();
+        __instance.killTimer = System.Math.Clamp(time, 0f, System.Math.Max(max, 0f));
+        var hud = Vanilla.Hud;
+        if (hud && hud.KillButton) hud.KillButton.SetCoolDown(__instance.killTimer, System.Math.Max(max, 0.01f));
+        return false;
     }
+
+    private static float Raw() => GameOptionsManager.Instance.CurrentGameOptions.GetFloat(AmongUs.GameOptions.FloatOptionNames.KillCooldown);
+
+    private static float Replaced(float time) =>
+        System.Math.Abs(time - Raw()) > 0.001f ? time : GameManager.Instance.LogicOptions.GetKillCooldown();
 }
 
 // 役職に関係なく自分の視界に掛かる効果 (聖職者の聖なる光など)。試合の始めに 1 へ戻す

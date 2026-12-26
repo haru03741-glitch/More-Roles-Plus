@@ -58,7 +58,7 @@ internal static class KillAbility
     private static readonly long[] LastKillMs = new long[256];
     private static readonly bool[] _killed = new bool[256];
 
-    // 自分がキル役の時だけ入る。本編はインポスター以外のキルボタンの待ち時間と狙いを動かさないので、ここで動かす
+    // 自分がキル役の時だけ入る。狙いと待ち時間はここで動かす (本編も待ち時間を減らしに来るので、KillTimerPatch が止める)
     private static RoleBase _local;
     internal static bool Owns => _local != null; // 自分のキルの待ち時間を Tick が数えている
     private static float _dt;
@@ -109,7 +109,7 @@ internal static class KillAbility
     }
 
     // 毎 FixedUpdate。ボタンが出ている間だけ待ち時間を減らし、0.1 秒ごとに狙う相手を選び直す。
-    // ボタンが出直した時 (試合の始め・会議の後) に待ち時間を戻す
+    // 試合の始めと会議の後にボタンが出直した時は待ち時間を戻す
     internal static void Tick()
     {
         var role = _local;
@@ -117,12 +117,15 @@ internal static class KillAbility
         var lp = role.Player;
         if (!lp || lp.Data == null || lp.Data.IsDead || !HudManager.InstanceExists) return;
         var btn = Vanilla.Hud.KillButton;
-        if (!btn.isActiveAndEnabled)
+        bool visible = btn.isActiveAndEnabled;
+        if (!visible)
         {
-            _shown = false;
-            return;
+            // 待ち時間を戻すのは試合の始めと会議の後だけ。地図などで HUD が隠れた間は、本編のインポスターと同じく数え続ける
+            if (!_started || MeetingHud.Instance || ExileController.Instance) _shown = false;
+            if (!_shown) return;
+            _shownT = -1f; // 出直したら書き直す
         }
-        if (!_shown)
+        else if (!_shown)
         {
             _shown = true;
             // 客は本編の役職が役職の電文より後に届くことがあるので、ボタンが出るたびに印を付け直す
@@ -139,12 +142,13 @@ internal static class KillAbility
             _target = lp.CanMove ? Targeting.ClosestPlayer(lp, Reach(role)) : null;
         }
         float t = lp.killTimer;
-        if (t > 0f && Rules.VanillaTweaks.CooldownTicks(lp))
+        // はしごなど、動けなくても本編のインポスターなら待ち時間が進む間は同じに進める (作業画面の間は設定に従う)
+        if (t > 0f && (Rules.VanillaTweaks.CooldownTicks(lp) || (!Minigame.Instance && lp.IsKillTimerEnabled)))
         {
             t = Math.Max(0f, t - _dt);
             lp.killTimer = t;
         }
-        if (t == _shownT && _max == _shownMax) return;
+        if (!visible || (t == _shownT && _max == _shownMax)) return;
         _shownT = t;
         _shownMax = _max;
         btn.SetCoolDown(t, _max);
@@ -174,6 +178,9 @@ internal static class KillAbility
         _shownT = -1f;
         lp.killTimer = seconds;
     }
+
+    // 本編が自分のキル役の待ち時間を入れ直す時 (KillTimerPatch)。本編の頭打ち (設定のキルクール) を通さない
+    internal static void SetTimer(PlayerControl lp, float seconds) => ResetTimer(lp, Math.Max(seconds, 0f));
 
     // ホストが通したキルが届いた時 (キルした本人の端末)
     internal static void OnMurder(PlayerControl killer)
