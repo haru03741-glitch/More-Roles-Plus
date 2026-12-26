@@ -22,6 +22,8 @@ internal static class MrpRegion
     private static string _fallback; // つながらなくて切り替えた先 (利用者が別の地域へ移したら見張りをやめる)
     private static long _retryAt;
     private const int RetryMs = 20000;
+    private const int BusyCheckMs = 1000;
+    private static long _applyAt;
 
     public static void Bind(ConfigFile config)
     {
@@ -154,6 +156,13 @@ internal static class MrpRegion
     {
         if (_fallback != null && _probe == 0 && System.Environment.TickCount64 >= _retryAt) Probe(_host, _port.Value);
         if (_probe < 2) return;
+        // 部屋を探す・作る・入る途中では地域を替えない。替えると、公式の部屋へつなぐ途中で MRP のサーバー向けの接続になり
+        // (認証を省く)、公式のサーバーに切られる
+        long now = System.Environment.TickCount64;
+        if (now < _applyAt) return;
+        _applyAt = now + BusyCheckMs;
+        if (Joining()) return;
+        _applyAt = 0;
         int r = _probe;
         _probe = 0;
         if (_fallback != null) { Retried(r == 2); return; }
@@ -166,6 +175,15 @@ internal static class MrpRegion
         _fallback = back.Name;
         _retryAt = System.Environment.TickCount64 + RetryMs;
         Plugin.Logger.LogWarning($"mrp region: server unreachable, back to {back.Name} (retry every {RetryMs / 1000}s)");
+    }
+
+    private static bool Joining()
+    {
+        var client = AmongUsClient.Instance;
+        if (client && (client.AmConnected || client.GameState != InnerNet.InnerNetClient.GameStates.NotJoined)) return true;
+        if (NonceSkip.Connecting || JoinLink.Waiting) return true;
+        if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name != "MainMenu") return true;
+        return UnityEngine.Object.FindObjectOfType<EnterCodeManager>() || UnityEngine.Object.FindObjectOfType<CreateGameOptions>();
     }
 
     // MRP 以外の戻り先 = 起動した時に選ばれていた地域。前回も MRP のまま閉じていた時は公式のアジア
