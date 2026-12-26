@@ -17,6 +17,9 @@ internal static class DummyBrain
     private static bool On => Forced ?? AmongUsClient.Instance.NetworkMode == NetworkModes.OnlineGame;
 
     private const long ThinkMs = 200;
+    private const long LinkMs = 600;          // 扉が開くのを待つ間・はしごなどに乗った後は、道を探し直す間を空ける
+    private const int NoPathTries = 10;
+    private const long NoPathMs = 1500;       // 続けて道が無かった時に、次に探すまで (道が無い時は地図の全部を 4 回見るので重い)
     private const long FirstKillMs = 10000;   // 試合の始めの待ち時間 (本編のインポスターと同じ)
     private const float ReportRange = 2.5f;
     private const float WitnessRange = 3f;
@@ -26,6 +29,7 @@ internal static class DummyBrain
     {
         public long NextThinkMs, WorkUntilMs, KillReadyMs, VoteAtMs;
         public bool HasGoal, Working, Voted, Boarding;
+        public int NoPath;      // 乗り込む所への道が続けて無かった回数
         public uint TaskId;
         public bool TaskIsReal;
     }
@@ -111,9 +115,25 @@ internal static class DummyBrain
         if (!pc.CanMove || Dummy.IsWalking(pc.PlayerId) || !Flight.Voyage.BotSpot(Rng, out var at)) return;
         var pos = pc.GetTruePosition();
         if (Dummy.TakeStuck(pc.PlayerId) && !OpenDoor(pos) && StepAside(pc, pos)) return;
-        // 家具と閉じた扉をよける道が無ければ、壁だけを見た道で行けるところまで行く
-        if (DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys, solid: true) || DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys))
-            Dummy.WalkPath(pc, Xs.ToArray(), Ys.ToArray());
+        // 家具と閉じた扉をよけて歩く → 除染室・はしごなども使う → 壁だけを見た道で行けるところまで行く、の順
+        BotLinks.Link via = null;
+        var links = BotLinks.All();
+        if (!DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys, solid: true)
+            && !DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys, true, links, out via)
+            && !DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys)
+            && !DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys, false, links, out via))
+        {
+            // 扉が動く間などは一瞬だけ道が切れるので、続けて無い時だけ間を空ける
+            if (++m.NoPath >= NoPathTries) m.NextThinkMs = now + NoPathMs;
+            return;
+        }
+        m.NoPath = 0;
+        if (via != null && (Xs.Count == 0 || Dist(Xs[^1], Ys[^1], pos.x, pos.y) < 0.3f))
+        {
+            BotLinks.Use(pc, via);
+            m.NextThinkMs = now + LinkMs;
+        }
+        else Dummy.WalkPath(pc, Xs.ToArray(), Ys.ToArray());
     }
 
     // 家具の角などに引っ掛かったら、空いている向きへ半歩よけてから道を引き直す
@@ -134,7 +154,7 @@ internal static class DummyBrain
     private static bool OpenDoor(Vector2 pos)
     {
         var ship = ShipStatus.Instance;
-        if (!ship || ship.AllDoors == null || !ship.Systems.ContainsKey(SystemTypes.Doors)) return false;
+        if (!ship || ship.AllDoors == null || !ship.Systems.ContainsKey(SystemTypes.Doors)) return BotLinks.KnockNear(pos);
         OpenableDoor near = null;
         float best = 1.5f;
         foreach (var d in ship.AllDoors)
@@ -144,7 +164,7 @@ internal static class DummyBrain
             float dist = Dist(at.x, at.y, pos.x, pos.y);
             if (dist < best) { best = dist; near = d; }
         }
-        if (!near) return false;
+        if (!near) return BotLinks.KnockNear(pos);
         ship.RpcUpdateSystem(SystemTypes.Doors, (byte)(near.Id | 64));
         return true;
     }
