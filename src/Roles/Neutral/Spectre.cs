@@ -110,6 +110,7 @@ public sealed class Spectre : RoleBase
         }
         if (IsLocal)
         {
+            Lifespan.OnRelease(() => { if (Cloak.IsOn(PlayerId)) Cloak.Self(0f); }); // 消えている途中で役職が替わったら、そこで現れる
             SpectreGauge.Ensure(Lifespan, MaxSatiety);
             SpectreMapLayer.ShouldShow = () => ShowDishesOnMap;
             Lifespan.OnRelease(() => { SpectreMapLayer.ShouldShow = null; _killerArrows.Clear(); });
