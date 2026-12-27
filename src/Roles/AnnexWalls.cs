@@ -308,7 +308,7 @@ internal static class AnnexWalls
         foreach (var (sp, at, floorY) in parts)
         {
             if (Chips.Count >= ChipMax) break;
-            var go = FxRoot.New("MrpAnnexChip");
+            var go = FxRoot.New("MrpAnnexChip", 0, FxRoot.Straight());
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = sp;
             float side = FxMath.Range(-0.8f, 0.8f), speed = FxMath.Range(0.5f, 1.5f);

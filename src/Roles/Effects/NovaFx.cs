@@ -976,7 +976,7 @@ internal static partial class NovaFx
         if (p == null || !p.Go)
         {
             var go = new GameObject("MrpNovaPuff");
-            FxRoot.Attach(go);
+            FxRoot.AttachStraight(go);
             p = new Puff { Go = go, Tf = go.transform, Sr = go.AddComponent<SpriteRenderer>() };
         }
         var art = kind switch

@@ -549,7 +549,7 @@ internal static class PullFree
 
     private static Transform NewHand(string name, Sprite sprite, Material mat, int color, int layer)
     {
-        var go = Roles.FxRoot.New(name, layer);
+        var go = Roles.FxRoot.New(name, layer, Roles.FxRoot.Straight());
         var sr = go.AddComponent<SpriteRenderer>();
         sr.sharedMaterial = mat;
         sr.sprite = sprite;

@@ -509,7 +509,7 @@ internal sealed partial class RocketCannon
         try
         {
             _root = new GameObject("MrpRocketCannon");
-            FxRoot.Attach(_root);
+            FxRoot.AttachStraight(_root);
             _rootTf = _root.transform;
             var cn = new GameObject("Cannon");
             _cannonTf = cn.transform;
@@ -542,7 +542,7 @@ internal sealed partial class RocketCannon
     {
         // 手は大砲の根の子にしない (せり上がる時の縦の伸び縮みで潰れるので)
         var go = new GameObject(flip ? "MrpRocketHandR" : "MrpRocketHandL");
-        FxRoot.Attach(go);
+        FxRoot.AttachStraight(go);
         go.transform.localScale = FxMath.V3(HandSize, HandSize, 1f);
         sr = go.AddComponent<SpriteRenderer>();
         if (mat) sr.sharedMaterial = mat;
@@ -643,7 +643,7 @@ internal sealed partial class RocketCannon
         if (p == null || !p.Go)
         {
             var go = new GameObject("MrpRocketPuff");
-            FxRoot.Attach(go);
+            FxRoot.AttachStraight(go);
             p = new Puff { Go = go, Tf = go.transform, Sr = go.AddComponent<SpriteRenderer>() };
         }
         var art = kind == PuffKind.Core ? _flash : kind == PuffKind.Spark ? Terrain.DebrisArt.Spark : Terrain.DebrisArt.Puff;

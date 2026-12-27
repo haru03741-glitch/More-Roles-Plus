@@ -85,7 +85,7 @@ internal static class BodyConsume
         float pz = body.transform.position.z;
         int layer = body.gameObject.layer;
         var go = new GameObject("MrpBodyConsume") { layer = layer };
-        FxRoot.Attach(go);
+        FxRoot.AttachStraight(go);
         go.transform.position = FxMath.V3(c.x, c.y, pz);
         float dx = eater.x - c.x, dy = eater.y - b.min.y;
         float d = FxMath.Sqrt(dx * dx + dy * dy);
@@ -159,7 +159,7 @@ internal static class BodyConsume
     {
         var go = new GameObject(name) { layer = layer };
         if (parent) go.transform.SetParent(parent, false);
-        else FxRoot.Attach(go);
+        else FxRoot.AttachStraight(go);
         go.transform.position = pos;
         var sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = sp;

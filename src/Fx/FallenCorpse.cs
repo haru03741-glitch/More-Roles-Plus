@@ -132,7 +132,7 @@ internal static class FallenCorpse
             return;
         }
         ShedCosmetics(pc, true, true, dying: true);
-        var go = Roles.FxRoot.New("MrpFallenCorpse", pc.gameObject.layer);
+        var go = Roles.FxRoot.New("MrpFallenCorpse", pc.gameObject.layer, Roles.FxRoot.Straight());
         var ft = from.transform;
         go.transform.position = ft.position;
         go.transform.rotation = ft.rotation;
@@ -165,7 +165,7 @@ internal static class FallenCorpse
         if (e == null || e.Doll) return null;
         e.Look = Finish.Sludge;
         ShedCosmetics(pc, true, false, dying: true);   // 服はうずくまった時から隠れている
-        var go = Roles.FxRoot.New("MrpFallenSludge", pc.gameObject.layer);
+        var go = Roles.FxRoot.New("MrpFallenSludge", pc.gameObject.layer, Roles.FxRoot.Straight());
         go.transform.position = at;
         WorldScale(go.transform, size);
         var sr = go.AddComponent<SpriteRenderer>();
@@ -215,7 +215,7 @@ internal static class FallenCorpse
         foreach (var s in root.GetComponentsInChildren<SpriteRenderer>(true)) srcs.Add(s);
         // 重ねる絵の着せ替え (true = 頭の物は帽子と・false = 胴の物は服と一緒に落とす)
         if (worn is bool head && e.Pc) foreach (var (r, h, _) in Menu.MrpBodySkin.Worn(e.Pc.cosmetics)) if (h == head) srcs.Add(r);
-        var go = Roles.FxRoot.New("MrpFallenCosmetic", layer);
+        var go = Roles.FxRoot.New("MrpFallenCosmetic", layer, Roles.FxRoot.Straight());
         var tf = go.transform;
         int n = 0;
         float minX = 0f, maxX = 0f, minY = 0f, maxY = 0f, z = 0f;

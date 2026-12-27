@@ -50,7 +50,7 @@ internal static class FloorPropArt
             Stand.Flat => pos.y + top + BodyLift,
             _ => pos.y - 1f, // 体に刺さった物は体と死体の手前に出す
         };
-        var go = FxRoot.New("MrpFloorProp"); // 演出の根の下なので逆再生に入る
+        var go = FxRoot.New("MrpFloorProp", 0, FxRoot.Straight()); // 演出の根の下なので逆再生に入る
         go.transform.position = FxMath.V3(pos.x, pos.y, depth / 1000f);
         var sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = Load(name, false);

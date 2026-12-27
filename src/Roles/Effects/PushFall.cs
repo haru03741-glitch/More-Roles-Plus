@@ -57,7 +57,7 @@ internal static class PushFall
         float pz = pc.transform.position.z;
         int layer = pc.gameObject.layer;
         var go = new GameObject("MrpPushFall") { layer = layer };
-        FxRoot.Attach(go);
+        FxRoot.AttachStraight(go);
         go.transform.position = FxMath.V3(c.x, c.y, pz);
         var f = new Faller { Go = go, Tf = go.transform, X0 = c.x, Y0 = c.y, Z = pz, Dx = dx, Dy = dy, Side = ShipStatus.Instance.TryCast<AirshipStatus>() != null };
         // 回る向き: 右へ押されたら時計回り。上下へ押された時は向いている側へ倒れる

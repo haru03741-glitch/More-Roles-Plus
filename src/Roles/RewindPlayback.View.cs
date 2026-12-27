@@ -32,6 +32,36 @@ internal static class FxRoot
         return _root;
     }
 
+    // 左右反転の船でも裏返らない置き場 (根の子)。反転していない船では根そのもの。
+    // 根に直に付けた物は、反転した船だと大きさの横に負の値が入っている。そこへ大きさや向きをそのまま書くと、絵の左右と回る向きが逆になる。
+    // 自分の大きさか向きを書く絵は New の parent に Straight() を渡すか、AttachStraight で付ける
+    private static Transform _straight;
+    private static System.IntPtr _straightOf;
+
+    internal static Transform Straight()
+    {
+        var r = Get();
+        if (!r) return null;
+        if (_straight && _straightOf == r.Pointer) return _straight;
+        _straightOf = r.Pointer;
+        if (r.lossyScale.x >= 0f) return _straight = r;
+        var had = r.Find("Straight");
+        if (had) return _straight = had;
+        var t = new GameObject("Straight").transform;
+        t.SetParent(r, false);
+        t.localScale = new Vector3(-1f, 1f, 1f);
+        return _straight = t;
+    }
+
+    internal static void AttachStraight(GameObject go)
+    {
+        var r = Straight();
+        if (r) go.transform.SetParent(r, true);
+    }
+
+    // 時戻しで後から出た絵を隠す時に、置き場ごと隠さないための番地
+    internal static System.IntPtr StraightPtr => _straight ? _straight.Pointer : System.IntPtr.Zero;
+
     // 演出の絵の入れ物を作る (世界の絵は new GameObject でなくこれで作る)。parent を渡さなければ根の下に作るので、それだけで逆再生に入る。
     // 世界の位置と大きさは Attach と同じく世界の値のまま (船の倍率は打ち消される)。船が無い時は場面の根に作る
     internal static GameObject New(string name, int layer = 0, Transform parent = null)
@@ -1010,6 +1040,7 @@ internal static partial class RewindPlayback
         Keep.Clear();
         Late.Clear();
         var rootPtr = root.Pointer;
+        if (FxRoot.StraightPtr != IntPtr.Zero) Keep.Add(FxRoot.StraightPtr); // 裏返らない置き場は、中身が全部消える時も残す
         int ns = srs.Count, nm = mrs.Count;
         for (int i = 0; i < ns + nm; i++)
         {
