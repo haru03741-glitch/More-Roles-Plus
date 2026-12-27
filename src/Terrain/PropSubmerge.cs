@@ -37,6 +37,10 @@ internal static partial class PropSim
         public Vector4 Range;       // 絵の uv の範囲 (u0, 1/du, v0, dv)。床の線を作れなかった板は 0
         public float Lvl = float.NaN, Cover = -1f;
         public bool Shown, Failed;
+        public List<Kid> Kids;      // 家具の子に付いた絵の板 (KidSubmerge.cs)
+        public byte[] Line;         // 列ごとの床の線 (子の絵の高さを測る)
+        public Vector4 LineUv;
+        public float Au, Bu, Av, Bv; // 絵の中の位置 → uv
     }
 
     private static readonly List<Prop> Furnished = new(); // 高さの表に載った家具 (中の詰まった物と脚のある物)
@@ -156,7 +160,9 @@ internal static partial class PropSim
             float top = p.Top / (float)WaterSim.Full;
             float cover = over > SunkTopWet ? Math.Min(1f, (over - SunkTopWet) / SunkFade) : 0f;
             float lvl = over > SunkTopWet ? Math.Max(around, top + over) : p.Legs ? around : Math.Min(around, top);
-            if (MathF.Abs(lvl - s.Lvl) < SunkStep && MathF.Abs(cover - s.Cover) < 0.05f) continue;
+            bool move = !(MathF.Abs(lvl - s.Lvl) < SunkStep && MathF.Abs(cover - s.Cover) < 0.05f);
+            KidsLevel(p, s, move ? lvl : s.Lvl, move ? cover : s.Cover, top, move);
+            if (!move) continue;
             s.Lvl = lvl;
             s.Cover = cover;
             s.Block.SetFloat(LvlId, lvl);
@@ -450,12 +456,14 @@ internal static partial class PropSim
             mode = src.drawMode;
             if (mode != SpriteDrawMode.Simple) size = src.size;
             baseCol = SpriteFloorLine(sp, flipY, p.Tr.lossyScale.y, out vPerUnit, out vBase, out baseUv);
+            PatchLine(p, src, baseCol, baseUv);
         }
         SunkPlate(s, parent, sp, local, scale, flipX, flipY, mode, size, vPerUnit, vBase, baseCol, baseUv);
         s.Block.SetFloat(SilRId, p.Lift != null ? 1f : 0f);
         if (p.Upright) s.Block.SetFloat(RiseId, 1f);
         if (p.Deep) s.Block.SetFloat(FlatTopId, 1f);
         if (art != null && art.Tex) SetRoomTest(s.Block, p.Lift, art);
+        if (p.Lift == null) KidsFind(p, s, p.Tr.GetComponent<SpriteRenderer>(), baseCol, baseUv);
         s.Go.SetActive(false);
         return s;
     }
@@ -493,6 +501,10 @@ internal static partial class PropSim
         s.Go = go; // 途中で失敗しても片付けで消せるよう先に持つ
         go.SetActive(false);
         go.transform.SetParent(parent, false);
+        // 手前へ出す量は、親の奥行きの倍率に関わらず世界で同じにする
+        float sz = parent.lossyScale.z;
+        if (MathF.Abs(sz) < 0.001f) { DeepenZ(parent); sz = parent.lossyScale.z; }
+        if (MathF.Abs(sz) > 0.001f) local.z /= sz;
         go.transform.localPosition = local;
         go.transform.localScale = scale;
         var sr = go.AddComponent<SpriteRenderer>();
@@ -788,6 +800,7 @@ internal static partial class PropSim
         {
             var s = p.Sk;
             if (s == null) continue;
+            if (s.Kids != null) foreach (var k in s.Kids) if (k.S != null) PlateDestroy(k.S);
             if (s.Go) UnityEngine.Object.Destroy(s.Go);
             if (s.Own) UnityEngine.Object.Destroy(s.Own);
             if (s.Base) UnityEngine.Object.Destroy(s.Base);

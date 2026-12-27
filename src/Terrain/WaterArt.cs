@@ -1354,7 +1354,13 @@ internal static class WaterArt
             var keep = new Vector3[n];
             for (int i = 0; i < n; i++) keep[i] = tr.GetChild(i).position;
             tr.position = FxMath.V3(p.x, p.y, z);
-            for (int i = 0; i < n; i++) tr.GetChild(i).position = keep[i];
+            for (int i = 0; i < n; i++)
+            {
+                var c = tr.GetChild(i);
+                // ベントの絵そのものが子にある船 (Fungle) では、その絵も一緒に下げる
+                if (c.name == "Sprite") keep[i] = FxMath.V3(keep[i].x, keep[i].y, z);
+                c.position = keep[i];
+            }
         }
     }
 

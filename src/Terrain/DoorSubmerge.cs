@@ -6,7 +6,7 @@ namespace MoreRolesPlus.Terrain;
 
 // 閉まった扉は壁と同じく、手前の面に水が這い上がる。扉の絵は水より手前に描かれるので、家具の水面の板 (水のシェーダの _Mode 3) を
 // 扉の絵ごとに重ね、絵の下の縁から測った画面の高さ (壁の面と同じく 1 単位 = 1 単位) が水位より低い所を覆う。
-// 開いている扉と開け閉めの途中は板を隠す (開いた扉は枠だけが残り、床の水がその間を通る)。影の中は家具と同じく写しを影の板の手前に置く
+// 開け閉めの途中は板を隠す。開いた扉の枠と敷居は DoorRails.cs が受け持つ。影の中は家具と同じく写しを影の板の手前に置く
 internal static partial class PropSim
 {
     private const float DoorFaceH = 8f; // 扉の絵は全部が前面 (天板として頭打ちにしない)
@@ -57,6 +57,12 @@ internal static partial class PropSim
                 if (!d || !d.enabled || !d.gameObject.activeInHierarchy) { PlateHide(plates[k]); continue; }
                 var p = plates[k] ??= new DoorPlate();
                 var s = p.S;
+                if (s != null && s.Failed)
+                {
+                    var was = d.sprite;
+                    if (was && was.Pointer == p.Sp) continue;
+                    s = null;
+                }
                 if (s == null || !s.Go)
                 {
                     var sp = d.sprite;
@@ -64,6 +70,7 @@ internal static partial class PropSim
                     if (s != null) PlateDestroy(s);
                     s = p.S = DoorPlateMake(d, sp);
                     p.Sp = sp.Pointer;
+                    if (s.Failed) continue;
                 }
                 if (!s.Shown)
                 {
@@ -74,6 +81,7 @@ internal static partial class PropSim
                         PlateDestroy(s);
                         s = p.S = DoorPlateMake(d, sp);
                         p.Sp = sp.Pointer;
+                        if (s.Failed) continue;
                     }
                     s.Go.SetActive(true);
                     s.Shown = true;
@@ -116,6 +124,7 @@ internal static partial class PropSim
     private static Sunk DoorPlateMake(SpriteRenderer d, Sprite sp)
     {
         var s = new Sunk();
+        if (DoorSideways(sp.name)) { s.Failed = true; return s; } // 見えているのは扉の上面だけ
         var baseCol = SpriteFloorLine(sp, d.flipY, d.transform.lossyScale.y, out float vPerUnit, out float vBase, out var baseUv);
         var size = d.drawMode != SpriteDrawMode.Simple ? d.size : default;
         SunkPlate(s, d.transform, sp, FxMath.V3(0f, 0f, SunkFrontZ), FxMath.V3(1f, 1f, 1f), d.flipX, d.flipY, d.drawMode, size, vPerUnit, vBase, baseCol, baseUv);

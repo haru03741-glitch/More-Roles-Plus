@@ -25,6 +25,7 @@ internal static partial class PropSim
         public float X, Y;       // 描き込まれた手すりの左下 (反転前の世界)
         public int W, H;
         public byte[] High, Mask;
+        public float HMax = RailHMax;
         public Texture2D Tex;    // R = 高さ・A = 形
         public Sprite Sp;
     }
@@ -148,7 +149,7 @@ internal static partial class PropSim
         s.Block.SetTexture(BaseTexId, tex);
         s.Block.SetTexture(HTexId, map.Tex);
         s.Block.SetFloat(HOnId, 1f);
-        s.Block.SetFloat(HMaxId, RailHMax);
+        s.Block.SetFloat(HMaxId, map.HMax);
         s.Block.SetFloat(BaseU0Id, a.Range.x);
         s.Block.SetFloat(BaseUsId, a.Range.y);
         s.Block.SetFloat(BaseV0Id, a.Range.z);
@@ -168,16 +169,19 @@ internal static partial class PropSim
     {
         a.RailCells = new int[RailN * RailN][];
         float cell = WaterSim.Cell;
+        int skip = map.W * map.H > 20000 ? 4 : 2;
         for (int j = 0; j < RailN; j++) for (int i = 0; i < RailN; i++)
         {
             float px = (i + 0.5f) / RailN * map.W, py = (j + 0.5f) / RailN * map.H, best = float.MaxValue, bx = px, by = py;
-            for (int y = 0; y < map.H; y += 2) for (int x = 0; x < map.W; x += 2)
+            for (int y = 0; y < map.H; y += skip) for (int x = 0; x < map.W; x += skip)
             {
                 float dx = x - px, dy = y - py, d = dx * dx + dy * dy;
                 if (d >= best || map.Mask[y * map.W + x] == 0) continue;
                 best = d; bx = x; by = y;
             }
-            float wx = m.m03 + fx * (bx - pivot.x) / ppu, wy = m.m13 + fy * (by - pivot.y) / ppu - RailUp;
+            float wx = m.m03 + fx * (bx - pivot.x) / ppu, wy = m.m13 + fy * (by - pivot.y) / ppu;
+            // 扉は背が高いので、その画素の真下の足元まで下ろして見る (扉の中ほどのまわりは壁で、水の升が無い)
+            wy -= a.Door ? map.High[(int)by * map.W + (int)bx] / 255f * map.HMax : RailUp;
             RailScan.Clear();
             for (float oy = -RimReach; oy <= RimReach + 0.01f; oy += cell * 0.5f)
                 for (float ox = -RimReach; ox <= RimReach + 0.01f; ox += cell * 0.5f)

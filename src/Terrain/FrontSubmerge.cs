@@ -41,6 +41,9 @@ internal static partial class PropSim
         public RailMap Rail;     // 手すりの画素ごとの高さ (RailSubmerge.cs)。null = 列ごとの床の線
         public int[][] RailCells;
         public bool Drawn;       // 足場の絵に描き込まれた手すり: Sr は型だけで描かれない
+        public bool Stand;       // 床の線が床マスクから引けない物 (Stands): 床の線は絵の下の縁・水位は絵の周りの床の升
+        public bool Door;        // 扉の絵 (DoorRails.cs): 開け閉めで絵が替わるたびに表を選び直す
+        public IntPtr DoorSp;
         public bool Failed, Off; // Off = 絵が今は描かれていない
         public long Checked;
     }
@@ -58,12 +61,14 @@ internal static partial class PropSim
         if (_frontGen != GameClock.TerrainGen && !FrontCollect()) return;
         int made = 0;
         float full = WaterSim.Full;
+        DoorFrontsTick();
         // 1 回に見る絵は FrontPerTick 枚まで (順番に回す)。絵は 1 マップに 100〜230 枚あり、全部を毎回見ると端末で 1ms を超える
         int count = FrontArts.Count, budget = Math.Min(count, FrontPerTick);
         if (count > 0) _frontNext %= count;
         for (int j = 0; j < budget; j++)
         {
             var a = FrontArts[(_frontNext + j) % count];
+            if (a.Door && !DoorFrontReady(a)) continue;
             if (a.Failed) continue;
             var s = a.S;
             if (s != null && now - a.Checked >= FrontCheckMs)
@@ -79,7 +84,7 @@ internal static partial class PropSim
             {
                 float gate = 0f;
                 float supOver = a.Support != null ? SupportOver(a.Support) : 0f;
-                if (a.Rim) gate = RimDepth(a, full);
+                if (a.Rim || a.Stand) gate = RimDepth(a, full);
                 else
                     for (int i = 0; i < FrontGatePts; i++)
                         if (!float.IsNaN(a.GateY[i])) gate = Math.Max(gate, a.Support != null ? supOver : FrontDepth(a, a.GateX[i], a.GateY[i], full));
@@ -102,14 +107,14 @@ internal static partial class PropSim
             int pk1 = -2, pk2 = -2;
             float pd = 0f;
             // 机の上の絵は載っている家具の天板の上の水の厚さ (列によらず 1 つ)。床に立つ絵は床の線のすぐ下の升
-            float onTop = a.Rail != null ? 0f : a.Support != null ? SupportOver(a.Support) : a.Rim ? RimDepth(a, full) : 0f;
+            float onTop = a.Rail != null ? 0f : a.Support != null ? SupportOver(a.Support) : a.Rim || a.Stand ? RimDepth(a, full) : 0f;
             for (int c = 0; c < BaseCols && a.Rail == null; c++)
             {
                 float y = a.ColY[c];
                 float d = 0f;
                 if (!float.IsNaN(y))
                 {
-                    if (a.Support != null || a.Rim) d = onTop;
+                    if (a.Support != null || a.Rim || a.Stand) d = onTop;
                     else
                     {
                         float x = a.ColX[c];
@@ -153,7 +158,7 @@ internal static partial class PropSim
     // 床の線 (x, y) の手前の水の深さ (単位): 線のすぐ下と少し下の深い方
     private static float FrontDepth(FrontArt a, float x, float y, float full) => a.Support != null
         ? SupportOver(a.Support)
-        : a.Rim ? RimDepth(a, full)
+        : a.Rim || a.Stand ? RimDepth(a, full)
         : Math.Max(WaterSim.DepthAt(FxMath.V2(x, y - FrontProbeNear)), WaterSim.DepthAt(FxMath.V2(x, y - FrontProbeFar))) / full;
 
     // 床の縁の手すりの周りの水の深さ (単位): 絵の範囲を RimReach 広げた中の升の一番深い所。
@@ -173,6 +178,25 @@ internal static partial class PropSim
     // 人より手前の奥行き (頭上の重ね絵と同じ z) に置かれた物も、下の縁は床なので水面の板を付ける
     internal static bool RimArt(string sprite) => sprite is "weap_rail1" or "weap_rail2" or "weap_rail3"
         or "shields_rail1" or "shields_rail2" or "shields_rail3" or "shields_railtop";
+
+    // 頭上の重ね絵の奥行きに置かれているが、壁の面に付いている物 (監視カメラ)
+    private static bool WallHung(SpriteRenderer sr) => sr.sprite && sr.sprite.name.StartsWith("Cam_", StringComparison.Ordinal);
+
+    // 真下に床の画素が無い所に立つ物 (除染室のボタン = すぐ下が壁・通信室の机と生命維持室の配管 = 下が南の壁に隠れる)
+    private static bool Stands(string sprite) => sprite is "decon-button" or "comms_deskbot" or "pipe2";
+
+    // ジャングルの壁の塊 (大きさと奥行きがまちまちなので名前で拾う)。頭上に重なるかさは除く
+    private static bool Bush(SpriteRenderer sr) => sr.enabled && sr.sprite && sr.sprite.name.StartsWith("mushchunk_", StringComparison.Ordinal) && !FrontExcluded(sr.sprite.name);
+
+    // 水のタイルより奥にあるが、床マスクが床からも壁の面からも抜いている端末 (タイルの水が掛からないので自分の板が要る)
+    private static bool MaskHole(SpriteRenderer sr, string ship, HashSet<int> roomIds, HashSet<int> skip)
+    {
+        if (!FloorMask.CoverArt(sr, ship, roomIds) || skip.Contains(sr.transform.GetInstanceID()) || FloorMask.AlwaysFloor(ship, sr.sprite.name) || FrontExcluded(sr.sprite.name)) return false;
+        var b = sr.bounds;
+        Vector3 mn = b.min, mx = b.max;
+        var (floor, face) = FloorMask.Share(mn.x, mn.y, mx.x, mx.y);
+        return floor + face < 0.3f;
+    }
 
     // 試合の始めの準備 (TerrainWarm) から: 水が来る前に集めておく
     internal static void WarmFront()
@@ -207,7 +231,18 @@ internal static partial class PropSim
             if (!sr) continue;
             var tr = sr.transform;
             float z = tr.position.z;
-            if (z <= -FrontBandZ)
+            if (sr.sprite && sr.drawMode == SpriteDrawMode.Simple && !sr.name.StartsWith("Mrp", StringComparison.Ordinal) && DoorSprite(sr.sprite.name))
+            {
+                DoorFrontAdd(sr);
+                if (z <= -FrontBandZ && FloorMask.CoverArt(sr, shipName, roomIds) && !skip.Contains(tr.GetInstanceID()))
+                {
+                    var db = sr.bounds;
+                    Vector3 dmn = db.min, dmx = db.max;
+                    FrontOver.Add((sr, V4(dmn.x, dmn.y, dmx.x, dmx.y)));
+                }
+                continue;
+            }
+            if (z <= -FrontBandZ && !WallHung(sr))
             {
                 if (!FloorMask.CoverArt(sr, shipName, roomIds) || skip.Contains(tr.GetInstanceID())) continue;
                 var ob = sr.bounds;
@@ -218,7 +253,7 @@ internal static partial class PropSim
                     FrontArts.Add(new FrontArt { Sr = sr, Box = V4(omn.x, omn.y, omx.x, omx.y), Rim = true, Rail = RailOf(sr.sprite.name) });
                 continue;
             }
-            if (!FrontCover(sr, shipName, roomIds, skip)) continue;
+            if (!FrontCover(sr, shipName, roomIds, skip) && !WallHung(sr) && !Bush(sr) && !(consoles.Contains(tr.GetInstanceID()) && MaskHole(sr, shipName, roomIds, skip))) continue;
             // 並べて描く絵は網目と描く形が違い、大きく回した絵は列が縦にならない。少し傾けた絵 (ゴミ捨てのレバー 8°) は
             // 回していない物として測る (列の位置のずれは高さ × sin で 0.1 単位ほど)
             if (sr.drawMode != SpriteDrawMode.Simple) { tiled++; continue; }
@@ -228,7 +263,7 @@ internal static partial class PropSim
             if (sx < 1e-6f || sy < 1e-6f || MathF.Abs(m.m10) > FrontTiltMax * sx || MathF.Abs(m.m01) > FrontTiltMax * sy) { turned++; continue; }
             var b = sr.bounds;
             Vector3 mn = b.min, mx = b.max;
-            var a = new FrontArt { Sr = sr, Box = V4(mn.x, mn.y, mx.x, mx.y), Rim = RimArt(sr.sprite.name), Rail = RailOf(sr.sprite.name) };
+            var a = new FrontArt { Sr = sr, Box = V4(mn.x, mn.y, mx.x, mx.y), Rim = RimArt(sr.sprite.name), Rail = RailOf(sr.sprite.name), Stand = Stands(sr.sprite.name) };
             // 机の上に載るのは端末 (Console の絵)。床の影・壁の飾り・床の汚れは家具の足元に重なっても載ってはいない
             a.Support = consoles.Contains(tr.GetInstanceID()) ? SupportAt((mn.x + mx.x) * 0.5f, mn.y, null, (mx.x - mn.x) * 0.5f) : null;
             for (int i = 0; i < FrontGatePts; i++)
@@ -304,12 +339,11 @@ internal static partial class PropSim
         return skip;
     }
 
-    // 帯の外でも手前の絵にしない物 (頭上のケーブル・動く台・船外の印・扉の絵・中身の無い絵・Fungle のジャングルの壁の塊)。
-    // ジャングルの壁の塊は手前の茂みの網目に隠れるので、板を付けると影の中だけ水が這い上がって見える
+    // 帯の外でも手前の絵にしない物 (頭上のケーブル・動く台・船外の印・扉の絵・中身の無い絵・ジャングルの壁の塊のうち人の頭上に重なるかさ)
     private static bool FrontExcluded(string sprite) =>
         sprite is "ZiplineCable" or "platform_bottom" or "platformpropeller" or "gearcomb" or "hull_mark1" or "hull_mark2" or "blank" or "balconyDoor" or "door_vert"
         || sprite.StartsWith("ElectircalDoor", StringComparison.Ordinal) || sprite.StartsWith("doorside", StringComparison.Ordinal)
-        || sprite.StartsWith("mushchunk_", StringComparison.Ordinal);
+        || sprite.StartsWith("mushchunk_", StringComparison.Ordinal) && sprite.EndsWith("overlay", StringComparison.Ordinal);
 
     // 手前の絵 (水面の板を付け、床マスクで床から抜く絵) か。クルーと同じ奥行きの帯 (|z| < FrontBandZ) の絵と、
     // 帯より奥でも掛かる水のタイルより手前に描かれる絵 (壁の端末・壁の飾り・床に立つ機械。部屋の絵が z 1〜8 にあるので多い)。
@@ -340,7 +374,7 @@ internal static partial class PropSim
         if (MathF.Abs(fx) < 1e-6f || MathF.Abs(fy) < 1e-6f) return false;
         if (a.Rail != null && RailMake(a, sp, m, fx, fy, au, bu, av, bv)) return true;
         a.Rail = null;
-        if (a.Drawn) return false;
+        if (a.Drawn || a.Door) return false;
         bool down = fy < 0f;
         var bottom = MeshBase(sp.uv, sp.triangles, down, out var mr);
         if (bottom == null) return false;
@@ -364,7 +398,7 @@ internal static partial class PropSim
             float wy = m.m13 + fy * ((v - bv) / av);
             // 床マスクに載っていない物 (机の上・後から立てた物・頭上の扱いで作った床の縁の手すり) は床の線を探さない
             float fl = a.Rim ? m.m13 + fy * ((mr.z + top[c] / 255f * mr.w - bv) / av) - RimH
-                : a.Support != null || a.Placed ? wy : FloorMask.FloorLine(wx, wy, Math.Max(yTop - wy, 0f), FrontFaceMax);
+                : a.Support != null || a.Placed || a.Stand ? wy : FloorMask.FloorLine(wx, wy, Math.Max(yTop - wy, 0f), FrontFaceMax);
             a.ColX[c] = wx;
             a.ColY[c] = fl;
             vs[c] = float.NaN;
@@ -421,7 +455,7 @@ internal static partial class PropSim
     }
 
     // 床から浮いて下に台や柱がある絵 (武器庫の的の画面)。真下の床を列ごとに探すと、台やレバーに隠れた列だけ床が遠くなり、水際が四角く欠ける
-    private static bool Hovers(string sprite) => sprite.StartsWith("Mainframe-weaponmainframe", StringComparison.Ordinal);
+    private static bool Hovers(string sprite) => sprite is "samplejars" || sprite.StartsWith("Mainframe-weaponmainframe", StringComparison.Ordinal);
 
     // 床の線を、列ごとの値に最も合う 1 本の直線にそろえる (傾き = 2 点の傾きの真ん中の値・高さ = 残りの真ん中の値)
     private static void Level(FrontArt a, float[] vs, float my, float fy, float av, float bv, ref float vLo, ref float vHi)
@@ -458,7 +492,7 @@ internal static partial class PropSim
         OccSrs.Clear();
         foreach (var f in FrontArts)
         {
-            if (f == a || f.Failed || f.Off) continue;
+            if (f == a || f.Failed || f.Off || f.Door && f.Rail == null) continue;
             var sr = f.Sr;
             var q = f.Box;
             if (!sr || q.z <= r.x || q.x >= r.z || q.w <= r.y || q.y >= r.w) continue;
@@ -643,6 +677,7 @@ internal static partial class PropSim
         }
         RailClear();
         FrontArts.Clear();
+        DoorFronts.Clear();
         FrontOver.Clear();
         _frontGen = -1;
     }
