@@ -32,8 +32,10 @@ internal static class CrewTraits
     internal static void Set(byte id, Trait t, Func<bool> on)
     {
         Bind();
-        if (On[(int)t][id] == null) _count++;
-        On[(int)t][id] = on;
+        var was = On[(int)t][id];
+        if (was == null) _count++;
+        // 役職とアドオンの両方が同じ特性を付けることがある。片方が外れても、もう片方の分は残す
+        On[(int)t][id] = was == null ? on : () => on() || was();
     }
 
     internal static bool Has(byte id, Trait t)
