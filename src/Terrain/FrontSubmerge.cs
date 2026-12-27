@@ -22,7 +22,7 @@ internal static partial class PropSim
     private const long FrontCheckMs = 1000;   // 出している板の絵がまだ描かれているかを見る間隔
     private const float FrontTiltMax = 0.2f;  // 回転の sin がこれ以下の絵は回していない物として板を作る (約 11°)
     private const float FrontDrawn = 0.25f;   // 板が描く絵の不透明度 (床マスクを作る道具が絵の画素を床から抜く閾値と同じ)
-    private const float RimH = 0.22f;         // 床の縁の手すりの横棒の上から柱の足 (床) までの高さ (武器庫・シールドの手すりの絵で約 22 画素)
+    private const float RimH = 0.264f;        // 床の縁の手すりの横棒の上から柱の足 (床) までの高さ (武器庫・シールドの手すりの絵で 22 画素 × 拡大 1.2)
     private const float RimReach = 0.3f;      // 床の縁の手すりの水位を見る範囲 (絵の範囲から広げる幅)
 
     private sealed class FrontArt
@@ -167,7 +167,7 @@ internal static partial class PropSim
 
     // 床下の穴の縁に立つ手すり (Skeld の武器庫とシールド)。床マスクの床の線は穴の底を指すので使わない。
     // 人より手前の奥行き (頭上の重ね絵と同じ z) に置かれた物も、下の縁は床なので水面の板を付ける
-    private static bool RimArt(string sprite) => sprite is "weap_rail1" or "weap_rail2" or "weap_rail3"
+    internal static bool RimArt(string sprite) => sprite is "weap_rail1" or "weap_rail2" or "weap_rail3"
         or "shields_rail1" or "shields_rail2" or "shields_rail3" or "shields_railtop";
 
     // 試合の始めの準備 (TerrainWarm) から: 水が来る前に集めておく
