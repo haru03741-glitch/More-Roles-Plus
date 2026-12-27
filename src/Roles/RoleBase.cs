@@ -71,6 +71,9 @@ public abstract class RoleBase : Assignable
     // 本編のどの役職の上に乗るか (ベントを使うなら Engineer など)。既定はクルー / インポスター
     public virtual RoleTypes BaseRole => Team == Team.Impostor ? RoleTypes.Impostor : RoleTypes.Crewmate;
 
+    // 全員の端末で: 試合の途中で別の役職に替わる直前 (next = 替わる先。null なら役職が外れる)。替わった先の OnAssigned が読む印はここで付ける
+    internal virtual void OnReplacing(RoleBase next) { }
+
     // ベントを使えるか (null = 本編の役職のまま)。インポスターの役職で false にすると使えなくなり、クルーの役職で true にすると
     // インポスターと同じように (待ち時間無しで) 使える。設定値だけから決める
     public virtual bool? CanVent => Madden && Crew.Madmate.Vent ? true : null;

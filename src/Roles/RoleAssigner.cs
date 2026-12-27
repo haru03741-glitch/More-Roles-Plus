@@ -107,6 +107,7 @@ public static class RoleState
             var ap = Options.Registry.Addons.Find(x => x.Id == a.Id);
             if (ap != null && ap.StaysWith(proto)) addonProtos.Add(ap);
         }
+        old?.OnReplacing(proto);
         Leave(p, proto is { CanKill: true });
         if (proto == null) AssignAddonsOnly(p, addonProtos);
         else Assign(p, proto, addonProtos);

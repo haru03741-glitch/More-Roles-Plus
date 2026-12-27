@@ -20,6 +20,8 @@ public sealed class Sidekick : RoleBase
 
     public override bool? CanVent => Vent;
 
+    internal override void OnReplacing(RoleBase next) { if (next is Jackal) Jackal.NotePromoted(PlayerId); }
+
     private void OnMurdered(PlayerMurderedEvent e) => Jackal.PromoteIfLeaderless();
 
     private void OnMeetingEnd(MeetingEndEvent e) => Jackal.PromoteIfLeaderless();

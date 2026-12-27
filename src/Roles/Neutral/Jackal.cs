@@ -74,18 +74,24 @@ public sealed class Jackal : RoleBase
     public override string NameMark(PlayerControl seen) =>
         seen.PlayerId != PlayerId && InPack(seen) ? $"<color={PackColor}>◆</color>" : null;
 
-    // 生きているジャッカルがいなければ、生きているサイドキックをジャッカルに上げる。全員の端末で呼ぶ (Change はホストだけが配る)
+    // 全員の端末で: 上がった印を付ける。倒れた出来事の中で付けると、ホストでは倒れた知らせより先に役職の知らせが出るので、
+    // ほかの端末では印の無いまま OnAssigned が走り、使えないボタンが出る
+    internal static void NotePromoted(byte up)
+    {
+        if (Promoted.Count == 0) RoleState.Match.OnRelease(Promoted.Clear);
+        if (Promoted.Add(up)) Rewind.Undo(_ => Promoted.Remove(up));
+    }
+
+    // 生きているジャッカルがいなければ、生きているサイドキックをジャッカルに上げる (決めて配るのはホスト)
     internal static void PromoteIfLeaderless()
     {
+        if (!AmongUsClient.Instance.AmHost) return;
         foreach (var r in RoleState.All)
             if (r is Jackal && PortKit.Counted(r.Player)) return; // 囚われのジャッカルは戻るので、いる扱い
         foreach (var r in RoleState.All)
         {
             if (r is not Sidekick || !PortKit.Alive(r.Player)) continue;
-            if (Promoted.Count == 0) RoleState.Match.OnRelease(Promoted.Clear);
-            byte up = r.PlayerId;
-            if (Promoted.Add(up)) Rewind.Undo(_ => Promoted.Remove(up));
-            if (AmongUsClient.Instance.AmHost) RoleState.Change(r.Player, RoleState.Proto<Jackal>());
+            RoleState.Change(r.Player, RoleState.Proto<Jackal>());
             return; // 上げるのは 1 人だけ
         }
     }
