@@ -28,6 +28,7 @@
 //   落ちた後も地の色は B の深さの水たまりの色を主にする (水たまりと滝の色がそろう)。噴き出し (A = 1・B = 0) は割合 0。
 //   頂点の色の RGB を掛ける (船の水は白。暗い別の空間では、そこの灯りの色を渡す)。
 // _Mode = 4 (崖の水): 厚み・白さ・岩の濡れ・水の割合の絵から、水たまりと同じ色の作りで塗る。
+// _Mode = 5 (床下の穴の水): 4 と同じ値に、溜まった水の印を足した絵。
 // 影の中の写し (_ShadowOnly = 1) は影の板の手前にあって家具より手前になるので、_FrontOn の時は _FrontMask (水より手前の家具の絵の形) の所を抜く。
 //   _Flow (xy = 流れの向き) に沿って伸びる筋を流し、筋の明るい所と泡は白、それ以外は透けた水色。
 Shader "MRP/Water"
@@ -539,10 +540,29 @@ Shader "MRP/Water"
                 return c * i.color;
             }
 
+            // 床下の穴の水 (native/src/water_pit.cpp が描く値): B の上半分 = 溜まった水。残りは崖の水と同じ
+            fixed4 Pit(v2f i)
+            {
+                float4 d = tex2D(_MainTex, i.uv);
+                float t = _Time.y, murk, pool = smoothstep(0.55, 0.8, d.b), rock = saturate(d.b * 8.0) * (1.0 - pool);
+                fixed4 w = Tint(i.world, d.r * 0.8, murk);
+                float n = tex2D(_Noise, float2(i.world.x * 2.4, i.world.y * 0.35 + t * 0.9)).r * 0.6 + tex2D(_Noise, float2(i.world.x * 5.5 + 0.4, i.world.y * 0.7 + t * 1.5)).r * 0.4;
+                float cov = smoothstep(n * 0.6 - 0.1, n * 0.6 + 0.3, d.a);
+                float f1 = tex2D(_Noise, i.world * float2(0.55, 0.95) + t * float2(0.03, -0.02)).r, f2 = tex2D(_Noise, i.world * float2(1.3, 2.2) - t * float2(0.04, 0.03)).r;
+                float drift = smoothstep(0.62 - d.g * 0.5, 0.86 - d.g * 0.5, f1 * 0.6 + f2 * 0.4), lines = 0.55 + 0.75 * n;
+                float white = saturate(d.g * lerp(lines, drift * 0.9 + lines * 0.15, pool));
+                w.rgb = lerp(w.rgb, float3(0.84, 0.93, 1.0), white * 0.85);
+                w.a = saturate(max(w.a, 0.42 * rock) + white * 0.45) * lerp(cov * saturate(rock + white), 1.0, pool);
+                float under = 0.3 * rock * (1.0 - w.a), a = w.a + under;
+                fixed4 c = fixed4((w.rgb * w.a + float3(0.15, 0.13, 0.23) * under) / max(a, 1e-3), a);
+                return c * i.color;
+            }
+
             fixed4 frag(v2f i) : SV_Target
             {
                 fixed4 c;
-                if (_Mode > 3.5) c = Cliff(i);
+                if (_Mode > 4.5) c = Pit(i);
+                else if (_Mode > 3.5) c = Cliff(i);
                 else if (_Mode > 2.5) c = Submerge(i);
                 else if (_Mode > 1.5) c = Wade(i);
                 else

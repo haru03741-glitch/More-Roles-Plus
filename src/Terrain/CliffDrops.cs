@@ -86,6 +86,7 @@ internal static unsafe class CliffDrops
     private static bool _ready, _shown, _seen;
     private static long _last, _ticks, _runs, _worst;
     private static Texture2D _tex;
+    private static Sprite _sp;
     private static SpriteRenderer _sr, _dark;  // _dark = 視界の外 (影の中) に出す写し
     private static Material _mat;
     private static AudioSource _src;
@@ -224,7 +225,12 @@ internal static unsafe class CliffDrops
         if (k == null || !k.Ready) return;
         if (_gen != GameClock.TerrainGen) { Clear(); return; }
         if (_n == 0 && Lips.Count == 0 && _dry <= 0f && !_shown) { _last = 0; return; }
-        if (RewindPlayback.Active) { _last = 0; return; }
+        if (RewindPlayback.Active)
+        {
+            _last = 0;
+            if (_vol > 0 && _src) { _vol = 0; _src.volume = 0f; }
+            return;
+        }
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         float dt = _last == 0 ? 0f : FxMath.Min((float)((now - _last) / (double)System.Diagnostics.Stopwatch.Frequency), 0.1f);
         _last = now;
@@ -294,6 +300,7 @@ internal static unsafe class CliffDrops
         _tex = new Texture2D(k.W, k.H, TextureFormat.RGBA32, false) { name = "MrpCliff", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
         var sp = Sprite.Create(_tex, new Rect(0, 0, k.W, k.H), Vector2.zero, Ppu, 0, SpriteMeshType.FullRect);
         sp.name = "MrpCliff";
+        _sp = sp;
         var go = FxRoot.New("MrpCliff");
         // 縁と着地の床のうち一番手前よりわずかに手前 (崖の面の上に見える)。屋外の縁は遠くの絵の奥行きを拾うので上限を置く
         float z = 0.12f;
@@ -489,13 +496,10 @@ internal static unsafe class CliffDrops
         while (_busy) Thread.Yield();
         _n = 0; _ready = false; _shown = false; _dry = 0f; _floor = 0f; _perSec = 0f; _want = 0f; _last = 0;
         Lips.Clear();
-        if (_sr)
-        {
-            if (_sr.sprite) UnityEngine.Object.Destroy(_sr.sprite);
-            UnityEngine.Object.Destroy(_sr.gameObject);
-        }
+        if (_sp) UnityEngine.Object.Destroy(_sp);
+        if (_sr) UnityEngine.Object.Destroy(_sr.gameObject);
         if (_tex) UnityEngine.Object.Destroy(_tex);
-        _sr = null; _dark = null; _tex = null; _src = null; _vol = -1;
+        _sp = null; _sr = null; _dark = null; _tex = null; _src = null; _vol = -1;
     }
 
     internal static string Describe()

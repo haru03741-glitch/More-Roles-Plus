@@ -106,7 +106,7 @@ internal static class WaterFall
             try { FinishJobs(); }
             catch (Exception e) { Plugin.Logger.LogError($"[WaterFall] job: {e}"); Clear(); }
         }
-        try { TickCore(); CliffDrops.Tick(); }
+        try { TickCore(); CliffDrops.Tick(); PitDrops.Tick(); }
         catch (Exception e) { Plugin.Logger.LogError($"[WaterFall] {e}"); Clear(); }
     }
 
@@ -114,6 +114,7 @@ internal static class WaterFall
     {
         if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Clear(); }
         CliffDrops.Prepare();
+        PitDrops.Prepare();
         var falls = WaterSim.Falls;
         if (falls.Count == 0 && Edges.Count == 0) { _lastMs = 0; return; }
         if (!WaterSim.Ready) { Clear(); return; }
@@ -617,6 +618,7 @@ internal static class WaterFall
     internal static void Clear()
     {
         CliffDrops.Clear();
+        PitDrops.Clear();
         WaterSim.EnsureIdle(); // 作業スレッドが升の配列に描いている間は片づけない
         _jobState = 0;
         JobError = null;

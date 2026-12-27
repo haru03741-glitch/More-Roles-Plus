@@ -15,7 +15,7 @@ internal static class ShadowView
     private static int _shipGen = -1;
     private static bool _ok;
     private static float _z;
-    private static Material _floor, _flame, _water, _sunk, _cliff;
+    private static Material _floor, _flame, _water, _sunk, _cliff, _pit;
     private static RenderTexture _rt;
     private static Camera _cam;
     private static long _checkAt;
@@ -92,6 +92,14 @@ internal static class ShadowView
         {
             if (_cliff == null && (_cliff = Shadowed(MrpBundle.WaterMaterial, 0.7f)) != null) _cliff.SetFloat("_Mode", 4f);
             return _cliff;
+        }
+    }
+    internal static Material Pit // 床下の穴の水
+    {
+        get
+        {
+            if (_pit == null && (_pit = Shadowed(MrpBundle.WaterMaterial, 0.7f)) != null) _pit.SetFloat("_Mode", 5f);
+            return _pit;
         }
     }
     internal static Material Sunk(Material src) => _sunk ??= Shadowed(src, 0.7f); // 沈んだ家具の水面 (水と同じ濃さ)

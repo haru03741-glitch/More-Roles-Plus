@@ -14,13 +14,22 @@ internal static partial class WaterSim
 
     internal static void Register()
     {
-        TestBridge.Register("water", "[reset | prebase on|off | sweep start|check | spikes [ms|off] | flood [depth] | pour x y r [depth] | inflow x y [秒 (0=止まらない)] [速さ 0..1] | cell x0 x1 y | tile x y [up|dump] | tilez | fallsat x y [r] | cliff [on|off] | glow [on|off] | show [r] | hide] 水の計算 (show = 自分の周りに判定を色で重ねる: 赤 = 水の升が閉じている・橙 = 歩けない所・黄 = 家具で水を見せない所): 刻み・遅れ・指紋・量 (reset = 水を全部消す)", (args, reply) =>
+        TestBridge.Register("water", "[reset | prebase on|off | sweep start|check | spikes [ms|off] | flood [depth] | pour x y r [depth] | inflow x y [秒 (0=止まらない)] [速さ 0..1] | cell x0 x1 y | tile x y [up|dump] | tilez | fallsat x y [r] | cliff [on|off] | pit [on|off|水位] | glow [on|off] | show [r] | hide] 水の計算 (show = 自分の周りに判定を色で重ねる: 赤 = 水の升が閉じている・橙 = 歩けない所・黄 = 家具で水を見せない所): 刻み・遅れ・指紋・量 (reset = 水を全部消す)", (args, reply) =>
         {
             string a = args.Trim();
             // 預けた刻みを終わらせてから (確認用の操作は水の配列を直に読み書きする)
             TerrainStep.Settle();
             if (a == "reset") Reset();
             if (a.StartsWith("cliff")) { CliffDrops.Enabled = !a.EndsWith("off"); if (!CliffDrops.Enabled) CliffDrops.Clear(); reply($"OK water cliff {CliffDrops.Enabled} {CliffDrops.Describe()}"); return; }
+            if (a.StartsWith("pit"))
+            {
+                if (a.EndsWith("off")) { PitDrops.Enabled = false; PitDrops.Clear(); }
+                else if (a.EndsWith("on")) PitDrops.Enabled = true;
+                else if (float.TryParse(a[3..], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float lv)) PitDrops.SetLevel(lv);
+                else if (a != "pit") { reply($"ERR water pit [on|off|水位]: {a}"); return; }
+                reply($"OK water pit {PitDrops.Enabled} {PitDrops.Describe()}");
+                return;
+            }
             if (a.StartsWith("glow")) { SeaGlow.Strength = a.EndsWith("off") ? 0f : 1f; SeaGlow.Bind(); reply($"OK water glow {SeaGlow.Strength}"); return; }
             if (RunSubcommand(a, reply)) return;
             if (!_ready) { reply($"OK water off {GameClock.Describe()}"); return; }

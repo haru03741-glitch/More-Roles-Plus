@@ -45,6 +45,7 @@ internal static partial class WaterSim
             if (s == null) TerrainRewind.NoteMissing(TerrainRewind.Sim.Water, target);
             RewindLoad(s, _step - at, at);
             Rewound.DropAfter(at);
+            PitDrops.NoteRewind(s == null ? 0 : at);
         }
         if (_step % TerrainRewind.Every != 0) return;
         long t0 = TerrainRewind.SaveBegin();
