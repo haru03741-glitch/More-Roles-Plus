@@ -16,6 +16,7 @@ internal static class IronPlate
     internal const float RubbleReach = 1.5f;   // 足元からこの距離以内の瓦礫を使う
     internal const float HoleReach = 3f;       // 足元からこの距離以内の穴をふさぐ
     private const float CoverNear = 0.9f;      // 穴の点からこの距離以内に向きの揃った鉄板があればふさがっている
+    private const float CoverEnd = 0.15f;      // 片側が扉などで止まった板は、穴の点が板の端の際に来る。端からこの長さまでは同じ穴
     private const float CoverDot = 0.8f;
     private const float MinFace = 0.3f;        // これより短い切り口は穴に数えない
     private const float BodyLift = 0.4f;       // 刀の当たりの中心を足元から上げる高さ (板の面の中ほど)
@@ -91,7 +92,7 @@ internal static class IronPlate
             // 穴の点が板の長さの範囲の横 (壁の厚みほどの距離まで) にあれば覆われている。板の端の先の穴は別の穴
             float dx = at.x - p.C.x, dy = at.y - p.C.y;
             float u = dx * p.T.x + dy * p.T.y, v = -dx * p.T.y + dy * p.T.x;
-            if (MathF.Abs(u) <= p.Len * 0.5f && MathF.Abs(v) <= CoverNear) return true;
+            if (MathF.Abs(u) <= p.Len * 0.5f + CoverEnd && MathF.Abs(v) <= CoverNear) return true;
         }
         return false;
     }
