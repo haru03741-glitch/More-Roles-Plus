@@ -111,7 +111,7 @@ internal static class SelectSpawn
             names[i] = RoomName(world);
         }
         mg.Locations = one ? Repeat(locs[0], mg.LocationButtons.Length) : locs;
-        mg.Begin(null);
+        BeginAlone(mg);
         if (one) KeepOne(mg);
         var hud = Vanilla.Hud;
         // 本編の SetHudActive(bool) は自分の役職を読むので、役職が付く前 (試合の始まりの直後) には呼ばない
@@ -135,6 +135,33 @@ internal static class SelectSpawn
         }
         Plugin.Logger.LogInfo($"select spawn: opened with {count} rooms ({string.Join(", ", names)}) hidden=0x{_hiddenLayers:X}");
     }
+
+    // 本編の画面は開く時に、ダミーと切断した人を除く全員の体を、この端末の中だけで湧く前の待ち場所 (-25, 40) へ移す。
+    // そのままだと、画面の出ない人 (死んだ人・Android の人) と先に選び終えた人が、動くまで待ち場所に残って見える。
+    // 開く間だけダミーの印を立てて他の人を外し、待ち場所へ移るのは開いた本人が自分の分だけを全員へ配る
+    private static void BeginAlone(SpawnInMinigame mg)
+    {
+        Kept.Clear();
+        try
+        {
+            foreach (var p in PlayerControl.AllPlayerControls)
+            {
+                if (!p || p.AmOwner || p.isDummy) continue;
+                p.isDummy = true;
+                Kept.Add(p);
+            }
+            mg.Begin(null);
+            var lp = PlayerControl.LocalPlayer;
+            if (lp) Net.Teleport.Self(lp.transform.position);
+        }
+        finally
+        {
+            foreach (var p in Kept) if (p) p.isDummy = false;
+            Kept.Clear();
+        }
+    }
+
+    private static readonly List<PlayerControl> Kept = new();
 
     // 本編はボタンの数だけ場所を並べる (足りないと止まる) ので、同じ場所をボタンの数だけ渡す
     internal static SpawnInMinigame.SpawnLocation[] Repeat(SpawnInMinigame.SpawnLocation loc, int n)
