@@ -265,6 +265,9 @@ internal static partial class DuelTumble
     // 吹っ飛んでいる (歩きのアニメと向きの変更・攻撃と回避を止める)
     internal static bool Busy(byte id) => _live > 0 && States[id] is { Mode: Mode.Launch or Mode.Drag };
 
+    // 倒れていて自分では動けない (吹っ飛び・引きずり・転倒)
+    internal static bool Down(byte id) => Busy(id) || (_live > 0 && States[id] is { Mode: Mode.Trip } && Velocity(id, out _));
+
     // 体の絵を動かしている (のけぞり・吹っ飛び・転がり・転倒のどれか)。他の演出はこの間は体に触らない
     internal static bool Posing(byte id) => _live > 0 && States[id] is { } s && s.Mode != Mode.None;
 

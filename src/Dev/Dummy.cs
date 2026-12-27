@@ -137,6 +137,7 @@ internal static class Dummy
     public static string Kill(PlayerControl dummy, PlayerControl target)
     {
         if (!dummy || dummy.Data == null || dummy.Data.IsDead) return "dead";
+        if (Rules.VanillaTweaks.Shielded(target)) return "shield"; // 人は押す側で止まる (KillButtonClickPatch)
         if (Roles.KillAbility.UsesFor(dummy)) return Roles.KillAbility.TryKill(dummy, target);
         if (!dummy.Data.Role || !dummy.Data.Role.IsImpostor) return "role";
         dummy.CmdCheckMurder(target);

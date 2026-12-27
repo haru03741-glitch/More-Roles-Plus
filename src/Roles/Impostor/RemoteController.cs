@@ -478,6 +478,7 @@ public sealed class RemoteController : RoleBase
         _target.Value = 255;
         TargetCall.SendAs(Player, 255);
         Player.SetKillTimer(GameOptionsManager.Instance.CurrentGameOptions.GetFloat(AmongUs.GameOptions.FloatOptionNames.KillCooldown));
+        Dev.DummyBrain.HoldKill(Player);
     }
 
     // 操作している端末だけ: 操っている人のまわりも見える (本編の視界の切り抜きをその人に付ける) のと、

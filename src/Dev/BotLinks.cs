@@ -46,6 +46,19 @@ internal static class BotLinks
         return Links;
     }
 
+    private static readonly List<Link> Usable = new();
+
+    // その人が使えるつなぎだけ (設定で止めているジップラインはホストが断るので、道に入れると手前で頼み続けて動けなくなる)
+    internal static List<Link> For(PlayerControl pc)
+    {
+        var all = All();
+        if (!Rules.MapRules.ZiplineRules) return all;
+        Usable.Clear();
+        foreach (var l in all)
+            if (!l.Zip || !Rules.MapGimmicks.ZiplineBlocked(pc.Data, l.Zip.atTop)) Usable.Add(l);
+        return Usable;
+    }
+
     private static Vector2 At(Component c)
     {
         Vector3 p = c.transform.position;

@@ -352,6 +352,9 @@ internal static class Battle
     // 自分の端末: 戦いが始まった瞬間に倒されないよう、キルの待ち時間を入れ直す (今の待ちの方が長ければそのまま)
     private static void RestartKillWait(bool abyssToo = false)
     {
+        // ホストが動かすボットの分
+        foreach (var bot in Dev.Dummy.All)
+            if (PortKit.Alive(bot) && (abyssToo || bot.PlayerId != AbyssId)) Dev.DummyBrain.HoldKill(bot, Mathf.Min(KillAbility.CooldownOf(bot), KillGraceMax));
         var lp = PlayerControl.LocalPlayer;
         if (!PortKit.Alive(lp) || (!abyssToo && lp.PlayerId == AbyssId) || !GameManager.Instance || GameManager.Instance.LogicOptions == null) return;
         float sec = Mathf.Min(GameManager.Instance.LogicOptions.GetKillCooldown(), KillGraceMax);

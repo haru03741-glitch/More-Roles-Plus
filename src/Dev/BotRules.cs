@@ -24,4 +24,42 @@ internal static class BotRules
             if (pva && pva.PlayerId.Value == bot.PlayerId) return !pva.AmDead && !pva.DidVote;
         return false;
     }
+
+    // ---- 動ける・狙える ----
+
+    // 人なら体が動かない間か。動けない印 (CanMove) は本人の端末にしか付かないので、持ち主のいないボットは出来事の側から見る
+    internal static bool Held(PlayerControl bot)
+    {
+        byte id = bot.PlayerId;
+        return Dummy.Held(id) || FilmKit.On                                    // 全員に映像を見せている
+            || DuelTumble.Down(id)                                             // 吹っ飛ばされた・倒れている
+            || Fx.CrewFlip.ClipOf(id) == "dodge"                               // 瓦礫を避けて伏せている
+            || RoleState.Of(id) is Roles.Impostor.Abyss { Planted: true };     // 儀式の間と、化物になっている間の抜け殻
+    }
+
+    // 味方と分かっている相手か (インポスター同士・同じ第三陣営・恋人)。人は名前の色や印で分かるので、狙いも投票もしない
+    internal static bool Mates(PlayerControl a, PlayerControl b)
+    {
+        if (SuddenDeath.Active) return false; // 全員が敵
+        if (PortKit.IsImpostor(a) && PortKit.IsImpostor(b)) return true;
+        string faction = RoleState.Of(a)?.Faction;
+        if (faction != null && faction == RoleState.Of(b)?.Faction) return true;
+        return AddonGroups.PartnerOf(a.PlayerId) == b.PlayerId;
+    }
+
+    // 近くにいれば見える、味方でない人か
+    internal static bool Foe(PlayerControl bot, PlayerControl p) =>
+        p && p != bot && PortKit.Alive(p) && !p.inVent && !Mates(bot, p);
+
+    // そのボットの立場の人から見えない相手か (透明・インポスター以外から見えない役職やアドオン)
+    internal static bool Unseen(PlayerControl bot, PlayerControl p) =>
+        Cloak.IsOn(p.PlayerId) || (UchuKit.Hidden.IsOn(p.PlayerId) && !PortKit.IsImpostor(bot));
+
+    // 人のキルボタンや能力ボタンで狙える相手か (距離と壁は別に見る)
+    internal static bool CanAim(PlayerControl bot, PlayerControl p) => Foe(bot, p) && !p.inMovingPlat && !Unseen(bot, p);
+
+    // ---- タスク ----
+
+    // その部屋の台が根で塞がれていて使えないか (Console.CanUse で人を止めているのと同じ)
+    internal static bool RoomShut(SystemTypes room) => SiteRoots.Blocks(room) || BattleBlight.BlocksRoom(room);
 }

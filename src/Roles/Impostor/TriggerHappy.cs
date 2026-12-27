@@ -119,7 +119,7 @@ public sealed partial class TriggerHappy : RoleBase
                 if (!Player.CanMove) return false;
                 StateCall.SendAs(Player, true);
                 SetActive(true);
-                if (SyncKillCooldown) Player.SetKillTimer(GameManager.Instance.LogicOptions.GetKillCooldown());
+                SyncKill();
                 return true;
             },
             OnEnd = () =>
@@ -265,7 +265,7 @@ public sealed partial class TriggerHappy : RoleBase
             {
                 Flush(false);
                 _batchTimer = 0f;
-                if (SyncKillCooldown) Player.SetKillTimer(GameManager.Instance.LogicOptions.GetKillCooldown());
+                SyncKill();
             }
         }
         if (_gun != null)
@@ -273,6 +273,14 @@ public sealed partial class TriggerHappy : RoleBase
             _gun.Angle = _angle;
             _gun.Hidden = vent;
         }
+    }
+
+    // 撃っている間はキルの待ち時間を満タンに保つ (設定)
+    private void SyncKill()
+    {
+        if (!SyncKillCooldown) return;
+        Player.SetKillTimer(GameManager.Instance.LogicOptions.GetKillCooldown());
+        Dev.DummyBrain.HoldKill(Player);
     }
 
     // 自分の端末で: 1 発撃つ (前の弾との間にもう 1 発足して弾幕を詰める)

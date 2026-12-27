@@ -215,7 +215,7 @@ internal static class DuelBot
             if (!pc || pc.Data == null || pc.Data.IsDead || pc.Data.Disconnected || !pc.MyPhysics) { Gone.Add(b.Id); continue; }
             // 吹っ飛ばされている間は体の速さを DuelTumble に任せ、考えるのも止める
             if (DuelTumble.Busy(b.Id)) continue;
-            if (Dummy.Held(b.Id)) { Dummy.StopWalk(pc); continue; }
+            if (BotRules.Held(pc)) { Dummy.StopWalk(pc); continue; }
             // 踏み込み・回避の飛び退きの間は向きと速さを毎フレーム書く
             if (now < b.DodgeUntil)
             {

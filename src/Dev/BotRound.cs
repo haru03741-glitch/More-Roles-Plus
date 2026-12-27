@@ -32,6 +32,10 @@ internal static class BotRound
     // キルが通った (本人のキルボタンと同じく設定の秒から数え直す)
     internal static void Killed(byte id) => KillAt[id] = Time.time + KillAbility.CooldownOf(PortKit.ById(id));
 
+    // キルの待ち時間を seconds 秒から数え直す (今の待ちの方が長ければそのまま)
+    internal static void HoldKill(byte id, float seconds) =>
+        KillAt[id] = Math.Max(KillAt.TryGetValue(id, out float t) ? t : 0f, Time.time + seconds);
+
     // BotPlay.Tick から (ホストで試合中だけ)
     internal static void Tick(IEnumerable<byte> bots)
     {

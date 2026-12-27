@@ -188,6 +188,7 @@ public static class PortKit
     public static void HostBlocked(PlayerControl killer, PlayerControl target)
     {
         if (!AmHost || !killer || !target) return;
+        Dev.DummyBrain.HoldKill(killer);
         BlockedCall.Send((killer.PlayerId, target.PlayerId));
         OnBlocked(killer.PlayerId, target.PlayerId);
     }

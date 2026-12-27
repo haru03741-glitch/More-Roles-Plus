@@ -171,7 +171,9 @@ public sealed class RocketLauncher : RoleBase
         var m = (_held, start, dir);
         ShotCall.SendAs(Player, m);
         StartShot(Player, m.Item1, m.Item2, m.Item3);
-        if (CanUseNormalKill) Player.SetKillTimer(GameOptionsManager.Instance.CurrentGameOptions.GetFloat(AmongUs.GameOptions.FloatOptionNames.KillCooldown));
+        if (!CanUseNormalKill) return;
+        Player.SetKillTimer(GameOptionsManager.Instance.CurrentGameOptions.GetFloat(AmongUs.GameOptions.FloatOptionNames.KillCooldown));
+        Dev.DummyBrain.HoldKill(Player);
     }
 
     private static void Grab(PlayerControl user, byte target)

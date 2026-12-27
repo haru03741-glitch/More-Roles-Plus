@@ -116,6 +116,9 @@ public static class UchuKit
             All[id] = new Entry { On = on, SelfSees = selfSees };
         }
 
+        // その人が今、インポスター以外から見えないか (どの端末でも同じ答え)
+        public static bool IsOn(byte id) => All.Count > 0 && All.TryGetValue(id, out var e) && SafeOn(e);
+
         public static bool IsHiddenFromMe(byte id) => All.TryGetValue(id, out var e) && e.Gone;
 
         // この端末で見えている体の濃さ (消していなければ 1)。手に持つ物を体と同じだけ薄くする

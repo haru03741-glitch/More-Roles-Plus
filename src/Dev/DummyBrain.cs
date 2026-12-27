@@ -31,11 +31,12 @@ internal static class DummyBrain
         public bool HasGoal, Working, Voted, Boarding;
         public int NoPath;      // 乗り込む所への道が続けて無かった回数
         public uint TaskId;
+        public SystemTypes Room; // 向かっている台の部屋
+        public long KillRetryMs; // キルを断られた後、次に試すまで
         public bool TaskIsReal;
     }
 
     private static readonly Dictionary<byte, Mind> Minds = new();
-    private static readonly Dictionary<byte, byte> KilledBy = new();   // ダミーが殺した人 → 殺したダミー (自分が殺した死体は通報しない)
     private static readonly List<DeadBody> Bodies = new();
     private static readonly List<float> Xs = new(), Ys = new();
     private static readonly System.Random Rng = new();
@@ -44,7 +45,7 @@ internal static class DummyBrain
     private static int _gen = -1;
 
     // 端末の位置 (タスクの種類ごと)。船ごとに 1 回作る
-    private static readonly Dictionary<int, List<Vector2>> Consoles = new();
+    private static readonly Dictionary<int, List<(Vector2 at, SystemTypes room)>> Consoles = new();
     private static readonly List<Vector2> AnyConsole = new();
 
     public static void Tick()
@@ -88,7 +89,7 @@ internal static class DummyBrain
             var pc = all[i];
             if (!pc || pc.Data == null || pc.Data.IsDead || pc.Data.Disconnected || pc == DummyPilot.Possessed) continue;
             if (Roles.DuelBot.Has(pc.PlayerId)) continue; // 練習の相手は自分で動く
-            if (Dummy.Held(pc.PlayerId))
+            if (BotRules.Held(pc))
             {
                 // 向かっていた先は捨てる (残すと、放された所を着いた所と数えてタスクを終える)
                 if (Minds.TryGetValue(pc.PlayerId, out var held)) held.HasGoal = held.Working = false;
@@ -124,7 +125,7 @@ internal static class DummyBrain
         if (Dummy.TakeStuck(pc.PlayerId) && !OpenDoor(pos) && StepAside(pc, pos)) return;
         // 家具と閉じた扉をよけて歩く → 除染室・はしごなども使う → 壁だけを見た道で行けるところまで行く、の順
         BotLinks.Link via = null;
-        var links = BotLinks.All();
+        var links = BotLinks.For(pc);
         if (!DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys, solid: true)
             && !DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys, true, links, out via)
             && !DummyNav.Path(pos.x, pos.y, at.x, at.y, Xs, Ys)
@@ -183,10 +184,11 @@ internal static class DummyBrain
         bool killer = IsKiller(pc);
 
         // 死体の通報 (かくれんぼには通報も会議も無い。会議の無い設定では断られ続けて死体の横で止まるので、しない)
-        for (int i = 0; Options.GameModeSwitch.IsNormal && !Rules.GameRules.MeetingsOff && i < Bodies.Count; i++)
+        // リモコンで人を操っている間は、人の体も止まっていて通報できない
+        for (int i = 0; !Roles.Impostor.RemoteController.Operating(pc) && Options.GameModeSwitch.IsNormal && !Rules.GameRules.MeetingsOff && i < Bodies.Count; i++)
         {
             var b = Bodies[i];
-            if (!Roles.PortKit.Reportable(b) || (KilledBy.TryGetValue(b.ParentId, out byte k) && k == pc.PlayerId)) continue;
+            if (!Roles.PortKit.Reportable(b) || MatchLog.Of(b.ParentId)?.KillerId == pc.PlayerId) continue; // 自分が殺した死体は通報しない
             var bp = b.TruePosition;
             if (Dist(bp.x, bp.y, pos.x, pos.y) > ReportRange || Blocked(pos, bp)) continue;
             var info = GameData.Instance.GetPlayerById(b.ParentId);
@@ -207,7 +209,7 @@ internal static class DummyBrain
         // キル
         // ロビーのボットのキルの待ち時間は本物の人と同じ数え方 (BotRound)
         bool ours = BotPlay.IsOurs(pc.PlayerId);
-        if (killer && (ours ? BotRound.KillReady(pc.PlayerId) : now >= m.KillReadyMs))
+        if (killer && now >= m.KillRetryMs && (ours ? BotRound.KillReady(pc.PlayerId) : now >= m.KillReadyMs))
         {
             var target = KillTarget(pc, pos.x, pos.y);
             if (target)
@@ -216,13 +218,12 @@ internal static class DummyBrain
                 string why = Dummy.Kill(pc, target);
                 if (why == null)
                 {
-                    KilledBy[target.PlayerId] = pc.PlayerId;
                     m.KillReadyMs = now + KillCooldownMs(pc);
                     if (ours) BotRound.Killed(pc.PlayerId);
                     m.HasGoal = m.Working = false;
                     return true;
                 }
-                m.KillReadyMs = now + 1000; // 断られたら少し待ってから
+                m.KillRetryMs = now + 1000; // 断られたら少し待ってから
             }
         }
 
@@ -232,7 +233,7 @@ internal static class DummyBrain
             if (now < m.WorkUntilMs) return false;
             m.Working = false;
             m.HasGoal = false;
-            if (m.TaskIsReal && !killer) pc.RpcCompleteTask(m.TaskId);
+            if (m.TaskIsReal && !killer && !BotRules.RoomShut(m.Room)) pc.RpcCompleteTask(m.TaskId);
             return false;
         }
         if (Dummy.IsWalking(pc.PlayerId)) return false;
@@ -267,7 +268,7 @@ internal static class DummyBrain
                     var t = open[Rng.Next(open.Count)];
                     m.TaskId = t.Id;
                     m.TaskIsReal = true;
-                    if (!ConsoleFor(t.TypeId, out at)) continue;
+                    if (!ConsoleFor(t.TypeId, out at, out m.Room)) continue;
                 }
             }
             else if (killer && Rng.Next(2) == 0 && Prey(pc, out at)) { }
@@ -305,12 +306,10 @@ internal static class DummyBrain
     private static byte VoteTarget(PlayerControl self)
     {
         if (!Rules.GameRules.NoSkip && Rng.Next(10) < 4) return BotRules.Skip;
-        bool imp = self.Data.Role && self.Data.Role.IsImpostor;
         var cands = new List<byte>();
         foreach (var p in PlayerControl.AllPlayerControls)
         {
-            if (!p || p == self || p.Data == null || p.Data.IsDead || p.Data.Disconnected) continue;
-            if (imp && p.Data.Role && p.Data.Role.IsImpostor) continue;
+            if (p == self || !PortKit.Alive(p) || BotRules.Mates(self, p)) continue;
             if (Flight.BattleMeeting.DropsVote(self.PlayerId, p.PlayerId)) continue; // 数えない票
             cands.Add(p.PlayerId);
         }
@@ -323,55 +322,46 @@ internal static class DummyBrain
     private static PlayerControl KillTarget(PlayerControl self, float x, float y)
     {
         float reach = Roles.KillAbility.Reach(self);
-        bool imp = self.Data.Role && self.Data.Role.IsImpostor;
         PlayerControl best = null;
         float bestD = float.MaxValue;
         int near = 0;
         foreach (var p in PlayerControl.AllPlayerControls)
         {
-            if (!p || p == self || p.Data == null || p.Data.IsDead || p.Data.Disconnected || p.inVent) continue;
-            if (imp && p.Data.Role && p.Data.Role.IsImpostor) continue;
+            if (!BotRules.Foe(self, p)) continue;
             var q = p.GetTruePosition();
             float d = Dist(q.x, q.y, x, y);
             if (d <= WitnessRange) near++;
-            if (d <= reach && d < bestD && !Cloak.IsOn(p.PlayerId) && !Blocked(FxMath.V2(x, y), q)) { bestD = d; best = p; }
+            if (d <= reach && d < bestD && BotRules.CanAim(self, p) && !Rules.VanillaTweaks.Shielded(p) && !Blocked(FxMath.V2(x, y), q)) { bestD = d; best = p; }
         }
         // 目撃者 (相手のほかに近くにいる人) がいたらやめる
         return best && near <= 1 ? best : null;
     }
 
-    // 能力を向ける相手: EngageRange 以内で壁越しでない、いちばん近い人 (仲間のインポスターでない人)
+    // 能力を向ける相手: EngageRange 以内で壁越しでない、いちばん近い人 (味方でない人)
     private static PlayerControl Foe(PlayerControl self, float x, float y)
     {
-        bool imp = self.Data.Role && self.Data.Role.IsImpostor;
         PlayerControl best = null;
         float bestD = EngageRange;
         var from = FxMath.V2(x, y);
         foreach (var p in PlayerControl.AllPlayerControls)
         {
-            if (!p || p == self || p.Data == null || p.Data.IsDead || p.Data.Disconnected || p.inVent) continue;
-            if (imp && p.Data.Role && p.Data.Role.IsImpostor) continue;
+            if (!BotRules.CanAim(self, p)) continue;
             var q = p.GetTruePosition();
             float d = Dist(q.x, q.y, x, y);
-            if (d >= bestD || Cloak.IsOn(p.PlayerId) || Blocked(from, q)) continue;
+            if (d >= bestD || Blocked(from, q)) continue;
             bestD = d;
             best = p;
         }
         return best;
     }
 
-    // キル役のうろつき先: 誰か (仲間のインポスターでない人) の今いる所
+    // キル役のうろつき先: 誰か (味方でない人) の今いる所
     private static bool Prey(PlayerControl self, out Vector2 at)
     {
         at = default;
-        bool imp = self.Data.Role && self.Data.Role.IsImpostor;
         var cands = new List<PlayerControl>();
         foreach (var p in PlayerControl.AllPlayerControls)
-        {
-            if (!p || p == self || p.Data == null || p.Data.IsDead || p.Data.Disconnected) continue;
-            if (imp && p.Data.Role && p.Data.Role.IsImpostor) continue;
-            if (!Cloak.IsOn(p.PlayerId)) cands.Add(p);
-        }
+            if (BotRules.CanAim(self, p)) cands.Add(p);
         if (cands.Count == 0) return false;
         at = cands[Rng.Next(cands.Count)].GetTruePosition();
         return true;
@@ -394,19 +384,30 @@ internal static class DummyBrain
             AnyConsole.Add(p);
             foreach (var tt in c.TaskTypes)
             {
-                if (!Consoles.TryGetValue((int)tt, out var list)) Consoles[(int)tt] = list = new List<Vector2>();
-                list.Add(p);
+                if (!Consoles.TryGetValue((int)tt, out var list)) Consoles[(int)tt] = list = new List<(Vector2, SystemTypes)>();
+                list.Add((p, c.Room));
             }
         }
     }
 
-    private static bool ConsoleFor(byte typeId, out Vector2 at)
+    private static bool ConsoleFor(byte typeId, out Vector2 at, out SystemTypes room)
     {
         at = default;
+        room = default;
         var task = ShipStatus.Instance.GetTaskById(typeId);
         if (!task || !Consoles.TryGetValue((int)task.TaskType, out var list) || list.Count == 0) return false;
-        at = list[Rng.Next(list.Count)];
-        return true;
+        (at, room) = list[Rng.Next(list.Count)];
+        return !BotRules.RoomShut(room);
+    }
+
+    // ボットのキルの待ち時間を seconds 秒 (省くと設定の秒) から数え直す。今の待ちの方が長ければそのまま。ボットでなければ何もしない。
+    // 本人の待ち時間 (killTimer) を入れ直す所で一緒に呼ぶ (ボットの待ち時間はホストがここと BotRound で数えていて、killTimer は見ない)
+    internal static void HoldKill(PlayerControl bot, float seconds = -1f)
+    {
+        if (!Dummy.Owns(bot)) return;
+        if (seconds < 0f) seconds = KillAbility.CooldownOf(bot);
+        BotRound.HoldKill(bot.PlayerId, seconds);
+        if (Minds.TryGetValue(bot.PlayerId, out var m)) m.KillReadyMs = Math.Max(m.KillReadyMs, Environment.TickCount64 + (long)(seconds * 1000f));
     }
 
     private static bool Random(out Vector2 at)
@@ -436,7 +437,6 @@ internal static class DummyBrain
     private static void Reset()
     {
         Minds.Clear();
-        KilledBy.Clear();
         Bodies.Clear();
         _wasMeeting = false;
         BotChat.Reset();

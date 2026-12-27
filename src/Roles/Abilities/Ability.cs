@@ -344,6 +344,7 @@ internal static class Abilities
             return ReferenceEquals(before, LastRefusal) ? null : LastRefusal;
         }
         if (a.UsesLeft == 0) return "no uses";
+        if (a.MeetingLeft == 0 || a.Locked) return "locked";
         if (!user || user.Data == null || user.Data.IsDead != a.Ghost || Captive.Is(user.PlayerId)) return "user";
         if (a.InEffect)
         {

@@ -209,6 +209,7 @@ public sealed class Pusher : RoleBase
         Ladder ladder = m.ladder >= 0 && ship && ship.Ladders != null && m.ladder < ship.Ladders.Length ? ship.Ladders[m.ladder] : null;
         if (m.spot < 0 && !ladder) return;
         if (user.AmOwner) user.SetKillTimer(GameOptionsManager.Instance.CurrentGameOptions.GetFloat(AmongUs.GameOptions.FloatOptionNames.KillCooldown));
+        Dev.DummyBrain.HoldKill(user);
         Vector2? bottom = ladder ? (Vector2)ladder.Destination.transform.position + new Vector2(0.15f, 0.2f) : null;
         if (m.blocked)
         {

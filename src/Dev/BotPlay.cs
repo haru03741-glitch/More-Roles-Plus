@@ -181,7 +181,7 @@ internal static class BotPlay
             var pc = PortKit.ById(id);
             if (!PortKit.Alive(pc) || !pc.isDummy || pc == DummyPilot.Possessed || !BotRound.Ready(id)) continue;
             if (Flight.Voyage.BotRuns(pc)) continue; // 小さな船へ走る間は DummyBrain が動かす
-            if (Dummy.Held(id) || (target && Cloak.IsOn(target.PlayerId))) { Stop(pc); continue; } // 透明な相手は本物の人にも狙えない
+            if (BotRules.Held(pc) || (target && BotRules.Unseen(pc, target))) { Stop(pc); continue; } // 透明な相手は本物の人にも狙えない
             if (m == null) Minds[id] = m = new Mind();
             m.NextThink = now + ThinkGap;
             try { Think(pc, m, target, now); }
@@ -277,13 +277,17 @@ internal static class BotPlay
     {
         foreach (var a in role.Abilities)
         {
-            if (a.Ghost || a.TargetDead || a.UsesLeft == 0 || a.HostCooling(pc)) continue;
+            if (!Usable(a, pc)) continue;
             if (role is TriggerHappy th) { if (a == th.Spray) return true; continue; }
             if (role is Nova or RocketLauncher or RemoteController) return true;
             if ((a.Target == AbilityTarget.Pick || a.Target == AbilityTarget.Player) && (a.CanTarget == null || a.CanTarget(pc, target))) return true;
         }
         return false;
     }
+
+    // 人のボタンが押せる状態か (残りの回数・この会議までの回数・使える条件・待ち時間)
+    private static bool Usable(Ability a, PlayerControl pc) =>
+        !a.Ghost && !a.TargetDead && a.UsesLeft != 0 && a.MeetingLeft != 0 && !a.Locked && !a.HostCooling(pc);
 
     // 狙う相手がいない時: 撃つのをやめて止まる
     // 動けなくなった・相手を見失った: 歩きと、撃ち続けている能力を止める
@@ -336,7 +340,7 @@ internal static class BotPlay
             Use(pc, m, 1, 255, now);
             return;
         }
-        if (!Near(pc, target, KillReach() * 0.9f, out _)) { Approach(pc, m, target, now); return; }
+        if (!Near(pc, target, KillReach(pc) * 0.9f, out _)) { Approach(pc, m, target, now); return; }
         Dummy.StopWalk(pc);
         Use(pc, m, 0, target.PlayerId, now);
     }
@@ -357,7 +361,7 @@ internal static class BotPlay
         }
         m.HeldAt = -1f;
         if (now < m.NextUse) return;
-        if (!Near(pc, target, KillReach() * 0.9f, out _)) { Approach(pc, m, target, now); return; }
+        if (!Near(pc, target, KillReach(pc) * 0.9f, out _)) { Approach(pc, m, target, now); return; }
         Dummy.StopWalk(pc);
         Use(pc, m, 0, target.PlayerId, now);
     }
@@ -378,12 +382,12 @@ internal static class BotPlay
     private static void Generic(PlayerControl pc, Mind m, RoleBase role, PlayerControl target, float now)
     {
         int use = -1;
-        float reach = KillReach();
+        float reach = KillReach(pc);
         if (role != null)
             for (int i = 0; i < role.Abilities.Count; i++)
             {
                 var a = role.Abilities[i];
-                if (a.Ghost || a.TargetDead || a.UsesLeft == 0 || a.HostCooling(pc)) continue; // 待ち時間の能力は飛ばす (キルができればキルへ)
+                if (!Usable(a, pc)) continue; // 待ち時間の能力は飛ばす (キルができればキルへ)
                 if (a.Target == AbilityTarget.Pick || a.Target == AbilityTarget.Player)
                 {
                     if (a.CanTarget != null && !a.CanTarget(pc, target)) continue;
@@ -471,7 +475,7 @@ internal static class BotPlay
         return best;
     }
 
-    private static float KillReach() => GameManager.Instance.LogicOptions.GetKillDistance();
+    private static float KillReach(PlayerControl pc) => KillAbility.Reach(pc);
 
     internal static string Describe()
     {
