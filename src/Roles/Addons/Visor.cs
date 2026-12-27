@@ -21,6 +21,7 @@ public sealed class Visor : AddonBase
     public override string Origin => "ER";
     protected internal override bool DefaultOnImpostor => false;
     public override bool CanAttach(Team team, RoleBase role) => team != Team.Impostor && base.CanAttach(team, role);
+    public override bool StaysWith(RoleBase role) => role?.Team != Team.Impostor;
 
     public static readonly BoolOpt CanMoveWithMap = new("Visor.CanMoveWithMapWatching", false);
     public static readonly BoolOpt CanUseOnMeeting = new("Visor.CanUseAdminOnMeeting", false);

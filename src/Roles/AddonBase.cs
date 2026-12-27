@@ -32,6 +32,13 @@ public abstract class AddonBase : Assignable
         _ => OnCrew.Value,
     };
 
+    // 試合の途中で役職が替わった後 (role) も残るか。クルーにだけ付くアドオンは、別の陣営へ移ったら外す。
+    // 全員の端末がそれぞれ判断するので、設定と全員が知っている事だけで決める
+    public virtual bool StaysWith(RoleBase role) => true;
+
+    // クルーとして勝つ役職か (クルーだけに付くアドオンの判定)
+    protected static bool CrewWins(RoleBase role) => role == null || role.Team == Team.Crew && role.WinsWithTeam == null && role.WinsWithFaction == null;
+
     // 付いている役職に能力ボタンを足す (OnAssigned の中で。役職の無い人には足せないので null)
     protected Ability AddAbility(Ability ability) => Role?.AddAbility(ability);
 

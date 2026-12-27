@@ -95,7 +95,7 @@ public static class RoleState
     }
 
     // 試合の途中で 1 人の役職だけを替える (任命・サイドキック・役職の入れ替えなど)。ほかの人の役職と状態はそのまま。
-    // 付いていたアドオンは付け直す (状態は新しくなる)。ホストが Change で全員に配る
+    // 付いていたアドオンは付け直す (状態は新しくなる・替わった先に合わない物は外す = StaysWith)。ホストが Change で全員に配る
     internal static void Replace(PlayerControl p, RoleBase proto)
     {
         if (!p) return;
@@ -105,7 +105,7 @@ public static class RoleState
         foreach (var a in AddonsOf(pid))
         {
             var ap = Options.Registry.Addons.Find(x => x.Id == a.Id);
-            if (ap != null) addonProtos.Add(ap);
+            if (ap != null && ap.StaysWith(proto)) addonProtos.Add(ap);
         }
         Leave(p, proto is { CanKill: true });
         if (proto == null) AssignAddonsOnly(p, addonProtos);

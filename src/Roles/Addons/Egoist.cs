@@ -15,14 +15,16 @@ public sealed class Egoist : AddonBase
     protected internal override bool DefaultOnMadmate => false;
     protected internal override bool DefaultOnNeutral => false;
 
-    // クルーにだけ付く
-    public override bool CanAttach(Team team, RoleBase role) => team == Team.Crew && base.CanAttach(team, role);
+    // クルーにだけ付く。試合の途中で別の陣営へ移ったら外れる
+    public override bool CanAttach(Team team, RoleBase role) => team == Team.Crew && CrewWins(role) && base.CanAttach(team, role);
+    public override bool StaysWith(RoleBase role) => CrewWins(role);
 
     public override bool AffectsWin => true;
     public override bool TasksCount => false;
 
     private static bool CrewWon(GameResult r) => r.Team == Team.Crew;
 
-    public override bool AlsoWins(GameResult r) => !r.Draw && !CrewWon(r);
+    // 化物の眷属になった人はインポスターとだけ勝つ (役職は替わらないので、ここで見る)
+    public override bool AlsoWins(GameResult r) => !r.Draw && !CrewWon(r) && !Flight.BattleKin.Is(PlayerId);
     public override bool LosesWin(GameResult r) => CrewWon(r);
 }
