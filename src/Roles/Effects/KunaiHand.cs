@@ -178,12 +178,30 @@ internal static class KunaiHand
         All.Clear();
     }
 
+    private static bool _asleep;
+
+    // 逆再生は、戻った先より後に出た手・クナイ・狙いの線を物ごと隠す。戻った後も使い回すので起こす
+    private static void Wake()
+    {
+        _asleep = false;
+        foreach (var h in All)
+        {
+            if (!h.Go) continue;
+            h.HandTf.gameObject.SetActive(true);
+            h.KunaiTf.gameObject.SetActive(true);
+            h.HandSr.enabled = h.KunaiSr.enabled = true;
+            if (h.LineTf) { h.LineTf.gameObject.SetActive(true); h.LineSr.enabled = h.LineLen > 0f; }
+            h.Go.SetActive(h.Shown);
+        }
+    }
+
     // 毎フレーム (Plugin の Update から)
     internal static void Tick()
     {
         if (All.Count == 0) return;
         if (GameClock.ShipGen != _shipGen) { Forget(); return; }
-        if (RewindPlayback.Active) return; // 逆再生の間は止める (見えるのは録画の逆再生)
+        if (RewindPlayback.Active) { _asleep = true; return; } // 逆再生の間は止める (見えるのは録画の逆再生)
+        if (_asleep) Wake();
         float now = Time.time, dt = Time.deltaTime;
         bool meeting = MeetingHud.Instance;
         for (int i = All.Count - 1; i >= 0; i--)

@@ -87,6 +87,7 @@ internal static unsafe class CliffDrops
     private static long _last, _ticks, _runs, _worst;
     private static Texture2D _tex;
     private static Sprite _sp;
+    private static bool _asleep;               // 時戻しの逆再生の間
     private static SpriteRenderer _sr, _dark;  // _dark = 視界の外 (影の中) に出す写し
     private static Material _mat;
     private static AudioSource _src;
@@ -224,6 +225,14 @@ internal static unsafe class CliffDrops
         var k = _rock;
         if (k == null || !k.Ready) return;
         if (_gen != GameClock.TerrainGen) { Clear(); return; }
+        if (RewindPlayback.Active) _asleep = true;
+        else if (_asleep)
+        {
+            // 逆再生は、戻った先より後に出た絵を物ごと隠し、鳴っていた音も止める。戻った後にまた使うので起こす
+            _asleep = false;
+            if (_sr) _sr.gameObject.SetActive(true);
+            if (_src && !_src.isPlaying) _src.Play();
+        }
         if (_n == 0 && Lips.Count == 0 && _dry <= 0f && !_shown) { _last = 0; return; }
         if (RewindPlayback.Active)
         {

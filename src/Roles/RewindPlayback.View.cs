@@ -1028,8 +1028,12 @@ internal static partial class RewindPlayback
         if (root) HideUnder(root, destMs);
         var world = FxRoot.CurrentWorld;
         if (world) HideUnder(world, destMs);
-        Born.Clear();
+        // 残した絵の記録は続ける。全部捨てると次の控えで「今現れた」ことになり、続けてもう一度戻した時に消えてしまう
+        Gone.Clear();
+        foreach (var kv in Born) if (kv.Value > destMs) Gone.Add(kv.Key);
+        foreach (var id in Gone) Born.Remove(id);
         SeenPrev.Clear();
+        foreach (var id in Born.Keys) SeenPrev.Add(id);
     }
 
     private static void HideUnder(Transform root, long destMs)
