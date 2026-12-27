@@ -147,7 +147,9 @@ internal static class HostActions
         var p = Target(args, out string err);
         if (!p) return err;
         if (p.Data.IsDead) return new Text("HostActions.AlreadyDead");
-        p.RpcMurderPlayer(p, true);
+        // 会議の間に普通のキルをすると、名札が生きたまま残って死体も残る
+        if (MeetingHud.Instance || ExileController.Instance) PortKit.HostVanish(p, p, PortKit.Harm.Fated);
+        else p.RpcMurderPlayer(p, true);
         return new Text("HostActions.Killed").With("name", p.Data.PlayerName);
     }
 

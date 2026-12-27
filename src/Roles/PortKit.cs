@@ -64,7 +64,7 @@ public static class PortKit
     // 頑丈な役職への物理の一撃は体力を減らして吹き飛ばすだけ (0 になった一撃で倒れる)
     public static bool HostKill(PlayerControl killer, PlayerControl target, Harm harm)
     {
-        if (!AmHost || HostBarred || !killer || !target || target.Data == null || target.Data.IsDead) return false;
+        if (!AmHost || HostBarred || InMeeting || !killer || !target || target.Data == null || target.Data.IsDead) return false;
         if (Warded(target, harm) != null) return false;
         if (TakesHit(killer, target, harm))
         {
@@ -80,7 +80,7 @@ public static class PortKit
     // その後の普通のキルでは名札が生きたまま残って投票が締まらず、会議の片付けの後に死体も残る (HostVanish は名札にも死を入れる)
     public static void HostKillAnytime(PlayerControl killer, PlayerControl target, Harm harm)
     {
-        if (!MeetingHud.Instance && !ExileController.Instance) { HostKill(killer, target, harm); return; }
+        if (!InMeeting) { HostKill(killer, target, harm); return; }
         if (!AmHost || HostBarred || !killer || !target || target.Data == null || target.Data.IsDead) return;
         if (Warded(target, harm) != null) return;
         if (killer.PlayerId != target.PlayerId && BeforeMurderEvent.Ask(killer, target) != null) return;
@@ -90,14 +90,18 @@ public static class PortKit
     // ホストの端末でだけ: キルを防ぐ役職に聞き終えた後で倒す (演出の間を置いてから倒す時)。頑丈な役職は HostKill と同じく体で受ける
     public static void HostKillAsked(PlayerControl killer, PlayerControl target, Harm harm)
     {
-        if (!AmHost || HostBarred || !killer || !target || target.Data == null || target.Data.IsDead) return;
+        if (!AmHost || HostBarred || InMeeting || !killer || !target || target.Data == null || target.Data.IsDead) return;
         if (Warded(target, harm) != null) return;
         if (TakesHit(killer, target, harm)) { Duel.HostSmash(killer, target, ToughDamage); return; }
         killer.RpcMurderPlayer(target, true);
     }
 
-    // ホストの端末でだけ: その人が自分で死ぬ
-    public static void HostSuicide(PlayerControl p) => HostKill(p, p, Harm.Fated);
+    // ホストの端末でだけ: その人が自分で死ぬ。本人の時間切れの知らせが会議の始まりとすれ違って届いた時は、会議の中の倒し方にする
+    public static void HostSuicide(PlayerControl p) => HostKillAnytime(p, p, Harm.Fated);
+
+    // 会議か追放の最中か。この間に普通のキルをすると、名札が生きたまま残って投票が締まらず、死体も残る。
+    // 客が会議の始まりを知る前に頼んだキルと、会議の前に予約したキルは、本編のキルと同じくここで止める
+    private static bool InMeeting => MeetingHud.Instance || ExileController.Instance;
 
     // ホストの端末でだけ: killer が target を死体を残さずに倒す (吹き飛ばす・打ち上げるなど)。killer == target なら自決。
     // 全員の端末で本編の追放の死に方を借り、倒された出来事 (PlayerMurderedEvent) を起こす
