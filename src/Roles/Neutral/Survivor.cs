@@ -178,7 +178,7 @@ public sealed class Survivor : RoleBase
 
     private static readonly RemoteCall<byte> VestCall = new("Survivor.Vest", Route.Anyone,
         (w, id) => w.Write(id), r => r.ReadByte(),
-        (sender, id) => { if (sender && sender.PlayerId == id && RoleState.Of(id) is Survivor s) s.WearFromRemote(); }, perSecond: 2);
+        (sender, id) => { if (sender && sender.PlayerId == id && !Rpc.Crossed(sender) && RoleState.Of(id) is Survivor s) s.WearFromRemote(); }, perSecond: 2);
 
     // 会議で脱ぐ (ボタンの効果も会議で切れる)
     private void OnMeetingStart(MeetingStartEvent e) => _vestUntil = 0f;

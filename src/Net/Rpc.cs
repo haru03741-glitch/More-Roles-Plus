@@ -29,6 +29,10 @@ internal static class Rpc
     // その人本人か、代わりに送るホストからか (ホストは練習の相手や抜けた人の分も送る)
     public static bool By(PlayerControl sender, byte id) => sender && (sender.PlayerId == id || FromHost(sender));
 
+    // 会議の始まりや、送った人が倒れた知らせとすれ違って後から届いた物か。送った人の手元ではもう終わっているので、始める側の知らせは捨てる
+    // (捨てないと、送った人は「始める → 会議で終わる」、ほかの人は「会議で終わる → 始める」になり、ほかの人の画面でだけ続く)
+    public static bool Crossed(PlayerControl sender) => MeetingHud.Instance || !Roles.PortKit.Alive(sender);
+
     public static bool FromHost(PlayerControl sender) => sender && sender.OwnerId == AmongUsClient.Instance.HostId;
 }
 

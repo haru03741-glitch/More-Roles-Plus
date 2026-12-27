@@ -101,7 +101,7 @@ public sealed class Voyager : RoleBase
 
     private static readonly RemoteCall<bool> DiveCall = new("Voyager.Dive", Route.Anyone,
         (w, on) => w.Write(on), r => r.ReadBoolean(),
-        (sender, on) => { if (RoleState.Of(sender) is Voyager v) v.SetDive(on); }, perSecond: 4);
+        (sender, on) => { if (RoleState.Of(sender) is Voyager v && !(on && Rpc.Crossed(sender))) v.SetDive(on); }, perSecond: 4);
 
     private void EndDive()
     {
