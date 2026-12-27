@@ -63,6 +63,22 @@ internal static class ChickenFx
     // 本人の端末: 震えている人 (動けない・PortFreezePatch が読む)。255 = いない
     internal static byte LocalOmen = 255;
     internal static float LocalOmenAt;
+    private static readonly float[] BotUntil = new float[256]; // ホスト: 震えているボットが動けない間 (Time.time)
+
+    // その人を動かしている端末で: 震えの間、動けなくする / 解く
+    internal static void Freeze(PlayerControl p)
+    {
+        if (p.AmOwner) { LocalOmen = p.PlayerId; LocalOmenAt = Time.time; }
+        else BotUntil[p.PlayerId] = Time.time + OmenTime + DeathWait;
+    }
+
+    internal static void Thaw(byte id)
+    {
+        if (LocalOmen == id) LocalOmen = 255;
+        BotUntil[id] = 0f;
+    }
+
+    internal static bool BotFrozen(byte id) => Time.time < BotUntil[id];
 
     internal static void Tremble(PlayerControl p)
     {

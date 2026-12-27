@@ -67,7 +67,7 @@ public sealed partial class Eclipse : RoleBase
         _mark = at;
         _markStage = Terrain.GameClock.TerrainGen;
         EclipseFx.ShowMark(at, Size);
-        MoveSpeed.Add("EclipseStop", 0f, MarkStop);
+        MoveSpeed.Add("EclipseStop", 0f, MarkStop, Player);
         if (MarkSound) PortSound.PlayAll("eclipse_mark", at, SoundRange, 0.6f);
         else PortSound.Play("eclipse_mark", () => PortSound.Fallback("eclipse_mark"), 0.6f);
         if (ResetBlastCool) _blast?.Button?.StartCooldown();

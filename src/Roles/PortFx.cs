@@ -7,42 +7,53 @@ namespace MoreRolesPlus.Roles;
 
 // 移した役職が使う体の効果: 足の速さ・透明化・画面の引き。どれも試合が終わると戻る
 
-// 自分の足の速さに掛ける倍率 (自分の端末だけ。他の人には本編の位置の同期で届く)。同じ鍵は置き換え
+// 足の速さに掛ける倍率。その人を動かしている端末 (本人・ボットならホスト) だけで持つ。他の人には本編の位置の同期で届く。同じ鍵は置き換え。
+// who を省くと自分。この端末が動かしていない人を渡した時は何もしない
 public static class MoveSpeed
 {
     private struct Entry
     {
         public string Key;
+        public int Who; // Me か、ボットの番号
         public float Mul, Until;
     }
 
     private static readonly List<Entry> _list = new();
     private static object _match;
+    private const int Me = -1, None = -2;
+
+    private static int Of(PlayerControl who) =>
+        who is null ? Me : !who ? None : who.AmOwner ? Me : Dev.Dummy.OwnsId(who.PlayerId) ? who.PlayerId : None;
 
     internal static bool Any => _list.Count != 0;
 
     // seconds 秒の間 mul 倍にする (0 で止まる)
-    public static void Add(string key, float mul, float seconds)
+    public static void Add(string key, float mul, float seconds, PlayerControl who = null)
     {
+        int id = Of(who);
+        if (id == None) return;
         if (!ReferenceEquals(_match, RoleState.Match))
         {
             _match = RoleState.Match;
             RoleState.Match.OnRelease(() => { _list.Clear(); _match = null; });
         }
-        Remove(key);
-        _list.Add(new Entry { Key = key, Mul = mul, Until = Time.time + seconds });
-        Rewind.Undo(_ => Remove(key)); // 掛ける前へ時が戻れば解ける (役職が外れていて終わりの処理が呼ばれなくても)
+        Drop(key, id);
+        _list.Add(new Entry { Key = key, Who = id, Mul = mul, Until = Time.time + seconds });
+        Rewind.Undo(_ => Drop(key, id)); // 掛ける前へ時が戻れば解ける (役職が外れていて終わりの処理が呼ばれなくても)
     }
 
-    public static void Remove(string key) => _list.RemoveAll(e => e.Key == key);
+    public static void Remove(string key, PlayerControl who = null) => Drop(key, Of(who));
 
-    internal static float Factor()
+    private static void Drop(string key, int id) => _list.RemoveAll(e => e.Who == id && e.Key == key);
+
+    internal static float Factor(PlayerControl who = null)
     {
+        int id = Of(who);
         float now = Time.time, f = 1f;
         for (int i = _list.Count - 1; i >= 0; i--)
         {
             if (now >= _list[i].Until) { _list.RemoveAt(i); continue; }
-            f *= _list[i].Mul;
+            if (_list[i].Who == id) f *= _list[i].Mul;
         }
         return f;
     }
@@ -55,8 +66,8 @@ internal static class MoveSpeedPatch
     {
         if (!MoveSpeed.Any) return;
         var p = __instance.myPlayer;
-        if (!p || !p.AmOwner) return;
-        __result *= MoveSpeed.Factor();
+        if (!p) return;
+        __result *= MoveSpeed.Factor(p);
     }
 }
 

@@ -61,14 +61,14 @@ public sealed class Polaris : RoleBase
                 if (!body) return false;
                 if (RewindTask && PortKit.TasksDone(Player) < MediumRewindTask) return false;
                 _seeing = body;
-                MoveSpeed.Add("PolarisVision", 0f, VisionDuration);
+                MoveSpeed.Add("PolarisVision", 0f, VisionDuration, Player);
                 SpiritFx.LocalMist(Player, body);
                 MoreRolesPlus.Fx.Hearing.Self("polaris_vision", 0.5f);
                 return true;
             },
             OnEnd = () =>
             {
-                MoveSpeed.Remove("PolarisVision");
+                MoveSpeed.Remove("PolarisVision", Player);
                 SpiritFx.LocalStop(Player);
                 var body = _seeing;
                 _seeing = null;

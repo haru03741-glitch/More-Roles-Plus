@@ -38,7 +38,7 @@ public sealed class Comet : RoleBase
             OnUse = () =>
             {
                 _boosting = true;
-                MoveSpeed.Add("Comet", Speed, Duration);
+                MoveSpeed.Add("Comet", Speed, Duration, Player);
                 Cloak.Self(Duration);
                 if (Screen > 1f) ViewScale.Set(Screen);
                 Fx.Hearing.Self("comet_boost", 0.7f); // 透明になるので本人にだけ
@@ -61,7 +61,7 @@ public sealed class Comet : RoleBase
         if (!_boosting) return;
         _boosting = false;
         Fx.Hearing.Self("comet_boost_end", 0.55f);
-        MoveSpeed.Remove("Comet");
+        MoveSpeed.Remove("Comet", Player);
         Cloak.Self(0f);
         ViewScale.Set(1f);
     }

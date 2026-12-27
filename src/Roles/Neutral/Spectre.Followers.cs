@@ -117,7 +117,7 @@ public sealed class SpectreImmoralist : RoleBase, ISpectreTeam
             AddAbility(new Ability(new Text("SpectreImmoralist.Suicide"), "spectre_suicide")
             {
                 Cooldown = () => 5f,
-                OnUse = () => { PortKit.Suicide(); return true; },
+                OnUse = () => { PortKit.Suicide(Player); return true; },
             });
         if (!IsLocal) return;
         SpectreMapLayer.ShouldShow = () => ShowDishesOnMap;

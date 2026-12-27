@@ -71,15 +71,15 @@ public sealed class Survivor : RoleBase
     private int _shownSec = -1, _warnSec = -1;
     private string _shownText;
 
-    [LocalOnly]
+    [DrivenOnly]
     public override void OnFixedUpdate()
     {
-        if (!ScatterOn) { _readout?.Set(false); return; }
+        if (!ScatterOn || Dev.BotRules.Idle(PlayerId)) { _readout?.Set(false); return; }
         var hud = Vanilla.Hud;
         bool play = PortKit.Alive(Player) && ShipStatus.Instance && !MeetingHud.Instance && !ExileController.Instance
             && !(hud && hud.IsIntroDisplayed)
             // 小さな船の中・映像・3D の席では動けないので数えない
-            && !Flight.Battle.LocalAway;
+            && !Flight.Battle.Away(Player);
         if (_stage != Flight.ShipSwap.StageKey) { _stage = Flight.ShipSwap.StageKey; _spotCount = 0; } // 別の船の座標とは比べない
         float total = ScatterTime;
         if (!play)
@@ -105,6 +105,17 @@ public sealed class Survivor : RoleBase
             _spots[0] = at;
             if (_spotCount < _spots.Length) _spotCount++;
         }
+        if (IsLocal) ShowScatter(total);
+        if (_scatterLeft <= 0f && Time.time - _suicideAt > 2f)
+        {
+            _suicideAt = Time.time;
+            _scatterLeft.Value = total;
+            PortKit.Suicide(Player);
+        }
+    }
+
+    private void ShowScatter(float total)
+    {
         _readout ??= new HudReadout(Lifespan, UI.RoleArt.Own(Id), new Color32(255, 230, 77, 255));
         float left = System.Math.Max(_scatterLeft, 0f);
         int sec = (int)System.Math.Ceiling(left);
@@ -116,12 +127,6 @@ public sealed class Survivor : RoleBase
         }
         _readout.Set(true, _shownText, left / total);
         CountdownWarn.Tick(ref _warnSec, left, 5);
-        if (_scatterLeft <= 0f && Time.time - _suicideAt > 2f)
-        {
-            _suicideAt = Time.time;
-            _scatterLeft.Value = total;
-            PortKit.Suicide();
-        }
     }
 
     public override void OnAssigned()

@@ -58,7 +58,7 @@ public sealed class Doppelganger : RoleBase
             {
                 var m = Mine;
                 if (m == null || PlayerControl.LocalPlayer.inVent) return false;
-                MoveSpeed.Add("DoppelSwap", 0f, SwapDuration + 0.25f);
+                MoveSpeed.Add("DoppelSwap", 0f, SwapDuration + 0.25f, Player);
                 Stop(); // 歩いている分身はその場で待たせる
                 Hearing.Self("doppel_swap_charge", 0.55f, 2f / SwapDuration); // 待つ長さに合わせて速める
                 return true;

@@ -192,12 +192,16 @@ public sealed class Scarlet : RoleBase, IGuessBlock
     public bool BlocksGuess(PlayerControl guesser, PlayerControl target) =>
         guesser && target && target.PlayerId == PlayerId && IsLover(guesser.PlayerId);
 
+    // ボット: まだ本命がいなければ、本命を選ぶ能力 (選び終えた・始めから決まっている設定なら null)
+    internal Ability BotFavorite => _favorite == 255 ? _fav : null;
+
+    [DrivenOnly]
     public override void OnFixedUpdate()
     {
-        if (!IsLocal) return;
         float dt = Time.fixedDeltaTime;
         bool meeting = MeetingHud.Instance || ExileController.Instance;
-        UpdateGrace(dt, meeting);
+        if (!Dev.BotRules.Idle(PlayerId)) UpdateGrace(dt, meeting);
+        if (!IsLocal) return;
         UpdateGauge(dt, meeting);
         UpdateArrows();
         DrawStatus();
@@ -211,12 +215,13 @@ public sealed class Scarlet : RoleBase, IGuessBlock
         if (meeting) { _afterMeeting = 5f; return; }
         if (_afterMeeting > 0f) { _afterMeeting -= dt; return; }
         if (!ShipStatus.Instance) return;
-        if (Flight.Battle.LocalAway) return; // 映像や 3D の間は誰も選べない
+        if (Flight.Battle.Away(Player)) return; // 映像や 3D の間は誰も選べない
         _grace.Value -= dt;
-        CountdownWarn.Tick(ref _warnSec, _grace, 5);
+        if (IsLocal) CountdownWarn.Tick(ref _warnSec, _grace, 5);
         if (_grace > 0f) return;
+        if (_grace + dt > 0f) Plugin.Logger.LogInfo($"[Scarlet] {PlayerId} found no favorite in time");
         _grace.Value = 0f;
-        PortKit.Suicide();
+        PortKit.Suicide(Player);
     }
 
     // 本命の近く (2 歩) にいる間ゲージが溜まり、離れると減る。0.5 秒ごとに全員へ配る

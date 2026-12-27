@@ -150,7 +150,7 @@ public sealed partial class Nova
             s.EndBeamLock(lost: false, knock: false);
             if (np) NovaFx.CutBeam(np);
             SamuraiSound.StopLock();
-            if (np && np.AmOwner) MoveSpeed.Remove("NovaLock");
+            if (np) MoveSpeed.Remove("NovaLock", np);
             return;
         }
         if (!np || !sp) return;
@@ -170,7 +170,7 @@ public sealed partial class Nova
                 Contact(np, sp, 1.2f);
                 SamuraiSound.LockOn(np, sp);
                 RangedKillSnapPatch.Mark(nova, LockTime + 2f);
-                if (mine) MoveSpeed.Add("NovaLock", 0f, LockTime + 0.3f);
+                MoveSpeed.Add("NovaLock", 0f, LockTime + 0.3f, np);
                 break;
             case Kind.Meter:
                 UI.DuelHud.LockMeter(sam, nova, a, b);
@@ -181,13 +181,13 @@ public sealed partial class Nova
                 NovaFx.CutBeam(np);
                 Contact(np, sp, 1.5f);
                 SamuraiSound.LockEnd(np, sp);
-                if (mine) { MoveSpeed.Remove("NovaLock"); MoveSpeed.Add("NovaLock", 0f, WonStagger); }
+                MoveSpeed.Add("NovaLock", 0f, WonStagger, np);
                 break;
             case Kind.LockLost:
                 s.EndBeamLock(lost: true);
                 PortKit.After(0.25f, () => NovaFx.CutBeam(np));
                 SamuraiSound.LockEnd(np, sp);
-                if (mine) MoveSpeed.Remove("NovaLock");
+                MoveSpeed.Remove("NovaLock", np);
                 break;
             case Kind.Fatal:
                 s.OnBeamFatal(nova);

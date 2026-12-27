@@ -184,7 +184,7 @@ internal static class BotPlay
             if (BotRules.Held(pc) || (target && BotRules.Unseen(pc, target))) { Stop(pc); continue; } // 透明な相手は本物の人にも狙えない
             if (m == null) Minds[id] = m = new Mind();
             m.NextThink = now + ThinkGap;
-            try { Think(pc, m, target, now); }
+            try { Think(pc, m, target, now); DummyBrain.KeepMoving(pc); }
             catch (Exception e) { Plugin.Logger.LogError($"bot {id}: {e}"); m.NextThink = now + 5f; }
         }
     }
@@ -270,6 +270,27 @@ internal static class BotPlay
         try { Think(pc, m, target, now); }
         catch (Exception e) { Plugin.Logger.LogError($"bot {pc.PlayerId}: {e}"); m.NextThink = now + 5f; }
         return true;
+    }
+
+    // 自動で動くボット (DummyBrain) から: いちばん近い相手を追いかけて、届く所まで来たら能力 a を使う
+    internal static void Chase(PlayerControl pc, Ability a)
+    {
+        var pos = pc.GetTruePosition();
+        PlayerControl target = null;
+        float best = float.MaxValue;
+        foreach (var p in PlayerControl.AllPlayerControls)
+        {
+            if (!BotRules.CanAim(pc, p) || (a.CanTarget != null && !a.CanTarget(pc, p))) continue;
+            var q = p.GetTruePosition();
+            float dx = q.x - pos.x, dy = q.y - pos.y, d = dx * dx + dy * dy;
+            if (d < best) { best = d; target = p; }
+        }
+        if (!target) { Dummy.StopWalk(pc); return; }
+        float now = Time.time;
+        if (!Minds.TryGetValue(pc.PlayerId, out var m)) Minds[pc.PlayerId] = m = new Mind();
+        if (!Near(pc, target, (a.Range > 0f ? a.Range : KillReach(pc)) * 0.9f, out _)) { Approach(pc, m, target, now); return; }
+        Dummy.StopWalk(pc);
+        if (now >= m.NextUse) Use(pc, m, a.Index, target.PlayerId, now);
     }
 
     // 待ち時間でなく使える、戦い方のある能力があるか
@@ -459,7 +480,7 @@ internal static class BotPlay
     }
 
     // 8 方向のうち、壁まで一番遠い向き
-    private static Vector2 OpenDirection(Vector2 from)
+    internal static Vector2 OpenDirection(Vector2 from)
     {
         Vector2 best = FxMath.V2(1f, 0f);
         float far = -1f;

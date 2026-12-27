@@ -147,8 +147,12 @@ public sealed class Spectre : RoleBase
     private void AddSatiety(float satiety)
     {
         _left.Value = Mathf.Clamp(_left.Value + satiety * SatietyRate, 0f, MaxSatiety * SatietyRate);
-        if (IsLocal) ShareNow();
+        if (Driven) ShareNow();
     }
+
+    // ボット: 1 皿食べても溢れないくらい腹が減っているか / 食べ終えた
+    internal bool BotHungry => Satiety <= MaxSatiety - 1f;
+    internal void BotAte() => AddSatiety(1f);
 
     internal static void SendSatiety(byte spectre, float amount)
     {
@@ -163,13 +167,13 @@ public sealed class Spectre : RoleBase
     // 送るのは 1.5 秒ごとと減る速さが変わった時だけ (公式鯖の通信の予算を食わない)。間は他の端末が同じ速さで減らす
     public override void OnRewound()
     {
-        if (IsLocal) ShareNow(); // 戻った満腹度を配り直す
+        if (Driven) ShareNow(); // 戻った満腹度を配り直す
     }
 
     private void ShareNow()
     {
         _shareIn = 1.5f;
-        ShareCall.Send((PlayerId, _left.Value, _rate));
+        ShareCall.SendAs(Player, (PlayerId, _left.Value, _rate));
     }
 
     private static readonly RemoteCall<(byte id, float left, float rate)> ShareCall = new("Spectre.Share", Route.Anyone,
@@ -181,35 +185,42 @@ public sealed class Spectre : RoleBase
         if (RewindPlayback.Active) return; // 逆再生の間は満腹度を減らさない (戻し終わりに記録の時の値へ戻る)
         float dt = Time.fixedDeltaTime;
         if (IsLocal) TickLocal(dt);
+        else if (IsBot && !Dev.BotRules.Idle(PlayerId)) TickSatiety(dt);
         else if (_left.Value > 0f && _rate > 0f && !MeetingHud.Instance && !ExileController.Instance && ShipStatus.Instance && PortKit.Alive(Player) && !Flight.Battle.Fixed(Player))
             _left.Value = Mathf.Max(0f, _left.Value - dt * _rate);
         SpectreDishes.Tick(dt);
     }
 
-    private void TickLocal(float dt)
+    // 満腹度を減らして配り、尽きたら死ぬ (持ち主の端末・ボットならホスト)。近くにキル役がいて減りが変わっているかを返す
+    private bool TickSatiety(float dt)
     {
         bool meeting = MeetingHud.Instance || ExileController.Instance;
         bool alive = PortKit.Alive(Player);
         bool danger = Adrenaline && KillerNearby();
         float rate = danger ? AdrenalineRate : 1f;
-        if (!meeting && alive && ShipStatus.Instance && !Flight.Battle.LocalAway) // 操縦席や映像の間は食べに行けない
+        if (!meeting && alive && ShipStatus.Instance && !Flight.Battle.Away(Player)) // 操縦席や映像の間は食べに行けない
         {
             _left.Value -= dt * rate;
-            CountdownWarn.Tick(ref _warnSec, _left.Value, 5); // 速さで割らない (危険の出入りで秒が行き来して鳴り直さない)
+            if (IsLocal) CountdownWarn.Tick(ref _warnSec, _left.Value, 5); // 速さで割らない (危険の出入りで秒が行き来して鳴り直さない)
         }
         if (!(_left.Value > 0f))
         {
             _left.Value = 0f;
-            if (alive && Time.time > _suicideAt + 0.2f) { _suicideAt = Time.time; PortKit.Suicide(); }
+            if (alive && Time.time > _suicideAt + 0.2f) { _suicideAt = Time.time; PortKit.Suicide(Player); }
         }
         _shareIn -= dt;
         if (rate != _rate && _shareIn <= 1f) { _rate = rate; ShareNow(); } // 速さの切り替わりも 0.5 秒に 1 回まで
         else if (_shareIn <= 0f) ShareNow();
+        return danger;
+    }
 
+    private void TickLocal(float dt)
+    {
+        bool danger = TickSatiety(dt), alive = PortKit.Alive(Player);
         _vanish?.Button?.SetUsable(VanishCost + 1f < Satiety && !Cloak.IsOn(PlayerId));
         UpdateEat(_eat);
         SpectreGauge.Draw(alive && !Flight.Arena.Active, Satiety, RequiredSatiety, danger);
-        UpdateKillerArrows(alive && !meeting);
+        UpdateKillerArrows(alive && !MeetingHud.Instance && !ExileController.Instance);
     }
 
     // 4 歩以内に (自分以外の) キル役がいる

@@ -1275,9 +1275,15 @@ internal static class CrewPull
 
     public static void Postfix(PlayerPhysics __instance)
     {
-        if (!Decompression.Pulling && !CrewGrip.Active && !CrewSwim.Wet) return;
-        if (!__instance.AmOwner) return;
+        bool flow = Decompression.Pulling || CrewSwim.Wet;
+        if (!flow && !CrewGrip.Active && !BotFlow.Any) return;
         var pc = __instance.myPlayer;
+        if (!__instance.AmOwner)
+        {
+            if (Dev.Dummy.Owns(pc)) BotFlow.Physics(__instance, pc, flow);
+            return;
+        }
+        if (!flow && !CrewGrip.Active) return;
         if (!pc || !pc.CanMove || pc.inVent || pc.Data == null || pc.Data.IsDead)
         {
             CrewGrip.Cancel();

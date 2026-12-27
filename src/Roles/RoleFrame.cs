@@ -16,12 +16,13 @@ internal static class RoleFrame
 
     private struct Caps
     {
-        public bool Frame, FrameLocal, FrameHost, Mark, Public;
+        public bool Frame, FrameLocal, FrameDriven, FrameHost, Mark, Public;
     }
 
     private static readonly Dictionary<Type, Caps> ByType = new();
     private static readonly List<Assignable> Frame = new();
     private static readonly List<bool> FrameHost = new();
+    private static readonly List<bool> FrameBot = new(); // [DrivenOnly] で自分の役職でない物 (この端末が動かすボットの時だけ呼ぶ)
     private static readonly List<Assignable> Marks = new();
     private static readonly List<Assignable> Publics = new(); // 全員の画面で名前に印が付く役職とアドオン (MarkSeenBy)
     // 役職の持ち主でない人の画面にも出す印 (スカーレットに誑かされた人が自分の名前に見る ♡ など)。寿命が切れると外れる
@@ -41,6 +42,7 @@ internal static class RoleFrame
         {
             Frame.Add(role);
             FrameHost.Add(c.FrameHost);
+            FrameBot.Add(c.FrameDriven && !role.IsLocal);
         }
         if ((c.Mark || role is RoleBase { Madden: true }) && role.IsLocal)
         {
@@ -64,6 +66,7 @@ internal static class RoleFrame
         if (c.Frame)
         {
             c.FrameLocal = frame.GetCustomAttribute<LocalOnlyAttribute>() != null;
+            c.FrameDriven = frame.GetCustomAttribute<DrivenOnlyAttribute>() != null;
             c.FrameHost = frame.GetCustomAttribute<HostOnlyAttribute>() != null;
         }
         c.Mark = mark != null && mark.DeclaringType != typeof(Assignable) && mark.DeclaringType != typeof(RoleBase); // RoleBase の分はマッドメイトとして配られた時だけ
@@ -104,6 +107,7 @@ internal static class RoleFrame
         for (int i = 0; i < Frame.Count; i++)
         {
             var r = Frame[i];
+            if (FrameBot[i] && !Dev.Dummy.OwnsId(r.PlayerId)) continue;
             if (FrameHost[i])
             {
                 host ??= AmongUsClient.Instance && AmongUsClient.Instance.AmHost;
@@ -116,6 +120,7 @@ internal static class RoleFrame
                 Plugin.Logger.LogError($"{r.Id}.OnFixedUpdate (stopped for this match): {e}");
                 Frame.RemoveAt(i);
                 FrameHost.RemoveAt(i);
+                FrameBot.RemoveAt(i);
                 i--;
             }
         }
@@ -291,6 +296,7 @@ internal static class RoleFrame
         {
             Frame.RemoveAt(i);
             FrameHost.RemoveAt(i);
+            FrameBot.RemoveAt(i);
         }
         if (Marks.Remove(role) | Publics.Remove(role))
         {
@@ -303,6 +309,7 @@ internal static class RoleFrame
     {
         Frame.Clear();
         FrameHost.Clear();
+        FrameBot.Clear();
         Marks.Clear();
         Publics.Clear();
         ExtraMarks.Clear();

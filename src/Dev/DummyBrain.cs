@@ -17,6 +17,7 @@ internal static class DummyBrain
     private static bool On => Forced ?? AmongUsClient.Instance.NetworkMode == NetworkModes.OnlineGame;
 
     private const long ThinkMs = 200;
+    private const long JamMs = 600;           // 止まっていると死ぬボットは、これだけ進まなければ引っ掛かったと見る
     private const long LinkMs = 600;          // 扉が開くのを待つ間・はしごなどに乗った後は、道を探し直す間を空ける
     private const int NoPathTries = 10;
     private const long NoPathMs = 1500;       // 続けて道が無かった時に、次に探すまで (道が無い時は地図の全部を 4 回見るので重い)
@@ -33,6 +34,10 @@ internal static class DummyBrain
         public uint TaskId;
         public SystemTypes Room; // 向かっている台の部屋
         public long KillRetryMs; // キルを断られた後、次に試すまで
+        public int Dish = -1;    // 向かっている・食べているお揚げの皿 (-1 = タスクの台)
+        public float DoorAt = -99f; // 最後に扉を開けた時刻
+        public float AtX, AtY;      // 止まっていると死ぬ人だけ: 最後に動いたと見た所と時刻
+        public long StillMs;
         public bool TaskIsReal;
     }
 
@@ -107,6 +112,7 @@ internal static class DummyBrain
             if (now < m.NextThinkMs) continue;
             m.NextThinkMs = now + ThinkMs;
             if (Think(pc, m, now)) return; // 会議を開いた・キルした時はこのフレームの残りを考えない
+            KeepMoving(pc);
         }
     }
 
@@ -122,7 +128,7 @@ internal static class DummyBrain
         if (Flight.Voyage.BotBoard(pc)) { Dummy.StopWalk(pc); return; }
         if (!pc.CanMove || Dummy.IsWalking(pc.PlayerId) || !Flight.Voyage.BotSpot(Rng, out var at)) return;
         var pos = pc.GetTruePosition();
-        if (Dummy.TakeStuck(pc.PlayerId) && !OpenDoor(pos) && StepAside(pc, pos)) return;
+        if (Dummy.TakeStuck(pc.PlayerId) && !OpenDoor(pc, pos) && StepAside(pc, pos)) return;
         // 家具と閉じた扉をよけて歩く → 除染室・はしごなども使う → 壁だけを見た道で行けるところまで行く、の順
         BotLinks.Link via = null;
         var links = BotLinks.For(pc);
@@ -145,13 +151,14 @@ internal static class DummyBrain
     }
 
     // 家具の角などに引っ掛かったら、空いている向きへ半歩よけてから道を引き直す
-    private static bool StepAside(PlayerControl pc, Vector2 pos)
+    private static bool StepAside(PlayerControl pc, Vector2 pos, float step = 0.5f)
     {
         float turn = (float)Rng.NextDouble() * 6.283f;
         for (int i = 0; i < 8; i++)
         {
-            float a = turn + i * 0.7854f, x = pos.x + FxMath.Cos(a) * 0.5f, y = pos.y + FxMath.Sin(a) * 0.5f;
-            if (!Terrain.StandSpot.Open(FxMath.V2(x, y), 0.25f)) continue;
+            float a = turn + i * 0.7854f, x = pos.x + FxMath.Cos(a) * step, y = pos.y + FxMath.Sin(a) * step;
+            var to = FxMath.V2(x, y);
+            if (!Terrain.StandSpot.Open(to, 0.25f) || PhysicsHelpers.AnythingBetween(pos, to, Constants.ShipAndObjectsMask | (1 << 12), false)) continue; // 12 = 家具
             Dummy.WalkTo(pc, x, y);
             return true;
         }
@@ -159,7 +166,45 @@ internal static class DummyBrain
     }
 
     // 閉じた扉に突き当たったら、人が扉の画面を解いた時と同じ送信で開ける
-    private static bool OpenDoor(Vector2 pos)
+    private static bool OpenDoor(PlayerControl pc, Vector2 pos)
+    {
+        if (!OpenDoorAt(pos)) return false;
+        if (Minds.TryGetValue(pc.PlayerId, out var m)) m.DoorAt = Time.time;
+        return true;
+    }
+
+    // 扉を開ける画面の前にいるか (開けてから少しの間)
+    internal static bool AtDoor(byte id) => Minds.TryGetValue(id, out var m) && Time.time - m.DoorAt < 0.5f;
+
+    // 台の画面を開いている間に当たるか (タスク・お揚げ)。行き先の台の前に立っているだけのふりは入らない
+    internal static bool AtConsole(byte id) => Minds.TryGetValue(id, out var m) && m.Working && (m.TaskIsReal || m.Dish >= 0);
+
+    // 止まっていると死ぬボット: 止まっている・引っ掛かって進んでいない時は、近くの空いた所へ動く
+    internal static void KeepMoving(PlayerControl pc)
+    {
+        if (!BotRules.Restless(pc)) return;
+        long now = Environment.TickCount64;
+        if (!Minds.TryGetValue(pc.PlayerId, out var m)) Minds[pc.PlayerId] = m = new Mind { KillReadyMs = now + FirstKillMs };
+        var pos = pc.GetTruePosition();
+        if (Dist(pos.x, pos.y, m.AtX, m.AtY) > 0.05f)
+        {
+            m.AtX = pos.x; m.AtY = pos.y;
+            m.StillMs = now;
+        }
+        if (Dummy.IsWalking(pc.PlayerId))
+        {
+            if (now - m.StillMs < JamMs) return;
+            // 行き先は捨てて選び直す (残すと、よけ終えた所を着いた所と数える)
+            m.HasGoal = m.Working = false;
+            m.StillMs = now;
+        }
+        if (StepAside(pc, pos, 0.5f + (float)Rng.NextDouble())) return;
+        // 体の幅だけ空いた所が無い (家具と壁の角): いちばん開けた向きへ
+        var open = BotPlay.OpenDirection(pos);
+        Dummy.WalkTo(pc, pos.x + open.x, pos.y + open.y);
+    }
+
+    private static bool OpenDoorAt(Vector2 pos)
     {
         var ship = ShipStatus.Instance;
         if (!ship || ship.AllDoors == null || !ship.Systems.ContainsKey(SystemTypes.Doors)) return BotLinks.KnockNear(pos);
@@ -227,12 +272,21 @@ internal static class DummyBrain
             }
         }
 
+        // 本命を決めないと死ぬスカーレット: 決まるまでは、いちばん近い人を追いかけて本命に選ぶ
+        if (RoleState.Of(pc) is Roles.Neutral.Scarlet { BotFavorite: { } fav } && fav.UsesLeft != 0)
+        {
+            m.HasGoal = m.Working = false;
+            BotPlay.Chase(pc, fav);
+            return false;
+        }
+
         // タスクの最中
         if (m.Working)
         {
             if (now < m.WorkUntilMs) return false;
             m.Working = false;
             m.HasGoal = false;
+            if (m.Dish >= 0) { Eat(pc, m.Dish); m.Dish = -1; return false; }
             if (m.TaskIsReal && !killer && !BotRules.RoomShut(m.Room)) pc.RpcCompleteTask(m.TaskId);
             return false;
         }
@@ -242,16 +296,47 @@ internal static class DummyBrain
         {
             // 着いた: 数秒立ってから終える
             m.Working = true;
-            m.WorkUntilMs = now + 2000 + Rng.Next(2500);
+            m.WorkUntilMs = now + (m.Dish >= 0 ? 4000 : 2000) + Rng.Next(2500);
             return false;
         }
         PickGoal(pc, m, pos.x, pos.y, killer);
         return false;
     }
 
+    // 皿のお揚げを食べ終えた (その間に誰かが食べた・離された時は何も起きない)
+    private static void Eat(PlayerControl pc, int dish)
+    {
+        if (RoleState.Of(pc) is not Roles.Neutral.Spectre fox) return;
+        if (Roles.Neutral.SpectreDishes.Nearest(pc.GetTruePosition(), d => d.Id == dish && !d.Ate) == null) return;
+        Roles.Neutral.SpectreDishes.Set(dish, true, pc.PlayerId);
+        fox.BotAte();
+    }
+
+    // 腹の減ったスペクターの行き先: いちばん近い、盛ってある皿
+    private static bool Dish(PlayerControl pc, float x, float y, out Vector2 at, out int id)
+    {
+        at = default;
+        id = -1;
+        if (RoleState.Of(pc) is not Roles.Neutral.Spectre { BotHungry: true }) return false;
+        var d = Roles.Neutral.SpectreDishes.Nearest(FxMath.V2(x, y), d => !d.Ate, throughWalls: true, range: float.MaxValue);
+        if (d == null) return false;
+        at = d.At;
+        id = d.Id;
+        return true;
+    }
+
     private static void PickGoal(PlayerControl pc, Mind m, float x, float y, bool killer)
     {
         m.HasGoal = false;
+        m.Dish = -1;
+        m.TaskIsReal = false;
+        if (Dish(pc, x, y, out var plate, out int dish) && DummyNav.Path(x, y, plate.x, plate.y, Xs, Ys))
+        {
+            Dummy.WalkPath(pc, Xs.ToArray(), Ys.ToArray());
+            m.Dish = dish;
+            m.HasGoal = true;
+            return;
+        }
         // クルーは終わっていないタスク、キル役はどこかの端末
         var tasks = pc.Data.Tasks;
         for (int tries = 0; tries < 4; tries++)

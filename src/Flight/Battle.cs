@@ -746,6 +746,8 @@ internal static class Battle
     // 自分の端末: 2D の体を動かせない場面にいる (3D の席と化物・小さな船の中・映像)。止まっている秒や猶予を数える役職はこの間を数えない
     internal static bool LocalAway => Arena.Active || FilmKit.On || Voyage.On;
     internal static bool Fixed(PlayerControl p) => p && Fixed(p.PlayerId);
+    // その人を動かしている端末で: 2D の体を動かせない場面にいるか (自分とホストが動かすボットのどちらにも使える)
+    internal static bool Away(PlayerControl p) => p && p.AmOwner ? LocalAway : Fixed(p);
 
     private static bool CanSit(PlayerControl p) =>
         SeatPid < 0 && PortKit.Alive(p) && p.PlayerId != AbyssId && !p.inVent && InNav(p);
@@ -994,7 +996,8 @@ internal static class Battle
         Monster.Reset();
         Rites.Reset();
         Lunge.Reset();
-        if (wasAbyss && !film && why is EndReason.MonsterDown or EndReason.Touched) MoveSpeed.Add(StunKey, 0f, StunSec);
+        var stunned = PortKit.ById(endedAbyss);
+        if (stunned && !film && why is EndReason.MonsterDown or EndReason.Touched) MoveSpeed.Add(StunKey, 0f, StunSec, stunned);
         if (lp && who == lp.PlayerId && why == EndReason.Touched)
         {
             var abyss = PortKit.ById(AbyssId);
@@ -1020,7 +1023,8 @@ internal static class Battle
         ShipSwap.ReturnHome();
         if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) BattlePledge.HostRepelled(abyss);
         var lp = PlayerControl.LocalPlayer;
-        if (lp && lp.PlayerId == abyss && PortKit.Alive(lp)) MoveSpeed.Add(StunKey, 0f, StunSec);
+        var stunned = PortKit.ById(abyss);
+        if (PortKit.Alive(stunned)) MoveSpeed.Add(StunKey, 0f, StunSec, stunned);
         PortKit.Notice(RepelledText(lp && lp.PlayerId == abyss, BattleAftermath.Planned));
         RestartKillWait(true);
         Rules.GameRules.ShowReport();

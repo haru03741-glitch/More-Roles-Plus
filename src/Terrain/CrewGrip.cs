@@ -412,7 +412,7 @@ internal static class CrewGrip
 
         // Free
         // 口に触れたら外へ。エアシップの風は弱い (歩く速さの 0.4 倍) ので、風があれば落ちる
-        if (on && mul >= (Decompression.Wind ? 0.01f : DangerMul) && dist <= OutDist && Decompression.MouthDist(pos, out _) <= OutReach)
+        if (on && AtMouth(pos, mul, dist))
         {
             // エアシップの縁は風が弱いので最後の輪は出さない
             if (!Decompression.Wind && RimStub(pos, out var stub))
@@ -617,17 +617,29 @@ internal static class CrewGrip
 
     // ── 吸い出し ───────────────────────────────────────────────────────
 
+    // 口に触れて外へ出る所か
+    internal static bool AtMouth(Vector2 pos, float mul, int dist) =>
+        mul >= (Decompression.Wind ? 0.01f : DangerMul) && dist <= OutDist && Decompression.MouthDist(pos, out _) <= OutReach;
+
     private static void Out(PlayerControl pc)
     {
         _state = State.Lost;
         _lostAt = _t;
         _hasTarget = false;
+        AskOut(pc, _dir);
+    }
+
+    // ホストが動かすボットが口まで流された
+    internal static void BotOut(PlayerControl pc, Vector2 dir) => AskOut(pc, dir);
+
+    private static void AskOut(PlayerControl pc, Vector2 fallback)
+    {
         var pos = pc.GetTruePosition();
         // 最後にしがみつく所 = 口の端に残った壁の角 (縁の輪が出ていた所)。無ければ近くのつかめる角
         bool has = RimStub(pos, out var grip) || NearestGrip(pos, out grip);
-        Vector2 dir = Decompression.PullAt(pos, out var d, out _, out _) ? d : _dir;
-        Plugin.Logger.LogInfo($"[CrewGrip] out at {pos.x:0.00},{pos.y:0.00} grip={(has ? $"{grip.x:0.00},{grip.y:0.00}" : "-")}");
-        OutRequest.Send(new OutMsg(pc.PlayerId, has, grip.x, grip.y, dir.x, dir.y));
+        Vector2 dir = Decompression.PullAt(pos, out var d, out _, out _) ? d : fallback;
+        Plugin.Logger.LogInfo($"[CrewGrip] out {pc.PlayerId} at {pos.x:0.00},{pos.y:0.00} grip={(has ? $"{grip.x:0.00},{grip.y:0.00}" : "-")}");
+        OutRequest.SendAs(pc, new OutMsg(pc.PlayerId, has, grip.x, grip.y, dir.x, dir.y));
     }
 
     private static bool NearestGrip(Vector2 p, out Vector2 grip)
@@ -790,6 +802,15 @@ internal static class CrewGrip
         }
     }
 
+    // しがみついているボットの体を、握った角の手前へ寄せる速さ (角が無ければその場)
+    internal static Vector2 HoldVelocity(byte id, Vector2 pos)
+    {
+        foreach (var c in Clings)
+            if (c.Id == id && c.Has && c.HeldAt <= 0f)
+                return FxMath.V2((c.Grip.x - c.Out.x * HoldGap - pos.x) * 8f, (c.Grip.y - c.Out.y * HoldGap - pos.y) * 8f);
+        return FxMath.V2(0f, 0f);
+    }
+
     private static void Release(int i, Cling c)
     {
         Unlean(c);
@@ -806,12 +827,20 @@ internal static class CrewGrip
             var c = Clings[i];
             if (c.Id != id) continue;
             Release(i, c);
-            if (!c.Pc || !c.Pc.AmOwner) continue;
+            bool bot = Dev.Dummy.Owns(c.Pc);
+            if (!c.Pc || !c.Pc.AmOwner && !bot) continue;
             var pos = c.Pc.GetTruePosition();
             float md = Decompression.MouthDist(pos, out var m);
             float dx = pos.x - m.x, dy = pos.y - m.y, len = MathF.Sqrt(dx * dx + dy * dy);
+            var push = md < 5f && len > 0.05f ? FxMath.V2(dx / len, dy / len) : FxMath.V2(0f, 0f);
+            if (bot)
+            {
+                float ps = PushDist / PushTime;
+                BotFlow.Rescued(id, FxMath.V2(push.x * ps, push.y * ps), PushTime, SaveImmune);
+                continue;
+            }
             _state = State.Pushing;
-            _pushDir = md < 5f && len > 0.05f ? FxMath.V2(dx / len, dy / len) : FxMath.V2(0f, 0f);
+            _pushDir = push;
             _pushEnd = _t + PushTime;
             _immuneEnd = _t + SaveImmune;
         }

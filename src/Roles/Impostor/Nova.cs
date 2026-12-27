@@ -542,15 +542,14 @@ public sealed partial class Nova : RoleBase
         var p = n.Player;
         NovaFx.HoldBeam(p, seconds);
         RangedKillSnapPatch.Mark(p.PlayerId, seconds + 1f); // 残っている間に倒した人の所へも体を動かさない
-        bool mine = n.IsLocal;
-        if (mine) { MoveSpeed.Remove("NovaCharge"); MoveSpeed.Add("NovaCharge", 0f, seconds); }
+        MoveSpeed.Add("NovaCharge", 0f, seconds, p); // 本人か、ホストが動かすボットの時だけ効く
         float end = Time.time + seconds;
         UchuKit.Every(() =>
         {
             if (Time.time >= end) return false;
             if (!PortKit.Undone && p && PortKit.Alive(p) && !MeetingHud.Instance && ShipStatus.Instance && !Moved(p, from)) return true;
             if (p) NovaFx.CutBeam(p);
-            if (mine) MoveSpeed.Remove("NovaCharge");
+            MoveSpeed.Remove("NovaCharge", p);
             return false;
         });
     }

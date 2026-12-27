@@ -23,8 +23,8 @@ public sealed class SerialKiller : RoleBase
     public static readonly FloatOpt SuicideTime = new("SerialKiller.SuicideTime", 60f, 5f, 180f, 5f, "s");
     public static readonly BoolOpt SuicideButton = new("SerialKiller.SuicideButton", false);
 
-    private readonly Tracked<float> _left = new(-1f); // 自分の端末: 自殺までの残り (-1 = まだ数えない)
-    private float _fitAt = -1f; // 自分の端末: 時間切れの発作が始まった時刻 (-1 = 起きていない)
+    private readonly Tracked<float> _left = new(-1f); // 持ち主の端末 (ボットならホスト): 自殺までの残り (-1 = まだ数えない)
+    private float _fitAt = -1f; // 持ち主の端末: 時間切れの発作が始まった時刻 (-1 = 起きていない)
 
     public override void ModifyKillCooldown(ref float seconds) => seconds = KillCooldown;
 
@@ -34,61 +34,72 @@ public sealed class SerialKiller : RoleBase
         AddAbility(new Ability(new Text("SerialKiller.Suicide"), "serialkiller_suicide")
         {
             CooldownAtStart = false,
-            OnUse = () => { PortKit.Suicide(); return true; },
+            OnUse = () => { PortKit.Suicide(Player); return true; },
         });
     }
 
-    [LocalOnly]
     private void OnMurdered(PlayerMurderedEvent e)
     {
-        if (e.Killer && e.Killer.PlayerId == PlayerId && e.Target.PlayerId != PlayerId) _left.Value = SuicideTime;
+        if (Driven && e.Killer && e.Killer.PlayerId == PlayerId && e.Target.PlayerId != PlayerId) _left.Value = SuicideTime;
     }
 
     // 自分の起こした火・水・崩れ・穴で死んだ人もキル 1 回に数える
-    [LocalOnly]
     private void OnTerrainKilled(TerrainKilledEvent e)
     {
-        if (!e.Culprit || e.Culprit.PlayerId != PlayerId || e.Target.PlayerId == PlayerId) return;
+        if (!Driven || !e.Culprit || e.Culprit.PlayerId != PlayerId || e.Target.PlayerId == PlayerId) return;
         _left.Value = SuicideTime;
         Plugin.Logger.LogInfo($"[SerialKiller] terrain kill {e.Target.PlayerId} resets the timer");
     }
 
-    [LocalOnly]
     private void OnMeetingEnd(MeetingEndEvent e)
     {
+        if (!Driven) return;
         if (_left >= 0f || _fitAt >= 0f) _left.Value = SuicideTime;
         EndFit(); // 発作の途中で会議になった = 本編どおり数え直して助かる
     }
 
+    private bool _taken;
     private HudReadout _readout;
 
-    [LocalOnly]
-    public override void OnFixedUpdate()
+    // 自害までの秒は画面の下の札に出す (元は名前の横の字)
+    private void ShowReadout()
     {
-        // 自害までの秒は画面の下の札に出す (元は名前の横の字)
         _readout ??= new HudReadout(Lifespan, UI.RoleArt.Own(Id), new Color32(255, 25, 25, 255));
         bool show = _left >= 0f && PortKit.Alive(Player);
         _readout.Set(show, show ? $"<color=#FF5050>{Mathf.CeilToInt(_left.Value)}s</color>" : null, show && SuicideTime > 0f ? _left / SuicideTime : -1f);
+    }
+
+    [DrivenOnly]
+    public override void OnFixedUpdate()
+    {
+        if (IsLocal) ShowReadout();
+        else if (Dev.BotRules.Idle(PlayerId)) return;
+        else if (!_taken)
+        {
+            // ボットを動かし始めた (ホストが替わって引き取った時も): もう誰か倒していれば、時間を満タンから数える
+            _taken = true;
+            foreach (var p in PlayerControl.AllPlayerControls)
+                if (p && MatchLog.Of(p.PlayerId)?.KillerId == PlayerId && _left < 0f) _left.Value = SuicideTime;
+        }
         if (_fitAt >= 0f)
         {
             // 発作の間は動けない (ChickenFx.LocalOmen を PortFreezePatch が読む)。崩れ落ちた所で死ぬ
             if (!PortKit.Alive(Player) || !ShipStatus.Instance) { EndFit(); return; }
             if (MeetingHud.Instance || ExileController.Instance || Time.time - _fitAt < FitTime) return;
             EndFit();
-            PortKit.Suicide();
+            PortKit.Suicide(Player);
             return;
         }
         if (_left < 0f || !PortKit.Alive(Player) || MeetingHud.Instance || ExileController.Instance || !ShipStatus.Instance) return;
-        if (Flight.Battle.LocalAway) return; // 映像や 3D の間は誰もキルできない
+        if (Flight.Battle.Away(Player)) return; // 映像や 3D の間は誰もキルできない
         _left.Value -= Time.fixedDeltaTime;
         if (_left > 0f) return;
         _left.Value = -1f;
         // 時間切れ: その場で体を折って苦しみ、崩れ落ちて死ぬ (全員に見える)
         _fitAt = Time.time;
-        ChickenFx.LocalOmen = PlayerId;
-        ChickenFx.LocalOmenAt = Time.time;
+        ChickenFx.Freeze(Player);
         Fit(Player);
-        FitCall.Send(0);
+        FitCall.SendAs(Player, 0);
     }
 
     // 発作の全身の絵: 本編の首を折られる被害者の連番 (立つ → 体を折って震える → 崩れ落ちる) を流す。
@@ -109,7 +120,7 @@ public sealed class SerialKiller : RoleBase
     {
         if (_fitAt < 0f) return;
         _fitAt = -1f;
-        if (ChickenFx.LocalOmen == PlayerId) ChickenFx.LocalOmen = 255;
+        ChickenFx.Thaw(PlayerId);
     }
 
     // 発作が始まったことをほかの人へ (受け手は送り主の体を動かすだけ)

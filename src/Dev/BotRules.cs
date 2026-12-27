@@ -33,8 +33,27 @@ internal static class BotRules
         byte id = bot.PlayerId;
         return Dummy.Held(id) || FilmKit.On                                    // 全員に映像を見せている
             || DuelTumble.Down(id)                                             // 吹っ飛ばされた・倒れている
+            || ChickenFx.BotFrozen(id)                                         // 怖くて震えている・発作
+            || Terrain.CrewGrip.Clinging(id) || Terrain.CrewGrip.Flying(id)    // 外壁の穴の縁にしがみついている・吸い出された
             || Fx.CrewFlip.ClipOf(id) == "dodge"                               // 瓦礫を避けて伏せている
             || RoleState.Of(id) is Roles.Impostor.Abyss { Planted: true };     // 儀式の間と、化物になっている間の抜け殻
+    }
+
+    // 「立っているだけ」のボットか。能力を試す的なので、止まっていると死ぬ・時間切れで死ぬといった役職の決まりは掛けない
+    internal static bool Idle(byte id) => BotPlay.Current == BotPlay.Mode.Stand && BotPlay.Handles(id);
+
+    // 自分の意思で歩ける時か (湧く場所を選ぶ間は人も動けない)
+    internal static bool CanStir(PlayerControl bot) =>
+        !Held(bot) && bot.CanMove && !bot.inVent && (!BotPlay.IsOurs(bot.PlayerId) || BotRound.Ready(bot.PlayerId));
+
+    // 止まっていると死ぬ人か (台の前にいる間は数えない決まりなら、その間は止まってよい)
+    internal static bool Restless(PlayerControl bot)
+    {
+        bool atConsole = DummyBrain.AtConsole(bot.PlayerId);
+        if (RoleState.Of(bot) is Roles.Neutral.Tuna) return !atConsole;
+        foreach (var a in RoleState.AddonsOf(bot.PlayerId))
+            if (a is Roles.Addons.TunaMod) return !atConsole || Roles.Addons.TunaMod.CountInTask;
+        return false;
     }
 
     // 味方と分かっている相手か (インポスター同士・同じ第三陣営・恋人)。人は名前の色や印で分かるので、狙いも投票もしない

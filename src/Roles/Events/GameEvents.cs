@@ -37,6 +37,10 @@ public sealed class OnlyMineAttribute : Attribute { }
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class LocalOnlyAttribute : Attribute { }
 
+// OnFixedUpdate だけ: 持ち主の端末と、ホストが動かすボットならホストの端末で呼ぶ (Assignable.Driven と同じ。ホストが替わると新しいホストで呼ばれる)
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class DrivenOnlyAttribute : Attribute { }
+
 // ホストの端末でだけ呼ぶ (勝敗・判定など)。呼ばれる時のホストで決める (ホストが替わっても新しいホストで呼ばれる)
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class HostOnlyAttribute : Attribute { }

@@ -27,14 +27,22 @@ internal static class CrewSwim
     private const float BraceAgainst = 0.5f;     // 入力の向きが上流側へこれ以上 (cos) 向いている時
     private const long BraceHoldMs = 250;
 
-    private static float _vx, _vy;
-    private static bool _swim;
-    private static long _braceUntil;
-    internal static float Depth { get; private set; }
-    internal static bool Swimming => _swim;
+    // 1 人分の泳ぎの続き (勢い・泳いでいるか・踏ん張っている間)
+    internal struct State
+    {
+        public float Vx, Vy, Depth;
+        public bool Swim;
+        public long BraceUntil;
+    }
+
+    private static State _me;
+    internal static float Depth => _me.Depth;
+    internal static bool Swimming => _me.Swim;
     // 自分が今泳いでいるか (水が止まった後に古い値を読まない)
-    internal static bool SwimmingNow => _swim && Wet;
-    internal static bool Bracing => Environment.TickCount64 < _braceUntil;
+    internal static bool SwimmingNow => _me.Swim && Wet;
+    // その人を動かしている端末で: 泳いでいるか (自分・ホストが動かすボット)
+    internal static bool IsSwimming(PlayerControl p) => p.AmOwner ? SwimmingNow : BotFlow.Swimming(p.PlayerId);
+    internal static bool Bracing => Environment.TickCount64 < _me.BraceUntil;
 
     // 確認用: 自分の足元の水の深さと流れをこの値に固定する (Forced の間は水が無くても入口を開ける)
     internal static bool Forced;
@@ -49,29 +57,28 @@ internal static class CrewSwim
         return WaterSim.CurrentAt(pos, out cx, out cy);
     }
 
-    internal static void Clear()
-    {
-        _swim = false;
-        Depth = 0f;
-        _vx = _vy = 0f;
-        _braceUntil = 0;
-    }
+    internal static void Clear() => _me = default;
 
     // skim = 水面を走る (水が無いのと同じ) / steady = 流れに運ばれない (足を取られる・泳ぐのはそのまま)
     // fin = 泳ぎが得意 (足を取られず、泳ぐ速さは歩きと同じ・流れには運ばれる)
     internal static void Physics(Rigidbody2D body, Vector2 pos, float speed, bool skim = false, bool steady = false, bool fin = false)
     {
         float d = FlowAt(pos, out float cx, out float cy);
+        body.velocity = Step(ref _me, body.velocity, d, cx, cy, speed, skim, steady, fin);
+    }
+
+    // v = 歩こうとしている速さ・d = 足元の深さ・(cx, cy) = 流れ。水の中での速さを返す
+    internal static Vector2 Step(ref State s, Vector2 v, float d, float cx, float cy, float speed, bool skim, bool steady, bool fin)
+    {
         if (skim) d = 0f;
         if (steady) { cx = 0f; cy = 0f; }
-        Depth = d;
-        var v = body.velocity;
+        s.Depth = d;
         if (d < WadeDepth)
         {
             // 水から出た: 泳いでいた勢いは歩きに戻す
-            _swim = false;
-            _vx = v.x; _vy = v.y;
-            return;
+            s.Swim = false;
+            s.Vx = v.x; s.Vy = v.y;
+            return v;
         }
         float lim = speed * MaxMul;
         if (d < SwimDepth)
@@ -79,25 +86,24 @@ internal static class CrewSwim
             float t = (d - WadeDepth) / (SwimDepth - WadeDepth);
             float slow = fin ? 1f : 1f - WadeSlow * t, carry = WadeCarry * t;
             float nx = v.x * slow + cx * carry, ny = v.y * slow + cy * carry;
-            Brace(d, v.x, v.y, cx, cy, speed, ref nx, ref ny);
-            _swim = false;
-            _vx = nx; _vy = ny;
-            body.velocity = FxMath.V2(nx, ny);
-            return;
+            Brace(ref s.BraceUntil, d, v.x, v.y, cx, cy, speed, ref nx, ref ny);
+            s.Swim = false;
+            s.Vx = nx; s.Vy = ny;
+            return FxMath.V2(nx, ny);
         }
-        if (!_swim) { _swim = true; _vx = v.x; _vy = v.y; }
+        if (!s.Swim) { s.Swim = true; s.Vx = v.x; s.Vy = v.y; }
         float mul = fin ? 1f : SwimMul;
         float tx = v.x * mul + cx * SwimCarry, ty = v.y * mul + cy * SwimCarry;
-        _vx += (tx - _vx) * SwimEase;
-        _vy += (ty - _vy) * SwimEase;
-        float s2 = _vx * _vx + _vy * _vy;
-        if (s2 > lim * lim) { float k = lim / MathF.Sqrt(s2); _vx *= k; _vy *= k; }
-        Brace(d, v.x, v.y, cx, cy, speed, ref _vx, ref _vy);
-        body.velocity = FxMath.V2(_vx, _vy);
+        s.Vx += (tx - s.Vx) * SwimEase;
+        s.Vy += (ty - s.Vy) * SwimEase;
+        float s2 = s.Vx * s.Vx + s.Vy * s.Vy;
+        if (s2 > lim * lim) { float k = lim / MathF.Sqrt(s2); s.Vx *= k; s.Vy *= k; }
+        Brace(ref s.BraceUntil, d, v.x, v.y, cx, cy, speed, ref s.Vx, ref s.Vy);
+        return FxMath.V2(s.Vx, s.Vy);
     }
 
     // 強い流れに逆らう入力 (ix, iy) の時、流れの向きの速さを「上流へ少し進む」より下流側にさせない。横の動きはそのまま
-    private static bool Brace(float d, float ix, float iy, float cx, float cy, float speed, ref float nx, ref float ny)
+    private static bool Brace(ref long until, float d, float ix, float iy, float cx, float cy, float speed, ref float nx, ref float ny)
     {
         if (d >= BraceMaxDepth) return false;
         float c2 = cx * cx + cy * cy, lim = BraceCur * speed;
@@ -107,7 +113,7 @@ internal static class CrewSwim
         if (i2 < 0.01f * speed * speed) return false;
         float against = -(ix * ux + iy * uy);
         if (against < BraceAgainst * MathF.Sqrt(i2)) return false;
-        _braceUntil = Environment.TickCount64 + BraceHoldMs;
+        until = Environment.TickCount64 + BraceHoldMs;
         float floor = -BraceGain * against * (1f + BracePulse * CrewBrace.StepPush());
         float along = nx * ux + ny * uy;
         if (along > floor) { nx += (floor - along) * ux; ny += (floor - along) * uy; }
@@ -121,7 +127,7 @@ internal static class CrewSwim
             var lp = PlayerControl.LocalPlayer;
             if (!lp) { reply("ERR swim: no player"); return; }
             float d = FlowAt(lp.GetTruePosition(), out float cx, out float cy);
-            reply($"OK swim depth={d:0.000} current=({cx:0.00},{cy:0.00}) swim={_swim} brace={Bracing} v=({_vx:0.00},{_vy:0.00}) walk={CrewPull.Speed:0.00}");
+            reply($"OK swim depth={d:0.000} current=({cx:0.00},{cy:0.00}) swim={_me.Swim} brace={Bracing} v=({_me.Vx:0.00},{_me.Vy:0.00}) walk={CrewPull.Speed:0.00}");
         });
     }
 }

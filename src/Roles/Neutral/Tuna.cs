@@ -56,9 +56,10 @@ public sealed class Tuna : RoleBase
         if (MeetingReset) _total.Value = TotalStop;
     }
 
-    [LocalOnly]
+    [DrivenOnly]
     public override void OnFixedUpdate()
     {
+        if (Dev.BotRules.Idle(PlayerId)) return;
         if (_left < 0f) _left.Value = UsuallyStop;
         if (_total < 0f) _total.Value = TotalStop;
         // 時戻し・蘇生で生き返ったら、止まっていた時間を数え直し、もう一度死ねるようにする (勝ちのゲージはそのまま)
@@ -78,6 +79,7 @@ public sealed class Tuna : RoleBase
             if (_grace <= 0f) _counting = true;
         }
         Timer(dt, paused);
+        if (!IsLocal) return; // ボットは勝ちのゲージを貯めない
         Gauge(dt, paused);
         ShowReadout();
     }
@@ -85,11 +87,12 @@ public sealed class Tuna : RoleBase
     // 止まっている時間を数える (動けない時・会議の間は数えない)
     private void Timer(float dt, bool paused)
     {
-        if (!_counting || !PortKit.Alive(Player) || !Player.CanMove || paused || Flight.Battle.LocalAway) return;
+        if (!_counting || !PortKit.Alive(Player) || paused || Flight.Battle.Away(Player)) return;
+        if (IsLocal ? !Player.CanMove : !Dev.BotRules.CanStir(Player) || Dev.DummyBrain.AtConsole(PlayerId)) return;
         Vector2 now = Player.GetTruePosition();
         if (!_hasAt) { _at = now; _hasAt = true; }
         // 泳いでいる間は流されて動いているので、止まっていても数えない
-        _still = (now - _at).magnitude < 0.001f && !Terrain.CrewSwim.SwimmingNow;
+        _still = (now - _at).magnitude < 0.001f && !Terrain.CrewSwim.IsSwimming(Player);
         _at = now;
         if (Mode.Value == 1)
         {
@@ -127,7 +130,8 @@ public sealed class Tuna : RoleBase
     {
         if (_died) return;
         _died = true;
-        PortKit.Suicide();
+        Plugin.Logger.LogInfo($"[Tuna] {PlayerId} stopped too long at {Player.GetTruePosition().x:0.00},{Player.GetTruePosition().y:0.00}");
+        PortKit.Suicide(Player);
     }
 
     private static readonly RemoteCall<byte> WinCall = new("Tuna.Win", Route.ToHost,

@@ -172,8 +172,8 @@ public static class PortKit
         if (AmHost) mh.CheckForEndVoting();
     }
 
-    // 自分の端末から: 自分を死なせる (ホストへ頼む)。body = false なら死体を残さない
-    public static void Suicide(bool body = true) => SuicideCall.Send(body ? (byte)0 : (byte)1);
+    // 持ち主の端末から: その人を死なせる (ホストへ頼む)。ホストが動かすボットならホストの端末から。body = false なら死体を残さない
+    public static void Suicide(PlayerControl who, bool body = true) => SuicideCall.SendAs(who, body ? (byte)0 : (byte)1);
 
     private static readonly RemoteCall<byte> SuicideCall = new("PortKit.Suicide", Route.ToHost,
         (w, kind) => w.Write(kind), r => r.ReadByte(),

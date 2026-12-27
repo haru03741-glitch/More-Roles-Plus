@@ -53,20 +53,23 @@ public sealed class TunaMod : AddonBase
     {
         if (_died) return;
         _died = true;
-        PortKit.Suicide();
+        Plugin.Logger.LogInfo($"[Tuna] {PlayerId} stopped too long at {Player.GetTruePosition().x:0.00},{Player.GetTruePosition().y:0.00}");
+        PortKit.Suicide(Player);
     }
 
     // 操縦席・化物・映像の間は、体が止まっているのは本人のせいではない
-    private bool CanMove() => !Flight.Battle.LocalAway && (Player.CanMove || (CountInTask && Minigame.Instance));
+    private bool CanMove() => !Flight.Battle.Away(Player)
+        && (IsLocal ? Player.CanMove || (CountInTask && Minigame.Instance) : Dev.BotRules.CanStir(Player) && (CountInTask || !Dev.DummyBrain.AtConsole(PlayerId)));
 
     private HudReadout _readout;
 
-    [LocalOnly]
+    [DrivenOnly]
     public override void OnFixedUpdate()
     {
+        if (Dev.BotRules.Idle(PlayerId)) return;
         if (_left < 0f) _left.Value = UsuallyStop;
         if (_total < 0f) _total.Value = TotalStop;
-        ShowReadout();
+        if (IsLocal) ShowReadout();
         bool alive = PortKit.Alive(Player);
         // 時戻し・蘇生で生き返ったら、止まっていた時間を数え直し、もう一度死ねるようにする
         if (!alive) _wasDead = true;
@@ -86,7 +89,7 @@ public sealed class TunaMod : AddonBase
         if (!_counting || !alive || !CanMove() || MeetingHud.Instance || ExileController.Instance) return;
         Vector2 now = Player.GetTruePosition();
         if (!_hasAt) { _at = now; _hasAt = true; }
-        bool still = (now - _at).magnitude < 0.001f && !Terrain.CrewSwim.SwimmingNow; // 泳いでいる間は流されて動いている
+        bool still = (now - _at).magnitude < 0.001f && !Terrain.CrewSwim.IsSwimming(Player); // 泳いでいる間は流されて動いている
         _at = now;
         if (Mode.Value == 1)
         {

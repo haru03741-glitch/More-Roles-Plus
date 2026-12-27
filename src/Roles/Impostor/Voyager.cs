@@ -56,8 +56,8 @@ public sealed class Voyager : RoleBase
             {
                 _left = false;
                 SetDive(true);
-                DiveCall.Send(true);
-                MoveSpeed.Add("VoyagerDive", DiveSpeed, DiveDuration);
+                DiveCall.SendAs(Player, true);
+                MoveSpeed.Add("VoyagerDive", DiveSpeed, DiveDuration, Player);
                 SwapLooks();
                 return true;
             },
@@ -69,7 +69,7 @@ public sealed class Voyager : RoleBase
                 if (paradox)
                 {
                     PortKit.Notice(new Text("Voyager.Paradox").ToString());
-                    PortKit.Suicide();
+                    PortKit.Suicide(Player);
                 }
             },
         });
@@ -107,8 +107,8 @@ public sealed class Voyager : RoleBase
     {
         if (!_diving) return;
         SetDive(false);
-        DiveCall.Send(false);
-        MoveSpeed.Remove("VoyagerDive");
+        DiveCall.SendAs(Player, false);
+        MoveSpeed.Remove("VoyagerDive", Player);
         RestoreLooks();
         Tint(false);
     }

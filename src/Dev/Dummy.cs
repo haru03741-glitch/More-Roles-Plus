@@ -102,6 +102,7 @@ internal static class Dummy
         public long CheckMs;   // 詰まりを確かめる時刻
         public float CheckD;   // その時の次の点までの距離
         public float LastD = float.MaxValue; // 前のフレームの次の点までの距離
+        public float Vx, Vy;   // 今歩いている速さ (水や吸い出しの流れは物理の刻みで BotFlow がこれに足す)
     }
     private static readonly Dictionary<byte, Walk> Walking = new();
     private static readonly HashSet<byte> Stuck = new();
@@ -127,6 +128,8 @@ internal static class Dummy
         || Roles.TerrainDeath.IsDoomed(id) || Roles.Rescue.Carried(id);
 
     public static bool IsWalking(byte id) => Walking.ContainsKey(id);
+
+    internal static Vector2 WalkVelocity(byte id) => Walking.TryGetValue(id, out var w) ? FxMath.V2(w.Vx, w.Vy) : FxMath.V2(0f, 0f);
 
     // 前の歩きが進まずに止まったか (読んだら消える)
     public static bool TakeStuck(byte id) => Stuck.Remove(id);
@@ -190,6 +193,7 @@ internal static class Dummy
             var pc = w.Pc;
             if (!pc || pc.Data == null || pc.Data.IsDead || !pc.MyPhysics) { (done ??= new()).Add(id); continue; }
             var body = pc.MyPhysics.body;
+            w.Vx = w.Vy = 0f;
             if (!pc.CanMove) { body.velocity = FxMath.V2(0f, 0f); continue; }
             var pos = pc.GetTruePosition();
             float dx = w.Xs[w.Next] - pos.x, dy = w.Ys[w.Next] - pos.y, dist = MathF.Sqrt(dx * dx + dy * dy);
@@ -221,7 +225,8 @@ internal static class Dummy
                 w.CheckD = dist;
             }
             float speed = pc.MyPhysics.TrueSpeed / MathF.Max(dist, 0.001f);
-            body.velocity = FxMath.V2(dx * speed, dy * speed);
+            w.Vx = dx * speed; w.Vy = dy * speed;
+            body.velocity = FxMath.V2(w.Vx, w.Vy);
         }
         if (done != null) foreach (var id in done) Walking.Remove(id);
     }
