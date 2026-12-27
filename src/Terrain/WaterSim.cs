@@ -1582,6 +1582,7 @@ internal static partial class WaterSim
             BlowTable();
         }
         SeaInflow();
+        StepPits(_step);
         Prof(3);
 
         if (defer) { Defer(_step, blow); return true; }
@@ -2079,7 +2080,7 @@ internal static partial class WaterSim
             v ^= v >> 15; v *= 0xC2B2AE3Du; v ^= v >> 13;
             acc += v;
         }
-        return acc;
+        return acc + PitDigest();
     }
 
     internal static long Volume()
@@ -2088,6 +2089,7 @@ internal static partial class WaterSim
         long v = 0;
         for (int k = 0; _inList != null && k < _inList.Length; k++) if (Counted(k)) v += _hgt[k];
         foreach (var f in Flying) v += f.Amount;
+        v += PitVolume();
         return v;
     }
 
@@ -2197,6 +2199,7 @@ internal static partial class WaterSim
         EnsureIdle();
         qx = _flux[k * 4] - _flux[(k + 1) * 4 + 1] + _flux[(k - 1) * 4] - _flux[k * 4 + 1];
         qy = _flux[k * 4 + 2] - _flux[(k + _w) * 4 + 3] + _flux[(k - _w) * 4 + 2] - _flux[k * 4 + 3];
+        if (_pitQ != null) { qx += _pitQ[k * 2]; qy += _pitQ[k * 2 + 1]; }
         int fm = _fallMask[k];
         if (fm == 0) return;
         int h = _hgt[k];
@@ -2225,6 +2228,7 @@ internal static partial class WaterSim
         // +x へ: 東の面 (自分→東 − 東→自分) と西の面 (西→自分 − 自分→西) の平均。y も同じ
         int qx = _flux[k * 4] - _flux[(k + 1) * 4 + 1] + _flux[(k - 1) * 4] - _flux[k * 4 + 1];
         int qy = _flux[k * 4 + 2] - _flux[(k + _w) * 4 + 3] + _flux[(k - _w) * 4 + 2] - _flux[k * 4 + 3];
+        if (_pitQ != null) { qx += _pitQ[k * 2]; qy += _pitQ[k * 2 + 1]; }
         // 浅い縁では 量 ÷ 深さ が跳ねるので、深さは 1/8 単位より浅く数えない
         float f = 0.5f * _cell * GameClock.Hz / Math.Max(h, Full / 8);
         vx = qx * f;
@@ -2332,6 +2336,7 @@ internal static partial class WaterSim
         _running = false;
         _open = null; _sub = null; _edge = null; _hgt = null; _flux = null; _inList = null; _stir = null; _tileDirty = null;
         _lvl = null; _shut = null; _doorCell = null; _doorFloor = null; _propCell = null; OutsideShadow.Clear(); LedgeShadow.Clear(); _doorUnder = null; _fallMask = null; _stepMask = null; _shadowCut = null; _air = null; _platFloor = null; _plat = false; _lipMask = null; ClearSlots(); _furn = null; _cellIsl = null; _islRank = null; _islArea = null; _islBase = Array.Empty<int>(); _rim = null; LowWalls.Clear();
+        PitsReset();
         FallTo.Clear();
         StepTo.Clear();
         _foN = 0;

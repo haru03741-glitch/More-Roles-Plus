@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 
 namespace MoreRolesPlus.Terrain;
 
-// 時戻しの記録 (水)。写すのは水の量と流れ・動いている升の一覧・粒・落ちている水・浸水の口・開いた扉の噴き出し (扉の開け閉めも戻るので)。
+// 時戻しの記録 (水)。写すのは床下の穴の量・水の量と流れ・動いている升の一覧・粒・落ちている水・浸水の口・開いた扉の噴き出し (扉の開け閉めも戻るので)。
 // 漏れの口 (Sources) は壊れた壁に付いた物なので写さない (壁を取り消した漏れの口は TerrainUndo が外す)
 internal static partial class WaterSim
 {
@@ -20,6 +20,8 @@ internal static partial class WaterSim
         public readonly List<(int Due, int To, int Amount)> Flying = new();
         public readonly List<(int K, int End, int Rate)> Inflows = new();
         public readonly List<Jet> Jets = new(); // 開いた扉の噴き出し (始まりの刻みを持つ)
+        public int[] Pit = Array.Empty<int>();      // 床下の穴ごとの量
+        public int PitN;
         public bool Blowing;
         public uint Digest;
     }
@@ -45,7 +47,7 @@ internal static partial class WaterSim
             if (s == null) TerrainRewind.NoteMissing(TerrainRewind.Sim.Water, target);
             RewindLoad(s, _step - at, at);
             Rewound.DropAfter(at);
-            PitDrops.NoteRewind(s == null ? 0 : at);
+            PitDrops.NoteRewind();
         }
         if (_step % TerrainRewind.Every != 0) return;
         long t0 = TerrainRewind.SaveBegin();
@@ -105,6 +107,7 @@ internal static partial class WaterSim
         foreach (var f in Inflows) s.Inflows.Add((f.K, f.End, f.Rate));
         s.Jets.Clear();
         foreach (var j in Jets) s.Jets.Add(j.Copy());
+        PitsSave(s);
         s.Blowing = _blowing;
         if (TerrainRewind.SelfCheck) s.Digest = Digest(_step);
     }
@@ -139,6 +142,7 @@ internal static partial class WaterSim
         Flying.Clear();
         Inflows.Clear();
         Jets.Clear();
+        PitsLoad(s);
         _blowing = false;
         if (s == null) return;
 

@@ -14,9 +14,8 @@ namespace MoreRolesPlus.Terrain;
 //   - こぼれる量 = 縁を約 0.05 ずつに区切り、内側の升の水の深さと、縁の帯・手すりの高さから決める。浅いうちは帯の低い所から柱の間を抜け、
 //     横棒の下端に届くと下から押し出され、上端を越えると棒の上からも落ちる。柱に当たる分は両脇へ回る
 //   - 穴の底では、升ごとの底の高さ (溝・細い配管・太い胴) に沿って浅い水として流れる (mrp_pit_flow)。量の合計は穴の水位から決める
-//   - 穴が満ちると水面は足場の水とそろい、足場が乾いても穴の水は残って少しずつ引く
-//   - 見た目だけ。水の計算の量は変えない (穴へ落ちた分は足場から減らない)。粒は端末ごとに少し違ってよい
-//   - 溜まる計算は画面の外でも続け、粒と絵は画面に入っている穴だけ作業スレッドで回す
+//   - 落ちた量と穴の水位は水の計算 (WaterPits) が決める。ここは見た目だけで、粒は端末ごとに少し違ってよい
+//   - 粒と絵は画面に入っている穴だけ作業スレッドで回す
 internal static unsafe class PitDrops
 {
     private const float Squash = 0.58f, Rise = 0.81462f, Spacing = 0.13f, StepDt = 1f / 30f, FillDt = 0.1f;
@@ -27,14 +26,13 @@ internal static unsafe class PitDrops
     private const int Cap = 900;
     private const float MaxPerSec = 620f;
 #endif
-    private const int Near = 32, Hash = 4097, Keep = 160, KeepEvery = 10;
+    private const int Near = 32, Hash = 4097;
     private const float Unit = Spacing * Spacing * Spacing, SplitTo = 0.16f;
     private const float Weir = 0.35f;                          // 縁を越える勢い (越えた高さの 1.5 乗に掛ける)
     private const int RimN = 9, LipN = 9;                      // 縁ごとの値の数: 表 / 絵へ渡す分
     private const float PostR = 0.045f, Inset = 0.06f;         // 手すりの柱の半径・粒を出す所 (縁から内へ)
     private const float Side = 0.2f;                           // 外向きの奥行きがこれより小さい縁 (手前向き・横向き) は、越えた水を手すりの手前に描く (water_pit.cpp と同じ)
     private const float LinkMax = 0.13f;                       // 隣り合う縁とみなす距離
-    private const float Seep = 0.012f;                         // 足場が乾いた後に底の溝から引く速さ (1 秒)
     private const float Cling = 14f, Drag = 3f, Cohere = 0.1f, ViewPad = 0.5f;
 
     private sealed class Pit
@@ -57,6 +55,7 @@ internal static unsafe class PitDrops
         internal Sprite ForeSp;
         internal SpriteRenderer ForeSr, ForeDark;
         internal float Level, Acc, Flow, Dry, Time;
+        internal double Poured = -1.0; // 前に見た、落ちた量の累計 (負 = まだ見ていない)
         internal bool Seen, Shown;
         internal volatile bool Busy, Ready;
         internal int N, Steps;
@@ -99,17 +98,9 @@ internal static unsafe class PitDrops
     private static Material _mat;
     private static AudioSource _src;
     private static int _vol = -1, _soundWait;
-    // 時戻しで水位も戻すための記録 (水の計算の刻み・穴ごとの水位)
-    private static readonly int[] KeptAt = new int[Keep];
-    private static float[] _keptLevel = Array.Empty<float>();
-    private static int _kept;
-    private static volatile int _rewindTo = -1;
+    private static volatile bool _rewound; // 水の計算が時戻しで前の記録へ戻った
     private static bool _asleep;
     private static readonly System.Collections.Generic.List<(Vector4 Box, float Z)> Rails = new(); // 人と同じか手前の奥行きに立つ手すりの絵 (反転前の範囲と z)
-
-    // 片づけた時の水位。船を替えて元の船へ戻ると、足場の水と一緒に続きから
-    private static float[] _left = Array.Empty<float>();
-    private static int _leftGen = -1;
 
     internal static bool Enabled = true;
 
@@ -166,9 +157,6 @@ internal static unsafe class PitDrops
             Coarser(p);
 #endif
         }
-        _keptLevel = new float[Keep * pits.Length];
-        Array.Fill(KeptAt, int.MaxValue);
-        if (_leftGen == _gen && _left.Length == pits.Length) for (int i = 0; i < pits.Length; i++) pits[i].Level = _left[i];
         _pits = pits;
     }
 
@@ -222,8 +210,7 @@ internal static unsafe class PitDrops
         }
     }
 
-    // 水の計算が時戻しで刻み at の記録へ戻った
-    internal static void NoteRewind(int at) => _rewindTo = at;
+    internal static void NoteRewind() => _rewound = true;
 
     internal static void Tick()
     {
@@ -239,13 +226,12 @@ internal static unsafe class PitDrops
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         float dt = _last == 0 ? 0f : FxMath.Min((float)((now - _last) / (double)System.Diagnostics.Stopwatch.Frequency), 0.1f);
         _last = now;
-        if (_rewindTo >= 0) Rewound();
+        if (_rewound) Rewound();
         _fill += dt;
         if (_fill >= FillDt)
         {
-            foreach (var p in _pits) Pour(p, _fill);
+            for (int i = 0; i < _pits.Length; i++) Pour(_pits[i], i, _fill);
             _fill = 0f;
-            Remember();
             Look();
         }
         foreach (var p in _pits) Run(p, dt);
@@ -278,14 +264,19 @@ internal static unsafe class PitDrops
         }
     }
 
-    // 縁の内側の深さと手すりの形から、こぼれる量と穴の水位を進める
-    private static void Pour(Pit p, float dt)
+    // 縁の内側の深さと手すりの形から、縁ごとのこぼれ方を決める。全体の量と水位は水の計算に合わせる
+    private static void Pour(Pit p, int index, float dt)
     {
         bool ready = WaterSim.Ready;
+        p.Level = WaterSim.PitLevel(index);
+        double poured = WaterSim.PitPoured(index);
+        float real = p.Poured < 0.0 ? 0f : (float)(poured - p.Poured);
+        p.Poured = poured;
+        if (real < 0f) real = 0f;
         if (!ready) { p.Level = 0f; p.Flow = 0f; p.Cells = null; Array.Clear(p.Head); Drop(p); return; }
         if (p.Cells == null) FindCells(p);
-        int n = p.Head.Length, wet = 0;
-        float sum = 0f, back = FxMath.Max(0f, p.Level - p.Deep), into = 0f;
+        int n = p.Head.Length;
+        float back = FxMath.Max(0f, p.Level - p.Deep), into = 0f;
         for (int i = 0; i < n; i++)
         {
             int best = 0;
@@ -299,7 +290,6 @@ internal static unsafe class PitDrops
             float h = p.Raw[i] * 0.5f + (p.Raw[p.Prev[i]] + p.Raw[p.Next[i]]) * 0.25f;
             p.Head[i] = h;
             p.RateOver[i] = 0f;
-            if (h > 0.004f) { wet++; sum += h; }
             float net = h - back;
             if (net <= 0f || h <= p.Rim[i * RimN + 5]) continue;
             // 穴の水面が足場まで来ると、その分だけ押し返される
@@ -312,47 +302,29 @@ internal static unsafe class PitDrops
             if (l >= 0) p.Rate[l] += r >= 0 ? under * 0.4f : under * 0.8f;
             if (r >= 0) p.Rate[r] += l >= 0 ? under * 0.4f : under * 0.8f;
         }
+        for (int i = 0; i < n; i++) into += p.Rate[i] + p.RateOver[i];
+        float fit = into > 1e-6f ? FxMath.Min(real / into, 2f) : 0f;
         for (int i = 0; i < n; i++)
         {
-            into += p.Rate[i] + p.RateOver[i];
+            p.Rate[i] *= fit; p.RateOver[i] *= fit;
             if (p.Seen) { p.Under[i] += p.Rate[i] / Unit; p.Over[i] += p.RateOver[i] / Unit; }
         }
-        p.Flow += (into / dt / Unit - p.Flow) * 0.3f;
-        float top = p.Deep + (wet > 0 ? sum / wet : 0f);
-        p.Level += into / FxMath.Max(0.5f, p.Area[FxMath.Clamp((int)(p.Level / p.Cell), 0, p.Nz - 1)]);
-        // 満ちたら足場の水面とそろう (足場の水が引けば一緒に下がる)
-        if (p.Level > p.Deep) p.Level += (top - p.Level) * FxMath.Min(1f, dt * 3f);
-        if (wet == 0) p.Level = FxMath.Max(0f, FxMath.Min(p.Level, p.Deep) - Seep * dt);
+        p.Flow += (real / dt / Unit - p.Flow) * 0.3f;
     }
 
     private static void Drop(Pit p) { Array.Clear(p.Under); Array.Clear(p.Over); }
 
-    private static void Remember()
-    {
-        int step = WaterSim.Step;
-        if (_kept > 0 && step - KeptAt[(_kept - 1) % Keep] < KeepEvery) return;
-        int at = _kept++ % Keep;
-        KeptAt[at] = step;
-        for (int i = 0; i < _pits.Length; i++) _keptLevel[at * _pits.Length + i] = _pits[i].Level;
-    }
-
     private static void Rewound()
     {
-        int to = _rewindTo;
-        _rewindTo = -1;
-        int best = -1;
-        for (int i = 0; i < FxMath.Min(_kept, Keep); i++)
-            if (KeptAt[i] <= to && KeptAt[i] >= 0 && (best < 0 || KeptAt[i] > KeptAt[best])) best = i;
+        _rewound = false;
         for (int i = 0; i < _pits.Length; i++)
         {
             var p = _pits[i];
-            p.Level = best < 0 ? 0f : _keptLevel[best * _pits.Length + i];
+            p.Level = WaterSim.PitLevel(i);
             Drop(p);
             p.Fresh = true;
             if (!p.Busy) p.N = 0;
         }
-        // 戻った先より前の記録は残す (続けてもっと前へ戻ることがある)
-        while (_kept > 0 && KeptAt[(_kept - 1) % Keep] > to) { KeptAt[(_kept - 1) % Keep] = int.MaxValue; _kept--; }
     }
 
     private static void Look()
@@ -640,12 +612,6 @@ internal static unsafe class PitDrops
 
     internal static void Clear()
     {
-        if (_pits.Length > 0)
-        {
-            _left = new float[_pits.Length];
-            for (int i = 0; i < _left.Length; i++) _left[i] = _pits[i].Level;
-            _leftGen = _gen;
-        }
         foreach (var p in _pits)
         {
             // 作業スレッドが配列を触り終わるまで待つ (1 回は数 ms)
@@ -660,11 +626,11 @@ internal static unsafe class PitDrops
         _pits = Array.Empty<Pit>();
         Rails.Clear();
         if (_src) UnityEngine.Object.Destroy(_src.gameObject);
-        _src = null; _vol = -1; _gen = -1; _kept = 0; _rewindTo = -1; _last = 0; _fill = 0f;
+        _src = null; _vol = -1; _gen = -1; _rewound = false; _last = 0; _fill = 0f;
     }
 
     // 確認用: 全部の穴の水位をその高さに置く
-    internal static void SetLevel(float level) { foreach (var p in _pits) { p.Level = level; p.Fresh = true; } }
+    internal static void SetLevel(float level) { WaterSim.PitSet(level); foreach (var p in _pits) p.Fresh = true; }
 
     internal static string Describe()
     {
