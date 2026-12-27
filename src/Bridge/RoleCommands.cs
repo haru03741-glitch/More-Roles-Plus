@@ -949,7 +949,7 @@ internal static class RoleCommands
             var hud = MeetingHud.Instance;
             if (!hud) { reply("ERR vote no meeting"); return; }
             byte target = args.Trim() == "skip" ? (byte)253 : byte.Parse(args.Trim());
-            hud.CmdCastVote(PlayerControl.LocalPlayer.PlayerId, Rules.MeetingVotes.SuspectIndex(hud, target));
+            hud.CmdCastVote(PlayerControl.LocalPlayer.PlayerId, target);
             reply($"OK vote {target}");
         });
 

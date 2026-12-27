@@ -11,20 +11,10 @@ namespace MoreRolesPlus.Rules;
 // - 投票しなかった人は自分に入れた扱い: 時間切れで本編が未投票の人をスキップにする直前に、ホストが生きている未投票の人の
 //   票を本人へ入れる。本編の時間切れの処理は Update の中に埋め込まれていて ForceSkipAll のパッチは呼ばれないので、
 //   会議中だけ動く Update の前置きで「このフレームで締め切りを越える」時に 1 回だけ入れる。
-//   票の関数は PlayerId (構造体) を引数に取るのでそこには当てず、ホストがダミーの票に使っている CmdCastVote(byte, byte) を使う
+//   票の関数は PlayerId (構造体) を引数に取るのでそこには当てず、ホストがダミーの票に使っている CmdCastVote(byte, byte) を使う。
+//   2 つ目の引数は名前 (suspectIdx) と違い、名札の並びの添字でなく投票先のプレイヤーの番号 (本編は 2 つとも PlayerId に直して CastVote へ渡す)
 internal static class MeetingVotes
 {
-    // CmdCastVote の 2 つ目は投票先の番号でなく名札の並び (playerStates) の添字。番号に欠けがある部屋では一致しない。
-    // スキップ (253) などの印はそのまま返す
-    internal static byte SuspectIndex(MeetingHud hud, byte playerId)
-    {
-        if (!hud || playerId >= 252) return playerId;
-        var states = hud.playerStates;
-        for (int i = 0; i < states.Length; i++)
-            if (states[i] && states[i].PlayerId.Value == playerId) return (byte)i;
-        return playerId;
-    }
-
     private static bool _selfVoted; // この会議で入れたか
 
     internal static void OnMeetingStart(MeetingHud hud)
@@ -61,7 +51,7 @@ internal static class MeetingVotes
         {
             var pva = states[i];
             if (!pva || pva.AmDead || pva.DidVote) continue;
-            hud.CmdCastVote(pva.PlayerId.Value, (byte)i);
+            hud.CmdCastVote(pva.PlayerId.Value, pva.PlayerId.Value);
             n++;
         }
         if (n > 0) Plugin.Logger.LogInfo($"meeting: {n} player(s) without a vote voted for themselves");
