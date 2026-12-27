@@ -18,7 +18,9 @@ public sealed class WardSpirit : AddonBase
     public override bool Ghost => true;
 
     protected internal override bool DefaultOnNeutral => false;
-    public override bool CanAttach(Team team, RoleBase role) => team == Team.Crew && base.CanAttach(team, role);
+    // 陣営がクルーでも、第三陣営と勝つ役職 (ジャッカルフレンズ) には付けない
+    public override bool CanAttach(Team team, RoleBase role) =>
+        team == Team.Crew && role?.WinsWithTeam == null && role?.WinsWithFaction == null && base.CanAttach(team, role);
 
     public static readonly IntOpt Uses = new("WardSpirit.Uses", 1, 1, 5);
     private const float Reach = 1.5f;

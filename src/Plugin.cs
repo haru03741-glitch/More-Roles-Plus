@@ -72,6 +72,7 @@ public class Plugin : BasePlugin
         Options.Registry.Init();
         Boot.BootClock.Mark("registry");
         Rules.VanillaTweaks.Init();
+        Roles.GhostRoles.Init(); // 死んだ人に幽霊役職 (守り霊) を付ける受け手
         Dev.DevCommands.Register();
         Dev.DevCooldown.Register();
         Boot.BootClock.Mark("init");

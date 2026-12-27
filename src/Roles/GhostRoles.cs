@@ -10,6 +10,8 @@ internal static class GhostRoles
     {
         Events<PlayerMurderedEvent>.Subscribe(e => OnDeath(e.Target), Lifespan.Forever, owner: "GhostRoles");
         Events<PlayerExiledEvent>.Subscribe(e => OnDeath(e.Player), Lifespan.Forever, owner: "GhostRoles");
+        // 船外へ吸い出された人は、倒された出来事も追放の出来事も起きない
+        Events<TerrainKilledEvent>.Subscribe(e => { if (e.Kind == MatchLog.Kind.Spaced) OnDeath(e.Target); }, Lifespan.Forever, owner: "GhostRoles");
     }
 
     private static void OnDeath(PlayerControl dead)
@@ -23,16 +25,18 @@ internal static class GhostRoles
     {
         if (TimeRewind.Playing) { PortKit.After(0.5f, () => Give(id)); return; } // 生き返るかが決まってから
         var p = PortKit.ById(id);
-        if (!p || p.Data == null || !p.Data.IsDead || p.Data.Disconnected) return;
+        if (!p || p.Data == null || !p.Data.IsDead || p.Data.Disconnected || Captive.Is(id)) return; // 囚われの人は死んでいない
         var role = PortKit.RoleOrPlain(p);
         if (role == null) return;
+        // 化物の取引に応じた眷属は、役職を替えずにインポスターと勝つので、陣営をマッドメイトとして見る
+        var team = role.Team == Team.Crew && PortKit.IsMad(p) ? Team.Madmate : role.Team;
         if (RoleState.AddonsOf(id).Any(a => a.Ghost)) return;
         var pool = Options.Registry.Addons.Where(a => a.Ghost && a.Chance > 0).ToList();
         foreach (var ap in pool.OrderBy(_ => UnityEngine.Random.value))
         {
             int have = RoleState.AllAddons.Count(a => a.GetType() == ap.GetType());
             if (have >= ap.Count.Value) continue;
-            if (!ap.CanAttach(role.Team, role)) continue;
+            if (!ap.CanAttach(team, role)) continue;
             if (UnityEngine.Random.Range(0, 100) >= ap.Chance) continue;
             RoleState.AddAddon(p, ap);
             return;
