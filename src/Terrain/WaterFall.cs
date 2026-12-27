@@ -106,7 +106,7 @@ internal static class WaterFall
             try { FinishJobs(); }
             catch (Exception e) { Plugin.Logger.LogError($"[WaterFall] job: {e}"); Clear(); }
         }
-        try { TickCore(); }
+        try { TickCore(); CliffDrops.Tick(); }
         catch (Exception e) { Plugin.Logger.LogError($"[WaterFall] {e}"); Clear(); }
     }
 
@@ -123,6 +123,7 @@ internal static class WaterFall
 
         foreach (var f in falls)
         {
+            if (!f.Void && f.Lip <= 0f && CliffDrops.Takes(f.X0, f.Y0, f.Y0 - f.Y1)) { CliffDrops.Feed(f.X0, f.Amount, f.Depth); continue; }
             long key = (long)f.K * 4 + f.Dir;
             if (!Edges.TryGetValue(key, out var e))
             {
@@ -614,6 +615,7 @@ internal static class WaterFall
 
     internal static void Clear()
     {
+        CliffDrops.Clear();
         WaterSim.EnsureIdle(); // 作業スレッドが升の配列に描いている間は片づけない
         _jobState = 0;
         JobError = null;

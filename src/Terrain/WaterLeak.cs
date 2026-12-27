@@ -1023,7 +1023,7 @@ internal static class WaterLeak
             var wet = new System.Text.StringBuilder();
             for (int i = 0; i < 256; i++)
                 if (WetUntil[i] > _clock) wet.Append($" {i}({WetUntil[i] - _clock:0.0}s)");
-            reply($"OK leak made={Made} last={Last} jets={Jets.Count} pipes={Pipes.Count} drops={_liveDrops} mist={_liveMist} ripples={_liveRings} depthHere={(lp ? WaterSim.DepthAt(lp.GetTruePosition()) : 0)} {WaterArt.Describe()} {WaterSpray.Describe()} {WaterFall.Describe()} wet=[{wet}]");
+            reply($"OK leak made={Made} last={Last} jets={Jets.Count} pipes={Pipes.Count} drops={_liveDrops} mist={_liveMist} ripples={_liveRings} depthHere={(lp ? WaterSim.DepthAt(lp.GetTruePosition()) : 0)} {WaterArt.Describe()} {WaterSpray.Describe()} {WaterFall.Describe()} {CliffDrops.Describe()} wet=[{wet}]");
         });
     }
 }

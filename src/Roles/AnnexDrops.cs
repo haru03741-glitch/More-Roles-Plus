@@ -32,20 +32,22 @@ internal static unsafe class AnnexDrops
     private const float UnitAmount = Spacing * Spacing * Spacing / (AnnexPool.Cell * AnnexPool.Cell) * AnnexPool.Full; // 粒 1 つの、床の水での量
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct StepArgs
+    internal struct StepArgs
     {
         public float* Pos, Vel; public int N, Sub; public float Dt, Spacing;
         public byte* Sdf; public int Nx, Ny, Nz; public float Cell, Ox, Oy, Oz;
         public float* Body; public int BodyN; public float Floor; public float* Crowd;
         public float* Tmp; public int TmpN; public int* Itmp; public int ItmpN;
+        public float Cling, Drag, Cohere; public float* Skin; // 岩肌を伝う水 (0 = 使わない)
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct DrawArgs
+    internal struct DrawArgs
     {
         public float* Pos, Vel, Crowd; public int N; public float Spacing;
         public ushort* Depth; public int W, H; public float Ppu, Sx, Sy;
         public float* Tmp; public byte* Out; public float Mist; public int Strands; public float FadeTop, FadeLow; public int Drawn;
+        public float Calm; public float* Wet; public float WetKeep; public float* Skin; public int Cx0, Cx1;
     }
 
     private enum Kind : byte { Stair, Well, Splash }

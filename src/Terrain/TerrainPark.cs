@@ -24,7 +24,7 @@ internal static class TerrainPark
     private static readonly HashSet<string> Keep = new()
     {
         nameof(TerrainPark), nameof(GameClock), nameof(AirGauge), nameof(CrewBrace), nameof(CrewGrip), nameof(SmokeBodies),
-        nameof(WaterWade), nameof(TerrainPermit), nameof(ShadowView),
+        nameof(WaterWade), nameof(TerrainPermit), nameof(ShadowView), nameof(CliffDrops),
     };
 
     // 地形の名前空間の外で、船ごとの地形の状態を持つ型
