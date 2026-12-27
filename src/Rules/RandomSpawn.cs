@@ -100,7 +100,7 @@ internal static class RandomSpawn
     internal static bool BotSpot(out Vector2 at)
     {
         at = default;
-        // 化物との戦いの間の会議は、自分で全員を元の所へ戻す (船を替えた試合では、元のマップの湧き場所は船の外になる)
+        // 化物との戦いの間の会議の後は湧き直さず、会議の席から続ける (船を替えた試合では、元のマップの湧き場所は船の外になる)
         if (Flight.Battle.Active) return false;
         int map = MapRules.MapId;
         var spots = SpotsFor(map);
