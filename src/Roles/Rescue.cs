@@ -141,7 +141,7 @@ internal static class Rescue
         if (MeetingHud.Instance || ExileController.Instance || !ShipStatus.Instance) return "not now";
         if (user.Data == null || user.Data.IsDead || user.inVent || Dying(user.PlayerId) || Hauling(user.PlayerId)) return "user";
         if (target.Data == null || target.Data.IsDead || !Dying(target.PlayerId)) return "not dying";
-        if (Carried(target.PlayerId)) return "carried";
+        if (PortKit.InHands(target)) return "carried";
         if (Left.TryGetValue(target.PlayerId, out float left) && left <= 0f) return "spent";
         string why = Targeting.Unreachable(user, target, Reach + 0.5f);
         if (why != "wall" || !Terrain.CrewGrip.Clinging(target.PlayerId)) return why;
@@ -184,7 +184,7 @@ internal static class Rescue
 
     // 守り霊が狙える瀕死の人・溺れかけ/焼けかけの人: まだ誰にも運ばれておらず、運べる秒が残っていて、守り霊が今は誰も運んでいない
     internal static bool SpiritCanTake(byte spirit, byte target) =>
-        (Dying(target) || Endangered(target)) && !Carried(target) && !Hauling(spirit) && !(Left.TryGetValue(target, out float l) && l <= 0f);
+        (Dying(target) || Endangered(target)) && !PortKit.InHands(PortKit.ById(target)) && !Hauling(spirit) && !(Left.TryGetValue(target, out float l) && l <= 0f);
 
     // 崩れた壁の下敷き (縁にしがみついてはいない)。瓦礫の下からその場で助け出す
     private static bool Pinned(byte id) => TerrainDeath.CauseOf(id) == TerrainDeath.Cause.Crush && !Terrain.CrewGrip.Clinging(id);

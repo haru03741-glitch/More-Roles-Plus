@@ -76,7 +76,7 @@ public sealed class RemoteController : RoleBase
             OnUse = () =>
             {
                 var t = Target;
-                if (!PortKit.Alive(Player) || _operating || !PortKit.Alive(t) || Flight.Battle.Fixed(t) || Abyss.Kneels(t)) return false; // 操縦席の人は 3D を操っている
+                if (!PortKit.Alive(Player) || _operating || !PortKit.Alive(t) || Flight.Battle.Fixed(t) || Abyss.Kneels(t) || PortKit.InHands(t)) return false; // 操縦席の人は 3D を操っている・運ばれている人の体は運ぶ人が動かしている
                 if (Player.MyPhysics && Player.MyPhysics.body) Player.MyPhysics.body.velocity = Vector2.zero;
                 if (IsLocal)
                 {
@@ -129,12 +129,12 @@ public sealed class RemoteController : RoleBase
         bool local = IsLocal; // 後片付けは Player が消えた後に走ることがあり、その時は IsLocal が偽になる
         Lifespan.OnRelease(() =>
         {
-            if (_target != 255)
+            if (_target != 255 && _operating) // 印だけが残っている時は、同じ人を別の人が操っていることがある
             {
                 Controlled.Remove(_target);
                 Puppets.Remove(_target);
-                if (_operating && Target && Target.AmOwner) ShowPuppet(false);
-                if (_operating && !RoleState.Match.IsDead) LetOut(Target);
+                if (Target && Target.AmOwner) ShowPuppet(false);
+                if (!RoleState.Match.IsDead) LetOut(Target);
             }
             if (local) Follow(PlayerControl.LocalPlayer);
             HideEye();
@@ -583,7 +583,7 @@ public sealed class RemoteController : RoleBase
         if (!Driven) return;
         var hud = Vanilla.Hud;
         if ((hud && hud.IsIntroDisplayed) || MeetingHud.Instance || ExileController.Instance) return;
-        if (!PortKit.Alive(t) || !PortKit.Alive(Player) || Flight.Battle.Fixed(t) || Abyss.Kneels(t) || Flight.Battle.Fixed(Player))
+        if (!PortKit.Alive(t) || !PortKit.Alive(Player) || Flight.Battle.Fixed(t) || Abyss.Kneels(t) || PortKit.InHands(t) || Flight.Battle.Fixed(Player))
         {
             CancelAndClear();
             return;

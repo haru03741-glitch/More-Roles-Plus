@@ -75,7 +75,7 @@ public sealed class RocketLauncher : RoleBase
         {
             Target = AbilityTarget.Player,
             Cooldown = () => LaunchCooldown,
-            CanTarget = (_, t) => (!IsLocal || !Busy) && !PortKit.IsImpostor(t) && !Flight.Battle.Fixed(t) && !Abyss.Kneels(t),
+            CanTarget = (u, t) => (!IsLocal || !Busy) && !PortKit.InHands(u) && !PortKit.IsImpostor(t) && !Flight.Battle.Fixed(t) && !Abyss.Kneels(t) && !PortKit.InHands(t),
             OnUsed = (user, target) => Grab(user, target.PlayerId),
         });
         if (System.OperatingSystem.IsAndroid())

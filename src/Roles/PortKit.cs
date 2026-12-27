@@ -209,6 +209,18 @@ public static class PortKit
 
     public static PlayerControl ById(byte id) => GameData.Instance ? GameData.Instance.GetPlayerById(id)?.Object : null;
 
+    // ほかの人に体を運ばれている (アライグマに掴まれた・大砲に詰められたか飛んでいる・助け出されている)。
+    // 体の位置は運ぶ人が毎 tick 書くので、2 人目が掴むと取り合いになる。掴む能力の CanTarget (ホストが確かめる) で断る。
+    // 運ばれている人が誰かを掴むのも断る (掴み返すと、互いの背中へ運び合う)
+    internal static bool InHands(PlayerControl p)
+    {
+        if (!p) return false;
+        byte id = p.PlayerId;
+        if (Impostor.RocketLauncher.Carries(id) || Rescue.Carried(id)) return true;
+        foreach (var r in RoleState.All) if (r is Neutral.RaccoonBase rb && rb.Grabbed == id && Alive(rb.Player)) return true;
+        return false;
+    }
+
     // ---- 陣営の見分け ----
 
     public static bool IsImpostor(PlayerControl p) => p && p.Data != null && p.Data.Role && p.Data.Role.IsImpostor;

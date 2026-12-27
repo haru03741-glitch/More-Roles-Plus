@@ -39,7 +39,7 @@ public abstract class RaccoonBase : RoleBase
         {
             Target = AbilityTarget.Player,
             Cooldown = () => _grabbed == 255 ? KillCooldown : 1f,
-            CanTarget = (_, t) => (_grabbed == 255 && !Flight.Battle.Fixed(t) && !Impostor.Abyss.Kneels(t)) || t.PlayerId == _grabbed,
+            CanTarget = (u, t) => (_grabbed == 255 && !PortKit.InHands(u) && !Flight.Battle.Fixed(t) && !Impostor.Abyss.Kneels(t) && !PortKit.InHands(t)) || t.PlayerId == _grabbed,
             OnUsed = (user, t) => Use(user, t),
         });
         if (IsLocal)
