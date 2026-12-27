@@ -99,9 +99,10 @@ public abstract class RaccoonBase : RoleBase
         _room = rooms.Count == 0 ? null : rooms[Random.Range(0, rooms.Count)];
     }
 
+    // 値 = 放すアライグマ。船を替える時などはホストが代わりに放す
     private static readonly RemoteCall<byte> ReleaseCall = new("Raccoon.Release", Route.Anyone,
         (w, m) => w.Write(m), r => r.ReadByte(),
-        (sender, _) => { if (RoleState.Of(sender) is RaccoonBase r) r.Release(); }, perSecond: 4);
+        (sender, id) => { if (Rpc.By(sender, id) && RoleState.Of(id) is RaccoonBase r) r.Release(); }, perSecond: 4);
 
     private void Release()
     {
@@ -117,7 +118,7 @@ public abstract class RaccoonBase : RoleBase
         if (_grabbed == 255 || MeetingHud.Instance || ExileController.Instance) return;
         var t = PortKit.ById(_grabbed);
         // 船を替えている間は放す (行き先の部屋が、戻った時に無くなる)
-        if (AmongUsClient.Instance.AmHost && (!PortKit.Alive(Player) || !PortKit.Alive(t) || Flight.ShipSwap.Active || Flight.Battle.Fixed(t) || Impostor.Abyss.Kneels(t) || Flight.Battle.Fixed(Player))) { ReleaseCall.Send(0); Release(); return; }
+        if (AmongUsClient.Instance.AmHost && (!PortKit.Alive(Player) || !PortKit.Alive(t) || Flight.ShipSwap.Active || Flight.Battle.Fixed(t) || Impostor.Abyss.Kneels(t) || Flight.Battle.Fixed(Player))) { ReleaseCall.Send(PlayerId); Release(); return; }
         // 掴まれた人の端末: 自分をアライグマの背中へ運び続ける (自分の位置は本編の同期で皆に届く)。ダミーはホストが運ぶ
         bool mine = t && (t.AmOwner || (t.isDummy && AmongUsClient.Instance.AmHost));
         if (mine && PortKit.Alive(t) && PortKit.Alive(Player)) Carry(t);
@@ -150,7 +151,7 @@ public abstract class RaccoonBase : RoleBase
         if (_room.roomArea.OverlapPoint(Player.GetTruePosition()))
         {
             _investigated = _grabbed;
-            ReleaseCall.Send(0);
+            ReleaseCall.Send(PlayerId);
             Release();
             var t = PortKit.ById(_investigated);
             if (PortKit.RoleOrPlain(t) is { } r)

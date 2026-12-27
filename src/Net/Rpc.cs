@@ -26,6 +26,9 @@ internal static class Rpc
         else c.FinishRpcImmediately(w);
     }
 
+    // その人本人か、代わりに送るホストからか (ホストは練習の相手や抜けた人の分も送る)
+    public static bool By(PlayerControl sender, byte id) => sender && (sender.PlayerId == id || FromHost(sender));
+
     public static bool FromHost(PlayerControl sender) => sender && sender.OwnerId == AmongUsClient.Instance.HostId;
 }
 
