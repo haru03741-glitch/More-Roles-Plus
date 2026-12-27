@@ -71,7 +71,13 @@ public sealed class Mushroomer : RoleBase
                 return true;
             },
         });
-        Lifespan.OnRelease(Spores.Clear);
+        // 植えたキノコは全員分を 1 つの表で持つ。ほかのマッシュルーマーが残っている間は消さない
+        Lifespan.OnRelease(() =>
+        {
+            foreach (var r in RoleState.All) if (r is Mushroomer && r != this) return;
+            Spores.Clear();
+        });
+        RoleState.Match.OnRelease(Spores.Clear);
     }
 
     // キノコの位置は床の点からこれだけ上 (体の真ん中に植えていた頃と同じ高さ)
@@ -128,7 +134,7 @@ public sealed class Mushroomer : RoleBase
     {
         if (RoleState.Of(owner) is not Mushroomer mu) return;
         Fx.Hearing.At("mushroom_plant", at.x, at.y, 7f, 0.7f, owner, Fx.Ears.Impostors); // キノコはクルーに見えないので音もインポスターだけ
-        Spores.Add(at, m =>
+        Spores.Add(owner.PlayerId, at, m =>
         {
             if (!m) return;
             m.gameObject.SetActive(false);
@@ -235,24 +241,25 @@ public sealed class Mushroomer : RoleBase
 
         internal static void Clear() => All.Clear();
 
-        internal static void Add(Vector2 at, System.Action<Mushroom> done)
+        // 番号は植えた人ごとの帯の中で振る。踏んだ・斬った時は番号だけを送るので、2 人が同時に植えて届く順が端末で違っても、同じキノコが同じ番号になる
+        private const int FirstId = 1000, PerOwner = 256;
+
+        private static int NextId(byte owner, IEnumerable<int> used)
+        {
+            int from = FirstId + owner * PerOwner, id = from;
+            foreach (int k in used) if (k >= id && k < from + PerOwner) id = k + 1;
+            return id;
+        }
+
+        internal static void Add(byte owner, Vector2 at, System.Action<Mushroom> done)
         {
             FungleLoader.Load(template =>
             {
                 if (!template || !ShipStatus.Instance) { done(null); return; }
                 var ship = ShipStatus.Instance.TryCast<FungleShipStatus>();
-                int id;
-                if (ship != null)
-                {
-                    id = 0;
-                    foreach (var kv in ship.sporeMushrooms) if (kv.Key > id) id = kv.Key;
-                    id++;
-                }
-                else
-                {
-                    id = 0;
-                    foreach (var k in All.Keys) if (k >= id) id = k + 1;
-                }
+                var used = new List<int>(All.Keys);
+                if (ship != null) foreach (var kv in ship.sporeMushrooms) used.Add(kv.Key);
+                int id = NextId(owner, used);
                 var m = Object.Instantiate(template, ShipStatus.Instance.transform);
                 var pos = new Vector3(at.x, at.y, 1f);
                 m.transform.position = pos;
