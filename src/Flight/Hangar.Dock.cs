@@ -27,7 +27,7 @@ internal static partial class Hangar
         public float Open => Smooth(this == Shut[Doors] ? (T * DoorSec - RailSec) / (DoorSec - RailSec) : T);
     }
     private static readonly Shutter[] Shut = { new() { Sec = DoorSec, Slide = 6.35f }, new() { Sec = PaneSec, Slide = 3.55f } };
-    private static byte _shutMask;                   // 開けてある戸 (ロビー・全員同じ)
+    private static byte _shutMask;                   // 開けてある戸と船の後ろの蓋 (LidBit)。ロビー・全員同じ
     private static Sprite _dockArt, _wellArt, _wellGlowArt, _railArt;
     private static Sprite[] _leaves, _shuts, _rails;
     private static readonly SpriteRenderer[] RailNS = new SpriteRenderer[2], RailWE = new SpriteRenderer[2], Signal = new SpriteRenderer[2];
@@ -241,14 +241,15 @@ internal static partial class Hangar
         return _levers[i];
     }
 
-    // 自分が使える操作盤 (無ければ -1)
+    // 自分が使える操作盤 (無ければ -1)。ShutterN 以上 = 蓋のカード読み取り機
     internal static int LeverNear()
     {
         if (!_lobbyRoot || _lobbyShow < 1f) return -1;
         var lp = PlayerControl.LocalPlayer;
         if (!lp || !lp.CanMove) return -1;
         for (int i = 0; i < ShutterN; i++) if (Reaches(lp, i, 0f)) return i;
-        return -1;
+        int k = ReaderNear(lp);
+        return k < 0 ? -1 : ShutterN + k;
     }
 
     internal static void Pull(int i)
@@ -256,6 +257,7 @@ internal static partial class Hangar
         long now = Environment.TickCount64;
         if (i < 0 || now - _askedAt < 400) return;
         _askedAt = now;
+        if (i >= ShutterN) { UseReader(i - ShutterN); return; }
         if (i == Doors && (_shutMask & 1) == 0 && SomeoneOnDoors())
         {
             Hearing.Self("station_up", 0.5f, 0.6f);

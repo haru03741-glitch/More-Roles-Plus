@@ -6,10 +6,10 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Flight;
 
-// ロビー (本編の小さな船の中) を、格納庫に停まっている船にする。後ろの蓋に近づくと渡し板になって下り、そのまま歩いて格納庫へ出られる。
+// ロビー (本編の小さな船の中) を、格納庫に停まっている船にする。後ろの蓋は両端のカード読み取り機 (Hangar.Reader) で開き、渡し板になって下りると、そのまま歩いて格納庫へ出られる。
 // 船は本編のロビーの絵のまま動かさず、格納庫の方を船に合わせて置く (大きさは同じ)。場面の切り替えも読み込みの画面も無い。
 // 床の発着口と観測窓の外は、裏で組んだ 3D の夜の街 (スマホは星空のまま)。
-// 絵と当たりは自分の端末だけで作る。蓋には電文が要らない:「誰かが口のそばか外にいる」で開くので、どの端末でも同じように開く。発着口と窓の戸は操作盤で動かす (Hangar.Dock)。
+// 絵と当たりは自分の端末だけで作る。蓋と、発着口と窓の戸が開いているかは、ホストが決めて全員へ配る (Hangar.Dock)。
 // MOD なしのホストの部屋では何もしない (その部屋では外を歩けない人がいる)
 internal static partial class Hangar
 {
@@ -19,7 +19,6 @@ internal static partial class Hangar
     private const int RearW = 668, RearH = 375, DoorL = 88, DoorR = 581, DoorT = 133, DoorB = 321;
     private const float LobbyFloorZ = 12f;          // 船の絵 (11) より奥
     private const float LobbyFade = 0.9f;           // 星空から格納庫へ替わる長さ
-    private const float NearDoor = -0.25f;          // ここより手前 (足元) に人が来たら蓋を開ける
     // 街: 船の絵と同じ縮尺 (3D の小さな船の幅 15.92 ÷ ロビーの船の幅 12.31)・見下ろす場所と高さ・現れる長さ
     private const float CityUnit = 1.293f, CityFov = 34f, CityX = 200f, CityY = 150f, CityZ = -500f, CityShow = 2.2f;
     private const float SinE = 0.58f;
@@ -75,6 +74,7 @@ internal static partial class Hangar
         if (_lobbyTick % 3 == 0 && _lobbyShow >= 1f) Glimmer(Time.time);
         HangarSound.Tick(Time.time, _lobbyOut, Cx, Cy, 1f);
         LobbyLid(dt);
+        ReaderTick();
         DockTick(dt);
         LobbyCity(dt);
     }
@@ -119,7 +119,7 @@ internal static partial class Hangar
         return false;
     }
 
-    private static bool ArtReady => _base && _things != null && _glowArt && _inArt && DockReady && EntryRoom.Ready && StairsReady;
+    private static bool ArtReady => _base && _things != null && _glowArt && _inArt && _readerArt != null && DockReady && EntryRoom.Ready && StairsReady;
 
     // メニューにいる間に絵を開いておく (部屋に入ってから開くと 1 秒あまり掛かる)
     private static void MenuWarm(float dt)
@@ -181,6 +181,7 @@ internal static partial class Hangar
         DockWarm();
         Preload.Image("MapArt", "hangar_glow", () => GlowArt());
         Preload.Image("MapArt", "hangar_hatch_in", () => InArt());
+        Preload.Image("MapArt", "lobby_reader", () => ReaderArt());
         if (!_rearArt) Preload.Image("MapArt", "dropship_rear", null);
         Preload.Step(HangarSound.Warm);
         MrpBundle.WantHull();
@@ -197,6 +198,7 @@ internal static partial class Hangar
         Voids.Clear();
         Room(_lobbyRoot.transform, null, _shutMask);
         Walls(_lobbyRoot.transform, false);
+        ReaderBuild(_lobbyRoot.transform);
         _lobbyShow = _lobbyT = _cityT = 0f;
         _lobbyOpen = _lobbyOut = false;
         foreach (var s in Lit) if (s) s.color = Color.clear;
@@ -215,6 +217,7 @@ internal static partial class Hangar
 
     private static void LobbyEnd()
     {
+        ReaderClear();
         DropShroud();
         _lobbyAsk = _artWait = 0f;
         CityLens.Close(CityOwner);
@@ -231,7 +234,7 @@ internal static partial class Hangar
         if (!_open) { DockClear(); Lit.Clear(); Voids.Clear(); _glow = _core = null; }
     }
 
-    // 誰かが口のそばか外にいるか・自分が船の外にいるか
+    // 蓋を下ろす時か・自分が船の外にいるか
     private static void LobbyLook()
     {
         var lp = PlayerControl.LocalPlayer;
@@ -239,14 +242,14 @@ internal static partial class Hangar
         var me = lp.GetTruePosition();
         _lobbyOut = me.y < LobbySillY + 0.2f || me.x > LobbySillX + 3.2f;
         if (_lobbyOpen || _lobbyShow < 1f || !_lobbySure) return;
+        bool outside = false;
         foreach (var p in PlayerControl.AllPlayerControls)
         {
             if (!p) continue;
             var f = p.GetTruePosition();
-            if (f.y > NearDoor || FxMath.Abs(f.x - LobbySillX) > HatchHalf + 0.6f) continue;
-            LobbyOpenLid(f.y < LobbySillY);
-            return;
+            if (f.y < LobbySillY && FxMath.Abs(f.x - LobbySillX) < HatchHalf + 0.6f) { outside = true; break; }
         }
+        if (LidOpen || outside) LobbyOpenLid(outside);
     }
 
     // 後ろの蓋の絵を、動かない枠と倒れる板に分けて置き直す。already = 着いた時にはもう誰かが外にいる (下りた形で始める)
@@ -381,5 +384,5 @@ internal static partial class Hangar
         _cityMat = null;
     }
 
-    internal static string LobbyDescribe() => $"root={(bool)_lobbyRoot} show={_lobbyShow:0.00} open={_lobbyOpen} lid={_lobbyT:0.00} out={_lobbyOut} city={(bool)_cityQuad}:{_cityT:0.00} at=({Cx:0.00},{Cy:0.00}) dock[{DockDescribe()}]";
+    internal static string LobbyDescribe() => $"root={(bool)_lobbyRoot} show={_lobbyShow:0.00} open={_lobbyOpen} lid={_lobbyT:0.00} out={_lobbyOut} city={(bool)_cityQuad}:{_cityT:0.00} at=({Cx:0.00},{Cy:0.00}) dock[{DockDescribe()}] reader[{ReaderDescribe()}]";
 }
