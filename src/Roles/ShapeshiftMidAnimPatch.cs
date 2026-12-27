@@ -42,7 +42,10 @@ internal static class ShapeshiftMidAnimPatch
         if (!pc) return true;
         var role = pc.Data != null ? pc.Data.Role : null;
         if (role && role.TryCast<ShapeshifterRole>() != null) return true;
-        (_change.GetValue(__instance) as Il2CppSystem.Action)?.Invoke();
+        // 自分が元の姿へ戻る時、本編は入れ替えの最後に能力のボタンを役職の能力から作り直す。能力の無い役職では例外になるので、
+        // 受け止めて続き (体の大きさを戻す) を必ず行う
+        try { (_change.GetValue(__instance) as Il2CppSystem.Action)?.Invoke(); }
+        catch (System.Exception e) { if (!pc.AmOwner) Plugin.Logger.LogWarning($"[ShapeshiftMidAnim] {e.Message}"); }
         var anims = pc.MyPhysics ? pc.MyPhysics.Animations : null;
         if (pc.cosmetics && anims) pc.cosmetics.SetScale(anims.DefaultPlayerScale, pc.defaultCosmeticsScale);
         return false;

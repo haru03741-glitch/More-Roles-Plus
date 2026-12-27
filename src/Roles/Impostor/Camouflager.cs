@@ -60,23 +60,23 @@ public sealed class Camouflager : RoleBase
         {
             Cooldown = () => CamoCooldown,
             Duration = () => CamoDuration,
-            OnUse = () => { var plan = Plan(Player); CamoCall.Send(plan); Apply(Player, plan); return true; },
-            OnEnd = () => { var off = new byte[] { 0, _mode }; CamoCall.Send(off); Apply(Player, off); },
+            OnUse = () => { var plan = Plan(Player); CamoCall.Send(plan); Apply(PlayerId, plan); return true; },
+            OnEnd = () => { CamoCall.Send(Off); Apply(PlayerId, Off); },
         });
-        Lifespan.OnRelease(() => { if (_active == PlayerId) Apply(Player, new byte[] { 0, _mode }); });
+        Lifespan.OnRelease(() => { if (Running.Has(PlayerId)) Apply(PlayerId, Off); });
     }
 
     // 掛けたまま部屋を抜けた: 解く電文を送る人がいないので、各自の端末で戻す
     public override void OnFixedUpdate()
     {
-        if (_active == PlayerId && (!Player || Player.Data == null || Player.Data.Disconnected)) Apply(null, new byte[] { 0, _mode });
+        if (_active != 255 && Running.Has(PlayerId) && (!Player || Player.Data == null || Player.Data.Disconnected)) Apply(PlayerId, Off);
     }
 
-    // 掛ける側が決める: [1, 揃え方, (人の番号, 見せる人の番号)...]。ばらばらの割り当ては全員の画面で同じになるよう送る
+    // 掛ける側が決める: [通し番号 (SharedSlot・0 = 解く), 揃え方, (人の番号, 見せる人の番号)...]。ばらばらの割り当ては全員の画面で同じになるよう送る
     private static byte[] Plan(PlayerControl camo)
     {
         byte mode = (byte)Look.Value;
-        var data = new System.Collections.Generic.List<byte> { 1, mode };
+        var data = new System.Collections.Generic.List<byte> { (byte)Running.Next, mode };
         if (mode == LookRandom)
         {
             var who = new System.Collections.Generic.List<byte>();
@@ -115,21 +115,36 @@ public sealed class Camouflager : RoleBase
     private static readonly RemoteCall<byte[]> CamoCall = new("Camouflager.Camo", Route.Anyone,
         (w, a) => { w.Write((byte)a.Length); foreach (var b in a) w.Write(b); },
         r => { int n = r.ReadByte(); var a = new byte[n]; for (int i = 0; i < n; i++) a[i] = r.ReadByte(); return a; },
-        (sender, a) => { if (RoleState.Of(sender) is Camouflager && a.Length >= 2) Apply(sender, a); });
+        (sender, a) => { if (RoleState.Of(sender) is Camouflager && a.Length >= 2) Apply(sender.PlayerId, a); });
 
-    // 全員の端末で: 生きている全員の見た目を揃える / 戻す
-    private static void Apply(PlayerControl camo, byte[] plan)
+    private static readonly byte[] Off = { 0, 0 }; // 解く電文
+
+    // 掛けている最中の人と、その人の割り当て。2 人が重ねた時、片方が解けてももう片方は続く
+    private static readonly SharedSlot<byte[]> Running = new();
+
+    private static bool Here(byte id) => PortKit.ById(id) is { } p && p && p.Data != null && !p.Data.Disconnected;
+
+    // 全員の端末で: 生きている全員の見た目を揃える / 戻す。who = 掛けた人・解いた人
+    private static void Apply(byte who, byte[] plan)
     {
         if (plan.Length < 2) return;
         bool on = plan[0] != 0;
-        // 戻す時は掛けた人が抜けていても戻す (掛けた人の番号は覚えている物を使う)
-        if (on && !camo) return;
+        if (on)
+        {
+            if (!Here(who)) return;
+            Running.Put(who, plan[0], plan);
+        }
+        else Running.Drop(who);
+        byte changed = who;
+        on = Running.Top(Here, out who, out plan);
+        if (on ? who == _active && who != changed : _active == 255) return; // 見えている姿は変わらない
+        if (!on) (who, plan) = (_active, Off);
+        var camo = PortKit.ById(who); // 戻す時は、掛けた人がもういないこともある
         byte mode = plan[1];
         bool fresh = on && _active == 255;
-        if (!on && _active == 255) return;
-        byte camoId = on ? camo.PlayerId : _active;
+        byte camoId = who;
         byte prev = _active;
-        _active = on ? camo.PlayerId : (byte)255;
+        _active = on ? who : (byte)255;
         if (on) { _mode = mode; _serial++; }
         if (fresh)
         {
@@ -138,7 +153,7 @@ public sealed class Camouflager : RoleBase
             if (!ReferenceEquals(_resetMatch, RoleState.Match))
             {
                 _resetMatch = RoleState.Match;
-                RoleState.Match.OnRelease(() => { _active = 255; Before.Clear(); Menu.MrpCosmetics.HideAll = false; _resetMatch = null; });
+                RoleState.Match.OnRelease(() => { _active = 255; Before.Clear(); Running.Clear(); Menu.MrpCosmetics.HideAll = false; _resetMatch = null; });
             }
         }
         var map = new System.Collections.Generic.Dictionary<byte, byte>();
