@@ -29,7 +29,7 @@ internal static unsafe class CliffDrops
     private const int Near = 32, Hash = 4097, MaxBodies = 15, FaceTop = 4;
     private const float UnitAmount = Spacing * Spacing * Spacing / (0.25f * 0.25f) * WaterSim.Full; // 粒 1 つの、水の升での量
     private const float SplitTo = 0.55f;       // 少ない流れは粒をこの量まで細かく分ける (筋が途切れない)
-    private const float Cling = 20f, Drag = 4f, Cohere = 0.1f, Calm = 2f, Mist = 0.06f, WetKeep = 0.9925f;
+    private const float Cling = 20f, Drag = 4f, Cohere = 0.1f, WetKeep = 0.9925f;
     private const float GroundRest = 0.3f, ViewPad = 1.5f, Below = 1.6f, Above = 0.7f, Reach = 0.3f;
 #if ANDROID
     private const float Ppu = 22f;
@@ -56,7 +56,7 @@ internal static unsafe class CliffDrops
         }
     }
 
-    private struct Lip { public float X, Held, Speed; }
+    private struct Lip { public float X, Held, Speed, Flow, Depth; }
 
     private static Rock _rock;
     private static string _rockShip;
@@ -64,12 +64,22 @@ internal static unsafe class CliffDrops
     private static readonly Dictionary<int, Lip> Lips = new(); // 升の列 → 溜まった量
     private static readonly List<int> Keys = new();
     private static delegate* unmanaged[Cdecl]<AnnexDrops.StepArgs*, int> _step;
-    private static delegate* unmanaged[Cdecl]<AnnexDrops.DrawArgs*, void> _draw;
+    private static delegate* unmanaged[Cdecl]<CliffArgs*, void> _draw;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CliffArgs
+    {
+        public float* Pos, Vel, Crowd, Skin; public int N; public float Spacing;
+        public int W, H; public float Ppu, Sx, Sy; public int C0, C1; public float Floor;
+        public float* Rim, Lip, LipDepth, Film, Wet, Foam, Thick, White, Tmp;
+        public float WetKeep; public byte* Out;
+    }
     private static readonly System.Random Rnd = new();
 
-    private static float[] _pos, _vel, _crowd, _skin, _tmp, _body, _paint, _wet, _still;
+    private static float[] _pos, _vel, _crowd, _skin, _tmp, _body, _paint, _wet, _still, _rimPx, _lip, _lipDepth, _binQ, _binD, _binIn;
     private static int[] _itmp;
     private static byte[] _out;
+    private static bool[] _bare;    // 着いた所に水面が無い
     private static int _n, _bodyN, _steps, _calls, _cx0, _cx1;
     private static float _acc, _floor, _dry, _want, _perSec, _bodyAcc;
     private static volatile bool _busy;
@@ -77,6 +87,7 @@ internal static unsafe class CliffDrops
     private static long _last, _ticks, _runs, _worst;
     private static Texture2D _tex;
     private static SpriteRenderer _sr, _dark;  // _dark = 視界の外 (影の中) に出す写し
+    private static Material _mat;
     private static AudioSource _src;
     private static int _vol = -1;
 
@@ -96,7 +107,7 @@ internal static unsafe class CliffDrops
         if (_step == null)
         {
             _step = (delegate* unmanaged[Cdecl]<AnnexDrops.StepArgs*, int>)Native.MrpNative.Export("mrp_drops_step");
-            _draw = (delegate* unmanaged[Cdecl]<AnnexDrops.DrawArgs*, void>)Native.MrpNative.Export("mrp_drops_draw");
+            _draw = (delegate* unmanaged[Cdecl]<CliffArgs*, void>)Native.MrpNative.Export("mrp_cliff_draw");
         }
         if (_step == null || _draw == null) return;
         using var st = typeof(CliffDrops).Assembly.GetManifestResourceStream($"MoreRolesPlus.Resources.Cliffs.{name}.face");
@@ -159,12 +170,21 @@ internal static unsafe class CliffDrops
         k.Ready = true;
     }
 
+    // 船が替わったら岩の形を用意する (試合の始めから。最初の水が落ちる時に間に合うように)
+    internal static void Prepare()
+    {
+        if (_gen == GameClock.TerrainGen || !ShipStatus.Instance) return;
+        Clear();
+        _gen = GameClock.TerrainGen;
+        _rockShip = null;
+        Load();
+    }
+
     // 縁 (世界) から落ちる水をここが描くか
     internal static bool Takes(float x, float y, float drop)
     {
         if (!Enabled) return false;
-        if (_gen != GameClock.TerrainGen) { Clear(); _gen = GameClock.TerrainGen; _rockShip = null; }
-        Load();
+        Prepare();
         var k = _rock;
         if (k == null || !k.Ready) return false;
         float lx = Local(x);
@@ -179,6 +199,8 @@ internal static unsafe class CliffDrops
         Lips.TryGetValue(key, out var l);
         l.X = lx;
         l.Held += amount / UnitAmount;
+        l.Flow += amount / UnitAmount;
+        l.Depth = depth;
         l.Speed = 0.35f + 1.3f * FxMath.Sqrt(FxMath.Max(0f, depth));
         Lips[key] = l;
         _want += amount / UnitAmount;
@@ -190,7 +212,7 @@ internal static unsafe class CliffDrops
         int k = _n * 4;
         _pos[k] = x; _pos[k + 1] = y; _pos[k + 2] = z; _pos[k + 3] = mass;
         _vel[k] = vx; _vel[k + 1] = vy; _vel[k + 2] = vz; _vel[k + 3] = (float)Rnd.NextDouble();
-        _still[_n] = 0f; _skin[_n] = 0f;
+        _still[_n] = 0f; _skin[_n] = 0f; _bare[_n] = false;
         _crowd[_n++] = 0.5f;
         return true;
     }
@@ -227,6 +249,7 @@ internal static unsafe class CliffDrops
         _steps = steps;
         _cx0 = (int)((vx0 - k.Sx) * Ppu); _cx1 = (int)FxMath.Max(1f, (vx1 - k.Sx) * Ppu);
         Settle(k, steps * StepDt);
+        Brow(k, steps * StepDt);
         Emit(k, vx0, vx1);
         if (++_calls % 3 == 0) Bodies(k);
         _dry = _n > 0 ? 12f : _dry - steps * StepDt;
@@ -248,15 +271,25 @@ internal static unsafe class CliffDrops
     private static bool Ensure(Rock k)
     {
         if (_sr) return true;
+        if (!MrpBundle.WaterMaterial) return false;
         if (_pos == null)
         {
             _pos = GC.AllocateArray<float>(Cap * 4, true); _vel = GC.AllocateArray<float>(Cap * 4, true);
-            _crowd = GC.AllocateArray<float>(Cap, true); _skin = GC.AllocateArray<float>(Cap, true); _still = new float[Cap];
+            _crowd = GC.AllocateArray<float>(Cap, true); _skin = GC.AllocateArray<float>(Cap, true); _still = new float[Cap]; _bare = new bool[Cap];
             _tmp = GC.AllocateArray<float>(Cap * 12, true); _itmp = GC.AllocateArray<int>(Cap * (3 + Near) + Hash, true);
             _body = GC.AllocateArray<float>(MaxBodies * 5, true);
         }
-        _paint = GC.AllocateArray<float>(k.W * k.H * 6 + (k.W / 4 + 2) * (k.H / 4 + 2), true);
-        _wet = GC.AllocateArray<float>(k.W * k.H * 2, true);
+        _paint = GC.AllocateArray<float>(k.W * k.H * 3, true);
+        _wet = GC.AllocateArray<float>(k.W * k.H * 3, true); // 伝う水・濡れ・泡
+        _rimPx = GC.AllocateArray<float>(k.W, true); _lip = GC.AllocateArray<float>(k.W, true); _lipDepth = GC.AllocateArray<float>(k.W, true);
+        for (int i = 0; i < k.W; i++) 
+        {
+            // 長く垂れた草の房は、台地の水面が届く所から先を滝が覆う
+            float x = k.Sx + (i + 0.5f) / Ppu;
+            _rimPx[i] = (FxMath.Max(k.RimAt(x), k.EdgeAt(x) - 0.47f) - k.Sy) * Ppu;
+        }
+        int bins = (int)((k.X1 - k.X0) * 4f) + 2;
+        _binQ = new float[bins]; _binD = new float[bins]; _binIn = new float[bins];
         _out = GC.AllocateArray<byte>(k.W * k.H * 4, true);
         _tex = new Texture2D(k.W, k.H, TextureFormat.RGBA32, false) { name = "MrpCliff", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
         var sp = Sprite.Create(_tex, new Rect(0, 0, k.W, k.H), Vector2.zero, Ppu, 0, SpriteMeshType.FullRect);
@@ -275,8 +308,14 @@ internal static unsafe class CliffDrops
         go.transform.localScale = FxMath.V3(own.x / all.x * (MapFlip.Flipped ? -1f : 1f), own.y / all.y, 1f);
         _sr = go.AddComponent<SpriteRenderer>();
         _sr.sprite = sp;
+        if (!_mat && MrpBundle.WaterMaterial)
+        {
+            _mat = new Material(MrpBundle.WaterMaterial) { name = "MrpCliff", hideFlags = HideFlags.DontUnloadUnusedAsset };
+            _mat.SetFloat("_Mode", 4f);
+        }
+        _sr.sharedMaterial = _mat;
         _sr.enabled = false;
-        _dark = ShadowView.Copy(go, sp, ShadowView.Plain, FxMath.Rgba(0.5f, 0.52f, 0.6f, 1f), 0.0015f);
+        _dark = ShadowView.Copy(go, sp, ShadowView.Cliff, FxMath.Rgba(0.62f, 0.64f, 0.7f, 1f), 0.0015f);
         return true;
     }
 
@@ -292,7 +331,10 @@ internal static unsafe class CliffDrops
             if (!float.IsFinite(x + y + z) || x < k.X0 || x > k.X1 || y > k.FaceAt(x, z) + 0.35f) continue;
             if (z < _floor + 0.12f)
             {
+                bool first = _still[i] == 0f;
                 _still[i] += dt;
+                if (first) _bare[i] = WaterSim.DepthAt(FxMath.V2(MapFlip.Flipped ? MapFlip.Mirror(x) : x, y * Squash)) <= 0;
+                if (_bare[i]) _skin[i] = -10f;
                 if (hits == 0) { sum = WaterSim.DepthAt(FxMath.V2(MapFlip.Flipped ? MapFlip.Mirror(x) : x, y * Squash)) / (float)WaterSim.Full; hits = 1; }
                 if (_still[i] > GroundRest) continue;
             }
@@ -300,13 +342,40 @@ internal static unsafe class CliffDrops
             {
                 int q = n * 4;
                 for (int j = 0; j < 4; j++) { _pos[q + j] = _pos[p + j]; _vel[q + j] = _vel[p + j]; }
-                _still[n] = _still[i]; _crowd[n] = _crowd[i]; _skin[n] = _skin[i];
+                _still[n] = _still[i]; _crowd[n] = _crowd[i]; _skin[n] = _skin[i]; _bare[n] = _bare[i];
             }
             n++;
         }
         _n = n;
         // 下が水浸しなら、粒はその水面で止まる
         if (hits != 0) _floor += (FxMath.Min(sum, k.Top * 0.8f) - _floor) * 0.1f;
+    }
+
+    // 縁を越える勢いと深さを列ごとにならす (台地の水面が縁で垂れ下がる帯)
+    private static void Brow(Rock k, float dt)
+    {
+        Array.Clear(_binIn);
+        foreach (var l in Lips.Values)
+        {
+            int b = FxMath.Clamp((int)((l.X - k.X0) * 4f), 0, _binIn.Length - 1);
+            _binIn[b] += l.Flow;
+            _binD[b] += (l.Depth - _binD[b]) * FxMath.Min(1f, dt * 6f);
+        }
+        Keys.Clear();
+        foreach (int key in Lips.Keys) Keys.Add(key);
+        foreach (int key in Keys) if (Lips.TryGetValue(key, out var l)) { l.Flow = 0f; Lips[key] = l; }
+        for (int b = 0; b < _binQ.Length; b++) _binQ[b] += (_binIn[b] / dt - _binQ[b]) * FxMath.Min(1f, dt * 4f);
+        // 流れの無い列との境が縦に切れて見えないように、となりへ少しならす
+        int last = _binQ.Length - 1;
+        for (int b = 0; b <= last; b++) _binIn[b] = (_binQ[b > 0 ? b - 1 : b] + _binQ[b] * 2f + _binQ[b < last ? b + 1 : b]) * 0.25f;
+        for (int i = 0; i < k.W; i++)
+        {
+            float f = FxMath.Clamp((k.Sx + (i + 0.5f) / Ppu - k.X0) * 4f - 0.5f, 0f, _binQ.Length - 1.001f);
+            int b = (int)f;
+            float t = f - b, q = _binIn[b] + (_binIn[b + 1] - _binIn[b]) * t * t * (3f - 2f * t);
+            _lip[i] = FxMath.Sqrt(FxMath.Clamp01(q / 45f));
+            _lipDepth[i] = _binD[b] + (_binD[b + 1] - _binD[b]) * (f - b);
+        }
     }
 
     private static void Emit(Rock k, float vx0, float vx1)
@@ -353,7 +422,7 @@ internal static unsafe class CliffDrops
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             var k = _rock;
-            fixed (float* pos = _pos, vel = _vel, crowd = _crowd, skin = _skin, tmp = _tmp, body = _body, paint = _paint, wet = _wet)
+            fixed (float* pos = _pos, vel = _vel, crowd = _crowd, skin = _skin, tmp = _tmp, body = _body, paint = _paint, wet = _wet, rim = _rimPx, lip = _lip, lipDepth = _lipDepth)
             fixed (int* it = _itmp)
             fixed (byte* sdf = k.Sdf, px = _out)
             {
@@ -361,8 +430,9 @@ internal static unsafe class CliffDrops
                     Cell = k.Cell, Ox = k.X0, Oy = k.Y0, Oz = 0f, Body = body, BodyN = _bodyN, Floor = _floor, Crowd = crowd, Tmp = tmp, TmpN = _tmp.Length, Itmp = it, ItmpN = _itmp.Length,
                     Cling = Cling, Drag = Drag, Cohere = Cohere, Skin = skin };
                 _step(&a);
-                var d = new AnnexDrops.DrawArgs { Pos = pos, Vel = vel, Crowd = crowd, N = _n, Spacing = Spacing, W = k.W, H = k.H, Ppu = Ppu, Sx = k.Sx, Sy = k.Sy, Tmp = paint, Out = px,
-                    Mist = Mist, Strands = 4, Calm = Calm, Wet = wet, WetKeep = WetKeep, Skin = skin, Cx0 = _cx0, Cx1 = _cx1 };
+                int m = k.W * k.H;
+                var d = new CliffArgs { Pos = pos, Vel = vel, Crowd = crowd, Skin = skin, N = _n, Spacing = Spacing, W = k.W, H = k.H, Ppu = Ppu, Sx = k.Sx, Sy = k.Sy, C0 = _cx0, C1 = _cx1, Floor = _floor,
+                    Rim = rim, Lip = lip, LipDepth = lipDepth, Film = wet, Wet = wet + m, Foam = wet + m * 2, Thick = paint, White = paint + m, Tmp = paint + m * 2, WetKeep = WetKeep, Out = px };
                 _draw(&d);
             }
             long t = System.Diagnostics.Stopwatch.GetTimestamp() - t0;

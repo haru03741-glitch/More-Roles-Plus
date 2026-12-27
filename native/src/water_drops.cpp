@@ -37,10 +37,6 @@ struct DropsDrawArgs
     int32_t strands;                    // 速く落ちる粒を、この数の細い筋の束として描く (1 = そのまま)
     float fadeTop, fadeLow;             // この高さから下で薄れ、fadeLow で消える (同じ値 = 薄れない)
     int32_t drawn;                      // 出: 見えた粒の数
-    float calm;                         // 白い筋に砕け始める速さに足す分 (岩肌を伝う水は速くても透けた膜のまま)
-    float* wet; float wetKeep;          // 岩の濡れ (w × h・0〜1) + 伝う水の厚み (w × h) の並び (null = 無し) と、濡れが 1 回で残る割合
-    const float* skin;                  // 粒ごとの、面を伝っている度合い (wet がある時だけ読む)
-    int32_t cx0, cx1;                   // 描く列の範囲 (cx1 = 0 なら全部)。外は前の絵のまま
 };
 
 static const float Squash = 0.58f, Rise = 0.81462f, Gravity = 9.8f;
@@ -237,14 +233,14 @@ MRP_API int32_t mrp_drops_step(DropsArgs* a)
     return 1;
 }
 
-static void blur(float* a, float* b, int w, int h, int c0, int c1)
+static void blur(float* a, float* b, int w, int h)
 {
-    for (int y = 0; y < h; y++) for (int x = c0; x < c1; x++)
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
     {
-        int i = y * w + x, l = x > c0 ? i - 1 : i, r = x < c1 - 1 ? i + 1 : i;
+        int i = y * w + x, l = x > 0 ? i - 1 : i, r = x < w - 1 ? i + 1 : i;
         b[i] = (a[l] + a[i] * 2.0f + a[r]) * 0.25f;
     }
-    for (int y = 0; y < h; y++) for (int x = c0; x < c1; x++)
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
     {
         int i = y * w + x, d = y > 0 ? i - w : i, u = y < h - 1 ? i + w : i;
         a[i] = (b[d] + b[i] * 2.0f + b[u]) * 0.25f;
@@ -255,27 +251,23 @@ MRP_API void mrp_drops_draw(DropsDrawArgs* a)
 {
     int w = a->w, h = a->h, m = w * h;
     float* thick = a->tmp; float* top = thick + m; float* foam = top + m; float* sum = foam + m; float* t2 = sum + m;
-    int c0 = 0, c1 = w;
-    if (a->cx1 > 0) { c0 = a->cx0 < 0 ? 0 : a->cx0; c1 = a->cx1 > w ? w : a->cx1; if (c1 <= c0) return; }
-    for (int i = 0; i < 4; i++) for (int y = 0; y < h; y++) memset(a->tmp + i * m + y * w + c0, 0, sizeof(float) * (c1 - c0));
-    for (int y = 0; y < h; y++) memset(a->out + (y * w + c0) * 4, 0, (size_t)(c1 - c0) * 4);
+    memset(a->tmp, 0, sizeof(float) * m * 4);
+    memset(a->out, 0, (size_t)m * 4);
     a->drawn = 0;
     int mw = w / 4 + 2, mh = h / 4 + 2;
     float* fog = a->tmp + m * 6;
     if (a->mist > 0.0f) memset(fog, 0, sizeof(float) * mw * mh);
     float fadeSpan = a->fadeTop - a->fadeLow;
     const float volume = a->spacing * a->spacing * a->spacing;
-    float* film = a->wet ? a->wet + m : 0;
-    if (film) for (int y = 0; y < h; y++) for (int k = y * w + c0; k < y * w + c1; k++) film[k] *= 0.84f;     // 伝う水は通った跡がつながって細い流れになる
     for (int i = 0; i < a->n; i++)
     {
         const float* p = a->pos + i * 4; const float* v = a->vel + i * 4;
         float cx = (p[0] - a->sx) * a->ppu, cy = (p[1] * Squash + p[2] * Rise - a->sy) * a->ppu, big = a->spacing * a->ppu * 2.0f;
-        if (cx < c0 - big || cy < -big || cx > c1 + big || cy > h + big) continue;
+        if (cx < -big || cy < -big || cx > w + big || cy > h + big) continue;
         float z = p[2] / Squash;        // 視線に沿った手前の量 (足元の線から)
         float mob = a->crowd[i], lone = 1.0f - mob;
         float vx = v[0], vy = v[1] * Squash + v[2] * Rise, sp = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), sv = sqrtf(vx * vx + vy * vy);
-        float white = clamp01(clamp01((-v[2] - 1.2f - a->calm) * 0.35f) * 0.6f + (sp - 2.2f - a->calm) * 0.16f) * (0.3f + 0.3f * lone);
+        float white = clamp01(clamp01((-v[2] - 1.2f) * 0.35f) * 0.6f + (sp - 2.2f) * 0.16f) * (0.3f + 0.3f * lone);
         float fade = fadeSpan > 0.0f ? clamp01((p[2] - a->fadeLow) / fadeSpan) : 1.0f;
         if (a->mist > 0.0f && fade > 0.0f)
         {
@@ -291,33 +283,11 @@ MRP_API void mrp_drops_draw(DropsDrawArgs* a)
             }
         }
         if (fade <= 0.0f) continue;
-        if (film && a->skin[i] > 0.45f)
-        {
-            // 岩を伝う水: 進む向きへ伸びた細い筋を 3 本、薄く重ねる
-            float ux = sv > 1e-3f ? vx / sv : 0.0f, uy = sv > 1e-3f ? vy / sv : 1.0f;
-            float pr = a->spacing * 0.2f * a->ppu, pl = pr * (1.6f + minf(sv * 1.1f, 4.0f));
-            uint32_t hash = (uint32_t)(v[3] * 16777216.0f) * 2654435761u + 977u;
-            for (int q = 0; q < 3; q++)
-            {
-                hash = hash * 1664525u + 1013904223u; float off = ((float)(hash >> 16) * (1.0f / 65536.0f) - 0.5f) * a->spacing * 1.5f * a->ppu;
-                hash = hash * 1664525u + 1013904223u; float u = (float)(hash >> 16) * (1.0f / 65536.0f), lag = (u - 0.5f) * a->spacing * 2.5f * a->ppu;
-                float qx = cx + off * uy + lag * ux, qy = cy - off * ux + lag * uy, rx = fabsf(ux) * pl + pr, ry = fabsf(uy) * pl + pr;
-                int x0 = (int)maxf((float)c0, qx - rx), x1 = (int)minf((float)c1 - 1, qx + rx), y0 = (int)maxf(0, qy - ry), y1 = (int)minf((float)h - 1, qy + ry);
-                float amt = (0.05f + 0.16f * u) * minf(p[3], 2.0f);
-                for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
-                {
-                    float ex = x + 0.5f - qx, ey = y + 0.5f - qy, along = (ex * ux + ey * uy) / pl, side = (ex * uy - ey * ux) / pr, d2 = along * along + side * side;
-                    if (d2 < 1.0f) film[y * w + x] += amt * (1.0f - d2);
-                }
-            }
-            a->drawn++;
-            continue;
-        }
         float ux = sv > 1e-3f ? vx / sv : 0.0f, uy = sv > 1e-3f ? vy / sv : 1.0f;
         // 速く落ちる水は細い筋の束。ゆっくりの水は 1 つの丸い滴 (離れているほど小さく、動く向きへ伸びる)
-        float rush = a->strands > 1 ? clamp01((sp - 1.0f - a->calm) * 0.7f) : 0.0f;
+        float rush = a->strands > 1 ? clamp01((sp - 1.0f) * 0.7f) : 0.0f;
         int parts = rush > 0.3f ? a->strands : 1;
-        float R = a->spacing * (film ? (0.17f + 0.55f * mob * mob) * minf(maxf(cbrtf(p[3]), 1.0f), 1.4f) : 0.36f + 0.59f * mob) * (1.0f - 0.62f * rush), len = 1.0f + minf(sv * 0.22f, 1.6f) * lone + minf(sv * 0.95f, 7.0f) * rush;
+        float R = a->spacing * (0.36f + 0.59f * mob) * (1.0f - 0.62f * rush), len = 1.0f + minf(sv * 0.22f, 1.6f) * lone + minf(sv * 0.95f, 7.0f) * rush;
         float pr = maxf(R * a->ppu, 0.9f), pl = pr * len;
         // 円の中の厚みの山の和が粒の体積になる高さ (山 = (1 - 半径の 2 乗)^2 → 面積平均 1/3)
         float peak = minf(volume * p[3] / (float)parts / (3.14159f * R * R * len / 3.0f), a->spacing * 1.2f);
@@ -338,7 +308,7 @@ MRP_API void mrp_drops_draw(DropsDrawArgs* a)
             body = peak * (0.35f + 1.5f * u * u);
         }
         float qx = cx + ox, qy = cy + oy, tx = fabsf(ux) * pl + pr, ty = fabsf(uy) * pl + pr;
-        int x0 = (int)maxf((float)c0, qx - tx), x1 = (int)minf((float)c1 - 1, qx + tx), y0 = (int)maxf(0, qy - ty), y1 = (int)minf((float)h - 1, qy + ty);
+        int x0 = (int)maxf(0, qx - tx), x1 = (int)minf((float)w - 1, qx + tx), y0 = (int)maxf(0, qy - ty), y1 = (int)minf((float)h - 1, qy + ty);
         for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
         {
             float ex = x + 0.5f - qx, ey = y + 0.5f - qy, along = (ex * ux + ey * uy) / pl, side = (ex * uy - ey * ux) / pr, d2 = along * along + side * side;
@@ -357,18 +327,18 @@ MRP_API void mrp_drops_draw(DropsDrawArgs* a)
         if (seen) a->drawn++;
     }
     // 水面の高さをならす (濡れていない所は周りへ混ぜない)
-    for (int y = 0; y < h; y++) for (int i = y * w + c0; i < y * w + c1; i++) { t2[i] = sum[i] > 0.0f ? 1.0f : 0.0f; top[i] *= t2[i]; }
+    for (int i = 0; i < m; i++) { t2[i] = sum[i] > 0.0f ? 1.0f : 0.0f; top[i] *= t2[i]; }
     float* b = t2 + m;
-    blur(top, b, w, h, c0, c1); blur(t2, b, w, h, c0, c1);
-    blur(top, b, w, h, c0, c1); blur(t2, b, w, h, c0, c1);
-    if (a->strands <= 1) blur(thick, b, w, h, c0, c1);
-    for (int y = 0; y < h; y++) for (int x = c0; x < c1; x++)
+    blur(top, b, w, h); blur(t2, b, w, h);
+    blur(top, b, w, h); blur(t2, b, w, h);
+    if (a->strands <= 1) blur(thick, b, w, h);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
     {
         int k = y * w + x;
         float t = thick[k];
         if (t < 0.002f || t2[k] < 0.02f) continue;
         float c = top[k] / t2[k];
-        int l = x > c0 && t2[k - 1] > 0.02f ? k - 1 : k, r = x < c1 - 1 && t2[k + 1] > 0.02f ? k + 1 : k;
+        int l = x > 0 && t2[k - 1] > 0.02f ? k - 1 : k, r = x < w - 1 && t2[k + 1] > 0.02f ? k + 1 : k;
         int d = y > 0 && t2[k - w] > 0.02f ? k - w : k, u = y < h - 1 && t2[k + w] > 0.02f ? k + w : k;
         float gx = (top[r] / t2[r] - top[l] / t2[l]) * a->ppu * 0.5f;
         float gy = (top[u] / t2[u] - top[d] / t2[d]) * a->ppu * 0.5f;
@@ -390,35 +360,13 @@ MRP_API void mrp_drops_draw(DropsDrawArgs* a)
         uint8_t* o = a->out + k * 4;
         o[0] = (uint8_t)(cr * 255.0f); o[1] = (uint8_t)(cg * 255.0f); o[2] = (uint8_t)(cb * 255.0f); o[3] = (uint8_t)(al * 255.0f);
     }
-    // 水の通った岩は暗く濡れて残り、だんだん乾く (水の下に敷く)
-    if (a->wet) for (int y = 0; y < h; y++) for (int k = y * w + c0; k < y * w + c1; k++)
-    {
-        float t = clamp01(film[k] * 6.0f), q = a->wet[k] * a->wetKeep;
-        if (t > q) q += (t - q) * 0.5f;
-        a->wet[k] = q;
-        if (q < 0.02f) continue;
-        uint8_t* o = a->out + k * 4;
-        float under = 0.3f * clamp01(q * 1.6f), al = o[3] * (1.0f / 255.0f), rest = under * (1.0f - al), na = al + rest;
-        o[0] = (uint8_t)((o[0] * al + 38.0f * rest) / na); o[1] = (uint8_t)((o[1] * al + 34.0f * rest) / na); o[2] = (uint8_t)((o[2] * al + 58.0f * rest) / na);
-        o[3] = (uint8_t)(na * 255.0f);
-        // 伝う水の膜: 薄い所は透けて岩の色が見え、厚い所ほど青く、光の側の縁が光る
-        float f = film[k];
-        if (f < 0.015f) continue;
-        int x = k % w;
-        float gx = (film[x < w - 1 ? k + 1 : k] - film[x > 0 ? k - 1 : k]) * 1.6f;
-        float body = 1.0f - expf(-f * 1.7f), shine = clamp01(gx * 1.3f) + clamp01((f - 0.75f) * 0.7f), fa = clamp01(0.5f * body + 0.4f * shine * body);
-        float mix = clamp01(shine), c[3] = { 104.0f + (232.0f - 104.0f) * mix, 158.0f + (244.0f - 158.0f) * mix, 204.0f + (255.0f - 204.0f) * mix };
-        al = o[3] * (1.0f / 255.0f); na = fa + al * (1.0f - fa);
-        for (int j = 0; j < 3; j++) o[j] = (uint8_t)((c[j] * fa + o[j] * al * (1.0f - fa)) / na);
-        o[3] = (uint8_t)(na * 255.0f);
-    }
     if (a->mist <= 0.0f) return;
     // 霧を滑らかに引き伸ばして上に重ねる (奥の物の陰は見ない・空気に浮いている)
     for (int y = 0; y < h; y++)
     {
         float fy = (y + 0.5f) * 0.25f - 0.5f; int iy = (int)floorf(fy); fy -= iy;
         int y0 = iy < 0 ? 0 : iy, y1 = iy + 1 >= mh ? mh - 1 : iy + 1;
-        for (int x = c0; x < c1; x++)
+        for (int x = 0; x < w; x++)
         {
             float fx = (x + 0.5f) * 0.25f - 0.5f; int ix = (int)floorf(fx); fx -= ix;
             int x0 = ix < 0 ? 0 : ix, x1 = ix + 1 >= mw ? mw - 1 : ix + 1;

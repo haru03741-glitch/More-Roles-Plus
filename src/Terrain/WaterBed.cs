@@ -40,6 +40,7 @@ internal static partial class WaterSim
         _hasSea = false;
         SeaLevel = 0;
         var ship = ShipStatus.Instance;
+        SeaGlow.Build(null, 0, 0, 0f, 0f, 0f, false);
         if (!ship) { BedStats = "no ship"; return; }
         string name = ship.name.Replace("(Clone)", "");
         try
@@ -74,6 +75,7 @@ internal static partial class WaterSim
             }
             _hasSea = seas > 0;
             BedStats = $"{name}: {bw}x{bh} sea={seas}";
+            SeaGlow.Build(_seaCell, _w, _h, _org.x, _org.y, _cell, _hasSea);
         }
         catch (Exception e) { BedStats = $"{name}: {e.Message}"; }
     }

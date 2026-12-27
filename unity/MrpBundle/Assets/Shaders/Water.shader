@@ -27,7 +27,7 @@
 //   水たまりの色の割合の所 (縁を越えたばかりの水) は B の深さの水たまりと同じ色の作りで塗り、割合が下がるほど噴き出しの透けた水色へ移る。その所は縁の線・筋・泡を引かない (水たまりとつながる)。
 //   落ちた後も地の色は B の深さの水たまりの色を主にする (水たまりと滝の色がそろう)。噴き出し (A = 1・B = 0) は割合 0。
 //   頂点の色の RGB を掛ける (船の水は白。暗い別の空間では、そこの灯りの色を渡す)。
-// _Mode = 4 (崖の水): 色まで塗ってある絵をそのまま出す (影の中の写しのためだけに使う)。
+// _Mode = 4 (崖の水): 厚み・白さ・岩の濡れ・水の割合の絵から、水たまりと同じ色の作りで塗る。
 // 影の中の写し (_ShadowOnly = 1) は影の板の手前にあって家具より手前になるので、_FrontOn の時は _FrontMask (水より手前の家具の絵の形) の所を抜く。
 //   _Flow (xy = 流れの向き) に沿って伸びる筋を流し、筋の明るい所と泡は白、それ以外は透けた水色。
 Shader "MRP/Water"
@@ -181,6 +181,29 @@ Shader "MRP/Water"
                 return a * 0.65 + b * 0.35;
             }
 
+            // 夕焼けの海: 海に近い水ほど、空を映した金色の照り返しが横縞に増え、海の際では海の色そのものになる
+            // (色を混ぜると青と金の間が濁るので、縞の形で入れ替える)。_MrpSeaTex = 海への近さ (升ごと・1 = 海)
+            sampler2D _MrpSeaTex;
+            float4 _MrpSeaRect;   // 左下 xy と 1 / 広さ
+            float4 _MrpSeaCol;    // rgb = 海の色・a = 効き (0 = 海の無い船)
+            float SeaGlint(float2 w)
+            {
+                if (_MrpSeaCol.a < 0.01) return 0.0;
+                float near = tex2Dlod(_MrpSeaTex, float4((w - _MrpSeaRect.xy) * _MrpSeaRect.zw, 0, 0)).r;
+                float t = _Time.y;
+                float a = tex2D(_Noise, float2(w.x * 0.16 + t * 0.012, w.y * 1.15 - t * 0.02)).r;
+                float b = tex2D(_Noise, float2(w.x * 0.4 - t * 0.02, w.y * 2.6 + t * 0.03)).r;
+                float n = a * 0.62 + b * 0.38;                    // 横に長い縞 (0.2〜0.8 くらい)
+                float lvl = near * near * 0.95 + near * 0.12;     // 近いほど縞が太り、際では全部
+                return smoothstep(0.86 - lvl * 0.95, 0.94 - lvl * 0.95, n) * saturate(near * 6.0) * _MrpSeaCol.a;
+            }
+            void Sunset(inout fixed4 c, float2 w)
+            {
+                float g = SeaGlint(w);
+                c.rgb = lerp(c.rgb, _MrpSeaCol.rgb * (_ShadowOnly > 0.5 ? 0.32 : 1.0), g); // 影の中では、影の板の下の海と同じ暗さ
+                c.a = lerp(c.a, 1.0, g * g);
+            }
+
             // 深さ du (単位) の水の色: 深いほど濃く底がかすむ・水面の照り返し・光の網・深い時の光の筋
             fixed4 Tint(float2 w, float du, out float murk)
             {
@@ -213,6 +236,7 @@ Shader "MRP/Water"
                 c.rgb += smoothstep(0.55, 0.85, ray) * smoothstep(0.7, 1.2, du) * _Shaft * 0.14 * float3(0.7, 0.95, 1.0);
                 c.rgb = lerp(c.rgb, float3(1, 1, 1), spec * 0.75);
                 c.a = saturate(c.a + spec * 0.35);
+                Sunset(c, w);
                 return c;
             }
 
@@ -288,7 +312,7 @@ Shader "MRP/Water"
                 rim = max(rim, saturate(1.0 - wet / _RimPx) * 0.7 * (1.0 - smoothstep(0.05, 0.18, du)));
                 rim *= 1.0 - face;                                // 壁の面の上は床の縁の線を引かない
                 c = lerp(c, _Rim, rim * _Rim.a * 0.8);
-                if (inside < _OutlinePx && face < 0.5) c = _Outline;
+                if (inside < _OutlinePx && face < 0.5) c = lerp(_Outline, c, SeaGlint(i.world)); // 海とつながる縁には輪郭を引かない
                 // 壁に這い上がった水面の線: 明るい縁と、その下のちぎれた泡の帯
                 float lip = saturate(1.0 - faceIn / _RimPx) * face;
                 float fn = tex2D(_Noise, float2(i.world.x * 2.2 + t * 0.12, ex * 6.0 - t * 0.05)).r;
@@ -495,10 +519,30 @@ Shader "MRP/Water"
                 return c;
             }
 
+            // 崖を流れる水 (native/src/water_cliff.cpp が描く値): R = 厚み (1 = 0.8 単位)・G = 白さ・B = 岩の濡れ・A = 水のある割合
+            fixed4 Cliff(v2f i)
+            {
+                float4 d = tex2D(_MainTex, i.uv);
+                float t = _Time.y, murk;
+                fixed4 w = Tint(i.world, d.r * 0.8, murk);
+                // 薄れていく所は、下へ流れる縦の筋の形に裂ける
+                float n = tex2D(_Noise, float2(i.world.x * 2.4, i.world.y * 0.35 + t * 0.9)).r * 0.6 + tex2D(_Noise, float2(i.world.x * 5.5 + 0.4, i.world.y * 0.7 + t * 1.5)).r * 0.4;
+                float cov = smoothstep(n * 0.6 - 0.1, n * 0.6 + 0.3, d.a);
+                // 岩の上の白さは流れの筋に沿ってむらになり、下の水面の泡 (岩が無い = 濡れが 0) は丸くちぎれてゆっくり漂う
+                float f1 = tex2D(_Noise, i.world * float2(0.55, 0.95) + t * float2(0.03, -0.02)).r, f2 = tex2D(_Noise, i.world * float2(1.3, 2.2) - t * float2(0.04, 0.03)).r;
+                float drift = smoothstep(0.62 - d.g * 0.5, 0.86 - d.g * 0.5, f1 * 0.6 + f2 * 0.4), rock = saturate(d.b * 5.0);
+                float white = saturate(lerp(d.g * drift * 1.1, d.g * (0.55 + 0.75 * n), rock));
+                w.rgb = lerp(w.rgb, float3(0.84, 0.93, 1.0), white * 0.85);
+                w.a = saturate(max(w.a, 0.42 * rock) + white * 0.45) * lerp(saturate(white * 1.6), cov, rock);
+                float under = 0.3 * saturate(d.b * 1.6) * (1.0 - w.a), a = w.a + under;
+                fixed4 c = fixed4((w.rgb * w.a + float3(0.15, 0.13, 0.23) * under) / max(a, 1e-3), a);
+                return c * i.color;
+            }
+
             fixed4 frag(v2f i) : SV_Target
             {
                 fixed4 c;
-                if (_Mode > 3.5) c = tex2D(_MainTex, i.uv) * i.color;
+                if (_Mode > 3.5) c = Cliff(i);
                 else if (_Mode > 2.5) c = Submerge(i);
                 else if (_Mode > 1.5) c = Wade(i);
                 else

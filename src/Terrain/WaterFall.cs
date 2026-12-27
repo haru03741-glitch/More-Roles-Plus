@@ -113,6 +113,7 @@ internal static class WaterFall
     private static void TickCore()
     {
         if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Clear(); }
+        CliffDrops.Prepare();
         var falls = WaterSim.Falls;
         if (falls.Count == 0 && Edges.Count == 0) { _lastMs = 0; return; }
         if (!WaterSim.Ready) { Clear(); return; }

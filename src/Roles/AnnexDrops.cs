@@ -46,9 +46,7 @@ internal static unsafe class AnnexDrops
     {
         public float* Pos, Vel, Crowd; public int N; public float Spacing;
         public ushort* Depth; public int W, H; public float Ppu, Sx, Sy;
-        public float* Tmp; public byte* Out; public float Mist; public int Strands; public float FadeTop, FadeLow; public int Drawn;
-        public float Calm; public float* Wet; public float WetKeep; public float* Skin; public int Cx0, Cx1;
-    }
+        public float* Tmp; public byte* Out; public float Mist; public int Strands; public float FadeTop, FadeLow; public int Drawn;    }
 
     private enum Kind : byte { Stair, Well, Splash }
 

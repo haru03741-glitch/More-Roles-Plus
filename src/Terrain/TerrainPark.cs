@@ -181,6 +181,7 @@ internal static class TerrainPark
         GameClock.RestoreTerrain(home, _homeGen);
         DamageMap.Rebind();
         FractureSites.Rebind();
+        SeaGlow.Bind();
         LastNote = $"restored dropped={dropped} bad={bad} gen={_homeGen} ms={sw.Elapsed.TotalMilliseconds:0.0}";
         Plugin.Logger.LogInfo("[TerrainPark] " + LastNote);
     }
