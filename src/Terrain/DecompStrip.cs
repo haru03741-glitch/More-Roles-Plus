@@ -122,18 +122,27 @@ internal static partial class Decompression
     private static void HostStrip(PlayerControl by, Vector2 at)
     {
         if (AmongUsClient.Instance.IsGameOver || MeetingHud.Instance || ExileController.Instance) return;
-        if (by.Data == null || by.Data.IsDead || by.inVent) return;
+        if (by.Data == null || by.Data.IsDead || by.inVent || Roles.RoleState.ActingOf(by) is not Roles.Impostor.Pusher) return;
         // 頼んだ位置と体の位置のどちらも口の近く (位置の同期が遅れていても、遠くから頼めない)
         var pos = by.GetTruePosition();
-        if (StripTarget(pos.x, pos.y, StripHostReach) < 0 || StripTarget(at.x, at.y, StripHostReach) < 0)
+        int b = StripTarget(at.x, at.y, StripHostReach);
+        if (b < 0 || StripTarget(pos.x, pos.y, StripHostReach) < 0 || StripWaiting(b))
         {
-            Plugin.Logger.LogWarning($"[Decompression] strip refused {by.PlayerId} at {pos.x:0.00},{pos.y:0.00}");
+            Plugin.Logger.LogWarning($"[Decompression] strip refused {by.PlayerId} at {pos.x:0.00},{pos.y:0.00} mouth={b}");
             return;
         }
         ushort stamp = GameClock.Stamp;
         var m = (stamp, at.x, at.y, by.PlayerId);
         StripCall.Send(m);
         OnStrip(m);
+    }
+
+    // 口 b を剥がす依頼がもう列にあるか。口が開くのは Delay 刻み後なので、その間の 2 回目を通すと隣の口の泡まで剥がれる
+    private static bool StripWaiting(int b)
+    {
+        foreach (var q in Queue)
+            if (q.Strip && StripTarget(q.At.x, q.At.y, StripHostReach + 0.5f) == b) return true;
+        return false;
     }
 
     private static readonly RemoteCall<(ushort tick, float x, float y, byte by)> StripCall = new("Decomp.Strip", Route.HostToAll,
