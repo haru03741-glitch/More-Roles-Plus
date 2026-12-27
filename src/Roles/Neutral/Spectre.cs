@@ -275,9 +275,8 @@ public sealed class Spectre : RoleBase
         var plain = new List<PlayerControl>();
         foreach (var p in PlayerControl.AllPlayerControls)
         {
-            if (!PortKit.Alive(p) || p.PlayerId == PlayerId || PortKit.IsImpostor(p)) continue;
+            if (!PortKit.Alive(p) || p.PlayerId == PlayerId || !PortKit.IsCrewSide(p)) continue; // 別の陣営と勝つ人は選ばない
             var role = RoleState.Of(p);
-            if (role != null && role.Team != Roles.Team.Crew) continue;
             if (PortKit.IsLover(p)) continue;
             cand.Add(p);
             if (role == null || role.IsVanilla) plain.Add(p);

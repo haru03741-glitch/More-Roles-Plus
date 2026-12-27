@@ -79,7 +79,8 @@ public static class GameRules
             var p = all[i];
             if (p == null || p.Disconnected || (p.IsDead && !Roles.Captive.Is(p.PlayerId))) continue; // 囚われの人は戻るので生きている扱い
             if (p.Role && p.Role.IsImpostor) continue;
-            if (RoleState.Of(p.PlayerId) is { Team: Team.Neutral }) continue;
+            // クルーとして勝たない人 (第三陣営・マッドメイト・ジャッカルフレンズ・化物の眷属) だけが残っても、クルーは全滅
+            if (RoleState.Of(p.PlayerId) is { } r && (r.Team != Team.Crew || r.WinsWithTeam != null || r.WinsWithFaction != null) || Flight.BattleKin.Is(p.PlayerId)) continue;
             return true;
         }
         return false;

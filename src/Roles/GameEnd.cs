@@ -763,7 +763,8 @@ internal static class RpcEndGamePatch
             return false;
         }
         // 第三陣営がいない試合は本編の判定のまま。廃村など MRP が決めた終わりは常に配る
-        if (!RoleState.AnyNeutral && !GameEnd.Decided && !GameEnd.AnyOverride) return true;
+        // (化物の取引に応じた眷属がいれば配る。本編の判定では体の陣営で勝者を決めるので、クルーと一緒に勝ってしまう)
+        if (!RoleState.AnyNeutral && Flight.BattleKin.KinId == 255 && !GameEnd.Decided && !GameEnd.AnyOverride) return true;
         try { GameEnd.Announce(endReason); }
         catch (Exception e) { Plugin.Logger.LogError($"win announce: {e}"); }
         return true;
