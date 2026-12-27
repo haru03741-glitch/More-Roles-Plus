@@ -87,6 +87,15 @@ public sealed partial class Nova : RoleBase
                 if (_mine == this) _mine = null;
             });
         }
+        // ほかの人の端末: 構えや溜めの途中で役職が替わると、やめた知らせはもうノヴァでない人から届いて捨てられるので、ここで片付ける
+        else Lifespan.OnRelease(() =>
+        {
+            if (!Player) return;
+            if (_heardStance) NovaFx.EndStance(Player, false);
+            if (_heardChargeAt >= 0f) NovaFx.CancelCharge(Player);
+            _heardStance = false;
+            _heardChargeAt = -1f;
+        });
     }
 
     private float Level => FxMath.Clamp01((Time.time - _chargeAt) / Charge);
