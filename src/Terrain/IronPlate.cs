@@ -18,6 +18,7 @@ internal static class IronPlate
     private const float CoverNear = 0.9f;      // 穴の点からこの距離以内に向きの揃った鉄板があればふさがっている
     private const float CoverEnd = 0.15f;      // 片側が扉などで止まった板は、穴の点が板の端の際に来る。端からこの長さまでは同じ穴
     private const float CoverDot = 0.8f;
+    private const float PocketArea = 1f;       // 立っている鉄板のすぐ横で、板の片側がこれより狭い行き止まりなら、もうふさがった穴の残り (単位²)
     private const float MinFace = 0.3f;        // これより短い切り口は穴に数えない
     private const float BodyLift = 0.4f;       // 刀の当たりの中心を足元から上げる高さ (板の面の中ほど)
     private const float BodyRadiusMax = 0.9f;
@@ -97,6 +98,73 @@ internal static class IronPlate
         return false;
     }
 
+    // 点が、立っている鉄板のすぐ横か (向きは問わない)
+    private static bool BesidePlate(Vector2 at)
+    {
+        foreach (var p in Plates)
+        {
+            if (p.Broken) continue;
+            float dx = at.x - p.C.x, dy = at.y - p.C.y;
+            float u = dx * p.T.x + dy * p.T.y, v = -dx * p.T.y + dy * p.T.x;
+            if (MathF.Abs(u) <= p.Len * 0.5f + CoverEnd && MathF.Abs(v) <= CoverNear) return true;
+        }
+        return false;
+    }
+
+    // from から見て、立っている鉄板の向こう側か (ふさいだ穴の奥の切り口)
+    private static bool BehindPlate(Vector2 from, Vector2 at)
+    {
+        foreach (var p in Plates)
+        {
+            if (p.Broken) continue;
+            float v0 = -(from.x - p.C.x) * p.T.y + (from.y - p.C.y) * p.T.x, v1 = -(at.x - p.C.x) * p.T.y + (at.y - p.C.y) * p.T.x;
+            if (v0 * v1 >= 0f) continue;
+            // 2 点を結ぶ線が板の線を横切る所
+            float k = v0 / (v0 - v1), x = from.x + (at.x - from.x) * k - p.C.x, y = from.y + (at.y - from.y) * k - p.C.y;
+            if (MathF.Abs(x * p.T.x + y * p.T.y) <= p.Len * 0.5f) return true;
+        }
+        return false;
+    }
+
+    // 壁の曲がり角を抜くと、向きの違う区間が別々の穴として残る。1 枚で全体がふさがった後も、斜めの区間と鉄板の間に狭い隙間が残るので、
+    // そこへ板を立てた時に片側が行き止まりになるかを、歩ける所を塗って調べる
+    private static bool Pocket(Vector2 c, Vector2 t, float len)
+    {
+        const float step = 0.1f;
+        const int half = 32, side = half * 2 + 1;
+        int limit = (int)(PocketArea / (step * step));
+        float hu = len * 0.5f + step, hv = TrickWall.Thickness * 0.5f;
+        var queue = new Queue<int>();
+        for (int g = -1; g <= 1; g += 2)
+        {
+            var seen = new bool[side * side];
+            queue.Clear();
+            // 板の面のすぐ外に並ぶ点から塗る
+            for (float s = -len * 0.5f; s <= len * 0.5f; s += step) Push(t.x * s - t.y * g * (hv + step), t.y * s + t.x * g * (hv + step));
+            int n = 0;
+            while (queue.Count > 0 && n <= limit)
+            {
+                int k = queue.Dequeue();
+                n++;
+                float x = (k % side - half) * step, y = (k / side - half) * step;
+                Push(x + step, y); Push(x - step, y); Push(x, y + step); Push(x, y - step);
+            }
+            if (n <= limit) return true;
+
+            void Push(float x, float y)
+            {
+                int ix = (int)MathF.Round(x / step) + half, iy = (int)MathF.Round(y / step) + half;
+                if (ix < 0 || iy < 0 || ix >= side || iy >= side || seen[iy * side + ix]) return;
+                seen[iy * side + ix] = true;
+                x = (ix - half) * step;
+                y = (iy - half) * step;
+                if (MathF.Abs(x * t.x + y * t.y) <= hu && MathF.Abs(-x * t.y + y * t.x) <= hv) return; // 板そのもの
+                if (!SolidMap.Solid(c.x + x, c.y + y)) queue.Enqueue(iy * side + ix);
+            }
+        }
+        return false;
+    }
+
     // ---- 置き場所 (ホストの決定と手元の確かめで同じ) ----
 
     private static readonly float[] MouthShift = { 0.1f, 0f, 0.2f, -0.1f };       // 口の線から宇宙の側へ
@@ -122,13 +190,14 @@ internal static class IronPlate
         foreach (var (_, i) in order)
         {
             var h = Holes[i];
-            if (Covered(h.At, h.Along)) continue;
+            if (Covered(h.At, h.Along) || BehindPlate(from, h.At)) continue;
             var n = new Vector2(-h.Along.y, h.Along.x);
             foreach (float s in HoleShift)
             {
                 if (!TrickWall.FitPlate(h.At + n * s, h.Along, out c, out t, out len, out why)) continue;
                 // 外壁の穴の外側 (宇宙へ抜けた喉の中の切り口) には立てない。外壁は上の口の道でふさぐ
                 if (SolidMap.NearOutside(c.x, c.y)) { why = "outside"; continue; }
+                if (BesidePlate(c) && Pocket(c, t, len)) { why = "covered"; break; }
                 return true;
             }
         }

@@ -122,21 +122,34 @@ internal static partial class Decompression
         return MathF.Abs(rx * -uy + ry * ux) - across <= CoverTouch && hi > lo;
     }
 
-    // 鉄板を立てる所の候補: ふさがっていない口の線のうち、鉄板でまだ覆っていない物を点 p に近い順に (線の真ん中・線の向き・宇宙への向き)
+    // 鉄板を立てる所の候補: ふさがっていない口の線のうち、鉄板でまだ覆っていない物を点 p に近い順に (線の真ん中・線の向き・宇宙への向き)。
+    // 口が鉄板を数えるのは立ってから Delay 刻み後なので、まだ数えていない鉄板も足して見る (その間にもう 1 枚立てない)
     internal static List<(Vector2 Mid, Vector2 Along, Vector2 Away)> OpenMouthsNear(Vector2 p, float reach)
     {
         var found = new List<(float D, Vector2 Mid, Vector2 Along, Vector2 Away)>();
+        var waiting = new List<PlateBox>();
+        foreach (var q in Queue)
+            if (q.Plate) waiting.Add(new PlateBox(q.Name, q.At, q.Half));
+            else if (q.Unplate) waiting.RemoveAll(x => x.Name == q.Name);
         if (_running)
-            foreach (var br in Breaches)
+            for (int i = 0; i < Breaches.Count; i++)
             {
+                var br = Breaches[i];
                 if (br.Sealed) continue;
+                var boxes = br.Cover;
+                if (waiting.Count > 0)
+                {
+                    boxes = new List<PlateBox>(br.Cover);
+                    boxes.AddRange(waiting);
+                    if (CoverRatio(i, boxes) >= CoverShare) continue;
+                }
                 foreach (var (a, b) in br.Lines)
                 {
                     float d = SegDist(p, a, b), len = (b - a).magnitude;
                     if (d > reach || len < 0.05f) continue;
                     Vector2 u = (b - a) / len, mid = (a + b) * 0.5f;
                     bool covered = false;
-                    foreach (var box in br.Cover)
+                    foreach (var box in boxes)
                         if (Span(a, u.x, u.y, len, box, out float lo, out float hi) && hi - lo >= len * CoverShare) { covered = true; break; }
                     if (covered) continue;
                     found.Add((d, mid, u, br.Away.sqrMagnitude > 1e-6f ? br.Away.normalized : Vector2.zero));
