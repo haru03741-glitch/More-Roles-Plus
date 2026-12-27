@@ -188,7 +188,7 @@ internal static class HammerSwing
         r => (new Vector2(r.ReadSingle(), r.ReadSingle()), new Vector2(r.ReadSingle(), r.ReadSingle())),
         (sender, v) =>
         {
-            if (!sender || sender.AmOwner || sender.Data == null || sender.Data.IsDead || !GameClock.ShipAlive || MeetingHud.Instance) return;
+            if (!sender || sender.AmOwner || sender.Data == null || sender.Data.IsDead || !GameClock.ShipAlive || MeetingHud.Instance || !TerrainPermits.Of(sender.PlayerId).Hammer) return;
             // 1 回の振りより速い連打は捨てる
             float now = Time.time;
             int id = sender.PlayerId & 255;

@@ -158,7 +158,7 @@ public sealed class Spectre : RoleBase
 
     private static readonly RemoteCall<(byte id, float amount)> AddCall = new("Spectre.AddSatiety", Route.Anyone,
         (w, m) => { w.Write(m.id); w.Write(m.amount); }, r => (r.ReadByte(), r.ReadSingle()),
-        (_, m) => { if (RoleState.Of(m.id) is Spectre s) s.AddSatiety(m.amount); });
+        (sender, m) => { if (RoleState.ActingOf(sender) is SpectreFollower && float.IsFinite(m.amount) && RoleState.Of(m.id) is Spectre s) s.AddSatiety(m.amount); });
 
     // 送るのは 1.5 秒ごとと減る速さが変わった時だけ (公式鯖の通信の予算を食わない)。間は他の端末が同じ速さで減らす
     public override void OnRewound()
@@ -174,7 +174,7 @@ public sealed class Spectre : RoleBase
 
     private static readonly RemoteCall<(byte id, float left, float rate)> ShareCall = new("Spectre.Share", Route.Anyone,
         (w, m) => { w.Write(m.id); w.Write(m.left); w.Write(m.rate); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
-        (_, m) => { if (RoleState.Of(m.id) is Spectre s && !s.IsLocal) { s._left.Value = m.left; s._rate = m.rate; } });
+        (sender, m) => { if (Rpc.By(sender, m.id) && RoleState.Of(m.id) is Spectre s && !s.IsLocal) { s._left.Value = m.left; s._rate = m.rate; } });
 
     public override void OnFixedUpdate()
     {

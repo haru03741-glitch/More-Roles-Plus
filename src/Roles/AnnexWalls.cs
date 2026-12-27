@@ -193,7 +193,7 @@ internal static class AnnexWalls
     private static readonly RemoteCall<(ushort Id, byte Element)> SmashCall = new("AnnexWall.Smash", Route.ToHost,
         (w, m) => { w.Write(m.Id); w.Write(m.Element); }, r => (r.ReadUInt16(), r.ReadByte()), (s, m) =>
         {
-            if (!PortKit.Alive(s) || !Bodies.ClientReport((StrikeElement)m.Element)) return;
+            if (!PortKit.Alive(s) || !Bodies.ClientReport((StrikeElement)m.Element) || !Bodies.MayReport(s)) return;
             var p = s.GetTruePosition();
             if (Annex.Covers(p.x, p.y)) HostBreak(m.Id, p.x, p.y);
         }, perSecond: 6);

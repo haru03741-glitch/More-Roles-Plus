@@ -389,16 +389,6 @@ public static class PortKit
 
     // ---- 姿を変える ----
 
-    // 自分の端末から: 自分を into の姿にする (null で元に戻す)。全員の端末で本編の変身 (Shapeshift) を手元で起こす
-    public static void Morph(PlayerControl into)
-    {
-        var lp = PlayerControl.LocalPlayer;
-        if (!lp) return;
-        byte id = into ? into.PlayerId : (byte)255;
-        MorphCall.Send(id);
-        ApplyMorph(lp, id);
-    }
-
     // その人が今見えているはずの姿へ戻す (本編の変身中なら変身先・そうでなければ自分)。
     // 姿を替える物が重なると、掛ける前に控えた姿はもう古いことがあるので、戻す時に今の変身先から決める
     internal static void ShowRealLook(PlayerControl p)
@@ -420,18 +410,6 @@ public static class PortKit
             var mix = ship.Systems[SystemTypes.MushroomMixupSabotage].TryCast<MushroomMixupSabotageSystem>();
             return mix != null && mix.IsActive;
         }
-    }
-
-    private static readonly RemoteCall<byte> MorphCall = new("PortKit.Morph", Route.Anyone,
-        (w, id) => w.Write(id), r => r.ReadByte(), (sender, id) => ApplyMorph(sender, id));
-
-    private static void ApplyMorph(PlayerControl who, byte intoId)
-    {
-        if (!who || who.Data == null) return;
-        var into = intoId == 255 ? who : ById(intoId);
-        if (!into) return;
-        try { who.Shapeshift(into, true); }
-        catch (System.Exception e) { Plugin.Logger.LogWarning($"PortKit.Morph: {e.Message}"); }
     }
 
     // ---- 見た目 ----

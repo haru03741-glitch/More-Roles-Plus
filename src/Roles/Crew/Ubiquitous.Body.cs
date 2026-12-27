@@ -114,7 +114,7 @@ public sealed partial class Ubiquitous
     private static readonly RemoteCall<(byte owner, Vector2 at, byte fate, byte angle)> IdleGoneCall = new("Ubiquitous.IdleGone", Route.Anyone,
         (w, v) => { w.Write(v.owner); w.Write(v.at.x); w.Write(v.at.y); w.Write(v.fate); w.Write(v.angle); },
         r => (r.ReadByte(), new Vector2(r.ReadSingle(), r.ReadSingle()), r.ReadByte(), r.ReadByte()),
-        (sender, v) => { if (sender && float.IsFinite(v.at.x) && float.IsFinite(v.at.y)) DropIdle(v.owner, v.at, v.fate, v.angle); });
+        (sender, v) => { if (Rpc.By(sender, v.owner) && float.IsFinite(v.at.x) && float.IsFinite(v.at.y)) DropIdle(v.owner, v.at, v.fate, v.angle); });
 
     // 止まったドローンが壊れた (全員の端末): 一番近い物を消して、その場に残骸
     private static void DropIdle(byte owner, Vector2 at, byte fate, byte angle)

@@ -132,6 +132,9 @@ internal static class Bodies
     // 弾で物を撃てる役職か (場の物に弾を当てるのは機関銃だけ)
     internal static bool Shoots(PlayerControl p) => RoleState.Of(p) is Impostor.TriggerHappy;
 
+    // 物に当てたと知らせてよい人か (Reports の決まりと同じ: 刀と機関銃は使った人・それ以外はホスト)
+    internal static bool MayReport(PlayerControl p) => p && (Shoots(p) || RoleState.Of(p) is Neutral.Samurai || Net.Rpc.FromHost(p));
+
     // ホストの手元の確かめの一撃 (Test・当てた人が無い) か。刀と弾の一撃は必ず振った・撃った人を持つので、人の無い刀と弾はこれだけ
     internal static bool FromTest(PlayerControl by) => !by && AmongUsClient.Instance && AmongUsClient.Instance.AmHost;
 

@@ -39,6 +39,8 @@ internal static class BattleKin
     private static readonly RemoteCall<byte> ClaimCall = new("Kin.Claim", Route.ToHost,
         (w, v) => w.Write(v), r => r.ReadByte(), (s, v) => HostClaim(s, v), perSecond: 1);
 
+    private static bool _offeredHere; // この端末がホストとして取引を出した (この試合でホストは替わっていない)
+
     private static void Ensure()
     {
         if (ReferenceEquals(_match, RoleState.Match)) return;
@@ -49,6 +51,7 @@ internal static class BattleKin
             _offeredTo = 255;
             _offerEndsAt = -1;
             _agreed = false;
+            _offeredHere = false;
             DropButtons();
             _match = null;
         });
@@ -62,6 +65,7 @@ internal static class BattleKin
         var c = AmongUsClient.Instance;
         if (!c || !c.AmHost || KinId != 255) return;
         Ensure();
+        _offeredHere = true;
         var pick = new System.Collections.Generic.List<PlayerControl>();
         foreach (var p in PlayerControl.AllPlayerControls)
             if (p && p.Data != null && !p.Data.Disconnected && p.PlayerId != abyss && Captive.Is(p.PlayerId) && PortKit.IsCrewSide(p) && !Spectate.IsWatching(p.PlayerId)) pick.Add(p);
@@ -107,7 +111,8 @@ internal static class BattleKin
             if (pid == Agreed) HostAnswer(sender, true);
             return;
         }
-        if (sender.PlayerId != pid) return;
+        // 名乗り直しが要るのは、戦いが始まった後に替わったホストだけ (自分で取引を出したホストは、誰が眷属かを知っている)
+        if (sender.PlayerId != pid || _offeredHere || !BattlePledge.Started) return;
         Ensure();
         KinId = pid;
         BattlePledge.HostRecalc();

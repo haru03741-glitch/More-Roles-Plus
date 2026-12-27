@@ -93,7 +93,7 @@ public static class Cloak
 
     private static readonly RemoteCall<float> Call = new("Cloak.Set", Route.Anyone,
         (w, s) => w.Write(s), r => r.ReadSingle(),
-        (sender, s) => { if (sender) Apply(sender.PlayerId, s); });
+        (sender, s) => { if (sender && (s <= 0f || RoleState.ActingOf(sender) is Crew.Comet or Impostor.Kunoichi or Neutral.Spectre)) Apply(sender.PlayerId, s); });
 
     private static void Apply(byte id, float seconds)
     {

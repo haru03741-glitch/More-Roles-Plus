@@ -66,7 +66,7 @@ public sealed class Mushroomer : RoleBase
             OnUse = () =>
             {
                 if (!Player.CanMove || _plant.UsesLeft > 0 || _nextTurn.Count > 0) return false;
-                ExplodeCall.Send(0);
+                ExplodeCall.SendAs(Player, 0);
                 Explode();
                 return true;
             },
@@ -122,7 +122,7 @@ public sealed class Mushroomer : RoleBase
     private static readonly RemoteCall<Vector2> PlantCall = new("Mushroomer.Plant", Route.Anyone,
         (w, at) => { w.Write(at.x); w.Write(at.y); }, r => new Vector2(r.ReadSingle(), r.ReadSingle()), (sender, at) => Plant(sender, at));
     private static readonly RemoteCall<byte> ExplodeCall = new("Mushroomer.Explode", Route.Anyone,
-        (w, _) => w.Write((byte)0), r => r.ReadByte(), (_, _) => Explode());
+        (w, _) => w.Write((byte)0), r => r.ReadByte(), (sender, _) => { if (RoleState.ActingOf(sender) is Mushroomer) Explode(); });
 
     private static void Plant(PlayerControl owner, Vector2 at)
     {
@@ -183,7 +183,7 @@ public sealed class Mushroomer : RoleBase
     }
 
     private static readonly RemoteCall<int> CutCall = new("Mushroomer.Cut", Route.Anyone,
-        (w, id) => w.WritePacked(id), r => r.ReadPackedInt32(), (_, id) => { var m = Find(id); if (m && m.isActiveAndEnabled) Trigger(m); }, perSecond: 6);
+        (w, id) => w.WritePacked(id), r => r.ReadPackedInt32(), (sender, id) => { var m = Bodies.MayReport(sender) ? Find(id) : null; if (m && m.isActiveAndEnabled) Trigger(m); }, perSecond: 6);
 
     private static Mushroom Find(int id)
     {

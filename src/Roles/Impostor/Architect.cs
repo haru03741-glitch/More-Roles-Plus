@@ -94,6 +94,7 @@ public sealed partial class Architect : RoleBase
     private const int DeskHits = 3;
     private const float HammerSlack = 1f;     // ホストが叩いた人の位置を確かめる時の遅れの分
     private const byte NoUser = 255;
+    private const float UseFar = 4f;          // 台を使い始めた人が、台からこれより遠ければ受けない
     private const float GaugeQuant = 5f;
     private const float RubbleGain = 2f;      // 瓦礫 1 個で戻るゲージ
     private const float PickEvery = 0.5f;     // 次に拾う瓦礫を探す間隔
@@ -332,6 +333,13 @@ public sealed partial class Architect : RoleBase
             return;
         }
         if (desk >= _desks.Count || _desks[desk].Broken || sender.Data == null || sender.Data.IsDead || sender.Data.Disconnected || MeetingHud.Instance) return;
+        // 台の前の人だけ (届くまでに歩いた分と位置の遅れを見込む)
+        if (!sender.AmOwner)
+        {
+            var p = sender.GetTruePosition();
+            float dx = p.x - _desks[desk].X, dy = p.y - _desks[desk].Y;
+            if (dx * dx + dy * dy > UseFar * UseFar) return;
+        }
         if (_user != NoUser && _user != id) EndUse();
         _user = id;
         _userDesk = desk;

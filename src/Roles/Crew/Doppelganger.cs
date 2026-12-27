@@ -186,7 +186,7 @@ public sealed class Doppelganger : RoleBase
 
     private static readonly RemoteCall<(byte id, float x, float y, bool flip)> SpawnCall = new("Doppel.Spawn", Route.Anyone,
         (w, m) => { w.Write(m.id); w.Write(m.x); w.Write(m.y); w.Write(m.flip); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle(), r.ReadBoolean()),
-        (sender, m) => { if (sender) DoppelPuppet.Spawn(sender, FxMath.V2(m.x, m.y), m.flip); });
+        (sender, m) => { if (RoleState.ActingOf(sender) is Doppelganger && float.IsFinite(m.x) && float.IsFinite(m.y)) DoppelPuppet.Spawn(sender, FxMath.V2(m.x, m.y), m.flip); });
 
     private static readonly RemoteCall<(byte id, bool effect)> DespawnCall = new("Doppel.Despawn", Route.Anyone,
         (w, m) => { w.Write(m.id); w.Write(m.effect); }, r => (r.ReadByte(), r.ReadBoolean()),

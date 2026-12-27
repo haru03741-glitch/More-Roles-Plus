@@ -79,7 +79,7 @@ public sealed partial class Kunoichi
     private static readonly RemoteCall<(byte k, float x, float y, float dx, float dy)> KnockCall = new("Kunoichi.Knock", Route.Anyone,
         (w, m) => { w.Write(m.k); w.Write(m.x); w.Write(m.y); w.Write(m.dx); w.Write(m.dy); },
         r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()),
-        (_, m) => { if (RoleState.Of(m.k) is Kunoichi k) k.Knock(m.x, m.y, m.dx, m.dy); }, perSecond: 6);
+        (sender, m) => { if ((Rpc.By(sender, m.k) || Bodies.MayReport(sender)) && RoleState.Of(m.k) is Kunoichi k) k.Knock(m.x, m.y, m.dx, m.dy); }, perSecond: 6);
 
     // 全員の端末で: 握ったクナイが弾き飛ばされた (火花と金属の音・手が空になり、少しして握り直す)
     private void Knock(float x, float y, float dx, float dy)
@@ -160,7 +160,7 @@ public sealed partial class Kunoichi
 
     private static readonly RemoteCall<(byte k, byte seq)> GoneCall = new("Kunoichi.Gone", Route.Anyone,
         (w, m) => { w.Write(m.k); w.Write(m.seq); }, r => (r.ReadByte(), r.ReadByte()),
-        (_, m) => { if (RoleState.Of(m.k) is Kunoichi k) k.EndKunai(m.seq); }, perSecond: 12);
+        (sender, m) => { if ((Rpc.By(sender, m.k) || Bodies.MayReport(sender)) && RoleState.Of(m.k) is Kunoichi k) k.EndKunai(m.seq); }, perSecond: 12);
 
     // 頑丈な役職の端末 (練習の相手はホスト) から: クナイが自分に当たった
     private static readonly RemoteCall<(byte k, byte t)> ToughHitCall = new("Kunoichi.ToughHit", Route.ToHost,

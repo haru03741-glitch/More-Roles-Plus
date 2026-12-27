@@ -116,11 +116,11 @@ public static class SnrKit
         return false;
     }
 
-    // 自分の端末から: 起きているサボタージュを全部直す (ignoreMixup = キノコの混乱は直さない)
+    // ホスト: 起きているサボタージュを全部直す (ignoreMixup = キノコの混乱は直さない)
     public static void FixSabotage(bool ignoreMixup)
     {
         var lp = PlayerControl.LocalPlayer;
-        if (!lp || lp.myTasks == null) return;
+        if (!AmongUsClient.Instance || !AmongUsClient.Instance.AmHost || !lp || lp.myTasks == null) return;
         var kinds = new List<TaskTypes>();
         foreach (var t in lp.myTasks) if (t && IsSabotage(t.TaskType)) kinds.Add(t.TaskType);
         if (kinds.Contains(TaskTypes.MushroomMixupSabotage))
@@ -129,15 +129,8 @@ public static class SnrKit
             kinds.Clear();
             kinds.Add(TaskTypes.MushroomMixupSabotage);
         }
-        foreach (var k in kinds)
-        {
-            if (AmongUsClient.Instance.AmHost) HostFix(k);
-            else FixCall.Send((byte)k);
-        }
+        foreach (var k in kinds) HostFix(k);
     }
-
-    private static readonly RemoteCall<byte> FixCall = new("SnrKit.Fix", Route.ToHost,
-        (w, k) => w.Write(k), r => r.ReadByte(), (_, k) => HostFix((TaskTypes)k));
 
     private static readonly RemoteCall<byte> LightCall = new("SnrKit.FixLight", Route.HostToAll,
         (w, _) => w.Write((byte)0), r => r.ReadByte(), (_, _) => FixLight());

@@ -158,7 +158,7 @@ internal static class SpectreDishes
 
     private static readonly RemoteCall<(int id, bool ate, byte eater)> SetCall = new("Spectre.Dish", Route.Anyone,
         (w, m) => { w.WritePacked(m.id); w.Write(m.ate); w.Write(m.eater); }, r => (r.ReadPackedInt32(), r.ReadBoolean(), r.ReadByte()),
-        (_, m) => Apply(m.id, m.ate, m.eater));
+        (sender, m) => { if (Rpc.FromHost(sender) || RoleState.ActingOf(sender) is Spectre or ISpectreTeam) Apply(m.id, m.ate, m.eater); });
 
     private static void Apply(int id, bool ate, byte eater)
     {

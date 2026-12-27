@@ -359,8 +359,8 @@ public sealed class RocketLauncher : RoleBase
         {
             var at = new Vector2(r.ReadSingle(), r.ReadSingle());
             int n = r.ReadPackedInt32();
-            var list = new List<byte>(n);
-            for (int i = 0; i < n; i++) list.Add(r.ReadByte());
+            var list = new List<byte>();
+            for (int i = 0; i < n && i <= byte.MaxValue; i++) list.Add(r.ReadByte());
             return (at, list);
         },
         (sender, m) => Explode(sender, m.at, m.victims));
@@ -489,5 +489,5 @@ public sealed class RocketLauncher : RoleBase
 
     private static readonly RemoteCall<(byte user, byte target)> EscapeCall = new("RocketLauncher.Escape", Route.Anyone,
         (w, m) => { w.Write(m.user); w.Write(m.target); }, r => (r.ReadByte(), r.ReadByte()),
-        (_, m) => Escape(PortKit.ById(m.user), m.target));
+        (sender, m) => { if (Rpc.By(sender, m.user)) Escape(PortKit.ById(m.user), m.target); });
 }

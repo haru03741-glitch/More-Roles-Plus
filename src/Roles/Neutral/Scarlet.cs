@@ -255,7 +255,7 @@ public sealed class Scarlet : RoleBase, IGuessBlock
 
     private static readonly RemoteCall<(byte id, float gauge)> GaugeCall = new("Scarlet.Gauge", Route.Anyone,
         (w, m) => { w.Write(m.id); w.Write(m.gauge); }, r => (r.ReadByte(), r.ReadSingle()),
-        (_, m) => { if (RoleState.Of(m.id) is Scarlet s) s._gauge.Value = m.gauge; });
+        (sender, m) => { if (Rpc.By(sender, m.id) && float.IsFinite(m.gauge) && RoleState.Of(m.id) is Scarlet s) s._gauge.Value = m.gauge; });
 
     private void UpdateArrows()
     {

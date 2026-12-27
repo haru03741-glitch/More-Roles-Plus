@@ -551,8 +551,8 @@ public sealed partial class Ubiquitous : RoleBase
 
     private static readonly RemoteCall<int[]> DoorCall = new("Ubiquitous.Doors", Route.Anyone,
         (w, ids) => { w.WritePacked(ids.Length); foreach (var i in ids) w.WritePacked(i); },
-        r => { var a = new int[r.ReadPackedInt32()]; for (int i = 0; i < a.Length; i++) a[i] = r.ReadPackedInt32(); return a; },
-        (_, ids) => Rules.DoorOpen.Open(ids));
+        r => { int n = r.ReadPackedInt32(); var a = new int[n is >= 0 and <= byte.MaxValue ? n : 0]; for (int i = 0; i < a.Length; i++) a[i] = r.ReadPackedInt32(); return a; },
+        (sender, ids) => { if (RoleState.ActingOf(sender) is Ubiquitous) Rules.DoorOpen.Open(ids); });
 
     // ---- 地図 ----
 

@@ -71,6 +71,9 @@ internal static class BattlePledge
         });
     }
 
+    // この試合で戦いが始まったことがあるか (全員の端末で同じ)
+    internal static bool Started => _abyss != 255;
+
     // 聞く相手: 化物の本人でない、生きている敵
     private static bool Eligible(PlayerControl p, byte abyss)
     {
