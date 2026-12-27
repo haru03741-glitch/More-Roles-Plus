@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
 using UnityEngine;
 
 namespace MoreRolesPlus.Net;
@@ -72,5 +75,26 @@ internal static class Teleport
         _pending = false;
         Moves++;
         return true;
+    }
+}
+
+// 会議が始まると、各端末が手元で全員を会議の場所へ集める。本編はこの時に位置の番号を 1 つしか進めないので、直前に飛んだ人
+// (番号が SidStep ずつ先へ進んでいる) の遅れた電文と位置の更新が、集めた後に届くと新しい物として通り、受け手の画面でだけ
+// 飛んだ先へ戻る (会議の後に本人が動くまでそこに見える)。集まった直後に本人が自分の位置を送り直す: 同じ人の物は順に届くので、
+// 最後に効くのは必ずこれになる。受け手の側で番号を進める形は、集まった後の本人の更新が先に届いた時に二重に進んで、その人が止まって見える
+[HarmonyPatch]
+internal static class MeetingSpawnPatch
+{
+    public static IEnumerable<MethodBase> TargetMethods()
+    {
+        yield return AccessTools.Method(typeof(ShipStatus), nameof(ShipStatus.SpawnPlayer));
+        yield return AccessTools.Method(typeof(PolusShipStatus), nameof(PolusShipStatus.SpawnPlayer));
+        yield return AccessTools.Method(typeof(AirshipStatus), nameof(AirshipStatus.SpawnPlayer));
+    }
+
+    public static void Postfix([HarmonyArgument(0)] PlayerControl player, [HarmonyArgument(2)] bool initialSpawn)
+    {
+        if (initialSpawn || !player || player != PlayerControl.LocalPlayer) return;
+        Teleport.Self(player.transform.position);
     }
 }
