@@ -1,4 +1,5 @@
 using System.Linq;
+using HarmonyLib;
 
 namespace MoreRolesPlus.Roles;
 
@@ -41,5 +42,16 @@ internal static class GhostRoles
             RoleState.AddAddon(p, ap);
             return;
         }
+    }
+}
+
+// 本編の幽霊役職 (守護天使・インフルエンサー) は、クルーとして勝つ人だけに付ける。
+// 本編の抽選はインポスターかどうかしか見ないので、クルーの体を持つ第三陣営・マッドメイト・第三陣営と勝つ役職にも当たり、人数の枠も使う
+[HarmonyPatch(typeof(RoleManager), nameof(RoleManager.AssignRoleOnDeath))]
+internal static class CrewGhostRolePatch
+{
+    public static void Prefix([HarmonyArgument(0)] PlayerControl player, [HarmonyArgument(1)] ref bool specialRolesAllowed)
+    {
+        if (PortKit.IsNeutral(player) || PortKit.IsMad(player) || PortKit.IsFriend(player)) specialRolesAllowed = false;
     }
 }
