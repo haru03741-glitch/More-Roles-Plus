@@ -11,7 +11,7 @@ namespace MoreRolesPlus.Native;
 // 読めない時は mod ごと起動しない (Plugin.Load が最初に Loaded を見る)
 internal static unsafe class MrpNative
 {
-    internal const int Abi = 52;
+    internal const int Abi = 53;
 #if ANDROID
     private const string FileName = "libmrpnative.so";
 #else

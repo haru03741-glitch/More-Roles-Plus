@@ -134,6 +134,7 @@ internal static partial class PropSim
         long makeT0 = 0;
         foreach (var p in Furnished)
         {
+            if (p.Railed) continue;
             var s = p.Sk;
             if (!SunkDepth(p, out float by, out float around, out float over))
             {

@@ -22,6 +22,8 @@
 //   _FlatTop = 1: 奥行きのある低い机。絵の縦の広がりは高さでなく奥行きなので、床の画素以外は全部天板の高さ (_FaceH) とし、
 //   水が天板を越えるまで描かず、越えたら家具ごとまだらに沈める (下から水面の線を這い上がらせない)。
 //   _SilCut > 0: 型をその不透明度で 0/1 に切る (床マスクが床の水を抜いた画素と同じ所だけに描く)。
+//   _HOn = 1: 高さを式でなく画素ごとの表 (_HTex の R × _HMax) から引き、水位も場所ごとの表 (_BaseTex の G × _LvlMax) から引く。
+//   どちらも型の uv の範囲 _BaseU0.._BaseVS の 0..1 (床の縁の手すり: 横棒はどこでも同じ高さ・柱は足元から立つ)。
 //   _LvlCols = 1: 水位も列ごと (_BaseTex の G × _LvlMax)・床の線は R と B の 16 ビット。幅の広い手前の絵 (機関・壁の端末の並び) は片側だけ水に浸かる。G = 0 の列は描かない。
 // _Mode = 1 (噴き出し・滝): R = 水の濃さ (粒が通った量)・G = 泡 (空気を含んで白い)・B = 水の深さ (1 = 2 単位)・A = 1 - 水たまりの色の割合。
 //   水たまりの色の割合の所 (縁を越えたばかりの水) は B の深さの水たまりと同じ色の作りで塗り、割合が下がるほど噴き出しの透けた水色へ移る。その所は縁の線・筋・泡を引かない (水たまりとつながる)。
@@ -87,6 +89,9 @@ Shader "MRP/Water"
         [PerRendererData] _FlatTop ("Deep low table: whole art at the top height (furniture)", Float) = 0
         [PerRendererData] _LvlCols ("Water level per column in the floor line G (furniture)", Float) = 0
         [PerRendererData] _LvlMax ("Water level of G = 1 (units, furniture)", Float) = 4
+        [PerRendererData] _HTex ("Height per pixel (rail)", 2D) = "black" {}
+        [PerRendererData] _HOn ("Height and level from textures (rail)", Float) = 0
+        [PerRendererData] _HMax ("Height of R = 1 (units, rail)", Float) = 0.3
         [PerRendererData] _SilCut ("Silhouette as drawn / not drawn at this alpha (furniture)", Float) = 0
         [PerRendererData] _RoomTex ("Room art under lifted furniture (furniture)", 2D) = "black" {}
         [PerRendererData] _RoomOn ("Draw only on furniture pixels of the room art (furniture)", Float) = 0
@@ -129,6 +134,8 @@ Shader "MRP/Water"
             sampler2D _BaseTex;   // 家具の水面: 列ごとの床の線 (型の u の列ごとに、絵の一番下の v を _BaseV0・_BaseVS の範囲で 0..1)
             float _BaseU0, _BaseUS, _BaseV0, _BaseVS;   // 列の範囲 (u0・1/du) と床の線の範囲 (v0・dv)
             float _BaseOn, _LvlCols, _LvlMax, _SilCut;
+            sampler2D _HTex;
+            float _HOn, _HMax;
             sampler2D _FloorMask; // 部屋の絵の床の画素 (タイルと同じ範囲・1 = 床)
             float4 _MainTex_TexelSize, _FloorMask_TexelSize;
             float _FloorOn;
@@ -495,10 +502,17 @@ Shader "MRP/Water"
                 }
                 float h = clamp((i.uv.y - vb) / (_VPerUnit * _Rise), 0.0, _FaceH); // この画素の高さ (単位)
                 if (_FlatTop > 0.5) h = _FaceH;
+                if (_HOn > 0.5)
+                {
+                    float2 q = float2((i.uv.x - _BaseU0) * _BaseUS, (i.uv.y - _BaseV0) / _BaseVS);
+                    lvl = tex2Dlod(_BaseTex, float4(q, 0, 0)).g * _LvlMax;
+                    if (lvl < 0.004) return 0;
+                    h = tex2Dlod(_HTex, float4(q, 0, 0)).r * _HMax;
+                }
                 float t = _Time.y, sub = _Cover;
                 float onTop = step(_FaceH - 1e-4, h);
                 float px = max(fwidth(i.world.y), 1e-4);
-                float wave = (tex2D(_Noise, float2(i.world.x * 0.9 + t * 0.05, t * 0.03)).r - 0.5) * _LineWave * 2.0;
+                float wave = (tex2D(_Noise, float2((i.world.x + i.world.y * _HOn) * 0.9 + t * 0.05, t * 0.03)).r - 0.5) * _LineWave * (2.0 - 1.5 * _HOn);
                 float ex = lvl + wave * (1.0 - onTop) - h;   // この画素の上の水の厚さ
                 float under = saturate(ex / px + 0.5);
                 float murk;
@@ -508,7 +522,14 @@ Shader "MRP/Water"
                 c.a = min(c.a, _SubMax);
                 // 前面に当たる水面の線の明るい縁と、その下のちぎれた泡の帯
                 float lip = saturate(1.0 - abs(ex) / (px * _RimPx)) * face;
-                float fn = tex2D(_Noise, float2(i.world.x * 2.2 + t * 0.12, ex * 6.0 - t * 0.05)).r;
+                if (_HOn > 0.5)
+                {
+                    // 高さの変わらない横棒の上には水際の線が無い: 水位が近づくにつれて全体が薄くかぶっていく
+                    float slope = saturate(fwidth(h) / px * 1.6 - 0.4);
+                    lip *= slope;
+                    under = lerp(smoothstep(-0.02, 0.035, ex), under, slope);
+                }
+                float fn = tex2D(_Noise, float2((i.world.x + i.world.y * _HOn) * 2.2 + t * 0.12, ex * 6.0 - t * 0.05)).r;
                 float foam = saturate(1.0 - ex / _FoamW) * smoothstep(0.42, 0.62, fn) * face * under;
                 c.rgb = lerp(c.rgb, float3(0.92, 0.97, 1.0), foam * 0.75);
                 c.a = max(c.a, foam * 0.9);
@@ -553,7 +574,7 @@ Shader "MRP/Water"
                 float white = saturate(d.g * lerp(lines, drift * 0.9 + lines * 0.15, pool));
                 w.rgb = lerp(w.rgb, float3(0.84, 0.93, 1.0), white * 0.85);
                 w.a = saturate(max(w.a, 0.42 * rock) + white * 0.45) * lerp(cov * saturate(rock + white), 1.0, pool);
-                float under = 0.3 * rock * (1.0 - w.a), a = w.a + under;
+                float under = 0.3 * rock * smoothstep(0.13, 0.22, d.b) * (1.0 - w.a), a = w.a + under; // 光る物の濡れ (B が 0.13 まで) は黒ずませない
                 fixed4 c = fixed4((w.rgb * w.a + float3(0.15, 0.13, 0.23) * under) / max(a, 1e-3), a);
                 return c * i.color;
             }

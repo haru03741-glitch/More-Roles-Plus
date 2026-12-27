@@ -155,6 +155,7 @@ internal static partial class PropSim
         // 足元の箱は足元 (A) からのずれと半幅 (1/1024)。Sx0..Sy1/STop = 今の刻印 (水の升・Sx1 < Sx0 = 無し)
         public int Top, FootOx, FootOy, FootHx, FootHy;
         public int Sx0, Sy0, Sx1 = -1, Sy1 = -1, STop;
+        public bool Railed; // 水面の板は画素ごとの高さの手すりとして描く (RailSubmerge.cs)
         public bool Legs;  // 脚のある家具 (水は下を通る)
         public bool Upright; // 真横から見た板 (絵の高さ = 本当の高さ)
         public bool Deep;    // 奥行きのある低い机 (水面の板は天板を越えてから家具ごと沈める)

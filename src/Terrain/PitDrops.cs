@@ -29,7 +29,7 @@ internal static unsafe class PitDrops
     private const int Near = 32, Hash = 4097;
     private const float Unit = Spacing * Spacing * Spacing, SplitTo = 0.16f;
     private const float Weir = 0.35f;                          // 縁を越える勢い (越えた高さの 1.5 乗に掛ける)
-    private const int RimN = 9, LipN = 9;                      // 縁ごとの値の数: 表 / 絵へ渡す分
+    private const int RimN = 9, LipN = 8;                      // 縁ごとの値の数: 表 / 絵へ渡す分
     private const float PostR = 0.045f, Inset = 0.06f;         // 手すりの柱の半径・粒を出す所 (縁から内へ)
     private const float Side = 0.2f;                           // 外向きの奥行きがこれより小さい縁 (手前向き・横向き) は、越えた水を手すりの手前に描く (water_pit.cpp と同じ)
     private const float LinkMax = 0.13f;                       // 隣り合う縁とみなす距離
@@ -39,7 +39,7 @@ internal static unsafe class PitDrops
     {
         internal float Deep, Cell, X0, Y0, Ppu, Sx, Sy;
         internal int Nx, Ny, Nz, W, H;
-        internal byte[] Sdf;
+        internal byte[] Sdf, Stain;               // Stain = 画素ごとの、濡れて黒ずむ割合
         internal short[] Hit, Top;
         // 縁ごと: 表 (x・絵の縦・外向き x y・長さ・越え始める高さ・横棒の下・横棒の上・柱の所なら 1 + 足場の絵に描き込まれた手すりなら 2) / 内側の水の深さ / 横棒の下と上の、まだ粒にしていない量と勢い
         internal float[] Area, Rim, Head, Raw, Under, Over, Rate, RateOver;
@@ -77,6 +77,7 @@ internal static unsafe class PitDrops
         public short* Hit, Top; public float* Film, Wet, Foam, Thick, White, Tmp;
         public float Deep; public float* Lip; public int Lips; public byte* Out, Front;
         public float* Eta, Churn; public int Bw, Bh; public float Cell, Bx, By;
+        public byte* Stain;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -124,7 +125,7 @@ internal static unsafe class PitDrops
         using var st = typeof(PitDrops).Assembly.GetManifestResourceStream($"MoreRolesPlus.Resources.Pits.{name}.pits");
         if (st == null) return;
         using var r = new BinaryReader(st);
-        if (new string(r.ReadChars(4)) != "MRPI") return;
+        if (new string(r.ReadChars(4)) != "MRPJ") return;
         var pits = new Pit[r.ReadUInt16()];
         for (int i = 0; i < pits.Length; i++)
         {
@@ -134,6 +135,7 @@ internal static unsafe class PitDrops
             p.Ppu = r.ReadSingle(); p.Sx = r.ReadSingle(); p.Sy = r.ReadSingle(); p.W = r.ReadUInt16(); p.H = r.ReadUInt16();
             p.Hit = Pinned<short>(p.W * p.H); Fill(st, MemoryMarshal.AsBytes(p.Hit.AsSpan()));
             p.Top = Pinned<short>(p.W * p.H); Fill(st, MemoryMarshal.AsBytes(p.Top.AsSpan()));
+            p.Stain = Pinned<byte>(p.W * p.H); Fill(st, p.Stain);
             p.Area = new float[p.Nz]; Fill(st, MemoryMarshal.AsBytes(p.Area.AsSpan()));
             int n = r.ReadUInt16();
             p.Rim = new float[n * RimN]; Fill(st, MemoryMarshal.AsBytes(p.Rim.AsSpan()));
@@ -188,13 +190,13 @@ internal static unsafe class PitDrops
     {
         const float K = 1.5f;
         int w = (int)(p.W / K), h = (int)(p.H / K);
-        var hit = Pinned<short>(w * h); var top = Pinned<short>(w * h);
+        var hit = Pinned<short>(w * h); var top = Pinned<short>(w * h); var stain = Pinned<byte>(w * h);
         for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
         {
             int k = (int)((y + 0.5f) * K) * p.W + (int)((x + 0.5f) * K);
-            hit[y * w + x] = p.Hit[k]; top[y * w + x] = p.Top[k];
+            hit[y * w + x] = p.Hit[k]; top[y * w + x] = p.Top[k]; stain[y * w + x] = p.Stain[k];
         }
-        p.Hit = hit; p.Top = top; p.W = w; p.H = h; p.Ppu /= K;
+        p.Hit = hit; p.Top = top; p.Stain = stain; p.W = w; p.H = h; p.Ppu /= K;
     }
 #endif
 
@@ -498,8 +500,6 @@ internal static unsafe class PitDrops
             p.Lip[l] = p.Rim[a]; p.Lip[l + 1] = p.Rim[a + 1] / Squash; p.Lip[l + 2] = p.Rim[a + 2]; p.Lip[l + 3] = p.Rim[a + 3];
             p.Lip[l + 4] += (want - p.Lip[l + 4]) * 0.15f; p.Lip[l + 5] += (above - p.Lip[l + 5]) * 0.15f;
             p.Lip[l + 6] = thick / Rise; p.Lip[l + 7] = p.Deep + hi / Rise;
-            p.Lip[l + 8] = p.Rim[a + 8] > 1.5f ? FxMath.Clamp01((h - lo) / (hi - lo)) : 0f;
-            if (p.HasFore && p.Lip[l + 8] > 0.02f) p.Fore = true;
             if (p.HasFore && p.Lip[l + 5] > 0.02f && p.Rim[a + 3] < Side) p.Fore = true;
             if (full) { p.Under[i] = p.Over[i] = 0f; continue; }
             // 横棒の下端まで水が来ると、棒の下から押し出されて勢いが増す
@@ -536,7 +536,7 @@ internal static unsafe class PitDrops
             fixed (float* bed = p.BedZ, bd = p.BedD, qx = p.BedQx, qy = p.BedQy, eta = p.Eta, churn = p.Churn, bt = p.BedTmp)
             fixed (int* it = p.Itmp)
             fixed (short* hit = p.Hit, top = p.Top)
-            fixed (byte* sdf = p.Sdf, px = p.Out, fore = p.ForeOut)
+            fixed (byte* sdf = p.Sdf, px = p.Out, fore = p.ForeOut, stain = p.Stain)
             {
                 var a = new AnnexDrops.StepArgs { Pos = pos, Vel = vel, N = p.N, Sub = 2 * p.Steps, Dt = StepDt * p.Steps, Spacing = Spacing, Sdf = sdf, Nx = p.Nx, Ny = p.Ny, Nz = p.Nz,
                     Cell = p.Cell, Ox = p.X0, Oy = p.Y0, Oz = 0f, Body = posts, BodyN = p.PostN, Floor = p.Level, Crowd = crowd, Tmp = tmp, TmpN = p.Tmp.Length, Itmp = it, ItmpN = p.Itmp.Length,
@@ -550,7 +550,7 @@ internal static unsafe class PitDrops
                 int m = p.W * p.H;
                 var d = new PitArgs { Pos = pos, Vel = vel, Crowd = crowd, Skin = skin, N = p.N, Spacing = Spacing, W = p.W, H = p.H, Ppu = p.Ppu, Sx = p.Sx, Sy = p.Sy + p.Deep * Rise,
                     Level = p.Level, Time = p.Time, Hit = hit, Top = top, Film = kept, Wet = kept + m, Foam = kept + m * 2, Thick = paint, White = paint + m, Tmp = paint + m * 2, Deep = p.Deep, Lip = lip, Lips = p.Head.Length, Out = px,
-                    Front = p.Fore ? fore : null, Eta = eta, Churn = churn, Bw = p.Bx, Bh = p.By, Cell = p.Bed, Bx = p.X0, By = p.Y0 };
+                    Front = p.Fore ? fore : null, Eta = eta, Churn = churn, Bw = p.Bx, Bh = p.By, Cell = p.Bed, Bx = p.X0, By = p.Y0, Stain = stain };
                 _draw(&d);
             }
             long t = System.Diagnostics.Stopwatch.GetTimestamp() - t0;

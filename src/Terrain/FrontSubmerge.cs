@@ -38,6 +38,9 @@ internal static partial class PropSim
         public Prop Support;     // 机などの上に載った絵 (端末・ノート PC): 床の線は絵の下の縁・水位は天板から測る
         public bool Placed;      // 後から床に立てた物 (仕掛け壁): 床マスクに載っていないので床の線は絵の下の縁
         public bool Rim;         // 床の縁に立つ手すり (RimArt): 床の線は横棒の上から手すりの高さ下・水位は手すりの周りの床の升
+        public RailMap Rail;     // 手すりの画素ごとの高さ (RailSubmerge.cs)。null = 列ごとの床の線
+        public int[][] RailCells;
+        public bool Drawn;       // 足場の絵に描き込まれた手すり: Sr は型だけで描かれない
         public bool Failed, Off; // Off = 絵が今は描かれていない
         public long Checked;
     }
@@ -69,7 +72,7 @@ internal static partial class PropSim
                 a.Checked = now;
                 var sr = a.Sr;
                 if (!sr) { SunkHide(s); a.Failed = true; continue; }
-                a.Off = !sr.enabled || !sr.gameObject.activeInHierarchy;
+                a.Off = !a.Drawn && !sr.enabled || !sr.gameObject.activeInHierarchy;
             }
             if (a.Off) { SunkHide(s); continue; }
             if (s == null || !s.Shown)
@@ -95,11 +98,12 @@ internal static partial class PropSim
             bool dirty = false;
             float top = 0f;
             // 隣の列は同じ水の升を見ることが多い (升 0.25 単位に 64 列) ので、見る升が変わった時だけ引き直す
+            if (a.Rail != null) top = RailLevels(a, full, ref dirty);
             int pk1 = -2, pk2 = -2;
             float pd = 0f;
             // 机の上の絵は載っている家具の天板の上の水の厚さ (列によらず 1 つ)。床に立つ絵は床の線のすぐ下の升
-            float onTop = a.Support != null ? SupportOver(a.Support) : a.Rim ? RimDepth(a, full) : 0f;
-            for (int c = 0; c < BaseCols; c++)
+            float onTop = a.Rail != null ? 0f : a.Support != null ? SupportOver(a.Support) : a.Rim ? RimDepth(a, full) : 0f;
+            for (int c = 0; c < BaseCols && a.Rail == null; c++)
             {
                 float y = a.ColY[c];
                 float d = 0f;
@@ -192,8 +196,10 @@ internal static partial class PropSim
         FloorCovers.Ensure();
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         string shipName = ship.name.Replace("(Clone)", "");
+        RailLoad(shipName);
         var roomIds = RoomIds();
         var skip = FrontSkip();
+        RailFurniture(skip);
         var consoles = ConsoleArts(ship);
         int tiled = 0, turned = 0;
         foreach (var sr in ship.GetComponentsInChildren<SpriteRenderer>(false))
@@ -209,7 +215,7 @@ internal static partial class PropSim
                 FrontOver.Add((sr, V4(omn.x, omn.y, omx.x, omx.y)));
                 // 床の縁の手すりは頭上の重ね絵として影の写しを抜いたまま、自分の板も付ける
                 if (RimArt(sr.sprite.name) && sr.drawMode == SpriteDrawMode.Simple)
-                    FrontArts.Add(new FrontArt { Sr = sr, Box = V4(omn.x, omn.y, omx.x, omx.y), Rim = true });
+                    FrontArts.Add(new FrontArt { Sr = sr, Box = V4(omn.x, omn.y, omx.x, omx.y), Rim = true, Rail = RailOf(sr.sprite.name) });
                 continue;
             }
             if (!FrontCover(sr, shipName, roomIds, skip)) continue;
@@ -222,7 +228,7 @@ internal static partial class PropSim
             if (sx < 1e-6f || sy < 1e-6f || MathF.Abs(m.m10) > FrontTiltMax * sx || MathF.Abs(m.m01) > FrontTiltMax * sy) { turned++; continue; }
             var b = sr.bounds;
             Vector3 mn = b.min, mx = b.max;
-            var a = new FrontArt { Sr = sr, Box = V4(mn.x, mn.y, mx.x, mx.y), Rim = RimArt(sr.sprite.name) };
+            var a = new FrontArt { Sr = sr, Box = V4(mn.x, mn.y, mx.x, mx.y), Rim = RimArt(sr.sprite.name), Rail = RailOf(sr.sprite.name) };
             // 机の上に載るのは端末 (Console の絵)。床の影・壁の飾り・床の汚れは家具の足元に重なっても載ってはいない
             a.Support = consoles.Contains(tr.GetInstanceID()) ? SupportAt((mn.x + mx.x) * 0.5f, mn.y, null, (mx.x - mn.x) * 0.5f) : null;
             for (int i = 0; i < FrontGatePts; i++)
@@ -233,6 +239,7 @@ internal static partial class PropSim
             }
             FrontArts.Add(a);
         }
+        RailDrawn(ship);
         if (_placedGen != GameClock.TerrainGen) Placed.Clear();
         foreach (var sr in Placed) AddPlaced(sr);
         double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -331,6 +338,9 @@ internal static partial class PropSim
         var m = sr.transform.localToWorldMatrix;
         float fx = (sr.flipX ? -1f : 1f) * m.m00, fy = (sr.flipY ? -1f : 1f) * m.m11;
         if (MathF.Abs(fx) < 1e-6f || MathF.Abs(fy) < 1e-6f) return false;
+        if (a.Rail != null && RailMake(a, sp, m, fx, fy, au, bu, av, bv)) return true;
+        a.Rail = null;
+        if (a.Drawn) return false;
         bool down = fy < 0f;
         var bottom = MeshBase(sp.uv, sp.triangles, down, out var mr);
         if (bottom == null) return false;
@@ -365,6 +375,7 @@ internal static partial class PropSim
             vHi = Math.Max(vHi, fv);
         }
         if (vLo > vHi) return false;
+        if (Hovers(sp.name)) Level(a, vs, m.m13, fy, av, bv, ref vLo, ref vHi);
         // 床の線の v の範囲は絵の v の範囲も含める (影の写しで抜く手前の絵の型も同じ範囲で uv を引く)。範囲が広がる分、線は 16 ビットで持つ
         vLo = Math.Min(vLo, mr.z);
         vHi = Math.Max(vHi, mr.z + mr.w);
@@ -409,6 +420,32 @@ internal static partial class PropSim
         return true;
     }
 
+    // 床から浮いて下に台や柱がある絵 (武器庫の的の画面)。真下の床を列ごとに探すと、台やレバーに隠れた列だけ床が遠くなり、水際が四角く欠ける
+    private static bool Hovers(string sprite) => sprite.StartsWith("Mainframe-weaponmainframe", StringComparison.Ordinal);
+
+    // 床の線を、列ごとの値に最も合う 1 本の直線にそろえる (傾き = 2 点の傾きの真ん中の値・高さ = 残りの真ん中の値)
+    private static void Level(FrontArt a, float[] vs, float my, float fy, float av, float bv, ref float vLo, ref float vHi)
+    {
+        var xs = new List<int>();
+        for (int c = 0; c < BaseCols; c++) if (!float.IsNaN(a.ColY[c])) xs.Add(c);
+        if (xs.Count < 8) return;
+        var k = new List<float>();
+        for (int i = 0; i + xs.Count / 2 < xs.Count; i++) { int p = xs[i], q = xs[i + xs.Count / 2]; k.Add((a.ColY[q] - a.ColY[p]) / (q - p)); }
+        k.Sort();
+        float slope = k[k.Count / 2];
+        k.Clear();
+        foreach (int c in xs) k.Add(a.ColY[c] - slope * c);
+        k.Sort();
+        float at = k[k.Count / 2];
+        vLo = float.MaxValue; vHi = float.MinValue;
+        foreach (int c in xs)
+        {
+            a.ColY[c] = at + slope * c;
+            vs[c] = bv + av * ((a.ColY[c] - my) / fy);
+            vLo = Math.Min(vLo, vs[c]); vHi = Math.Max(vHi, vs[c]);
+        }
+    }
+
     // 影の中の写しは全部の絵より手前に出るので、重なった板の写しは水が二重になり、視界で手前の絵に隠れる所 (頭上の重ね絵・手前の家具) にも水が出る。
     // 頭上の重ね絵と手前の家具はその形を抜く。手前の絵同士は、手前の板の写しを奥の絵の形で抜いて奥の板に描かせる: 重なった列では
     // どちらも同じ床の線 (奥の絵の下から手前の絵を抜けた床) から測るので水の線は同じで、網目の形は絵より粗いので、手前 (柵) の形で抜くと
@@ -425,7 +462,8 @@ internal static partial class PropSim
             var sr = f.Sr;
             var q = f.Box;
             if (!sr || q.z <= r.x || q.x >= r.z || q.w <= r.y || q.y >= r.w) continue;
-            if (sr.transform.position.z <= z) continue;
+            // 画素ごとの高さで沈む手すりは、手前の絵と水の線がそろわないので、手前の絵の形でも抜く
+            if (a.Rail == null && sr.transform.position.z <= z) continue;
             OccSrs.Add(sr);
         }
         foreach (var (sr, q) in FrontOver)
@@ -599,7 +637,11 @@ internal static partial class PropSim
     private static void FrontSunkClear()
     {
         foreach (var a in FrontArts)
+        {
             if (a.S != null) PlateDestroy(a.S);
+            if (a.Drawn && a.Sr) UnityEngine.Object.Destroy(a.Sr.gameObject);
+        }
+        RailClear();
         FrontArts.Clear();
         FrontOver.Clear();
         _frontGen = -1;

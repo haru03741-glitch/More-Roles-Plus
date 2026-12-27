@@ -9,7 +9,7 @@
 //   落ちる水   = 宙の粒は細い筋の束・物の上を伝う粒は跡の残る流れ。画素の物より奥の粒は描かない
 
 static const float Squash = 0.58f, Rise = 0.81462f, DepthFull = 0.8f;
-static const int Lip = 9;           // 縁ごとの値の数 (PitDrops.LipN)
+static const int Lip = 8;           // 縁ごとの値の数 (PitDrops.LipN)
 static const float Side = 0.2f;     // 外向きの奥行きがこれより小さい縁 (手前向き・横向き) の越えた水は手すりの手前
 
 struct PitArgs
@@ -22,10 +22,11 @@ struct PitArgs
     float* film; float* wet; float* foam;   // 回をまたいで残る: 伝う水の厚み・物の濡れ・水面の泡 (w × h)
     float* thick; float* white; float* tmp; // 仕事場 (w × h)
     float deep;                         // 足場の高さ
-    const float* lip; int32_t lips;     // 縁ごと x・奥行き・外向き x y・横棒の下の勢い・横棒を越える勢い (0〜1)・下を抜ける水の厚み・横棒の上端 (高さ)・足場の絵に描き込まれた横棒が沈んだ度合い
+    const float* lip; int32_t lips;     // 縁ごと x・奥行き・外向き x y・横棒の下の勢い・横棒を越える勢い (0〜1)・下を抜ける水の厚み・横棒の上端 (高さ)
     uint8_t* out;                       // w × h × 4 (下の行から)
     uint8_t* front;                     // 手すりの手前に重ねる絵 (手前向きの縁で横棒を越えた水・null = 描かない)
     const float* eta; const float* churn; int32_t bw, bh; float cell, bx, by; // 底の升ごとの水面の高さと荒れ具合
+    const uint8_t* stain;               // 画素ごとの、濡れて黒ずむ割合 (灯りの筒は 0)
 };
 
 // 底の升の上を流れる浅い水。升の底の高さ (溝・細い配管・太い胴) に沿って流れ、越えるまでは堰き止まる。
@@ -128,7 +129,10 @@ MRP_API void mrp_pit_flow(PitFlow* a)
                 if ((e == 0 ? x == nx - 1 : y == ny - 1) || b[k] > 8.0f || b[j] > 8.0f) { q[k] = 0.0f; continue; }
                 float ek = b[k] + d[k], ej = b[j] + d[j], deep = maxf(ek, ej) - maxf(b[k], b[j]);
                 if (deep < 0.0015f) { q[k] = 0.0f; continue; }
-                float v = q[k] - G * deep * dt * (ej - ek) / dx;
+                // 深い水は隣の流れと少しならす (床の引きずりがほとんど無く、升ごとに交互に振れ出すと止まらない)
+                int st = e == 0 ? 1 : nx, at = e == 0 ? x : y; float was = q[k];
+                if (deep > 0.15f && at > 0 && k + st < m) was += (0.5f * (q[k - st] + q[k + st]) - was) * 0.25f * minf(1.0f, (deep - 0.15f) * 3.0f);
+                float v = was - G * deep * dt * (ej - ek) / dx;
                 // 薄い水ほど床に引きずられる
                 v /= 1.0f + dt * (0.5f + 0.012f * fabsf(q[k]) / (deep * deep) + 0.0006f / (deep * deep));
                 float lim = cap * deep;
@@ -204,35 +208,6 @@ static inline void lay(const PitArgs* a, int x, int y, float cover, float white,
     o[3] = (uint8_t)maxi(o[3], (int)(clamp01(cover) * 255.0f));
 }
 
-// 足場の絵に描き込まれた横棒が沈んだ所へ、水の色を重ねる (手すりの絵が別にある所には水面の板が付く)。
-// 並びの端では、絵の横棒が続いている分だけ先へ延ばす
-static void sunk(const PitArgs* a, int i)
-{
-    const float* l = a->lip + i * Lip; const float ppu = a->ppu;
-    float tx = -l[3], ty = l[2], from = -0.03f, to = 0.03f;
-    const float more = fabsf(l[2]) > 0.9f ? 0.32f : 0.03f;  // 南北に走る所は穴の端より先まで横棒が続く
-    for (int side = -1; side <= 1; side += 2)
-    {
-        int j = i + side;
-        const float* n = a->lip + j * Lip;
-        if (j >= 0 && j < a->lips && n[8] > 0.0f && fabsf(n[0] - l[0]) + fabsf(n[1] - l[1]) < 0.2f) continue;
-        const float* o = a->lip + (i - side) * Lip;     // 並びの内側の隣から、外へ向かう向きを決める
-        if (i - side < 0 || i - side >= a->lips) continue;
-        if ((l[0] - o[0]) * tx + (l[1] - o[1]) * ty > 0.0f) to = more; else from = -more;
-    }
-    const float half = 0.05f * ppu, up = l[7] - 0.06f;
-    for (float s = from; s <= to; s += 0.012f)
-    {
-        float cx = (l[0] - l[2] * 0.09f + tx * s - a->sx) * ppu, cy = ((l[1] - l[3] * 0.09f + ty * s) * Squash + up * Rise - a->sy) * ppu;
-        int x0 = maxi(0, (int)(cx - half)), x1 = mini(a->w - 1, (int)(cx + half)), y0 = maxi(0, (int)(cy - 1.0f)), y1 = mini(a->h - 1, (int)(cy + 1.0f));
-        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
-        {
-            float e = fabsf(x + 0.5f - cx) / half;
-            if (e < 1.0f) lay(a, x, y, l[8] * 0.38f * clamp01((1.0f - e) * 4.0f), 0.0f, 0.95f);
-        }
-    }
-}
-
 // 膜の裂け目と筋の模様 (0〜1)。縁に沿った位置 s は細かく、流れる向きへは長く伸びる
 static inline float rag(float s, float v)
 {
@@ -247,7 +222,7 @@ static inline float rag(float s, float v)
 static void curtain(const PitArgs* a, const float* l, const float* r, float gap, int over)
 {
     const float ppu = a->ppu;
-    const int across = maxi(1, (int)(gap * ppu * 1.1f));
+    const int across = maxi(1, (int)(gap * ppu * 0.8f));
     for (int c = 0; c < across; c++)
     {
         float f = (c + 0.5f) / across, g[Lip];
@@ -256,17 +231,21 @@ static void curtain(const PitArgs* a, const float* l, const float* r, float gap,
         if (push < 0.02f) continue;
         bool fore = over && a->front && g[3] < Side;
         // 位置そのものから模様を引く (縁の並びの番号で引くと、区切りごとに同じ形が並ぶ)
-        float along = g[0] * 6.5f + g[1] * 7.5f, out = 0.25f + 0.7f * push, reach = (over ? 0.26f : 0.12f) + 0.16f * push;
+        float along = g[0] * 6.5f + g[1] * 7.5f, out = 0.25f + 0.7f * push, thin = (over ? 0.26f : 0.12f) + 0.16f * push + 0.45f * push * push;
         float top = over ? g[7] - 0.03f : a->deep + 0.03f + g[6] * 0.6f, back = over ? -0.09f : 0.0f;
-        float fall = 0.0f, solid = clamp01(push * 3.0f);
+        // 量が多いほど膜は裂けずに長く続き、水面まで届けばそこで切れる
+        // 着く線は水面のうねりでそろわない
+        const float low = maxf(a->level, 0.0f) + (a->level > 0.04f ? 0.16f * rag(along * 1.7f + 20.0f, a->time * 2.3f) : 0.0f), reach = minf(thin, sqrtf(maxf(top - low, 0.01f) / 4.9f)), tear = 1.05f - 0.6f * push;
+        float fall = 0.0f, foot = 0.0f, solid = clamp01(push * 3.0f);
         while (fall < reach)
         {
             float t = fall, z = top - 4.9f * t * t, go = back + out * t, x = g[0] + g[2] * go, y = g[1] + g[3] * go;
             float vx = g[2] * out, vy = g[3] * out * Squash - 9.8f * t * Rise, sp = sqrtf(vx * vx + vy * vy);
-            fall += 0.9f / (ppu * maxf(sp, 0.35f));
-            float part = t / reach, n = rag(along, t * 5.0f - a->time * 3.0f) * 0.65f + rag(along * 2.2f + 40.0f, t * 8.0f - a->time * 5.0f) * 0.35f;
+            fall += 1.5f / (ppu * maxf(sp, 0.35f));
+            float part = t / thin, n = rag(along, t * 5.0f - a->time * 3.0f) * 0.65f + rag(along * 2.2f + 40.0f, t * 8.0f - a->time * 5.0f) * 0.35f;
             // 上は一続き・下ほど、模様の濃い所だけが残る
-            float cover = clamp01((n - part * 1.05f + 0.3f) * 2.4f) * solid;
+            float cover = clamp01((n - part * tear + 0.3f) * 2.4f) * solid;
+            foot = cover;
             if (cover <= 0.01f) continue;
             float white = clamp01(part * 1.3f - 0.15f) * clamp01(n * 1.8f - 0.55f) + (over ? 0.10f * clamp01(1.0f - part * 6.0f) : 0.0f);
             int px = (int)((x - a->sx) * ppu), py = (int)((y * Squash + z * Rise - a->sy) * ppu);
@@ -279,12 +258,26 @@ static void curtain(const PitArgs* a, const float* l, const float* r, float gap,
                 {
                     // 縁より下では、穴の見えている所だけ (外の壁へはみ出さない)
                     if ((hit > 5.0f && z < a->deep) || z < a->level) continue;
-                    lay(a, xx, yy, cover * 0.62f, white * 0.9f, 0.34f + 0.2f * push);
+                    // 落ちるほど速く薄くなり、筋に分かれて向こうが透ける。水面に入る所は泡に溶ける
+                    float line = rag(along * 3.1f + 90.0f, t * 2.2f - a->time * 3.4f), land = a->level > 0.04f ? clamp01((z - low) * 6.0f) : 1.0f;
+                    lay(a, xx, yy, cover * (0.66f - 0.3f * part + 0.34f * (line - 0.5f)) * land, maxf(white * 0.9f, clamp01(line * 2.4f - 1.45f) * clamp01(part * 3.0f)), 0.34f + 0.2f * push - 0.12f * part);
                     continue;
                 }
                 if (z < a->level - 0.03f || z + 0.09f < hit) continue;
                 a->thick[k] = maxf(a->thick[k], cover * 0.85f);
                 a->white[k] = maxf(a->white[k], cover * 0.85f * white);
+            }
+        }
+        // 水面に着いた膜の足元は泡立つ
+        if (c % 3 == 0 && foot > 0.05f && a->level > 0.04f && reach < thin)
+        {
+            float go = back + out * reach, x = g[0] + g[2] * go, y = g[1] + g[3] * go;
+            int px = (int)((x - a->sx) * ppu), py = (int)((y * Squash + a->level * Rise - a->sy) * ppu);
+            const float puff = rag(along * 1.3f + 60.0f, a->time * 1.6f);
+            for (int yy = maxi(py - 2, 0); yy <= mini(py + 2, a->h - 1); yy++) for (int xx = maxi(px - 3, 0); xx <= mini(px + 3, a->w - 1); xx++)
+            {
+                float* f = a->foam + yy * a->w + xx;
+                *f = minf(*f + 0.012f * foot * push * puff, 1.1f);
             }
         }
     }
@@ -343,7 +336,6 @@ MRP_API void mrp_pit_draw(PitArgs* a)
     for (int i = 0; i < a->lips; i++)
     {
         const float* l = a->lip + i * Lip;
-        if (a->front && l[8] > 0.02f) sunk(a, i);
         if (i == a->lips - 1) break;
         const float* r = l + Lip;
         float gx = r[0] - l[0], gy = r[1] - l[1], gap = sqrtf(gx * gx + gy * gy);
@@ -411,7 +403,8 @@ MRP_API void mrp_pit_draw(PitArgs* a)
         float all = 1.0f - (1.0f - cf) * (1.0f - ct) * (1.0f - full), wh = 1.0f - (1.0f - shine * 0.8f) * (1.0f - brk) * (1.0f - cm) * (1.0f - shore);
         o[0] = (uint8_t)(clamp01(deep / DepthFull) * 255.0f);
         o[1] = (uint8_t)(clamp01(wh) * 255.0f);
-        o[2] = (uint8_t)((wet * 0.5f + full * (1.0f - wet * 0.5f)) * 255.0f);
+        float damp = minf(wet * 0.5f, 0.125f + a->stain[k] * (0.375f / 255.0f)); // 光る物は黒ずまない段 (0.125) まで
+        o[2] = (uint8_t)((damp + full * (1.0f - damp)) * 255.0f);
         o[3] = (uint8_t)(clamp01(all) * 255.0f);
     }
     }

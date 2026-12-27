@@ -48,7 +48,7 @@ internal static partial class WaterSim
         using var st = typeof(WaterSim).Assembly.GetManifestResourceStream($"MoreRolesPlus.Resources.Pits.{ship.name.Replace("(Clone)", "")}.pits");
         if (st == null) return;
         using var r = new BinaryReader(st);
-        if (new string(r.ReadChars(4)) != "MRPI") { Plugin.Logger.LogError("[WaterSim] pits: unknown format"); return; }
+        if (new string(r.ReadChars(4)) != "MRPJ") { Plugin.Logger.LogError("[WaterSim] pits: unknown format"); return; }
         var pits = new PitPlan[r.ReadUInt16()];
         // 升の番号は整数で決める (端末で小数の丸めが違っても同じ升になる)
         int ox = Q1024(_org.x), oy = Q1024(_org.y), cell = Q1024(_cell);
@@ -60,7 +60,7 @@ internal static partial class WaterSim
             int nx = r.ReadUInt16(), ny = r.ReadUInt16(), nz = r.ReadUInt16();
             st.Seek((long)nx * ny * nz + 12, SeekOrigin.Current);
             int w = r.ReadUInt16(), h = r.ReadUInt16();
-            st.Seek((long)w * h * 4 + nz * 4, SeekOrigin.Current);
+            st.Seek((long)w * h * 5 + nz * 4, SeekOrigin.Current);
             int n = p.Lips = r.ReadUInt16();
             p.Cell = new int[n * 3]; p.Len = new int[n]; p.Crest = new int[n]; p.Lo = new int[n]; p.Hi = new int[n]; p.Ox = new int[n]; p.Oy = new int[n]; p.Post = new bool[n];
             var v = new float[PitRim];
