@@ -595,7 +595,7 @@ internal static class WaterFall
             var c = JobTiles[i];
             ref var t = ref TileArgs[i];
             c.X0p = t.X0p; c.Y0p = t.Y0p; c.X1p = t.X1p; c.Y1p = t.Y1p;
-            if (t.Changed == 0) continue;
+            if (t.Changed == 0 || !c.Tex) continue; // 描いている間に船ごと消えた絵には貼らない
             c.Tex.LoadRawTextureData((IntPtr)t.Px, c.Px.Length);
             c.Tex.Apply(false, false);
         }

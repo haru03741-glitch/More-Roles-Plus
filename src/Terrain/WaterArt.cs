@@ -439,6 +439,7 @@ internal static class WaterArt
             var j = Jobs[i];
             var t = j.T;
             j.T = null;
+            if (!t.Tex) continue; // 描いている間に船ごと消えた
             if (!j.Any && !j.Wet)
             {
                 if (!t.Empty && t.Sr) Enable(t, false);

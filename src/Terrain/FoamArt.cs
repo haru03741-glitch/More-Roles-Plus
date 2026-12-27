@@ -470,6 +470,7 @@ internal static class FoamArt
 
     private static unsafe void Upload(Plug pl, bool last = false)
     {
+        if (!pl.Tex) return; // 描いている間に船ごと消えた
         fixed (byte* p = pl.Px) pl.Tex.LoadRawTextureData((IntPtr)p, pl.Px.Length);
         pl.Tex.Apply(false, last); // 最後は CPU 側の写しを手放す
     }
