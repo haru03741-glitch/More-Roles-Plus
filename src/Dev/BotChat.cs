@@ -23,7 +23,7 @@ internal static class BotChat
     private static byte _reporter = 255, _body = 255;
     private static string _room;
 
-    private const int GenericLines = 8;
+    private const int GenericLines = 8, SkipLine = 6; // SkipLine = スキップを勧める文 (スキップできない設定では言わない)
     private static readonly List<int> Unused = new(); // この会議でまだ誰も言っていない文
 
     // 通報する直前に呼ぶ (body = null で緊急会議)
@@ -35,10 +35,10 @@ internal static class BotChat
         _room = body != null ? Rules.SelectSpawn.RoomName(at) : null;
     }
 
-    // ボットが投票した時 (253 = スキップ)
+    // ボットが投票した時 (253 = スキップ)。自分に入れたのは「誰にも入れない」の代わりなので黙っている
     internal static void OnVote(PlayerControl bot, byte target)
     {
-        if (!Alive(bot) || Rng.Next(10) < 3) return; // 毎回は言わない
+        if (!Alive(bot) || target == bot.PlayerId || Rng.Next(10) < 3) return; // 毎回は言わない
         string text = target == 253 ? new Text("BotChat.VoteSkip").ToString()
             : Name(target) is { } n ? new Text("BotChat.VoteFor").With("name", n).ToString() : null;
         if (text != null) Add(bot.PlayerId, Time.time + 0.4f + (float)Rng.NextDouble(), text);
@@ -55,7 +55,7 @@ internal static class BotChat
             _startAt = now;
             Plans.Clear();
             Unused.Clear();
-            for (int i = 0; i < GenericLines; i++) Unused.Add(i);
+            FillLines();
             PlanMeeting(now);
         }
         var st = hud.state;
@@ -78,7 +78,7 @@ internal static class BotChat
     {
         foreach (var pc in Dummy.All)
         {
-            if (!Alive(pc) || pc == DummyPilot.Possessed || pc == DummyPilot.Voter) continue;
+            if (!Alive(pc) || pc == DummyPilot.Possessed || pc == DummyPilot.Voter || Flight.BattleMeeting.Absent(pc.PlayerId)) continue;
             if (pc.PlayerId == _reporter)
             {
                 string first = _body != 255 && Name(_body) is { } dead
@@ -94,6 +94,12 @@ internal static class BotChat
         _room = null;
     }
 
+    private static void FillLines()
+    {
+        for (int i = 0; i < GenericLines; i++)
+            if (i != SkipLine || !Rules.GameRules.NoSkip) Unused.Add(i);
+    }
+
     private static string Generic(PlayerControl self)
     {
         // 3 割は誰かを名指しする (自分と死んだ人は除く)
@@ -105,7 +111,7 @@ internal static class BotChat
             if (cands.Count > 0)
                 return new Text("BotChat.Suspect").With("name", cands[Rng.Next(cands.Count)].Data.PlayerName).ToString();
         }
-        if (Unused.Count == 0) for (int i = 0; i < GenericLines; i++) Unused.Add(i);
+        if (Unused.Count == 0) FillLines();
         int k = Rng.Next(Unused.Count);
         int line = Unused[k];
         Unused.RemoveAt(k);

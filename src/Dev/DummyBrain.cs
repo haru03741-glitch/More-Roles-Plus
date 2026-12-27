@@ -290,9 +290,11 @@ internal static class DummyBrain
             if (!pc || pc.Data == null || pc.Data.IsDead || pc == DummyPilot.Voter || BotPlay.Handles(pc.PlayerId)) continue;
             // 試合の始めすぐの会議だと、まだ考えたことのないダミーもいる
             if (!Minds.TryGetValue(pc.PlayerId, out var m)) Minds[pc.PlayerId] = m = new Mind { KillReadyMs = now + KillCooldownMs(pc) };
-            if (m.Voted) continue;
-            if (m.VoteAtMs == 0) { m.VoteAtMs = now + 2000 + Rng.Next(4000); continue; }
-            if (now < m.VoteAtMs) continue;
+            // 入れた先の人が会議中に死ぬと本編と同じく票が外れるので、入れた後も時々見て入れ直す
+            bool first = m.VoteAtMs == 0;
+            if (!first && now < m.VoteAtMs) continue;
+            m.VoteAtMs = now + 2000 + Rng.Next(4000);
+            if (first || !BotRules.CanVote(hud, pc)) continue;
             m.Voted = true;
             byte to = VoteTarget(pc);
             Dummy.Vote(pc, to);
@@ -302,16 +304,17 @@ internal static class DummyBrain
 
     private static byte VoteTarget(PlayerControl self)
     {
-        if (Rng.Next(10) < 4) return 253; // スキップ
+        if (!Rules.GameRules.NoSkip && Rng.Next(10) < 4) return BotRules.Skip;
         bool imp = self.Data.Role && self.Data.Role.IsImpostor;
         var cands = new List<byte>();
         foreach (var p in PlayerControl.AllPlayerControls)
         {
             if (!p || p == self || p.Data == null || p.Data.IsDead || p.Data.Disconnected) continue;
             if (imp && p.Data.Role && p.Data.Role.IsImpostor) continue;
+            if (Flight.BattleMeeting.DropsVote(self.PlayerId, p.PlayerId)) continue; // 数えない票
             cands.Add(p.PlayerId);
         }
-        return cands.Count == 0 ? (byte)253 : cands[Rng.Next(cands.Count)];
+        return cands.Count == 0 ? BotRules.PassVote(self) : cands[Rng.Next(cands.Count)];
     }
 
     // 間に壁や閉じた扉があるか (本物の人の通報とキルと同じく、越えては届かない)

@@ -30,7 +30,6 @@ internal static class BotPlay
     private sealed class Mind
     {
         public float NextThink, NextUse, NextPath, NextWander, HeldAt = -1f, VoteAt = -1f;
-        public bool Voted;
         public string Last = "-"; // 確かめ用: 最後に考えた事
         public float ToX, ToY;     // 今の道の行き先 (相手が離れたら引き直す)
     }
@@ -170,10 +169,10 @@ internal static class BotPlay
         if (meeting != _wasMeeting)
         {
             _wasMeeting = meeting;
-            foreach (var m in Minds.Values) { m.Voted = false; m.VoteAt = -1f; m.HeldAt = -1f; }
+            foreach (var m in Minds.Values) { m.VoteAt = -1f; m.HeldAt = -1f; }
             foreach (var id in Ours.Keys) { var pc = PortKit.ById(id); if (pc) Dummy.StopWalk(pc); }
         }
-        if (hud) { BotChat.Tick(hud); SkipVotes(hud, now); return; }
+        if (hud) { BotChat.Tick(hud); PassVotes(hud, now); return; }
         if (meeting || Current != Mode.Attack) return;
         var target = Target();
         foreach (var id in Ours.Keys)
@@ -209,8 +208,9 @@ internal static class BotPlay
         return t ? t : PlayerControl.LocalPlayer;
     }
 
-    // 会議では話し合いが終わってから少しして投票を飛ばす (勝手に人を追い出さない)
-    private static void SkipVotes(MeetingHud hud, float now)
+    // 会議では話し合いが終わってから少しして投票を飛ばす (勝手に人を追い出さない)。
+    // 入れた先の人が会議中に死ぬと本編と同じく票が外れるので、入れた後も時々見て入れ直す
+    private static void PassVotes(MeetingHud hud, float now)
     {
         var st = hud.state;
         if (st != MeetingHud.MeetingStates.NotVoted && st != MeetingHud.MeetingStates.Voted) return;
@@ -219,11 +219,13 @@ internal static class BotPlay
             var pc = PortKit.ById(id);
             if (!PortKit.Alive(pc) || !pc.isDummy || pc == DummyPilot.Voter) continue;
             if (!Minds.TryGetValue(id, out var m)) Minds[id] = m = new Mind();
-            if (m.Voted) continue;
-            if (m.VoteAt < 0f) { m.VoteAt = now + 2f + (float)Rng.NextDouble() * 2f; continue; }
-            if (now < m.VoteAt) continue;
-            m.Voted = true;
-            if (!hud.DidVote(pc.PlayerId)) { Dummy.Vote(pc, 253); BotChat.OnVote(pc, 253); }
+            bool first = m.VoteAt < 0f;
+            if (!first && now < m.VoteAt) continue;
+            m.VoteAt = now + 2f + (float)Rng.NextDouble() * 2f;
+            if (first || !BotRules.CanVote(hud, pc)) continue;
+            byte to = BotRules.PassVote(pc);
+            Dummy.Vote(pc, to);
+            BotChat.OnVote(pc, to);
         }
     }
 
