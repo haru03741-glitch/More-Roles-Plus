@@ -42,6 +42,10 @@ Shader "MRP/Water"
         _ShadowOnly ("Only where the view shadow is (copy in front of the shadow)", Float) = 0
         _ShadowGain ("Opacity in the shadow", Float) = 1
         _Mode ("Mode (0 puddle / 1 spray / 2 wade)", Float) = 0
+        _CrestLine ("Falling streaks at the cliff lip", Float) = 0.3
+        _CrestCover ("Opacity at the cliff lip", Float) = 0.92
+        _CrestThing ("Opacity over ropes and ladders crossing the lip", Float) = 0.5
+        _CrestDark ("Brightness at the cliff lip in the shadow", Float) = 0.74
         _WetLevel ("Puddle edge on the wet coverage (B)", Float) = 0.35
         [PerRendererData] _FloorMask ("Floor mask", 2D) = "white" {}
         [PerRendererData] _FloorOn ("Floor mask on", Float) = 0
@@ -212,6 +216,33 @@ Shader "MRP/Water"
                 c.a = lerp(c.a, 1.0, g * g);
             }
 
+            // 崖の縁へ寄る水: 台地の水面と崖の水が同じ式を通り、縁の線の上で色・濃さ・筋がそろう (線の両側で別の絵に見えない)。
+            // _MrpLipTex: R = 縁までの近さ × 越える水の勢い (1 = 縁の線の上)・G = 縄やはしごがある (水越しに見せる)
+            sampler2D _MrpLipTex;
+            float _CrestLine, _CrestCover, _CrestDark, _CrestThing;
+            float4 _MrpLipRect;   // 左下 xy と 1 / 広さ
+            float4 _MrpLipBed;    // rgb = 縁の近くで水の下に見える地の色・a = 効き (0 = 崖の水の無い船)
+            float2 LipNear(float2 w)
+            {
+                if (_MrpLipBed.a < 0.5) return 0.0;
+                return tex2Dlod(_MrpLipTex, float4((w - _MrpLipRect.xy) * _MrpLipRect.zw, 0, 0)).rg;
+            }
+            // 落ちる向きに伸びて流れる筋
+            float FallLines(float2 w)
+            {
+                float t = _Time.y;
+                return tex2D(_Noise, float2(w.x * 2.4, w.y * 0.35 + t * 0.9)).r * 0.6 + tex2D(_Noise, float2(w.x * 5.5 + 0.4, w.y * 0.7 + t * 1.5)).r * 0.4;
+            }
+            float LipDepth(float du, float k) { return lerp(du, clamp(du, 0.27, 0.6), k); }
+            // 縁では下の地 (草と岩) の違いが透けないように、地の色を混ぜ込んで濃くする
+            void Crest(inout fixed4 c, float2 lip, float n)
+            {
+                float k = lip.x;
+                c.rgb = lerp(c.rgb, c.rgb * c.a + _MrpLipBed.rgb * (1.0 - c.a), k);
+                c.a = lerp(c.a, lerp(max(c.a, _CrestCover), min(c.a, _CrestThing), lip.y), k);
+                c.rgb = lerp(c.rgb, float3(0.84, 0.93, 1.0), smoothstep(0.5, 0.74, n) * k * k * k * _CrestLine); // 筋は縁のすぐ手前から
+            }
+
             // 深さ du (単位) の水の色: 深いほど濃く底がかすむ・水面の照り返し・光の網・深い時の光の筋
             fixed4 Tint(float2 w, float du, out float murk)
             {
@@ -310,17 +341,20 @@ Shader "MRP/Water"
                 if (body * vis <= 0.001) return 0;
 
                 float murk, t = _Time.y;
-                fixed4 c = Tint(i.world, du, murk);
+                float2 lipAt = LipNear(i.world);
+                float crest = lipAt.x, hem = 1.0 - saturate(crest * 2.0); // 水が落ちていく縁には縁の線を引かない
+                fixed4 c = Tint(i.world, LipDepth(du, crest), murk);
                 Current(c, i, du);
+                if (crest > 0.004) Crest(c, lipAt, FallLines(i.world));
 
                 // 縁: 外側に細い濃い輪郭・その内に明るい縁
                 // 家具・壁に当たった所は絵の黒い輪郭があるので、濃い輪郭は描かず明るい縁だけ付ける
                 float rim = saturate(1.0 - (inside - _OutlinePx) / _RimPx) * step(_OutlinePx, inside);
                 // 家具・壁の縁の明るい線は浅い水が縁に当たる所だけ。深くなると縁は水の下に沈み、線が輪郭をなぞって浮いて見える
                 rim = max(rim, saturate(1.0 - wet / _RimPx) * 0.7 * (1.0 - smoothstep(0.05, 0.18, du)));
-                rim *= 1.0 - face;                                // 壁の面の上は床の縁の線を引かない
+                rim *= (1.0 - face) * hem;                        // 壁の面の上は床の縁の線を引かない
                 c = lerp(c, _Rim, rim * _Rim.a * 0.8);
-                if (inside < _OutlinePx && face < 0.5) c = lerp(_Outline, c, SeaGlint(i.world)); // 海とつながる縁には輪郭を引かない
+                if (inside < _OutlinePx && face < 0.5) c = lerp(_Outline, c, max(SeaGlint(i.world), 1.0 - hem)); // 海とつながる縁には輪郭を引かない
                 // 壁に這い上がった水面の線: 明るい縁と、その下のちぎれた泡の帯
                 float lip = saturate(1.0 - faceIn / _RimPx) * face;
                 float fn = tex2D(_Noise, float2(i.world.x * 2.2 + t * 0.12, ex * 6.0 - t * 0.05)).r;
@@ -545,15 +579,17 @@ Shader "MRP/Water"
             fixed4 Cliff(v2f i)
             {
                 float4 d = tex2D(_MainTex, i.uv);
-                float t = _Time.y, murk;
-                fixed4 w = Tint(i.world, d.r * 0.8, murk);
+                float2 lipAt = LipNear(i.world);
+                float t = _Time.y, murk, crest = lipAt.x;
+                fixed4 w = Tint(i.world, LipDepth(d.r * 0.8, crest), murk);
                 // 薄れていく所は、下へ流れる縦の筋の形に裂ける
-                float n = tex2D(_Noise, float2(i.world.x * 2.4, i.world.y * 0.35 + t * 0.9)).r * 0.6 + tex2D(_Noise, float2(i.world.x * 5.5 + 0.4, i.world.y * 0.7 + t * 1.5)).r * 0.4;
-                float cov = smoothstep(n * 0.6 - 0.1, n * 0.6 + 0.3, d.a);
+                float n = FallLines(i.world);
+                float cov = smoothstep(n * 0.6 - 0.1, n * 0.6 + 0.3, d.a) * lerp(1.0, d.a, lipAt.y);
                 // 岩の上の白さは流れの筋に沿ってむらになり、下の水面の泡 (岩が無い = 濡れが 0) は丸くちぎれてゆっくり漂う
                 float f1 = tex2D(_Noise, i.world * float2(0.55, 0.95) + t * float2(0.03, -0.02)).r, f2 = tex2D(_Noise, i.world * float2(1.3, 2.2) - t * float2(0.04, 0.03)).r;
-                float drift = smoothstep(0.62 - d.g * 0.5, 0.86 - d.g * 0.5, f1 * 0.6 + f2 * 0.4), rock = saturate(d.b * 5.0);
+                float drift = smoothstep(0.62 - d.g * 0.5, 0.86 - d.g * 0.5, f1 * 0.6 + f2 * 0.4), rock = max(saturate(d.b * 5.0), saturate(crest * 2.0));
                 float white = saturate(lerp(d.g * drift * 1.1, d.g * (0.55 + 0.75 * n), rock));
+                Crest(w, lipAt, n);
                 w.rgb = lerp(w.rgb, float3(0.84, 0.93, 1.0), white * 0.85);
                 w.a = saturate(max(w.a, 0.42 * rock) + white * 0.45) * lerp(saturate(white * 1.6), cov, rock);
                 float under = 0.3 * saturate(d.b * 1.6) * (1.0 - w.a), a = w.a + under;
@@ -594,7 +630,10 @@ Shader "MRP/Water"
                 // 影の手前の写し: 影の所だけに出す
                 if (_ShadowOnly > 0.5)
                 {
-                    c.a *= tex2Dlod(_MrpShadowTex, float4(i.screen.xy / i.screen.w, 0, 0)).a * _ShadowGain * _MrpShadowOn;
+                    // 崖の縁では、台地の水面と崖の水の写しを同じ明るさ・同じ濃さにそろえる
+                    float crest = _Mode < 0.5 || (_Mode > 3.5 && _Mode < 4.5) ? LipNear(i.world).x : 0.0;
+                    c.rgb *= lerp(1.0, _CrestDark / max(i.color.rgb, 0.05), crest);
+                    c.a *= tex2Dlod(_MrpShadowTex, float4(i.screen.xy / i.screen.w, 0, 0)).a * lerp(_ShadowGain, 1.0, crest) * _MrpShadowOn;
                     // 家具の水面の板は絵の uv の範囲 (床の線と同じ) を型の 0..1 にしてある
                     float2 fuv = _Mode > 2.5 ? float2((i.uv.x - _BaseU0) * _BaseUS, (i.uv.y - _BaseV0) / _BaseVS) : i.uv;
                     if (_FrontOn > 0.5) c.a *= 1.0 - tex2D(_FrontMask, fuv).r;

@@ -1025,6 +1025,7 @@ internal static partial class WaterSim
             LinkProf[0] += l1 - l0; LinkProf[1] += l2 - l1; LinkProf[2] += l3 - l2;
             LinkPasses++; LinkEdges += all;
         }
+        CliffDrops.LipsMoved();
     }
 
     // 部分の引き直しの区間の時間 (water prof): 走査・光線・登録
@@ -2168,7 +2169,7 @@ internal static partial class WaterSim
     // C++ の部品へ渡す落ちる縁の地図。まだ升が無ければ false
     internal static bool LipMaps(out byte[] fall, out byte[] lip, out int w, out int h, out float ox, out float oy, out float cell)
     {
-        fall = _fallMask; lip = _lipMask; w = _w; h = _h; ox = _org.x; oy = _org.y; cell = _cell;
+        fall = _fallMask; lip = CliffDrops.LipArt(_lipMask, _w, _h, _org.x, _org.y, _cell); w = _w; h = _h; ox = _org.x; oy = _org.y; cell = _cell;
         return _ready && _fallMask != null;
     }
 

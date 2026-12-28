@@ -30,7 +30,7 @@ struct CliffArgs
 static const float Squash = 0.58f, Rise = 0.81462f, DepthFull = 0.8f;
 static const float FadeLen = 2.2f;      // 下に床の無い所で水が薄れていく長さ (単位)
 static const float EndFade = 0.45f;     // 面の左右の端で濡れた色が薄れる幅 (単位)
-static const float LipOver = 7.0f;      // 垂れる帯を台地の水面へかぶせる画素 (水面の縁の線を隠す)
+static const float LipOver = 0.4f;      // 垂れる帯を台地の水面へかぶせる長さ (単位・水面の縁と崖の絵の間に岩を見せない)
 
 static inline float minf(float a, float b) { return a < b ? a : b; }
 static inline float maxf(float a, float b) { return a > b ? a : b; }
@@ -124,6 +124,7 @@ MRP_API void mrp_cliff_draw(CliffArgs* a)
     }
     for (int y = 1; y <= top; y++) memcpy(a->foam + y * w + c0 + 1, a->tmp + y * w + c0 + 1, sizeof(float) * (c1 - c0 - 2));
 
+    const float over = LipOver * ppu;
     for (int y = 0; y < h; y++) for (int x = c0; x < c1; x++)
     {
         int k = y * w + x;
@@ -131,10 +132,10 @@ MRP_API void mrp_cliff_draw(CliffArgs* a)
         float wet = a->wet[k] * a->wetKeep, wt = clamp01(f * 6.0f);
                 // 縁から垂れる帯: 縁の線で台地の水面と同じ厚みと濃さ・下ほど薄れる
         float lip = 0.0f, under = a->rim[x] - (float)y;
-        if (under >= -LipOver && a->lip[x] > 0.01f)
+        if (under >= -over && a->lip[x] > 0.01f)
         {
             float len = (0.3f + 1.5f * a->lip[x]) * ppu, q = 1.0f - maxf(under, 0.0f) / len;
-            if (q > 0.0f) lip = q * (0.6f + 0.4f * q) * minf(a->lip[x] * 5.0f, 1.0f) * clamp01((under + LipOver) * 0.35f);
+            if (q > 0.0f) lip = q * (0.6f + 0.4f * q) * minf(a->lip[x] * 5.0f, 1.0f) * clamp01((under + over) / (over * 0.6f));
         }
         // 水が触れた岩は濡れる (垂れる帯の下も・水面の泡の所は岩でない)
         if (under >= 0.0f) wt = maxf(wt, clamp01(lip * 4.0f));

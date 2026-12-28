@@ -93,6 +93,8 @@ SEAL_LOCAL = 12       # 水だけの升のまとまりの周りこの升の中�
 # 壁を挟んだ水の升を外さない船。Fungle の採掘場は、床 (低い) と穴のまわりの高台 (高い) が水の計算では同じ段で、
 # 高台の水が床へ入る道はドリルの穴の当たり判定の切り欠きの下の水の升だけ (外すと採掘場に水が入らない)
 SEAL_SKIP_SHIP = {"FungleShip"}
+# 水が回り込まない、柵の外の細い地面 (歩けず水の升も無い)。床のままだと、近くの水が途中まで染み出して四角く切れる (世界座標の多角形)
+DRY_SHIP = {"FungleShip": [[(7.15, -0.75), (7.45, -1.5), (10.1, -1.9), (10.75, -0.85), (10.3, -0.6), (7.6, -0.6)]]}
 PHYS_MIN_W = 0.1      # これより細い筋は水の通り道にしない (世界単位)
 BARRIER_PX = 3        # 影の線を画素に引く太さ (線の継ぎ目から漏れないように)
 FRONT_MAX = 1.0       # 床の縁から真下へこれまでの床でない絵は南の壁の前面 (水の通り道にしない)
@@ -1002,6 +1004,14 @@ def front_face(canvas, floor, ppu):
     return out[::-1]
 
 
+def drop_dry(ship, floor, origin, ppu):
+    """水が回り込まない地面 (DRY_SHIP) を床から外す"""
+    for poly in DRY_SHIP.get(ship, []):
+        im = Image.new("1", (floor.shape[1], floor.shape[0]))
+        ImageDraw.Draw(im).polygon([((x - origin[0]) * ppu, (y - origin[1]) * ppu) for x, y in poly], fill=1)
+        floor &= ~np.asarray(im)
+
+
 def write_mask(path, sig, origin, ppu, floor, face):
     h, w = floor.shape
     packed = np.packbits(floor.ravel(), bitorder="little").tobytes()
@@ -1061,6 +1071,7 @@ def main():
         ship = j["ship"].replace("(Clone)", "")
         # 手前の絵の下の部屋の絵は床でなくなるが、壁ではない (視界でも絵に隠れて水は這い上がって見えない)
         face = wall_face(canvas, floor, ppu) & ~front
+        drop_dry(ship, floor, j["solid"]["origin"], ppu)
         size = write_mask(os.path.join(a.out, ship + ".bin"), j["sig"], j["solid"]["origin"], ppu, floor, face)
         print(f"{ship}: {floor.shape[1]}x{floor.shape[0]} ppu={ppu} floor={floor.mean():.3f} face={face.mean():.3f} -> {size} B")
         miss = report(j, ppu, floor, walk, furn) if a.report else None
