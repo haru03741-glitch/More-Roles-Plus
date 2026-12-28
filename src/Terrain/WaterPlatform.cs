@@ -224,6 +224,22 @@ internal static partial class WaterSim
         MovePlatform(OffsetAt(_step + PlatformLead), false);
     }
 
+    // 台が下を通る時だけ「落ちる先」ができる上の部屋の縁に、壁を挟んでいる印を付けておく
+    // (台が動いた時の引き直しは影の線を見ないので、印が無いと上の部屋の水が壁を抜けて台へ落ちる)
+    private static void PlatformShadows(bool cliffs)
+    {
+        if (!_plat) return;
+        int ty = _pfY0 + _pfH - 1;
+        for (int x = _pfX0; x < _pfX0 + _pfW + _pfD; x++)
+            for (int y = ty + 2; y <= ty + FallScan[3] && y < _h - 1; y++)
+            {
+                int k = y * _w + x;
+                if (_open[k] == 0) continue;
+                if (_open[k - _w] == 0 && ShadowOnce(x, y, x, ty, cliffs)) _shadowCut[k] |= 1 << 3;
+                break;
+            }
+    }
+
     // 刻みの中: 台が升を移ったら、載った水を一緒に動かして升を作り直す
     private static void StepPlatform()
     {

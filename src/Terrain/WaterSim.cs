@@ -1019,6 +1019,7 @@ internal static partial class WaterSim
             LinkEdge(key >> 2, key & 3, why, to, dist, tx, ty, full, measure, cliffs, useZ);
         }
         _ledgeScan = false;
+        if (full) PlatformShadows(cliffs);
         if (!full)
         {
             long l3 = System.Diagnostics.Stopwatch.GetTimestamp();
