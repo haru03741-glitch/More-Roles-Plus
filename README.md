@@ -347,7 +347,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-native.ps1 -Skip
 
 ## クレジット
 
-More Roles Plus は、多くの先行 MOD とオープンソースの成果の上に成り立っています。[Nebula on the Ship](https://github.com/Dolly1016/Nebula-Public)、[Super New Roles](https://github.com/ykundesu/SuperNewRoles)、[ExtremeRoles](https://github.com/yukieiji/ExtremeRoles)、[The Other Roles](https://github.com/TheOtherRolesAU/TheOtherRoles)、[Town of Us Mira](https://github.com/AU-Avengers/TOU-Mira)、[Endless Host Roles](https://github.com/Gurge44/EndlessHostRoles)、[Town Of Host](https://github.com/tukasa0001/TownOfHost)、[UchuAddon](https://github.com/TeamUchuaddon/UchuAddon) をはじめ、開発に関わったすべての方々に感謝します。
+More Roles Plus には、ほかの MOD から移植した機能や、参考にした機能があります。主な移植元・参考元は、[Nebula on the Ship](https://github.com/Dolly1016/Nebula-Public)、[Super New Roles](https://github.com/ykundesu/SuperNewRoles)、[ExtremeRoles](https://github.com/yukieiji/ExtremeRoles)、[The Other Roles](https://github.com/TheOtherRolesAU/TheOtherRoles)、[Town of Us Mira](https://github.com/AU-Avengers/TOU-Mira)、[Endless Host Roles](https://github.com/Gurge44/EndlessHostRoles)、[Town Of Host](https://github.com/tukasa0001/TownOfHost)、[UchuAddon](https://github.com/TeamUchuaddon/UchuAddon) です。それぞれの MOD を作り、公開してくださった皆さんに感謝します。
 
 すべての出どころと、移植・参考にした内容は [CREDITS.md](./CREDITS.md) に、ライブラリのライセンスは [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) に載せています。
 
