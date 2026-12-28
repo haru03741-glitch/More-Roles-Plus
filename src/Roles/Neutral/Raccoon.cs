@@ -133,11 +133,12 @@ public abstract class RaccoonBase : RoleBase
         Vector2 back = at + new Vector2(left ? 0.08f : -0.08f, 0f);
         if (!PhysicsHelpers.AnythingBetween(at, back, Constants.ShipAndObjectsMask, false)) at = back;
         Vector2 now = t.GetTruePosition();
-        if (t.MyPhysics && t.MyPhysics.body) t.MyPhysics.body.velocity = Vector2.zero;
         // 遠い時 (会議の後・はしごの後) は一気に、近い時は追いかける
         Vector2 next = Vector2.Distance(now, at) > 2.5f ? at : Vector2.Lerp(now, at, 0.5f);
         Vector2 offset = (Vector2)t.transform.position - now;
-        t.NetTransform.SnapTo(next + offset);
+        // SnapTo は使わない: 送り待ちの位置を捨てるので、毎 tick 呼ぶと掴んだ瞬間の位置だけが送られ続け、ほかの人の画面ではそこに立ったままになる
+        if (t.MyPhysics && t.MyPhysics.body) t.MyPhysics.body.velocity = Vector2.zero;
+        t.transform.position = new Vector3(next.x + offset.x, next.y + offset.y, (next.y + offset.y) / 1000f);
     }
 
     private void LocalTick()
