@@ -95,6 +95,8 @@ SEAL_LOCAL = 12       # 水だけの升のまとまりの周りこの升の中�
 SEAL_SKIP_SHIP = {"FungleShip"}
 # 水が回り込まない、柵の外の細い地面 (歩けず水の升も無い)。床のままだと、近くの水が途中まで染み出して四角く切れる (世界座標の多角形)
 DRY_SHIP = {"FungleShip": [[(7.15, -0.75), (7.45, -1.5), (10.1, -1.9), (10.75, -0.85), (10.3, -0.6), (7.6, -0.6)]]}
+# 床の絵がクルーのすぐ奥 (z -0.001) にあって部屋の絵の重ね合わせに入らない、屋外のデッキの床 (世界座標の多角形)。水はふちの低い枠まで浸す
+DECK_SHIP = {"Airship": [[(5.03, -14.28), (6.47, -14.28), (6.47, -13.6), (7.72, -13.6), (7.72, -14.28), (8.45, -14.28), (9.5, -14.78), (10.95, -14.78), (10.95, -17.03), (9.58, -17.03), (9.58, -15.84), (8.42, -15.33), (5.03, -15.31)]]}
 PHYS_MIN_W = 0.1      # これより細い筋は水の通り道にしない (世界単位)
 BARRIER_PX = 3        # 影の線を画素に引く太さ (線の継ぎ目から漏れないように)
 FRONT_MAX = 1.0       # 床の縁から真下へこれまでの床でない絵は南の壁の前面 (水の通り道にしない)
@@ -1004,12 +1006,24 @@ def front_face(canvas, floor, ppu):
     return out[::-1]
 
 
+def polygon_mask(poly, shape, origin, ppu):
+    im = Image.new("1", (shape[1], shape[0]))
+    ImageDraw.Draw(im).polygon([((x - origin[0]) * ppu, (y - origin[1]) * ppu) for x, y in poly], fill=1)
+    return np.asarray(im)
+
+
 def drop_dry(ship, floor, origin, ppu):
     """水が回り込まない地面 (DRY_SHIP) を床から外す"""
     for poly in DRY_SHIP.get(ship, []):
-        im = Image.new("1", (floor.shape[1], floor.shape[0]))
-        ImageDraw.Draw(im).polygon([((x - origin[0]) * ppu, (y - origin[1]) * ppu) for x, y in poly], fill=1)
-        floor &= ~np.asarray(im)
+        floor &= ~polygon_mask(poly, floor.shape, origin, ppu)
+
+
+def add_decks(ship, floor, face, origin, ppu):
+    """屋外のデッキ (DECK_SHIP) を床に足す"""
+    for poly in DECK_SHIP.get(ship, []):
+        m = polygon_mask(poly, floor.shape, origin, ppu)
+        floor |= m
+        face &= ~m
 
 
 def write_mask(path, sig, origin, ppu, floor, face):
@@ -1072,6 +1086,7 @@ def main():
         # 手前の絵の下の部屋の絵は床でなくなるが、壁ではない (視界でも絵に隠れて水は這い上がって見えない)
         face = wall_face(canvas, floor, ppu) & ~front
         drop_dry(ship, floor, j["solid"]["origin"], ppu)
+        add_decks(ship, floor, face, j["solid"]["origin"], ppu)
         size = write_mask(os.path.join(a.out, ship + ".bin"), j["sig"], j["solid"]["origin"], ppu, floor, face)
         print(f"{ship}: {floor.shape[1]}x{floor.shape[0]} ppu={ppu} floor={floor.mean():.3f} face={face.mean():.3f} -> {size} B")
         miss = report(j, ppu, floor, walk, furn) if a.report else None
