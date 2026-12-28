@@ -149,8 +149,8 @@ internal static class Battle
         r => (r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSByte(), r.ReadSByte(), r.ReadSByte(), r.ReadUInt16(), r.ReadUInt16(), r.ReadUInt16()),
         (s, m) => OnCrack(s, m), Delivery.Queued, perSecond: 6);
     // ホスト → 全員: 席の船が舌に捕まった (席の人が自分の船を引く)
-    private static readonly RemoteCall<byte> GrabCall = new("Battle.Grab", Route.HostToAll,
-        (w, v) => w.Write(v), r => r.ReadByte(), (_, v) => OnGrab(v));
+    private static readonly RemoteCall<(byte pid, bool bite)> GrabCall = new("Battle.Grab", Route.HostToAll,
+        (w, m) => { w.Write(m.pid); w.Write(m.bite); }, r => (r.ReadByte(), r.ReadBoolean()), (_, m) => OnGrab(m.pid, m.bite));
     // 化物の人 → 全員: 大技 (弔いの儀) を出した (種類・狙いの場面の位置)。受け手は受け取った時から同じ形を出す
     private static readonly RemoteCall<(byte kind, float x, float y, float z)> RiteCall = new("Battle.Rite", Route.Anyone,
         (w, m) => { w.Write(m.kind); w.Write(m.x); w.Write(m.y); w.Write(m.z); },
@@ -408,8 +408,7 @@ internal static class Battle
     private static void HostStrike(PlayerControl sender, byte kind)
     {
         if (SeatPid < 0 && Hide.Chasing) { HostChaseStrike(sender, kind); return; }
-        // 席の人は下の 7 ビットで配るので 128 以上は扱えない
-        if (!Active || !sender || sender.PlayerId != AbyssId || SeatPid < 0 || SeatPid >= 0x80 || MonsterHp <= 0 || kind > 1) { StrikesRefused++; return; }
+        if (!Active || !sender || sender.PlayerId != AbyssId || SeatPid < 0 || MonsterHp <= 0 || kind > 1) { StrikesRefused++; return; }
         double now = FlightWire.Mono();
         // 待ちは手元より少し短く見る (電文の揺れで正しい技を捨てないように)
         int stage = MonsterStage;
@@ -422,10 +421,8 @@ internal static class Battle
         float reach = Monster.StrikeRange(kind) + StrikeSlack * Mathf.Max(1f, Arena.DrawScale(1));
         if ((mp - sp).sqrMagnitude > reach * reach) { StrikesRefused++; return; }
         if (!FlightWire.HostStrike((byte)SeatPid, (kind == 0 ? Monster.TongueDmgAt(stage) : Monster.BiteDmgAt(stage)) * Roles.Impostor.Abyss.StrengthMul)) { StrikesRefused++; return; }
-        // 当たった技を全員へ (下の 7 ビット = 席の人・上の 1 ビット = 噛みつき)。受けた船の裂ける様子と押し出しは各自の画面で出す
-        byte hit = (byte)(SeatPid | (kind == 1 ? 0x80 : 0));
-        GrabCall.Send(hit);
-        OnGrab(hit);
+        // 当たった技を全員へ (席の人・噛みつきか)。受けた船の裂ける様子と押し出しは各自の画面で出す
+        SendGrab(kind == 1);
         BattleBlight.HostOnHit();
         if (kind == 0) _hostTongueAt = now;
         else
@@ -510,14 +507,12 @@ internal static class Battle
     private const float LungeReach = 900f; // 体の前の面 (450) + 状態の遅れの間に化物と船が動く分
     private static void HostLungeHit(PlayerControl sender)
     {
-        if (!Active || !sender || sender.PlayerId != SeatPid || SeatPid < 0 || SeatPid >= 0x80 || MonsterHp <= 0 || HullHp <= 0f
+        if (!Active || !sender || sender.PlayerId != SeatPid || SeatPid < 0 || MonsterHp <= 0 || HullHp <= 0f
             || !FlightWire.HostPilotPos(AbyssId, out var mp) || !FlightWire.HostPilotPos(SeatPid, out var sp)
             || (mp - sp).sqrMagnitude > LungeReach * LungeReach || !Lunge.HostTakeHit()) { LungesRefused++; return; }
         if (!FlightWire.HostStrike((byte)SeatPid, Lunge.DmgAt(MonsterStage) * Roles.Impostor.Abyss.StrengthMul)) { LungesRefused++; return; }
         LungesTaken++;
-        byte hit = (byte)(SeatPid | 0x80); // 弾き飛ばす (噛みつきと同じ印)
-        GrabCall.Send(hit);
-        OnGrab(hit);
+        SendGrab(true); // 弾き飛ばす (噛みつきと同じ印)
         BattleBlight.HostOnHit();
     }
 
@@ -544,7 +539,7 @@ internal static class Battle
 
     private static void HostRiteHit(PlayerControl sender, byte kind)
     {
-        if (!Active || !sender || sender.PlayerId != SeatPid || SeatPid < 0 || SeatPid >= 0x80 || MonsterHp <= 0 || HullHp <= 0f) { RitesRefused++; return; }
+        if (!Active || !sender || sender.PlayerId != SeatPid || SeatPid < 0 || MonsterHp <= 0 || HullHp <= 0f) { RitesRefused++; return; }
         double now = FlightWire.Mono();
         // 届いた大技と同じ種類で、形が出ている間 (+ 電文の遅れ) だけ
         double el = now - _hostRiteAt;
@@ -557,9 +552,7 @@ internal static class Battle
         _hostRiteHit = true;
         if (!FlightWire.HostStrike((byte)SeatPid, Rites.Dmg(kind) * Roles.Impostor.Abyss.StrengthMul)) { RitesRefused++; return; }
         // 納棺は口へ運ぶ (引き寄せ)・ほかは弾き飛ばす (噛みつきの印)
-        byte hit = (byte)(SeatPid | (kind == Rites.Encoffin ? 0 : 0x80));
-        GrabCall.Send(hit);
-        OnGrab(hit);
+        SendGrab(kind != Rites.Encoffin);
         BattleBlight.HostOnHit();
     }
 
@@ -647,10 +640,15 @@ internal static class Battle
         Arena.RemoteCrack(new UnityEngine.Vector3(m.x, m.y, m.z), new UnityEngine.Vector3(m.nx / 127f, m.ny / 127f, m.nz / 127f), m.imp10 / 10f, m.bld, m.seed);
     }
 
-    private static void OnGrab(byte v)
+    private static void SendGrab(bool bite)
     {
-        int pid = v & 0x7F;
-        bool bite = (v & 0x80) != 0;
+        byte pid = (byte)SeatPid;
+        GrabCall.Send((pid, bite));
+        OnGrab(pid, bite);
+    }
+
+    private static void OnGrab(byte pid, bool bite)
+    {
         var lp = PlayerControl.LocalPlayer;
         bool mine = Active && lp && lp.PlayerId == pid && Arena.Active && Arena.LocalModel == 0;
         bool lunge = Rites.Kind == 0 && bite && Lunge.NotedStep is Lunge.Step.Dash or Lunge.Step.Land;

@@ -66,8 +66,10 @@ public sealed class Magician : RoleBase
             moves.Add((alive[i].PlayerId, to.x, to.y));
         }
         SendToHazards(alive, moves);
-        MagicCall.Send(moves);
-        OnMagic(moves);
+        // 1 人 9 バイトなので、大人数の部屋では 1 通の上限を超えないように分けて送る
+        for (int i = 0; i < moves.Count; i += MovesPerSend)
+            MagicCall.Send((i == 0, moves.GetRange(i, System.Math.Min(MovesPerSend, moves.Count - i))));
+        OnMagic(true, moves);
     }
 
     // ホスト: 船に深い水・火事・吸い出している穴があれば、インポスター以外の何人かの行き先をその場所に差し替える。
@@ -167,19 +169,25 @@ public sealed class Magician : RoleBase
         return seen > 0;
     }
 
-    private static readonly RemoteCall<List<(byte id, float x, float y)>> MagicCall = new("Magician.Magic", Route.HostToAll,
-        (w, list) => { w.Write((byte)list.Count); foreach (var m in list) { w.Write(m.id); w.Write(m.x); w.Write(m.y); } },
-        r => { int n = r.ReadByte(); var l = new List<(byte, float, float)>(); for (int i = 0; i < n; i++) l.Add((r.ReadByte(), r.ReadSingle(), r.ReadSingle())); return l; },
-        (_, list) => OnMagic(list));
+    private const int MovesPerSend = 100;
+
+    // first = 分けて送った最初の 1 通 (光と音は 1 回だけ出す)
+    private static readonly RemoteCall<(bool first, List<(byte id, float x, float y)> moves)> MagicCall = new("Magician.Magic", Route.HostToAll,
+        (w, v) => { w.Write(v.first); w.Write((byte)v.moves.Count); foreach (var m in v.moves) { w.Write(m.id); w.Write(m.x); w.Write(m.y); } },
+        r => { bool first = r.ReadBoolean(); int n = r.ReadByte(); var l = new List<(byte, float, float)>(); for (int i = 0; i < n; i++) l.Add((r.ReadByte(), r.ReadSingle(), r.ReadSingle())); return (first, l); },
+        (_, v) => OnMagic(v.first, v.moves));
 
     private static readonly Color[] Sparkle = { new(1f, 0.2f, 0.25f, 0.95f), new(1f, 0.85f, 0.3f, 0.95f), new(0.8f, 0.4f, 1f, 0.95f) };
 
     // 全員の端末で: 光って、自分の体 (と自分の動かすダミー) を動かす
-    private static void OnMagic(List<(byte id, float x, float y)> moves)
+    private static void OnMagic(bool first, List<(byte id, float x, float y)> moves)
     {
         var lp = PlayerControl.LocalPlayer;
-        PortKit.Flash(new Color(1f, 0.1f, 0.1f, 0.5f));
-        Hearing.Self("magician_swap", 0.7f); // 全員が動かされるので、どの端末でも手元の音
+        if (first)
+        {
+            PortKit.Flash(new Color(1f, 0.1f, 0.1f, 0.5f));
+            Hearing.Self("magician_swap", 0.7f); // 全員が動かされるので、どの端末でも手元の音
+        }
         // 全員の画面で: 消える所と現れる所が光る。粒の数には上限があるので、画面の外の分は出さない
         // (全員分を出すと画面の中の分が上限で欠ける)
         Vector2 eye = lp ? lp.GetTruePosition() : default;

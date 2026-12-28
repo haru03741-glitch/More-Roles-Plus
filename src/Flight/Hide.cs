@@ -57,9 +57,9 @@ internal static unsafe class Hide
     internal static int Left { get; private set; }     // 気配の段の残り
     internal static int Steps { get; private set; }
     private static int _spot;
-    private static uint _mask;                          // 段を進めた人 (PlayerId のビット)
+    private static PlayerSet _mask;                     // 段を進めた人
     private static double _t0, _nextCough, _chaseAt;    // 手元の時計
-    internal static int Movers => System.Numerics.BitOperations.PopCount(_mask);
+    internal static int Movers => _mask.Count;
     private static int _moversToTell, _tellGen;
     private static bool _again;                         // 戦いの途中で席が空いて逃げている (見つかって逃げ始めたのではない)
     internal static bool Again => Chasing && _again;
@@ -71,9 +71,9 @@ internal static unsafe class Hide
     private static void KeepMovers() { _moversToTell = Movers; _tellGen = Terrain.GameClock.ShipGen; }
 
     // ---- 電文 ----
-    private static readonly RemoteCall<(byte step, byte spot, byte left, byte steps, uint mask, ushort ago, byte amb)> StateCall = new("Hide.State", Route.HostToAll,
-        (w, m) => { w.Write(m.step); w.Write(m.spot); w.Write(m.left); w.Write(m.steps); w.Write(m.mask); w.Write(m.ago); w.Write(m.amb); },
-        r => (r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadUInt32(), r.ReadUInt16(), r.ReadByte()), (_, m) => OnState(m));
+    private static readonly RemoteCall<(byte step, byte spot, byte left, byte steps, PlayerSet mask, ushort ago, byte amb)> StateCall = new("Hide.State", Route.HostToAll,
+        (w, m) => { w.Write(m.step); w.Write(m.spot); w.Write(m.left); w.Write(m.steps); m.mask.Write(w); w.Write(m.ago); w.Write(m.amb); },
+        r => (r.ReadByte(), r.ReadByte(), r.ReadByte(), r.ReadByte(), PlayerSet.Read(r), r.ReadUInt16(), r.ReadByte()), (_, m) => OnState(m));
     // 照らされている間に動いた本人 → ホスト
     private static readonly RemoteCall<byte> MovedCall = new("Hide.Moved", Route.ToHost,
         (w, v) => w.Write(v), r => r.ReadByte(), (s, _) => HostMoved(s), perSecond: 3);
@@ -152,7 +152,7 @@ internal static unsafe class Hide
         bool was = On;
         if (Hidden) KeepMovers();
         Now = Step.Off;
-        _mask = 0;
+        _mask = default;
         _ambLevel = 0; _ambUntil = _ambEnd = 0;
         _seen = false; _seenSince = -1;
         _litSince = -1; _moved = false; _usedOpening = _paused = false;
@@ -180,12 +180,12 @@ internal static unsafe class Hide
         StateCall.Send(m);
     }
 
-    private static void OnState((byte step, byte spot, byte left, byte steps, uint mask, ushort ago, byte amb) m)
+    private static void OnState((byte step, byte spot, byte left, byte steps, PlayerSet mask, ushort ago, byte amb) m)
     {
         if (!Battle.Active || m.step > (byte)Step.Chase || m.spot >= Spots.Length) return;
         var was = Now;
         int left0 = Left;
-        uint mask0 = _mask;
+        var mask0 = _mask;
         _placed = true;
         _spot = m.spot; Left = m.left; Steps = Math.Max(1, (int)m.steps); _mask = m.mask;
         _t0 = FlightWire.Mono() - m.ago / 10.0;
@@ -269,15 +269,14 @@ internal static unsafe class Hide
 
     private static void HostMoved(PlayerControl p)
     {
-        if (!Hidden || !p || !Counts(p) || p.PlayerId >= 32) return;
+        if (!Hidden || !p || !Counts(p)) return;
         double now = FlightWire.Mono();
         if (!Lit(0.12f, 0.3f)) return;     // 照らしていない時の申し出は数えない (向きと開きは少し緩く見る)
         StainCall.Send(p.PlayerId);
         OnStain(p.PlayerId);
-        uint bit = 1u << p.PlayerId;
-        if ((_mask & bit) != 0 || _usedOpening) return;
+        if (_mask.Has(p.PlayerId) || _usedOpening) return;
         _usedOpening = true;
-        _mask |= bit;
+        _mask = _mask.With(p.PlayerId);
         _leakMoved = true;
         HostDrop(now, p.PlayerId);
         _leakMoved = false; // 段が残って進まなかった時に、次のきしみを人のせいにしない
@@ -541,7 +540,7 @@ internal static unsafe class Hide
     private static float _aimNext;
 
     // もう 1 回漏らした人か (1 人が段を進めるのは 1 回だけ)
-    internal static bool HasLeaked(byte id) => id < 32 && (_mask & (1u << id)) != 0;
+    internal static bool HasLeaked(byte id) => _mask.Has(id);
 
     // 自分が隠れる側として遊んでいるか (囚われと死んだ人は、席にも着けず、動いても数えられない)
     internal static bool LocalPlays => PlayerControl.LocalPlayer && Counts(PlayerControl.LocalPlayer);
@@ -928,7 +927,7 @@ internal static unsafe class Hide
     }
 
     // ---- 確認用 ----
-    internal static string Stat() => $"hide {Now} spot={_spot} left={Left}/{Steps} mask={_mask:X} t={(On ? FlightWire.Mono() - _t0 : 0):0.0} lit={LocalLit} jaw={(LookOf(out float y, out float j) ? j : -1):0.00} yaw={y * 57.3f:0} " +
+    internal static string Stat() => $"hide {Now} spot={_spot} left={Left}/{Steps} mask={_mask} t={(On ? FlightWire.Mono() - _t0 : 0):0.0} lit={LocalLit} jaw={(LookOf(out float y, out float j) ? j : -1):0.00} yaw={y * 57.3f:0} " +
         $"bearing={MathF.Atan2(Spots[_spot].x, Spots[_spot].z) * 57.3f:0} ship={(_hasShip ? $"{_sp.x:0},{_sp.y:0},{_sp.z:0}" : "-")} slot={_slot} amb={_ambLevel} stains={Stains.Count} tell={(HasMovers ? _moversToTell : 0)} judge={JudgeText()} {HideShow.Stat()}";
     private static string JudgeText()
     {

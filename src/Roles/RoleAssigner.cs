@@ -1163,11 +1163,19 @@ internal static class RoleAssigner
         }
     }
 
-    private static readonly RemoteCall<List<Pick>> Assign = new("Roles.Assign", Route.HostToAll,
-        (w, plan) =>
+    // 大人数の部屋では 1 通の上限を超えるので分けて送り、受け手は同じ番号 (Serial) の分が全員揃ってから付ける
+    private const int AssignBytes = 900;
+    private static byte _assignSerial;
+    private static (int, int, byte) _rxKey; // 部屋・送ったホスト・番号
+    private static readonly List<Pick> RxPlan = new();
+
+    private static readonly RemoteCall<(byte Serial, byte Total, List<Pick> Part)> Assign = new("Roles.Assign", Route.HostToAll,
+        (w, m) =>
         {
-            w.Write((byte)plan.Count);
-            foreach (var p in plan)
+            w.Write(m.Serial);
+            w.Write(m.Total);
+            w.Write((byte)m.Part.Count);
+            foreach (var p in m.Part)
             {
                 w.Write(p.PlayerId);
                 w.WritePacked(p.RoleIndex + 1);
@@ -1178,6 +1186,7 @@ internal static class RoleAssigner
         },
         r =>
         {
+            byte serial = r.ReadByte(), total = r.ReadByte();
             int n = r.ReadByte();
             var plan = new List<Pick>(n);
             for (int i = 0; i < n; i++)
@@ -1189,11 +1198,47 @@ internal static class RoleAssigner
                     int a = r.ReadPackedInt32();
                     if (a >= 0 && a < Registry.Addons.Count) p.Addons.Add(a);
                 }
-                if (p.RoleIndex >= -1 && p.RoleIndex < Registry.Roles.Count) plan.Add(p);
+                if (p.RoleIndex < -1 || p.RoleIndex >= Registry.Roles.Count) p.RoleIndex = Unknown;
+                plan.Add(p);
             }
-            return plan;
+            return (serial, total, plan);
         },
-        (_, plan) => Apply(plan));
+        (_, m) => ReceiveAssign(m.Serial, m.Total, m.Part));
+
+    private const int Unknown = -2; // 知らない役職の番号 (揃ったかを数えるために残し、付ける前に除く)
+
+    private static void ReceiveAssign(byte serial, byte total, List<Pick> part)
+    {
+        var key = (AmongUsClient.Instance.GameId, AmongUsClient.Instance.HostId, serial);
+        if (_rxKey != key) { _rxKey = key; RxPlan.Clear(); }
+        RxPlan.AddRange(part);
+        if (RxPlan.Count < total) return;
+        var plan = new List<Pick>(RxPlan);
+        _rxKey = default;
+        RxPlan.Clear();
+        plan.RemoveAll(p => p.RoleIndex == Unknown);
+        Apply(plan);
+    }
+
+    private static void SendAssign(List<Pick> plan)
+    {
+        byte serial = ++_assignSerial, total = (byte)plan.Count;
+        var part = new List<Pick>();
+        int bytes = 0;
+        foreach (var p in plan)
+        {
+            int size = 5 + p.Addons.Count * 2; // 番号 1・役職 2 まで・マッドメイト 1・アドオンの数 1・アドオン 2 まで
+            if (part.Count > 0 && bytes + size > AssignBytes)
+            {
+                Assign.Send((serial, total, part));
+                part = new List<Pick>();
+                bytes = 0;
+            }
+            part.Add(p);
+            bytes += size;
+        }
+        Assign.Send((serial, total, part));
+    }
 
     private static void Send(List<Pick> plan)
     {
@@ -1206,7 +1251,7 @@ internal static class RoleAssigner
             var role = Registry.Roles[p.RoleIndex];
             if (player.Data.Role.Role != role.BaseRole) player.RpcSetRole(role.BaseRole, true);
         }
-        Assign.Send(plan);
+        SendAssign(plan);
         Apply(plan);
     }
 

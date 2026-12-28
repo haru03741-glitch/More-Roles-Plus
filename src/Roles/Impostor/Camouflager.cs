@@ -113,8 +113,8 @@ public sealed class Camouflager : RoleBase
     }
 
     private static readonly RemoteCall<byte[]> CamoCall = new("Camouflager.Camo", Route.Anyone,
-        (w, a) => { w.Write((byte)a.Length); foreach (var b in a) w.Write(b); },
-        r => { int n = r.ReadByte(); var a = new byte[n]; for (int i = 0; i < n; i++) a[i] = r.ReadByte(); return a; },
+        (w, a) => { w.WritePacked(a.Length); foreach (var b in a) w.Write(b); }, // 1 人 2 バイトなので、127 人から 1 バイトの長さに入らない
+        r => { int n = System.Math.Clamp(r.ReadPackedInt32(), 0, r.BytesRemaining); var a = new byte[n]; for (int i = 0; i < n; i++) a[i] = r.ReadByte(); return a; },
         (sender, a) => { if (RoleState.Of(sender) is Camouflager && a.Length >= 2) Apply(sender.PlayerId, a); });
 
     private static readonly byte[] Off = { 0, 0 }; // 解く電文

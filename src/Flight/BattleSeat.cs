@@ -32,10 +32,10 @@ internal static class BattleSeat
 
     private static readonly RemoteCall<bool> AskCall = new("BattleSeat.Ask", Route.ToHost,
         (w, v) => w.Write(v), r => r.ReadBoolean(), (s, on) => HostAsk(s, on), perSecond: 6);
-    // 掴んでいる人 (番号の印) を、変わった時に配る (進みは揃った時から各自が数える)
-    private static readonly RemoteCall<uint> StateCall = new("BattleSeat.State", Route.HostToAll,
-        (w, m) => w.Write(m), r => r.ReadUInt32(), (_, m) => OnState(m));
-    private static uint _mask;                                        // 全員: 掴んでいる人の印
+    // 掴んでいる人を、変わった時に配る (進みは揃った時から各自が数える)
+    private static readonly RemoteCall<PlayerSet> StateCall = new("BattleSeat.State", Route.HostToAll,
+        (w, m) => m.Write(w), PlayerSet.Read, (_, m) => OnState(m));
+    private static PlayerSet _mask;                                   // 全員: 掴んでいる人
     private static int _shown = -1;                                   // 引かれる姿にしている人
     private static readonly RemoteCall<byte> PulledCall = new("BattleSeat.Pulled", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadByte(), (_, who) => OnPulled(who));
@@ -47,7 +47,7 @@ internal static class BattleSeat
         _held = 0f;
         _holding = false;
         Count = 0;
-        _mask = 0;
+        _mask = default;
         _fullAt = -1f;
         DropPose();
         if (_warn) Object.Destroy(_warn.transform.parent.gameObject);
@@ -84,8 +84,7 @@ internal static class BattleSeat
         Buf.Clear();
         foreach (byte id in Pullers) if (!CanPull(PortKit.ById(id), Leave)) Buf.Add(id);
         foreach (byte id in Buf) Pullers.Remove(id);
-        uint mask = 0;
-        foreach (byte id in Pullers) if (id < 32) mask |= 1u << id;
+        var mask = PlayerSet.Of(Pullers);
         _held = Pullers.Count >= Need ? _held + dt : 0f;
         if (_held < Sec)
         {
@@ -102,16 +101,16 @@ internal static class BattleSeat
         Battle.HostVacate();
     }
 
-    private static void OnState(uint mask)
+    private static void OnState(PlayerSet mask)
     {
-        uint was = _mask;
+        var was = _mask;
         _mask = mask;
-        Count = System.Numerics.BitOperations.PopCount(mask);
+        Count = mask.Count;
         if (Count < Need) _fullAt = -1f;
         else if (_fullAt < 0f) _fullAt = Time.time;
         if (Count == 0) _holding = false;
-        for (int i = 0; i < 32; i++)
-            if ((mask & ~was & (1u << i)) != 0) Hearing.At("seat_grab", PortKit.ById((byte)i), 6f, 0.6f);
+        for (int i = mask.Next(0); i >= 0; i = mask.Next(i + 1))
+            if (!was.Has((byte)i)) Hearing.At("seat_grab", PortKit.ById((byte)i), 6f, 0.6f);
         TickPose();
     }
 
@@ -120,10 +119,10 @@ internal static class BattleSeat
     {
         int seat = Battle.SeatPid;
         if (_shown >= 0 && _shown != seat) DropPose();
-        if (seat < 0 || (_mask == 0 && _shown < 0)) return;
+        if (seat < 0 || (_mask.Empty && _shown < 0)) return;
         var pc = PortKit.ById((byte)seat);
         if (!pc) { DropPose(); return; }
-        _shown = _mask != 0 ? seat : -1;
+        _shown = !_mask.Empty ? seat : -1;
         PullFree.Set(pc, _mask, Progress, PilotChair.Clip, 0, PullFree.Rig.Seat, ShipMotion.Nose, PilotChair.OffX, PilotChair.OffY);
         PullFree.Kick(pc.PlayerId); // 掴んでいる間はずっと力を入れている
     }
@@ -139,7 +138,7 @@ internal static class BattleSeat
     internal static bool Tug(out float back, out float roll, out float pitch)
     {
         back = roll = pitch = 0f;
-        if (_mask == 0 || _shown < 0 || !Battle.LocalSeated || FlightView.Shake is { Value: false }) return false;
+        if (_mask.Empty || _shown < 0 || !Battle.LocalSeated || FlightView.Shake is { Value: false }) return false;
         if (!PullFree.Effort((byte)_shown, out float e, out float side, out float peel)) return false;
         float jolt = e > 0.75f ? (e - 0.75f) * 4f * FxMath.Sin(Time.time * 67f) : 0f;
         back = (5f + 16f * peel) * e;
@@ -159,7 +158,7 @@ internal static class BattleSeat
         // 引いていた勢いのまま席から引きずり出され、引いた人の足元へ背中から落ちる
         float dir = PullFree.Tear(who, out float sx, out float sy);
         _shown = -1;
-        _mask = 0;
+        _mask = default;
         Count = 0;
         _fullAt = -1f;
         _holding = false;

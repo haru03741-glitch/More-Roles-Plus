@@ -90,7 +90,7 @@ public sealed class Abyss : RoleBase
     [Carry] private float _blockedFor;     // できなくなってから過ぎた秒 (会議が来なくても Captive.WaitSec で解く)
     private float _peel;           // 綱引きの目盛り (0 = 根付いている・1 = 剥がれる)
     private int _peelCount;
-    private uint _peelMask;        // 掴んでいる人 (全員の端末で同じ・体の姿勢と根の束を出す)
+    private PlayerSet _peelMask;        // 掴んでいる人 (全員の端末で同じ・体の姿勢と根の束を出す)
     private int _need;             // 剥がすのに要る人数 (ホストが決めて配る・0 = まだ届いていない)
     private bool _cancelled;
     private int _warned;           // 残り時間の知らせを出した段
@@ -268,7 +268,7 @@ public sealed class Abyss : RoleBase
             if (_kneeling && CrewFlip.ClipOf(PlayerId) == KneelClip) CrewFlip.Stop(PlayerId);
             Overgrowth.Drop(PlayerId);
             // 掴んでいた人の姿勢と手を残さない
-            SetPullers(0);
+            SetPullers(default);
             if (_resistOwner == PlayerId) DropResistButton();
             if (All.Count == 0) { DropGuide(); DropPeelButton(); CasketWork.Clear(); CasketPry.Clear(); TestPull.Clear(); TapBudget.Clear(); _testResist = 0f; }
         });
@@ -608,7 +608,7 @@ public sealed class Abyss : RoleBase
         a._hostPull = a._hostResist = a._lastPullAt = 0f;
         if (on) { TestPull.Clear(); _testResist = 0f; }
         a._peelCount = 0;
-        a.SetPullers(0);
+        a.SetPullers(default);
         a._peelers.Clear();
         a._warned = 0;
         if (on)
@@ -777,7 +777,7 @@ public sealed class Abyss : RoleBase
         if (RoleState.Of(id) is not Abyss a || !a._rite) return;
         a._rite = false;
         HoldForBattle();
-        a.SetPullers(0);
+        a.SetPullers(default);
         // 呑まれた姿のまま抜け殻になる (戦いの始まりが届くまで姿勢を保つ)
         a._kneelUntil = Time.time + 3f;
         a._peelers.Clear();
@@ -857,34 +857,33 @@ public sealed class Abyss : RoleBase
     }
 
     // 目盛りと掴んでいる人と要る人数 (ホスト → 全員)
-    private static readonly RemoteCall<(byte abyss, float peel, uint mask, byte need)> PeelCall = new("Abyss.Peel", Route.HostToAll,
-        (w, m) => { w.Write(m.abyss); w.Write(m.peel); w.Write(m.mask); w.Write(m.need); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadUInt32(), r.ReadByte()),
+    private static readonly RemoteCall<(byte abyss, float peel, PlayerSet mask, byte need)> PeelCall = new("Abyss.Peel", Route.HostToAll,
+        (w, m) => { w.Write(m.abyss); w.Write(m.peel); m.mask.Write(w); w.Write(m.need); }, r => (r.ReadByte(), r.ReadSingle(), PlayerSet.Read(r), r.ReadByte()),
         (_, m) => OnPeel(m.abyss, m.peel, m.mask, m.need), Delivery.Queued);
 
-    private static void OnPeel(byte id, float peel, uint mask, byte need)
+    private static void OnPeel(byte id, float peel, PlayerSet mask, byte need)
     {
         if (RoleState.Of(id) is not Abyss a || !a._rite) return;
         a._need = need;
         // 引かれて目盛りが進んだ時は根が大きく揺れ、引き返した時は小さく揺れる
         float d = peel - a._peel;
         if (d > 0.005f) Overgrowth.Tug(id, FxMath.Min(0.6f, d * 6f));
-        else if (d < -0.005f && mask != 0u) Overgrowth.Tug(id, 0.15f);
+        else if (d < -0.005f && !mask.Empty) Overgrowth.Tug(id, 0.15f);
         a._peel = peel;
         a.SetPullers(mask);
         a.ShowPull();
     }
 
     // 掴んでいる人が替わった (全員の端末で)
-    private void SetPullers(uint mask)
+    private void SetPullers(PlayerSet mask)
     {
-        uint was = _peelMask;
+        var was = _peelMask;
         _peelMask = mask;
-        _peelCount = System.Numerics.BitOperations.PopCount(mask);
+        _peelCount = mask.Count;
         if (was == mask) return;
-        for (int i = 0; i < 32; i++)
+        for (int i = mask.Next(0); i >= 0; i = mask.Next(i + 1))
         {
-            uint bit = 1u << i;
-            if ((mask & bit) == 0 || (was & bit) != 0) continue;
+            if (was.Has((byte)i)) continue;
             var p = PortKit.ById((byte)i);
             if (p) Hearing.At("funeral_cloth", p, 6f, 0.5f);
         }
@@ -896,7 +895,7 @@ public sealed class Abyss : RoleBase
     // 掴んでいる人と目盛りを姿へ渡す (全員の端末で)。掴んだ人は体ごと深淵を引き、深淵は目盛りの分だけ殻から出てくる
     private void ShowPull()
     {
-        if (Player) PullFree.Set(Player, _rite ? _peelMask : 0u, _peel, KneelClip, KneelLoop);
+        if (Player) PullFree.Set(Player, _rite ? _peelMask : default, _peel, KneelClip, KneelLoop);
     }
 
     // ---- 儀式の間は名前を出さない ----
@@ -920,10 +919,10 @@ public sealed class Abyss : RoleBase
     }
 
     // 引き剥がされた (ホスト → 全員)。mask = 引き剥がした人 (その人にだけ正体が分かる)
-    private static readonly RemoteCall<(byte abyss, uint mask)> PeeledCall = new("Abyss.Peeled", Route.HostToAll,
-        (w, m) => { w.Write(m.abyss); w.Write(m.mask); }, r => (r.ReadByte(), r.ReadUInt32()), (_, m) => OnPeeled(m.abyss, m.mask));
+    private static readonly RemoteCall<(byte abyss, PlayerSet mask)> PeeledCall = new("Abyss.Peeled", Route.HostToAll,
+        (w, m) => { w.Write(m.abyss); m.mask.Write(w); }, r => (r.ReadByte(), PlayerSet.Read(r)), (_, m) => OnPeeled(m.abyss, m.mask));
 
-    private static void OnPeeled(byte id, uint mask)
+    private static void OnPeeled(byte id, PlayerSet mask)
     {
         var p = PortKit.ById(id);
         if (RoleState.Of(p) is not Abyss a || !a._rite) return;
@@ -942,7 +941,7 @@ public sealed class Abyss : RoleBase
             a._riteAbility.EndEffect();
             PortKit.Notice(BlockedText("Abyss.Peeled"));
         }
-        else if (me && (mask & (1u << me.PlayerId)) != 0 && p.Data != null)
+        else if (me && mask.Has(me.PlayerId) && p.Data != null)
             PortKit.Notice(new Text("Abyss.PeeledBy").With("name", p.Data.PlayerName).ToString());
         else PortKit.Notice(new Text("Abyss.RiteStopped").ToString());
         Hearing.Self("rite_root_tear", 0.6f);
@@ -953,19 +952,18 @@ public sealed class Abyss : RoleBase
 
     // 剥がれた (全員の端末で): 残った根が全部切れ、掴んでいた人は引いた勢いのまま後ろへ放る。
     // 深淵の体は根の殻から抜けて掴んでいた人の頭の上を越えて飛び、殻はその場で崩れる
-    private void Rip(uint mask)
+    private void Rip(PlayerSet mask)
     {
         byte thrower = 255;
-        for (int i = 0; i < 32; i++)
+        for (int i = mask.Next(0); i >= 0; i = mask.Next(i + 1))
         {
-            if ((mask & (1u << i)) == 0) continue;
             if (!PortKit.ById((byte)i)) continue;
             thrower = (byte)i;
             break;
         }
         Overgrowth.Tear(PlayerId);
         float dir = PullFree.Tear(PlayerId, out float sx, out float sy);
-        SetPullers(0);
+        SetPullers(default);
         _kneeling = false;
         _kneelUntil = 0f;
         _unrooting = false;
@@ -1107,18 +1105,16 @@ public sealed class Abyss : RoleBase
         }
         if (next >= 1f)
         {
-            uint mask = 0;
-            foreach (byte id in _peelers) mask |= 1u << id;
+            var mask = PlayerSet.Of(_peelers);
             PeeledCall.Send((PlayerId, mask));
             OnPeeled(PlayerId, mask);
             return;
         }
-        uint pm = 0;
-        foreach (byte pid in _peelers) pm |= 1u << pid;
+        var pm = PlayerSet.Of(_peelers);
         bool changed = pm != _peelMask || need != _need;
         _peelSendT -= Dt;
         if (!changed && _peelSendT > 0f) { _peel = next; return; }
-        _peelSendT = pm == 0 && next == 0f ? IdleSendEvery : PeelSendEvery;
+        _peelSendT = pm.Empty && next == 0f ? IdleSendEvery : PeelSendEvery;
         PeelCall.Send((PlayerId, next, pm, (byte)need));
         OnPeel(PlayerId, next, pm, (byte)need);
     }
@@ -1357,7 +1353,7 @@ public sealed class Abyss : RoleBase
         if (_rite || Husk || _handover) MaskName(true);
         else if (_hidName || _hidColor) MaskName(false);
         if (_rite) FuneralHall.SetBloom(1f - (_riteEnds - Time.time) / RiteSeconds);
-        if (_peelMask != 0) ShowPull();
+        if (!_peelMask.Empty) ShowPull();
         Kneel();
         // 完遂の返事も中止も届かなかった時に、本人が動けないまま残らないようにする
         if (_rite && IsLocal && Time.time > _riteEnds + Flight.FilmKit.HostLostSec)

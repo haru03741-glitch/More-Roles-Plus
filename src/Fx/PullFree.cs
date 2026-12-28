@@ -124,22 +124,22 @@ internal static class PullFree
         return null;
     }
 
-    // 掴んでいる人 (mask = 番号の印) と進みを渡す。side = 引く向きを決めておく時 (+1 = 引く人が左)・offX/offY = 始めに体をずらして見せている分 (椅子の上など)。
-    // mask が 0 になったら手を離し、体は引き戻されて restClip の姿 (restFrom のコマから・null = 本編の姿) に戻る
-    internal static void Set(PlayerControl pc, uint mask, float peel, string restClip, int restFrom, Rig rig = null,
+    // 掴んでいる人 と進みを渡す。side = 引く向きを決めておく時 (+1 = 引く人が左)・offX/offY = 始めに体をずらして見せている分 (椅子の上など)。
+    // hands が空になったら手を離し、体は引き戻されて restClip の姿 (restFrom のコマから・null = 本編の姿) に戻る
+    internal static void Set(PlayerControl pc, Net.PlayerSet hands, float peel, string restClip, int restFrom, Rig rig = null,
         float side = 0f, float offX = 0f, float offY = 0f)
     {
         if (!pc || MeetingHud.Instance || Roles.RewindPlayback.Active) return;
         if (!ReferenceEquals(_match, Roles.RoleState.Match)) { ClearAll(); _match = Roles.RoleState.Match; }
         var h = Find(pc.PlayerId);
-        if (mask == 0)
+        if (hands.Empty)
         {
             if (h != null && h.Back < 0f) LetGo(h);
             return;
         }
         if (h == null)
         {
-            h = Begin(pc, mask, restClip, restFrom, rig ?? Rig.Shell);
+            h = Begin(pc, hands, restClip, restFrom, rig ?? Rig.Shell);
             if (h == null) return;
             if (side != 0f) h.Side = side;
             h.OffX = offX;
@@ -149,10 +149,10 @@ internal static class PullFree
         if (peel > h.Peel + 0.002f) h.LastGain = Time.time;
         h.Peel = FxMath.Clamp01(peel);
         for (int i = h.Grips.Count - 1; i >= 0; i--)
-            if ((mask & (1u << h.Grips[i].Id)) == 0) { Free(h.Grips[i], true); h.Grips.RemoveAt(i); }
-        for (int i = 0; i < 32; i++)
+            if (!hands.Has(h.Grips[i].Id)) { Free(h.Grips[i], true); h.Grips.RemoveAt(i); }
+        for (int i = hands.Next(0); i >= 0; i = hands.Next(i + 1))
         {
-            if ((mask & (1u << i)) == 0 || Has(h, (byte)i)) continue;
+            if (Has(h, (byte)i)) continue;
             var p = Roles.PortKit.ById((byte)i);
             if (!p) continue;
             h.Grips.Add(new Grip { Pc = p, Id = (byte)i, At = Time.time });
@@ -184,11 +184,11 @@ internal static class PullFree
         return false;
     }
 
-    private static Hold Begin(PlayerControl pc, uint mask, string restClip, int restFrom, Rig rig)
+    private static Hold Begin(PlayerControl pc, Net.PlayerSet hands, string restClip, int restFrom, Rig rig)
     {
         // うずくまった姿でいる時だけ始める (まだ姿勢を取っていない時は次の回に)
         if (CrewFlip.ClipOf(pc.PlayerId) != restClip) return null;
-        var first = Roles.PortKit.ById((byte)System.Numerics.BitOperations.TrailingZeroCount(mask));
+        var first = Roles.PortKit.ById((byte)hands.Next(0));
         if (!first) return null;
         var h = new Hold { Pc = pc, Id = pc.PlayerId, R = rig, Start = Time.time, LastGain = Time.time, RestClip = restClip, RestFrom = restFrom };
         h.Side = first.transform.position.x <= pc.transform.position.x ? 1f : -1f;

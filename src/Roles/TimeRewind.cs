@@ -21,7 +21,8 @@ internal static class TimeRewind
     private const int Slots = 100;         // 25 秒分 (戻す秒数の上限 15 + 押してから依頼までの上限 8 + 余裕)
     internal const int MaxElapsedMs = 8000; // 押してから依頼を出すまで (発動者の演出の間) として数える上限
     private const int MaxTasks = 24, MaxData = 48;
-    private const int MaxAbilities = 64, MaxRoleFloats = 64, MaxTracked = 256;
+    // 1 回分の欄の数 (全員の能力・役職の値の合計)。大人数の部屋で足りなくなったら伸ばす (FitRoles)
+    private static int MaxAbilities = 64, MaxRoleFloats = 64, MaxTracked = 256;
     private const int MaxSystems = 16, SysBytes = 1024;
     private const int RoleFloatsPer = 3;   // 本編の役職の待ち時間などの欄
 
@@ -50,11 +51,11 @@ internal static class TimeRewind
     // ---- 全員 (能力と役職の値。並びは RoleState.All の順。人の数が変わったら古い記録は使わない) ----
     private static readonly int[] Layout = new int[Slots]; // 役職とアドオンの並びの印。欄は並びの順なので、同じ並びの時だけ読める
     private static readonly int[] RoleSeq = new int[Slots]; // 付け替えの通し番号 (RoleRewind)
-    private static readonly int[] AbUses = new int[Slots * MaxAbilities];
-    private static readonly float[] AbLeft = new float[Slots * MaxAbilities], AbEffect = new float[Slots * MaxAbilities];
-    private static readonly long[] AbHostMs = new long[Slots * MaxAbilities];
-    private static readonly float[] RoleFloats = new float[Slots * MaxRoleFloats];
-    private static readonly long[] TrackedBits = new long[Slots * MaxTracked];
+    private static int[] AbUses = new int[Slots * MaxAbilities];
+    private static float[] AbLeft = new float[Slots * MaxAbilities], AbEffect = new float[Slots * MaxAbilities];
+    private static long[] AbHostMs = new long[Slots * MaxAbilities];
+    private static float[] RoleFloats = new float[Slots * MaxRoleFloats];
+    private static long[] TrackedBits = new long[Slots * MaxTracked];
     // 生き死に (ホストが抜けても次のホストが戻せるよう全員の端末で)
     private static readonly ulong[] DeadBits = new ulong[Slots * 4];
     // ---- ホスト ----
@@ -412,7 +413,9 @@ internal static class TimeRewind
     {
         var all = RoleState.All;
         var addons = RoleState.AllAddons;
-        Layout[s] = LayoutNow();
+        int layout = LayoutNow();
+        if (layout != _fitFor) { FitRoles(); _fitFor = layout; }
+        Layout[s] = layout;
         RoleSeq[s] = RoleRewind.Seq;
         int a = 0, f = 0;
         foreach (var role in all)
@@ -437,6 +440,39 @@ internal static class TimeRewind
         int k = 0;
         foreach (var role in all) SaveTracked(role, s, ref k);
         foreach (var addon in addons) SaveTracked(addon, s, ref k);
+    }
+
+    private static int _fitFor; // 欄の数を確かめた並び
+
+    // 今いる全員の分が 1 回分の欄に入るか。足りなければ、取ってある記録を残したまま伸ばす
+    private static void FitRoles()
+    {
+        int a = 0, f = 0, k = 0;
+        foreach (var role in RoleState.All)
+        {
+            a += role.Abilities.Count;
+            f += Math.Max(role.RewindFloats, 0);
+            k += role.TrackedValues.Length;
+        }
+        foreach (var addon in RoleState.AllAddons) k += addon.TrackedValues.Length;
+        if (a > MaxAbilities)
+        {
+            int to = a + a / 2;
+            Widen(ref AbUses, MaxAbilities, to);
+            Widen(ref AbLeft, MaxAbilities, to);
+            Widen(ref AbEffect, MaxAbilities, to);
+            Widen(ref AbHostMs, MaxAbilities, to);
+            MaxAbilities = to;
+        }
+        if (f > MaxRoleFloats) { Widen(ref RoleFloats, MaxRoleFloats, f + f / 2); MaxRoleFloats = f + f / 2; }
+        if (k > MaxTracked) { Widen(ref TrackedBits, MaxTracked, k + k / 2); MaxTracked = k + k / 2; }
+    }
+
+    private static void Widen<T>(ref T[] rows, int from, int to)
+    {
+        var wide = new T[Slots * to];
+        for (int s = 0; s < Slots; s++) Array.Copy(rows, s * from, wide, s * to, from);
+        rows = wide;
     }
 
     // 並びが違えば (人数だけでなく、誰がどの役職かも) 古い記録の欄は使わない

@@ -257,10 +257,10 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
         (w, s) => WriteStroke(w, s), ReadStroke,
         (sender, s) => (RoleState.Of(sender) as Samurai)?.HostStroke(s), perSecond: 8);
 
-    // 振った姿 (ホスト → 全員)。値 = 振った人 | 修羅の色 << 7 | 始めの角度 + 180 << 8 | 掃引角 + 512 << 17 (10 bit) | 居合 << 27 | 居合の溜め (0〜15) << 28・ms と居合の段は別
-    private static readonly RemoteCall<(int head, ushort ms, byte tier)> ShowCall = new("Samurai.Show", Route.HostToAll,
-        (w, m) => { w.Write(m.head); w.Write(m.ms); w.Write(m.tier); }, r => (r.ReadInt32(), r.ReadUInt16(), r.ReadByte()),
-        (_, m) => (RoleState.Of((byte)(m.head & 0x7F)) as Samurai)?.ShowStroke(m.head, m.ms, m.tier));
+    // 振った姿 (ホスト → 全員)。値 = 修羅の色 << 7 | 始めの角度 + 180 << 8 | 掃引角 + 512 << 17 (10 bit) | 居合 << 27 | 居合の溜め (0〜15) << 28・振った人と ms と居合の段は別
+    private static readonly RemoteCall<(byte id, int head, ushort ms, byte tier)> ShowCall = new("Samurai.Show", Route.HostToAll,
+        (w, m) => { w.Write(m.id); w.Write(m.head); w.Write(m.ms); w.Write(m.tier); }, r => (r.ReadByte(), r.ReadInt32(), r.ReadUInt16(), r.ReadByte()),
+        (_, m) => (RoleState.Of(m.id) as Samurai)?.ShowStroke(m.head, m.ms, m.tier));
 
     private void ShowStroke(int head, ushort ms, byte tier)
     {
@@ -295,8 +295,8 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
             if (iai && !Drawn && why == "sheathing")
             {
                 SetDrawn(true, iai: true);
-                int h = PlayerId & 0x7F | (_fallen ? 1 : 0) << 7 | (Math.Clamp((int)s.A0, -180, 180) + 180) << 8 | 512 << 17 | 1 << 27;
-                ShowCall.Send((h, (ushort)100, (byte)1));
+                int h = (_fallen ? 1 : 0) << 7 | (Math.Clamp((int)s.A0, -180, 180) + 180) << 8 | 512 << 17 | 1 << 27;
+                ShowCall.Send((PlayerId, h, (ushort)100, (byte)1));
             }
             return;
         }
@@ -321,8 +321,8 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
         // 速さ (= 威力) は客の申告なので、人の手で出せない短さは丸める
         float secs = thrust ? ThrustMs / 1000f : Math.Clamp(s.Ms / 1000f, MinStrokeSeconds, SwipeInput.MaxSeconds);
         if (thrust) tier |= ThrustFlag;
-        int head = PlayerId & 0x7F | (_fallen ? 1 : 0) << 7 | ((int)a0 + 180) << 8 | ((int)sweep + 512) << 17 | (iai ? 1 : 0) << 27 | (int)MathF.Round(charge * 15f) << 28;
-        ShowCall.Send((head, (ushort)(secs * 1000f), tier));
+        int head = (_fallen ? 1 : 0) << 7 | ((int)a0 + 180) << 8 | ((int)sweep + 512) << 17 | (iai ? 1 : 0) << 27 | (int)MathF.Round(charge * 15f) << 28;
+        ShowCall.Send((PlayerId, head, (ushort)(secs * 1000f), tier));
         if (!IsLocal) ShowStroke(head, (ushort)(secs * 1000f), tier);
         // 大砲に詰められている間は誰にも当たらず、振るたびに振り払おうとする (Impostor/RocketLauncher.cs)
         if (Impostor.RocketLauncher.Held.Contains(PlayerId))
