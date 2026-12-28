@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Web.Script.Serialization;
 
@@ -11,7 +12,8 @@ public sealed class Settings
     public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MoreRolesPlusInstaller");
     private static readonly string FilePath = Path.Combine(Dir, "settings.json");
 
-    public string Language { get; set; } = "ja";
+    // 初めて開いた時は Windows の表示言語に合わせる (日本語以外は英語)。選んだ後は保存した言葉を使う
+    public string Language { get; set; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ja" ? "ja" : "en";
     public List<string> ExtraFolders { get; set; } = new();
     public List<string> CopyFolders { get; set; } = new();
     public string LastSelected { get; set; }

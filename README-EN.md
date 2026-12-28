@@ -250,7 +250,7 @@ There are 70 roles and add-ons in total, including roles ported from or inspired
 
 ### Windows
 
-1. [Download the installer](https://github.com/haru03741-glitch/More-Roles-Plus/releases/latest/download/MoreRolesPlusInstaller.exe) and run it. It starts in Japanese, so press the "English" button in the app to switch.
+1. [Download the installer](https://github.com/haru03741-glitch/More-Roles-Plus/releases/latest/download/MoreRolesPlusInstaller.exe) and run it. If it opens in Japanese, press the "English" button to switch.
 2. Select the copy of Among Us it finds, then press "Install".
 3. Launch Among Us. The first launch takes a little longer while things are set up.
 
