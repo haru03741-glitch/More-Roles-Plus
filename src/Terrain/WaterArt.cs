@@ -34,6 +34,13 @@ internal static class WaterArt
     internal const float FlowMax = 4f;
     private const int FlowMinDepth = WaterSim.Full / 8;
 
+    // 升 1 つの深さ → 絵の R (深さ) と B (濡れ具合)。升の形でなく別の板に水を塗る物 (昇降機の台) も同じ値で描く
+    internal static void DataOf(int depth, out byte r, out byte b)
+    {
+        r = (byte)Math.Clamp(depth * (255f / DeepScale), 0f, 255f);
+        b = (byte)Math.Clamp((depth - WetMin) * (255f / WetRamp), 0f, 255f);
+    }
+
     private static void Enable(Tile t, bool on)
     {
         on &= !t.FloorWait; // 最初の床の切り抜きが届くまでは見せない (壁の上まで水が乗る)
@@ -1002,6 +1009,8 @@ internal static class WaterArt
     {
         FrontSrs.Clear();
         PropSim.AllFrontSprites(FrontSrs);
+        for (int i = 0, n = Decompression.DoorCount; i < n; i++)
+            foreach (var d in DoorRenderers(i)) if (d && d.sprite) FrontSrs.Add(d);
         SpriteAlphaMask.Prepare(FrontSrs);
         FrontSrs.Clear();
         float size = WaterSim.TileCells * WaterSim.Cell;
@@ -1393,7 +1402,7 @@ internal static class WaterArt
 
     // ── 床の切り抜きを作業スレッドで作る ──────────────────────────────
     // 作り直しと新しいタイルの床 (1 枚 1.5ms 前後・中身は C++) を水の絵と一緒に作業スレッドへ積み、次のフレームの頭でテクスチャにする。
-    // 動く床・持ち上げた家具が掛かるタイル (メインの状態を読む)・同期で回す時はその場で作る
+    // 持ち上げた家具が掛かるタイル (メインの状態を読む)・同期で回す時はその場で作る
     private sealed class FloorJob { public Tile T; public float X, Y, Size; public int M; public byte[] Buf; public FloorMask.Source Src; }
     private static readonly List<FloorJob> FloorJobs = new();
     private static readonly Stack<FloorJob> FloorJobPool = new();

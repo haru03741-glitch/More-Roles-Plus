@@ -205,7 +205,7 @@ internal static class FloorMask
 
     internal static void Fill(float x, float y, float size, int n, byte[] into) => FillFrom(Take(), x, y, size, n, into, MainScratch, true);
 
-    // moving = 動く床と持ち上げた家具も書く (メインの状態を読むのでメインだけ。作業スレッドはそれが掛からないタイルだけを作る)
+    // moving = 持ち上げた家具も書く (メインの状態を読むのでメインだけ。作業スレッドはそれが掛からないタイルだけを作る)
     internal static unsafe void FillFrom(in Source s, float x, float y, float size, int n, byte[] into, Scratch sc, bool moving)
     {
         int m = n + Blur * 2;
@@ -216,11 +216,10 @@ internal static class FloorMask
         fixed (byte* raw = sc.Raw) fixed (ushort* row = sc.Row) fixed (byte* o = into) Native.MrpNative.FloorBlur(raw, n, row, o);
     }
 
-    // 動く床か持ち上げた家具が x, y から size 四方の床 (ならしの縁を含む) に掛かるか
+    // 持ち上げた家具が x, y から size 四方の床 (ならしの縁を含む) に掛かるか
     internal static bool MovingAt(float x, float y, float size, int n)
     {
         float step = size / (n - 1), x0 = x - step * Blur, y0 = y - step * Blur, s = step * (n - 1 + Blur * 2);
-        if (WaterSim.PlatformTouches(x0, y0, s)) return true;
         if (_patchGen != GameClock.TerrainGen) return false;
         foreach (var p in Patches)
         {
@@ -240,7 +239,7 @@ internal static class FloorMask
     // 壁の絵が抜けた所 (穴の値がこれ以上) は床にする。シェーダは穴の値を割れ口のずらし込みで 128 前後で切って絵を抜く
     private const int HoleFloor = 128;
 
-    // 床の地図と穴と縁は C++ で。動く床と持ち上げた家具はそのあと C# で
+    // 床の地図と穴と縁は C++ で。持ち上げた家具はそのあと C# で
     private static unsafe void FillRawNative(in Source s, float x, float y, float wstep, int n, byte[] into, bool moving)
     {
         fixed (byte* bits = s.Bits) fixed (byte* o = into) fixed (byte* h = s.Holes)
@@ -249,9 +248,7 @@ internal static class FloorMask
             fixed (byte* f = s.Fall) fixed (byte* l = s.Lip) fixed (byte* o = into) fixed (byte* mb = s.Bits)
                 Native.MrpNative.FloorLips(f, l, s.Lw, s.Lh, s.Lox, s.Loy, s.Cell, x, y, wstep, n, o, mb, s.W, s.H, s.Ox, s.Oy, s.Ppu);
         if (!moving) return;
-        // 床にするだけの書き込み (縁・動く床) は順番に依らない。床でなくする持ち上げた家具は最後
-        WaterSim.StampPlatform(x, y, wstep, n, into);
-        CutAllMoved(x, y, wstep, n, into);
+        CutAllMoved(x, y, wstep, n, into); // 昇降機の台は床に入れない (台に付いて動く自分の板が描く = WaterPlatform.PlatformLate)
     }
 
     private static void CutAllMoved(float x, float y, float wstep, int n, byte[] into)

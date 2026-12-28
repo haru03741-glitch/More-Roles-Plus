@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using MoreRolesPlus.Fx;
 using UnityEngine;
 
 namespace MoreRolesPlus.Terrain;
@@ -51,6 +52,7 @@ internal static partial class WaterSim
     private static int _pfX0, _pfY0, _pfW, _pfH, _pfD, _pfOff = -1;
     private static sbyte _pfLvl;
     private static float _pfZ;   // 台の絵の奥行き
+    private static float _pfL, _pfR, _pfB, _pfT; // 台の絵の範囲 (台の位置から)
     private static short _pfBed;
     private static byte[] _platFloor;
     private static sbyte[] _pfBaseLvl;  // 帯の升の元の高さ
@@ -192,7 +194,9 @@ internal static partial class WaterSim
         int r0 = (int)MathF.Ceiling((b.min.x - shift + span - _org.x) / _cell - 0.5f);
         if (x1 < x0 || y1 < y0 || r0 < x0) return false;
         _pfX0 = x0; _pfY0 = y0; _pfW = x1 - x0 + 1; _pfH = y1 - y0 + 1; _pfD = r0 - x0;
-        _pfZ = sr.transform.position.z;
+        Vector3 at = sr.transform.position;
+        _pfZ = at.z;
+        _pfL = b.min.x - at.x; _pfR = b.max.x - at.x; _pfB = b.min.y - at.y; _pfT = b.max.y - at.y;
         return true;
     }
 
@@ -203,6 +207,7 @@ internal static partial class WaterSim
         _pfOff = -1;
         var pf = FindPlatform();
         if (!pf || !PrepPlatform(pf)) return;
+        if (!_pfObj) { _pfObj = pf; _pfNone = false; } // 船の準備の途中で一度見つからなかった時
         int bx1 = _pfX0 + _pfW - 1 + _pfD, by1 = _pfY0 + _pfH - 1;
         if (_pfX0 < 2 || _pfY0 < 2 || bx1 >= _w - 2 || by1 >= _h - 2) return;
         // 床の高さ = 左の発着の床 (台の左の縁の真ん中の行の 1 升左)
@@ -284,26 +289,84 @@ internal static partial class WaterSim
         return true;
     }
 
-    // 動く床の今の範囲が x, y から size 四方に掛かるか (StampPlatform が何か書くか)
-    internal static bool PlatformTouches(float x, float y, float size)
+    // ── 台の上の水の絵 ─────────────────────────────────────────────────
+    // 水のタイルは升の形でしか台を描けず (台の絵とずれる)、台が次のタイルへ入った時は絵ができるまで乾いて見える。
+    // 台の絵と同じ大きさの板を 1 枚、台に付けて動かし、台の升の深さを塗る。床の切り抜きは台を床にしないので、タイルとは重ならない
+    private static GameObject _pfGo;
+    private static SpriteRenderer _pfSr, _pfDark;   // _pfDark = 影の中の写し
+    private static Texture2D _pfTex;
+    private static Sprite _pfSp;
+    private static MaterialPropertyBlock _pfBlock;
+    private static byte[] _pfPx;
+    private const float PlatformDarkDz = -0.002f;   // 水のタイルの写しと同じ
+
+    // 毎フレーム・本編が台を動かした後
+    internal static void PlatformLate()
     {
-        if (!_plat || _pfOff < 0) return false;
-        float x0 = _org.x + (_pfX0 + _pfOff) * _cell, x1 = x0 + _pfW * _cell;
-        float y0 = _org.y + _pfY0 * _cell, y1 = y0 + _pfH * _cell;
-        return !(x1 <= x || x0 >= x + size || y1 <= y || y0 >= y + size);
+        if (!_plat || _pfOff < 0 || !_pfObj || WaterArt.Hidden || !_running || !FloorMask.Active || FloorMask.Off) { ShowPlatform(false); return; }
+        bool made = false;
+        if (!_pfGo && !(made = MakePlatform())) return;
+        if (made || _phase != Phase.Running) PaintPlatform(made);
+        if (!_pfSr.enabled) return;
+        Vector3 p = _pfObj.transform.position;
+        float x = p.x + _pfL, y = p.y + _pfB;
+        _pfGo.transform.position = FxMath.V3(x, y, _pfZ - 0.0004f * DamageMap.ZScale(_pfZ));
+        if (_pfDark) ShadowView.Place(_pfDark, PlatformDarkDz);
     }
 
-    internal static void StampPlatform(float x, float y, float step, int n, byte[] into)
+    private static void ShowPlatform(bool on)
     {
-        if (!_plat || _pfOff < 0) return;
-        float x0 = _org.x + (_pfX0 + _pfOff) * _cell, x1 = x0 + _pfW * _cell;
-        float y0 = _org.y + _pfY0 * _cell, y1 = y0 + _pfH * _cell;
-        float size = step * (n - 1);
-        if (x1 <= x || x0 >= x + size || y1 <= y || y0 >= y + size) return;
-        int px0 = Math.Max(0, (int)MathF.Ceiling((x0 - x) / step)), px1 = Math.Min(n - 1, (int)MathF.Floor((x1 - x) / step));
-        int py0 = Math.Max(0, (int)MathF.Ceiling((y0 - y) / step)), py1 = Math.Min(n - 1, (int)MathF.Floor((y1 - y) / step));
-        for (int py = py0; py <= py1; py++)
-        for (int px = px0; px <= px1; px++) into[py * n + px] = 255;
+        if (!_pfGo || _pfSr.enabled == on) return;
+        _pfSr.enabled = on;
+        if (_pfDark) _pfDark.enabled = on;
+    }
+
+    private static bool MakePlatform()
+    {
+        if (!MrpBundle.WaterMaterial) return false;
+        // 船が替わると板は場面ごと消える。絵は残るので先に片付ける
+        if (_pfSp) UnityEngine.Object.Destroy(_pfSp);
+        if (_pfTex) UnityEngine.Object.Destroy(_pfTex);
+        _pfPx = new byte[_pfW * _pfH * 4];
+        _pfTex = new Texture2D(_pfW, _pfH, TextureFormat.RGBA32, false) { name = "MrpPlatformWater", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        _pfSp = Sprite.Create(_pfTex, new Rect(0, 0, _pfW, _pfH), Vector2.zero, 1f, 0, SpriteMeshType.FullRect);
+        _pfSp.name = "MrpPlatformWater";
+        _pfGo = new GameObject("MrpPlatformWater") { layer = 0 };
+        _pfGo.transform.localScale = FxMath.V3((_pfR - _pfL) / _pfW, (_pfT - _pfB) / _pfH, 1f);
+        _pfSr = _pfGo.AddComponent<SpriteRenderer>();
+        _pfSr.enabled = false;
+        _pfSr.sprite = _pfSp;
+        _pfSr.sharedMaterial = MrpBundle.WaterMaterial;
+        _pfDark = ShadowView.Copy(_pfGo, _pfSp, ShadowView.Water, FxMath.Rgba(1f, 1f, 1f, 1f), PlatformDarkDz);
+        // SpriteRenderer にブロックを付けるとスプライトの絵が外れるので、絵もブロックで渡す
+        _pfBlock = new MaterialPropertyBlock();
+        _pfBlock.SetTexture(PlatformTexId, _pfTex);
+        _pfSr.SetPropertyBlock(_pfBlock);
+        if (_pfDark) _pfDark.SetPropertyBlock(_pfBlock);
+        return true;
+    }
+
+    private static readonly int PlatformTexId = Shader.PropertyToID("_MainTex");
+
+    private static unsafe void PaintPlatform(bool force)
+    {
+        bool dirty = force, any = false;
+        for (int y = 0; y < _pfH; y++)
+        for (int x = 0; x < _pfW; x++)
+        {
+            int h = _hgt[(_pfY0 + y) * _w + _pfX0 + _pfOff + x], i = (y * _pfW + x) * 4;
+            WaterArt.DataOf(h, out byte r, out byte b);
+            any |= b != 0;
+            if (_pfPx[i] == r && _pfPx[i + 2] == b) continue;
+            _pfPx[i] = r;
+            _pfPx[i + 2] = b;
+            dirty = true;
+        }
+        ShowPlatform(any);
+        if (!dirty) return;
+        if (force) for (int i = 1; i < _pfPx.Length; i += 4) _pfPx[i] = 255; // G = 見せてよい
+        fixed (byte* p = _pfPx) _pfTex.LoadRawTextureData((IntPtr)p, _pfPx.Length);
+        _pfTex.Apply(false, false);
     }
 
     private static void MovePlatform(int off, bool links)
@@ -351,7 +414,7 @@ internal static partial class WaterSim
         if (!links) return;
         int reach = LinkReach;
         Links(x0 - reach, _pfY0 - reach, x1 + reach, _pfY0 + _pfH - 1 + reach);
-        WaterArt.FloorChanged(Rect.MinMaxRect(_org.x + (x0 - 1) * _cell, _org.y + (_pfY0 - 1) * _cell,
-                                              _org.x + (x1 + 2) * _cell, _org.y + (_pfY0 + _pfH + 1) * _cell));
+        WaterArt.FillChanged(Rect.MinMaxRect(_org.x + (x0 - 1) * _cell, _org.y + (_pfY0 - 1) * _cell,
+                                             _org.x + (x1 + 2) * _cell, _org.y + (_pfY0 + _pfH + 1) * _cell));
     }
 }
