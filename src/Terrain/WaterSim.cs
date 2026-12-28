@@ -173,6 +173,9 @@ internal static partial class WaterSim
     private static int[] _hgt;
     private static int[] _flux;      // 升 × 4 向きの流れ出し
     private static sbyte[] _lvl;     // 升の床の高さ (NoLevel = 決まらない)
+    private static byte[] _adopted;  // 壊れて開いた時に島を付けた升 (1 = 島だけ・2 = 高さも)
+    private static float[] _raised = Array.Empty<float>(); // 1 段高くした床の矩形 (エアシップだけ)
+    private static bool _noteLevels; // 高さを注釈で決めるマップか (土台を作った時)
     private static byte[] _shut;     // 閉じた扉が掛かっている数
     private static byte[] _doorCell; // 扉の升 (落ちる先を探す時に越えない)
     private static byte[] _doorFloor; // 歩ける所の地図では壁だが扉が開けば通れる升 (除染室の扉の通り道。閉じている間は _shut で閉じる)
@@ -620,8 +623,68 @@ internal static partial class WaterSim
         for (int i = 0; i < n; i++)
         {
             int k = _cellChanged[i];
-            OpenChanged(k, _sub[k] != 0 ? (byte)1 : (byte)0);
+            bool open = _sub[k] != 0;
+            if (_based) { if (open) Adopt(k); else Disown(k); }
+            OpenChanged(k, open ? (byte)1 : (byte)0);
         }
+        if (!_based || _cellIsl == null) return;
+        // 開いたままの升も選び直す。歩ける所の地図は届いた順に先へ削られているので、続けて壊れた時に 1 件目の時点で見える穴は
+        // 端末ごとに違う。範囲を作り直すたびに今の地図から選べば、最後の 1 件で全員がそろう。
+        // 動く床が離れた升 (高さが作った時の値へ戻っている) もここで付け直す
+        for (int y = y0; y <= y1; y++)
+        for (int k = y * _w + x0, e = y * _w + x1; k <= e; k++)
+        {
+            if (_open[k] == 0 || _platFloor[k] != 0 || (_adopted[k] == 0 && _cellIsl[k] != 0)) continue;
+            Disown(k);
+            Adopt(k);
+        }
+    }
+
+    // 土台を作った時は壁の中だった升 (島が無く、高さも 0 のまま) が、壊れて開いた時の島と高さ。掘り始めた側の床の続きにする
+    // (0 のままだと、高い所の岩を掘った穴だけが下の地面の高さになり、深い井戸のように水が溜まって流れ出ない)。
+    // 注釈で高さを塗った升 (壊して開いた時の縁) はその高さのまま。閉じ直したら元へ戻す (次に別の側から掘られることがある)
+    private static void Adopt(int k)
+    {
+        if (_cellIsl == null || _cellIsl[k] != 0) return;
+        int id = CellIsland(k);
+        if (id <= 0 || id >= _islRank.Length) return;
+        _cellIsl[k] = (byte)id;
+        _adopted[k] = 1;
+        if (_lvl[k] != 0) return;
+        if (_raised.Length > 0 && InRects(_raised, _org.x + (k % _w + 0.5f) * _cell, _org.y + (k / _w + 0.5f) * _cell))
+        {
+            _lvl[k] = 1;
+            _adopted[k] = 2;
+            return;
+        }
+        int rank = _islRank[id];
+        if (rank != int.MinValue) _lvl[k] = (sbyte)Math.Clamp(rank, _noteLevels ? VoidLevel + 1 : -100, 100);
+        else if (!_noteLevels) _lvl[k] = NoLevel;
+        if (_lvl[k] != 0) _adopted[k] = 2;
+    }
+
+    private static void Disown(int k)
+    {
+        if (_cellIsl == null || _adopted[k] == 0) return;
+        if (_adopted[k] == 2) _lvl[k] = 0;
+        _cellIsl[k] = 0;
+        _adopted[k] = 0;
+    }
+
+    // 升の中の最初の歩ける升の島 (IslandCells と同じ選び方)
+    private static int CellIsland(int k)
+    {
+        var island = SolidMap.IslandCells;
+        if (island == null) return 0;
+        var solid = SolidMap.OpenCells;
+        int x = k % _w, y = k / _w;
+        for (int b = 0; b < Sub * Sub; b++)
+        {
+            if ((_sub[k] >> b & 1) == 0) continue;
+            int c = (y * Sub + b / Sub) * SolidMap.W + x * Sub + b % Sub;
+            if (solid[c] != 0) return island[c];
+        }
+        return 0;
     }
 
     // ── 扉 ─────────────────────────────────────────────────────────────
@@ -833,6 +896,9 @@ internal static partial class WaterSim
     {
         int n = _w * _h;
         _lvl = new sbyte[n];
+        _adopted = new byte[n];
+        _noteLevels = MapNotes.HasLevels;
+        _raised = Array.Empty<float>();
         LoadBed();
         LoadAir();
         if (MapNotes.HasLevels)
@@ -847,7 +913,11 @@ internal static partial class WaterSim
             for (int k = 0; k < n; k++)
                 if (_sub[k] != 0) _lvl[k] = zone[k] != 0 || rank[k] == NoLevel ? zone[k] : (sbyte)Math.Max((int)rank[k], VoidLevel + 1);
             var ship = ShipStatus.Instance;
-            if (ship && ship.TryCast<AirshipStatus>() != null) RaiseCells(MapFlip.Flipped ? MapFlip.MirrorBoxes(AirshipRaised) : AirshipRaised, 1);
+            if (ship && ship.TryCast<AirshipStatus>() != null)
+            {
+                _raised = MapFlip.Flipped ? MapFlip.MirrorBoxes(AirshipRaised) : AirshipRaised;
+                RaiseCells(_raised, 1);
+            }
             return;
         }
         var lv = IslandLevels();
@@ -2352,7 +2422,7 @@ internal static partial class WaterSim
         _baseHalf = false;
         _running = false;
         _open = null; _sub = null; _edge = null; _hgt = null; _flux = null; _inList = null; _stir = null; _tileDirty = null;
-        _lvl = null; _shut = null; _doorCell = null; _doorFloor = null; _propCell = null; OutsideShadow.Clear(); LedgeShadow.Clear(); _doorUnder = null; _fallMask = null; _stepMask = null; _shadowCut = null; _air = null; _platFloor = null; _plat = false; _lipMask = null; ClearSlots(); _furn = null; _cellIsl = null; _islRank = null; _islArea = null; _islBase = Array.Empty<int>(); _rim = null; LowWalls.Clear();
+        _lvl = null; _adopted = null; _shut = null; _doorCell = null; _doorFloor = null; _propCell = null; OutsideShadow.Clear(); LedgeShadow.Clear(); _doorUnder = null; _fallMask = null; _stepMask = null; _shadowCut = null; _air = null; _platFloor = null; _plat = false; _lipMask = null; ClearSlots(); _furn = null; _cellIsl = null; _islRank = null; _islArea = null; _islBase = Array.Empty<int>(); _rim = null; LowWalls.Clear();
         PitsReset();
         FallTo.Clear();
         StepTo.Clear();
