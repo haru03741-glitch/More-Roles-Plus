@@ -40,6 +40,30 @@ internal static class ShotKit
         return best;
     }
 
+    // 閉じた扉までの距離 (無ければ len)。縦向きの扉の当たり判定は壁の層 (ShipOnlyMask) でなく物の層にあるので、
+    // 壁の層だけを見る弾と音はこれも見る (物の層には机なども入っているので、扉だけを拾う)
+    internal static float DoorDistance(Vector2 from, Vector2 dir, float len)
+    {
+        int n = Physics2D.RaycastNonAlloc(from, dir, _rayHits, len, Constants.ShipAndObjectsMask & ~Constants.ShipOnlyMask);
+        float best = len;
+        for (int i = 0; i < n; i++)
+        {
+            var c = _rayHits[i].collider;
+            if (!c || c.isTrigger || !c.enabled) continue;
+            float d = _rayHits[i].distance;
+            if (d < best && (c.GetComponentInParent<StaticDoor>() || c.GetComponentInParent<SomeKindaDoor>())) best = d;
+        }
+        return best;
+    }
+
+    // 2 点の間に壁か閉じた扉があるか
+    internal static bool WallOrDoorBetween(Vector2 a, Vector2 b)
+    {
+        if (PhysicsHelpers.AnythingBetween(a, b, Constants.ShipOnlyMask, false)) return true;
+        float dx = b.x - a.x, dy = b.y - a.y, len = System.MathF.Sqrt(dx * dx + dy * dy);
+        return len > 1e-4f && DoorDistance(a, new Vector2(dx / len, dy / len), len) < len;
+    }
+
     // from から dir へ、壁までの距離とその面の向き (跳ね返りに使う)。壁が無ければ false で dist = len
     internal static bool WallHit(Vector2 from, Vector2 dir, float len, out float dist, out Vector2 normal)
     {

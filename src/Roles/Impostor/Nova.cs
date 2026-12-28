@@ -495,7 +495,7 @@ public sealed partial class Nova : RoleBase
             if (d < 0.03f || d >= best) continue;
             best = d;
         }
-        return best;
+        return ShotKit.DoorDistance(from, dir, best);
     }
 
     // 溜め量 → 光線の太さの倍率・貫く人数 (満タンは全員)

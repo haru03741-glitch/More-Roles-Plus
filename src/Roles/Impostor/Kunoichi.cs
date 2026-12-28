@@ -200,7 +200,7 @@ public sealed partial class Kunoichi : RoleBase
     private static bool Blocked(Vector2 from, float angle)
     {
         Vector2 dir = new Vector2(Mathf.Cos(angle * Mathf.Deg2Rad), Mathf.Sin(angle * Mathf.Deg2Rad));
-        return PhysicsHelpers.AnythingBetween(from, from + dir * 0.6f, Constants.ShipOnlyMask, false);
+        return ShotKit.WallOrDoorBetween(from, from + dir * 0.6f);
     }
 
     private static readonly RemoteCall<(float x, float y, float a, byte seq)> ThrowCall = new("Kunoichi.Throw", Route.Anyone,
@@ -229,7 +229,7 @@ public sealed partial class Kunoichi : RoleBase
             float step = speed * Time.fixedDeltaTime;
             Vector2 next = at + dir * step;
             if (Annex.Crosses(at, dir, step, out float gate, out var shift)) next = at = at + shift + dir * (gate + 0.02f); // 別の空間の口を越えた
-            if (WallStops && PhysicsHelpers.AnythingBetween(at, next, Constants.ShipOnlyMask, false)) { k.EndKunai(seq); return false; }
+            if (WallStops && ShotKit.WallOrDoorBetween(at, next)) { k.EndKunai(seq); return false; }
             at = next;
             gone += step;
             float off = gone < SettleLen ? 1f - gone / SettleLen : 0f;
@@ -397,7 +397,7 @@ public sealed partial class Kunoichi : RoleBase
                 _lineFrame = 4;
                 float r = a * (System.MathF.PI / 180f);
                 var dir = FxMath.V2(FxMath.Cos(r), FxMath.Sin(r));
-                float line2 = WallStops ? ShotKit.WallDistance(at, dir, LineMax, Constants.ShipOnlyMask) : LineMax;
+                float line2 = WallStops ? ShotKit.DoorDistance(at, dir, ShotKit.WallDistance(at, dir, LineMax, Constants.ShipOnlyMask)) : LineMax;
                 if (Annex.Crosses(at, dir, line2, out float gate, out _)) line2 = gate;
                 KunaiHand.AimLine(p, line2);
             }

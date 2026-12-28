@@ -194,7 +194,7 @@ internal static class BreakNoise
     {
         float dx = src.x - me.x, dy = src.y - me.y;
         if (dx * dx + dy * dy < 1f) return false;
-        return PhysicsHelpers.AnythingBetween(me, src, Constants.ShipOnlyMask, false);
+        return Roles.ShotKit.WallOrDoorBetween(me, src);
     }
 
     // 撃ち抜かれた壁と撃ち壊された家具 (叩いて崩す音でなく、弾が食い込んで裂ける音)。家具はその素材 (木か金属)
