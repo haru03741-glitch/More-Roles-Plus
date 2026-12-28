@@ -125,7 +125,7 @@ internal static class WaterFall
 
         foreach (var f in falls)
         {
-            if (!f.Void && f.Lip <= 0f && CliffDrops.Takes(f.X0, f.Y0, f.Y0 - f.Y1)) { CliffDrops.Feed(f.X0, f.Amount, f.Depth); continue; }
+            if (f.Lip <= 0f && CliffDrops.Take(f.X0, f.Y0, f.Y0 - f.Y1, f.Dir, f.Void, f.Amount, f.Depth)) continue;
             long key = (long)f.K * 4 + f.Dir;
             if (!Edges.TryGetValue(key, out var e))
             {

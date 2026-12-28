@@ -22,9 +22,13 @@ struct CliffArgs
     float* thick; float* white; float* tmp;  // 仕事場 (w × h)
     float wetKeep;
     uint8_t* out;                       // w × h × 4 (下の行から)
+    const float* ground;                // 列ごとの、下の床の高さ (floor はその上の水面の高さ)
+    const float* cut;                   // 列ごとの、水を隠す手前の物の輪郭 (下からの画素・0 = 無し)。ここより下には描かない。負 = 下に床の無い所で、その高さの手前から薄れて消える
+    const float* still;                 // 粒ごとの、着いてからの秒 (0 = まだ着いた所を調べていない)
 };
 
 static const float Squash = 0.58f, Rise = 0.81462f, DepthFull = 0.8f;
+static const float FadeLen = 2.2f;      // 下に床の無い所で水が薄れていく長さ (単位)
 static const float LipOver = 7.0f;      // 垂れる帯を台地の水面へかぶせる画素 (水面の縁の線を隠す)
 
 static inline float minf(float a, float b) { return a < b ? a : b; }
@@ -41,7 +45,7 @@ static inline void streak(const CliffArgs* a, float* into, float* tint, float cx
     int x0 = maxi(a->c0, (int)(cx - rx)), x1 = mini(a->c1 - 1, (int)(cx + rx)), y0 = maxi((int)maxf(low, 0.0f), (int)maxf(cy - ry, 0.0f)), y1 = mini(a->h - 1, (int)(cy + ry));
     for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
     {
-        if ((float)y > a->rim[x]) continue;
+        if ((float)y > a->rim[x] || (float)y < fabsf(a->cut[x])) continue;
         float ex = x + 0.5f - cx, ey = y + 0.5f - cy, along = (ex * ux + ey * uy) / pl, side = (ex * uy - ey * ux) / pr, d2 = along * along + side * side;
         if (d2 >= 1.0f) continue;
         float g = (1.0f - d2) * amt;
@@ -67,13 +71,16 @@ MRP_API void mrp_cliff_draw(CliffArgs* a)
         const float* p = a->pos + i * 4; const float* v = a->vel + i * 4;
         float cx = (p[0] - a->sx) * ppu, cy = (p[1] * Squash + p[2] * Rise - a->sy) * ppu, big = s * ppu * 8.0f;
         if (cx < c0 - big || cx > c1 + big || cy < -big || cy > h + big) continue;
-        float low = (p[1] * Squash + a->floor * Rise - a->sy) * ppu, size = maxf(cbrtf(p[3]), 0.8f);
+        const int col = mini(maxi((int)cx, 0), w - 1);
+        float flat = a->ground[col] + a->floor;
+        float low = (p[1] * Squash + flat * Rise - a->sy) * ppu, size = maxf(cbrtf(p[3]), 0.8f);
         uint32_t hash = (uint32_t)(v[3] * 16777216.0f) * 2654435761u + 977u;
-        if (p[2] < a->floor + 0.14f)
+        if (p[2] < flat + 0.14f)
         {
-            if (a->skin[i] < -0.5f) continue;   // 水面の無い所 (機械や茂みの裏) に着いた
-            // 着いた水: 水面に泡を残す (床に寝た楕円)
-            float r = s * ppu * (0.9f + 0.9f * next(&hash)) * size, amt = 0.085f * size;
+            if (a->skin[i] < -0.5f || a->still[i] <= 0.0f || a->cut[col] != 0.0f) continue; // 水面の無い所 (機械や茂みの裏) に着いた・まだ調べていない
+            // 着いた水: 水面に泡を残す (床に寝た楕円)。着いた所から広がりながら薄くなる
+            const float grow = 0.7f + 1.1f * clamp01(a->still[i] * (1.0f / 0.3f));
+            float r = s * ppu * (0.9f + 0.9f * next(&hash)) * size * grow, amt = 0.07f * size / (grow * grow);
             int x0 = maxi(c0, (int)(cx - r)), x1 = mini(c1 - 1, (int)(cx + r)), y0 = maxi(0, (int)(low - r * Squash)), y1 = mini(h - 1, (int)(low + r * Squash));
             for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
             {
@@ -133,6 +140,8 @@ MRP_API void mrp_cliff_draw(CliffArgs* a)
         if (wt > wet) wet += (wt - wet) * 0.5f;
         a->wet[k] = wet;
         uint8_t* o = a->out + k * 4;
+        const float fade = a->cut[x] < 0.0f ? clamp01(((float)y + a->cut[x]) / (FadeLen * ppu)) : 1.0f;
+        wet *= fade;
         if (f < 0.012f && t < 0.02f && foam < 0.02f && lip < 0.01f) { o[0] = o[1] = o[3] = 0; o[2] = (uint8_t)(wet * 255.0f); continue; }
         float gx = (a->film[x < c1 - 1 ? k + 1 : k] - a->film[x > c0 ? k - 1 : k]) * 1.6f;
         float cf = 1.0f - expf(-f * 1.7f), ct = 1.0f - expf(-t * 1.6f), cm = clamp01(foam * 1.1f);
@@ -143,6 +152,6 @@ MRP_API void mrp_cliff_draw(CliffArgs* a)
         o[0] = (uint8_t)(clamp01(deep / DepthFull) * 255.0f);
         o[1] = (uint8_t)(clamp01(wh) * 255.0f);
         o[2] = (uint8_t)(wet * 255.0f);
-        o[3] = (uint8_t)(clamp01(all) * 255.0f);
+        o[3] = (uint8_t)(clamp01(all) * fade * 255.0f);
     }
 }
