@@ -95,7 +95,7 @@ internal static partial class WaterSim
         if (!_hasSea) return false;
         int k = y * _w + x;
         if ((_seaCut[k] >> d & 1) != 0) return (_seaCut[k] >> (4 + d) & 1) != 0;
-        if (!_ledgeScan) return false;
+        if (!_ledgeScan) return OpenedSeaEdge(k, d);
         bool hit = false;
         for (int i = 1; i <= SeaScan; i++)
         {
@@ -107,6 +107,24 @@ internal static partial class WaterSim
         }
         _seaCut[k] |= (byte)(1 << d | (hit ? 1 << (4 + d) : 0));
         return hit;
+    }
+
+    // 壊れて後から開いた升の縁が海へ向いているか。影の線は人によって先後があるので読まず、升の並びだけで決める:
+    // すぐ隣が海か、同じ向きの後ろに「海とつながっている」と分かっている縁がある (その縁と海の間が開いた)
+    private static bool OpenedSeaEdge(int k, int d)
+    {
+        if (_adopted == null || _adopted[k] == 0) return false;
+        int step = Nx[d] + Ny[d] * _w, x = k % _w, y = k / _w;
+        if (_seaCell[k + step] != 0) return true; // 端の升は開かないので隣はいつも地図の中
+        for (int i = 1; i <= SeaScan; i++)
+        {
+            int cx = x - Nx[d] * i, cy = y - Ny[d] * i;
+            if (cx < 0 || cy < 0 || cx >= _w || cy >= _h) return false;
+            int c = cy * _w + cx;
+            if (_open[c] == 0) return false;
+            if ((_seaCut[c] >> (4 + d) & 1) != 0) return true;
+        }
+        return false;
     }
 
     // 海面が床より上なら、海とつながる縁から水が入る (流れを決める前・升の番号の順)
