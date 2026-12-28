@@ -323,7 +323,7 @@ Among Us と MOD の対応バージョンが合っているか確認してくだ
 
 ## 開発に参加する
 
-役職や設定の足し方は [CONTRIBUTING.md](./CONTRIBUTING.md) にあります。
+役職や設定の足し方は [CONTRIBUTING.md](./CONTRIBUTING.md) にあります。AI を使った開発も推奨しています。使う時は、ライセンスの注意を [AI の利用について](./CONTRIBUTING.md#ai-の利用について)で確認してください。
 
 <details>
 <summary><b>ビルド手順</b></summary>
