@@ -35,7 +35,7 @@ internal static partial class DroneArt
         if (_wreck != null) return;
         _wreck = (_tilt ?? _level).ContinueWith(_ =>
         {
-            for (int s = 0; s < Pieces; s++) Lift[s] = MeasureLift((Shape)(s + 1));
+            for (int s = 0; s < Pieces; s++) { float lift = MeasureLift((Shape)(s + 1)); Lift[s] = lift; }
             Parallel.For(0, Half * Pieces, Cores, i => BakePiece(i % Half, (Shape)(1 + i / Half)));
             Volatile.Write(ref _wreckDone, true);
         });
@@ -227,7 +227,8 @@ internal static partial class DroneArt
         var view = new Posed(u, s);
         var t = Trace(view, s);
         int slot = u * Pieces + (int)s - 1;
-        WPx[slot] = Cut(Compose(view, s, -1, t), WCrop, slot);
+        var cut = Cut(Compose(view, s, -1, t), WCrop, slot);
+        WPx[slot] = cut;
     }
 
     // 置いた形のいちばん低い所から回す中心までの高さ (世界の単位・床に置いた時に原点を持ち上げる分)

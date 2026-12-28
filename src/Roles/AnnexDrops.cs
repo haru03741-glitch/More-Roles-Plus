@@ -74,9 +74,13 @@ internal static unsafe class AnnexDrops
         internal bool Shown;
         internal Texture2D Tex;
         internal SpriteRenderer Sr;
-        internal volatile bool Busy;
-        internal bool Ready;            // 描けた絵がまだ貼られていない
-        internal long Ticks, Runs;
+        // 作業スレッドが書く値: 計算中・描けた絵がまだ貼られていない・かかった時間・回数。
+        // Sheet に書くと、計算の間に GC が動かした時に Android のエミュレーターで消えるので、動かない配列に置く
+        internal readonly long[] Done = GC.AllocateArray<long>(4, true);
+        internal bool Busy { get => Volatile.Read(ref Done[0]) != 0; set => Volatile.Write(ref Done[0], value ? 1 : 0); }
+        internal bool Ready { get => Volatile.Read(ref Done[1]) != 0; set => Volatile.Write(ref Done[1], value ? 1 : 0); }
+        internal long Ticks => Done[2];
+        internal long Runs => Done[3];
     }
 
     private static readonly Dictionary<string, Solid> Solids = new();
@@ -335,6 +339,7 @@ internal static unsafe class AnnexDrops
 
     private static void Work(Sheet o)
     {
+        long[] done = o.Done;
         try
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -346,17 +351,18 @@ internal static unsafe class AnnexDrops
             {
                 var a = new StepArgs { Pos = pos, Vel = vel, N = o.N, Sub = 2 * o.Steps, Dt = StepDt * o.Steps, Spacing = Spacing, Sdf = sdf, Nx = s.Nx, Ny = s.Ny, Nz = s.Nz,
                     Cell = s.Cell, Ox = s.Ox, Oy = s.Oy, Oz = s.Oz, Body = body, BodyN = o.BodyN, Floor = o.Floor, Crowd = crowd, Tmp = tmp, TmpN = o.Tmp.Length, Itmp = it, ItmpN = o.Itmp.Length };
-                _step(&a);
                 var d = new DrawArgs { Pos = pos, Vel = vel, Crowd = crowd, N = o.N, Spacing = Spacing, Depth = depth, W = s.W, H = s.H, Ppu = s.Ppu, Sx = s.Sx, Sy = s.Sy, Tmp = paint, Out = px, Strands = 1 };
                 if (o.K == Kind.Well) { d.Mist = WellMist; d.Strands = WellStrands; d.FadeTop = -WellFade; d.FadeLow = -WellDeep; }
                 else if (o.K == Kind.Splash) d.Strands = 3;
+                // 計算の間に GC が o と s を動かすことがあるので、読むのはここまで
+                _step(&a);
                 _draw(&d);
             }
-            o.Ticks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
-            o.Runs++;
-            o.Ready = true;
+            done[2] += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+            done[3]++;
+            Volatile.Write(ref done[1], 1);
         }
-        finally { o.Busy = false; }
+        finally { Volatile.Write(ref done[0], 0); }
     }
 
     private static void Show(Sheet o)

@@ -242,7 +242,9 @@ internal static partial class DroneArt
         for (int k = 0; k < kinds; k++)
         {
             int slot = (u * Pitches + p) * Kinds + k;
-            Px[slot] = Cut(Compose(view, Shape.Whole, k == Still ? -1 : k, t), Crop, slot);
+            // 書き込み先の配列は計算の後に読む (長い計算の間に GC が動かすと、Android のエミュレーターでは書いた値が消える)
+            var cut = Cut(Compose(view, Shape.Whole, k == Still ? -1 : k, t), Crop, slot);
+            Px[slot] = cut;
         }
         Volatile.Write(ref Ready[u * Pitches + p], 1);
     }

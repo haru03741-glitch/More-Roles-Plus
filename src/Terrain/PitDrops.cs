@@ -26,7 +26,7 @@ internal static unsafe class PitDrops
     private const int Cap = 900;
     private const float MaxPerSec = 620f;
 #endif
-    private const int Near = 32, Hash = 4097;
+    private const int Near = 32, Hash = 4097, MaxPits = 32;
     private const float Unit = Spacing * Spacing * Spacing, SplitTo = 0.16f;
     private const float Weir = 0.35f;                          // 縁を越える勢い (越えた高さの 1.5 乗に掛ける)
     private const int RimN = 9, LipN = 8;                      // 縁ごとの値の数: 表 / 絵へ渡す分
@@ -48,7 +48,7 @@ internal static unsafe class PitDrops
         internal int Bx, By, PostN;               // 底の升
         internal float Bed;
         internal float[] BedZ, BedD, BedQx, BedQy, Eta, Churn, BedTmp;
-        internal volatile bool Fresh;
+        internal bool Fresh, Again;               // 底の水を水位から作り直す印 / その回に使う分
         internal bool Fore, ForeShown, HasFore;
         internal byte[] ForeOut;
         internal Texture2D ForeTex;
@@ -57,8 +57,7 @@ internal static unsafe class PitDrops
         internal float Level, Acc, Flow, Dry, Time;
         internal double Poured = -1.0; // 前に見た、落ちた量の累計 (負 = まだ見ていない)
         internal bool Seen, Shown;
-        internal volatile bool Busy, Ready;
-        internal int N, Steps;
+        internal int Id, N, Steps;
         internal float[] Pos, Vel, Crowd, Skin, Tmp, Age, Paint, Kept, Lip;
         internal int[] Itmp;
         internal byte[] Out;
@@ -88,6 +87,8 @@ internal static unsafe class PitDrops
         public float* Pos; public int N; public float* Lip; public int Lips; public float Rim;
     }
 
+    // 作業スレッドの進み具合 (穴ごと)。穴の物に書くと、計算の間に GC が動かした時に Android のエミュレーターで消えるので、動かない配列に置く
+    private static readonly int[] Busy = Pinned<int>(MaxPits), Drawn = Pinned<int>(MaxPits);
     private static Pit[] _pits = Array.Empty<Pit>();
     private static int _gen = -1;
     private static float _fill;
@@ -126,10 +127,10 @@ internal static unsafe class PitDrops
         if (st == null) return;
         using var r = new BinaryReader(st);
         if (new string(r.ReadChars(4)) != "MRPJ") return;
-        var pits = new Pit[r.ReadUInt16()];
+        var pits = new Pit[Math.Min((int)r.ReadUInt16(), MaxPits)];
         for (int i = 0; i < pits.Length; i++)
         {
-            var p = pits[i] = new Pit { Deep = r.ReadSingle(), Cell = r.ReadSingle(), X0 = r.ReadSingle(), Y0 = r.ReadSingle(), Nx = r.ReadUInt16(), Ny = r.ReadUInt16(), Nz = r.ReadUInt16() };
+            var p = pits[i] = new Pit { Id = i, Deep = r.ReadSingle(), Cell = r.ReadSingle(), X0 = r.ReadSingle(), Y0 = r.ReadSingle(), Nx = r.ReadUInt16(), Ny = r.ReadUInt16(), Nz = r.ReadUInt16() };
             p.Sdf = Pinned<byte>(p.Nx * p.Ny * p.Nz);
             Fill(st, p.Sdf);
             p.Ppu = r.ReadSingle(); p.Sx = r.ReadSingle(); p.Sy = r.ReadSingle(); p.W = r.ReadUInt16(); p.H = r.ReadUInt16();
@@ -325,7 +326,7 @@ internal static unsafe class PitDrops
             p.Level = WaterSim.PitLevel(i);
             Drop(p);
             p.Fresh = true;
-            if (!p.Busy) p.N = 0;
+            if (Volatile.Read(ref Busy[p.Id]) == 0) p.N = 0;
         }
     }
 
@@ -344,8 +345,8 @@ internal static unsafe class PitDrops
 
     private static void Run(Pit p, float dt)
     {
-        if (p.Busy) { p.Acc = FxMath.Min(p.Acc + dt, StepDt * 3f); return; }
-        if (p.Ready) Show(p);
+        if (Volatile.Read(ref Busy[p.Id]) != 0) { p.Acc = FxMath.Min(p.Acc + dt, StepDt * 3f); return; }
+        if (Drawn[p.Id] != 0) Show(p);
         if (!p.Seen)
         {
             p.N = 0; p.Acc = 0f; p.Dry = 0f; p.Fresh = true;
@@ -363,7 +364,9 @@ internal static unsafe class PitDrops
         p.Time += steps * StepDt;
         Settle(p, steps * StepDt);
         Emit(p);
-        p.Busy = true;
+        p.Again = p.Fresh;
+        p.Fresh = false;
+        Volatile.Write(ref Busy[p.Id], 1);
         ThreadPool.UnsafeQueueUserWorkItem(static s => Work(s), p, false);
     }
 
@@ -529,6 +532,7 @@ internal static unsafe class PitDrops
 
     private static void Work(Pit p)
     {
+        int id = p.Id;
         try
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -538,33 +542,32 @@ internal static unsafe class PitDrops
             fixed (short* hit = p.Hit, top = p.Top)
             fixed (byte* sdf = p.Sdf, px = p.Out, fore = p.ForeOut, stain = p.Stain)
             {
+                // 計算の間に GC が p を動かすことがあるので、p を読むのは計算の前まで
                 var a = new AnnexDrops.StepArgs { Pos = pos, Vel = vel, N = p.N, Sub = 2 * p.Steps, Dt = StepDt * p.Steps, Spacing = Spacing, Sdf = sdf, Nx = p.Nx, Ny = p.Ny, Nz = p.Nz,
                     Cell = p.Cell, Ox = p.X0, Oy = p.Y0, Oz = 0f, Body = posts, BodyN = p.PostN, Floor = p.Level, Crowd = crowd, Tmp = tmp, TmpN = p.Tmp.Length, Itmp = it, ItmpN = p.Itmp.Length,
                     Cling = Cling, Drag = Drag, Cohere = Cohere, Skin = skin };
-                if (p.N > 0) _step(&a);
-                bool fresh = p.Fresh;
-                p.Fresh = false; // 計算の間に付いた印は次の回へ残す
                 var f = new FlowArgs { Bed = bed, Depth = bd, Qx = qx, Qy = qy, Eta = eta, Churn = churn, Tmp = bt, Nx = p.Bx, Ny = p.By, Cell = p.Bed, Ox = p.X0, Oy = p.Y0,
-                    Level = p.Level, Dt = StepDt * p.Steps, Steps = 4 * p.Steps, Fresh = fresh ? 1 : 0, Pos = pos, N = p.N, Lip = lip, Lips = p.Head.Length, Rim = p.Deep };
-                _flow(&f);
+                    Level = p.Level, Dt = StepDt * p.Steps, Steps = 4 * p.Steps, Fresh = p.Again ? 1 : 0, Pos = pos, N = p.N, Lip = lip, Lips = p.Head.Length, Rim = p.Deep };
                 int m = p.W * p.H;
                 var d = new PitArgs { Pos = pos, Vel = vel, Crowd = crowd, Skin = skin, N = p.N, Spacing = Spacing, W = p.W, H = p.H, Ppu = p.Ppu, Sx = p.Sx, Sy = p.Sy + p.Deep * Rise,
                     Level = p.Level, Time = p.Time, Hit = hit, Top = top, Film = kept, Wet = kept + m, Foam = kept + m * 2, Thick = paint, White = paint + m, Tmp = paint + m * 2, Deep = p.Deep, Lip = lip, Lips = p.Head.Length, Out = px,
                     Front = p.Fore ? fore : null, Eta = eta, Churn = churn, Bw = p.Bx, Bh = p.By, Cell = p.Bed, Bx = p.X0, By = p.Y0, Stain = stain };
+                if (a.N > 0) _step(&a);
+                _flow(&f);
                 _draw(&d);
             }
             long t = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
             Interlocked.Add(ref _ticks, t); Interlocked.Increment(ref _runs);
             if (t > _worst) _worst = t;
-            p.Ready = true;
+            Volatile.Write(ref Drawn[id], 1);
         }
         catch (Exception e) { Plugin.Logger.LogError($"[PitDrops] {e}"); }
-        finally { p.Busy = false; }
+        finally { Volatile.Write(ref Busy[id], 0); }
     }
 
     private static void Show(Pit p)
     {
-        p.Ready = false;
+        Drawn[p.Id] = 0;
         if (!p.Tex || !p.Sr || !p.Seen) return;
         fixed (byte* b = p.Out) p.Tex.LoadRawTextureData((IntPtr)b, p.Out.Length);
         p.Tex.Apply(false, false);
@@ -615,7 +618,8 @@ internal static unsafe class PitDrops
         foreach (var p in _pits)
         {
             // 作業スレッドが配列を触り終わるまで待つ (1 回は数 ms)
-            while (p.Busy) Thread.Yield();
+            while (Volatile.Read(ref Busy[p.Id]) != 0) Thread.Yield();
+            Drawn[p.Id] = 0;
             if (p.Sp) UnityEngine.Object.Destroy(p.Sp);
             if (p.Sr) UnityEngine.Object.Destroy(p.Sr.gameObject);
             if (p.Tex) UnityEngine.Object.Destroy(p.Tex);

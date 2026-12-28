@@ -33,6 +33,7 @@ internal static unsafe class Preload
     private static readonly Queue<Item> Wait = new();   // 裏の作業が取る
     private static readonly Queue<Item> Uses = new();   // 主スレッドが受け取る (頼んだ順)
     private static bool _running;
+    private static Item _now;                           // 裏の作業が展開している物。長い展開の間に GC が動かしても見失わないように、終わったらここから読み直す
     private static int _native;                         // 0 = まだ・1 = 使える・2 = 使えない
     private static delegate* unmanaged[Cdecl]<byte*, int, int*, int*, byte*> _decode;
     private static delegate* unmanaged[Cdecl]<byte*, void> _free;
@@ -91,40 +92,45 @@ internal static unsafe class Preload
                     it = Wait.Dequeue();
                 } while (it.Taken);
                 it.State = 1;
+                _now = it;
             }
-            try { Decode(it); }
-            catch { it.P = IntPtr.Zero; } // 受け取る側がその場で読み直して理由を書く
+            (IntPtr p, int w, int h) got = default;
+            try { got = Decode(it.Res, it.Sound); }
+            catch { got = default; } // 受け取る側がその場で読み直して理由を書く
             lock (Gate)
             {
+                it = _now;
+                _now = null;
+                it.P = got.p; it.W = got.w; it.H = got.h;
                 it.State = 2;
                 Monitor.PulseAll(Gate);
             }
         }
     }
 
-    private static void Decode(Item it)
+    private static (IntPtr p, int w, int h) Decode(string res, bool sound)
     {
-        using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(it.Res);
-        if (s == null) return;
+        using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(res);
+        if (s == null) return default;
         using var ms = new MemoryStream((int)s.Length);
         s.CopyTo(ms);
         byte[] b = ms.GetBuffer(); // 長さちょうどで作ってある
         int w = 0, h = 0;
+        IntPtr made;
         fixed (byte* p = b)
         {
-            if (!it.Sound) it.P = (IntPtr)_decode(p, b.Length, &w, &h);
+            if (!sound) made = (IntPtr)_decode(p, b.Length, &w, &h);
             else
             {
                 w = MrpNative.SfxInfo(p, b.Length, &h);
-                if (w <= 0 || h < 1) return;
+                if (w <= 0 || h < 1) return default;
                 var o = (float*)NativeMemory.Alloc((nuint)w * (nuint)h, sizeof(float));
                 w = MrpNative.SfxUnpack(p, b.Length, o, w);
-                if (w <= 0) { NativeMemory.Free(o); return; }
-                it.P = (IntPtr)o;
+                if (w <= 0) { NativeMemory.Free(o); return default; }
+                made = (IntPtr)o;
             }
         }
-        it.W = w;
-        it.H = h;
+        return (made, w, h);
     }
 
     // 展開済みの中身を受け取る (使い終わったら Free)。頼んでいない・まだ始まっていない・読めなかった時は null (呼ぶ側がその場で読む)。
