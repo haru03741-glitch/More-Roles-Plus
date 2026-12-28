@@ -49,6 +49,10 @@ internal static partial class WaterSim
     private const sbyte VoidLevel = -2;              // 奈落 (落ちた水は消える)
     // 縁の先の低い床を探す距離 (升)。真上から斜めに見ているので、南 (−y) の崖は面が長く見える
     private static readonly int[] FallScan = { 8, 8, 4, 24 };
+    private static int _farFall;             // いちばん下まで落ちる縁の長さ (升・作った時に測る)
+    private const int DeepScan = 40;          // 横を向いた崖の足もとを探す下の限り (升・C++ の fall_ray と同じ)
+    // 床が変わった時に、そこへ落ちる縁まで引き直す範囲。崖の足もとまで長く落ちる縁のあるマップでは、壊した後にもっと長い縁ができることがある
+    private static int LinkReach => (_farFall > FallScan[3] ? DeepScan : FallScan[3]) + 1;
     private const int SideScan = 16;          // 横を向いた崖の下の床を、外へ何列まで探すか
     private const float SideVoidOut = 0.7f;   // 横の縁から奈落へ落ちる水の、絵の上で外へ出る距離
     private const int ShadowMask = (1 << 10) | (1 << 11) | (1 << 13); // 視界を遮る層 (本編の Constants.ShadowMask と同じ)
@@ -351,7 +355,7 @@ internal static partial class WaterSim
     // 壊れた所の升と落ちる縁を作り直す (StepOnce の出来事と同じ範囲)
     private static void Reshape(int cx, int cy, int r)
     {
-        int reach = r + FallScan[3] + 1;
+        int reach = r + LinkReach;
         Rebuild(cx - r, cy - r, cx + r, cy + r);
         Links(cx - reach, cy - reach, cx + reach, cy + reach);
     }
@@ -953,6 +957,7 @@ internal static partial class WaterSim
         bool zray = ZFlow;
         if (full)
         {
+            _farFall = 0;
             ListLadders(ship);
             ZBegin();
             ShadowMemo.Clear();
@@ -1067,6 +1072,7 @@ internal static partial class WaterSim
         _fallMask[k] |= (byte)(1 << d);
         if (why == "glass") { _lipMask[k] |= (byte)(1 << d); _lipH[EdgeKey(k, d)] = (short)(_glass.Height * Full); }
         else if (PlatformRimAt(k, to)) { _lipMask[k] |= (byte)(1 << d); _lipH[EdgeKey(k, d)] = PlatformRim; }
+        if (full) _farFall = Math.Max(_farFall, dist);
         FallTo[k * 4 + d] = (to, 3 + 2 * ISqrt(dist));
         EdgeBarrier(x, y, d, k);
     }
@@ -1520,7 +1526,7 @@ internal static partial class WaterSim
             if (p.Unleak) { Sources.Remove(p.Src); continue; }
             if (p.Inflow) { Inflows.Add(new Inflow { K = p.Cy * _w + p.Cx, End = p.Sr > 0 ? p.Tick + p.Sr : 0, Rate = p.Sp }); continue; }
             if (p.Push) { Push(p.Sx, p.Sy, p.Sr, p.Sp, p.Bx, p.By, p.Seed); continue; }
-            int reach = p.R + FallScan[3] + 1;
+            int reach = p.R + LinkReach;
             SnapLips(p.Cx - reach, p.Cy - reach, p.Cx + reach, p.Cy + reach);
             Rebuild(p.Cx - p.R, p.Cy - p.R, p.Cx + p.R, p.Cy + p.R);
             Links(p.Cx - reach, p.Cy - reach, p.Cx + reach, p.Cy + reach);

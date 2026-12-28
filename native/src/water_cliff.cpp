@@ -29,6 +29,7 @@ struct CliffArgs
 
 static const float Squash = 0.58f, Rise = 0.81462f, DepthFull = 0.8f;
 static const float FadeLen = 2.2f;      // 下に床の無い所で水が薄れていく長さ (単位)
+static const float EndFade = 0.45f;     // 面の左右の端で濡れた色が薄れる幅 (単位)
 static const float LipOver = 7.0f;      // 垂れる帯を台地の水面へかぶせる画素 (水面の縁の線を隠す)
 
 static inline float minf(float a, float b) { return a < b ? a : b; }
@@ -141,7 +142,7 @@ MRP_API void mrp_cliff_draw(CliffArgs* a)
         a->wet[k] = wet;
         uint8_t* o = a->out + k * 4;
         const float fade = a->cut[x] < 0.0f ? clamp01(((float)y + a->cut[x]) / (FadeLen * ppu)) : 1.0f;
-        wet *= fade;
+        wet *= fade * clamp01(minf((float)x + 0.5f, (float)(w - x) - 0.5f) / (EndFade * ppu)); // 面の左右の端で、濡れた色が縦に切れないように
         if (f < 0.012f && t < 0.02f && foam < 0.02f && lip < 0.01f) { o[0] = o[1] = o[3] = 0; o[2] = (uint8_t)(wet * 255.0f); continue; }
         float gx = (a->film[x < c1 - 1 ? k + 1 : k] - a->film[x > c0 ? k - 1 : k]) * 1.6f;
         float cf = 1.0f - expf(-f * 1.7f), ct = 1.0f - expf(-t * 1.6f), cm = clamp01(foam * 1.1f);

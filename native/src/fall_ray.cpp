@@ -21,6 +21,9 @@ struct FallRayArgs
 enum { RScan, RBorder, RDoor, RProp, RFall, RSame, RNoLevel, RAir, RWall, RSide, RAirSide };
 
 static const int NoLevel = -128, VoidLevel = -2, StepHeight = 1024 / 4;
+static const int CellZ = 1024 / 4;     // 升 1 つの長さ (高さの単位)
+static const int ShortFall = 1024;     // 着いた所が落差よりこれだけ手前に見えていたら、足もとを探し直す
+static const int DeepScan = 40;        // 足もとを探す下の限り (升)
 static const int32_t NoTo = INT32_MIN, NoZ = INT32_MIN;
 static const int Nx[4] = { 1, -1, 0, 0 }, Ny[4] = { 0, 0, 1, -1 };
 
@@ -81,7 +84,34 @@ static void side_air(const FallRayArgs* a, int x, int y, int d, int k, int& to, 
     if (to == NoTo && faceBest != INT32_MAX) { to = -1; dist = faceDist; tx = faceX; ty = faceY; }
 }
 
-static int target(const FallRayArgs* a, int k, int d, int& to, int& dist, int& tx, int& ty)
+// 横を向いた崖の、下の床までの落差を床の高さで確かめて探す。画面では落差のぶん下にずれて見えるので、
+// 落差より手前に見えている低い床は崖の足もとではなく、奥の別の床。それを飛ばして、落差のぶん下がった所から先で
+// 最初に着く床を、縁に近い列から探す (崖のくぼみを伝ってふもとまで下りる分だけ、落差より先も見る)。見つからなければ −2・
+// 先に同じ高さの床へ下りたら −1 (台地の中の出っ張った物の横で、崖ではない)
+static int side_foot(const FallRayArgs* a, int x, int y, int d, int k, int32_t zk, int& tx, int& ty)
+{
+    const int w = a->w;
+    for (int i = 1; i <= a->sideScan; i++)
+    {
+        int cx = x + Nx[d] * i;
+        if (cx < 1 || cx >= w - 1) break;
+        for (int j = 0; j <= DeepScan && y - j >= 1; j++)
+        {
+            int c = (y - j) * w + cx;
+            if (a->door[c] != 0 || a->lvl[c] == VoidLevel) break;
+            if (a->open[c] == 0) continue;
+            int32_t zc = base_z(a, c);
+            if (zc != NoZ && zc >= zk) return -1;
+            if (zc == NoZ) break;
+            if ((j + 1) * CellZ < zk - zc) continue;
+            tx = cx; ty = y - j;
+            return j;
+        }
+    }
+    return -2;
+}
+
+static int target_near(const FallRayArgs* a, int k, int d, int& to, int& dist, int& tx, int& ty)
 {
     const int w = a->w, h = a->h;
     int x = k % w, y = k / w;
@@ -125,6 +155,20 @@ static int target(const FallRayArgs* a, int k, int d, int& to, int& dist, int& t
     if (to >= 0) return RSide;
     if (to == -1) return RAirSide;
     return seen ? RSame : walled ? RWall : RScan;
+}
+
+static int target(const FallRayArgs* a, int k, int d, int& to, int& dist, int& tx, int& ty)
+{
+    int why = target_near(a, k, d, to, dist, tx, ty);
+    if (!a->useZ || Nx[d] == 0 || to < 0) return why;
+    int32_t zk = base_z(a, k), zc = base_z(a, to);
+    int x = k % a->w, y = k / a->w;
+    if (zk == NoZ || zc == NoZ || zk - zc - (y - to / a->w) * CellZ < ShortFall) return why;
+    int fx, fy, j = side_foot(a, x, y, d, k, zk, fx, fy);
+    if (j == -2) return why;
+    if (j == -1) { to = NoTo; return RSame; }
+    to = fy * a->w + fx; dist = j; tx = fx; ty = fy;
+    return RSide;
 }
 
 MRP_API void mrp_fall_ray(FallRayArgs* a)

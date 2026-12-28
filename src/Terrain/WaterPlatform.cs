@@ -324,7 +324,7 @@ internal static partial class WaterSim
         int x0 = _pfX0 + Math.Min(Math.Max(old, 0), off), x1 = _pfX0 + Math.Max(old, off) + _pfW - 1;
         Rebuild(x0 - 1, _pfY0 - 1, x1 + 1, _pfY0 + _pfH);
         if (!links) return;
-        int reach = FallScan[3] + 1;
+        int reach = LinkReach;
         Links(x0 - reach, _pfY0 - reach, x1 + reach, _pfY0 + _pfH - 1 + reach);
         WaterArt.FloorChanged(Rect.MinMaxRect(_org.x + (x0 - 1) * _cell, _org.y + (_pfY0 - 1) * _cell,
                                               _org.x + (x1 + 2) * _cell, _org.y + (_pfY0 + _pfH + 1) * _cell));
