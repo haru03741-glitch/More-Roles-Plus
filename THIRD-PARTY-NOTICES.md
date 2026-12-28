@@ -2,10 +2,10 @@
 
 More Roles Plus itself is licensed under the GNU General Public License v3.0 (see [`LICENSE`](./LICENSE)).
 The components listed below are the work of other authors and keep their own licenses.
-Source ported from other mods is credited in the [README credits](./README.md#クレジット).
+Source ported from other mods is credited in the [credits](./CREDITS.md).
 
 More Roles Plus 本体は GPL-3.0 です ([`LICENSE`](./LICENSE))。以下は別の作者による著作物で、
-それぞれのライセンスに従います。他の mod から移植したコードは [README のクレジット](./README.md#クレジット) に載せています。
+それぞれのライセンスに従います。他の mod から移植したコードは [CREDITS.md](./CREDITS.md) に載せています。
 
 | Component | Author / Project | License | Where |
 |---|---|---|---|

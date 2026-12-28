@@ -1,57 +1,275 @@
-# More Roles Plus
+<div align="center">
 
-**Among Us をもっと深く、もっとエキサイティングに。**
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset=".github/readme/hero-still.jpg">
+  <img src=".github/readme/hero.webp" width="100%" alt="More Roles Plus - この船は、壊れる。">
+</picture>
 
-新たなカスタム役職と戦術を追加する、PC・Android 両対応の多機能MODです。
+<h3>壁は崩れ、水は流れ込み、葬式から化物が現れる。<br>Among Us に 70 種類の役職とアドオン、そして壊れる船を足す MOD です。</h3>
 
----
+<a href="https://github.com/haru03741-glitch/More-Roles-Plus/releases/latest/download/MoreRolesPlusInstaller.exe"><img src=".github/readme/button-windows.png" width="390" alt="Windows 版のインストーラーをダウンロード"></a>
+<a href="https://github.com/haru03741-glitch/More-Roles-Plus/releases/latest"><img src=".github/readme/button-android.png" width="390" alt="Android 版の APK がある最新リリースを開く"></a>
 
-## 🌟 概要 (Overview)
+[![最新リリース](https://img.shields.io/github/v/release/haru03741-glitch/More-Roles-Plus?label=%E6%9C%80%E6%96%B0%E7%89%88&color=ff6a3d)](https://github.com/haru03741-glitch/More-Roles-Plus/releases/latest)
+[![ライセンス](https://img.shields.io/badge/license-GPL--3.0-4a8cff)](./LICENSE)
 
-**More Roles Plus** は、人気ゲーム『Among Us』に独自のカスタム役職やルールを追加し、より高度な駆け引きと新しいゲーム体験を提供するMODです。
+[できること](#できること) ・ [シーズン 1](#シーズン-1魔界) ・ [役職](#役職) ・ [インストール](#インストール) ・ [よくある質問](#よくある質問)
 
-※こちらのMODはAmongus公式(Innersloth)は全く関係ないのでバグなどの報告をAmongUs公式にしないでください
+</div>
 
-PC環境（Windows）はもちろんのこと、**Android端末向けの専用ランチャーアプリ**も同梱・サポートしているため、スマートフォンからでも簡単に導入してマルチプレイをお楽しみいただけます。
+> [!IMPORTANT]
+> 部屋に入る全員が、同じバージョンの More Roles Plus をインストールしている必要があります。
 
----
+## できること
 
-## ✨ 主な特徴 (Features)
+<table>
+<tr>
+<td valign="top" width="50%"><img src=".github/readme/break.webp" width="400" alt="船が壊れる"><br><b>船が壊れる</b><br>壁は爆発やハンマーで崩れ、そのまま通り道になります。外壁に穴が開くと、近くの人は船外へ吸い出されます。</td>
+<td valign="top" width="50%"><img src=".github/readme/flood.webp" width="400" alt="水が流れ込む"><br><b>水が流れ込む</b><br>水は床を伝って広がり、部屋に溜まります。深い所に長くいると溺れます。</td>
+</tr>
+<tr>
+<td valign="top" width="50%"><img src=".github/readme/samurai.webp" width="400" alt="刀で斬り合う"><br><b>刀で斬り合う</b><br>画面をなぞった向きに、サムライが刀を振ります。戦える相手に当たると、体力を削り合う斬り合いになります。</td>
+<td valign="top" width="50%"><img src=".github/readme/rewind.webp" width="400" alt="時間が戻る"><br><b>時間が戻る</b><br>クロノリバースは、船全体を数秒前へ巻き戻します。その間に倒された人も生き返ります。</td>
+</tr>
+</table>
 
-* **🎭 多彩なオリジナル役職**
-  クルーメイトやインポスターに加えて、独自の勝利条件を持つ第三陣営などの魅力的なカスタム役職を多数追加。
-* **📱 PC & Android 完全対応**
-  PC（Steam / Epic Games）だけでなく、専用ランチャーアプリを使用することでAndroid端末でも快適に動作します。
-* **🚀 簡単セットアップ**
-  初心者でも迷うことなくスムーズに導入できるよう、シンプルな手順で設計されています。
-* **🔓 オープンソース**
-  GPL-3.0 ライセンスに基づき、透明性が高くコミュニティに開かれた開発を行っています。
+## シーズン 1「魔界」
 
----
+<img src=".github/readme/season1.jpg" width="100%" alt="More Roles Plus シーズン 1 魔界">
 
-## 📱 動作環境 (Requirements)
+インポスターの納棺師は、キルの代わりに人を生贄として囚え、葬儀場で儀式を始めます。止められなければ納棺師は巨大な花の化物になり、クルーは船に乗り込んで赤い街の空で迎え撃ちます。
 
-| プラットフォーム | 動作要件 / 備考 |
+<table>
+<tr>
+<td valign="top" width="50%"><img src=".github/readme/funeral.webp" width="400" alt="船の中で葬式が始まる"><br><b>船の中で葬式が始まる</b><br>儀式が成る前に会場へ潜り込み、納棺師を引き剥がせば止められます。</td>
+<td valign="top" width="50%"><img src=".github/readme/battle.webp" width="400" alt="3D の空で化物と戦う"><br><b>3D の空で化物と戦う</b><br>マップが赤い街に変わり、残ったクルーが操縦席に着いて化物を退けます。</td>
+</tr>
+</table>
+
+## 役職
+
+クルー、インポスター、第三陣営の役職と、役職に重ねて付くアドオンを合わせて 70 種類あります。まずは特徴のある 9 つを紹介します。
+
+<table>
+<tr>
+<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_Samurai.jpg" width="270" alt="サムライ"><br><b>サムライ</b><br><sub>刀を振って斬る第三陣営です。</sub></td>
+<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_Abyss.jpg" width="270" alt="納棺師"><br><b>納棺師</b><br><sub>キルの代わりに、近くの人を生贄として囚えるインポスターです。</sub></td>
+<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_Rewinder.jpg" width="270" alt="クロノリバース"><br><b>クロノリバース</b><br><sub>船の時間を数秒前まで巻き戻せるクルーです。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_RocketLauncher.jpg" width="270" alt="ロケットランチャー"><br><b>ロケットランチャー</b><br><sub>クルーを掴んで撃ち出し、当たった所で爆発させるインポスターです。</sub></td>
+<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_Architect.jpg" width="270" alt="フォートレスメイカー"><br><b>フォートレスメイカー</b><br><sub>設計図に線を引いて、船に壁を建てられるインポスターです。</sub></td>
+<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_Demolisher.jpg" width="270" alt="デモリッシャー"><br><b>デモリッシャー</b><br><sub>壁を壊して、船に新しい道を作れるクルーです。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_RemoteController.jpg" width="270" alt="リモコン"><br><b>リモコン</b><br><sub>クルーを操作して歩かせ、その人の手でキルさせるインポスターです。</sub></td>
+<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_Nova.jpg" width="270" alt="ノヴァ"><br><b>ノヴァ</b><br><sub>力を溜めてから、まっすぐな光線で人を倒せるインポスターです。</sub></td>
+<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_Spectre.jpg" width="270" alt="妖狐"><br><b>妖狐</b><br><sub>最後まで生き残ると他の勝利を乗っ取る第三陣営です。</sub></td>
+</tr>
+</table>
+
+すべての役職は、陣営ごとに開いて見られます。
+
+<details>
+<summary><b>クルー (19)</b></summary>
+<br>
+
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Alchemist.jpg" width="200" alt="アルケミスト"><br><b>アルケミスト</b><br><sub>死体を錬金弾に変えて会議で人を撃ち抜き、瓦礫を鉄板に変えて壁の穴をふさげるクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Bakery.jpg" width="200" alt="パン屋"><br><b>パン屋</b><br><sub>近くの人にパンを渡せるクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Comet.jpg" width="200" alt="コメット"><br><b>コメット</b><br><sub>透明になって速く走れるクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Demolisher.jpg" width="200" alt="デモリッシャー"><br><b>デモリッシャー</b><br><sub>壁を壊して、船に新しい道を作れるクルーです。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Doppelganger.jpg" width="200" alt="ドッペルゲンガー"><br><b>ドッペルゲンガー</b><br><sub>自分そっくりの幻影を生み出し、動かしたり居場所を入れ替えたりできるクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Guardian.jpg" width="200" alt="守護者"><br><b>守護者</b><br><sub>会議で選んだ人を守り、その人がキルされそうになると身代わりに死ぬクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Lighter.jpg" width="200" alt="ライター"><br><b>ライター</b><br><sub>懐中電灯で照らすクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Mayor.jpg" width="200" alt="メイヤー"><br><b>メイヤー</b><br><sub>会議でほかの人より多くの票を入れられるクルーです。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_NiceGuesser.jpg" width="200" alt="ナイスゲッサー"><br><b>ナイスゲッサー</b><br><sub>会議中に役職を当てて撃てるクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Phosphorus.jpg" width="200" alt="ホスフォラス"><br><b>ホスフォラス</b><br><sub>ランタンを置いて、周りを照らせるクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Polaris.jpg" width="200" alt="ポラリス"><br><b>ポラリス</b><br><sub>誰でも倒せるキルと、死体から死者の役職を読む「幻視」を持つクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_PortalMaker.jpg" width="200" alt="ポータルメーカー"><br><b>ポータルメーカー</b><br><sub>離れた 2 か所をポータルでつなげるクルーです。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Rewinder.jpg" width="200" alt="クロノリバース"><br><b>クロノリバース</b><br><sub>船の時間を数秒前まで巻き戻せるクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Seer.jpg" width="200" alt="霊媒師"><br><b>霊媒師</b><br><sub>誰かが死ぬと画面が光り、死んだ場所に魂が見えるクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Shaman.jpg" width="200" alt="シャーマン"><br><b>シャーマン</b><br><sub>矢印の部屋で「降霊術」を行うと、次の会議に生きているクルー以外の人数が分かるクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Sheriff.jpg" width="200" alt="シェリフ"><br><b>シェリフ</b><br><sub>「執行」で近くの人を倒せるクルーです。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Sonar.jpg" width="200" alt="ソナー"><br><b>ソナー</b><br><sub>自分にだけ見えるアンテナを置くクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Ubiquitous.jpg" width="200" alt="ユビキタス"><br><b>ユビキタス</b><br><sub>ドローンを飛ばして見張り、ドアを開けられるクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Waraningyou.jpg" width="200" alt="わら人形"><br><b>わら人形</b><br><sub>会議で自分に入った票を貯めるクルーです。</sub></td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>インポスター (18)</b></summary>
+<br>
+
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Abyss.jpg" width="200" alt="納棺師"><br><b>納棺師</b><br><sub>キルの代わりに、近くの人を生贄として囚えるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Architect.jpg" width="200" alt="フォートレスメイカー"><br><b>フォートレスメイカー</b><br><sub>設計図に線を引いて、船に壁を建てられるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Camouflager.jpg" width="200" alt="カモフラージャー"><br><b>カモフラージャー</b><br><sub>しばらく全員の見た目を自分と同じにできるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Eclipse.jpg" width="200" alt="エクリプス"><br><b>エクリプス</b><br><sub>印の場所へ隕石を落とし、まわりの人をまとめて倒せるインポスターです。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_EvilGuesser.jpg" width="200" alt="イビルゲッサー"><br><b>イビルゲッサー</b><br><sub>会議中に役職を当てて撃てるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Kunoichi.jpg" width="200" alt="クノイチ"><br><b>クノイチ</b><br><sub>クナイを投げて当てるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Magician.jpg" width="200" alt="マジシャン"><br><b>マジシャン</b><br><sub>「マジック」で生きている全員の位置を無作為に入れ替えるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Mushroomer.jpg" width="200" alt="マッシュルーマー"><br><b>マッシュルーマー</b><br><sub>キノコを植え、船中のキノコから一斉に胞子を出させるインポスターです。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_NekoKabocha.jpg" width="200" alt="ネコカボチャ"><br><b>ネコカボチャ</b><br><sub>自分を倒した人を道連れにするインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Nova.jpg" width="200" alt="ノヴァ"><br><b>ノヴァ</b><br><sub>力を溜めてから、まっすぐな光線で人を倒せるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Proxy.jpg" width="200" alt="プロキシ"><br><b>プロキシ</b><br><sub>試合が始まると別のクルー 1 人がモニター になるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Pusher.jpg" width="200" alt="突き落と師"><br><b>突き落と師</b><br><sub>船の縁やはしごの上に立っている人を突き落とすインポスターです。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_RemoteController.jpg" width="200" alt="リモコン"><br><b>リモコン</b><br><sub>クルーを操作して歩かせ、その人の手でキルさせるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_RocketLauncher.jpg" width="200" alt="ロケットランチャー"><br><b>ロケットランチャー</b><br><sub>クルーを掴んで撃ち出し、当たった所で爆発させるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_SerialKiller.jpg" width="200" alt="シリアルキラー"><br><b>シリアルキラー</b><br><sub>最初のキルの後、決めた時間の内にキルし続けないと死ぬインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_TriggerHappy.jpg" width="200" alt="トリガーハッピー"><br><b>トリガーハッピー</b><br><sub>しばらく機関銃を乱射し、同じ人に決まった数の弾を当てて倒すインポスターです。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Voyager.jpg" width="200" alt="ボイジャー"><br><b>ボイジャー</b><br><sub>「潜伏」でインポスター以外から見えなくなるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Witch.jpg" width="200" alt="ウィッチ"><br><b>ウィッチ</b><br><sub>近くの人に魔術をかけ続けるインポスターです。</sub></td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>マッドメイト (2)</b></summary>
+<br>
+
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Madmate.jpg" width="200" alt="マッドメイト"><br><b>マッドメイト</b><br><sub>クルーの姿のまま、インポスターの味方をする役職です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Monitor.jpg" width="200" alt="モニター"><br><b>モニター</b><br><sub>プロキシの相方のマッドメイトです。</sub></td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>第三陣営とその仲間 (19)</b></summary>
+<br>
+
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Amnesia.jpg" width="200" alt="アムネシア"><br><b>アムネシア</b><br><sub>死体を通報すると、その死体の役職になる第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Anchor.jpg" width="200" alt="アンカー"><br><b>アンカー</b><br><sub>アンカーを置いていく第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Arsonist.jpg" width="200" alt="アーソニスト"><br><b>アーソニスト</b><br><sub>全員にオイルを塗ってから燃やすと勝つ第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_FakeJester.jpg" width="200" alt="フェイクジェスター"><br><b>フェイクジェスター</b><br><sub>自分を道化だと思い込んでいる第三陣営です。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Jackal.jpg" width="200" alt="ジャッカル"><br><b>ジャッカル</b><br><sub>キルでき、1 度だけ仲間を作れる第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_JackalFriends.jpg" width="200" alt="ジャッカルフレンズ"><br><b>ジャッカルフレンズ</b><br><sub>ジャッカルの仲間の種類が「ジャッカルフレンズ」の時に、ジャッカルに仲間にされた人です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Jester.jpg" width="200" alt="道化"><br><b>道化</b><br><sub>会議で追放されると勝つ第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Null.jpg" width="200" alt="ヌル"><br><b>ヌル</b><br><sub>誰かのそばにいた時間と、ひとりきりでいた時間を溜めて生き残ると勝つ第三陣営です。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Raccoon.jpg" width="200" alt="アライグマ"><br><b>アライグマ</b><br><sub>キルボタンで人を「掴む」第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_RaccoonChild.jpg" width="200" alt="アライグマの子"><br><b>アライグマの子</b><br><sub>アライグマに作られた子です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Samurai.jpg" width="200" alt="サムライ"><br><b>サムライ</b><br><sub>刀を振って斬る第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Scarlet.jpg" width="200" alt="スカーレット"><br><b>スカーレット</b><br><sub>本命とともに勝利を目指す第三陣営です。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Sidekick.jpg" width="200" alt="サイドキック"><br><b>サイドキック</b><br><sub>ジャッカルに仲間にされた第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_SpectreFollower.jpg" width="200" alt="子狐"><br><b>子狐</b><br><sub>妖狐の仲間です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_SpectreImmoralist.jpg" width="200" alt="背徳者"><br><b>背徳者</b><br><sub>妖狐の仲間です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Spectre.jpg" width="200" alt="妖狐"><br><b>妖狐</b><br><sub>最後まで生き残ると他の勝利を乗っ取る第三陣営です。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Survivor.jpg" width="200" alt="生存者"><br><b>生存者</b><br><sub>最後まで生き残れば勝てる第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Tuna.jpg" width="200" alt="マグロ"><br><b>マグロ</b><br><sub>止まっていると死んでしまう第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Vulture.jpg" width="200" alt="ヴァルチャー"><br><b>ヴァルチャー</b><br><sub>死体を食べて消せる第三陣営です。</sub></td>
+</tr>
+</table>
+
+</details>
+
+<details>
+<summary><b>アドオンと幽霊役職 (12)</b></summary>
+<br>
+
+<table>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Autopsy.jpg" width="200" alt="オートプシー"><br><b>オートプシー</b><br><sub>死んだ人の死因が会議の名札に出るアドオンです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Baiting.jpg" width="200" alt="ベイティング"><br><b>ベイティング</b><br><sub>倒されると、倒した人が少し後にその死体を通報してしまうアドオンです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_ChickenMod.jpg" width="200" alt="チキン"><br><b>チキン</b><br><sub>ベント・はしご・ジップライン・昇降機・ドアの画面が怖く、近づくと決めた確率で死ぬアドオンです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Egoist.jpg" width="200" alt="エゴイスト"><br><b>エゴイスト</b><br><sub>クルーが負ければ勝ち、クルーが勝つと負けるアドオンです。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Hawkeye.jpg" width="200" alt="鷹の目"><br><b>鷹の目</b><br><sub>「鷹の目」ボタンを押すと、少しの間だけ視界が広くなるアドオンです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Invisible.jpg" width="200" alt="インビジブル"><br><b>インビジブル</b><br><sub>いつもインポスター以外から見えないアドオンです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Lovers.jpg" width="200" alt="ラバーズ"><br><b>ラバーズ</b><br><sub>2 人 1 組で付くアドオンです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Quickhands.jpg" width="200" alt="早業"><br><b>早業</b><br><sub>キルのクールダウンが短くなるアドオンです。</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_TunaMod.jpg" width="200" alt="マグロ"><br><b>マグロ</b><br><sub>止まっていると死ぬアドオンです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Visor.jpg" width="200" alt="バイザー"><br><b>バイザー</b><br><sub>普通のマップを開くと、充電が残っている間はアドミンが見えるアドオンです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_WardSpirit.jpg" width="200" alt="守り霊"><br><b>守り霊</b><br><sub>クルーの死者に付く幽霊役職です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Watcher.jpg" width="200" alt="ウォッチャー"><br><b>ウォッチャー</b><br><sub>匿名投票でも、誰が誰に入れたかが見えるアドオンです。</sub></td>
+</tr>
+</table>
+
+</details>
+
+## 遊びやすさ
+
+<img src=".github/readme/settings.jpg" width="100%" alt="役職を絵付きのカードで選べる設定画面">
+
+- **設定画面** - 役職を絵付きのカードから選び、出現率や能力を細かく変えられます。役職名での検索もできます。
+- **役職辞典** - 能力や立ち回りをゲームの中で確認できます。
+- **PC とスマホで一緒に** - Windows 版と Android 版の人が同じ部屋で遊べます。
+- **大人数** - 15 人を超える部屋を作れます。
+- **ボイスチャット** - ゲームの中で話せます。ホストの設定もマイクも、初期設定ではオフです。
+- **試合のルール** - ランダムスポーン、サボタージュ、会議、タスクなどを細かく変えられます。
+
+## インストール
+
+| | 動作環境 |
 | :--- | :--- |
-| **PC (Windows)** | 64-bit Windows / Steam版またはEpic Games版 Among Us |
-| **Android** | Android 8.1 以上（専用ランチャー APK を使用） |
+| **Windows** | 64 ビット版 Windows と、Steam 版または Epic Games 版の Among Us |
+| **Android** | Android 8.1 以上 |
 
----
+### Windows
 
-## 📥 導入手順 (Installation)
+1. [インストーラーをダウンロード](https://github.com/haru03741-glitch/More-Roles-Plus/releases/latest/download/MoreRolesPlusInstaller.exe)して起動します。
+2. 自動で見つかった Among Us を選び、「インストール」を押します。
+3. Among Us を起動します。初回は準備のため、少し時間がかかります。
 
-### 1. PC (Windows) の場合
+タイトル画面に「More Roles Plus」のロゴかバージョンが表示されれば完了です。
 
-1. **インストーラーをダウンロード**  
-   [Releases](../../releases) ページより、最新バージョンの `MoreRolesPlusInstaller.exe` をダウンロードします。
-2. **インストール**  
-   インストーラーを起動すると、Steam 版と Epic Games 版の Among Us を自動で探します。入れるゲームを選んで「インストール」を押してください。ほかの BepInEx 製 MOD が入っていた場合、その MOD はゲームのフォルダの `MRP_Backups` に退避され、あとでインストーラーから戻せます。  
-   ※手で入れる場合は、同じ中身の ZIP（`MoreRolesPlus-vX.Y.Z.zip`）を、Among Us のインストールフォルダ（`Among Us.exe` があるフォルダ）にすべて展開します。ほかの BepInEx 製 MOD が入っているフォルダでは、そちらの BepInEx が上書きされるので、先に退避してください。
-3. **ゲームの起動**  
-   `Among Us.exe` を起動します。初回起動時はMODの初期化処理のため、立ち上がりまでに少し時間がかかる場合があります。  
-   ※タイトル画面に「More Roles Plus」のロゴまたはバージョン表記が表示されていれば導入完了です。
+<details>
+<summary><b>ZIP から手動でインストールする・ほかの MOD が入っている</b></summary>
+<br>
 
-### 2. Android 端末の場合
+[最新リリース](https://github.com/haru03741-glitch/More-Roles-Plus/releases/latest)の `MoreRolesPlus-vX.Y.Z.zip` を、`Among Us.exe` があるフォルダにすべて展開します。中身はインストーラー版と同じです。
+
+ほかの BepInEx 製 MOD が入っている場合、インストーラーはその MOD をゲームのフォルダの `MRP_Backups` に退避します。あとでインストーラーから戻せます。ZIP で手動インストールすると元の BepInEx が上書きされるので、先に自分で退避してください。
+
+</details>
+
+### Android
+
+1. [最新リリース](https://github.com/haru03741-glitch/More-Roles-Plus/releases/latest)から APK をダウンロードし、インストールします。
+2. 「More Roles Plus」アプリを起動し、データの準備が終わるまで待ちます。
+3. アプリの「Google」の欄からログインし、ゲームを始めます。
+
+ログインしない場合はゲスト扱いになります。公式サーバーではクイックチャットしか使えず、フリーチャットの部屋には入れません。
+
+<details>
+<summary><b>Android 版の詳しい手順 (インストールの許可・自動ログイン)</b></summary>
+<br>
 
 1. **APK ファイルをダウンロード**  
    [Releases](../../releases) ページより、Android専用ランチャーアプリ（`.apk`）をダウンロードします。
@@ -66,31 +284,49 @@ PC環境（Windows）はもちろんのこと、**Android端末向けの専用�
    この設定をしない場合は、アカウントを選んで Among Us のアカウントのページが開いたら、上の戻るボタンを押すとアプリに戻ります。切れる少し前にゲームの中で知らせが出るので、同じ手順でログインし直してください。  
    ログインしない場合はゲスト扱いになり、公式サーバーではクイックチャットしか使えず、フリーチャットの部屋にも入れません。
 
----
-
-## ❓ よくある質問 (FAQ)
-
-<details>
-<summary><b>Q. MODを入れていないプレイヤーと一緒に遊べますか？</b></summary>
-
-> **A.** いいえ。本MODで追加された役職や機能を正しく動作させるため、ロビーに参加するプレイヤー全員が同じバージョンの **More Roles Plus** を導入している必要があります。
 </details>
 
-<details>
-<summary><b>Q. ゲームが起動しない、またはMODが反映されません。</b></summary>
-
-> **A.** ゲーム本体のバージョンとMODの対応バージョンが一致しているかご確認ください。また、一度ゲームフォルダ内のMOD関連ファイルを削除し、再インストールをお試しください。
-</details>
-
----
-
-## 🛠️ ビルド (Build)
+## よくある質問
 
 <details>
-<summary><b>クリックして開発者向けのビルド手順を表示</b></summary>
+<summary><b>MOD を入れていない人と一緒に遊べますか？</b></summary>
 <br>
 
-役職や設定の足し方は [CONTRIBUTING.md](CONTRIBUTING.md) にあります。
+遊べません。部屋に入る全員が、同じバージョンの More Roles Plus をインストールしている必要があります。
+
+</details>
+
+<details>
+<summary><b>ゲームが起動しない・MOD が反映されない</b></summary>
+<br>
+
+Among Us と MOD の対応バージョンが合っているか確認してください。直らない場合は、ゲームのフォルダにある MOD のファイルを削除してから、もう一度インストールしてください。
+
+</details>
+
+<details>
+<summary><b>不具合はどこに報告すればいいですか？</b></summary>
+<br>
+
+ゲーム内の報告の画面か、[GitHub の Issues](https://github.com/haru03741-glitch/More-Roles-Plus/issues) へお願いします。この MOD は Among Us の公式とは関係がないので、Innersloth には報告しないでください。
+
+</details>
+
+<details>
+<summary><b>どんな情報が送信されますか？</b></summary>
+<br>
+
+広告や利用状況の分析の仕組みは入っていません。送信する情報、送信先、止め方は [PRIVACY.md](./PRIVACY.md) にまとめています。
+
+</details>
+
+## 開発に参加する
+
+役職や設定の足し方は [CONTRIBUTING.md](./CONTRIBUTING.md) にあります。
+
+<details>
+<summary><b>ビルド手順</b></summary>
+<br>
 
 `local.props.example` を `local.props` にコピーし、`AmongUsPath` を自分のゲームの場所に合わせます。
 
@@ -109,226 +345,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-native.ps1 -Skip
 
 </details>
 
----
+## クレジット
 
-## 🤝 クレジット & 謝辞 (Credits)
+More Roles Plus は、多くの先行 MOD とオープンソースの成果の上に成り立っています。[Nebula on the Ship](https://github.com/Dolly1016/Nebula-Public)、[Super New Roles](https://github.com/ykundesu/SuperNewRoles)、[ExtremeRoles](https://github.com/yukieiji/ExtremeRoles)、[The Other Roles](https://github.com/TheOtherRolesAU/TheOtherRoles)、[Town of Us Mira](https://github.com/AU-Avengers/TOU-Mira)、[Endless Host Roles](https://github.com/Gurge44/EndlessHostRoles)、[Town Of Host](https://github.com/tukasa0001/TownOfHost)、[UchuAddon](https://github.com/TeamUchuaddon/UchuAddon) をはじめ、開発に関わったすべての方々に感謝します。
 
-<details>
-<summary><b>クリックしてサードパーティ製ライブラリおよび協力者のクレジット一覧を表示</b></summary>
+すべての出どころと、移植・参考にした内容は [CREDITS.md](./CREDITS.md) に、ライブラリのライセンスは [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) に載せています。
 
-<br>
+## ライセンス
 
-本プロジェクトは、オープンソースコミュニティおよび先人たちの素晴らしい成果の上に成り立っています。開発に関わったすべての方々に心より感謝申し上げます。
+[GNU General Public License v3.0](./LICENSE) で公開しています。Copyright (C) 2024 haru03741-glitch
 
-### 🔹 移植・参考にした Mod
-
-* **[Nebula on the Ship](https://github.com/Dolly1016/Nebula-Public) (Dolly1016、GPL-3.0)**  
-  incremental GC を実行時に切る仕組み、演出中に GC を先に回す考え方、mod の通信を 1 つの番号にまとめて名前で振り分ける仕組み、試合の出来事を寿命付きで受け取る仕組み、ダミープレイヤーを出す手順、自分で作った色を人ごとの色の表で全員に見せる考え方、会議中の地図に自分だけのメモ (人の印と線) を書く機能、本編の地図の上に層を作って押し・なぞりを受ける仕組み (フォートレスメイカーの設計図)、スクリーンショットのキー、本編の絵で組む自前の画面の部品 (窓・スクロールする欄・ボタン)、役職のカードの一覧と細かい頁の設定画面、設定画面の板の下の操作の案内 (TownOfHost_L を経由して取り込み)、役職辞典の窓と配役の見込み、コメット・ドッペルゲンガー・スカーレット・妖狐の役職、ホスフォラスとユビキタスの役職 (SNR を経由して取り込み)、クノイチ・アンカー・プロキシの処理の一部 (UchuAddon を経由して取り込み)
-* **[ExtremeRoles](https://github.com/yukieiji/ExtremeRoles) (yukieiji、GPL-3.0)**  
-  ダミープレイヤーを出す手順、設定の項目の名前が変わっても前の値を引き継ぐ仕組み、シャーマン・マジシャン・パン屋の役職とアドオンのバイザー (UchuAddon を経由して取り込み)
-* **[Super New Roles](https://github.com/ykundesu/SuperNewRoles) (ykundesu、GPL-3.0)**  
-  試合の出来事を配る仕組み (配っている最中の受け手の追加・削除の扱い)、公式サーバーに全員導入の mod として部屋を登録する方法、機器 (アドミン・カメラ・バイタル) を使えなくする方法、前の試合で外れた人ほど役職やインポスターに当たりやすくする配り方、Airship 以外のマップでも Airship の湧き場所選びの画面を出す方法、部屋を立てたらコードをコピーする機能、役職ごとに一緒に出ない役職を選ぶ設定、SNR から移した役職 (シェリフ・マッドメイト・メイヤー・霊媒師・ベイティング・ジャッカルとサイドキック・ジャッカルフレンズ・ヴァルチャー・アーソニスト・ナイスゲッサーとイビルゲッサー・カモフラージャー・突き落と師・ロケットランチャー・リモコン・ユビキタス・ホスフォラス・トリガーハッピー・マッシュルーマー・ラバーズ、ゲッサーの役職を選ぶ画面の作り)。移した役職の能力ボタンの絵 (`Resources/Icons/snr_*.png`) は MRP で作り直した物です。マグロ・クノイチの役職、アムネシアの発想、ノヴァの元になった波動砲の役職は UchuAddon を経由して取り込んでいます
-* **[Reactor](https://github.com/NuclearPowered/Reactor) (NuclearPowered、LGPL-3.0)**  
-  公式サーバーかどうかの判定 (接続先のアドレスで見る)
-* **[Town of Us Mira](https://github.com/AU-Avengers/TOU-Mira) (AU-Avengers、GPL-3.0)**  
-  試合の途中で本編の役職を付け直す方法、試合の終わりから自動でロビーへ戻る機能 ([AutoRejoin](https://github.com/Maxi0fc/AutoRejoin) 由来)、危ない mod の一覧 (入ってきた人の mod を照らし合わせる)、会議のスキップの札を無くす設定、本編の保存ファイルを mod 用に分ける方法、クールダウンの残り 10 秒からの小数の表示、本編の細かい調整 (医務室のスキャンを同時にする・スキャンの前に台へ歩かない・作業中にクールダウンを止める・見えない所のベントの出入りを隠す・ほかの人のペットの見え方)、生存者の役職、アドオンのエゴイスト (UchuAddon を経由して取り込み)
-* **[Town of Us Reactivated](https://github.com/eDonnes124/Town-Of-Us-R) (eDonnes124、GPL-3.0)**  
-  名前の横にタスクの進み具合を出す機能
-* **[End K not](https://github.com/waffle-ful/Aeterna-End-K-not) (waffle-ful、GPL-3.0)**  
-  起動の高速化 (`patcher/` のほぼ全体・パッチ適用の高速化)、演出中にゲーム側の GC も先に回す実装、設定画面の検索の一致判定、設定画面の字のフォントを本編のフォントと組み合わせる作り、起動直後のアカウント表示の停止、開発用の道具 (実機テストの操作口・重さの測り方・起動の時間ログ・AssetBundle の焼き方・Android で使えない API の照合)、Android の起動アプリへの改良 (同梱した mod と interop を変わった時だけ入れ直す仕組み・アプリの中に残す記録 (落ちる直前のログ・固まった時のスタック)・ログの共有・起動アプリの中での itch.io のログインとログイン情報の暗号化保存・起動アプリの画面)、Android 版の実行基盤に手を入れる道具 (`tools/AndroidDotnetPatch`・`tools/InteropWbPatch`)、演出用の部品 (毎フレームの算術・プレイヤーの色で塗る手・シェーダを Windows 用と Android 用の AssetBundle に焼いて読む構成)、ポータルの見た目 (行き先の景色を映す窓と床の装置)、更新ボタンのリリースの読み方 (プレリリースも含めて最新の 1 件を読む)、コンソール窓を触ってもゲームが固まらないようにする仕組み (書き込みを別のスレッドへ移す・選択を自動で外す)、毎フレーム書き換える文字に、作り置きの文字列を渡す仕組み、ゲームの場所を自動で探す PC 版のインストーラーの作り
-* **[Endless Host Roles](https://github.com/Gurge44/EndlessHostRoles) (Gurge44、GPL-3.0) / [TownOfHost-K](https://github.com/KYMario/TownOfHost-K) (KYMario、GPL-3.0) / [Town Of Host](https://github.com/tukasa0001/TownOfHost) (tukasa0001、GPL-3.0)**  
-  ロゴ演出の短縮、設定画面にタブを足す方法、ファイルから字のフォントを作る方法、タグの付いたリリースに DLL を添付して配る流れ、公式サーバーに mod の部屋として名乗る方法、BAN 一覧とホワイトリスト (入室時の照合・BAN した人の記録)、チャットの荒らし対策 (禁止語・開始の催促)、設定画面の検索欄 (チャットの入力欄を複製する方法)、設定を見る画面の並び、ホストのキー操作 (廃村・会議・開始の数えを飛ばす・ロビーで Enter で開始)、チャットコマンドの種類と名前、マウスのホイールで視野を広げる機能、チャットのコマンドの補完と貼り付け、チャットで前に送った文を呼び戻す機能、開始の数えの長さと取りやめ、VIP 一覧、端末ごとの設定を本編の設定画面に並べる方法、チャットの暗い色、試合の終わりの画面に全員の役職を並べる機能、ログをまとめて保存するコマンド、試合中の放置の検知、試合の終わりから自動でロビーへ戻る機能と切れた部屋へ入り直す仕組み ([AutoRejoin](https://github.com/Maxi0fc/AutoRejoin) 由来)、ゲッサーの役職を選ぶ画面 (会議の上に出す小さい端末・陣営のタブ・選んでからもう一度押して決める)、メインメニューの更新ボタン (リリースの DLL をダウンロードし、今の DLL を .bak に改名して置き換え、次の起動で消す方法・本編の確認窓に 2 つのボタンを並べる方法)、耳打ち、観戦、ポータルメーカーの動き (2 つ置くと近づいた人が行き来する)、文のファイル (言語ごとの .dat) を書き換えてゲームの文を変える仕組み、部屋の人数ごとにインポスターと第三陣営の数を決める機能、試合のルール (ランダムスポーンの部屋の座標・機器を使えなくする機能・タスクの無効化・ジップラインの制限・はしごからの落下・Airship の動く床を止める機能・会議の後のドアのリセット・Airship の電気室の壁・停電の配電盤の制限とスイッチの判定・サボタージュの無効化とクールダウン・ランダムマップ・マップごとのキル待ちと歩く速さ・会議の無効・タスク勝利の無効・全員ベント)
-* **[CrowdedMod](https://github.com/CrowdedMods/CrowdedMod) (andry08 & CrowdedMods、MIT・ライセンス文は [licenses/CrowdedMod-MIT.txt](licenses/CrowdedMod-MIT.txt)) / [NikoCat233 の CrowdedMod](https://github.com/NikoCat233/CrowdedMod) (Reactor 無しで動く形、MIT) / [Endless Host Roles](https://github.com/Gurge44/EndlessHostRoles) (Gurge44、GPL-3.0)**  
-  15 人を超える部屋 (部屋の作成画面の定員、会議の名札・変身の相手選び・バイタルのページ送り、Mira HQ のドアのログ)
-* **[The Other Roles](https://github.com/TheOtherRolesAU/TheOtherRoles) (TheOtherRolesAU、GPL-3.0)**  
-  試合の終わりの画面に全員の役職を並べる機能、試合中に F1 で設定を見る機能、会議の名札にボタンを足す方法、ゲッサーの役職を選ぶ画面 (会議の名札の部品で役職のボタンを並べる方法)、16 人以上の部屋で本編の色の表を伸ばす方法、ポータルメーカーの役職 (発想は K3ndo、作りは Gendelo と Mallöris)、会議でスキップできなくする設定と投票しなかった人を自分への票にする設定、幽霊の時に見る情報を端末ごとに切る設定、死んだインポスターのサボタージュを止める設定、前の試合の最初の犠牲者に付ける盾、停電中の監視カメラの暗視、ライターの役職。シェリフ・メイヤー・アーソニスト・ラバーズ・霊媒師・ジャッカルとサイドキック (発想は Dhalucard)・ヴァルチャー・カモフラージャー (発想は Ottomated)・ゲッサー・ベイティングの役職は SNR を経由して取り込んでいます。ウィッチの役職は UchuAddon を経由して取り込んでいます
-* **[TheOtherRoles-GM](https://github.com/yukinogatari/TheOtherRoles-GM) (yukinogatari、GPL-3.0)**  
-  ネコカボチャ・シリアルキラーの役職と、アドオンのウォッチャー (UchuAddon を経由して取り込み)、マッドメイトの役職 (作りは tomarai・SNR を経由して取り込み)
-* **[TheEpicRoles](https://github.com/LaicosVK/TheEpicRoles) (LaicosVK ほか、GPL-3.0)**  
-  前の試合の最初の犠牲者に付ける盾の発想 (The Other Roles を経由して取り込み)
-* **[Jester](https://github.com/Maartii/Jester) (Maartii)**  
-  ジェスターの役職
-* **[MiraAPI](https://github.com/All-Of-Us-Mods/MiraAPI) (All-Of-Us-Mods、LGPL-2.1)**  
-  サボタージュの画面の点滅と警報音を端末ごとに切る機能、右下のボタンの大きさを端末ごとに変える機能、会議の票の重みを票 1 つずつ結果に並べて配る方法、会議の名札の ✓ と ✗ の並びに役職の能力のボタンを足す方法、本編の変身の画面を人を選ぶ画面に使う方法、能力の効果の残りをボタンに出す方法、本編のキーボードの割り当ての画面に mod の操作を足す方法
-* **[Vanilla Enhancements](https://github.com/xChipseq/VanillaEnhancements) (xChipseq、GPL-3.0)**  
-  会議の画面の暗い色
-* **[TownOfNext](https://github.com/TownOfNext/TownOfNext) (KARPED1EM ほか、GPL-3.0)**  
-  チャットの文字数の上限を広げる方法
-* **[TownOfPlus](https://github.com/tugaru1975/TownOfPlus) (tugaru1975、GPL-3.0) / [TownOfHost_Y](https://github.com/Yumenopai/TownOfHost_Y) (Yumenopai、GPL-3.0)**  
-  マウスのホイールで視野を広げる機能、設定画面にタブを足す方法とオートプシーの役職 (TownOfHost_Y)
-* **[MoreGamemodes](https://github.com/Rabek009/MoreGamemodes) (Rabek009、GPL-3.0)**  
-  試合の途中で抜けた後の参加の待ち時間を消す方法
-* **[TownOfHost-Pko](https://github.com/satokazoku/TownOfHost-Pko) (satokazoku ほか、GPL-3.0)**  
-  前の試合にいた人を続けて入れない仕組み
-* **[Town of Host: Enhanced](https://github.com/EnhancedNetwork/TownofHost-Enhanced) (The Enhanced Network、GPL-3.0)**  
-  BAN 一覧・ホワイトリストで使うプレイヤー ID の要約の取り方、試合のルール (ジップラインと胞子の無効化・除染の時間・Airship の電気室の壁を変える設定・サボタージュの制限時間と無効化・マップの出やすさ・会議の無効)
-* **[LotusContinued](https://github.com/Lotus-AU/LotusContinued) (Lotus-AU、GPL-3.0)**  
-  入室ホワイトリスト、フォントをファイルから作る方法
-* **[UchuAddon](https://github.com/TeamUchuaddon/UchuAddon) (TeamUchuAddon 制作)**  
-  アルケミスト・ポラリス・ソナー・わら人形・エクリプス・プロキシ・モニター・ボイジャー・アンカーの役職、ノヴァの役職の案 (UchuAddon では SNR が元) と、アドオンのインビジブル・チキン
-* **[TownOfHost-hamo](https://github.com/rar006/TownOfHost-hamo) (rar006、GPL-3.0)**  
-  共同制作者の haru の mod。守護者・フェイクジェスター・ヌル・ラクーンの役職
-* **[TownOfHost_L](https://github.com/haru03741-glitch/TownOfHost_L) (haru03741-glitch ほか、GPL-3.0)**  
-  設定画面の分け方 (あそび方・役職・ルール・プリセットの札)、持ち味ごとに並べる役職のカード、出る役職だけの一覧、カードを詰めて並べる表示、ON/OFF のチェックボックス
-* **[Town of Us](https://github.com/slushiegoose/Town-Of-Us)** (slushiegoose)  
-  メイヤーとアーソニストの役職 (The Other Roles と SNR を経由して取り込み)
-* **[Sheriff Mod](https://github.com/Woodi-dev/Among-Us-Sheriff-Mod)** (Woodi-dev)  
-  シェリフの役職 (The Other Roles と SNR を経由して取り込み)
-* **Among-Us-Love-Couple-Mod** (Woodi-dev・公開は終了)  
-  ラバーズの役職 (The Other Roles と SNR を経由して取り込み)
-
-### 🔹 主要オープンソースプロジェクト
-* **BepInEx** ([BepInEx Team](https://github.com/BepInEx/BepInEx)) - LGPL-2.1 License  
-  Unity/Il2Cpp ゲーム向けのプラグインフレームワークおよびローダー。
-* **Il2CppInterop** ([BepInEx Team](https://github.com/BepInEx/Il2CppInterop)) - LGPL-3.0 License  
-  Il2Cpp C++ コードと C# (.NET) 間の相互運用ライブラリ。
-* **[FusionCore](https://github.com/All-Of-Us-Mods/FusionCore) (XtraCube / All-Of-Us-Mods、GPL-3.0)**  
-  Android の起動アプリ (`Android/Launcher/`)。FusionCore の名前と見た目を変えて APK にしたもので、コードの大部分は FusionCore のものです。起動の入口の部品 (`fusionApp/src/main/jni/main/`) は [libmain.so](https://github.com/springmusk026/libmain.so) (springmusk026) が元です。同梱しているライブラリは [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) に載せています
-* **[AndroidUtilities / AuthFix](https://github.com/All-Of-Us-Mods/AndroidUtilities) (All-Of-Us-Mods、Starlight 用)**  
-  Android 版で itch.io のキーを使って EOS にログインする方法、広告の初期化を止める方法
-* **[Starlight](https://github.com/All-Of-Us-Mods/starlight-releases) (All-Of-Us-Mods)**  
-  Android の起動アプリに mod と interop を同梱して入れる作り、起動アプリから itch.io の OAuth でログインする作り
-
-### 🔹 システム・ランタイム・コンポーネント
-* **.NET Runtime & Base Class Libraries** ([Microsoft Corporation](https://dotnet.microsoft.com/)) - MIT License
-* **Opus** ([Xiph.Org Foundation ほか](https://github.com/xiph/opus)) - BSD-3-Clause License (ボイスチャットの声の圧縮)
-* **OpenSSL** ([The OpenSSL Project](https://www.openssl.org/)) - Apache-2.0 License
-* **Dobby Instruction Relocation Engine** ([jmpews](https://github.com/jmpews/Dobby)) - Apache-2.0 License
-* **Android Jetpack / AndroidX Libraries** ([Google LLC](https://developer.android.com/jetpack/androidx)) - Apache-2.0 License
-* **Kotlin Standard Library** ([JetBrains s.r.o.](https://kotlinlang.org/)) - Apache-2.0 License
-* **Material Components for Android** ([Google LLC](https://github.com/material-components/material-components-android)) - Apache-2.0 License
-
-### 🔹 フォント・効果音
-
-* **[Mochiy Pop One](https://github.com/fontdasu/Mochiypop) (The MochiyPop Project Authors、SIL Open Font License 1.1)**  
-  設定画面の文字のフォント。使う字だけに削って同梱しています (ライセンス文は [Resources/Fonts/OFL.txt](Resources/Fonts/OFL.txt))
-* **[OtoLogic](https://otologic.jp/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))**  
-  クロノリバースの演出で鳴る時計の秒針の音。「Clock-Second_Hand04」から 1 打ずつ切り出し、少し低くして低音と響きを重ねています (切り出した音は [tools/sounds/clock_tick_otologic.wav](tools/sounds/clock_tick_otologic.wav))
-* **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  クロノリバースの演出で鳴る音。JakobGille・Jeln Pueskas (教会と塔の時計の機械)、Clagnar・weyhingj (歯車・ラチェット)、Crinkem・NachtmahrTV・slag777・PrrLl・bendavisdrumguy (金属のきしみ・唸り・弓で擦ったシンバル)、camel7695・JensZygar・ZoshP (タムタム・ゴング・鐘)、Breviceps (機械の足音)、daalvinz (合唱)、olver (ハープ)、Justjooning (羽ばたき) の録音を切り出して重ねています
-* **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  サムライの刀の音。ethanchase7744・Scottrex05・Hano_van_Dalen・lucabia・Q.K. (刀を抜く・納める・鍔の音)、lmbubec・nekoninja・qubodup・Nomagician・Danjocross・velcronator (刃と風切り)、chungkury・d00121058・kibibu・KVV_Audio (刃と刃がぶつかる・擦れる)、perspektywa_tn・melle_teich・NearTheAtmoshphere・Joshua_van_Zyl・Johnny2810・brandondelehoy・JonasTisell・saturdaysoundguy (布が裂ける・服が擦れる)、j_p_higgins・getwecked・thatonecode・unfa・ElevatorFan2020・221Beimesche・bevibeldesign・ccen18・LukaCafuka・SpliceSound・Wigglesworth (氷とガラスが割れる・破片が落ちる)、michael_grinnell・JoelAudio・The_Chemical_Workshop・cb9382・gecop・weaveofkev・YouMightLikeThis (放電と火花・電気のうなり)、Robo9418 (金属のきしみ) の録音を切り出して重ねています
-* **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  トリガーハッピーの機関銃とロケットランチャーの大砲の音。rob762x51 (機関銃の連射)、Legand569・Artninja・qubodup・SamsterBirdies (銃の金具と装填)、aust_paul・morganpurkis・Artmasterrich (跳弾)、GrayJoy (薬莢)、kyles・ThabzMalik (重い蓋と留め金)、SamsterBirdies (大砲の発射)、Nox_Sound・kmyers1316・JeffPearson (金属を叩く)、17nflores2・StevenJMUK・Robo9418 (金属が裂ける・きしむ)、craigsmith・xkeril (爆発と破片) の録音を切り出して重ねています
-* **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  エクリプスの隕石とノヴァの光線の音。humanoide9000・Miulew (隕石が空を切る音)、NearTheAtmoshphere・LookIMadeAThing (火の玉と炎)、xkeril (落ちる瓦礫)、Artninja (金具)、cb9382・ironcross32 (放電のパチパチ)、SamsterBirdies・craigsmith (キャノンの破裂と爆発) の録音を切り出して重ねています
-* **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  3D の艦隊戦の砲声・被弾・爆発・風切り・地鳴り・噴射・咆哮の音。qubodup・ajhartman42295・InMotionAudio・SamsterBirdies (機関砲・重機関銃・大砲の発砲)、craigsmith・pushkin・Nox_Sound・JavierZumer・Richard27 (鉄に当たる弾・重い鉄の打撃・降る破片)、craigsmith・Robo9418・magnuswaker・xkeril (爆発と落ちる瓦礫)、mrspivey・Roshambo40 (戦闘機が抜ける音)、klangfabrik・FreqMan・TRP (戦闘機が頭上で旋回する音)、weaveofkev・follytowers・Kinoton・craigsmith・kyles (溶接の火花・高圧の放電・変圧器の唸り)、brunoboselli (抜ける圧)、finiteresource・qubodup (小さなプロペラ機)、j0rd4nkzf・squashy555・HYPERBLOODHELL (強い風)、Qvantor・florianreichelt・Sadiquecat・Evan_McLoud・saturdaysoundguy (脇を抜ける物・棒を振る風切り)、Bertsz・Logicogonist (地鳴りと地滑り)、PostProdDog (引きずるコンクリートと石の扉)、Department64・phonoflora (木と綱の軋み)、Briarheart02・ALLANZ10D・lolamadeus (崩れる瓦礫と岩)、Bini_trns・Aurelon・Sheyvan (裂ける幹と砕ける石)、StoneyJ・Technicus・qubodup・ikbenraar・minian89・Qvantor (戦闘機のエンジンとアフターバーナー・操縦席の中)、hnhnh・LookIMadeAThing・NearTheAtmoshphere (吹き上がる火)、perspektywa_tn・Robo9418 (裂ける布)、Bidone・schots・craigsmith・RebekahDay (ライオン・虎・熊・象・鯨の声)、craigsmith・Cultureshock007 (大きな羽ばたきと重い布)、felix.blume・qubodup (ロケットの打ち上げ)、loganzsound・TRP (近い落雷) の録音を切り出して重ねています
-* **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  化物との戦いで操縦席から人を引き下ろす音。brandondelehoy・JonasTisell (服が擦れる)、phonoflora (綱のきしみ)、KVV_Audio (金属の擦れ)、perspektywa_tn (布が裂ける)、Nox_Sound・kyles (金属の床に落ちる) の録音を切り出して重ねています
-* **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  化物との戦いで船内がきしみ、床が割れる音。getwecked・Aurelon (割れる音)、17nflores2・StevenJMUK・Robo9418 (金属が裂ける・きしむ)、phonoflora (綱と船のきしみ)、rosshutton・Nox_Sound・kyles (鉄板と金具の鳴り)、Richard27 (降る破片)、Kinoton (火花) の録音を切り出して重ねています
-* **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  納棺師の葬儀の会場と、化物との戦いの船内の音。s-light・inoshirodesign (鉢を打つ音)、ahill86・IENBA・niittymaa (粘る液)、Wigglesworth・brandondelehoy・JonasTisell・perspektywa_tn (布が落ちる・擦れる・裂ける)、Jofae (植物を引き抜く)、j0rd4nkzf (床を滑る体)、Walter_Odington・KVV_Audio (船体と金属のきしみ)、qubodup (警報のブザー)、Housed1J (椅子のきしみ)、nate_asdfg (鉄の床の足音)、FOSSarts・OBXJohn (換気扇が止まる・照明が点く) の録音を切り出して重ねています
-* **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  化物の攻撃・船体を打つ音・棺へ引き込まれる音・根を断つ音・体が崩れる音・窓のヘドロ・儀式が成った時の映像の音。上の欄の作者の録音に加えて、Gammelsmurfen778・GreatNate98 (骨が折れる・砕ける)、ProductionNow・ThefitzyG (肉を裂く・潰れる)、sillygrizzlies・breiti・1urker (粘る液と肉)、KieranKeegan・Duisterwho (枝と木が折れる)、JohnsonBrandEditing・Aerny・carlsburgh (木槌と机を叩く)、NahuelMartinez (石の扉を擦る)、nikerk・LPA134 (鉄の箱と金属を打つ)、modusmogulus・GO_s0unds123・Daleonfire・DylanTheFish (弾が抜ける)、jokallset・pryanic・el_boss (プラズマ切断・放電)、ImAFoley・surrey_film (ロケットの噴射・アフターバーナー)、Autobot8299・DanJFilms (油圧)、whalesofjupiter・fthgurdy・Aquafeniz・bbrocer (花びらと紙のはためき)、03Thib (氷)、jzielke011・bitkar (雨) の録音を切り出して重ねています
-* **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  スケルドの格納庫の音。SoftDistortionFX・Oilcan03・nate_asdfg (鉄の床と格子を歩く足音)、DanJFilms・Autobot8299 (油圧の扉)、kyles・Nox_Sound (留め金と鉄の当たり)、brunoboselli (蒸気)、Robo9418 (金属のきしみ)、blaukreuz・gis_sweden・kyles (船の機関室と変圧器の唸り)、phonoflora (綱と船のきしみ)、ThabzMalik (窓のシャッター)、j0rd4nkzf (吹き上げる風) の録音を切り出して重ねています
-* **[Poly Haven](https://polyhaven.com/) と [ambientCG](https://ambientcg.com/) の写真測量の材質 (CC0)**  
-  3D の艦隊戦で崩れたビルの瓦礫と塊の表面。Poly Haven の「concrete_debris」と ambientCG の「Concrete044D」の色・法線・粗さ・くぼみ・高さの地図を、それぞれ 2 枚に詰め直して使っています
-* **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  サムライと姿なき深淵の映像の効果音。サムライの刀の音 (上の項目の録音) に、Qat (刀を納める音)、funkymuskrat・chungkury・kibibu・d00121058 (刃と刃がぶつかる音)、KVV_Audio・Hano_van_Dalen (刃が擦れる音)、Robo9418・craigsmith (爆発と落ちる瓦礫・布が裂ける音・金属のきしみ)、Joshua_van_Zyl (布が裂ける音)、hnhnh (炎) の録音を切り出して重ねています
-* **[Versilian Studios](https://versilian-studios.com/) の楽器の録音 (CC0)・MuseScore_General (MIT)・GeneralUser GS**  
-  サムライと姿なき深淵の映像の曲で鳴る楽器の音。弦・金管・オルガン・ピアノ・打楽器は「VSCO 2: Community Edition」と「Versilian Community Sample Library」、三味線・尺八・箏・合唱・太鼓は MuseScore_General、ドラムとギターは S. Christian Collins さんの GeneralUser GS です。曲は自作です
-
-※ライセンスの全文および各著作権通知の詳細は [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) をご覧ください。
-
-</details>
-
----
-
-## 🔒 送信する情報とプライバシー (Privacy)
-
-**最終更新: 2026-12-18**
-
-More Roles Plus が端末の外へ送る情報と、その使い道です。広告や利用状況の分析 (アナリティクス) の仕組みは入っていません。
-
-### 1. 送る情報と送り先
-
-| いつ | 送り先 | 送る情報 | 使い道 |
-| :--- | :--- | :--- | :--- |
-| 起動した時 (PC 版) | GitHub | 最新のリリースの問い合わせだけ | 更新の知らせ |
-| MRP Server の部屋に初めて入った時 | MRP Server (`amongus.nkzk.win`) | ゲーム内の名前 | MRP のアカウントを作る |
-| MRP Server の部屋にいる間 (8 秒ごと) | MRP Server | アカウントの ID・部屋のコード | 同じ部屋の人のランクと持ち物の表示 |
-| MRP Server で部屋を立てた時 | MRP Server | 部屋のコード・MRP のバージョン | 部屋に合う MRP のバージョンの案内・サーバーの機能の確認 |
-| ショップで買った時・ランク戦の終わり | MRP Server | アカウントの ID・買った物・部屋のコード・勝った人 (部屋の中の番号) | ショップとランク戦 |
-| 不具合の報告を送った時 | MRP Server → 運営の Discord | 下の「2. 不具合の報告」 | 不具合の調査と返信 |
-| 送った報告がある間 (ロビーで 3 分ごと) | MRP Server | 報告の番号と、その報告の鍵 | 運営からの返信の知らせ |
-| ボイスチャットを使っている時 | MRP Server (中継) または LAN | マイクの音声 | 部屋の人へ届ける |
-| 部屋に入った時 | 部屋のホスト (ゲームの通信) | MRP のバージョンと、一緒に入れている BepInEx の Mod の名前とバージョン (24 個まで) | バージョンの食い違いとチートツールの確認 |
-
-MRP Server との通信ではサーバーに接続元の IP アドレスが届きます。GitHub への問い合わせでは MRP の情報は送りません。
-
-### 2. 不具合の報告
-
-ゲーム内の報告の画面で「送る」を押した時だけ送ります。送る物は次のとおりです。
-
-* 書いた本文と、選んだ画像・動画
-* フレンドコード・EOS のプレイヤー ID (PUID)・ゲーム内の名前
-* MRP と Among Us のバージョン・OS・地域・言語・今いる画面・部屋のコード (部屋にいる時)
-* 画面の解像度・GPU・メモリの量・`BepInEx/plugins` の DLL の名前と大きさ
-* ログ (今回と前回の起動の MRP のログ・BepInEx のエラーログ・Unity の `Player.log`。それぞれ末尾の 2 MB まで)
-
-ログの中の PC の利用者名は伏せて送ります。ログには同じ部屋にいた人の名前や部屋のコードが残っていることがあります。報告は運営の Discord へ転送され、返信もそこから届きます。
-
-### 3. 止め方
-
-設定は `BepInEx/config` の MRP の設定ファイルで変えられます。
-
-| 止めたい物 | 止め方 |
-| :--- | :--- |
-| 起動時の更新の確認 | `[Update]` の `CheckForUpdates` を `false` |
-| MRP Server との通信 (アカウント・ランク・部屋の案内) | MRP Server 以外の地域で遊ぶ。`[Server]` の `AutoSelect` を `false` にすると起動時に MRP Server を選ばなくなり、`AddMrpServer` を `false` にすると地域の一覧から消えます |
-| ボイスチャット | ホストの設定は既定で OFF、マイクも既定で OFF です |
-| 不具合の報告 | 報告を送らなければ何も送りません |
-
-ホストへのバージョンと Mod の一覧の送信は部屋に入る時に必ず行います。
-
-### 4. 端末の中に残す物
-
-次の物は端末の中だけに保存し、不具合の報告で送るログ以外は外へ送りません。
-
-* ログ: `AppData\LocalLow\Innersloth\Among Us\MoreRolesPlus\Logs` (合計が PC で 300 MB、Android で 50 MB を超えると古い物から消します)
-* MRP のアカウントの ID と鍵 (`BepInEx/config/MoreRolesPlus/account.json`)・送った報告の番号と鍵 (`BepInEx/config/mrp-reports.json`)
-* ホストが作る BAN・ホワイトリスト・VIP の一覧 (相手のフレンドコード・PUID から作った値・名前) と、直近 5 試合の参加者の一覧
-* ボイスチャットの人ごとの音量 (フレンドコードごと)
-
-### 5. 消してほしい時・問い合わせ
-
-MRP Server に残った自分のアカウントや報告を消してほしい時や、この節について質問がある時は、ゲーム内の報告の画面か [GitHub の Issues](https://github.com/haru03741-glitch/More-Roles-Plus/issues) からお寄せください。この節を変えた時は、この README とリリースノートでお知らせします。
-
----
-
-## 📄 ライセンス (License)
-
-<details>
-<summary><b>クリックしてライセンス情報を表示 (GPL-3.0)</b></summary>
-
-<br>
-
-本プロジェクトは **GNU General Public License v3.0 (GPL-3.0)** の下で公開されています。
-
-```text
-More Roles Plus
-Copyright (C) 2024 haru03741-glitch
-
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
-
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-GNU General Public License for more details.
-```
-
-詳細なライセンス全文につきましては、リポジトリ内の [LICENSE](./LICENSE) ファイルをご確認ください。
-
-</details>
-
----
-
-## ⚠️ 免責 (Disclaimer)
-
-This mod is not affiliated with Among Us or Innersloth LLC, and the content contained therein is not endorsed or otherwise sponsored by Innersloth LLC. Portions of the materials contained herein are property of Innersloth LLC. © Innersloth LLC.
+<sub>This mod is not affiliated with Among Us or Innersloth LLC, and the content contained therein is not endorsed or otherwise sponsored by Innersloth LLC. Portions of the materials contained herein are property of Innersloth LLC. © Innersloth LLC.</sub>
