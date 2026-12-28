@@ -67,7 +67,7 @@ internal static class FurnitureHeights
         ["MiraShip/office-right"] = new(0.35f, L),              // 細い机
         ["MiraShip/office-mid"] = new(0.40f, S),                // 真ん中の机 (端末)
         ["MiraShip/comms-top"] = new(0.40f, S),                 // 通信室の上の机 (端末)
-        ["MiraShip/balcony_Weather"] = new(0.80f, L),           // 天気の掲示板
+        ["MiraShip/balcony_Weather"] = new(1.60f, L, upright: true), // バルコニーの天気の機械 (背の高い正面向きの箱)
         ["MiraShip/med-bed-bottom"] = new(0.30f, S),            // 医務室のベッド
         ["MiraShip/med-bed-hort"] = new(0.30f, S),
         ["MiraShip/medbaybottom1"] = new(0.30f, S),
@@ -109,8 +109,8 @@ internal static class FurnitureHeights
         ["Airship/vault_gun"] = new(0.30f, L),
         ["Airship/vault_rubyglow"] = new(0.90f, S),
         // Fungle
-        ["FungleShip/jungle_metalPlate"] = new(0.05f, S),       // 金属の板
-        ["FungleShip/jungle_railing"] = new(0.40f, L),          // 高台の柵
+        ["FungleShip/jungle_metalPlate"] = new(0.90f, L, upright: true), // 地面に刺さって立っている金属の板
+        ["FungleShip/jungle_railing"] = new(1.00f, L, upright: true), // 枝の柵
         ["FungleShip/jungle_medScanner"] = new(0.50f, S),       // 高台の障害物
         ["FungleShip/jungle_o2plant"] = new(0.50f, S),
         ["FungleShip/bonfireArea-chair1"] = new(0.25f, S, true),// たき火の丸太の椅子

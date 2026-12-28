@@ -15,6 +15,7 @@ internal static class SpriteAlphaMask
     {
         public byte[] Px;  // W × H・下の行から・1 = 不透明
         public int W, H;
+        public int Grow;   // 縁を太らせた画素の数
         public Vector2 Min, Size; // 絵の網目の範囲 (絵の中の座標)
     }
 
@@ -129,7 +130,7 @@ internal static class SpriteAlphaMask
                 var e = todo[idx];
                 var m = new Mask { W = e.w, H = e.h, Px = new byte[e.w * e.h], Min = e.sp.bounds.min, Size = e.sp.bounds.size };
                 // 抜き型は画素の真ん中で引くので、絵の縁は抜き型の半画素ぶん太らせる (細い脚や縁の半透明の所に水が乗らない)
-                int r = Math.Max(1, (int)MathF.Ceiling(0.5f / WaterArt.FrontPpu * e.w / m.Size.x));
+                int r = m.Grow = Math.Max(1, (int)MathF.Ceiling(0.5f / WaterArt.FrontPpu * e.w / m.Size.x));
                 for (int yy = 0; yy < e.h; yy++)
                     for (int xx = 0; xx < e.w; xx++)
                     {

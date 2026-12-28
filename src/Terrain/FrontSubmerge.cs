@@ -182,6 +182,12 @@ internal static partial class PropSim
     // 頭上の重ね絵の奥行きに置かれているが、壁の面に付いている物 (監視カメラ)
     private static bool WallHung(SpriteRenderer sr) => sr.sprite && sr.sprite.name.StartsWith("Cam_", StringComparison.Ordinal);
 
+    // 壁の高い所に掛かっていて床に着いていない物 (監視カメラ・掛けたタオル)。横の壁に付いた物は絵の真下に床が見えるので、
+    // 列ごとの床の線を絵の下の縁に置くと、浅い水でも宙の絵が濡れる。床の線は少なくとも HangH 下に置く
+    private const float HangH = 0.5f;
+    private static bool Hangs(string sprite) => sprite is "task_towelhang" || sprite.StartsWith("Cam_", StringComparison.Ordinal)
+        || sprite.StartsWith("camo", StringComparison.Ordinal) || sprite.StartsWith("camera_", StringComparison.Ordinal);
+
     // 真下に床の画素が無い所に立つ物 (除染室のボタン = すぐ下が壁・通信室の机と生命維持室の配管 = 下が南の壁に隠れる)
     private static bool Stands(string sprite) => sprite is "decon-button" or "comms_deskbot" or "pipe2";
 
@@ -274,6 +280,7 @@ internal static partial class PropSim
             }
             FrontArts.Add(a);
         }
+        RailReturn();
         RailDrawn(ship);
         if (_placedGen != GameClock.TerrainGen) Placed.Clear();
         foreach (var sr in Placed) AddPlaced(sr);
@@ -383,7 +390,7 @@ internal static partial class PropSim
         var top = a.Rim ? MeshBase(sp.uv, sp.triangles, !down, out _) : null;
         if (a.Rim && top == null) return false;
         var b = sr.bounds;
-        float yTop = b.max.y;
+        float yTop = b.max.y, hang = Hangs(sp.name) ? b.min.y - HangH : float.MaxValue;
         a.ColX = new float[BaseCols];
         a.ColY = new float[BaseCols];
         var vs = new float[BaseCols];
@@ -398,7 +405,7 @@ internal static partial class PropSim
             float wy = m.m13 + fy * ((v - bv) / av);
             // 床マスクに載っていない物 (机の上・後から立てた物・頭上の扱いで作った床の縁の手すり) は床の線を探さない
             float fl = a.Rim ? m.m13 + fy * ((mr.z + top[c] / 255f * mr.w - bv) / av) - RimH
-                : a.Support != null || a.Placed || a.Stand ? wy : FloorMask.FloorLine(wx, wy, Math.Max(yTop - wy, 0f), FrontFaceMax);
+                : a.Support != null || a.Placed || a.Stand ? wy : Math.Min(hang, FloorMask.FloorLine(wx, wy, Math.Max(yTop - wy, 0f), FrontFaceMax));
             a.ColX[c] = wx;
             a.ColY[c] = fl;
             vs[c] = float.NaN;
@@ -454,8 +461,8 @@ internal static partial class PropSim
         return true;
     }
 
-    // 床から浮いて下に台や柱がある絵 (武器庫の的の画面)。真下の床を列ごとに探すと、台やレバーに隠れた列だけ床が遠くなり、水際が四角く欠ける
-    private static bool Hovers(string sprite) => sprite is "samplejars" || sprite.StartsWith("Mainframe-weaponmainframe", StringComparison.Ordinal);
+    // 床から浮いて下に台や柱がある絵 (武器庫の的の画面・ミラのバルコニーのアンテナの皿・エアシップの監視モニター)。真下の床を列ごとに探すと、台やレバーに隠れた列だけ床が遠くなり、水際が四角く欠ける
+    private static bool Hovers(string sprite) => sprite is "samplejars" or "balcony_WeaponsDish" or "task_cams" || sprite.StartsWith("camsscreensaver", StringComparison.Ordinal) || sprite.StartsWith("Mainframe-weaponmainframe", StringComparison.Ordinal);
 
     // 床の線を、列ごとの値に最も合う 1 本の直線にそろえる (傾き = 2 点の傾きの真ん中の値・高さ = 残りの真ん中の値)
     private static void Level(FrontArt a, float[] vs, float my, float fy, float av, float bv, ref float vLo, ref float vHi)

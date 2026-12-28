@@ -74,6 +74,18 @@ internal static partial class PropSim
         }
     }
 
+    // 手前の絵に入らなかった物 (大きく傾けた絵など) は、家具の板に戻す (どちらの板も出ないと水を無視して見える)
+    private static void RailReturn()
+    {
+        foreach (var p in Furnished)
+        {
+            if (!p.Railed || !p.Tr) continue;
+            int id = p.Tr.GetInstanceID();
+            p.Railed = false;
+            foreach (var a in FrontArts) if (a.Sr && a.Sr.transform.GetInstanceID() == id) { p.Railed = true; break; }
+        }
+    }
+
     // 足場の絵に描き込まれた手すりを、手前の絵と同じ並びに足す
     private static void RailDrawn(ShipStatus ship)
     {

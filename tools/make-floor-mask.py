@@ -95,6 +95,29 @@ SEAL_LOCAL = 12       # 水だけの升のまとまりの周りこの升の中�
 SEAL_SKIP_SHIP = {"FungleShip"}
 # 水が回り込まない、柵の外の細い地面 (歩けず水の升も無い)。床のままだと、近くの水が途中まで染み出して四角く切れる (世界座標の多角形)
 DRY_SHIP = {"FungleShip": [[(7.15, -0.75), (7.45, -1.5), (10.1, -1.9), (10.75, -0.85), (10.3, -0.6), (7.6, -0.6)]]}
+# 部屋の絵や地面に描き込まれた、当たり判定の無い立った物 (木箱・岩・壁)。色が床に近くて床に入るので、床から外して壁の面にする (水が足元から這い上がる)。
+# 自分の絵を持つ物 (ゲームの高さの表 FurnitureHeights に載る物) は動くので入れない。
+# STAND_BOX = 物を囲む四角 (世界座標) と、その中の物の上の点。四角の縁の色を床の色とみなして物の形を切り出す / STAND_POLY = 切り出せない物の輪郭
+STAND_BOX_SHIP = {
+    "MiraShip": [((-11.3, 0.05, -8.9, 2.2), [(-10.3, 1.0), (-9.35, 0.6)]), ((-7.75, 0.05, -6.9, 1.2), [(-7.3, 0.6)]), ((-2.25, 0.9, -0.8, 2.65), [(-1.5, 1.8)])],
+    "FungleShip": [((10.2, 8.3, 11.3, 9.8), [(10.75, 9.1)]), ((10.0, 6.9, 11.4, 8.15), [(10.6, 7.8), (11.1, 7.4)]),
+                   ((13.6, 7.1, 15.8, 9.5), [(14.55, 9.0), (14.4, 8.15), (15.15, 8.5), (15.35, 8.0), (15.1, 7.5), (14.35, 7.4), (14.0, 7.2)]),
+                   ((12.45, 7.9, 13.85, 9.1), [(13.1, 8.5)]),
+                   ((-19.8, -6.75, -18.85, -5.3), [(-19.2, -6.3), (-19.1, -5.75)]), ((25.4, 11.3, 26.1, 12.1), [(25.75, 11.65)])]}
+STAND_POLY_SHIP = {
+    "PolusShip": [[(13.37, -13.82), (13.57, -13.82), (13.58, -14.97), (13.67, -14.99), (13.32, -14.99), (13.37, -14.92)],
+                  [(33.62, -19.25), (34.88, -18.0), (38.2, -18.0), (38.45, -18.28), (38.45, -18.98), (38.32, -19.0), (38.1, -18.83), (35.0, -18.84), (34.95, -18.92), (33.95, -19.65), (33.78, -20.05), (33.62, -20.05)],
+                  [(39.18, -19.1), (39.3, -19.1), (39.45, -19.25), (39.45, -20.2), (39.33, -20.05), (39.18, -19.85)],
+                  [(26.95, -20.62), (26.9, -20.0), (26.95, -19.8), (27.3, -19.58), (33.72, -19.58), (33.72, -20.37), (27.25, -20.37), (27.1, -20.5)],
+                  [(25.65, -23.5), (26.7, -23.5), (26.85, -23.35), (26.96, -23.4), (26.96, -24.1), (26.8, -24.33), (25.65, -24.35)],
+                  [(16.62, -16.15), (16.94, -16.15), (16.94, -16.48), (16.62, -16.48)]],
+    "Airship": [[(24.0, -8.05), (26.45, -8.05), (26.45, -9.37), (25.9, -9.3), (25.85, -9.0), (25.85, -8.3), (24.68, -8.3), (24.68, -9.0), (24.6, -9.27), (24.1, -9.27), (24.0, -9.0)]],
+    "FungleShip": [[(-6.94, -1.93), (-6.81, -1.66), (-6.57, -1.63), (-6.29, -1.79), (-6.15, -2.06), (-6.26, -2.14), (-6.64, -2.14), (-6.91, -2.06)],
+                   [(-7.87, -2.71), (-7.87, -2.51), (-7.71, -2.3), (-7.4, -2.26), (-7.19, -2.4), (-7.02, -2.18), (-6.74, -2.1), (-6.5, -2.18), (-6.29, -2.4), (-6.1, -2.68), (-6.1, -3.1), (-6.57, -3.15), (-7.16, -3.25), (-7.16, -3.4), (-8.16, -3.4), (-7.99, -3.03), (-7.68, -2.78)],
+                   [(17.7, 7.73), (17.7, 7.89), (17.85, 8.06), (18.02, 8.09), (18.25, 8.03), (18.43, 7.78), (18.45, 7.64), (18.34, 7.48), (18.02, 7.5), (17.78, 7.55)]]}
+# 床でも壁の面でもない所: 柱の上に張り出したアンテナの皿 (真下の地面から水が這い上がらない) と、エアシップの昇降機の吹き抜けの奥の壁 (足場の床とは別の遠い壁)
+STAND_NONE_SHIP = {"PolusShip": [[(13.2, -13.33), (13.32, -13.12), (13.72, -13.06), (13.85, -12.99), (13.88, -13.05), (13.83, -13.18), (13.95, -13.42), (13.85, -13.71), (13.63, -13.82), (13.37, -13.82), (13.23, -13.59)]],
+                   "Airship": [[(5.99, 7.4), (9.52, 7.4), (9.52, 12.5), (5.99, 12.5)]]}
 # 床の絵がクルーのすぐ奥 (z -0.001) にあって部屋の絵の重ね合わせに入らない、屋外のデッキの床 (世界座標の多角形)。水はふちの低い枠まで浸す
 DECK_SHIP = {"Airship": [[(5.03, -14.28), (6.47, -14.28), (6.47, -13.6), (7.72, -13.6), (7.72, -14.28), (8.45, -14.28), (9.5, -14.78), (10.95, -14.78), (10.95, -17.03), (9.58, -17.03), (9.58, -15.84), (8.42, -15.33), (5.03, -15.31)]]}
 PHYS_MIN_W = 0.1      # これより細い筋は水の通り道にしない (世界単位)
@@ -1026,6 +1049,47 @@ def add_decks(ship, floor, face, origin, ppu):
         face &= ~m
 
 
+def stand_shape(rgb, origin, ppu, box, seeds):
+    """box の縁の色を床の色とみなし、床の色の続きでない所のうち seeds を含むまとまり (rgb = 0..1・左下原点)"""
+    x0, y0, x1, y1 = [int((v - origin[i % 2]) * ppu) for i, v in enumerate(box)]
+    im = rgb[y0:y1, x0:x1].astype(np.float32)
+    lum = im.max(-1)
+    r = max(2, int(0.05 * ppu))
+    ring = np.ones(lum.shape, bool)
+    ring[r:-r, r:-r] = False
+    cols, n = np.unique((im[ring & (lum > 0.24)] * 15.99).astype(int), axis=0, return_counts=True)
+    order = n.argsort()[::-1]
+    cols, n = (cols[order] + 0.5) / 16, n[order]
+    ground = np.zeros(lum.shape, bool)
+    chroma = im / np.maximum(lum, 1e-3)[..., None]
+    for c in cols[n > n.sum() * 0.03][:10]:
+        ground |= (np.abs(chroma - c / c.max()).max(-1) < 0.09) & (lum > c.max() * 0.62) & (lum < c.max() * 1.12)
+    lab, _ = ndimage.label(ground)
+    ids = np.unique(lab[ring])
+    obj = ndimage.binary_fill_holes(ndimage.binary_opening(~np.isin(lab, ids[ids > 0]), iterations=max(1, int(0.02 * ppu))))
+    lab, _ = ndimage.label(obj)
+    hit = {lab[int((y - origin[1]) * ppu) - y0, int((x - origin[0]) * ppu) - x0] for x, y in seeds} - {0}
+    out = np.zeros(rgb.shape[:2], bool)
+    out[y0:y1, x0:x1] = np.isin(lab, list(hit))
+    return out
+
+
+def stand_objects(ship, rgb, floor, face, origin, ppu):
+    """床に入った立った物を壁の面へ移し、どちらでもない所を抜く"""
+    m = np.zeros(floor.shape, bool)
+    for box, seeds in STAND_BOX_SHIP.get(ship, []):
+        m |= stand_shape(rgb, origin, ppu, box, seeds)
+    for poly in STAND_POLY_SHIP.get(ship, []):
+        m |= polygon_mask(poly, floor.shape, origin, ppu)
+    m &= floor
+    floor &= ~m
+    face |= m
+    for poly in STAND_NONE_SHIP.get(ship, []):
+        m = polygon_mask(poly, floor.shape, origin, ppu)
+        floor &= ~m
+        face &= ~m
+
+
 def write_mask(path, sig, origin, ppu, floor, face):
     h, w = floor.shape
     packed = np.packbits(floor.ravel(), bitorder="little").tobytes()
@@ -1075,7 +1139,9 @@ def main():
             fl = cover_mask(dict(j, covers=[r for r in j["rooms"] if r["sprite"] in fc]), tex, ppu, floor.shape)
             floor |= fl & (ndimage.distance_transform_edt(~walk) <= REACH * ppu)
         front = front_cover_mask(j, tex, ppu, floor.shape)
-        floor &= ~(mesh_cover_mask(j, ppu, floor.shape) | crystal_mask(j, ppu, floor.shape, art) | front)
+        mesh = mesh_cover_mask(j, ppu, floor.shape)
+        crystal = crystal_mask(j, ppu, floor.shape, art)
+        floor &= ~(mesh | crystal | front)
         wet = seal_walls(j, exclude_wet(j, bridge_wet(j, wet_cells(j, ppu, phys))))
         if plat.any():
             base = seal_walls(j, exclude_wet(j, bridge_wet(j, wet_cells(j, ppu, phys & ~plat))))
@@ -1085,8 +1151,15 @@ def main():
         ship = j["ship"].replace("(Clone)", "")
         # 手前の絵の下の部屋の絵は床でなくなるが、壁ではない (視界でも絵に隠れて水は這い上がって見えない)
         face = wall_face(canvas, floor, ppu) & ~front
+        # 水晶の本体は地面の網目に描かれていて水のタイルより奥にあるので、壁の面として水が這い上がる
+        face |= crystal & ~mesh & ~front
         drop_dry(ship, floor, j["solid"]["origin"], ppu)
         add_decks(ship, floor, face, j["solid"]["origin"], ppu)
+        rgb = canvas[..., :3]
+        if art is not None:
+            rgb = (lambda gy, gx: art[0][gy[:, None], gx[None, :]].astype(np.float32) / 255)(
+                *[np.clip(((np.arange(n) + 0.5) / ppu * art[1]).astype(int), 0, art[0].shape[i] - 1) for i, n in enumerate(floor.shape)])
+        stand_objects(ship, rgb, floor, face, j["solid"]["origin"], ppu)
         size = write_mask(os.path.join(a.out, ship + ".bin"), j["sig"], j["solid"]["origin"], ppu, floor, face)
         print(f"{ship}: {floor.shape[1]}x{floor.shape[0]} ppu={ppu} floor={floor.mean():.3f} face={face.mean():.3f} -> {size} B")
         miss = report(j, ppu, floor, walk, furn) if a.report else None

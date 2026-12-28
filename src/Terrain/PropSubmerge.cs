@@ -18,6 +18,7 @@ internal static partial class PropSim
     private const float SunkTopWet = 0.02f;  // 天板の上の水がこれを越えたら沈み始める
     private const float SunkFade = 0.12f;    // 沈み始めてから家具ごと覆うまでの水の厚さ
     private const float SunkProbe = 0.12f;   // 足元の箱の外側の深さを見る距離
+    private const float UprightRise = 0.2f;  // 正面から見た物の、列ごとの床の線の高さの違いの上限 (単位)
     private const float SunkStep = 0.01f;    // 水面の線がこれだけ動いたら書き直す
     private const float SunkFrontZ = -0.00005f; // 家具の絵のすぐ手前 (TieDz より小さく: 手前の家具より前に出ない)
     private const float TieDz = 0.0001f;        // 同じ奥行きで重なった家具の、手前の物をずらす量
@@ -456,6 +457,13 @@ internal static partial class PropSim
             mode = src.drawMode;
             if (mode != SpriteDrawMode.Simple) size = src.size;
             baseCol = SpriteFloorLine(sp, flipY, p.Tr.lossyScale.y, out vPerUnit, out vBase, out baseUv);
+            if (p.Upright && baseCol != null && vPerUnit > 0f)
+            {
+                // 正面から見た物は足元がほぼ水平。横へ張り出した枝などの列の床の線が、その枝まで上がらないように
+                int low = 255, up = (int)(UprightRise * vPerUnit / baseUv.w * 255f);
+                foreach (byte q in baseCol) low = Math.Min(low, q);
+                for (int c = 0; c < baseCol.Length; c++) baseCol[c] = (byte)Math.Min(baseCol[c], low + up);
+            }
             PatchLine(p, src, baseCol, baseUv);
         }
         SunkPlate(s, parent, sp, local, scale, flipX, flipY, mode, size, vPerUnit, vBase, baseCol, baseUv);
@@ -468,7 +476,8 @@ internal static partial class PropSim
         return s;
     }
 
-    // 絵そのものを型にする板の床の線 = 網目の一番下の頂点 (網目は絵の不透明な所に沿う)。上下反転の絵は v の上端が下。sy = 絵の縦の拡大
+    // 絵そのものを型にする板の床の線 = 網目の一番下の頂点。網目が透明な余白ごと四角い絵は、見えている下の縁まで上げる (AlphaLine)。
+    // 上下反転の絵は v の上端が下。sy = 絵の縦の拡大
     private static byte[] SpriteFloorLine(Sprite sp, bool flipY, float sy, out float vPerUnit, out float vBase, out Vector4 baseUv)
     {
         var tex = sp.texture;
@@ -485,7 +494,48 @@ internal static partial class PropSim
         bool down = flipY != sy < 0f;
         vBase = down ? vHigh : vLow;
         if (down) vPerUnit = -vPerUnit;
-        return MeshBase(uv, sp.triangles, down, out baseUv);
+        var line = MeshBase(uv, sp.triangles, down, out baseUv);
+        if (line != null) AlphaLine(sp, down, line, baseUv);
+        return line;
+    }
+
+    // 床の線を、絵の見えている所の下の縁を結んだ線 (脚の間はまっすぐ渡す) まで上げる。余白の下の端を床にすると、
+    // 水際が余白の高さだけ低くなり、浅い水では絵の下に隠れて水が無視したように見える。型の無い絵は網目のまま
+    private static void AlphaLine(Sprite sp, bool down, byte[] line, Vector4 range)
+    {
+        var m = SpriteAlphaMask.Get(sp);
+        if (m == null || !UvMap(sp, out float au, out float bu, out float av, out float bv)) return;
+        var hull = new List<(int C, float V)>();
+        float sign = down ? -1f : 1f;
+        for (int c = 0; c < BaseCols; c++)
+        {
+            float x = (range.x + (c + 0.5f) / BaseCols / range.y - bu) / au;
+            int mx = Math.Clamp((int)((x - m.Min.x) / m.Size.x * m.W), 0, m.W - 1), edge = -1;
+            for (int i = 0; i < m.H && edge < 0; i++)
+                if (m.Px[(down ? m.H - 1 - i : i) * m.W + mx] != 0) edge = i;
+            if (edge < 0) continue;
+            if (edge > 0) edge += m.Grow; // 型は縁を太らせてある
+            float y = down ? m.Min.y + m.Size.y * (1f - edge / (float)m.H) : m.Min.y + m.Size.y * edge / m.H;
+            float v = ((av * y + bv - range.z) / range.w * 255f) * sign;
+            while (hull.Count >= 2)
+            {
+                var (ac, a) = hull[^2];
+                var (bc, b) = hull[^1];
+                if ((b - a) * (c - ac) < (v - a) * (bc - ac)) break;
+                hull.RemoveAt(hull.Count - 1);
+            }
+            hull.Add((c, v));
+        }
+        if (hull.Count == 0) return;
+        for (int c = 0, h = 0; c < BaseCols; c++)
+        {
+            while (h + 1 < hull.Count && hull[h + 1].C <= c) h++;
+            var (c0, v0) = hull[h];
+            float v = v0;
+            if (c > c0 && h + 1 < hull.Count) v = v0 + (hull[h + 1].V - v0) * (c - c0) / (hull[h + 1].C - c0);
+            byte q = (byte)Math.Clamp((int)MathF.Round(v * sign), 0, 255);
+            line[c] = down ? Math.Min(line[c], q) : Math.Max(line[c], q);
+        }
     }
 
     // 板の GameObject と、型・床の線のブロックを作る (隠したまま)
