@@ -136,12 +136,13 @@ internal static unsafe class CliffDrops
         _rock = k;
         ThreadPool.UnsafeQueueUserWorkItem(static s =>
         {
-            try { Carve(s.K, s.At); }
+            // 表を書き込むのは呼び出し元で。長い計算の間に GC が k を動かすと、Android のエミュレーターでは計算側の k が古いまま残り、書いた値が消える
+            try { var sdf = Carve(s.K, s.At); s.K.Sdf = sdf; s.K.Ready = true; }
             catch (Exception e) { Plugin.Logger.LogError($"[CliffDrops] {e}"); }
         }, (K: k, At: at), false);
     }
 
-    private static void Carve(Rock k, float[] ladders)
+    private static byte[] Carve(Rock k, float[] ladders)
     {
         float lo = float.MaxValue, hi = float.MinValue;
         foreach (float v in k.Face) { lo = Math.Min(lo, v); hi = Math.Max(hi, v); }
@@ -168,8 +169,7 @@ internal static unsafe class CliffDrops
                 d[(z * k.Ny + y) * k.Nx + x] = (byte)Math.Clamp((int)MathF.Round(v / Reach * 127f + 128f), 0, 255);
             }
         }
-        k.Sdf = d;
-        k.Ready = true;
+        return d;
     }
 
     // 船が替わったら岩の形を用意する (試合の始めから。最初の水が落ちる時に間に合うように)
