@@ -20,7 +20,7 @@ internal static partial class WaterSim
             // 預けた刻みを終わらせてから (確認用の操作は水の配列を直に読み書きする)
             TerrainStep.Settle();
             if (a == "reset") Reset();
-            if (a.StartsWith("cliff")) { CliffDrops.Enabled = !a.EndsWith("off"); if (!CliffDrops.Enabled) CliffDrops.Clear(); reply($"OK water cliff {CliffDrops.Enabled} {CliffDrops.Describe()}"); return; }
+            if (a.StartsWith("cliff")) { if (a.EndsWith(" on")) CliffDrops.Enabled = true; else if (a.EndsWith(" off")) { CliffDrops.Enabled = false; CliffDrops.Clear(); } reply($"OK water cliff {CliffDrops.Enabled} {CliffDrops.Describe()}"); return; }
             if (a.StartsWith("pit"))
             {
                 if (a.EndsWith("off")) { PitDrops.Enabled = false; PitDrops.Clear(); }
