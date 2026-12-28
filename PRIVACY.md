@@ -1,6 +1,6 @@
 # 送信する情報とプライバシー
 
-[README に戻る](./README.md)
+[README に戻る](./README.md) | [English](./PRIVACY-EN.md)
 
 **最終更新: 2026-12-18**
 

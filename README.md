@@ -13,6 +13,10 @@
 [![最新リリース](https://img.shields.io/github/v/release/haru03741-glitch/More-Roles-Plus?label=%E6%9C%80%E6%96%B0%E7%89%88&color=ff6a3d)](https://github.com/haru03741-glitch/More-Roles-Plus/releases/latest)
 [![ライセンス](https://img.shields.io/badge/license-GPL--3.0-4a8cff)](./LICENSE)
 
+**日本語** | [English](./README-EN.md)
+
+<sub>An Among Us mod for Windows and Android with 70 roles and add-ons, and a ship you can destroy. [Read this page in English](./README-EN.md).</sub>
+
 [紹介アニメ](#紹介アニメ) ・ [できること](#できること) ・ [シーズン 1](#シーズン-1魔界) ・ [役職](#役職) ・ [インストール](#インストール) ・ [よくある質問](#よくある質問)
 
 </div>
