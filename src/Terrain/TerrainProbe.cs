@@ -907,6 +907,7 @@ internal static class TerrainProbe
             SolidMap.Ensure();
             foreach (var sp in SolidMap.ExtraSeeds) reply($"EXTRA seed {V(sp)}");
             foreach (var sp in SolidMap.LeakedSeeds) reply($"LEAKED seed {V(sp)}");
+            foreach (var sp in SolidMap.BuriedSeeds) reply($"BURIED seed {V(sp)}");
             if (TryParse3(args, out float x, out float y, out float r))
             {
                 string path = System.IO.Path.Combine(TestBridge.ScreensDir, "solid.ppm");

@@ -120,6 +120,13 @@ STAND_NONE_SHIP = {"PolusShip": [[(13.2, -13.33), (13.32, -13.12), (13.72, -13.0
                    "Airship": [[(5.99, 7.4), (9.52, 7.4), (9.52, 12.5), (5.99, 12.5)]]}
 # 床の絵がクルーのすぐ奥 (z -0.001) にあって部屋の絵の重ね合わせに入らない、屋外のデッキの床 (世界座標の多角形)。水はふちの低い枠まで浸す
 DECK_SHIP = {"Airship": [[(5.03, -14.28), (6.47, -14.28), (6.47, -13.6), (7.72, -13.6), (7.72, -14.28), (8.45, -14.28), (9.5, -14.78), (10.95, -14.78), (10.95, -17.03), (9.58, -17.03), (9.58, -15.84), (8.42, -15.33), (5.03, -15.31)]]}
+# 中の詰まった岩の多角形 (当たり判定) と、その中へ張り出している洞窟の床の輪郭 (世界座標)。岩の中は床でなく、床の輪郭の中だけ水が届く。
+# 3 つ目 = 岩の右端で這い上がる高さを下げ始める x と 0 になる x。岩の外の縁の少し外まで床になっていた分も ROCK_PAD まで外す (歩ける所から ROCK_FOOT までは残す)
+ROCK_SHIP = {"FungleShip": [(
+    [(15.851, 11.891), (9.609, 12.081), (9.634, 5.824), (10.676, 5.741), (11.016, 4.882), (11.479, 5.372), (11.795, 5.646), (11.965, 5.694), (12.133, 5.875), (12.195, 6.089), (12.092, 6.336), (12.065, 6.492), (11.859, 6.842), (11.366, 7.007), (11.415, 7.666), (10.851, 8.105), (10.772, 8.295), (11.261, 8.49), (10.938, 9.558), (10.711, 9.865), (10.827, 10.359), (11.596, 10.389), (12.168, 10.708), (13.541, 10.756), (13.974, 10.551), (13.898, 10.183), (13.982, 9.809), (14.388, 9.797), (14.382, 9.573), (14.031, 8.801), (13.356, 8.999), (13.051, 8.968), (12.601, 8.695), (12.632, 8.414), (12.945, 8.011), (13.335, 7.925), (13.886, 8.191), (13.873, 7.957), (14.107, 7.783), (13.741, 7.348), (13.747, 6.989), (13.521, 6.724), (13.341, 6.543), (13.193, 5.964), (13.435, 5.758), (14.53, 5.397), (15.853, 5.217), (15.819, 5.876)],
+    [(11.86, 6.86), (11.55, 6.97), (11.0, 7.02), (10.5, 7.1), (10.3, 7.4), (10.15, 7.8), (10.1, 8.5), (10.2, 9.0), (10.3, 9.6), (10.45, 9.9), (10.65, 10.2), (10.85, 10.42), (11.3, 10.42), (11.75, 10.6), (12.2, 10.76), (13.0, 10.8), (13.7, 10.77), (14.0, 10.66), (14.55, 10.35), (14.7, 9.9), (14.62, 9.55), (14.85, 9.45), (14.95, 9.0), (15.4, 8.7), (15.6, 8.2), (15.65, 7.7), (15.55, 7.35), (15.2, 7.08), (14.8, 7.03), (14.2, 6.97), (13.75, 6.95), (13.52, 6.74), (12.8, 6.6)], (14.9, 15.8))]}
+ROCK_PAD = 0.35
+ROCK_FOOT = 0.2
 PHYS_MIN_W = 0.1      # これより細い筋は水の通り道にしない (世界単位)
 BARRIER_PX = 3        # 影の線を画素に引く太さ (線の継ぎ目から漏れないように)
 FRONT_MAX = 1.0       # 床の縁から真下へこれまでの床でない絵は南の壁の前面 (水の通り道にしない)
@@ -1090,6 +1097,32 @@ def stand_objects(ship, rgb, floor, face, origin, ppu):
         face &= ~m
 
 
+def rock_floor(ship, floor, face, origin, ppu, walk):
+    """中の詰まった岩 (ROCK_SHIP) を、洞窟の床の輪郭の中を残して床から外し、床の真上に続く分を壁の面にする。walk = 歩ける画素"""
+    for rock, cave, taper in ROCK_SHIP.get(ship, []):
+        r, c = polygon_mask(rock, floor.shape, origin, ppu), polygon_mask(cave, floor.shape, origin, ppu)
+        near = ndimage.distance_transform_edt(~r) <= ROCK_PAD * ppu
+        foot = ndimage.distance_transform_edt(~walk) <= ROCK_FOOT * ppu  # 岩の根元に接する歩ける床は残す
+        floor &= ~((r | (near & ~foot)) & ~c & ~walk)
+        n = int(FACE_MAX * ppu)
+        rows = np.arange(floor.shape[0])[:, None]
+        last = np.maximum.accumulate(np.where(floor, rows, -1), axis=0)
+        top = np.full(floor.shape[1], n, np.float32)
+        if taper:  # 隣の崖には壁の面が無いので、岩の端へ向けて這い上がる高さを 0 へ下げる (端で縦に切れないように)
+            xs = (np.arange(floor.shape[1]) + 0.5) / ppu + origin[0]
+            k = (taper[1] - xs) / (taper[1] - taper[0])
+            top = np.where(k < 1, np.clip(k, 0, 1) * ppu, top)
+        face |= r & ~c & ~floor & (last >= 0) & (rows - last <= top[None, :])
+
+
+def rock_wet(ship, cells, origin, ppu, walk):
+    """水の届く升 (歩けない升だけ) から岩の中を外し、洞窟の床の輪郭の中を足す"""
+    for rock, cave, _ in ROCK_SHIP.get(ship, []):
+        r, c = polygon_mask(rock, cells.shape, origin, ppu), polygon_mask(cave, cells.shape, origin, ppu)
+        cells &= ~(ndimage.binary_dilation(r) & ~c)
+        cells |= c & ~walk
+
+
 def write_mask(path, sig, origin, ppu, floor, face):
     h, w = floor.shape
     packed = np.packbits(floor.ravel(), bitorder="little").tobytes()
@@ -1146,6 +1179,8 @@ def main():
         if plat.any():
             base = seal_walls(j, exclude_wet(j, bridge_wet(j, wet_cells(j, ppu, phys & ~plat))))
             wet = drop_air_backs(j, wet, wet & ~base)
+        sg = np.unpackbits(np.frombuffer(__import__("base64").b64decode(j["solid"]["open"]), np.uint8), bitorder="little")[: wet.size].reshape(wet.shape).astype(bool)
+        rock_wet(ship, wet, j["solid"]["origin"], j["solid"]["ppu"], sg)
         wsize = write_wet(os.path.join(a.wet, ship + ".bin"), j, wet)
         print(f"{ship}: wet cells={int(wet.sum())} -> {wsize} B")
         ship = j["ship"].replace("(Clone)", "")
@@ -1159,6 +1194,7 @@ def main():
         if art is not None:
             rgb = (lambda gy, gx: art[0][gy[:, None], gx[None, :]].astype(np.float32) / 255)(
                 *[np.clip(((np.arange(n) + 0.5) / ppu * art[1]).astype(int), 0, art[0].shape[i] - 1) for i, n in enumerate(floor.shape)])
+        rock_floor(ship, floor, face, j["solid"]["origin"], ppu, walk)
         stand_objects(ship, rgb, floor, face, j["solid"]["origin"], ppu)
         size = write_mask(os.path.join(a.out, ship + ".bin"), j["sig"], j["solid"]["origin"], ppu, floor, face)
         print(f"{ship}: {floor.shape[1]}x{floor.shape[0]} ppu={ppu} floor={floor.mean():.3f} face={face.mean():.3f} -> {size} B")

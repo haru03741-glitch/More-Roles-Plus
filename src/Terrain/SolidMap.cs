@@ -59,6 +59,7 @@ internal static class SolidMap
     private static readonly List<Rect> HullRects = new();
     internal static readonly List<Vector2> ExtraSeeds = new(); // テスト用: 扉・出現の中心だけが新しく塗った塊の種
     internal static readonly List<Vector2> LeakedSeeds = new(); // テスト用: 塗りが地図の端に届いて捨てた種
+    internal static readonly List<Vector2> BuriedSeeds = new(); // テスト用: 塊の中にあって使わなかった種
 
     // 作った船の世代 (GameClock.TerrainGen) が今と違えば無効 (次の船の Ensure まで前の船の地図を返さない)
     public static bool Valid { get => _valid && _gen == GameClock.TerrainGen; private set => _valid = value; }
@@ -412,6 +413,7 @@ internal static class SolidMap
         // 地図の範囲は損傷マスク (部屋の絵) と壁の線の両方を囲む範囲 (ファングルは歩ける浜が部屋の絵の外まで続く)
         // 押されて動く家具 (FurnitureKinds) は入れない (当たり判定は家具と一緒に動くが、この地図は作り直さない)
         var all = new List<Vector2>();
+        var blocks = new List<(int From, int To)>(); // 閉じた形 (中が詰まっている当たり判定) ごとの all の範囲
         int cols = 0, movable = 0;
         string shipName = FurnitureKinds.ShipName(ship);
         foreach (var c in ship.GetComponentsInChildren<Collider2D>(false))
@@ -420,7 +422,11 @@ internal static class SolidMap
             bool on = c.enabled;
             if (FurnitureKinds.TryGet(c.transform, shipName, out _)) { if (on) movable++; continue; }
             int from = all.Count;
-            if (on) { Segments(c, all); cols++; }
+            if (on)
+            {
+                Segments(c, all); cols++;
+                if (!c.TryCast<EdgeCollider2D>()) blocks.Add((from, all.Count));
+            }
             AddSmallShape(c, all, from, on);
         }
         double tSeg = sw.Elapsed.TotalMilliseconds;
@@ -456,6 +462,13 @@ internal static class SolidMap
 
         double tRaster = sw.Elapsed.TotalMilliseconds;
         var seeds = Seeds(ship);
+        BuriedSeeds.Clear();
+        seeds.RemoveAll(s =>
+        {
+            if (!Buried(s.P, all, blocks)) return false;
+            BuriedSeeds.Add(s.P);
+            return true;
+        });
         double tSeeds = sw.Elapsed.TotalMilliseconds;
 
         // 2〜4 と島分け (C++)。種は升に直して渡す
@@ -885,6 +898,24 @@ internal static class SolidMap
             list.Add((c - across, false));
         }
         return list;
+    }
+
+    // 点が閉じた当たり判定の中 (歩けない塊の中) か。ファングルの採掘場のダミーの出現位置は、
+    // 壁際で採掘場を囲む岩の多角形に少し食い込んでいて、種にすると岩の中を全部歩ける所として塗ってしまう
+    private static bool Buried(Vector2 p, List<Vector2> all, List<(int From, int To)> blocks)
+    {
+        float px = p.x, py = p.y;
+        foreach (var (from, to) in blocks)
+        {
+            bool inside = false;
+            for (int i = from; i + 1 < to; i += 2)
+            {
+                Vector2 a = all[i], b = all[i + 1];
+                if (a.y > py != b.y > py && px < (b.x - a.x) * (py - a.y) / (b.y - a.y) + a.x) inside = !inside;
+            }
+            if (inside) return true;
+        }
+        return false;
     }
 
     private const float DoorSide = 0.45f; // 扉の板の面から通り道の両側へ出す距離
