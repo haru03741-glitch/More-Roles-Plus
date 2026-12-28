@@ -349,7 +349,7 @@ internal sealed class ModButton
     public void StartUsed()
     {
         float d = Effect?.Invoke() ?? 0f;
-        if (d <= 0f || !_button || Dev.DevCooldown.Zero)
+        if (d <= 0f || !_button)
         {
             StartCooldown();
             return;
