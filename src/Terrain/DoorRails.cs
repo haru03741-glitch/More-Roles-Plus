@@ -43,7 +43,8 @@ internal static partial class PropSim
 
     // 南北の壁に付いた扉 (閉じた絵は上面だけが見える)
     private static bool DoorSideways(string sprite) =>
-        sprite.StartsWith("doorSide", StringComparison.Ordinal) || sprite.StartsWith("door_v", StringComparison.Ordinal) || sprite.StartsWith("Door_V", StringComparison.Ordinal);
+        sprite.StartsWith("doorSide", StringComparison.Ordinal) || sprite.StartsWith("door_v", StringComparison.Ordinal) || sprite.StartsWith("Door_V", StringComparison.Ordinal)
+        || sprite.StartsWith("ElectircalDoorTop", StringComparison.Ordinal);
 
     private static readonly List<FrontArt> DoorFronts = new(); // FrontArts のうち扉の絵
 

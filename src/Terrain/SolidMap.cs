@@ -103,6 +103,7 @@ internal static class SolidMap
         SmallShapes.Clear();
         SmallSegs.Clear();
         LateShapes.Clear();
+        Statics.Clear();
         LeakedSeeds.Clear();
         if (!DamageMap.Ready()) { _ship = null; return false; }
         try { BuildFirst(ship); }
@@ -391,7 +392,7 @@ internal static class SolidMap
         var names = new List<string>();
         foreach (var c in ship.GetComponentsInChildren<Collider2D>(false))
         {
-            if (!IsWallShape(c) || c.GetComponentInParent<OpenableDoor>()) continue;
+            if (!IsWallShape(c) || OnDoor(c)) continue;
             if (FurnitureKinds.TryGet(c.transform, shipName, out _)) continue;
             var t = c.transform;
             string path = t.name;
@@ -415,7 +416,7 @@ internal static class SolidMap
         string shipName = FurnitureKinds.ShipName(ship);
         foreach (var c in ship.GetComponentsInChildren<Collider2D>(false))
         {
-            if (!IsWallShape(c) || c.GetComponentInParent<OpenableDoor>()) continue;
+            if (!IsWallShape(c) || OnDoor(c)) continue;
             bool on = c.enabled;
             if (FurnitureKinds.TryGet(c.transform, shipName, out _)) { if (on) movable++; continue; }
             int from = all.Count;
@@ -511,6 +512,7 @@ internal static class SolidMap
         BreachableHull = Valid && hullMeshes is { Count: > 0 };
         double tOut = sw.Elapsed.TotalMilliseconds;
         _orig = (byte[])_open.Clone();
+        ListStatics(ship);
         SkyHull = Valid && HullRects.Count > 0 && ship.TryCast<AirshipStatus>() != null;
 
         Stats = $"valid={Valid} {_w}x{_h} walls={cols} movable={movable} seeds={seeds.Count} accepted={accepted} extra={extra} leaked={leaked} open={openCells * 100L / n}% islands={IslandCount} hull={HullRects.Count} hullEdges={edges} tris={tris} ms={sw.Elapsed.TotalMilliseconds:F1} (segs={tSeg:F1} raster={tRaster - tSeg:F1} seeds={tSeeds - tRaster:F1} flood={tFlood - tSeeds:F1} hull={tHull - tFlood:F1} out={tOut - tHull:F1})";
@@ -721,9 +723,127 @@ internal static class SolidMap
     internal static void NoteShape(Collider2D c)
     {
         var ship = ShipStatus.Instance;
-        if (!Valid || !ship || !IsWallShape(c) || c.GetComponentInParent<OpenableDoor>()) return;
+        if (!Valid || !ship || !IsWallShape(c) || OnDoor(c)) return;
         if (FurnitureKinds.TryGet(c.transform, FurnitureKinds.ShipName(ship), out _)) return;
         LateShapes.Add(c);
+    }
+
+    // 開け閉めする扉の当たり判定か。エアシップの電気室の扉 (StaticDoor) は本編の扉の一覧に無く、試合ごと・会議ごとに閉まる所が変わる
+    internal static bool OnDoor(Component c) => c.GetComponentInParent<OpenableDoor>() || c.GetComponentInParent<StaticDoor>();
+
+    // 電気室の扉。地図は扉の無い形で作っておき、閉じている間だけ当たり判定の範囲の升を壁にする (SetStatic)。
+    // 縦向きの扉の当たり判定は壁の層 (9) に無いので、壁の線としては拾えない。範囲は地図の升 (X1・Y1 を含む)
+    internal sealed class StaticBox
+    {
+        public StaticDoor Door;
+        public Collider2D Col;
+        public int X0, Y0, X1, Y1;
+        public byte[] Orig, Was, WasIsland; // 地図を作った時の歩ける升・閉じる直前の歩ける升と島の番号
+        public bool Closed;
+    }
+    internal static readonly List<StaticBox> Statics = new();
+
+    private static void ListStatics(ShipStatus ship)
+    {
+        if (!Valid) return;
+        var seg = new List<Vector2>();
+        foreach (var d in ship.GetComponentsInChildren<StaticDoor>(true))
+        {
+            var col = d ? d.GetComponent<Collider2D>() : null;
+            if (!col) continue;
+            // 開いている扉は当たり判定が切ってあって bounds が空なので、範囲は形から測る
+            seg.Clear();
+            Segments(col, seg);
+            if (seg.Count == 0) continue;
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            foreach (var p in seg)
+            {
+                x0 = MathF.Min(x0, p.x); y0 = MathF.Min(y0, p.y); x1 = MathF.Max(x1, p.x); y1 = MathF.Max(y1, p.y);
+            }
+            var s = new StaticBox
+            {
+                Door = d, Col = col,
+                X0 = Math.Clamp((int)MathF.Floor((x0 - _origin.x) * _ppu), 0, _w - 1), Y0 = Math.Clamp((int)MathF.Floor((y0 - _origin.y) * _ppu), 0, _h - 1),
+                X1 = Math.Clamp((int)MathF.Floor((x1 - _origin.x) * _ppu), 0, _w - 1), Y1 = Math.Clamp((int)MathF.Floor((y1 - _origin.y) * _ppu), 0, _h - 1),
+            };
+            s.Orig = Cells(s, _open);
+            Statics.Add(s);
+        }
+    }
+
+    private static byte[] Cells(StaticBox s, byte[] from)
+    {
+        int bw = s.X1 - s.X0 + 1;
+        var a = new byte[bw * (s.Y1 - s.Y0 + 1)];
+        for (int y = s.Y0; y <= s.Y1; y++) Array.Copy(from, y * _w + s.X0, a, (y - s.Y0) * bw, bw);
+        return a;
+    }
+
+    private static void Put(StaticBox s, byte[] to, byte[] cells)
+    {
+        int bw = s.X1 - s.X0 + 1;
+        for (int y = s.Y0; y <= s.Y1; y++) Array.Copy(cells, (y - s.Y0) * bw, to, y * _w + s.X0, bw);
+    }
+
+    // 電気室の扉の開け閉めを地図に写す (閉じる = 壁・開ける = 閉じる前の形へ戻す。閉じている間に開いた穴は残す)。
+    // 試合の始めの形 (_orig) も扉に合わせる
+    internal static void SetStatic(StaticBox s, bool closed)
+    {
+        if (!Valid || s.Closed == closed) return;
+        s.Closed = closed;
+        if (closed)
+        {
+            s.Was = Cells(s, _open);
+            s.WasIsland = Cells(s, _island);
+            var none = new byte[s.Was.Length];
+            Put(s, _open, none);
+            Put(s, _island, none);
+            Put(s, _orig, none);
+            return;
+        }
+        int bw = s.X1 - s.X0 + 1;
+        for (int y = s.Y0; y <= s.Y1; y++)
+        for (int x = s.X0; x <= s.X1; x++)
+        {
+            int k = y * _w + x, i = (y - s.Y0) * bw + x - s.X0;
+            if (s.Was[i] != 0) _open[k] = s.Was[i];
+            if (_island[k] == 0) _island[k] = s.WasIsland[i];
+        }
+        Put(s, _orig, s.Orig);
+        // 壊された扉は箱の代わりに折れ線の壁を持つ。本編は箱しか切らないので、残すと開いても通れない
+        if (s.Door)
+            foreach (var e in s.Door.GetComponents<EdgeCollider2D>()) if (e) e.enabled = false;
+    }
+
+    // 閉じた扉に穴が開いた後、引き直しでまた閉じて当たり判定の箱が戻ったか (地図の穴だけが残っている)
+    internal static bool Reclosed(StaticBox s)
+    {
+        if (!Valid || !s.Closed) return false;
+        for (int y = s.Y0; y <= s.Y1; y++)
+        for (int x = s.X0; x <= s.X1; x++)
+            if (_open[y * _w + x] != 0) return s.Col && s.Col.enabled;
+        return false;
+    }
+
+    // 扉が全部開いた形の地図で a を行う (水の升の土台は、扉の開け閉めが届く早さによらず全員同じ形から作る)
+    internal static bool WithStaticsOpen(Func<bool> a)
+    {
+        if (!Valid || Statics.Count == 0) return a();
+        var open = new List<byte[]>();
+        var island = new List<byte[]>();
+        foreach (var s in Statics)
+        {
+            open.Add(Cells(s, _open));
+            island.Add(Cells(s, _island));
+            if (!s.Closed) continue;
+            Put(s, _open, s.Was);
+            Put(s, _island, s.WasIsland);
+        }
+        try { return a(); }
+        finally
+        {
+            for (int i = 0; i < Statics.Count; i++) { Put(Statics[i], _open, open[i]); Put(Statics[i], _island, island[i]); }
+        }
     }
 
     // 壁の当たり判定の形か (今切ってあるかは見ない)
@@ -1107,6 +1227,9 @@ internal static class SolidMap
         // 切った後の壁を描く
         var barrier = new byte[bn];
         var segs = WallSegmentsNear(c, r + 0.2f);
+        // 縦向きの電気室の扉は壁の層に無く、爆発でも壊れない
+        foreach (var s in Statics)
+            if (s.Closed && s.Col && s.Col.enabled && s.Col.gameObject.layer != ShipLayer) Segments(s.Col, segs);
         for (int i = 0; i + 1 < segs.Count; i += 2) Raster(barrier, bw, bh, x0, y0, segs[i], segs[i + 1]);
         int refK = -1;
         {

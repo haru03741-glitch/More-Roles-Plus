@@ -124,7 +124,7 @@ internal static partial class PropSim
     private static Sunk DoorPlateMake(SpriteRenderer d, Sprite sp)
     {
         var s = new Sunk();
-        if (DoorSideways(sp.name)) { s.Failed = true; return s; } // 見えているのは扉の上面だけ
+        if (DoorSideways(sp.name) || DoorArts.ContainsKey(sp.name)) { s.Failed = true; return s; } // 見えているのは扉の上面だけ / 高さの表の板 (DoorRails.cs) が覆う
         var baseCol = SpriteFloorLine(sp, d.flipY, d.transform.lossyScale.y, out float vPerUnit, out float vBase, out var baseUv);
         var size = d.drawMode != SpriteDrawMode.Simple ? d.size : default;
         SunkPlate(s, d.transform, sp, FxMath.V3(0f, 0f, SunkFrontZ), FxMath.V3(1f, 1f, 1f), d.flipX, d.flipY, d.drawMode, size, vPerUnit, vBase, baseCol, baseUv);

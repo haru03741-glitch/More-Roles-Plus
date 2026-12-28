@@ -481,7 +481,10 @@ internal static partial class WaterSim
     private static bool _baseHalf;
     private static double _baseMs0, _baseMs1, _baseMs2;
     private static int _baseProps;
-    private static bool BuildBase(bool firstHalf = false)
+    private static bool BuildBase(bool firstHalf = false) =>
+        SolidMap.Ensure() && SolidMap.WithStaticsOpen(() => BuildBaseCore(firstHalf));
+
+    private static bool BuildBaseCore(bool firstHalf)
     {
         double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         if (!_baseHalf)
@@ -718,6 +721,7 @@ internal static partial class WaterSim
     {
         // 船の準備前に作った時は扉が 0 枚のままなので、扉が見えたら升を取り直す
         if (_doorUnder.Length == 0 && Decompression.DoorCount > 0) ListDoorCells();
+        Decompression.SyncStatics();
         ulong changed = bits ^ _doorBits;
         _doorBits = bits;
         int n = Math.Min(_doorUnder.Length, Decompression.DoorCount);
@@ -726,6 +730,9 @@ internal static partial class WaterSim
             if ((changed >> i & 1) == 0 || _doorUnder[i]) continue;
             bool open = (bits >> i & 1) != 0;
             var (x0, y0, x1, y1) = Decompression.DoorRect(i);
+            // 電気室の扉は歩ける所の地図の側が壁になっているので、升を作り直すだけでよい (壊した穴は通る)
+            bool inMap = Decompression.DoorInMap(i);
+            if (!inMap)
             for (int y = Math.Max(0, y0); y <= Math.Min(_h - 1, y1); y++)
             for (int x = Math.Max(0, x0); x <= Math.Min(_w - 1, x1); x++)
             {
@@ -734,6 +741,8 @@ internal static partial class WaterSim
                 else if (_shut[k] < 255) _shut[k]++;
             }
             Rebuild(x0 - 1, y0 - 1, x1 + 1, y1 + 1);
+            if (inMap)
+                WaterArt.FillChanged(Rect.MinMaxRect(_org.x + (x0 - 1) * _cell, _org.y + (y0 - 1) * _cell, _org.x + (x1 + 2) * _cell, _org.y + (y1 + 2) * _cell));
             if (open) Gush(x0, y0, x1, y1);
         }
     }

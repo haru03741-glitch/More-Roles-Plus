@@ -115,16 +115,18 @@ internal static partial class Decompression
     private static readonly List<Vector2> Grips = new();
     private const float GripSpacing = 0.6f;
 
-    // 本編の扉 (OpenableDoor) か、近づくと開くガラスの扉 (SensorDoor) か、除染室の扉 (ManualDoor)
+    // 本編の扉 (OpenableDoor) か、近づくと開くガラスの扉 (SensorDoor) か、除染室の扉 (ManualDoor) か、電気室の扉 (StaticDoor)
     private readonly struct Plain
     {
         public readonly OpenableDoor Door;
         public readonly SensorDoor Sensor;
         public readonly ManualDoor Manual;
+        public readonly SolidMap.StaticBox Static;
         public readonly Collider2D Gate; // 開きを当たり判定で読む扉 (Polus の除染室: 閉じた姿で始まるのに IsOpen は開を返す)
-        public Plain(OpenableDoor d, Collider2D gate = null) { Door = d; Sensor = null; Manual = null; Gate = gate; }
-        public Plain(SensorDoor d) { Door = null; Sensor = d; Manual = null; Gate = null; }
-        public Plain(ManualDoor d) { Door = null; Sensor = null; Manual = d; Gate = null; }
+        public Plain(OpenableDoor d, Collider2D gate = null) { Door = d; Sensor = null; Manual = null; Static = null; Gate = gate; }
+        public Plain(SensorDoor d) { Door = null; Sensor = d; Manual = null; Static = null; Gate = null; }
+        public Plain(ManualDoor d) { Door = null; Sensor = null; Manual = d; Static = null; Gate = null; }
+        public Plain(SolidMap.StaticBox d) { Door = null; Sensor = null; Manual = null; Static = d; Gate = null; }
     }
 
     // 確認用
@@ -244,14 +246,29 @@ internal static partial class Decompression
     internal static int DoorCount { get { ListDoors(); return Doors.Count; } }
     internal static (int X0, int Y0, int X1, int Y1) DoorRect(int i) => DoorCells[i];
     internal static OpenableDoor DoorAtIndex(int i) => Doors[i].Door;
-    // 扉の絵の持ち主 (本編の扉・ガラスの扉・除染室の扉のどれか)
+    // 扉の絵の持ち主 (本編の扉・ガラスの扉・除染室の扉・電気室の扉のどれか)
     internal static Component DoorPartAtIndex(int i)
     {
         var p = Doors[i];
         if (p.Door) return p.Door;
         if (p.Sensor) return p.Sensor;
+        if (p.Static != null) return p.Static.Door;
         return p.Manual;
     }
+
+    // 閉じている間は歩ける所の地図が壁になっている扉 (電気室の扉)。水と気圧の扉の升では閉じない (壊した穴を地図の側で通すため)
+    internal static bool DoorInMap(int i) => Doors[i].Static != null;
+
+    // 記録の最後の開きを歩ける所の地図へ写す (地図が後からできた時のために、扉を読む間隔でも呼ぶ)
+    internal static void SyncStatics()
+    {
+        if (!SolidMap.Valid || SolidMap.Statics.Count == 0) return;
+        ListDoors();
+        ulong bits = LatestDoorBits;
+        for (int i = 0; i < Doors.Count; i++)
+            if (Doors[i].Static != null) SolidMap.SetStatic(Doors[i].Static, (bits >> i & 1) == 0);
+    }
+
     internal static int[] DoorFloor(int i) => DoorFloors[i];
     internal static ulong DoorBitsAt(int s) => BitsAt(s);
     internal static ulong AllDoorsOpen => AllOpen;
@@ -315,6 +332,14 @@ internal static partial class Decompression
                 DoorFloors.Add(PassCells(r));
             }
         }
+        // エアシップの電気室の扉。閉まる所は試合の始めと会議の後 (設定) に引き直される
+        foreach (var s in SolidMap.Statics)
+        {
+            if (Doors.Count == 64) break;
+            Doors.Add(new Plain(s));
+            DoorCells.Add((s.X0 / Sub, s.Y0 / Sub, s.X1 / Sub, s.Y1 / Sub));
+            DoorFloors.Add(NoCells);
+        }
     }
 
     // 扉の範囲のうち、通り道の向きの両側 2 升先が床の列。範囲を通り道の向きへ 1 升ずつ広げて返す
@@ -349,13 +374,13 @@ internal static partial class Decompression
     }
 
     private static ulong AllOpen => Doors.Count >= 64 ? ulong.MaxValue : (1UL << Doors.Count) - 1;
-    // 最初の記録より前の扉: 本編の扉は開き・ガラスの扉と除染室の扉は閉じ (ホストが最初に読むまでに水が抜けない)
+    // 最初の記録より前の扉: 本編の扉と電気室の扉は開き・ガラスの扉と除染室の扉は閉じ (ホストが最初に読むまでに水が抜けない)
     private static ulong Initial
     {
         get
         {
             ulong bits = AllOpen;
-            for (int i = 0; i < Doors.Count; i++) if (!Doors[i].Door || Doors[i].Gate) bits &= ~(1UL << i);
+            for (int i = 0; i < Doors.Count; i++) if (!Doors[i].Door && Doors[i].Static == null || Doors[i].Gate) bits &= ~(1UL << i);
             return bits;
         }
     }
@@ -391,6 +416,7 @@ internal static partial class Decompression
         int i = DoorLog.Count;
         while (i > 0 && DoorLog[i - 1].Tick > tick) i--;
         DoorLog.Insert(i, (tick, bits));
+        SyncStatics();
     }
 
     // ホストと一人の時: 扉を読み、変わったら刻みを押して記録し配る (気圧・物・水が全員同じ刻みで扉を見る)
@@ -399,6 +425,7 @@ internal static partial class Decompression
         if (!SolidMap.Valid) return;
         int now = GameClock.Now;
         if (now < _nextPoll) return;
+        SyncStatics();
         if (TerrainSync.IsGuest()) { _nextPoll = now + DoorPoll; return; }
         _nextPoll = now + DoorPoll;
         ListDoors();
@@ -419,7 +446,9 @@ internal static partial class Decompression
             var d = Doors[i].Door;
             var m = Doors[i].Manual;
             var g = Doors[i].Gate;
-            if (g ? !g.enabled || g.isTrigger : d ? d.IsOpen : m ? m.Opening : SensorOpen(Doors[i].Sensor)) bits |= 1UL << i;
+            var st = Doors[i].Static;
+            // 壊した扉が引き直しで閉じ直したら、1 回だけ開いたと記録して、全員の地図の穴を塞ぎ直す
+            if (st != null ? !st.Door || st.Door.IsOpen || SolidMap.Reclosed(st) : g ? !g.enabled || g.isTrigger : d ? d.IsOpen : m ? m.Opening : SensorOpen(Doors[i].Sensor)) bits |= 1UL << i;
         }
         return bits;
     }
@@ -450,7 +479,7 @@ internal static partial class Decompression
         Array.Clear(_blocked);
         for (int i = 0; i < DoorCells.Count; i++)
         {
-            if ((_doorBits >> i & 1) != 0) continue;
+            if ((_doorBits >> i & 1) != 0 || Doors[i].Static != null) continue;
             var (x0, y0, x1, y1) = DoorCells[i];
             for (int y = Math.Max(0, y0); y <= Math.Min(_h - 1, y1); y++)
             for (int x = Math.Max(0, x0); x <= Math.Min(_w - 1, x1); x++)

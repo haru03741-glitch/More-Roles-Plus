@@ -58,7 +58,7 @@ internal static class LowFurniture
         foreach (var c in ship.GetComponentsInChildren<Collider2D>(false))
         {
             if (!c || !c.enabled || c.isTrigger || c.gameObject.layer != ShipLayer) continue;
-            if (c.gameObject.name.StartsWith("Mrp", StringComparison.Ordinal) || c.GetComponentInParent<OpenableDoor>()) continue;
+            if (c.gameObject.name.StartsWith("Mrp", StringComparison.Ordinal) || SolidMap.OnDoor(c)) continue;
             if (FurnitureKinds.TryGet(c.transform, shipName, out _) || BreakableProps.Owns(c)) continue; // 動く家具・物ごと壊れる家具は別に守る
             nCol++;
             if (Natural(c.transform)) continue;
