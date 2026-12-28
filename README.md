@@ -24,7 +24,7 @@
 
 <a href="https://www.youtube.com/watch?v=O9-hOrKQxm4"><img src=".github/readme/film.jpg" width="100%" alt="紹介アニメ『ワイの船、役職が多すぎる』第 1 話を YouTube で見る"></a>
 
-いつものインポスター探しのはずが、葬式が始まってしまう。自主制作アニメ[『ワイの船、役職が多すぎる』第 1 話](https://www.youtube.com/watch?v=O9-hOrKQxm4) (約 5 分) では、More Roles Plus の役職たちが活躍します。画像を押すと YouTube で見られます。
+いつものインポスター探しのはずが、葬式が始まってしまう。さまざまな役職が入り乱れる自主制作アニメ、[『ワイの船、役職が多すぎる』第 1 話](https://www.youtube.com/watch?v=O9-hOrKQxm4) (約 5 分) です。画像を押すと YouTube で見られます。
 
 ## できること
 
