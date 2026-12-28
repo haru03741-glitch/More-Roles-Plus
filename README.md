@@ -13,12 +13,18 @@
 [![最新リリース](https://img.shields.io/github/v/release/haru03741-glitch/More-Roles-Plus?label=%E6%9C%80%E6%96%B0%E7%89%88&color=ff6a3d)](https://github.com/haru03741-glitch/More-Roles-Plus/releases/latest)
 [![ライセンス](https://img.shields.io/badge/license-GPL--3.0-4a8cff)](./LICENSE)
 
-[できること](#できること) ・ [シーズン 1](#シーズン-1魔界) ・ [役職](#役職) ・ [インストール](#インストール) ・ [よくある質問](#よくある質問)
+[紹介アニメ](#紹介アニメ) ・ [できること](#できること) ・ [シーズン 1](#シーズン-1魔界) ・ [役職](#役職) ・ [インストール](#インストール) ・ [よくある質問](#よくある質問)
 
 </div>
 
 > [!IMPORTANT]
 > 部屋に入る全員が、同じバージョンの More Roles Plus をインストールしている必要があります。
+
+## 紹介アニメ
+
+<a href="https://www.youtube.com/watch?v=O9-hOrKQxm4"><img src=".github/readme/film.jpg" width="100%" alt="紹介アニメ『ワイの船、役職が多すぎる』第 1 話を YouTube で見る"></a>
+
+いつものインポスター探しのはずが、葬式が始まってしまう。自主制作アニメ[『ワイの船、役職が多すぎる』第 1 話](https://www.youtube.com/watch?v=O9-hOrKQxm4) (約 5 分) では、More Roles Plus の役職たちが活躍します。画像を押すと YouTube で見られます。
 
 ## できること
 
