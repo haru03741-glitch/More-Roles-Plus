@@ -206,7 +206,9 @@ public sealed class Magician : RoleBase
                 p.inVent = false;
             }
             var to = new Vector2(x, y);
-            p.NetTransform.RpcSnapTo(to);
+            // 本編のワープは、会議の後に動いていない人だと、ほかの人の画面で捨てられて元の所に立って見えることがある
+            if (p == PlayerControl.LocalPlayer) Net.Teleport.Self(to);
+            else p.NetTransform.RpcSnapTo(to); // ホストの持つダミー
         }
     }
 }

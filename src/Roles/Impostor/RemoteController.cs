@@ -413,7 +413,9 @@ public sealed class RemoteController : RoleBase
                     }
                     Vector3 at = v.transform.position;
                     Vector2 off = t.Collider ? t.Collider.offset : Vector2.zero;
-                    t.NetTransform.RpcSnapTo(new Vector2(at.x - off.x, at.y - off.y));
+                    var to = new Vector2(at.x - off.x, at.y - off.y);
+                    if (t == PlayerControl.LocalPlayer) Net.Teleport.Self(to); // 本編のワープは、歩いていない人だとほかの人の画面で捨てられることがある
+                    else t.NetTransform.RpcSnapTo(to); // ホストの持つダミー
                     break;
                 }
             case UseLadder:
