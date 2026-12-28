@@ -48,7 +48,7 @@
 
 ## 役職
 
-クルー、インポスター、第三陣営の役職と、役職に重ねて付くアドオンを合わせて 70 種類あります。まずは特徴のある 9 つを紹介します。
+まずは、More Roles Plus で作った役職を紹介します。
 
 <table>
 <tr>
@@ -57,18 +57,13 @@
 <td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_Rewinder.jpg" width="270" alt="クロノリバース"><br><b>クロノリバース</b><br><sub>船の時間を数秒前まで巻き戻せるクルーです。</sub></td>
 </tr>
 <tr>
-<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_RocketLauncher.jpg" width="270" alt="ロケットランチャー"><br><b>ロケットランチャー</b><br><sub>クルーを掴んで撃ち出し、当たった所で爆発させるインポスターです。</sub></td>
 <td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_Architect.jpg" width="270" alt="フォートレスメイカー"><br><b>フォートレスメイカー</b><br><sub>設計図に線を引いて、船に壁を建てられるインポスターです。</sub></td>
 <td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_Demolisher.jpg" width="270" alt="デモリッシャー"><br><b>デモリッシャー</b><br><sub>壁を壊して、船に新しい道を作れるクルーです。</sub></td>
-</tr>
-<tr>
-<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_RemoteController.jpg" width="270" alt="リモコン"><br><b>リモコン</b><br><sub>クルーを操作して歩かせ、その人の手でキルさせるインポスターです。</sub></td>
-<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_Nova.jpg" width="270" alt="ノヴァ"><br><b>ノヴァ</b><br><sub>力を溜めてから、まっすぐな光線で人を倒せるインポスターです。</sub></td>
-<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_Spectre.jpg" width="270" alt="妖狐"><br><b>妖狐</b><br><sub>最後まで生き残ると他の勝利を乗っ取る第三陣営です。</sub></td>
+<td align="center" valign="top" width="33%"><img src="Resources/Illus/Role_WardSpirit.jpg" width="270" alt="守り霊"><br><b>守り霊</b><br><sub>火や水、崩れた壁で死にかけている人を運んで助けられる、クルーの幽霊役職です。</sub></td>
 </tr>
 </table>
 
-すべての役職は、陣営ごとに開いて見られます。
+ほかの MOD から移植したり、アイデアを取り入れたりした役職も含めて、役職とアドオンは全部で 70 種類あります。元になった MOD は、ゲーム内の説明と同じように「From」で示しています。
 
 <details>
 <summary><b>クルー (19)</b></summary>
@@ -76,33 +71,33 @@
 
 <table>
 <tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Alchemist.jpg" width="200" alt="アルケミスト"><br><b>アルケミスト</b><br><sub>死体を錬金弾に変えて会議で人を撃ち抜き、瓦礫を鉄板に変えて壁の穴をふさげるクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Bakery.jpg" width="200" alt="パン屋"><br><b>パン屋</b><br><sub>近くの人にパンを渡せるクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Comet.jpg" width="200" alt="コメット"><br><b>コメット</b><br><sub>透明になって速く走れるクルーです。</sub></td>
 <td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Demolisher.jpg" width="200" alt="デモリッシャー"><br><b>デモリッシャー</b><br><sub>壁を壊して、船に新しい道を作れるクルーです。</sub></td>
-</tr>
-<tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Doppelganger.jpg" width="200" alt="ドッペルゲンガー"><br><b>ドッペルゲンガー</b><br><sub>自分そっくりの幻影を生み出し、動かしたり居場所を入れ替えたりできるクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Guardian.jpg" width="200" alt="守護者"><br><b>守護者</b><br><sub>会議で選んだ人を守り、その人がキルされそうになると身代わりに死ぬクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Lighter.jpg" width="200" alt="ライター"><br><b>ライター</b><br><sub>懐中電灯で照らすクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Mayor.jpg" width="200" alt="メイヤー"><br><b>メイヤー</b><br><sub>会議でほかの人より多くの票を入れられるクルーです。</sub></td>
-</tr>
-<tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_NiceGuesser.jpg" width="200" alt="ナイスゲッサー"><br><b>ナイスゲッサー</b><br><sub>会議中に役職を当てて撃てるクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Phosphorus.jpg" width="200" alt="ホスフォラス"><br><b>ホスフォラス</b><br><sub>ランタンを置いて、周りを照らせるクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Polaris.jpg" width="200" alt="ポラリス"><br><b>ポラリス</b><br><sub>誰でも倒せるキルと、死体から死者の役職を読む「幻視」を持つクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_PortalMaker.jpg" width="200" alt="ポータルメーカー"><br><b>ポータルメーカー</b><br><sub>離れた 2 か所をポータルでつなげるクルーです。</sub></td>
-</tr>
-<tr>
 <td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Rewinder.jpg" width="200" alt="クロノリバース"><br><b>クロノリバース</b><br><sub>船の時間を数秒前まで巻き戻せるクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Seer.jpg" width="200" alt="霊媒師"><br><b>霊媒師</b><br><sub>誰かが死ぬと画面が光り、死んだ場所に魂が見えるクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Shaman.jpg" width="200" alt="シャーマン"><br><b>シャーマン</b><br><sub>矢印の部屋で「降霊術」を行うと、次の会議に生きているクルー以外の人数が分かるクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Sheriff.jpg" width="200" alt="シェリフ"><br><b>シェリフ</b><br><sub>「執行」で近くの人を倒せるクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Alchemist.jpg" width="200" alt="アルケミスト"><br><b>アルケミスト</b><br><sub>死体を錬金弾に変えて会議で人を撃ち抜き、瓦礫を鉄板に変えて壁の穴をふさげるクルーです。</sub><br><sub><i>From: UchuAddon</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Bakery.jpg" width="200" alt="パン屋"><br><b>パン屋</b><br><sub>近くの人にパンを渡せるクルーです。</sub><br><sub><i>From: ExtremeRoles</i></sub></td>
 </tr>
 <tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Sonar.jpg" width="200" alt="ソナー"><br><b>ソナー</b><br><sub>自分にだけ見えるアンテナを置くクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Ubiquitous.jpg" width="200" alt="ユビキタス"><br><b>ユビキタス</b><br><sub>ドローンを飛ばして見張り、ドアを開けられるクルーです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Waraningyou.jpg" width="200" alt="わら人形"><br><b>わら人形</b><br><sub>会議で自分に入った票を貯めるクルーです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Comet.jpg" width="200" alt="コメット"><br><b>コメット</b><br><sub>透明になって速く走れるクルーです。</sub><br><sub><i>From: Nebula on the Ship</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Doppelganger.jpg" width="200" alt="ドッペルゲンガー"><br><b>ドッペルゲンガー</b><br><sub>自分そっくりの幻影を生み出し、動かしたり居場所を入れ替えたりできるクルーです。</sub><br><sub><i>From: Nebula on the Ship</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Guardian.jpg" width="200" alt="守護者"><br><b>守護者</b><br><sub>会議で選んだ人を守り、その人がキルされそうになると身代わりに死ぬクルーです。</sub><br><sub><i>From: TownOfHost-hamo</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Lighter.jpg" width="200" alt="ライター"><br><b>ライター</b><br><sub>懐中電灯で照らすクルーです。</sub><br><sub><i>From: TheOtherRoles</i></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Mayor.jpg" width="200" alt="メイヤー"><br><b>メイヤー</b><br><sub>会議でほかの人より多くの票を入れられるクルーです。</sub><br><sub><i>From: TownOfUs</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_NiceGuesser.jpg" width="200" alt="ナイスゲッサー"><br><b>ナイスゲッサー</b><br><sub>会議中に役職を当てて撃てるクルーです。</sub><br><sub><i>From: TheOtherRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Phosphorus.jpg" width="200" alt="ホスフォラス"><br><b>ホスフォラス</b><br><sub>ランタンを置いて、周りを照らせるクルーです。</sub><br><sub><i>From: Nebula on the Ship</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Polaris.jpg" width="200" alt="ポラリス"><br><b>ポラリス</b><br><sub>誰でも倒せるキルと、死体から死者の役職を読む「幻視」を持つクルーです。</sub><br><sub><i>From: UchuAddon</i></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_PortalMaker.jpg" width="200" alt="ポータルメーカー"><br><b>ポータルメーカー</b><br><sub>離れた 2 か所をポータルでつなげるクルーです。</sub><br><sub><i>From: TheOtherRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Seer.jpg" width="200" alt="霊媒師"><br><b>霊媒師</b><br><sub>誰かが死ぬと画面が光り、死んだ場所に魂が見えるクルーです。</sub><br><sub><i>From: TheOtherRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Shaman.jpg" width="200" alt="シャーマン"><br><b>シャーマン</b><br><sub>矢印の部屋で「降霊術」を行うと、次の会議に生きているクルー以外の人数が分かるクルーです。</sub><br><sub><i>From: ExtremeRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Sheriff.jpg" width="200" alt="シェリフ"><br><b>シェリフ</b><br><sub>「執行」で近くの人を倒せるクルーです。</sub><br><sub><i>From: Sheriff Mod</i></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Sonar.jpg" width="200" alt="ソナー"><br><b>ソナー</b><br><sub>自分にだけ見えるアンテナを置くクルーです。</sub><br><sub><i>From: UchuAddon</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Ubiquitous.jpg" width="200" alt="ユビキタス"><br><b>ユビキタス</b><br><sub>ドローンを飛ばして見張り、ドアを開けられるクルーです。</sub><br><sub><i>From: Nebula on the Ship</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Waraningyou.jpg" width="200" alt="わら人形"><br><b>わら人形</b><br><sub>会議で自分に入った票を貯めるクルーです。</sub><br><sub><i>From: UchuAddon</i></sub></td>
 </tr>
 </table>
 
@@ -116,30 +111,30 @@
 <tr>
 <td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Abyss.jpg" width="200" alt="納棺師"><br><b>納棺師</b><br><sub>キルの代わりに、近くの人を生贄として囚えるインポスターです。</sub></td>
 <td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Architect.jpg" width="200" alt="フォートレスメイカー"><br><b>フォートレスメイカー</b><br><sub>設計図に線を引いて、船に壁を建てられるインポスターです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Camouflager.jpg" width="200" alt="カモフラージャー"><br><b>カモフラージャー</b><br><sub>しばらく全員の見た目を自分と同じにできるインポスターです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Eclipse.jpg" width="200" alt="エクリプス"><br><b>エクリプス</b><br><sub>印の場所へ隕石を落とし、まわりの人をまとめて倒せるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Camouflager.jpg" width="200" alt="カモフラージャー"><br><b>カモフラージャー</b><br><sub>しばらく全員の見た目を自分と同じにできるインポスターです。</sub><br><sub><i>From: TheOtherRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Eclipse.jpg" width="200" alt="エクリプス"><br><b>エクリプス</b><br><sub>印の場所へ隕石を落とし、まわりの人をまとめて倒せるインポスターです。</sub><br><sub><i>From: UchuAddon</i></sub></td>
 </tr>
 <tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_EvilGuesser.jpg" width="200" alt="イビルゲッサー"><br><b>イビルゲッサー</b><br><sub>会議中に役職を当てて撃てるインポスターです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Kunoichi.jpg" width="200" alt="クノイチ"><br><b>クノイチ</b><br><sub>クナイを投げて当てるインポスターです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Magician.jpg" width="200" alt="マジシャン"><br><b>マジシャン</b><br><sub>「マジック」で生きている全員の位置を無作為に入れ替えるインポスターです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Mushroomer.jpg" width="200" alt="マッシュルーマー"><br><b>マッシュルーマー</b><br><sub>キノコを植え、船中のキノコから一斉に胞子を出させるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_EvilGuesser.jpg" width="200" alt="イビルゲッサー"><br><b>イビルゲッサー</b><br><sub>会議中に役職を当てて撃てるインポスターです。</sub><br><sub><i>From: TheOtherRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Kunoichi.jpg" width="200" alt="クノイチ"><br><b>クノイチ</b><br><sub>クナイを投げて当てるインポスターです。</sub><br><sub><i>From: SuperNewRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Magician.jpg" width="200" alt="マジシャン"><br><b>マジシャン</b><br><sub>「マジック」で生きている全員の位置を無作為に入れ替えるインポスターです。</sub><br><sub><i>From: ExtremeRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Mushroomer.jpg" width="200" alt="マッシュルーマー"><br><b>マッシュルーマー</b><br><sub>キノコを植え、船中のキノコから一斉に胞子を出させるインポスターです。</sub><br><sub><i>From: SuperNewRoles</i></sub></td>
 </tr>
 <tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_NekoKabocha.jpg" width="200" alt="ネコカボチャ"><br><b>ネコカボチャ</b><br><sub>自分を倒した人を道連れにするインポスターです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Nova.jpg" width="200" alt="ノヴァ"><br><b>ノヴァ</b><br><sub>力を溜めてから、まっすぐな光線で人を倒せるインポスターです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Proxy.jpg" width="200" alt="プロキシ"><br><b>プロキシ</b><br><sub>試合が始まると別のクルー 1 人がモニター になるインポスターです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Pusher.jpg" width="200" alt="突き落と師"><br><b>突き落と師</b><br><sub>船の縁やはしごの上に立っている人を突き落とすインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_NekoKabocha.jpg" width="200" alt="ネコカボチャ"><br><b>ネコカボチャ</b><br><sub>自分を倒した人を道連れにするインポスターです。</sub><br><sub><i>From: TheOtherRolesGM</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Nova.jpg" width="200" alt="ノヴァ"><br><b>ノヴァ</b><br><sub>力を溜めてから、まっすぐな光線で人を倒せるインポスターです。</sub><br><sub><i>From: SuperNewRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Proxy.jpg" width="200" alt="プロキシ"><br><b>プロキシ</b><br><sub>試合が始まると別のクルー 1 人がモニター になるインポスターです。</sub><br><sub><i>From: UchuAddon</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Pusher.jpg" width="200" alt="突き落と師"><br><b>突き落と師</b><br><sub>船の縁やはしごの上に立っている人を突き落とすインポスターです。</sub><br><sub><i>From: SuperNewRoles</i></sub></td>
 </tr>
 <tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_RemoteController.jpg" width="200" alt="リモコン"><br><b>リモコン</b><br><sub>クルーを操作して歩かせ、その人の手でキルさせるインポスターです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_RocketLauncher.jpg" width="200" alt="ロケットランチャー"><br><b>ロケットランチャー</b><br><sub>クルーを掴んで撃ち出し、当たった所で爆発させるインポスターです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_SerialKiller.jpg" width="200" alt="シリアルキラー"><br><b>シリアルキラー</b><br><sub>最初のキルの後、決めた時間の内にキルし続けないと死ぬインポスターです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_TriggerHappy.jpg" width="200" alt="トリガーハッピー"><br><b>トリガーハッピー</b><br><sub>しばらく機関銃を乱射し、同じ人に決まった数の弾を当てて倒すインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_RemoteController.jpg" width="200" alt="リモコン"><br><b>リモコン</b><br><sub>クルーを操作して歩かせ、その人の手でキルさせるインポスターです。</sub><br><sub><i>From: SuperNewRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_RocketLauncher.jpg" width="200" alt="ロケットランチャー"><br><b>ロケットランチャー</b><br><sub>クルーを掴んで撃ち出し、当たった所で爆発させるインポスターです。</sub><br><sub><i>From: SuperNewRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_SerialKiller.jpg" width="200" alt="シリアルキラー"><br><b>シリアルキラー</b><br><sub>最初のキルの後、決めた時間の内にキルし続けないと死ぬインポスターです。</sub><br><sub><i>From: TheOtherRolesGM</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_TriggerHappy.jpg" width="200" alt="トリガーハッピー"><br><b>トリガーハッピー</b><br><sub>しばらく機関銃を乱射し、同じ人に決まった数の弾を当てて倒すインポスターです。</sub><br><sub><i>From: SuperNewRoles</i></sub></td>
 </tr>
 <tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Voyager.jpg" width="200" alt="ボイジャー"><br><b>ボイジャー</b><br><sub>「潜伏」でインポスター以外から見えなくなるインポスターです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Witch.jpg" width="200" alt="ウィッチ"><br><b>ウィッチ</b><br><sub>近くの人に魔術をかけ続けるインポスターです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Voyager.jpg" width="200" alt="ボイジャー"><br><b>ボイジャー</b><br><sub>「潜伏」でインポスター以外から見えなくなるインポスターです。</sub><br><sub><i>From: UchuAddon</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Witch.jpg" width="200" alt="ウィッチ"><br><b>ウィッチ</b><br><sub>近くの人に魔術をかけ続けるインポスターです。</sub><br><sub><i>From: TheOtherRoles</i></sub></td>
 </tr>
 </table>
 
@@ -151,8 +146,8 @@
 
 <table>
 <tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Madmate.jpg" width="200" alt="マッドメイト"><br><b>マッドメイト</b><br><sub>クルーの姿のまま、インポスターの味方をする役職です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Monitor.jpg" width="200" alt="モニター"><br><b>モニター</b><br><sub>プロキシの相方のマッドメイトです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Madmate.jpg" width="200" alt="マッドメイト"><br><b>マッドメイト</b><br><sub>クルーの姿のまま、インポスターの味方をする役職です。</sub><br><sub><i>From: TheOtherRolesGM</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Monitor.jpg" width="200" alt="モニター"><br><b>モニター</b><br><sub>プロキシの相方のマッドメイトです。</sub><br><sub><i>From: UchuAddon</i></sub></td>
 </tr>
 </table>
 
@@ -164,33 +159,33 @@
 
 <table>
 <tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Amnesia.jpg" width="200" alt="アムネシア"><br><b>アムネシア</b><br><sub>死体を通報すると、その死体の役職になる第三陣営です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Anchor.jpg" width="200" alt="アンカー"><br><b>アンカー</b><br><sub>アンカーを置いていく第三陣営です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Arsonist.jpg" width="200" alt="アーソニスト"><br><b>アーソニスト</b><br><sub>全員にオイルを塗ってから燃やすと勝つ第三陣営です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_FakeJester.jpg" width="200" alt="フェイクジェスター"><br><b>フェイクジェスター</b><br><sub>自分を道化だと思い込んでいる第三陣営です。</sub></td>
-</tr>
-<tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Jackal.jpg" width="200" alt="ジャッカル"><br><b>ジャッカル</b><br><sub>キルでき、1 度だけ仲間を作れる第三陣営です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_JackalFriends.jpg" width="200" alt="ジャッカルフレンズ"><br><b>ジャッカルフレンズ</b><br><sub>ジャッカルの仲間の種類が「ジャッカルフレンズ」の時に、ジャッカルに仲間にされた人です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Jester.jpg" width="200" alt="道化"><br><b>道化</b><br><sub>会議で追放されると勝つ第三陣営です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Null.jpg" width="200" alt="ヌル"><br><b>ヌル</b><br><sub>誰かのそばにいた時間と、ひとりきりでいた時間を溜めて生き残ると勝つ第三陣営です。</sub></td>
-</tr>
-<tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Raccoon.jpg" width="200" alt="アライグマ"><br><b>アライグマ</b><br><sub>キルボタンで人を「掴む」第三陣営です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_RaccoonChild.jpg" width="200" alt="アライグマの子"><br><b>アライグマの子</b><br><sub>アライグマに作られた子です。</sub></td>
 <td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Samurai.jpg" width="200" alt="サムライ"><br><b>サムライ</b><br><sub>刀を振って斬る第三陣営です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Scarlet.jpg" width="200" alt="スカーレット"><br><b>スカーレット</b><br><sub>本命とともに勝利を目指す第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Amnesia.jpg" width="200" alt="アムネシア"><br><b>アムネシア</b><br><sub>死体を通報すると、その死体の役職になる第三陣営です。</sub><br><sub><i>From: SuperNewRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Anchor.jpg" width="200" alt="アンカー"><br><b>アンカー</b><br><sub>アンカーを置いていく第三陣営です。</sub><br><sub><i>From: UchuAddon</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Arsonist.jpg" width="200" alt="アーソニスト"><br><b>アーソニスト</b><br><sub>全員にオイルを塗ってから燃やすと勝つ第三陣営です。</sub><br><sub><i>From: TownOfUs</i></sub></td>
 </tr>
 <tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Sidekick.jpg" width="200" alt="サイドキック"><br><b>サイドキック</b><br><sub>ジャッカルに仲間にされた第三陣営です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_SpectreFollower.jpg" width="200" alt="子狐"><br><b>子狐</b><br><sub>妖狐の仲間です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_SpectreImmoralist.jpg" width="200" alt="背徳者"><br><b>背徳者</b><br><sub>妖狐の仲間です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Spectre.jpg" width="200" alt="妖狐"><br><b>妖狐</b><br><sub>最後まで生き残ると他の勝利を乗っ取る第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_FakeJester.jpg" width="200" alt="フェイクジェスター"><br><b>フェイクジェスター</b><br><sub>自分を道化だと思い込んでいる第三陣営です。</sub><br><sub><i>From: TownOfHost-hamo</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Jackal.jpg" width="200" alt="ジャッカル"><br><b>ジャッカル</b><br><sub>キルでき、1 度だけ仲間を作れる第三陣営です。</sub><br><sub><i>From: TheOtherRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_JackalFriends.jpg" width="200" alt="ジャッカルフレンズ"><br><b>ジャッカルフレンズ</b><br><sub>ジャッカルの仲間の種類が「ジャッカルフレンズ」の時に、ジャッカルに仲間にされた人です。</sub><br><sub><i>From: SuperNewRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Jester.jpg" width="200" alt="道化"><br><b>道化</b><br><sub>会議で追放されると勝つ第三陣営です。</sub><br><sub><i>From: Jester</i></sub></td>
 </tr>
 <tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Survivor.jpg" width="200" alt="生存者"><br><b>生存者</b><br><sub>最後まで生き残れば勝てる第三陣営です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Tuna.jpg" width="200" alt="マグロ"><br><b>マグロ</b><br><sub>止まっていると死んでしまう第三陣営です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Vulture.jpg" width="200" alt="ヴァルチャー"><br><b>ヴァルチャー</b><br><sub>死体を食べて消せる第三陣営です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Null.jpg" width="200" alt="ヌル"><br><b>ヌル</b><br><sub>誰かのそばにいた時間と、ひとりきりでいた時間を溜めて生き残ると勝つ第三陣営です。</sub><br><sub><i>From: TownOfHost-hamo</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Raccoon.jpg" width="200" alt="アライグマ"><br><b>アライグマ</b><br><sub>キルボタンで人を「掴む」第三陣営です。</sub><br><sub><i>From: TownOfHost-hamo</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_RaccoonChild.jpg" width="200" alt="アライグマの子"><br><b>アライグマの子</b><br><sub>アライグマに作られた子です。</sub><br><sub><i>From: TownOfHost-hamo</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Scarlet.jpg" width="200" alt="スカーレット"><br><b>スカーレット</b><br><sub>本命とともに勝利を目指す第三陣営です。</sub><br><sub><i>From: Nebula on the Ship</i></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Sidekick.jpg" width="200" alt="サイドキック"><br><b>サイドキック</b><br><sub>ジャッカルに仲間にされた第三陣営です。</sub><br><sub><i>From: TheOtherRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_SpectreFollower.jpg" width="200" alt="子狐"><br><b>子狐</b><br><sub>妖狐の仲間です。</sub><br><sub><i>From: Nebula on the Ship</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_SpectreImmoralist.jpg" width="200" alt="背徳者"><br><b>背徳者</b><br><sub>妖狐の仲間です。</sub><br><sub><i>From: Nebula on the Ship</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Spectre.jpg" width="200" alt="妖狐"><br><b>妖狐</b><br><sub>最後まで生き残ると他の勝利を乗っ取る第三陣営です。</sub><br><sub><i>From: Nebula on the Ship</i></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Survivor.jpg" width="200" alt="生存者"><br><b>生存者</b><br><sub>最後まで生き残れば勝てる第三陣営です。</sub><br><sub><i>From: TownOfUs</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Tuna.jpg" width="200" alt="マグロ"><br><b>マグロ</b><br><sub>止まっていると死んでしまう第三陣営です。</sub><br><sub><i>From: SuperNewRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Vulture.jpg" width="200" alt="ヴァルチャー"><br><b>ヴァルチャー</b><br><sub>死体を食べて消せる第三陣営です。</sub><br><sub><i>From: TheOtherRoles</i></sub></td>
 </tr>
 </table>
 
@@ -202,22 +197,22 @@
 
 <table>
 <tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Autopsy.jpg" width="200" alt="オートプシー"><br><b>オートプシー</b><br><sub>死んだ人の死因が会議の名札に出るアドオンです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Baiting.jpg" width="200" alt="ベイティング"><br><b>ベイティング</b><br><sub>倒されると、倒した人が少し後にその死体を通報してしまうアドオンです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_ChickenMod.jpg" width="200" alt="チキン"><br><b>チキン</b><br><sub>ベント・はしご・ジップライン・昇降機・ドアの画面が怖く、近づくと決めた確率で死ぬアドオンです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Egoist.jpg" width="200" alt="エゴイスト"><br><b>エゴイスト</b><br><sub>クルーが負ければ勝ち、クルーが勝つと負けるアドオンです。</sub></td>
-</tr>
-<tr>
 <td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Hawkeye.jpg" width="200" alt="鷹の目"><br><b>鷹の目</b><br><sub>「鷹の目」ボタンを押すと、少しの間だけ視界が広くなるアドオンです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Invisible.jpg" width="200" alt="インビジブル"><br><b>インビジブル</b><br><sub>いつもインポスター以外から見えないアドオンです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Lovers.jpg" width="200" alt="ラバーズ"><br><b>ラバーズ</b><br><sub>2 人 1 組で付くアドオンです。</sub></td>
 <td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Quickhands.jpg" width="200" alt="早業"><br><b>早業</b><br><sub>キルのクールダウンが短くなるアドオンです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_WardSpirit.jpg" width="200" alt="守り霊"><br><b>守り霊</b><br><sub>火や水、崩れた壁で死にかけている人を運んで助けられる、クルーの幽霊役職です。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Autopsy.jpg" width="200" alt="オートプシー"><br><b>オートプシー</b><br><sub>死んだ人の死因が会議の名札に出るアドオンです。</sub><br><sub><i>From: TownOfHost_Y</i></sub></td>
 </tr>
 <tr>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_TunaMod.jpg" width="200" alt="マグロ"><br><b>マグロ</b><br><sub>止まっていると死ぬアドオンです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Visor.jpg" width="200" alt="バイザー"><br><b>バイザー</b><br><sub>普通のマップを開くと、充電が残っている間はアドミンが見えるアドオンです。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_WardSpirit.jpg" width="200" alt="守り霊"><br><b>守り霊</b><br><sub>クルーの死者に付く幽霊役職です。</sub></td>
-<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Watcher.jpg" width="200" alt="ウォッチャー"><br><b>ウォッチャー</b><br><sub>匿名投票でも、誰が誰に入れたかが見えるアドオンです。</sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Baiting.jpg" width="200" alt="ベイティング"><br><b>ベイティング</b><br><sub>倒されると、倒した人が少し後にその死体を通報してしまうアドオンです。</sub><br><sub><i>From: TheOtherRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_ChickenMod.jpg" width="200" alt="チキン"><br><b>チキン</b><br><sub>ベント・はしご・ジップライン・昇降機・ドアの画面が怖く、近づくと決めた確率で死ぬアドオンです。</sub><br><sub><i>From: UchuAddon</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Egoist.jpg" width="200" alt="エゴイスト"><br><b>エゴイスト</b><br><sub>クルーが負ければ勝ち、クルーが勝つと負けるアドオンです。</sub><br><sub><i>From: TownOfUsMira</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Invisible.jpg" width="200" alt="インビジブル"><br><b>インビジブル</b><br><sub>いつもインポスター以外から見えないアドオンです。</sub><br><sub><i>From: UchuAddon</i></sub></td>
+</tr>
+<tr>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Lovers.jpg" width="200" alt="ラバーズ"><br><b>ラバーズ</b><br><sub>2 人 1 組で付くアドオンです。</sub><br><sub><i>From: Love Couple Mod / SuperNewRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_TunaMod.jpg" width="200" alt="マグロ"><br><b>マグロ</b><br><sub>止まっていると死ぬアドオンです。</sub><br><sub><i>From: SuperNewRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Visor.jpg" width="200" alt="バイザー"><br><b>バイザー</b><br><sub>普通のマップを開くと、充電が残っている間はアドミンが見えるアドオンです。</sub><br><sub><i>From: ExtremeRoles</i></sub></td>
+<td align="center" valign="top" width="25%"><img src="Resources/Illus/Role_Watcher.jpg" width="200" alt="ウォッチャー"><br><b>ウォッチャー</b><br><sub>匿名投票でも、誰が誰に入れたかが見えるアドオンです。</sub><br><sub><i>From: TheOtherRolesGM</i></sub></td>
 </tr>
 </table>
 
