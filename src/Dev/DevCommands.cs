@@ -53,7 +53,7 @@ internal static class DevCommands
                 // 手元だけ動かす。同じ sequence id だと古い位置として捨てられるので進めておく
                 nt.SnapTo(to, (ushort)(nt.lastSequenceId + 328));
             else
-                nt.RpcSnapTo(to);
+                Net.Teleport.Self(to);
             reply($"OK tp {TestBridge.F(to.x)} {TestBridge.F(to.y)}");
         });
 
