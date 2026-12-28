@@ -25,6 +25,9 @@ struct CliffArgs
     const float* ground;                // 列ごとの、下の床の高さ (floor はその上の水面の高さ)
     const float* cut;                   // 列ごとの、水を隠す手前の物の輪郭 (下からの画素・0 = 無し)。ここより下には描かない。負 = 下に床の無い所で、その高さの手前から薄れて消える
     const float* still;                 // 粒ごとの、着いてからの秒 (0 = まだ着いた所を調べていない)
+    const float* foot;                 // 列ごとの、見えている下の端 (下からの画素)。垂れる帯はここまで
+    const float* bare;                  // 列ごとの、足場の板の下の角 (下からの画素)。ここより下は宙なので、濡れた跡を残さない (0 = 下まで岩や壁)
+    float spray;                        // 1 = 外の風にさらされて、長く落ちた水が細かく散る (0 = 散らない)
 };
 
 static const float Squash = 0.58f, Rise = 0.81462f, DepthFull = 0.8f;
@@ -104,13 +107,15 @@ MRP_API void mrp_cliff_draw(CliffArgs* a)
             continue;
         }
         float mob = a->crowd[i], sp = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), rush = clamp01((sp - 3.0f) * 0.5f);
-        int parts = rush > 0.2f ? 5 : 1;
+        const float torn = a->spray * clamp01((sp - 4.0f) * 0.3f); // 風に裂かれて霧になっていく割合
+        int parts = torn > 0.15f ? 8 : rush > 0.2f ? 5 : 1;
         float R = s * (0.17f + 0.5f * mob * mob) * minf(size, 1.4f) * (1.0f - 0.7f * rush), pr = maxf(R * ppu, 0.9f), pl = pr * (1.0f + minf(sv * 0.25f, 1.2f) + minf(sv, 8.0f) * rush);
+        pl *= 1.0f + 0.8f * torn; pr = maxf(pr * (1.0f - 0.3f * torn), 0.8f);
         for (int q = 0; q < parts; q++)
         {
             float ox = 0.0f, oy = 0.0f, u = 0.5f;
-            if (parts > 1) { ox = (next(&hash) - 0.5f) * s * 2.8f * ppu; oy = (next(&hash) - 0.5f) * s * 5.0f * ppu; u = next(&hash); }
-            streak(a, a->thick, a->white, cx + ox, cy + oy, ux, uy, pl, pr, 0.35f + 0.5f * u * u, clamp01(rush * (0.25f + 0.75f * u * u)), low);
+            if (parts > 1) { ox = (next(&hash) - 0.5f) * s * (2.8f + 3.6f * torn) * ppu; oy = (next(&hash) - 0.5f) * s * (5.0f + 11.0f * torn) * ppu; u = next(&hash); }
+            streak(a, a->thick, a->white, cx + ox, cy + oy, ux, uy, pl, pr, (0.35f + 0.5f * u * u) * (1.0f - 0.35f * torn), clamp01(rush * (0.25f + 0.75f * u * u)), low);
         }
     }
     // 水面の泡はまわりへ広がる
@@ -132,19 +137,23 @@ MRP_API void mrp_cliff_draw(CliffArgs* a)
         float wet = a->wet[k] * a->wetKeep, wt = clamp01(f * 6.0f);
                 // 縁から垂れる帯: 縁の線で台地の水面と同じ厚みと濃さ・下ほど薄れる
         float lip = 0.0f, under = a->rim[x] - (float)y;
-        if (under >= -over && a->lip[x] > 0.01f)
+        if (under >= -over && a->lip[x] > 0.01f && (float)y >= a->cut[x])
         {
-            float len = (0.3f + 1.5f * a->lip[x]) * ppu, q = 1.0f - maxf(under, 0.0f) / len;
+            float len = minf((0.3f + 1.5f * a->lip[x]) * ppu, maxf(a->rim[x] - a->foot[x], 1.0f)), q = 1.0f - maxf(under, 0.0f) / len;
             if (q > 0.0f) lip = q * (0.6f + 0.4f * q) * minf(a->lip[x] * 5.0f, 1.0f) * clamp01((under + over) / (over * 0.6f));
         }
         // 水が触れた岩は濡れる (垂れる帯の下も・水面の泡の所は岩でない)
         if (under >= 0.0f) wt = maxf(wt, clamp01(lip * 4.0f));
         if (wt > wet) wet += (wt - wet) * 0.5f;
+        const bool air = (float)y < a->bare[x];
+        if (air) wet = 0.0f;
         a->wet[k] = wet;
         uint8_t* o = a->out + k * 4;
+        if ((float)y < a->cut[x]) { o[0] = o[1] = o[2] = o[3] = 0; continue; } // 手前の物と部屋の絵の下には、広がった泡も濡れも出さない
         const float fade = a->cut[x] < 0.0f ? clamp01(((float)y + a->cut[x]) / (FadeLen * ppu)) : 1.0f;
         wet *= fade * clamp01(minf((float)x + 0.5f, (float)(w - x) - 0.5f) / (EndFade * ppu)); // 面の左右の端で、濡れた色が縦に切れないように
         if (f < 0.012f && t < 0.02f && foam < 0.02f && lip < 0.01f) { o[0] = o[1] = o[3] = 0; o[2] = (uint8_t)(wet * 255.0f); continue; }
+        if (air) wet = 0.2f; // 宙の水も筋の形で描く (シェーダは濡れの無い所の水を水面の泡として描く)
         float gx = (a->film[x < c1 - 1 ? k + 1 : k] - a->film[x > c0 ? k - 1 : k]) * 1.6f;
         float cf = 1.0f - expf(-f * 1.7f), ct = 1.0f - expf(-t * 1.6f), cm = clamp01(foam * 1.1f);
         float shine = clamp01(clamp01(gx * 1.1f) + clamp01((f - 0.8f) * 0.6f)) * cf * (1.0f - lip);

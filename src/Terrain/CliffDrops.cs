@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Terrain;
 
-// 崖を流れ落ちる水。崖の面ごとに (Resources/Cliffs/<船>.face に並ぶ)、縁を越えた量 (WaterSim.Falls) を粒にして、岩肌の出入りの上を C++ で流す (native/src/water_drops.cpp)。
+// 崖や足場の縁から流れ落ちる水。面ごとに (Resources/Cliffs/<船>.face に並ぶ)、縁を越えた量 (WaterSim.Falls) を粒にして、岩肌の出入りの上を C++ で流す (native/src/water_drops.cpp)。
 //   - 岩に近い水は張りついて伝い、張り出した地層の棚で離れて落ちる。割れ目と草の房とはしごの柱で分かれる。
 //   - 量と時間は水の計算が決める (縁を越えた水は、決まった時間の後に下の升へ入る)。ここは見た目だけで、計算へは何も返さない。
 //     粒は端末ごとに少し違ってよい
@@ -20,17 +20,22 @@ internal static unsafe class CliffDrops
 {
     private const float Squash = 0.58f, Rise = 0.81462f, Spacing = 0.13f, StepDt = 1f / 30f;
 #if ANDROID
+    private const int Crowded = 3;             // これだけの面が同時に写っている間は、1 秒 15 回の描き直しに落とす
     private const int CapMax = 1400;
     private const float PerSecMax = 500f;      // 1 秒に出す粒の上限 (超える水は粒 1 つの量を増やす)
 #else
+    private const int Crowded = MaxFaces + 1;
     private const int CapMax = 3500;
     private const float PerSecMax = 1500f;
 #endif
-    private const int Near = 32, Hash = 4097, MaxBodies = 15, MaxFaces = 8;
+    private const int Near = 32, Hash = 4097, MaxBodies = 15, MaxFaces = 16;
+    private const float MinDrop = 1.2f;        // これより低い段は粒にしない
+    private const float WindDrag = 1.1f, WindFrom = 0.5f; // 縁から離れた水が外の風に押される速さ (毎秒)・縁からこれだけ下がった所から
     private const float UnitAmount = Spacing * Spacing * Spacing / (0.25f * 0.25f) * WaterSim.Full; // 粒 1 つの、水の升での量
     private const float FullWide = 13f, MinPart = 0.3f; // この幅より狭い面は、粒の上限も幅に合わせて減らす
     private const float SplitTo = 0.55f;       // 少ない流れは粒をこの量まで細かく分ける (筋が途切れない)
     private const float Cling = 20f, Drag = 4f, Cohere = 0.1f, WetKeep = 0.9925f;
+    private const int Air = 4;                 // End の印: 足場の外 (縁が無いので、垂れる帯を描かない)
     private const float SideReach = 1f, SideMiss = 1.2f; // 横を向いた縁の線を外へ探す距離・縁の升との高さのずれの限り
     private const float GroundRest = 0.3f, ViewPad = 1.5f, ViewPadY = 1f, Below = 1.6f, Above = 0.7f, Reach = 0.3f, EndFade = 0.45f;
 #if ANDROID
@@ -39,18 +44,20 @@ internal static unsafe class CliffDrops
     private const float Ppu = 34f;
 #endif
 
-    private struct Lip { public float X, Held, Speed, Flow, Depth; public int Side; } // Side = 横を向いた縁の外の向き (−1 / 1・0 = 手前向き)
+    private struct Lip { public float X, Y, Held, Speed, Flow, Depth; public int Side; } // Side = 横を向いた縁の外の向き (−1 / 1・0 = 手前向き)・Y = 足場の横の縁の高さ (絵の縦)
 
     // 崖の面 1 つ
     private sealed class Rock
     {
         internal int Id, Nx, Ny, Nz, W, H, Cap;
-        internal float Cell, X0, Y0, Top, Sx, Sy, RimHigh, MaxPerSec;
+        internal float Cell, X0, Y0, Top, Sx, Sy, RimHigh, MaxPerSec, Wind;
+        internal float Anchor, Shift;           // 動く台の面: 表を作った時の台の x (0 = 動かない面) と、そこから今までに動いた分
         internal float[] Face, Rim, Ground, Foot; // 面の奥行き (x が速い・下から)・縁の線 (絵の縦)・下の床の高さ・見えている下の端 (絵の縦)
         internal byte[] Sdf, End;               // End = 列ごとの下の端: 0 = 床 / 1 = 手前の岩や機械に隠れる / 2 = 床が無く薄れて消える
+        internal bool Slab;                     // 板の足場: 横が切り立っている (End の Air の印の列が足場の外)
         internal volatile bool Ready;
         internal readonly Dictionary<int, Lip> Lips = new(); // 升の列 → 溜まった量
-        internal float[] Pos, Vel, Crowd, Skin, Tmp, Body, Paint, Wet, Still, RimPx, LipPx, LipDepth, GroundPx, CutPx, BinQ, BinD, BinIn;
+        internal float[] Pos, Vel, Crowd, Skin, Tmp, Body, Paint, Wet, Still, RimPx, LipPx, LipDepth, GroundPx, CutPx, BarePx, FootPx, BinQ, BinD, BinIn;
         internal int[] Itmp;
         internal byte[] Out;
         internal bool[] Bare;                   // 着いた所に水面が無い
@@ -58,6 +65,9 @@ internal static unsafe class CliffDrops
         internal int[] LipAt, LipCol;           // 縁の近くの点: 近さの絵の番号・いちばん近い列
         internal float[] LipNear;               // その点の縁への近さ (1 = 縁の線の上)
         internal float Acc, Floor, Dry, Want, PerSec;
+        internal bool Lipping, Lipped;           // 縁に越える水がある・縁の近さの絵に塗ってある
+        internal bool Seated;                   // 絵を台の今の位置へ置いた
+        internal bool Car => Anchor != 0f;
         internal bool Shown;
         internal Texture2D Tex;
         internal Sprite Sp;
@@ -66,10 +76,20 @@ internal static unsafe class CliffDrops
         internal float RimAt(float x) => Row(Rim, 0, x);
         internal float GroundAt(float x) => Row(Ground, 0, x);
         internal float FootAt(float x) => Row(Foot, 0, x);
-        internal int EndAt(float x) => End[FxMath.Clamp((int)((x - X0) / Cell), 0, Nx - 1)];
+        internal int EndAt(float x) => End[Col(x)] & 3;
+        internal bool AirAt(float x) => (End[Col(x)] & Air) != 0;
+        private int Col(float x) => FxMath.Clamp((int)((x - X0) / Cell), 0, Nx - 1);
         internal float EdgeAt(float x) => FaceAt(x, Top) * Squash + Top * Rise;   // 草の房を除いた縁の線
         internal float LowAt(float x) { float g = GroundAt(x); return FaceAt(x, g) * Squash + g * Rise; } // 崖の下の端 (絵の縦)
         internal float FaceAt(float x, float z) => Row(Face, FxMath.Clamp((int)(z / Cell), 0, Nz - 1) * Nx, x);
+        // 足場の板の下の角 (絵の縦)。下まで壁なら面の下の端・足場の外の列は縁より上
+        internal float Underside(float x)
+        {
+            if (AirAt(x)) return RimHigh + 1f;
+            float lip = FaceAt(x, Top);
+            for (float z = Top; z > 0f; z -= Cell) if (FaceAt(x, z) > lip + 0.2f) return lip * Squash + z * Rise;
+            return float.MinValue;
+        }
         private float Row(float[] a, int o, float x)
         {
             float f = FxMath.Clamp((x - X0) / Cell, 0f, Nx - 1.001f);
@@ -94,6 +114,8 @@ internal static unsafe class CliffDrops
         public float* Rim, Lip, LipDepth, Film, Wet, Foam, Thick, White, Tmp;
         public float WetKeep; public byte* Out;
         public float* Ground, Cut, Still;
+        public float* Foot, Bare;
+        public float Spray;
     }
     private static readonly System.Random Rnd = new();
 
@@ -106,10 +128,12 @@ internal static unsafe class CliffDrops
     private static float _lipX, _lipY;
     private static int _lipW, _lipH, _lipWait;
     private static bool _lipDirty;
+    private static Vector4 _bed;               // 縁の近くで水の下に見える地の色
 
     private static long _last, _ticks, _runs, _worst;
     private static bool _viewed, _seen;        // このフレームでカメラを見たか・崖を描く場面か
     private static Vector4 _view;
+    private static int _shown;                 // 今写っている面の数
     private static bool _asleep;               // 時戻しの逆再生の間
     private static Material _mat;
     private static AudioSource _src;
@@ -134,22 +158,24 @@ internal static unsafe class CliffDrops
         using var st = typeof(CliffDrops).Assembly.GetManifestResourceStream($"MoreRolesPlus.Resources.Cliffs.{name}.face");
         if (st == null) return;
         using var r = new BinaryReader(st);
-        if (new string(r.ReadChars(4)) != "MRPF") return;
+        if (new string(r.ReadChars(4)) != "MRPG") return;
         var rocks = new Rock[Math.Min((int)r.ReadUInt16(), MaxFaces)];
         Things.Clear();
         for (int i = 0; i < rocks.Length; i++) rocks[i] = Read(r, i, ship);
         for (int n = r.ReadUInt16(); n > 0; n--) { float x0 = r.ReadSingle(), x1 = r.ReadSingle(), y0 = r.ReadSingle(), y1 = r.ReadSingle(); Things.Add(FxMath.V4(x0, y0, x1, y1)); }
+        _bed = FxMath.V4(r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), 1f);
         _rocks = rocks;
     }
 
     private static Rock Read(BinaryReader r, int id, ShipStatus ship)
     {
-        var k = new Rock { Id = id, Nx = r.ReadUInt16(), Nz = r.ReadUInt16(), Cell = r.ReadSingle(), X0 = r.ReadSingle(), Top = r.ReadSingle() };
-        k.Face = Thousandths(r, k.Nx * k.Nz);
-        k.Rim = Thousandths(r, k.Nx);
-        k.Ground = Thousandths(r, k.Nx);
-        k.Foot = Thousandths(r, k.Nx);
+        var k = new Rock { Id = id, Nx = r.ReadUInt16(), Nz = r.ReadUInt16(), Cell = r.ReadSingle(), X0 = r.ReadSingle(), Top = r.ReadSingle(), Wind = r.ReadSingle(), Anchor = r.ReadSingle() };
+        k.Face = Table(r, k.Nx * k.Nz);
+        k.Rim = Table(r, k.Nx);
+        k.Ground = Table(r, k.Nx);
+        k.Foot = Table(r, k.Nx);
         k.End = r.ReadBytes(k.Nx);
+        foreach (byte e in k.End) k.Slab |= (e & Air) != 0;
         float part = FxMath.Clamp((k.X1 - k.X0) / FullWide, MinPart, 1f);
         k.Cap = (int)(CapMax * part); k.MaxPerSec = PerSecMax * part;
         float bottom = float.MaxValue;
@@ -159,7 +185,8 @@ internal static unsafe class CliffDrops
             k.RimHigh = FxMath.Max(k.RimHigh, k.Rim[i]);
             bottom = FxMath.Min(bottom, k.Foot[i]);
         }
-        k.Sx = k.X0; k.Sy = bottom - Below;
+        // 部屋の絵が下の端で切れている面は、着いた水の泡もそこまで
+        k.Sx = k.X0; k.Sy = k.Slab && Array.IndexOf(k.End, (byte)1) + Array.IndexOf(k.End, (byte)(1 | Air)) > -2 ? bottom - 0.02f : bottom - Below;
         k.W = (int)((k.X1 - k.X0) * Ppu); k.H = (int)((k.RimHigh + Above - k.Sy) * Ppu);
         var ladders = new List<float>();
         foreach (var (a, b) in ShipLadders.Of(ship))
@@ -179,10 +206,10 @@ internal static unsafe class CliffDrops
         return k;
     }
 
-    private static float[] Thousandths(BinaryReader r, int n)
+    private static float[] Table(BinaryReader r, int n)
     {
         var a = GC.AllocateArray<float>(n, true);
-        for (int i = 0; i < n; i++) a[i] = r.ReadInt16() / 1000f;
+        for (int i = 0; i < n; i++) a[i] = r.ReadInt16() / 500f;
         return a;
     }
 
@@ -249,7 +276,7 @@ internal static unsafe class CliffDrops
     private static byte[] _covered;
     private static int _zoneGen = -1;
     // 縁が変わった (壊れて測り直した)。作業スレッドが前の写しを読んでいるかもしれないので、次に使う時に新しく作る
-    internal static void LipsMoved() => _covered = null;
+    internal static void LipsMoved() { _covered = null; Routes.Clear(); }
     internal static byte[] LipArt(byte[] lip, int w, int h, float ox, float oy, float cell)
     {
         if (!Enabled || lip == null) return lip;
@@ -271,7 +298,7 @@ internal static unsafe class CliffDrops
             float lx = Local(ox + (x + 0.5f) * cell), wy = oy + (y + 0.5f) * cell;
             foreach (var k in _rocks)
             {
-                if (wy > k.RimHigh + 2f || wy < k.Sy) continue;
+                if (k.Car || wy > k.RimHigh + 2f || wy < k.Sy) continue;
                 bool near = false;
                 for (float t = -SideReach; t <= SideReach && !near; t += 0.2f)
                     near = lx + t > k.X0 && lx + t < k.X1 && FxMath.Abs(wy - k.EdgeAt(lx + t)) < SideMiss;
@@ -282,30 +309,88 @@ internal static unsafe class CliffDrops
     }
 
     // 縁 (世界) を越えた量 (水の計算の 1 刻みごと)。dir = 縁の向き・gone = 着く床が無い。どの面の水でもなければ false
-    internal static bool Take(float x, float y, float drop, int dir, bool gone, int amount, float depth)
+    // lip = 越えた低い壁の高さ (0 = 床の縁。y は壁の上の端)
+    internal static bool Take(int cell, float x, float y, float drop, int dir, bool gone, float lip, int amount, float depth)
     {
-        if (!Enabled || (gone ? dir == 2 : drop <= 1.5f)) return false; // 奥へ落ちる水 (dir 2) は手前の崖の面を流れない
+        if (!Enabled || !gone && drop < MinDrop) return false;
         Prepare();
+        if (_rocks.Length == 0) return false;
+        // 縁の行き先は、縁か台が変わるまで同じなので覚えておく
+        int edge = cell * 4 + dir;
+        if (!Routes.TryGetValue(edge, out var to))
+        {
+            to = Find(x, y, dir, gone, lip);
+            bool keep = to.Face == Hidden || to.Face >= 0 && !_rocks[to.Face].Car;
+            foreach (var k in _rocks) keep &= k.Ready;
+            if (keep) Routes[edge] = to;
+        }
+        if (to.Face >= 0) Pour(_rocks[to.Face], to.At, to.Side, amount, depth, to.Y);
+        return to.Face != None;
+    }
+
+    private const int None = -1, Hidden = -2;
+    private static readonly Dictionary<int, (int Face, float At, int Side, float Y)> Routes = new(); // 縁 → 面・面の x・横の向き・足場の横の縁の高さ (無ければ NaN)
+
+    private static (int Face, float At, int Side, float Y) Find(float x, float y, int dir, bool gone, float lip)
+    {
         float lx = Local(x);
+        if (gone && Unseen(lx, y, dir)) return (Hidden, 0f, 0, 0f);
+        if (gone && dir == 2) return (None, 0f, 0, 0f);       // 奥へ落ちる水は手前の崖の面を流れない
         int side = dir > 1 ? 0 : dir == 0 != MapFlip.Flipped ? 1 : -1;
-        if (side != 0) return TakeSide(lx, y, side, amount, depth);
+        if (side != 0) return FindSide(lx, y, side, lip > 0f);
         foreach (var k in _rocks)
         {
-            if (!k.Ready || lx <= k.X0 + 0.1f || lx >= k.X1 - 0.1f || FxMath.Abs(y - k.EdgeAt(lx)) >= 1.2f) continue;
-            Pour(k, lx, 0, amount, depth);
+            if (!k.Ready || lip > 0f && !k.Slab) continue;
+            float cx = lx - k.Shift;
+            if (k.Slab ? !FrontEdge(k, y, ref cx) : cx <= k.X0 + 0.1f || cx >= k.X1 - 0.1f || FxMath.Abs(y - k.EdgeAt(cx)) >= 1.2f) continue;
+            return (k.Id, cx, 0, float.NaN);
+        }
+        return (None, 0f, 0, 0f);
+    }
+
+    // 足場の裏へ落ちる水 (奥の縁と、その外の柵の升) と、部屋の絵の下の端からこぼれる水は見えない (どこにも描かない)
+    private static bool Unseen(float lx, float y, int dir)
+    {
+        foreach (var k in _rocks)
+        {
+            if (!k.Slab) continue;
+            float cx = lx - k.Shift;
+            if (cx < k.X0 - 0.2f || cx > k.X1 + 0.2f) continue;
+            float edge = k.EdgeAt(cx);
+            if (y < k.RimHigh + 1.2f && (y > k.RimHigh + 0.05f || dir == 2 && y > FxMath.Min(edge, FxMath.Min(k.EdgeAt(cx - 0.2f), k.EdgeAt(cx + 0.2f))) - 0.4f
+                || dir == 3 && !k.AirAt(cx) && y > edge + 0.6f)) return true; // 縁より奥で手前へ落ちるのは、足場の中の升の隙間
+            for (float t = -0.3f; t <= 0.3f; t += 0.3f) if (k.EndAt(cx + t) == 1 && FxMath.Abs(y - k.FootAt(cx + t)) < 0.45f) return true;
+        }
+        return false;
+    }
+
+    // 足場の手前の縁: 升の粗さの分だけ左右にずらして、同じ高さに縁のある列を探す
+    private static bool FrontEdge(Rock k, float y, ref float cx)
+    {
+        for (int i = 0; i < 7; i++)
+        {
+            float x = cx + ((i & 1) == 0 ? -0.05f : 0.05f) * ((i + 1) / 2) * 2f;
+            if (x <= k.X0 + 0.05f || x >= k.X1 - 0.05f || k.AirAt(x) || FxMath.Abs(y - k.EdgeAt(x)) > 0.55f) continue;
+            cx = x;
             return true;
         }
         return false;
     }
 
     // 横を向いた縁: 縁の升から外へ進んで、絵の縁の線が同じ高さに来る列へ渡す
-    private static bool TakeSide(float lx, float y, int side, int amount, float depth)
+    private static (int Face, float At, int Side, float Y) FindSide(float lx, float y, int side, bool lip)
     {
         Rock to = null;
         float at = 0f, best = SideMiss;
         foreach (var k in _rocks)
         {
             if (!k.Ready) continue;
+            if (k.Slab)
+            {
+                if (SlabEdge(k, lx - k.Shift, y, side, out float outer)) return (k.Id, outer, side, y);
+                continue;
+            }
+            if (lip) continue;
             for (float t = -0.25f; t <= SideReach; t += 0.05f) // 縁が面の端に重なる所のため、少し内側から
             {
                 float cx = lx + side * t;
@@ -314,17 +399,32 @@ internal static unsafe class CliffDrops
                 if (miss < best) { best = miss; to = k; at = cx; }
             }
         }
-        if (to == null) return false;
-        Pour(to, at, side, amount, depth);
-        return true;
+        return to == null ? (None, 0f, 0, 0f) : (to.Id, at, side, float.NaN);
     }
 
-    private static void Pour(Rock k, float lx, int side, int amount, float depth)
+    // 足場の横の縁: 外へ進んで、縁の線がその高さより奥へ下がる最初の列 (そこから真下が空いている)
+    private static bool SlabEdge(Rock k, float lx, float y, int side, out float at)
+    {
+        at = 0f;
+        if (y > k.RimHigh + 0.3f || lx < k.X0 - SideReach || lx > k.X1 + SideReach) return false;
+        for (float t = -0.3f; t <= 0.7f; t += k.Cell * 0.5f)
+        {
+            float cx = lx + side * t;
+            if (cx <= k.X0 + 0.05f || cx >= k.X1 - 0.05f || k.EdgeAt(cx) < y - (k.AirAt(cx) ? 0.4f : 0.05f) || k.EdgeAt(cx - side * 0.2f) > y + 0.4f) continue;
+            at = cx;
+            return true;
+        }
+        return false;
+    }
+
+    private static void Pour(Rock k, float lx, int side, int amount, float depth, float y)
     {
         float add = amount / UnitAmount;
-        int key = (int)FxMath.Floor(lx * (side == 0 ? 4f : 16f)) * 4 + side + 1; // 横を向いた縁は線が立っているので細かく分ける
+        bool slab = !float.IsNaN(y);
+        int key = (int)FxMath.Floor(slab ? y * 4f : lx * (side == 0 ? 4f : 16f)) * 4 + side + 1; // 横を向いた縁は線が立っているので細かく分ける
         k.Lips.TryGetValue(key, out var l);
         l.X = lx;
+        l.Y = y;
         l.Side = side;
         l.Held += add;
         l.Flow += add;
@@ -361,6 +461,8 @@ internal static unsafe class CliffDrops
         float dt = _last == 0 ? 0f : FxMath.Min((float)((now - _last) / (double)System.Diagnostics.Stopwatch.Frequency), 0.1f);
         _last = now;
         _viewed = false;
+        _shown = 0;
+        foreach (var k in _rocks) if (k.Shown) _shown++;
         foreach (var k in _rocks) if (k.Ready) Run(k, dt);
         PaintLips();
         Sound();
@@ -383,12 +485,13 @@ internal static unsafe class CliffDrops
         if (Volatile.Read(ref Busy[k.Id]) != 0) return;
         if (Drawn[k.Id] != 0) Show(k);
         int steps = (int)(k.Acc / StepDt);
-        if (steps == 0) return;
+        if (steps < (_shown >= Crowded ? 2 : 1)) return;
+        if (k.Car) Ride(k);
         if (!InView(k, out float vx0, out float vx1))
         {
             // 画面に無い間は粒を持たない (戻ってきたら縁から流れ始める)
             k.N = 0; k.Lips.Clear(); k.Acc = 0f; k.Dry = 0f;
-            if (k.LipAt != null) { Array.Clear(k.LipPx); Array.Clear(k.BinQ); _lipDirty = true; }
+            if (k.LipAt != null) { Array.Clear(k.LipPx); Array.Clear(k.BinQ); k.Lipping = false; _lipDirty = true; }
             if (k.Shown && k.Sr) { k.Sr.enabled = false; if (k.Dark) k.Dark.enabled = false; }
             k.Shown = false;
             if (k.Wet != null) Array.Clear(k.Wet);
@@ -407,6 +510,17 @@ internal static unsafe class CliffDrops
         ThreadPool.UnsafeQueueUserWorkItem(static s => Work(s), k, false);
     }
 
+    // 動く台に面を付いて行かせる。落ちている水は台に引かれないので、面が動いた分だけ戻す
+    private static void Ride(Rock k)
+    {
+        if (!WaterSim.PlatformAt(out float wx, out float z)) return;
+        float to = Local(wx) - k.Anchor, d = to - k.Shift;
+        if (d == 0f && k.Seated) return;
+        k.Shift = to; k.Seated = true;
+        for (int i = 0; i < k.N; i++) if (k.Skin[i] < 0.45f) k.Pos[i * 4] -= d;
+        if (k.Sr) k.Sr.transform.position = FxMath.V3(Local(k.Sx + to), k.Sy, z - 0.002f);
+    }
+
     // 画面に写る範囲 (面の座標)。面が続けて聞くので、カメラを見るのは 1 フレームに 1 回
     private static bool InView(Rock k, out float x0, out float x1)
     {
@@ -422,7 +536,7 @@ internal static unsafe class CliffDrops
                 _view = FxMath.V4(cx - hw, p.y - hh, cx + hw, p.y + hh);
             }
         }
-        x0 = _view.x; x1 = _view.z;
+        x0 = _view.x - k.Shift; x1 = _view.z - k.Shift;
         return _seen && x1 > k.X0 && x0 < k.X1 && _view.w > k.Sy && _view.y < k.RimHigh + Above;
     }
 
@@ -440,17 +554,20 @@ internal static unsafe class CliffDrops
         k.Paint = GC.AllocateArray<float>(k.W * k.H * 3, true);
         k.Wet = GC.AllocateArray<float>(k.W * k.H * 3, true); // 伝う水・濡れ・泡
         k.RimPx = GC.AllocateArray<float>(k.W, true); k.LipPx = GC.AllocateArray<float>(k.W, true); k.LipDepth = GC.AllocateArray<float>(k.W, true);
-        k.GroundPx = GC.AllocateArray<float>(k.W, true); k.CutPx = GC.AllocateArray<float>(k.W, true);
+        k.GroundPx = GC.AllocateArray<float>(k.W, true); k.CutPx = GC.AllocateArray<float>(k.W, true); k.BarePx = GC.AllocateArray<float>(k.W, true); k.FootPx = GC.AllocateArray<float>(k.W, true);
         for (int i = 0; i < k.W; i++)
         {
             // 長く垂れた草の房は、台地の水面が届く所から先を滝が覆う
             float x = k.Sx + (i + 0.5f) / Ppu;
             k.RimPx[i] = (FxMath.Max(k.RimAt(x), k.EdgeAt(x) - 0.47f) - k.Sy) * Ppu;
             k.GroundPx[i] = k.GroundAt(x);
-            int foot = k.EndAt(x);
-            if (foot != 0) k.CutPx[i] = FxMath.Max(1f, (k.FootAt(x) - k.Sy) * Ppu) * (foot == 2 ? -1f : 1f);
+            k.FootPx[i] = (k.FootAt(x) - k.Sy) * Ppu;
+            if (k.Slab) k.BarePx[i] = (k.Underside(x) - k.Sy) * Ppu;
+            int end = k.EndAt(x);
+            if (end != 0) k.CutPx[i] = FxMath.Max(1f, k.FootPx[i]) * (end == 2 ? -1f : 1f);
         }
-        NearLip(k);
+        if (!k.Car) NearLip(k); // 動く台の縁は、台地の水面とつなぐ絵に入れない
+        k.Seated = false;
         int bins = (int)((k.X1 - k.X0) * 4f) + 2;
         k.BinQ = new float[bins]; k.BinD = new float[bins]; k.BinIn = new float[bins];
         k.Out = GC.AllocateArray<byte>(k.W * k.H * 4, true);
@@ -464,6 +581,7 @@ internal static unsafe class CliffDrops
         for (float x = k.X0 + 1f; x < k.X1; x += 2f)
         {
             float wx = MapFlip.Flipped ? MapFlip.Mirror(x) : x, rim = k.RimAt(x);
+            if (WaterSim.OnDeck(wx, rim + 0.4f)) z = FxMath.Min(z, WaterArt.DeckFallZ);
             z = FxMath.Min(z, FxMath.Min(DamageMap.FrontZ(FxMath.V2(wx, rim)), DamageMap.FrontZ(FxMath.V2(wx, k.LowAt(x)))));
         }
         go.transform.position = FxMath.V3(MapFlip.Flipped ? MapFlip.Mirror(k.Sx) : k.Sx, k.Sy, z - (0.003f + 0.0003f * k.Id) * DamageMap.ZScale(z));
@@ -494,6 +612,8 @@ internal static unsafe class CliffDrops
             float x = k.Pos[p], y = k.Pos[p + 1], z = k.Pos[p + 2];
             if (!float.IsFinite(x + y + z) || x < k.X0 || x > k.X1 || y > k.FaceAt(x, z) + 0.35f) continue;
             float ground = k.GroundAt(x);
+            // 岩や板から離れた水は、外の風に流される
+            if (k.Wind != 0f && k.Skin[i] < 0.45f && z < k.Top - WindFrom) k.Vel[p] += (k.Wind - k.Vel[p]) * FxMath.Min(1f, WindDrag * dt);
             if (z < ground + k.Floor + 0.12f)
             {
                 var at = FxMath.V2(MapFlip.Flipped ? MapFlip.Mirror(x) : x, y * Squash + ground * Rise);
@@ -534,6 +654,8 @@ internal static unsafe class CliffDrops
         // 流れの無い列との境が縦に切れて見えないように、となりへ少しならす
         int last = k.BinQ.Length - 1;
         for (int b = 0; b <= last; b++) k.BinIn[b] = (k.BinQ[b > 0 ? b - 1 : b] + k.BinQ[b] * 2f + k.BinQ[b < last ? b + 1 : b]) * 0.25f;
+        bool any = false;
+        for (int b = 0; b <= last && !any; b++) any = k.BinIn[b] > 0.01f;
         for (int i = 0; i < k.W; i++)
         {
             float f = FxMath.Clamp((k.Sx + (i + 0.5f) / Ppu - k.X0) * 4f - 0.5f, 0f, k.BinQ.Length - 1.001f);
@@ -542,10 +664,11 @@ internal static unsafe class CliffDrops
             // 面の左右の端では薄れて終わる (帯が縦にまっすぐ切れて見えないように)
             float end = FxMath.Clamp01(FxMath.Min(i + 0.5f, k.W - i - 0.5f) / (Ppu * EndFade));
             float lip = FxMath.Sqrt(FxMath.Clamp01(q / 45f)), thin = FxMath.Min(lip, 0.2f);
-            k.LipPx[i] = (thin + (lip - thin) * end * end * end) * end;
+            k.LipPx[i] = k.Slab && k.AirAt(k.Sx + (i + 0.5f) / Ppu) ? 0f : (thin + (lip - thin) * end * end * end) * end;
             k.LipDepth[i] = k.BinD[b] + (k.BinD[b + 1] - k.BinD[b]) * (f - b);
         }
-        _lipDirty = true;
+        k.Lipping = any && !k.Car;
+        _lipDirty |= k.Lipping || k.Lipped;
     }
 
     // 縁の近くの点ごとに、縁の線までの距離といちばん近い列を測る (面ごとに 1 回)
@@ -557,6 +680,7 @@ internal static unsafe class CliffDrops
             _lipX = _lipY = float.MaxValue;
             foreach (var r in _rocks)
             {
+                if (r.Car) continue;
                 _lipX = FxMath.Min(_lipX, r.X0 - LipUp); x1 = FxMath.Max(x1, r.X1 + LipUp);
                 _lipY = FxMath.Min(_lipY, r.Sy); y1 = FxMath.Max(y1, r.RimHigh + LipUp + 0.6f);
             }
@@ -607,10 +731,13 @@ internal static unsafe class CliffDrops
     {
         if (!_lipDirty || !_lipTex || ++_lipWait < 3) return;
         _lipDirty = false; _lipWait = 0;
-        for (int i = 0; i < _lipPx.Length; i += 2) _lipPx[i] = 0;
+        // 絵はマップの広さだけあるので、塗った面の点だけ消す。水の無い面は、消した回の後は触らない
+        foreach (var k in _rocks) if (k.LipAt != null && k.Lipped) foreach (int at in k.LipAt) _lipPx[at * 2] = 0;
         foreach (var k in _rocks)
         {
             if (k.LipAt == null) continue;
+            k.Lipped = k.Lipping;
+            if (!k.Lipping) continue;
             for (int i = 0; i < k.LipAt.Length; i++)
             {
                 byte v = (byte)(FxMath.Min(k.LipPx[k.LipCol[i]] * 4f, 1f) * k.LipNear[i] * 255f);
@@ -628,7 +755,7 @@ internal static unsafe class CliffDrops
         float w = _lipW / LipPpu, h = _lipH / LipPpu;
         Shader.SetGlobalTexture(LipTexId, _lipTex);
         Shader.SetGlobalVector(LipRectId, MapFlip.Flipped ? FxMath.V4(MapFlip.Mirror(_lipX), _lipY, -1f / w, 1f / h) : FxMath.V4(_lipX, _lipY, 1f / w, 1f / h));
-        Shader.SetGlobalVector(LipBedId, FxMath.V4(0.4f, 0.44f, 0.36f, 1f));
+        Shader.SetGlobalVector(LipBedId, _bed);
     }
 
     private static void Emit(Rock k, float vx0, float vx1)
@@ -647,6 +774,12 @@ internal static unsafe class CliffDrops
                 float x = FxMath.Clamp(l.X + Roll(-wide, wide), k.X0 + 0.05f, k.X1 - 0.05f), y = k.FaceAt(x, k.Top);
                 float vx = Roll(-0.1f, 0.1f), vy = -run;
                 if (l.Side != 0) { vx = l.Side * run; vy = -0.4f * run; }
+                if (k.Slab && l.Side != 0)
+                {
+                    x = FxMath.Clamp(l.X + l.Side * Roll(0f, 0.05f), k.X0 + 0.05f, k.X1 - 0.05f);
+                    y = FxMath.Min(y, (l.Y + Roll(-0.14f, 0.14f) - k.Top * Rise) / Squash) - 0.18f;
+                    vy = Roll(-0.1f, 0.1f);
+                }
                 if (!Add(k, x, y + Roll(0f, 0.18f), k.Top + Roll(0.07f, 0.14f), vx, vy, 0f, mass)) { l.Held = 0f; break; }
                 l.Held -= mass;
             }
@@ -663,7 +796,7 @@ internal static unsafe class CliffDrops
             if (k.BodyN >= MaxBodies) break;
             if (!p || !p.Data || p.Data.IsDead || p.inVent) continue;
             Vector2 at = p.GetTruePosition();
-            float x = Local(at.x);
+            float x = Local(at.x) - k.Shift;
             if (x < k.X0 || x > k.X1) continue;
             float rim = k.RimAt(x), low = k.LowAt(x), foot = k.GroundAt(x), y = (at.y - foot * Rise) / Squash;
             if (at.y > rim - 0.2f || at.y < low - Below) continue;
@@ -679,7 +812,7 @@ internal static unsafe class CliffDrops
         try
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            fixed (float* pos = k.Pos, vel = k.Vel, crowd = k.Crowd, skin = k.Skin, tmp = k.Tmp, body = k.Body, paint = k.Paint, wet = k.Wet, rim = k.RimPx, lip = k.LipPx, lipDepth = k.LipDepth, ground = k.GroundPx, cut = k.CutPx, still = k.Still)
+            fixed (float* pos = k.Pos, vel = k.Vel, crowd = k.Crowd, skin = k.Skin, tmp = k.Tmp, body = k.Body, paint = k.Paint, wet = k.Wet, rim = k.RimPx, lip = k.LipPx, lipDepth = k.LipDepth, ground = k.GroundPx, cut = k.CutPx, still = k.Still, bare = k.BarePx, foot = k.FootPx)
             fixed (int* it = k.Itmp)
             fixed (byte* sdf = k.Sdf, px = k.Out)
             {
@@ -689,7 +822,7 @@ internal static unsafe class CliffDrops
                     Cling = Cling, Drag = Drag, Cohere = Cohere, Skin = skin };
                 int m = k.W * k.H;
                 var d = new CliffArgs { Pos = pos, Vel = vel, Crowd = crowd, Skin = skin, N = k.N, Spacing = Spacing, W = k.W, H = k.H, Ppu = Ppu, Sx = k.Sx, Sy = k.Sy, C0 = k.Cx0, C1 = k.Cx1, Floor = k.Floor,
-                    Rim = rim, Lip = lip, LipDepth = lipDepth, Film = wet, Wet = wet + m, Foam = wet + m * 2, Thick = paint, White = paint + m, Tmp = paint + m * 2, WetKeep = WetKeep, Out = px, Ground = ground, Cut = cut, Still = still };
+                    Rim = rim, Lip = lip, LipDepth = lipDepth, Film = wet, Wet = wet + m, Foam = wet + m * 2, Thick = paint, White = paint + m, Tmp = paint + m * 2, WetKeep = WetKeep, Out = px, Ground = ground, Cut = cut, Still = still, Foot = foot, Bare = bare, Spray = k.Wind != 0f ? 1f : 0f };
                 _step(&a);
                 _draw(&d);
             }
@@ -728,8 +861,8 @@ internal static unsafe class CliffDrops
         {
             if (k.N == 0) continue;
             if (!heard) { Vector2 me = Watch.Ear(lp); mx = Local(me.x); my = me.y; heard = true; }
-            float x = FxMath.Clamp(mx, k.X0, k.X1), rim = k.RimAt(x), low = k.LowAt(x);
-            float dx = mx - x, dy = my > rim ? my - rim : my < low ? low - my : 0f, near = FxMath.Max(0f, 1f - FxMath.Sqrt(dx * dx + dy * dy) / 9f);
+            float x = FxMath.Clamp(mx - k.Shift, k.X0, k.X1), rim = k.RimAt(x), low = k.LowAt(x);
+            float dx = mx - k.Shift - x, dy = my > rim ? my - rim : my < low ? low - my : 0f, near = FxMath.Max(0f, 1f - FxMath.Sqrt(dx * dx + dy * dy) / 9f);
             best = FxMath.Max(best, near * near * FxMath.Sqrt(FxMath.Clamp01(k.N / 1800f)));
         }
         if (!_src)
@@ -748,12 +881,13 @@ internal static unsafe class CliffDrops
 
     internal static void Clear()
     {
+        Routes.Clear();
         foreach (var k in _rocks)
         {
             // 作業スレッドが配列を触り終わるまで待つ (1 回は数 ms)
             while (Volatile.Read(ref Busy[k.Id]) != 0) Thread.Yield();
             Drawn[k.Id] = 0;
-            k.LipAt = null; // 絵を作り直すまで、前の縁を水面に塗らない
+            k.LipAt = null; k.Lipping = k.Lipped = false; // 絵を作り直すまで、前の縁を水面に塗らない
             k.N = 0; k.Shown = false; k.Dry = 0f; k.Floor = 0f; k.PerSec = 0f; k.Want = 0f; k.Acc = 0f;
             k.Lips.Clear();
             if (k.Sp) UnityEngine.Object.Destroy(k.Sp);

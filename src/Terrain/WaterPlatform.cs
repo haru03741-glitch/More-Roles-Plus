@@ -275,6 +275,15 @@ internal static partial class WaterSim
         return Math.Min(front, _pfZ);
     }
 
+    // 台の絵の今の真ん中の x と奥行き (台の縁から落ちる水の絵が付いて動く)
+    internal static bool PlatformAt(out float x, out float z)
+    {
+        x = 0f; z = 0f;
+        if (!_plat || !_pfObj) return false;
+        x = _pfObj.transform.position.x; z = _pfZ;
+        return true;
+    }
+
     // 動く床の今の範囲が x, y から size 四方に掛かるか (StampPlatform が何か書くか)
     internal static bool PlatformTouches(float x, float y, float size)
     {

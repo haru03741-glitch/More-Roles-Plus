@@ -1175,6 +1175,7 @@ internal static class WaterArt
     internal static void SetBackTile(bool on) { BackTile = on; TileZs.Clear(); }
 
     private const float DeckZ = -0.001f; // エアシップの警備室の下のデッキの床の絵の z (手すりは -0.1 で水より手前)
+    internal const float DeckFallZ = -0.002f; // そのデッキの縁から落ちる水の z (デッキの前の面より手前・人より奥)
 
     // タイル (tx, ty) の水の絵の奥行き。手前の絵 (PropSim.FrontCover) もこの値と比べる
     private static readonly Dictionary<int, float> TileZs = new(); // 船ごと (部屋の絵・FloorCovers は試合中に変わらない)
