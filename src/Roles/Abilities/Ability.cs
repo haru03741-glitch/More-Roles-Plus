@@ -155,18 +155,17 @@ public sealed class Ability
     internal long PendingUntil;   // ホストの返事待ち (この時刻まで押し直さない)
     internal long HostLastMs;     // ホストが最後に通した時刻 (ホストの判定だけが使う)
     internal Il2CppSystem.Nullable<Color> OutlineOn; // 縁取りの色 (最初に狙った時に 1 回だけ作る)
-    internal int MeetingUses, MeetingUsesGen;     // この会議で使った回数 (MeetingUsesGen が今の会議の番号の時だけ有効)
+    private int MeetingUses, MeetingUsesGen;      // この会議で使った回数 (MeetingUsesGen が今の会議の番号の時だけ有効)
+
+    // この会議 (会議の外の能力では今のターン) で使った回数。時戻しは記録の時の値へ戻す
+    internal int TurnUses
+    {
+        get => MeetingUsesGen == MeetingAbilities.Gen ? MeetingUses : 0;
+        set { MeetingUsesGen = MeetingAbilities.Gen; MeetingUses = value; }
+    }
 
     // この会議であと何回使えるか (-1 = 何回でも)
-    internal int MeetingLeft
-    {
-        get
-        {
-            if (UsesPerMeeting <= 0) return -1;
-            int used = MeetingUsesGen == MeetingAbilities.Gen ? MeetingUses : 0;
-            return Math.Max(UsesPerMeeting - used, 0);
-        }
-    }
+    internal int MeetingLeft => UsesPerMeeting <= 0 ? -1 : Math.Max(UsesPerMeeting - TurnUses, 0);
 
     public Ability(Text label, string icon)
     {
@@ -193,11 +192,7 @@ public sealed class Ability
     internal void Spend()
     {
         if (UsesLeft > 0) UsesLeft--;
-        if (Target == AbilityTarget.Meeting || UsesPerMeeting > 0)
-        {
-            if (MeetingUsesGen != MeetingAbilities.Gen) { MeetingUsesGen = MeetingAbilities.Gen; MeetingUses = 0; }
-            MeetingUses++;
-        }
+        if (Target == AbilityTarget.Meeting || UsesPerMeeting > 0) TurnUses++;
         Button?.SetUses(UsesLeft);
     }
 
@@ -546,7 +541,8 @@ internal static class Abilities
         if (meeting && !a.MeetingSelf && (a.GuessLike || a.Role is IGuesser) && GuessKit.Blocked(user, target)) return "guess blocked";
         if (meeting) return null; // 会議の能力は距離と待ち時間を見ない
         // 生存者がベストを着ている間は、その人を狙う能力を通さない (原作の SurvivorEvents)
-        if (target != user && Neutral.Survivor.VestOn(target)) return "vest";
+        // 幽霊の能力 (守り霊の「救う」) は助ける物なので止めない
+        if (target != user && !a.Ghost && Neutral.Survivor.VestOn(target)) return "vest";
         if (a.Target == AbilityTarget.Pick)
             return (Environment.TickCount64 - a.HostLastMs) / 1000f < a.CooldownSeconds - CooldownSlack && !Dev.DevCooldown.Skips(user) ? "cooldown" : null;
         if ((target.inVent && !(a.TargetHiding != null && a.TargetHiding())) || target.inMovingPlat) return "target busy";

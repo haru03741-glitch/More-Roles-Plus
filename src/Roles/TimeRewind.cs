@@ -52,6 +52,7 @@ internal static class TimeRewind
     private static readonly int[] Layout = new int[Slots]; // 役職とアドオンの並びの印。欄は並びの順なので、同じ並びの時だけ読める
     private static readonly int[] RoleSeq = new int[Slots]; // 付け替えの通し番号 (RoleRewind)
     private static int[] AbUses = new int[Slots * MaxAbilities];
+    private static int[] AbTurn = new int[Slots * MaxAbilities]; // このターンに使った回数
     private static float[] AbLeft = new float[Slots * MaxAbilities], AbEffect = new float[Slots * MaxAbilities];
     private static long[] AbHostMs = new long[Slots * MaxAbilities];
     private static float[] RoleFloats = new float[Slots * MaxRoleFloats];
@@ -425,6 +426,7 @@ internal static class TimeRewind
                 if (a >= MaxAbilities) break;
                 int o = s * MaxAbilities + a++;
                 AbUses[o] = ab.UsesLeft;
+                AbTurn[o] = ab.TurnUses;
                 AbHostMs[o] = ab.HostLastMs;
                 if (ab.Button != null)
                 {
@@ -459,6 +461,7 @@ internal static class TimeRewind
         {
             int to = a + a / 2;
             Widen(ref AbUses, MaxAbilities, to);
+            Widen(ref AbTurn, MaxAbilities, to);
             Widen(ref AbLeft, MaxAbilities, to);
             Widen(ref AbEffect, MaxAbilities, to);
             Widen(ref AbHostMs, MaxAbilities, to);
@@ -1158,6 +1161,7 @@ internal static class TimeRewind
                 int o = s * MaxAbilities + a++;
                 if (ab.KeepOnRewind) continue;
                 ab.RestoreUses(AbUses[o]);
+                ab.TurnUses = AbTurn[o];
                 if (AbHostMs[o] > long.MinValue / 4) ab.HostLastMs = AbHostMs[o] + shiftMs;
                 ab.Button?.RewindTo(AbLeft[o], AbEffect[o]);
             }
