@@ -78,27 +78,30 @@ internal static class RoleFrame
 
     private static int _tick;
 
-    public static void Tick()
+    private static readonly Steps All = new("RoleFrame",
+        () => { if (Frame.Count > 0) RunFrame(); },
+        PortKit.TickLater,
+        UchuKit.Tick,
+        Cloak.Tick,
+        TerrainDeath.Tick,
+        Rescue.Tick,
+        Captive.HostWatch,
+        () => { if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) Duel.HostTick(); }, // 立ち合いの途中でサムライが別の役職へ替えられても、組を畳む (0.25 秒に 1 回)
+        Flight.Battle.TickButton,
+        Flight.BattleKin.TickLocal,
+        Flight.BattlePledge.TickLocal,
+        Impostor.TriggerHappy.TickGuards, // 守りの絵は弾以外 (地形の死) からも出るので、役職がいなくても止める
+        ViewScale.Tick,
+        TickMarks);
+
+    public static void Tick() => All.Run();
+
+    private static void TickMarks()
     {
-        if (Frame.Count > 0) RunFrame();
-        PortKit.TickLater();
-        UchuKit.Tick();
-        Cloak.Tick();
-        TerrainDeath.Tick();
-        Rescue.Tick();
-        Captive.HostWatch();
-        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) Duel.HostTick(); // 立ち合いの途中でサムライが別の役職へ替えられても、組を畳む (0.25 秒に 1 回)
-        Flight.Battle.TickButton();
-        Flight.BattleKin.TickLocal();
-        Flight.BattlePledge.TickLocal();
-        Impostor.TriggerHappy.TickGuards(); // 守りの絵は弾以外 (地形の死) からも出るので、役職がいなくても止める
-        ViewScale.Tick();
-        if ((Marks.Count > 0 || Publics.Count > 0 || ExtraMarks.Count > 0) && ++_tick >= _markEvery)
-        {
-            _tick = 0;
-            try { RefreshMarks(); }
-            catch (Exception e) { Plugin.Logger.LogWarning($"name mark: {e.Message}"); }
-        }
+        if ((Marks.Count == 0 && Publics.Count == 0 && ExtraMarks.Count == 0) || ++_tick < _markEvery) return;
+        _tick = 0;
+        try { RefreshMarks(); }
+        catch (Exception e) { Plugin.Logger.LogWarning($"name mark: {e.Message}"); }
     }
 
     private static void RunFrame()
