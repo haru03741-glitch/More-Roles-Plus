@@ -26,7 +26,7 @@ internal static class WaterWade
         public SpriteRenderer Sr;
         public MaterialPropertyBlock Block;
         public float Depth = -1f, Base;
-        public bool Shown, Still; // Still = 別の空間の水の色 (色の無い澄んだ水) に切り替えてある
+        public bool Shown, Still, Bath; // Still = 別の空間の水の色 (色の無い澄んだ水) に切り替えてある・Bath = 大浴場の湯の色
     }
 
     // 溺れている人: 水面に顔を出す/沈むのを、足元の深さに足す分 (毎フレーム) で見せる。Hide = 覆いを出さない (横たわった体は別の描き方)
@@ -90,13 +90,14 @@ internal static class WaterWade
 
     private static void TickCore()
     {
-        if (Wades.Count == 0 && Lying.Count == 0 && !WaterSim.Running) return;
+        if (Wades.Count == 0 && Lying.Count == 0 && !WaterSim.Running && !Maps.SkyBath.On) return;
         if (Bobbing.Count > 0 && WaterSim.Running && WaterSim.Ready) BobTick();
         long now = Environment.TickCount64;
         if (now < _nextMs) return;
         _nextMs = now + ScanMs;
         if (GameClock.TerrainGen != _shipGen) { Clear(); _shipGen = GameClock.TerrainGen; }
-        if (!WaterSim.Running || !WaterSim.Ready || !MrpBundle.WadeMaterial) { HideAll(); return; }
+        bool baths = Maps.SkyBath.On;
+        if ((!WaterSim.Running || !WaterSim.Ready) && !baths || !MrpBundle.WadeMaterial) { HideAll(); return; }
 
         var all = PlayerControl.AllPlayerControls;
         for (int i = 0; i < all.Count; i++)
@@ -106,7 +107,9 @@ internal static class WaterWade
             Wades.TryGetValue(pc.PlayerId, out var w);
             var data = pc.Data;
             // 深さを先に見て、水に入っている人だけ見せてよいかを調べる
-            float d = WaterSim.CurrentAt(pc.GetTruePosition(), out _, out _);
+            float d = baths ? Maps.SkyBath.Depth(pc.GetTruePosition()) : 0f;
+            bool bath = d > 0f;
+            if (!bath) d = WaterSim.CurrentAt(pc.GetTruePosition(), out _, out _);
             // ペットは体の板の外にいるので、水に入った人のペットには自分の形の水を掛ける (深さはペットの足元で見る)
             if (d >= ShowDepth && data != null && !data.IsDead) TrackPet(pc);
             if (d >= ShowDepth && (data == null || data.IsDead || data.Disconnected || pc.inVent || !pc.Visible || !BodyShown(pc)
@@ -128,10 +131,11 @@ internal static class WaterWade
             var tint = still ? Roles.AnnexWaterArt.TintAt(at) : Color.white;
             if (w.Sr.color != tint) w.Sr.color = tint;
             d = FxMath.Max(0f, d + Extra[id]);
-            if (still != w.Still)
+            if (still != w.Still || bath != w.Bath)
             {
                 w.Still = still;
-                var mat = still && !Roles.AnnexPool.On ? Roles.AnnexWaterArt.StillWade : null;
+                w.Bath = bath;
+                var mat = bath ? Maps.SkyBath.Wade : still && !Roles.AnnexPool.On ? Roles.AnnexWaterArt.StillWade : null;
                 w.Sr.sharedMaterial = mat ? mat : MrpBundle.WadeMaterial;
             }
             if (MathF.Abs(d - w.Depth) < DepthStep) continue;

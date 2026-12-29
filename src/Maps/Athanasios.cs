@@ -64,8 +64,9 @@ internal static class Athanasios
             go.SetActive(false);
             Hidden.Add(go);
         }
-        _root = new GameObject("MrpAthanasios");
+        _root = new GameObject("MrpAthanasios") { layer = ShipLayer };
         Read(mat);
+        SkyBath.BuildSteam(New("Bath", ShipLayer), mat);
         Place(_spawn);
         return true;
     }
@@ -78,6 +79,7 @@ internal static class Athanasios
         Hidden.Clear();
         Stairs.Clear();
         Lots.Clear();
+        SkyBath.Clear();
         _inside = -1;
         _ship = null;
     }
@@ -106,6 +108,9 @@ internal static class Athanasios
                     Edge(lot.Inner, a, 2);
                     break;
                 case "H": Roof(a, propsU, mat); break;
+                case "B": SkyBath.AddTub(a[1] == "e", F(a[2]), F(a[3]), F(a[4]), F(a[5])); break;
+                case "D": SkyBath.AddDry(F(a[1]), F(a[2]), F(a[3]), F(a[4])); break;
+                case "A": SkyBath.AddReel(_root, a, F, mat); break;
                 case "M":
                     Floor(a[1], float.Parse(a[2], CultureInfo.InvariantCulture), mat);
                     var sheet = ButtonIcons.Decode("MapArt", "ath_props_" + a[1], F(a[2]), FxMath.V2(0f, 0f));
@@ -232,6 +237,7 @@ internal static class Athanasios
         if (!lp || Teleport.Pending) return;
         var foot = lp.GetTruePosition();
         Houses(foot.x, foot.y);
+        SkyBath.Tick(foot.x, foot.y);
         bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
         float x = foot.x, y = foot.y - (up ? _upper : _lower);
         foreach (var s in Stairs)

@@ -35,7 +35,7 @@ internal static class BodyCover
         public Sprite Last;
         public Texture Tex;
         public float Lvl = -1f, Thick, ScaleY = 1f, Until;
-        public bool Shown, Upright, Freeze; // Freeze = 絵が変わったら外す (死んだ人の体に残った最後の絵)
+        public bool Shown, Upright, Freeze, Bath; // Freeze = 絵が変わったら外す (死んだ人の体に残った最後の絵)
     }
 
     // src の手前に覆いの板を作る (隠したまま)。upright = 立っている物 (水位より下だけ覆う)。材質が無ければ null
@@ -179,7 +179,20 @@ internal static class BodyCover
         return _mat;
     }
 
-    private static bool Water => WaterSim.Running && WaterSim.Ready;
+    private static bool Water => WaterSim.Running && WaterSim.Ready || Maps.SkyBath.On;
+
+    // その点の水の深さ。大浴場の湯の中では、板の色も湯に合わせる
+    private static float Under(Cover c, Vector2 at)
+    {
+        float d = Maps.SkyBath.Depth(at);
+        bool bath = d > 0f;
+        if (c != null && bath != c.Bath && c.R)
+        {
+            c.Bath = bath;
+            c.R.sharedMaterial = bath ? Maps.SkyBath.Cover : Mat();
+        }
+        return bath ? d : WaterSim.CurrentAt(at, out _, out _);
+    }
 
     // 元の物の下の水の深さ (寝ている物は真ん中・立っている物は下の縁)。元の物が隠れていれば 0
     private static float DepthUnder(Cover c)
@@ -190,7 +203,7 @@ internal static class BodyCover
         if (c.Src && c.Src.color.a < 0.5f) return 0f;
         var b = r.bounds;
         var at = b.center;
-        return WaterSim.CurrentAt(FxMath.V2(at.x, c.Upright ? b.min.y + 0.02f : at.y), out _, out _);
+        return Under(c, FxMath.V2(at.x, c.Upright ? b.min.y + 0.02f : at.y));
     }
 
     // ── 持ち主が渡す物 (死体になるまでの人形・落ちた着せ替え・切れた片・ペット) ─────────────
@@ -279,7 +292,8 @@ internal static class BodyCover
             if (!k.Body || k.C == null || !k.C.Src) { Destroy(k.C); Destroy(k.Blood); Corpses.RemoveAt(i); continue; }
             Sync(k.C);
             // 本編の死体は倒れる動きが終わるまで DeadBody 自体を止めている (通報できない) ので、見えるかは物の有無と絵で見る
-            float lvl = k.Body.gameObject.activeInHierarchy ? WaterSim.CurrentAt(k.Body.TruePosition, out _, out _) : 0f;
+            float lvl = k.Body.gameObject.activeInHierarchy ? Under(k.C, k.Body.TruePosition) : 0f;
+            Under(k.Blood, k.Body.TruePosition);
             k.Depth = lvl;
             // 体の絵を隠している間 (決闘で殴り飛ばされた人形が飛んでいる間など) は板も出さない
             SetLevel(k.C, k.C.Src.enabled && k.C.Src.color.a >= 0.5f ? lvl : 0f);
@@ -353,7 +367,8 @@ internal static class BodyCover
             var k = new Corpse { Body = b, C = c, Born = now };
             if (b.bloodSplatter) k.Blood = Make(b.bloodSplatter, StainThick);
             Corpses.Add(k);
-            float lvl = k.Depth = WaterSim.CurrentAt(b.TruePosition, out _, out _);
+            float lvl = k.Depth = Under(c, b.TruePosition);
+            Under(k.Blood, b.TruePosition);
             SetLevel(c, lvl);
             SetLevel(k.Blood, b.bloodSplatter && b.bloodSplatter.enabled ? lvl : 0f);
         }
