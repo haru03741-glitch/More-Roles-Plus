@@ -35,6 +35,7 @@ internal static class Athanasios
         public int Sides = -1; // 今効いている線 (0〜15 = 縁の組・16 = 中)
     }
 
+    private const float SpaX = 10.4f, SpaY = 33f, SpaX2 = 27.4f; // 上の階の東の北側と、一番東が温泉テーマパーク
     private const float DoorIn = 0.55f, DoorOut = 0.25f; // 正面からこれだけ入ると屋根が開き、ここまで戻ると閉じる
     private const float RoofSec = 0.28f, RoofLift = 0.45f;
 
@@ -71,6 +72,7 @@ internal static class Athanasios
         _root = new GameObject("MrpAthanasios") { layer = ShipLayer };
         Read(mat, park);
         SkyBath.BuildSteam(New("Bath", ShipLayer), mat);
+        SkySound.Begin(_root, ship);
         Place(_spawn);
         return true;
     }
@@ -84,6 +86,7 @@ internal static class Athanasios
         Stairs.Clear();
         Lots.Clear();
         SkyBath.Clear();
+        SkySound.Clear();
         Terraces.Clear();
         _inside = -1;
         _ship = null;
@@ -111,6 +114,9 @@ internal static class Athanasios
                 case "z": Terraces.AddStage(F(a[1]), F(a[2]), F(a[3]), F(a[4])); break;
                 case "s": SkyBath.AddSpray(F(a[1]), F(a[2]), F(a[3])); break;
                 case "p": if (park) _spawn = FxMath.V2(F(a[1]), F(a[2])); break;
+                case "F": SkySound.AddFloor(_root, a[1], int.Parse(a[2], CultureInfo.InvariantCulture), a[3] == "e", F(a[4]), F(a[5]), F(a[6]), F(a[7])); break;
+                case "Q": SkySound.AddSpot(a[1], F(a[2]), F(a[3]), F(a[4])); break;
+                case "q": SkySound.AddCall(a[1], int.Parse(a[2], CultureInfo.InvariantCulture), F(a[3]), F(a[4]), F(a[5]), F(a[6]), F(a[7]), F(a[8])); break;
                 case "K": if (park) { Edge(walls, a); Edge(shade, a); } break;
                 case "N":
                     var lot = At(int.Parse(a[1], CultureInfo.InvariantCulture));
@@ -261,6 +267,7 @@ internal static class Athanasios
         SkyBath.Tick(foot.x, foot.y);
         Terraces.Tick(foot.x, foot.y, _mat);
         bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
+        SkySound.Tick(_inside >= 0, !up, up && foot.x > SpaX && (foot.y > SpaY || foot.x > SpaX2));
         float x = foot.x, y = foot.y - (up ? _upper : _lower);
         foreach (var s in Stairs)
         {
@@ -299,5 +306,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} crossings={Crossings} hidden={Hidden.Count} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} crossings={Crossings} hidden={Hidden.Count} {SkySound.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }

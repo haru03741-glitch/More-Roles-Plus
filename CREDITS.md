@@ -114,7 +114,9 @@
   3D の艦隊戦で崩れたビルの瓦礫と塊の表面。Poly Haven の「concrete_debris」と ambientCG の「Concrete044D」の色・法線・粗さ・くぼみ・高さの地図を、それぞれ 2 枚に詰め直して使っています
 * **[Freesound](https://freesound.org/) の録音 (CC0)**  
   サムライと姿なき深淵の映像の効果音。サムライの刀の音 (上の項目の録音) に、Qat (刀を納める音)、funkymuskrat・chungkury・kibibu・d00121058 (刃と刃がぶつかる音)、KVV_Audio・Hano_van_Dalen (刃が擦れる音)、Robo9418・craigsmith (爆発と落ちる瓦礫・布が裂ける音・金属のきしみ)、Joshua_van_Zyl (布が裂ける音)、hnhnh (炎) の録音を切り出して重ねています
+* **[Freesound](https://freesound.org/) の録音 (CC0)**  
+  飛行船アサナシオス号の水音と足音。Nox_Sound・Brikaro・craigsmith (滝)、bassimat・guanescape・craigsmith (噴き上がる湯)、Peter_Hopes (注ぐ湯)、kyles・lolamadeus (湯の川)、hoshisato (水車)、PappaBert (桶)、Romeo_Kaleikau (鹿威し)、doctorphil・RutgerMuller・xkeril・Bia12・TheSpiderWriter (板・畳・石・絨毯の足音)、ryansitz (湯の中を歩く音) の録音を切り出して重ねています
 * **[Versilian Studios](https://versilian-studios.com/) の楽器の録音 (CC0)・MuseScore_General (MIT)・GeneralUser GS**  
-  サムライと姿なき深淵の映像の曲で鳴る楽器の音。弦・金管・オルガン・ピアノ・打楽器は「VSCO 2: Community Edition」と「Versilian Community Sample Library」、三味線・尺八・箏・合唱・太鼓は MuseScore_General、ドラムとギターは S. Christian Collins さんの GeneralUser GS です。曲は自作です
+  サムライと姿なき深淵の映像の曲と、飛行船アサナシオス号に流れる曲で鳴る楽器の音。弦・金管・オルガン・ピアノ・打楽器は「VSCO 2: Community Edition」と「Versilian Community Sample Library」、三味線・尺八・箏・合唱・太鼓は MuseScore_General、ドラムとギターは S. Christian Collins さんの GeneralUser GS です。曲は自作です
 
 ※ライセンスの全文および各著作権通知の詳細は [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) をご覧ください。
