@@ -49,17 +49,14 @@ internal static class CrewTraits
     // この端末で見えていない人も、体が地形に跡を残すか (見えている人はいつも残す)
     internal static bool LeavesTrace(PlayerControl pc) => pc.Visible || Has(pc.PlayerId, Trait.Trace);
 
-    // 掴まれる場所を足す (全員の端末で同じ点)。置く前へ時を戻すと消える
+    // 掴まれる場所を足す・外す (全員の端末で同じ点)。時を戻した時と役職が替わった時は、置いた物の hide から外す (Placed)
     internal static void AddHold(Vector2 at)
     {
         Bind();
         Holds.Add(at);
-        Rewind.Undo(_ => Holds.Remove(at));
     }
 
-    // 掴まれる場所の物が消えた・出し直した (役職が替わった・役職ごと時を戻した)
     internal static void DropHold(Vector2 at) => Holds.Remove(at);
-    internal static void ReturnHold(Vector2 at) { Bind(); Holds.Add(at); }
 
     // 流れと吸い出しに押されないか (役職の Steady か、掴まれる場所の近く)
     internal static bool Steady(byte id, Vector2 pos)
