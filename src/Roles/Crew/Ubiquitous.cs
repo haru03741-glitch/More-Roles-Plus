@@ -125,7 +125,19 @@ public sealed partial class Ubiquitous : RoleBase
             Follow(null);
             foreach (var h in _herePoints ?? new SpriteRenderer[0]) if (h) Object.Destroy(h.gameObject);
         });
-        RoleState.Match.OnRelease(ClearIdle);
+        WatchIdle();
+    }
+
+    private static object _idleMatch;
+
+    // 試合に 1 回だけ: 止まったドローンの残りの会議を数える (飛ばした人の役職が替わっていても数える)・試合の終わりに片付ける
+    private static void WatchIdle()
+    {
+        var match = RoleState.Match;
+        if (ReferenceEquals(_idleMatch, match)) return;
+        _idleMatch = match;
+        Events<MeetingEndEvent>.Subscribe(_ => AgeIdle(), match, owner: "Ubiquitous.Idle");
+        match.OnRelease(() => { ClearIdle(); _idleMatch = null; });
     }
 
     private static void ClearIdle()
@@ -406,9 +418,8 @@ public sealed partial class Ubiquitous : RoleBase
     }
 
     // 会議が終わったら、止まったドローンの残りの会議の数を減らす
-    private void OnMeetingEnd(MeetingEndEvent e)
+    private static void AgeIdle()
     {
-        if (FirstUbiquitous() != this) return;
         for (int i = Idle.Count - 1; i >= 0; i--)
         {
             if (Idle[i].Turns-- > 0) continue;
@@ -416,12 +427,6 @@ public sealed partial class Ubiquitous : RoleBase
             if (Idle[i].Go) Object.Destroy(Idle[i].Go);
             Idle.RemoveAt(i);
         }
-    }
-
-    private static Ubiquitous FirstUbiquitous()
-    {
-        foreach (var r in RoleState.All) if (r is Ubiquitous u) return u;
-        return null;
     }
 
     // 止めた場所と向き (止まったドローンは最後に向いていた方を向いたまま置く)

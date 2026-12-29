@@ -39,7 +39,12 @@ public sealed class Anchor : RoleBase
     public override void OnAssigned()
     {
         var pins = _pins;
-        Lifespan.OnRelease(() => { foreach (var pin in pins) if (pin) Object.Destroy(pin.gameObject); });
+        var anchors = _anchors;
+        Lifespan.OnRelease(() =>
+        {
+            foreach (var pin in pins) if (pin) Object.Destroy(pin.gameObject);
+            foreach (var at in anchors) CrewTraits.DropHold(at); // 錨の絵は役職と一緒に消えるので、掴まれる場所も残さない
+        });
         AddAbility(new Ability(new Text("Anchor.Place"), "anchor_anchor")
         {
             Cooldown = () => PlaceCooldown,
@@ -98,7 +103,7 @@ public sealed class Anchor : RoleBase
 
     internal override void OnReattached()
     {
-        foreach (var at in _anchors) Show(at);
+        foreach (var at in _anchors) { Show(at); CrewTraits.ReturnHold(at); }
     }
 
     // 置く前へ時を戻した: 数と絵と地図のピンも戻す (掴まる所は CrewTraits が消す)

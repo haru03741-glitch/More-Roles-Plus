@@ -110,7 +110,6 @@ public sealed partial class Architect : RoleBase
         public string Name;
         public Vector2 At;
         public float Length, Since;
-        public byte Owner;
         public bool Away; // 替えた船に立てた壁
     }
     private static readonly List<Built> Walls = new();
@@ -256,7 +255,7 @@ public sealed partial class Architect : RoleBase
             if (a.IsLocal) a._gauge.Value = MathF.Max(0f, a._gauge.Value - MathF.Max(0f, length - Joint));
         }
         a.DroneTo(at.x, at.y);
-        var built = new Built { Name = name, At = at, Length = length, Since = Time.time, Owner = a.PlayerId, Away = Flight.ShipSwap.Active };
+        var built = new Built { Name = name, At = at, Length = length, Since = Time.time, Away = Flight.ShipSwap.Active };
         Walls.Add(built);
         Rewind.Undo(_ => Walls.Remove(built)); // 立つ前へ戻ると壁は消える
     }
@@ -950,7 +949,6 @@ public sealed partial class Architect : RoleBase
         {
             _hostCheck = 0;
             MeltDesks();
-            if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) CrumbleOld();
             // 持ち主が抜けると閉じた知らせが来ないので、他の端末は自分でドローンを降ろす
             if (!IsLocal && _openDesk >= 0)
             {
@@ -1033,10 +1031,15 @@ public sealed partial class Architect : RoleBase
 
     internal static void PlanDirty() => ArchitectPlan.MarkDirty();
 
-    // ホスト: この構築士の壁で、立ってから時間が経った物を崩す (先に壊れていれば崩す依頼は何もしない)
-    private void CrumbleOld()
+    private static int _crumbleCheck;
+
+    // ホスト: 立ってから時間が経った壁を崩す (先に壊れていれば崩す依頼は何もしない)。
+    // 引いた構築士の役職が途中で替わっても崩すので、役職でなく全体の毎刻から呼ぶ
+    internal static void CrumbleTick()
     {
-        if (_wallsGen != GameClock.ShipGen || Walls.Count == 0 || MeetingHud.Instance) return;
+        if (Walls.Count == 0 || ++_crumbleCheck < HostEvery) return;
+        _crumbleCheck = 0;
+        if (_wallsGen != GameClock.ShipGen || MeetingHud.Instance || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
         bool away = Flight.ShipSwap.Active;
         float now = Time.time, life = WallLife;
         for (int i = Walls.Count - 1; i >= 0; i--)
@@ -1044,12 +1047,12 @@ public sealed partial class Architect : RoleBase
             var w = Walls[i];
             // 元のマップの壁は、船を替えている間は今の船に無い (壊れたと見て忘れると、戻った後に崩れなくなる)
             if (w.Away != away) { if (w.Away) Forget(i); continue; }
-            if (w.Owner != PlayerId || now - w.Since < life) continue;
+            if (now - w.Since < life) continue;
             // 先に壊れた壁は忘れる。崩れの依頼は真ん中の点の物に当たるので、別の壁が真ん中に重なっている間は次の周期に回す
             if (!BreakableProps.Intact(w.Name)) { Forget(i); continue; }
             if (BreakableProps.IntactNameAt(w.At) != w.Name) continue;
             Forget(i);
-            // 崩す途中で投げても、この役職の毎刻の処理 (設計図を閉じた知らせ・ドローンを降ろす・ボタン) は止めない。その壁は崩さずに忘れる
+            // 崩す途中で投げても、残りの壁は続ける。その壁は崩さずに忘れる
             try
             {
                 var res = TerrainApi.WorldCrumble(w.At, w.Length);

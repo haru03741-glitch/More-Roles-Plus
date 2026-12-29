@@ -32,6 +32,8 @@ public sealed class Bakery : RoleBase
         {
             _markMatch = RoleState.Match;
             RoleState.Match.OnRelease(() => { Holders.Clear(); _markMatch = null; });
+            // 印は会議の終わりに消す。配った人の役職が替わっていても残さない
+            Events<MeetingEndEvent>.Subscribe(_ => Holders.Clear(), RoleState.Match, owner: "Bakery.Holders");
             // 会議の名札にパンの印 (全員に見える)
             RoleFrame.AddExtraMark(RoleState.Match, seen => MeetingHud.Instance && Holders.Contains(seen.PlayerId) ? "<color=#E0A060>●</color>" : null);
         }
@@ -51,8 +53,6 @@ public sealed class Bakery : RoleBase
     }
 
     internal static bool HasBread(byte id) => Holders.Contains(id);
-
-    private void OnMeetingEnd(MeetingEndEvent e) => Holders.Clear();
 
     // 追放の画面: パン屋が生きていれば一言足す
     private void OnExileShown(ExileShownEvent e)

@@ -57,6 +57,10 @@ internal static class CrewTraits
         Rewind.Undo(_ => Holds.Remove(at));
     }
 
+    // 掴まれる場所の物が消えた・出し直した (役職が替わった・役職ごと時を戻した)
+    internal static void DropHold(Vector2 at) => Holds.Remove(at);
+    internal static void ReturnHold(Vector2 at) { Bind(); Holds.Add(at); }
+
     // 流れと吸い出しに押されないか (役職の Steady か、掴まれる場所の近く)
     internal static bool Steady(byte id, Vector2 pos)
     {

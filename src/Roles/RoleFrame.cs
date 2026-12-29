@@ -85,6 +85,7 @@ internal static class RoleFrame
         Cloak.Tick,
         TerrainDeath.Tick,
         Rescue.Tick,
+        Impostor.Architect.CrumbleTick,
         Captive.HostWatch,
         () => { if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) Duel.HostTick(); }, // 立ち合いの途中でサムライが別の役職へ替えられても、組を畳む (0.25 秒に 1 回)
         Flight.Battle.TickButton,

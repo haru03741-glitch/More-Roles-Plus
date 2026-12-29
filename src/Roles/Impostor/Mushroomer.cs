@@ -71,13 +71,8 @@ public sealed class Mushroomer : RoleBase
                 return true;
             },
         });
-        // 植えたキノコは全員分を 1 つの表で持つ。ほかのマッシュルーマーが残っている間は消さない
-        Lifespan.OnRelease(() =>
-        {
-            foreach (var r in RoleState.All) if (r is Mushroomer && r != this) return;
-            Spores.Clear();
-        });
-        RoleState.Match.OnRelease(Spores.Clear);
+        // 植えたキノコは全員分を 1 つの表で持つ。植えた人の役職が途中で替わってもキノコはマップに残るので、表も試合の終わりまで残す
+        Spores.Watch();
     }
 
     // キノコの位置は床の点からこれだけ上 (体の真ん中に植えていた頃と同じ高さ)
@@ -109,12 +104,8 @@ public sealed class Mushroomer : RoleBase
         return _ghost;
     }
 
-    // 会議の後、植えたキノコが動き出す
-    private void OnMeetingEnd(MeetingEndEvent e)
-    {
-        foreach (var m in _nextTurn) SetActive(m, true);
-        _nextTurn.Clear();
-    }
+    // 植えたキノコは会議の後に動き出す (起こすのは Spores)
+    private void OnMeetingEnd(MeetingEndEvent e) => _nextTurn.Clear();
 
     private static void SetActive(Mushroom m, bool active)
     {
@@ -140,6 +131,7 @@ public sealed class Mushroomer : RoleBase
             m.gameObject.SetActive(false);
             if (m.mushroom) m.mushroom.enabled = !ActiveUsedMushroom || owner.AmOwner;
             mu._nextTurn.Add(m);
+            Spores.Sleeping.Add(m);
             if (PortKit.IsImpostor(PlayerControl.LocalPlayer)) SetActive(m, false);
             else m.gameObject.SetActive(false);
             Rewind.Undo(_ => Unplant(mu, m)); // 植える前へ戻るとキノコは無くなる (植えた回数は能力が戻す)
@@ -151,6 +143,7 @@ public sealed class Mushroomer : RoleBase
     private static void Unplant(Mushroomer mu, Mushroom m)
     {
         mu._nextTurn.Remove(m);
+        Spores.Sleeping.Remove(m);
         if (!m) return;
         var fungle = ShipStatus.Instance ? ShipStatus.Instance.TryCast<FungleShipStatus>() : null;
         if (fungle != null && fungle.sporeMushrooms.TryGetValue(m.id, out var f) && f == m) fungle.sporeMushrooms.Remove(m.id);
@@ -239,7 +232,25 @@ public sealed class Mushroomer : RoleBase
     {
         internal static readonly Dictionary<int, Mushroom> All = new();
 
-        internal static void Clear() => All.Clear();
+        // 植えてから次の会議が終わるまで眠っているキノコ (植えた人の役職が替わっていても、会議の後に起きる)
+        internal static readonly List<Mushroom> Sleeping = new();
+        private static object _watched;
+
+        // 試合に 1 回だけ: 会議の終わりに起こす・試合の終わりに表を空にする
+        internal static void Watch()
+        {
+            var match = RoleState.Match;
+            if (ReferenceEquals(_watched, match)) return;
+            _watched = match;
+            Events<MeetingEndEvent>.Subscribe(_ => Wake(), match, owner: "Mushroomer.Spores");
+            match.OnRelease(() => { All.Clear(); Sleeping.Clear(); _watched = null; });
+        }
+
+        private static void Wake()
+        {
+            foreach (var m in Sleeping) SetActive(m, true);
+            Sleeping.Clear();
+        }
 
         // 番号は植えた人ごとの帯の中で振る。踏んだ・斬った時は番号だけを送るので、2 人が同時に植えて届く順が端末で違っても、同じキノコが同じ番号になる
         private const int FirstId = 1000, PerOwner = 256;
