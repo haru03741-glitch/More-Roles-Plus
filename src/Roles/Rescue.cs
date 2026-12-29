@@ -386,9 +386,10 @@ internal static class Rescue
             }
             if (!host) continue;
             bool byGone = !h.By || h.By.Data == null || h.By.Data.Disconnected || h.By.inVent || h.By.Data.IsDead != h.Spirit || Flight.Battle.Fixed(h.By);
+            if (byGone || left <= 0f) { HostDrop(h.Tid); continue; } // 部屋を抜けた人は体ごと消えているので、位置を読む前に手を離す
             Vector2 tp = h.T.GetTruePosition(), bp = h.By.GetTruePosition();
             float dx = tp.x - bp.x, dy = tp.y - bp.y;
-            if (byGone || left <= 0f || dx * dx + dy * dy > LetGo * LetGo) { HostDrop(h.Tid); continue; }
+            if (dx * dx + dy * dy > LetGo * LetGo) { HostDrop(h.Tid); continue; }
             // 足の着かない水の上でも、浮かせた体の頭が水から出ていれば息が戻り始め、少し続けば瀕死から抜けて運ばれ続ける。
             // 足の着く所まで来ていれば下の助かる判定へ (起き上がって息が全部戻る)
             if (h.Spirit && !h.Cling && Dying(h.Tid) && TerrainDeath.InHazard(h.Tid, tp))
