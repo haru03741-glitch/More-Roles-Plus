@@ -49,8 +49,9 @@ internal static class GuessKit
     // 能力の「撃つ」で狙う相手が決まった時 (全員の端末で呼ばれる)。撃つ本人の端末で役職を選ぶ画面を開く
     internal static void OnTarget(PlayerControl user, PlayerControl target)
     {
-        // ホスト: 能力を使って選んだ相手だけを、この会議の間に 1 回だけ撃てる (能力を使わない申告は受けない)
-        if (user && target && AmongUsClient.Instance.AmHost && MeetingHud.Instance)
+        // 能力を使って選んだ相手だけを、この会議の間に 1 回だけ撃てる (能力を使わない申告は受けない)。確かめるのはホストだが、
+        // 役職を選んでいる間にホストが替わっても撃てるように、全員が覚えておく
+        if (user && target && MeetingHud.Instance)
             Pending[user.PlayerId] = (target.PlayerId, MeetingHud.Instance.Pointer);
         if (!user || !user.AmOwner || !target) return;
         byte id = target.PlayerId;
