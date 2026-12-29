@@ -16,7 +16,7 @@ namespace MoreRolesPlus.Flight;
 //   PilotAuto = 確かめ用: 自分の船も自動で飛ばす (本物の船のシムへ入力を入れる = よけられるかを測る)
 internal static unsafe class Spar
 {
-    internal const int BotPid = 200; // 相手の船の番号の印 (本物の PlayerId と重ならない値)
+    internal const int BotPid = 252; // 相手の船の番号の印 (本物の PlayerId と重ならない値)
 
     internal static bool On { get; private set; }
     internal static float HullHp { get; private set; }

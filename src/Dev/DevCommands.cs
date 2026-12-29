@@ -276,7 +276,7 @@ internal static class DevCommands
             int made = 0;
             for (int i = 0; i < n; i++)
             {
-                if (GameData.Instance.GetAvailableId() < 0) break;
+                if (!Crowded.HasFreeId) break;
                 Dummy.Spawn(made);
                 made++;
             }

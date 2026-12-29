@@ -16,6 +16,24 @@ internal static class Crowded
     // 公式サーバー以外で選べる定員。人の番号 (PlayerId) は 0 から振られ、本編は投票の印に 252〜255 を使うので、番号が 251 までに収まる数
     public const int MaxPlayers = 252;
 
+    // 本編の空き番号探しは sbyte で返すので 126 番までしか見つけず、128 人目からは満員として断る。
+    // 127 番からは、1 バイトの番号を sbyte に読み替えて返す (受け取る側は byte に戻して使い、-1 = 255 番だけを満員とみなす)
+    [HarmonyPatch(typeof(GameData), nameof(GameData.GetAvailableId)), HarmonyPostfix]
+    public static void AvailableId(GameData __instance, ref sbyte __result)
+    {
+        if (__result != -1 || ServerKind.IsOfficial()) return;
+        Span<bool> used = stackalloc bool[256];
+        used.Clear();
+        var all = __instance.AllPlayers;
+        for (int i = 0; i < all.Count; i++)
+            if (all[i] != null) used[all[i].PlayerId] = true;
+        for (int id = 0; id < MaxPlayers; id++)
+            if (!used[id]) { __result = unchecked((sbyte)id); return; }
+    }
+
+    // 空き番号があるか (GetAvailableId は 128 番からが負になるので、0 と比べない)
+    public static bool HasFreeId => GameData.Instance && GameData.Instance.GetAvailableId() != -1;
+
     // 今の接続先 (部屋を立てる前は選んでいる地域) で選べる定員
     public static int MaxFor() => ServerKind.IsOfficial() ? VanillaMaxPlayers : MaxPlayers;
 

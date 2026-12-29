@@ -82,9 +82,9 @@ internal static class BotPlay
     {
         if (!CanUse) return new Text("BotPlay.NotHere");
         if (!InLobby) return new Text("BotPlay.LobbyOnly");
-        if (GameData.Instance.GetAvailableId() < 0 || GameData.Instance.PlayerCount >= Options.Crowded.MaxPlayers) return new Text("HostActions.BotFull");
+        if (!Options.Crowded.HasFreeId || GameData.Instance.PlayerCount >= Options.Crowded.MaxPlayers) return new Text("HostActions.BotFull");
         // 名前は出す時の情報に入れる (後から名前の RPC を中の人のいない体へ送らない)
-        var pc = Dummy.Spawn(Ours.Count, $"BOT {GameData.Instance.GetAvailableId()}");
+        var pc = Dummy.Spawn(Ours.Count, $"BOT {(byte)GameData.Instance.GetAvailableId()}");
         if (!pc) return new Text("HostActions.BotFull");
         Ours[pc.PlayerId] = role != null ? Registry.Roles.IndexOf(role) : -1;
         return null;

@@ -127,7 +127,7 @@ internal static class HostActions
         if (!InGame) return NotInGame;
         if (!AmHost || Net.ServerKind.IsOfficial()) return new Text("HostActions.BotNotHere");
         if (MeetingHud.Instance || ExileController.Instance) return NotInGame;
-        if (GameData.Instance.GetAvailableId() < 0) return new Text("HostActions.BotFull");
+        if (!Options.Crowded.HasFreeId) return new Text("HostActions.BotFull");
         var kind = DuelBot.Kind.Samurai;
         int level = 5;
         foreach (var w in words)

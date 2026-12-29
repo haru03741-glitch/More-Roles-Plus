@@ -41,7 +41,7 @@ internal static unsafe class Hide
     private const float ConeCos = 0.94f;        // 光の扇の半分の角 (約 20 度)
     private const float BehindLine = 70f;       // 棟を崩した線が船からここまで外れていても見つかる
     private const float LitOpen = 0.9f;         // 目がここまで開いたら照らしている
-    private const int BotPid = 201;             // 逃げる船の番号の印 (本物の PlayerId と重ならない値)
+    private const int BotPid = 253;             // 逃げる船の番号の印 (本物の PlayerId と重ならない値)
 
     // 隠れ場所 (場面の x・z・船の向き)。どれも化物から見て高い棟の裏で、前へ抜けられる
     private static readonly (float x, float z, float yaw)[] Spots =
