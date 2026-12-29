@@ -169,8 +169,9 @@ internal static class SkyBath
     internal static void AddReel(GameObject root, string[] a, Func<string, float> num, Material mat)
     {
         float ppu = num(a[8]);
-        var sheet = ButtonIcons.Decode("MapArt", a[1], ppu, FxMath.V2(0f, 0f));
+        var sheet = ButtonIcons.Decode("MapArt", a[1], ppu, FxMath.V2(0f, 0f), pack: true);
         if (!sheet) return;
+        Athanasios.Keep(sheet);
         int n = (int)num(a[2]), cols = (int)num(a[3]);
         float w = num(a[4]), h = num(a[5]);
         bool floor = a[9] == "F";

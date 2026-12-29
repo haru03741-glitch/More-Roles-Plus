@@ -44,10 +44,11 @@ internal static class Athanasios
     private static int _inside = -1;
     private static readonly List<Stair> Stairs = new();
     private static readonly List<GameObject> Hidden = new();
+    private static readonly List<Texture2D> Arts = new(); // 開いている間だけ持つ絵 (大きいので、閉じる時に捨てる)
     private static GameObject _root;
     private static Material _mat;
     private static ShipStatus _ship;
-    private static float _upper, _lower, _artX, _artH;
+    private static float _upper, _lower, _artH;
     private static Vector2 _spawn;
     internal static int Crossings; // 計器: 自分が階を移った回数
 
@@ -86,6 +87,8 @@ internal static class Athanasios
         _root = null;
         foreach (var go in Hidden) if (go) go.SetActive(true);
         Hidden.Clear();
+        foreach (var tex in Arts) if (tex) UnityEngine.Object.Destroy(tex);
+        Arts.Clear();
         Stairs.Clear();
         Lots.Clear();
         SkyBath.Clear();
@@ -108,7 +111,7 @@ internal static class Athanasios
             var a = line.Split(' ');
             switch (a[0])
             {
-                case "O": _upper = F(a[1]); _lower = F(a[2]); _artX = F(a[3]); _artH = F(a[4]); break;
+                case "O": _upper = F(a[1]); _lower = F(a[2]); _artH = F(a[4]); break;
                 case "W": Edge(walls, a); break;
                 case "S": Edge(shade, a); break;
                 case "T": if (!park) Stairs.Add(new Stair { AlongX = a[1] == "x", At = F(a[2]), Lo = F(a[3]), Hi = F(a[4]) }); break;
@@ -128,7 +131,7 @@ internal static class Athanasios
                     Edge(lot.Inner, a, 2);
                     break;
                 case "H": if (!park || a[13] == "P") Roof(a, props.GetValueOrDefault(a[13]), mat); break;
-                case "G": Sheet(a[1], F(a[2]), F(a[3]), F(a[4]), FloorZ - 0.005f, mat); break;
+                case "G": if (!park || a[1].StartsWith("ath_P", System.StringComparison.Ordinal)) Sheet(a[1], F(a[2]), F(a[3]), F(a[4]), FloorZ - 0.005f, mat); break;
                 case "B": SkyBath.AddTub(a[1] == "e", F(a[2]), F(a[3]), F(a[4]), F(a[5])); break;
                 case "D":
                     if (a[1] == "a") SkyBath.AddArc(F(a[2]), F(a[3]), F(a[4]), F(a[5]), F(a[6]));
@@ -140,13 +143,19 @@ internal static class Athanasios
                 case "M":
                     if (park && a[1] != "P") break;
                     _ppu = F(a[2]);
-                    if (a[1] != "P") Sheet("ath_" + a[1], _ppu, _artX, a[1] == "U" ? _upper : _lower, FloorZ, mat);
-                    var sheet = ButtonIcons.Decode("MapArt", "ath_props_" + a[1], _ppu, FxMath.V2(0f, 0f));
-                    props[a[1]] = sheet ? sheet.texture : null;
+                    var sheet = ButtonIcons.Decode("MapArt", "ath_props_" + a[1], _ppu, FxMath.V2(0f, 0f), pack: true);
+                    props[a[1]] = sheet ? Keep(sheet) : null;
                     break;
                 case "I": Prop(a, props.GetValueOrDefault(a[1]), mat); break;
             }
         }
+    }
+
+    internal static Texture2D Keep(Sprite s)
+    {
+        var tex = s.texture;
+        Arts.Add(tex);
+        return tex;
     }
 
     private static float F(string s) => float.Parse(s, CultureInfo.InvariantCulture);
@@ -240,8 +249,9 @@ internal static class Athanasios
     // 床の絵 1 枚 (左下の角が x, y)
     private static void Sheet(string name, float ppu, float x, float y, float z, Material mat)
     {
-        var sp = ButtonIcons.Decode("MapArt", name, ppu, FxMath.V2(0f, 0f), "jpg");
+        var sp = ButtonIcons.Decode("MapArt", name, ppu, FxMath.V2(0f, 0f), "jpg", true);
         if (!sp) return;
+        Keep(sp);
         var go = New(name, ShipLayer);
         go.transform.position = FxMath.V3(x, y, z);
         var sr = go.AddComponent<SpriteRenderer>();
@@ -313,5 +323,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} crossings={Crossings} hidden={Hidden.Count} {SkySound.Describe()} {SkyVents.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }
