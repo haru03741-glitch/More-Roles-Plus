@@ -43,6 +43,7 @@ internal static class Athanasios
     private static readonly List<Stair> Stairs = new();
     private static readonly List<GameObject> Hidden = new();
     private static GameObject _root;
+    private static Material _mat;
     private static ShipStatus _ship;
     private static float _upper, _lower, _artX, _artH;
     private static Vector2 _spawn;
@@ -66,6 +67,7 @@ internal static class Athanasios
             go.SetActive(false);
             Hidden.Add(go);
         }
+        _mat = mat;
         _root = new GameObject("MrpAthanasios") { layer = ShipLayer };
         Read(mat, park);
         SkyBath.BuildSteam(New("Bath", ShipLayer), mat);
@@ -82,6 +84,7 @@ internal static class Athanasios
         Stairs.Clear();
         Lots.Clear();
         SkyBath.Clear();
+        Terraces.Clear();
         _inside = -1;
         _ship = null;
     }
@@ -104,6 +107,9 @@ internal static class Athanasios
                 case "S": Edge(shade, a); break;
                 case "T": if (!park) Stairs.Add(new Stair { AlongX = a[1] == "x", At = F(a[2]), Lo = F(a[3]), Hi = F(a[4]) }); break;
                 case "P": if (!park) _spawn = FxMath.V2(F(a[1]), F(a[2])); break;
+                case "Z": Terraces.AddBand(_root, int.Parse(a[1], CultureInfo.InvariantCulture), F(a[2]), F(a[3]), F(a[4]), F(a[5]), F(a[6])); break;
+                case "z": Terraces.AddStage(F(a[1]), F(a[2]), F(a[3]), F(a[4])); break;
+                case "s": SkyBath.AddSpray(F(a[1]), F(a[2]), F(a[3])); break;
                 case "p": if (park) _spawn = FxMath.V2(F(a[1]), F(a[2])); break;
                 case "K": if (park) { Edge(walls, a); Edge(shade, a); } break;
                 case "N":
@@ -253,6 +259,7 @@ internal static class Athanasios
         var foot = lp.GetTruePosition();
         Houses(foot.x, foot.y);
         SkyBath.Tick(foot.x, foot.y);
+        Terraces.Tick(foot.x, foot.y, _mat);
         bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
         float x = foot.x, y = foot.y - (up ? _upper : _lower);
         foreach (var s in Stairs)
