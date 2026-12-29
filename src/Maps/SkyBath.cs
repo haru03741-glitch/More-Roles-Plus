@@ -14,8 +14,9 @@ internal static class SkyBath
 {
     private const float Deep = 0.36f, Slope = 0.75f;  // 一番深い所 (腰まで)・縁からこの幅で深くなる
     private const float FrameSec = 0.16f, FloorZ = 4.99f;
-    private const int Puffs = 22;
-    private const float PuffAlpha = 0.34f;
+    private const int Puffs = 34;
+    private const float SeeX = 8.5f, SeeY = 5.5f; // 自分からこれより離れた湯は画面に映らない
+    private const float PuffAlpha = 0.19f;
 
     private struct Tub { public bool Oval; public float A, B, C, D; }
 
@@ -23,6 +24,8 @@ internal static class SkyBath
     {
         public Sprite[] Frames;
         public SpriteRenderer Now, Next;
+        public float X0, Y0, X1, Y1; // 絵の範囲
+        public bool Shown;
         public bool Cover; // 不透明の湯面 (次のコマだけを重ねて送る)。そうでなければ 2 枚を入れ替わりに薄くする
         public int At = -1;
     }
@@ -31,12 +34,15 @@ internal static class SkyBath
 
     private static readonly List<Tub> Tubs = new();
     private static readonly List<Rect> Dry = new();
+    private struct Arc { public float X0, X1, Y, W, H; }
+    private static readonly List<Arc> Arcs = new();
     private static readonly List<Reel> Reels = new();
     private static readonly Puff[] Steam = new Puff[Puffs];
     private static readonly System.Random Rng = new();
     private static Material _wade, _cover;
     private static float _x0, _y0, _x1, _y1;
     private static bool _steam;
+    private static float _sx, _sy;
 
     internal static bool On => Tubs.Count > 0 && Athanasios.On;
 
@@ -50,7 +56,10 @@ internal static class SkyBath
 
     internal static void AddDry(float x0, float y0, float x1, float y1) => Dry.Add(new Rect(x0, y0, x1 - x0, y1 - y0));
 
-    // 足元の湯の深さ (湯の外・桟橋と中の島の上は 0)
+    // 東西に渡る太鼓橋 (床は真ん中が h だけ高い弧)
+    internal static void AddArc(float x0, float x1, float y, float w, float h) => Arcs.Add(new Arc { X0 = x0, X1 = x1, Y = y, W = w, H = h });
+
+    // 足元の湯の深さ (湯の外・橋と中の島の上は 0)
     internal static float Depth(Vector2 p)
     {
         if (!On || p.x < _x0 || p.x > _x1 || p.y < _y0 || p.y > _y1) return 0f;
@@ -72,6 +81,13 @@ internal static class SkyBath
         {
             var r = Dry[i];
             if (p.x > r.xMin && p.x < r.xMax && p.y > r.yMin && p.y < r.yMax) return 0f;
+        }
+        for (int i = 0; i < Arcs.Count; i++)
+        {
+            var a = Arcs[i];
+            if (p.x < a.X0 || p.x > a.X1) continue;
+            float u = (2f * p.x - a.X0 - a.X1) / (a.X1 - a.X0);
+            if (p.y > a.Y && p.y < a.Y + a.W + a.H * (1f - u * u)) return 0f;
         }
         return Deep * FxMath.Min(1f, 0.25f + inner / Slope);
     }
@@ -110,6 +126,8 @@ internal static class SkyBath
         float z = floor ? FloorZ : num(a[9]) / 1000f;
         r.Now = Plate(root, a[1], num(a[6]), num(a[7]), z, mat);
         r.Next = Plate(root, a[1], num(a[6]), num(a[7]), z - 0.00005f, mat);
+        r.X0 = num(a[6]); r.Y0 = num(a[7]); r.X1 = r.X0 + w / ppu; r.Y1 = r.Y0 + h / ppu;
+        r.Now.enabled = r.Next.enabled = false;
         Reels.Add(r);
     }
 
@@ -142,9 +160,11 @@ internal static class SkyBath
         // 湯の上のどこかから立つ
         for (int k = 0; k < 12; k++)
         {
-            p.X = _x0 + (float)Rng.NextDouble() * (_x1 - _x0);
-            p.Y = _y0 + (float)Rng.NextDouble() * (_y1 - _y0);
+            // 自分の周りだけで立てる (広い湯の全部に撒くと、目の前が薄くなる)
+            p.X = _sx + ((float)Rng.NextDouble() - 0.5f) * 2f * SeeX;
+            p.Y = _sy + ((float)Rng.NextDouble() - 0.5f) * 2f * SeeY;
             if (Depth(FxMath.V2(p.X, p.Y)) > 0f) break;
+            if (k == 11) p.X = -999f; // 近くに湯が無い
         }
         p.Born = now;
         p.Life = 4.5f + (float)Rng.NextDouble() * 3f;
@@ -156,11 +176,15 @@ internal static class SkyBath
     internal static void Tick(float x, float y)
     {
         if (Reels.Count == 0 || x < _x0 - 8f || x > _x1 + 8f || y < _y0 - 6f || y > _y1 + 6f) return;
+        _sx = x; _sy = y;
         float now = Time.time, t = now / FrameSec;
         int at = (int)t;
         float f = t - at;
         foreach (var r in Reels)
         {
+            bool see = x > r.X0 - SeeX && x < r.X1 + SeeX && y > r.Y0 - SeeY && y < r.Y1 + SeeY;
+            if (see != r.Shown) { r.Shown = see; r.Now.enabled = r.Next.enabled = see; }
+            if (!see) continue;
             if (r.At != at)
             {
                 r.At = at;
@@ -175,7 +199,7 @@ internal static class SkyBath
         {
             ref var p = ref Steam[i];
             float u = (now - p.Born) / p.Life;
-            if (u >= 1f) { Birth(ref p, now); u = 0f; }
+            if (u >= 1f || FxMath.Abs(p.X - x) > SeeX * 1.6f || FxMath.Abs(p.Y - y) > SeeY * 1.8f) { Birth(ref p, now); u = 0f; }
             float s = p.Size * (0.6f + 0.9f * u);
             p.T.position = FxMath.V3(p.X + p.Drift * u * p.Life, p.Y + 0.3f + 1.5f * u, (p.Y - 0.4f) / 1000f);
             p.T.localScale = FxMath.V3(s * 1.5f, s, 1f);
@@ -190,6 +214,7 @@ internal static class SkyBath
         Reels.Clear();
         Tubs.Clear();
         Dry.Clear();
+        Arcs.Clear();
         _steam = false;
     }
 }

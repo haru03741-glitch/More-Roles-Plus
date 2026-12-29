@@ -31,6 +31,7 @@ internal static class Athanasios
         public SpriteRenderer Art;
         public GameObject Inner;
         public readonly EdgeCollider2D[] Far = new EdgeCollider2D[4]; // 左・右・下・上
+        public bool Airy; // 柱だけの建物: 屋根は開くが、視界は止めない
         public int Sides = -1; // 今効いている線 (0〜15 = 縁の組・16 = 中)
     }
 
@@ -49,7 +50,8 @@ internal static class Athanasios
 
     internal static bool On => _root && _ship && ShipStatus.Instance == _ship;
 
-    internal static bool Open()
+    // park = 温泉テーマパークだけを 1 つのマップとして使う (船とつながる口を閉じ、船の部屋は組まない)
+    internal static bool Open(bool park = false)
     {
         Close();
         var ship = ShipStatus.Instance;
@@ -65,7 +67,7 @@ internal static class Athanasios
             Hidden.Add(go);
         }
         _root = new GameObject("MrpAthanasios") { layer = ShipLayer };
-        Read(mat);
+        Read(mat, park);
         SkyBath.BuildSteam(New("Bath", ShipLayer), mat);
         Place(_spawn);
         return true;
@@ -84,14 +86,14 @@ internal static class Athanasios
         _ship = null;
     }
 
-    private static void Read(Material mat)
+    private static void Read(Material mat, bool park)
     {
         using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("MoreRolesPlus.Resources.Annex.athanasios.txt");
         if (s == null) { Plugin.Logger.LogError("[Athanasios] layout missing"); return; }
         using var r = new StreamReader(s);
         var walls = New("Walls", ShipLayer);
         var shade = New("Shade", ShadowLayer);
-        Texture2D propsU = null, propsL = null;
+        var props = new Dictionary<string, Texture2D>();
         while (r.ReadLine() is { } line)
         {
             var a = line.Split(' ');
@@ -100,23 +102,31 @@ internal static class Athanasios
                 case "O": _upper = F(a[1]); _lower = F(a[2]); _artX = F(a[3]); _artH = F(a[4]); break;
                 case "W": Edge(walls, a); break;
                 case "S": Edge(shade, a); break;
-                case "T": Stairs.Add(new Stair { AlongX = a[1] == "x", At = F(a[2]), Lo = F(a[3]), Hi = F(a[4]) }); break;
-                case "P": _spawn = FxMath.V2(F(a[1]), F(a[2])); break;
+                case "T": if (!park) Stairs.Add(new Stair { AlongX = a[1] == "x", At = F(a[2]), Lo = F(a[3]), Hi = F(a[4]) }); break;
+                case "P": if (!park) _spawn = FxMath.V2(F(a[1]), F(a[2])); break;
+                case "p": if (park) _spawn = FxMath.V2(F(a[1]), F(a[2])); break;
+                case "K": if (park) { Edge(walls, a); Edge(shade, a); } break;
                 case "N":
                     var lot = At(int.Parse(a[1], CultureInfo.InvariantCulture));
                     if (!lot.Inner) { lot.Inner = New("Rooms" + a[1], ShadowLayer); lot.Inner.SetActive(false); }
                     Edge(lot.Inner, a, 2);
                     break;
-                case "H": Roof(a, propsU, mat); break;
+                case "H": if (!park || a[13] == "P") Roof(a, props.GetValueOrDefault(a[13]), mat); break;
+                case "G": Sheet(a[1], F(a[2]), F(a[3]), F(a[4]), FloorZ - 0.005f, mat); break;
                 case "B": SkyBath.AddTub(a[1] == "e", F(a[2]), F(a[3]), F(a[4]), F(a[5])); break;
-                case "D": SkyBath.AddDry(F(a[1]), F(a[2]), F(a[3]), F(a[4])); break;
-                case "A": SkyBath.AddReel(_root, a, F, mat); break;
-                case "M":
-                    Floor(a[1], float.Parse(a[2], CultureInfo.InvariantCulture), mat);
-                    var sheet = ButtonIcons.Decode("MapArt", "ath_props_" + a[1], F(a[2]), FxMath.V2(0f, 0f));
-                    if (a[1] == "U") propsU = sheet ? sheet.texture : null; else propsL = sheet ? sheet.texture : null;
+                case "D":
+                    if (a[1] == "a") SkyBath.AddArc(F(a[2]), F(a[3]), F(a[4]), F(a[5]), F(a[6]));
+                    else SkyBath.AddDry(F(a[2]), F(a[3]), F(a[4]), F(a[5]));
                     break;
-                case "I": Prop(a, a[1] == "U" ? propsU : propsL, mat); break;
+                case "A": if (!park || a[1] != "ath_yuU0") SkyBath.AddReel(_root, a, F, mat); break;
+                case "M":
+                    if (park && a[1] != "P") break;
+                    _ppu = F(a[2]);
+                    if (a[1] != "P") Sheet("ath_" + a[1], _ppu, _artX, a[1] == "U" ? _upper : _lower, FloorZ, mat);
+                    var sheet = ButtonIcons.Decode("MapArt", "ath_props_" + a[1], _ppu, FxMath.V2(0f, 0f));
+                    props[a[1]] = sheet ? sheet.texture : null;
+                    break;
+                case "I": Prop(a, props.GetValueOrDefault(a[1]), mat); break;
             }
         }
     }
@@ -147,11 +157,15 @@ internal static class Athanasios
     {
         var l = At(int.Parse(a[1], CultureInfo.InvariantCulture));
         l.X0 = F(a[9]); l.Y0 = F(a[10]); l.X1 = F(a[11]); l.Y1 = F(a[12]);
-        var far = New("Far" + a[1], ShadowLayer);
-        l.Far[0] = Side(far, l.X0, l.Y0, l.X0, l.Y1);
-        l.Far[1] = Side(far, l.X1, l.Y0, l.X1, l.Y1);
-        l.Far[2] = Side(far, l.X0, l.Y0, l.X1, l.Y0);
-        l.Far[3] = Side(far, l.X0, l.Y1, l.X1, l.Y1);
+        l.Airy = a[14] == "1";
+        if (!l.Airy)
+        {
+            var far = New("Far" + a[1], ShadowLayer);
+            l.Far[0] = Side(far, l.X0, l.Y0, l.X0, l.Y1);
+            l.Far[1] = Side(far, l.X1, l.Y0, l.X1, l.Y1);
+            l.Far[2] = Side(far, l.X0, l.Y0, l.X1, l.Y0);
+            l.Far[3] = Side(far, l.X0, l.Y1, l.X1, l.Y1);
+        }
         if (!tex) return;
         l.RoofX = F(a[6]); l.RoofY = F(a[7]); l.RoofZ = (F(a[8]) + BodyLift) / 1000f;
         var go = New("Roof" + a[1], ShipLayer);
@@ -177,7 +191,8 @@ internal static class Athanasios
         for (int i = 0; i < Lots.Count; i++)
         {
             var l = Lots[i];
-            if (x > l.X0 && x < l.X1 && y > l.Y0 + (_inside == i ? DoorOut : DoorIn) && y < l.Y1) { now = i; break; }
+            float into = l.Airy ? 0f : _inside == i ? DoorOut : DoorIn;
+            if (x > l.X0 && x < l.X1 && y > l.Y0 + into && y < l.Y1) { now = i; break; }
         }
         _inside = now;
         float step = Time.fixedDeltaTime / RoofSec;
@@ -204,13 +219,13 @@ internal static class Athanasios
 
     private static float _ppu = 64f;
 
-    private static void Floor(string deck, float ppu, Material mat)
+    // 床の絵 1 枚 (左下の角が x, y)
+    private static void Sheet(string name, float ppu, float x, float y, float z, Material mat)
     {
-        _ppu = ppu;
-        var sp = ButtonIcons.Decode("MapArt", "ath_" + deck, ppu, FxMath.V2(0f, 0f), "jpg");
+        var sp = ButtonIcons.Decode("MapArt", name, ppu, FxMath.V2(0f, 0f), "jpg");
         if (!sp) return;
-        var go = New("Floor" + deck, ShipLayer);
-        go.transform.position = FxMath.V3(_artX, deck == "U" ? _upper : _lower, FloorZ);
+        var go = New(name, ShipLayer);
+        go.transform.position = FxMath.V3(x, y, z);
         var sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = sp;
         if (mat) sr.sharedMaterial = mat;
