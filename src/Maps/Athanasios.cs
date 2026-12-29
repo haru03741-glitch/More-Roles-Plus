@@ -13,6 +13,7 @@ namespace MoreRolesPlus.Maps;
 //   - 上の階と下の階は、同じ (x, y) を縦に離して置く。位置の同期が届く ±50 の中に両方が収まる。
 //   - 階段室は上の階の側に 1 つだけある。踊り場を過ぎた先の線を越えると、下の階の戸口の同じ x・同じ向きへ、
 //     体とカメラを同じだけずらして出る。階段の中の人は全員同じ場所にいるので、踊り場で出会う。
+//   - 家は外からは屋根と正面だけが見える。敷地に入った人の画面でだけ、屋根が持ち上がりながら消えて中が見える (Lot)。
 //   - 当たり判定・影の線・絵の置き場は Resources/Annex/athanasios.txt (1 行 1 つ) から読む。
 internal static class Athanasios
 {
@@ -21,6 +22,23 @@ internal static class Athanasios
 
     private struct Stair { public bool AlongX; public float At, Lo, Hi; }
 
+    // 家 1 軒。外にいる間は、見る人から見て向こう側の縁だけが視界を止める (手前の正面と屋根は明るく見え、裏の通りは見えない)。
+    // 中にいる間は、部屋の壁の線に替わる
+    private sealed class Lot
+    {
+        public float X0, Y0, X1, Y1, RoofX, RoofY, RoofZ, Shown = 1f;
+        public Transform Roof;
+        public SpriteRenderer Art;
+        public GameObject Inner;
+        public readonly EdgeCollider2D[] Far = new EdgeCollider2D[4]; // 左・右・下・上
+        public int Sides = -1; // 今効いている線 (0〜15 = 縁の組・16 = 中)
+    }
+
+    private const float DoorIn = 0.55f, DoorOut = 0.25f; // 正面からこれだけ入ると屋根が開き、ここまで戻ると閉じる
+    private const float RoofSec = 0.28f, RoofLift = 0.45f;
+
+    private static readonly List<Lot> Lots = new();
+    private static int _inside = -1;
     private static readonly List<Stair> Stairs = new();
     private static readonly List<GameObject> Hidden = new();
     private static GameObject _root;
@@ -59,6 +77,8 @@ internal static class Athanasios
         foreach (var go in Hidden) if (go) go.SetActive(true);
         Hidden.Clear();
         Stairs.Clear();
+        Lots.Clear();
+        _inside = -1;
         _ship = null;
     }
 
@@ -79,7 +99,13 @@ internal static class Athanasios
                 case "W": Edge(walls, a); break;
                 case "S": Edge(shade, a); break;
                 case "T": Stairs.Add(new Stair { AlongX = a[1] == "x", At = F(a[2]), Lo = F(a[3]), Hi = F(a[4]) }); break;
-                case "R": if (a[1] == "大ホール") _spawn = FxMath.V2(F(a[2]) + 17f, F(a[3]) + 1.6f); break;
+                case "P": _spawn = FxMath.V2(F(a[1]), F(a[2])); break;
+                case "N":
+                    var lot = At(int.Parse(a[1], CultureInfo.InvariantCulture));
+                    if (!lot.Inner) { lot.Inner = New("Rooms" + a[1], ShadowLayer); lot.Inner.SetActive(false); }
+                    Edge(lot.Inner, a, 2);
+                    break;
+                case "H": Roof(a, propsU, mat); break;
                 case "M":
                     Floor(a[1], float.Parse(a[2], CultureInfo.InvariantCulture), mat);
                     var sheet = ButtonIcons.Decode("MapArt", "ath_props_" + a[1], F(a[2]), FxMath.V2(0f, 0f));
@@ -99,11 +125,76 @@ internal static class Athanasios
         return go;
     }
 
-    private static void Edge(GameObject go, string[] a)
+    private static void Edge(GameObject go, string[] a, int from = 1)
     {
-        var pts = new Vector2[(a.Length - 1) / 2];
-        for (int i = 0; i < pts.Length; i++) pts[i] = FxMath.V2(F(a[1 + i * 2]), F(a[2 + i * 2]));
+        var pts = new Vector2[(a.Length - from) / 2];
+        for (int i = 0; i < pts.Length; i++) pts[i] = FxMath.V2(F(a[from + i * 2]), F(a[from + 1 + i * 2]));
         go.AddComponent<EdgeCollider2D>().points = pts;
+    }
+
+    private static Lot At(int i)
+    {
+        while (Lots.Count <= i) Lots.Add(new Lot());
+        return Lots[i];
+    }
+
+    private static void Roof(string[] a, Texture2D tex, Material mat)
+    {
+        var l = At(int.Parse(a[1], CultureInfo.InvariantCulture));
+        l.X0 = F(a[9]); l.Y0 = F(a[10]); l.X1 = F(a[11]); l.Y1 = F(a[12]);
+        var far = New("Far" + a[1], ShadowLayer);
+        l.Far[0] = Side(far, l.X0, l.Y0, l.X0, l.Y1);
+        l.Far[1] = Side(far, l.X1, l.Y0, l.X1, l.Y1);
+        l.Far[2] = Side(far, l.X0, l.Y0, l.X1, l.Y0);
+        l.Far[3] = Side(far, l.X0, l.Y1, l.X1, l.Y1);
+        if (!tex) return;
+        l.RoofX = F(a[6]); l.RoofY = F(a[7]); l.RoofZ = (F(a[8]) + BodyLift) / 1000f;
+        var go = New("Roof" + a[1], ShipLayer);
+        l.Roof = go.transform;
+        l.Roof.position = FxMath.V3(l.RoofX, l.RoofY, l.RoofZ);
+        l.Art = go.AddComponent<SpriteRenderer>();
+        l.Art.sprite = Sprite.Create(tex, new Rect(F(a[2]), F(a[3]), F(a[4]), F(a[5])), FxMath.V2(0.5f, 0f), _ppu);
+        if (mat) l.Art.sharedMaterial = mat;
+    }
+
+    private static EdgeCollider2D Side(GameObject go, float x0, float y0, float x1, float y1)
+    {
+        var e = go.AddComponent<EdgeCollider2D>();
+        e.points = new Vector2[] { new(x0, y0), new(x1, y1) };
+        e.enabled = false;
+        return e;
+    }
+
+    // 自分のいる所で、開ける屋根と効かせる影の線を選ぶ
+    private static void Houses(float x, float y)
+    {
+        int now = -1;
+        for (int i = 0; i < Lots.Count; i++)
+        {
+            var l = Lots[i];
+            if (x > l.X0 && x < l.X1 && y > l.Y0 + (_inside == i ? DoorOut : DoorIn) && y < l.Y1) { now = i; break; }
+        }
+        _inside = now;
+        float step = Time.fixedDeltaTime / RoofSec;
+        for (int i = 0; i < Lots.Count; i++)
+        {
+            var l = Lots[i];
+            bool open = i == now;
+            int sides = open ? 16 : (x > l.X0 ? 1 : 0) | (x < l.X1 ? 2 : 0) | (y > l.Y0 ? 4 : 0) | (y < l.Y1 ? 8 : 0);
+            if (sides != l.Sides)
+            {
+                if (l.Inner && open != (l.Sides == 16)) l.Inner.SetActive(open);
+                l.Sides = sides;
+                for (int k = 0; k < 4; k++) if (l.Far[k]) l.Far[k].enabled = !open && (sides & (1 << k)) != 0;
+            }
+            float to = open ? 0f : 1f;
+            if (l.Shown == to || !l.Art) continue;
+            l.Shown = open ? (l.Shown > step ? l.Shown - step : 0f) : (l.Shown + step < 1f ? l.Shown + step : 1f);
+            float s = l.Shown * l.Shown * (3f - 2f * l.Shown);
+            l.Art.enabled = s > 0f;
+            l.Art.color = new Color(1f, 1f, 1f, s);
+            l.Roof.position = FxMath.V3(l.RoofX, l.RoofY + (1f - s) * RoofLift, l.RoofZ);
+        }
     }
 
     private static float _ppu = 64f;
@@ -140,6 +231,7 @@ internal static class Athanasios
         var lp = PlayerControl.LocalPlayer;
         if (!lp || Teleport.Pending) return;
         var foot = lp.GetTruePosition();
+        Houses(foot.x, foot.y);
         bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
         float x = foot.x, y = foot.y - (up ? _upper : _lower);
         foreach (var s in Stairs)
@@ -179,5 +271,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} stairs={Stairs.Count} crossings={Crossings} hidden={Hidden.Count} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} crossings={Crossings} hidden={Hidden.Count} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }
