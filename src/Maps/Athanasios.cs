@@ -17,7 +17,7 @@ namespace MoreRolesPlus.Maps;
 internal static class Athanasios
 {
     private const int ShipLayer = 9, ShadowLayer = 10;
-    private const float FloorZ = 5f, ArtX = -23f, ArtH = 31f, BodyLift = 0.3636f;
+    private const float FloorZ = 5f, BodyLift = 0.3636f;
 
     private struct Stair { public bool AlongX; public float At, Lo, Hi; }
 
@@ -25,7 +25,7 @@ internal static class Athanasios
     private static readonly List<GameObject> Hidden = new();
     private static GameObject _root;
     private static ShipStatus _ship;
-    private static float _upper, _lower;
+    private static float _upper, _lower, _artX, _artH;
     private static Vector2 _spawn;
     internal static int Crossings; // 計器: 自分が階を移った回数
 
@@ -75,11 +75,11 @@ internal static class Athanasios
             var a = line.Split(' ');
             switch (a[0])
             {
-                case "O": _upper = F(a[1]); _lower = F(a[2]); break;
+                case "O": _upper = F(a[1]); _lower = F(a[2]); _artX = F(a[3]); _artH = F(a[4]); break;
                 case "W": Edge(walls, a); break;
                 case "S": Edge(shade, a); break;
                 case "T": Stairs.Add(new Stair { AlongX = a[1] == "x", At = F(a[2]), Lo = F(a[3]), Hi = F(a[4]) }); break;
-                case "R": if (a[1] == "広場") _spawn = FxMath.V2(F(a[2]) + 2.4f, F(a[3]) + 1.6f); break;
+                case "R": if (a[1] == "大ホール") _spawn = FxMath.V2(F(a[2]) + 17f, F(a[3]) + 1.6f); break;
                 case "M":
                     Floor(a[1], float.Parse(a[2], CultureInfo.InvariantCulture), mat);
                     var sheet = ButtonIcons.Decode("MapArt", "ath_props_" + a[1], F(a[2]), FxMath.V2(0f, 0f));
@@ -114,7 +114,7 @@ internal static class Athanasios
         var sp = ButtonIcons.Decode("MapArt", "ath_" + deck, ppu, FxMath.V2(0f, 0f), "jpg");
         if (!sp) return;
         var go = New("Floor" + deck, ShipLayer);
-        go.transform.position = FxMath.V3(ArtX, deck == "U" ? _upper : _lower, FloorZ);
+        go.transform.position = FxMath.V3(_artX, deck == "U" ? _upper : _lower, FloorZ);
         var sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = sp;
         if (mat) sr.sharedMaterial = mat;
@@ -140,7 +140,7 @@ internal static class Athanasios
         var lp = PlayerControl.LocalPlayer;
         if (!lp || Teleport.Pending) return;
         var foot = lp.GetTruePosition();
-        bool up = foot.y > (_upper + _lower) * 0.5f + ArtH * 0.5f;
+        bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
         float x = foot.x, y = foot.y - (up ? _upper : _lower);
         foreach (var s in Stairs)
         {
