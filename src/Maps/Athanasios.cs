@@ -74,12 +74,14 @@ internal static class Athanasios
         Read(mat, park);
         SkyBath.BuildSteam(New("Bath", ShipLayer), mat);
         SkySound.Begin(_root, ship);
+        SkyVents.Begin(_root, ship);
         Place(_spawn);
         return true;
     }
 
     internal static void Close()
     {
+        SkyVents.Clear(); // 中にいる人を出してから、船ごと消す
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null;
         foreach (var go in Hidden) if (go) go.SetActive(true);
@@ -132,6 +134,8 @@ internal static class Athanasios
                     if (a[1] == "a") SkyBath.AddArc(F(a[2]), F(a[3]), F(a[4]), F(a[5]), F(a[6]));
                     else SkyBath.AddDry(F(a[2]), F(a[3]), F(a[4]), F(a[5]));
                     break;
+                case "V": if (!park || a[2] == "P") SkyVents.Add(int.Parse(a[1], CultureInfo.InvariantCulture), a[3], F(a[4]), F(a[5]), int.Parse(a[6], CultureInfo.InvariantCulture), int.Parse(a[7], CultureInfo.InvariantCulture)); break;
+                case "u": SkyBath.AddLeak(F(a[1]), F(a[2])); break;
                 case "A": if (!park || a[1] != "ath_yuU0") SkyBath.AddReel(_root, a, F, mat); break;
                 case "M":
                     if (park && a[1] != "P") break;
@@ -268,6 +272,7 @@ internal static class Athanasios
         Houses(foot.x, foot.y);
         SkyBath.Tick(foot.x, foot.y);
         Terraces.Tick(foot.x, foot.y, _mat);
+        SkyVents.Tick();
         bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
         SkySound.Tick(_inside >= 0 && !Lots[_inside].Airy, !up, up && foot.x > SpaX && (foot.y > SpaY || foot.x > SpaX2));
         float x = foot.x, y = foot.y - (up ? _upper : _lower);
@@ -308,5 +313,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} crossings={Crossings} hidden={Hidden.Count} {SkySound.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} crossings={Crossings} hidden={Hidden.Count} {SkySound.Describe()} {SkyVents.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }

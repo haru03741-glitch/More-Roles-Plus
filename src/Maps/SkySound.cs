@@ -322,6 +322,7 @@ internal static class SkySound
         var clip = pc.FootSteps.clip;
         string name = clip ? clip.name : null;
         if (name == null) return;
+        if (name.Contains("ath_tama")) name = "ath_ishi"; // 玉石の余韻は石と同じ
         foreach (string kind in TailKinds)
         {
             if (cave && kind == "ath_ita" || !name.Contains(kind)) continue;

@@ -40,6 +40,7 @@ internal static class SkyBath
     private struct Arc { public float X0, X1, Y, W, H; }
     private static readonly List<Arc> Arcs = new();
     private static readonly List<Vector3> Sprays = new();
+    private static readonly List<Vector2> Leaks = new();
     private static readonly List<Reel> Reels = new();
     private static readonly Puff[] Steam = new Puff[Puffs];
     private static readonly System.Random Rng = new();
@@ -65,6 +66,9 @@ internal static class SkyBath
 
     // 滝の落ち口 (真ん中の x, y, 幅)。しぶきの霧が立つ
     internal static void AddSpray(float x, float y, float w) => Sprays.Add(FxMath.V3(x, y, w));
+
+    // 排水溝の蓋や配管の継ぎ目。細い湯気が漏れる
+    internal static void AddLeak(float x, float y) => Leaks.Add(FxMath.V2(x, y));
 
     // 足元の湯の深さ (湯の外・橋と中の島の上は 0)
     internal static float Depth(Vector2 p)
@@ -221,6 +225,20 @@ internal static class SkyBath
                 return;
             }
         }
+        if (Leaks.Count > 0 && Rng.NextDouble() < 0.3)
+        {
+            var s = Leaks[Rng.Next(Leaks.Count)];
+            if (FxMath.Abs(s.x - _sx) < SeeX && FxMath.Abs(s.y - _sy) < SeeY)
+            {
+                p.X = s.x + ((float)Rng.NextDouble() - 0.5f) * 0.3f;
+                p.Y = s.y - 0.2f;
+                p.Born = now;
+                p.Life = 1.8f + (float)Rng.NextDouble() * 1.2f;
+                p.Size = 0.45f + (float)Rng.NextDouble() * 0.35f;
+                p.Drift = -0.1f + (float)Rng.NextDouble() * 0.2f;
+                return;
+            }
+        }
         // 湯の上のどこかから立つ
         for (int k = 0; k < 12; k++)
         {
@@ -280,6 +298,7 @@ internal static class SkyBath
         Dry.Clear();
         Arcs.Clear();
         Sprays.Clear();
+        Leaks.Clear();
         _steam = false;
     }
 }
