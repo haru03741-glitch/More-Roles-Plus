@@ -268,7 +268,7 @@ public static class TerrainDeath
             return;
         }
         bool fire = FireSim.Ready && FireSim.BurningCount > 0;
-        bool water = WaterSim.Running && WaterSim.Ready;
+        bool water = WaterSim.Live;
         if (!fire && !water && !_exposed) return;
         float burnLimit = BurnTime, drownLimit = DrownTime;
         bool exposed = false;
@@ -394,7 +394,7 @@ public static class TerrainDeath
         {
             if (!p || p.Data == null) continue;
             var pos = p.GetTruePosition();
-            float depth = WaterSim.Running && WaterSim.Ready ? WaterSim.CurrentAt(pos, out _, out _) : 0f;
+            float depth = WaterSim.Live ? WaterSim.CurrentAt(pos, out _, out _) : 0f;
             bool fire = FireSim.Ready && OnFire(pos);
             sb.Append($" | {p.PlayerId} dead={p.Data.IsDead} dc={p.Data.Disconnected} vent={p.inVent} ladder={p.onLadder} plat={p.inMovingPlat} depth={depth:0.00} fire={fire} burnFor={BurnFor[p.PlayerId]:0.0} swimFor={SwimFor[p.PlayerId]:0.0}");
         }

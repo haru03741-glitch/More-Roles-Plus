@@ -8,11 +8,14 @@ using UnityEngine;
 namespace MoreRolesPlus.Maps;
 
 // 飛行船アサナシオス号の庭園大浴場: 動く湯 (先に描いたコマを重ねて送る)・湯気・歩いて入れる湯船の深さ。
-// 湯は溜まったままで流れないので、船の水の計算は使わず、間取りの湯船の形 (楕円と四角の重なり) から足元の深さを出す。
+// 湯は溜まったままなので、船の水の計算は使わず、間取りの湯船の形 (楕円と四角の重なり) から足元の深さと流れを出す。
+// 読み口は船に流れ込んだ水と同じ (WaterSim.CurrentAt・DepthAt) なので、足を取られる・泳ぐ・流される・波紋・濡れた足跡もそのまま働く。
 // 体の覆いは船の水と同じ物 (WaterWade・BodyCover) が、この深さと乳青色の材質で描く
 internal static class SkyBath
 {
-    private const float Deep = 0.36f, Slope = 0.75f;  // 一番深い所 (腰まで)・縁からこの幅で深くなる
+    private const float Deep = 0.34f, Slope = 0.75f;  // 小さな湯船と湯の川の深さ (足を取られる・泳ぐ手前)・縁からこの幅で深くなる
+    private const float PoolDeep = 0.5f, PoolSlope = 2.4f, PoolMin = 2.5f; // 滝を受ける大きな湯船は、真ん中ほど深く泳ぐ (足の着かない深さにはしない = 溺れない)
+    private const float Stream = 0.45f, Plunge = 0.55f, PlungeFar = 1.7f;  // 湯の川の速さ・滝つぼから押し出される速さとその届く所 (単位/秒・単位)
     private const float FrameSec = 0.16f, FloorZ = 4.99f;
     private const int Puffs = 34;
     private const float SeeX = 8.5f, SeeY = 5.5f; // 自分からこれより離れた湯は画面に映らない
@@ -67,7 +70,7 @@ internal static class SkyBath
     internal static float Depth(Vector2 p)
     {
         if (!On || p.x < _x0 || p.x > _x1 || p.y < _y0 || p.y > _y1) return 0f;
-        float inner = 0f;
+        float inner = 0f, pool = 0f;
         for (int i = 0; i < Tubs.Count; i++)
         {
             var t = Tubs[i];
@@ -76,6 +79,7 @@ internal static class SkyBath
             {
                 float u = (p.x - t.A) / t.C, v = (p.y - t.B) / t.D;
                 d = (1f - MathF.Sqrt(u * u + v * v)) * FxMath.Min(t.C, t.D);
+                if (d > pool && t.C > PoolMin && t.D > PoolMin) pool = d;
             }
             else d = FxMath.Min(FxMath.Min(p.x - t.A, t.C - p.x), FxMath.Min(p.y - t.B, t.D - p.y));
             if (d > inner) inner = d;
@@ -93,7 +97,49 @@ internal static class SkyBath
             float u = (2f * p.x - a.X0 - a.X1) / (a.X1 - a.X0);
             if (p.y > a.Y && p.y < a.Y + a.W + a.H * (1f - u * u)) return 0f;
         }
-        return Deep * FxMath.Min(1f, 0.25f + inner / Slope);
+        float deep = Deep * FxMath.Min(1f, 0.25f + inner / Slope);
+        return pool > Slope ? deep + (PoolDeep - Deep) * FxMath.Min(1f, (pool - Slope) / PoolSlope) : deep;
+    }
+
+    // 船の水と同じ読み口 (WaterSim.CurrentAt)。湯の川は滝の落ち口へ流れ、滝つぼは外へ押し出す
+    internal static float CurrentAt(Vector2 p, out float vx, out float vy)
+    {
+        vx = vy = 0f;
+        float d = Depth(p);
+        if (d <= 0f) return 0f;
+        for (int i = 0; i < Tubs.Count; i++)
+        {
+            var t = Tubs[i];
+            if (t.Oval || t.C - t.A < 15f || p.x < t.A || p.x > t.C || p.y < t.B || p.y > t.D) continue;
+            float lip = Lip(t);
+            vx = Stream * FxMath.Clamp(lip - p.x, -1f, 1f);
+            return d;
+        }
+        for (int i = 0; i < Sprays.Count; i++)
+        {
+            var s = Sprays[i];
+            float side = p.x - s.x, down = s.y - p.y;
+            if (FxMath.Abs(side) > s.z * 0.5f + 0.3f || down < -0.3f || down > PlungeFar) continue;
+            float k = Plunge * (1f - FxMath.Max(0f, down) / PlungeFar);
+            vx = k * side / (s.z * 0.5f + 0.3f);
+            vy = -k;
+            return d;
+        }
+        return d;
+    }
+
+    // 湯の川が落ちる所: 川の範囲の中にある、川より下の滝の真ん中
+    private static float Lip(in Tub t)
+    {
+        float sum = 0f, n = 0f;
+        for (int i = 0; i < Sprays.Count; i++)
+        {
+            var s = Sprays[i];
+            if (s.x < t.A || s.x > t.C || s.y > t.B) continue;
+            sum += s.x * s.z;
+            n += s.z;
+        }
+        return n > 0f ? sum / n : (t.A + t.C) * 0.5f;
     }
 
     internal static Material Wade => _wade ? _wade : _wade = Milky(MrpBundle.WadeMaterial, 2f);

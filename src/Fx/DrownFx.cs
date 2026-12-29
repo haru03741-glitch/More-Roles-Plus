@@ -141,7 +141,7 @@ internal static class DrownFx
             s.NextCheck = now + CorpseCheck;
             var at = s.Body.transform.position;
             // 食べられた死体は、時戻しで戻せる間は隠してあるだけなので、泡も止める
-            s.Depth = s.Body.gameObject.activeInHierarchy && WaterSim.Running && WaterSim.Ready ? WaterSim.CurrentAt(FxMath.V2(at.x, at.y - 0.1f), out _, out _) : 0f;
+            s.Depth = s.Body.gameObject.activeInHierarchy && WaterSim.Live ? WaterSim.CurrentAt(FxMath.V2(at.x, at.y - 0.1f), out _, out _) : 0f;
         }
         // 沈んでしばらくは息が残っていて泡が昇る。だんだん間が空く
         if (s.Depth > BubbleDepth && now >= s.NextBubble)

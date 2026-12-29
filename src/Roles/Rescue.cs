@@ -75,7 +75,7 @@ internal static class Rescue
     internal static bool Endangered(byte id)
     {
         if (!TerrainDeath.Enabled || MeetingHud.Instance || ExileController.Instance) return false;
-        bool fire = Terrain.FireSim.Ready && Terrain.FireSim.BurningCount > 0, water = Terrain.WaterSim.Running && Terrain.WaterSim.Ready;
+        bool fire = Terrain.FireSim.Ready && Terrain.FireSim.BurningCount > 0, water = Terrain.WaterSim.Live;
         if (!fire && !water) return false;
         var p = PortKit.ById(id);
         if (!PortKit.Alive(p) || p.inVent || p.onLadder || p.inMovingPlat || TerrainDeath.IsDoomed(id)) return false;

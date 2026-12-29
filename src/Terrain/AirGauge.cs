@@ -46,7 +46,7 @@ internal static class AirGauge
 
     private static void TickCore()
     {
-        if (!_shown && _used <= 0f && !WaterSim.Running) return;
+        if (!_shown && _used <= 0f && !WaterSim.Live) return;
         if (GameClock.TerrainGen != _shipGen) { Clear(); _shipGen = GameClock.TerrainGen; }
         if (RewindPlayback.Active) return;
         float dt = Time.deltaTime;
@@ -67,7 +67,7 @@ internal static class AirGauge
         bool on = TerrainDeath.Enabled && lp && lp.Data != null && !lp.Data.IsDead && !MeetingHud.Instance && !ExileController.Instance;
         if (!on) { _used = 0f; Show(false); return; }
         float limit = TerrainDeath.DrownLimit(lp.PlayerId);
-        bool deep = WaterSim.Running && WaterSim.Ready && !lp.inVent && !lp.onLadder && !lp.inMovingPlat
+        bool deep = WaterSim.Live && !lp.inVent && !lp.onLadder && !lp.inMovingPlat
             && WaterSim.CurrentAt(lp.GetTruePosition(), out _, out _) >= CrewSwim.BraceMaxDepth + Rescue.LiftDepthOf(lp.PlayerId) // 守り霊に浮かせられた分だけ頭が出る
             && !TerrainDeath.NoDrown(lp.PlayerId); // 水面を走る・泳ぎが得意な人は息を数えない (ホストと同じ)
         if (deep) _used = FxMath.Min(limit, _used + dt * Roles.Impostor.RemoteController.BreathRate(lp.PlayerId));

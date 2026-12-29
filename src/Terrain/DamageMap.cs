@@ -1277,6 +1277,7 @@ internal static class DamageMap
     public static float FrontZ(Vector2 c, bool includeForeground = false)
     {
         if (Roles.Annex.FrontZAt(c.x, c.y, out float annex)) return annex; // マップの外の別の空間は、その床の手前
+        if (Maps.Athanasios.On) return Maps.Athanasios.FrontZ; // 飛行船の床と湯の絵の手前
         RoomZRange(c, out float near, out _, includeForeground);
         return near;
     }

@@ -19,6 +19,7 @@ internal static class Athanasios
 {
     private const int ShipLayer = 9, ShadowLayer = 10;
     private const float FloorZ = 5f, BodyLift = 0.3636f;
+    internal const float FrontZ = 4.98f; // 床と湯の絵より手前・立っている物より奥 (波紋と濡れた足跡を置く所)
 
     private struct Stair { public bool AlongX; public float At, Lo, Hi; }
 
@@ -115,6 +116,7 @@ internal static class Athanasios
                 case "s": SkyBath.AddSpray(F(a[1]), F(a[2]), F(a[3])); break;
                 case "p": if (park) _spawn = FxMath.V2(F(a[1]), F(a[2])); break;
                 case "F": SkySound.AddFloor(_root, a[1], int.Parse(a[2], CultureInfo.InvariantCulture), a[3] == "e", F(a[4]), F(a[5]), F(a[6]), F(a[7])); break;
+                case "Y": SkySound.AddRoom(a[1] == "c", F(a[2]), F(a[3]), F(a[4]), F(a[5])); break;
                 case "Q": SkySound.AddSpot(a[1], F(a[2]), F(a[3]), F(a[4])); break;
                 case "q": SkySound.AddCall(a[1], int.Parse(a[2], CultureInfo.InvariantCulture), F(a[3]), F(a[4]), F(a[5]), F(a[6]), F(a[7]), F(a[8])); break;
                 case "K": if (park) { Edge(walls, a); Edge(shade, a); } break;
@@ -267,7 +269,7 @@ internal static class Athanasios
         SkyBath.Tick(foot.x, foot.y);
         Terraces.Tick(foot.x, foot.y, _mat);
         bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
-        SkySound.Tick(_inside >= 0, !up, up && foot.x > SpaX && (foot.y > SpaY || foot.x > SpaX2));
+        SkySound.Tick(_inside >= 0 && !Lots[_inside].Airy, !up, up && foot.x > SpaX && (foot.y > SpaY || foot.x > SpaX2));
         float x = foot.x, y = foot.y - (up ? _upper : _lower);
         foreach (var s in Stairs)
         {

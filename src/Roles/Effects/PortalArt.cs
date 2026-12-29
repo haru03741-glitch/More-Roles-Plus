@@ -213,7 +213,7 @@ internal static class PortalArt
         // 足元の水は 6 回に 1 回だけ読む (泡はなめらかに追うので粗くてよい)
         bool readWater = --_waterPoll <= 0;
         if (readWater) _waterPoll = 6;
-        bool water = readWater && WaterSim.Running && WaterSim.Ready;
+        bool water = readWater && WaterSim.Live;
         float mx = 0f, my = 0f;
         bool haveMe = false;
         var lp = PlayerControl.LocalPlayer;

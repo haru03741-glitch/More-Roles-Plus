@@ -179,7 +179,7 @@ internal static class BodyCover
         return _mat;
     }
 
-    private static bool Water => WaterSim.Running && WaterSim.Ready || Maps.SkyBath.On;
+    private static bool Water => WaterSim.Live;
 
     // その点の水の深さ。大浴場の湯の中では、板の色も湯に合わせる
     private static float Under(Cover c, Vector2 at)

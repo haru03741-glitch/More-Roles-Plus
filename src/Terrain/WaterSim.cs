@@ -273,6 +273,8 @@ internal static partial class WaterSim
     internal static bool Ready => _ready;
     internal static int Step => _step;
     internal static bool Running => _running;
+    // 足元の水を読む意味がある (船に流れ込んだ水か、飛行船の温泉がある)
+    internal static bool Live => _running && _ready || Maps.SkyBath.On;
     // 絵のタイル (TileCells 升四方) の描き直しの印
     public const int TileCells = 16;
     private static int _tw, _th;
@@ -2199,6 +2201,7 @@ internal static partial class WaterSim
     {
         // マップの外の別の空間は、空間の水位 (格子の外)
         if (Roles.AnnexWater.Wet && Roles.Annex.InArea(p.x, p.y)) return (int)(Roles.AnnexWater.CurrentAt(p, out _, out _) * Full);
+        if (Maps.SkyBath.On) return (int)(Maps.SkyBath.Depth(p) * Full);
         EnsureIdle();
         if (!_ready) return 0;
         int x = (int)MathF.Floor((p.x - _org.x) / _cell), y = (int)MathF.Floor((p.y - _org.y) / _cell);
@@ -2304,6 +2307,8 @@ internal static partial class WaterSim
     {
         // マップの外の別の空間は、空間の水位と口の流れ (格子の外)
         if (Roles.AnnexWater.Wet && Roles.Annex.InArea(p.x, p.y)) return Roles.AnnexWater.CurrentAt(p, out vx, out vy);
+        // 飛行船の温泉は、溜まったままの湯の深さと流れ (元の船の水は隠してあるので読まない)
+        if (Maps.SkyBath.On) return Maps.SkyBath.CurrentAt(p, out vx, out vy);
         EnsureIdle();
         vx = vy = 0f;
         if (!_ready || !_running) return 0f;

@@ -49,7 +49,7 @@ internal static class CrewSwim
     internal static float ForceDepth, ForceCx, ForceCy;
 
     // 水がある間だけ CrewPull の入口を開ける
-    internal static bool Wet => Forced || (WaterSim.Running && WaterSim.Ready);
+    internal static bool Wet => Forced || WaterSim.Live;
 
     internal static float FlowAt(Vector2 pos, out float cx, out float cy)
     {

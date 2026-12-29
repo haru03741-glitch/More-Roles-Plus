@@ -166,7 +166,7 @@ internal static class WaterLeak
     private static readonly List<Vector2> WetPts = new();
     private static void Splash(in ResolvedDamage r)
     {
-        if (!WaterSim.Ready || !GameClock.ShipAlive || MeetingHud.Instance) return;
+        if (!WaterSim.Ready && !Maps.SkyBath.On || !GameClock.ShipAlive || MeetingHud.Instance) return;
         Vector2 c = r.Position;
         float rad = r.Size * BlastReach + BlastExtra;
         WetPts.Clear();
@@ -226,7 +226,7 @@ internal static class WaterLeak
     // 起点の水はえぐれ、通り道に沿って波紋が並ぶ
     private static void PushSplash(in ResolvedDamage r)
     {
-        if (!WaterSim.Ready || !GameClock.ShipAlive || MeetingHud.Instance || r.Size <= 0f) return;
+        if (!WaterSim.Ready && !Maps.SkyBath.On || !GameClock.ShipAlive || MeetingHud.Instance || r.Size <= 0f) return;
         Vector2 c = r.Position;
         float ux = r.Direction.x, uy = r.Direction.y, len = r.Size, force = r.Force;
         WetPts.Clear();
@@ -851,6 +851,7 @@ internal static class WaterLeak
             if (data == null || data.IsDead || data.Disconnected) { Tracked[id] = false; WetUntil[id] = 0f; continue; }
             Vector2 pos = pc.GetTruePosition();
             bool inWater = WaterSim.DepthAt(pos) >= WetDepth;
+            if (Maps.SkyBath.On) Maps.SkySound.Wade(pc, inWater, pos);
             if (inWater) WetUntil[id] = _clock + WetFor;
             if (WetUntil[id] > _clock) _anyWet = true;
 
@@ -868,7 +869,8 @@ internal static class WaterLeak
             if (inWater)
             {
                 _splashN = _splashN % 3 + 1;
-                if (!MeetingHud.Instance) BreakNoise.PlayAt("noise_splash_" + _splashN, pos, SplashRange, SplashMuffle, SplashVolume);
+                // 温泉の湯の音は、床の足音 (湯の中の音) が鳴らす
+                if (!MeetingHud.Instance && !Maps.SkyBath.On) BreakNoise.PlayAt("noise_splash_" + _splashN, pos, SplashRange, SplashMuffle, SplashVolume);
                 float floor = DamageMap.FrontZ(pos);
                 float ringZ = floor - 0.0008f * DamageMap.ZScale(floor);
                 // 踏み込んだ足の輪と、蹴り出した水が少し遅れて広げる外の輪
@@ -905,7 +907,7 @@ internal static class WaterLeak
     private static void TickCore()
     {
         if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Clear(); }
-        if (!WaterSim.Ready && Jets.Count == 0 && _liveDrops == 0 && _liveRings == 0 && _liveMist == 0 && !_anyWet) { _lastMs = 0; return; }
+        if (!WaterSim.Ready && !Maps.SkyBath.On && Jets.Count == 0 && _liveDrops == 0 && _liveRings == 0 && _liveMist == 0 && !_anyWet) { _lastMs = 0; return; }
 
         long now = Environment.TickCount64;
         float dt = _lastMs == 0 ? 0.016f : Math.Min(0.05f, (now - _lastMs) / 1000f);
