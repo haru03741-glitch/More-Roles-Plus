@@ -76,6 +76,7 @@ internal static class Athanasios
         SkyBath.BuildSteam(New("Bath", ShipLayer), mat);
         SkySound.Begin(_root, ship);
         SkyVents.Begin(_root, ship);
+        SkyMeeting.Begin(_root, ship);
         Place(_spawn);
         return true;
     }
@@ -83,6 +84,7 @@ internal static class Athanasios
     internal static void Close()
     {
         SkyVents.Clear(); // 中にいる人を出してから、船ごと消す
+        SkyMeeting.Clear();
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null;
         foreach (var go in Hidden) if (go) go.SetActive(true);
@@ -116,6 +118,7 @@ internal static class Athanasios
                 case "S": Edge(shade, a); break;
                 case "T": if (!park) Stairs.Add(new Stair { AlongX = a[1] == "x", At = F(a[2]), Lo = F(a[3]), Hi = F(a[4]) }); break;
                 case "P": if (!park) _spawn = FxMath.V2(F(a[1]), F(a[2])); break;
+                case "b": if (!park) SkyMeeting.Set(F(a[1]), F(a[2]), F(a[3])); break;
                 case "Z": Terraces.AddBand(_root, int.Parse(a[1], CultureInfo.InvariantCulture), F(a[2]), F(a[3]), F(a[4]), F(a[5]), F(a[6])); break;
                 case "z": Terraces.AddStage(F(a[1]), F(a[2]), F(a[3]), F(a[4])); break;
                 case "s": SkyBath.AddSpray(F(a[1]), F(a[2]), F(a[3])); break;
