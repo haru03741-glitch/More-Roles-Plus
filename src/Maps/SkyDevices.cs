@@ -54,7 +54,7 @@ internal static class SkyDevices
         new("East", 9.6f, 21.9f, 13f, 19.3f, 20.1f),
         new("SpaTown", 37f, 27.4f, 35.5f, 25.6f, 27f),
         // 下の階
-        new("Engine", -5.6f, -17.6f, 0f, -26.2f, -19.1f),
+        new("Engine", 3f, -17.1f, 0f, -26.2f, -19.1f),
         new("West", -20f, -22.6f, -17f, -24.9f, -24.1f),
         new("Lobby", 32.7f, -7.4f, 32.7f, -14f, -9.1f),
         new("EastPipe", 11f, -22.6f, 13.6f, -24.9f, -24.1f),

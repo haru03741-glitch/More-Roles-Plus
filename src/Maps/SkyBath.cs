@@ -17,7 +17,7 @@ internal static class SkyBath
     private const float PoolDeep = 0.5f, PoolSlope = 2.4f, PoolMin = 2.5f; // 滝を受ける大きな湯船は、真ん中ほど深く泳ぐ (足の着かない深さにはしない = 溺れない)
     private const float Stream = 0.45f, Plunge = 0.55f, PlungeFar = 1.7f;  // 湯の川の速さ・滝つぼから押し出される速さとその届く所 (単位/秒・単位)
     private const float FrameSec = 0.16f, FloorZ = 4.99f;
-    private const int Puffs = 34;
+    private const int Puffs = 34, LeakPuffs = 9; // LeakPuffs = 湯の無い所で、管から漏れる蒸気だけの時の数
     private const float SeeX = 8.5f, SeeY = 5.5f; // 自分からこれより離れた湯は画面に映らない
     private const float PuffAlpha = 0.19f;
 
@@ -47,6 +47,7 @@ internal static class SkyBath
     private static Material _wade, _cover;
     private static float _x0, _y0, _x1, _y1;
     private static bool _steam;
+    private static bool _bath, _calm; // 湯の近くにいるか・湯気を全部しまってあるか
     private static float _sx, _sy;
 
     internal static bool On => Tubs.Count > 0 && Athanasios.On;
@@ -212,7 +213,7 @@ internal static class SkyBath
 
     private static void Birth(ref Puff p, float now)
     {
-        if (Sprays.Count > 0 && Rng.NextDouble() < 0.4)
+        if (_bath && Sprays.Count > 0 && Rng.NextDouble() < 0.4)
         {
             var s = Sprays[Rng.Next(Sprays.Count)];
             if (FxMath.Abs(s.x - _sx) < SeeX && FxMath.Abs(s.y - _sy) < SeeY)
@@ -226,7 +227,7 @@ internal static class SkyBath
                 return;
             }
         }
-        if (Leaks.Count > 0 && Rng.NextDouble() < 0.3)
+        if (Leaks.Count > 0 && (!_bath || Rng.NextDouble() < 0.3))
         {
             var s = Leaks[Rng.Next(Leaks.Count)];
             if (FxMath.Abs(s.x - _sx) < SeeX && FxMath.Abs(s.y - _sy) < SeeY)
@@ -239,6 +240,13 @@ internal static class SkyBath
                 p.Drift = -0.1f + (float)Rng.NextDouble() * 0.2f;
                 return;
             }
+        }
+        if (!_bath) // 機関区画: 管の漏れ口からだけ、まばらに立つ
+        {
+            p.X = -999f;
+            p.Born = now;
+            p.Life = 0.5f + (float)Rng.NextDouble();
+            return;
         }
         // 湯の上のどこかから立つ
         for (int k = 0; k < 12; k++)
@@ -258,7 +266,7 @@ internal static class SkyBath
     // Athanasios.Tick から。見える所にいる時だけ動かす
     internal static void Tick(float x, float y)
     {
-        if (Reels.Count == 0 || x < _x0 - 8f || x > _x1 + 8f || y < _y0 - 6f || y > _y1 + 6f) return;
+        if (Reels.Count == 0) return;
         _sx = x; _sy = y;
         float now = Time.time, t = now / FrameSec;
         int at = (int)t;
@@ -278,10 +286,27 @@ internal static class SkyBath
             if (!r.Cover) r.Now.color = new Color(1f, 1f, 1f, 1f - f * f);
         }
         if (!_steam) return;
-        for (int i = 0; i < Puffs; i++)
+        bool bath = x > _x0 - 8f && x < _x1 + 8f && y > _y0 - 6f && y < _y1 + 6f;
+        bool near = bath || LeakNear(x, y);
+        if (!near)
+        {
+            if (_calm) return;
+            _calm = true;
+            for (int i = 0; i < Puffs; i++) { Steam[i].Born = -999f; Steam[i].Sr.color = new Color(1f, 1f, 1f, 0f); }
+            return;
+        }
+        if (bath != _bath || _calm)
+        {
+            _bath = bath;
+            _calm = false;
+            for (int i = 0; i < Puffs; i++) { Steam[i].Born = -999f; Steam[i].Sr.color = new Color(1f, 1f, 1f, 0f); }
+        }
+        int live = bath ? Puffs : LeakPuffs;
+        for (int i = 0; i < live; i++)
         {
             ref var p = ref Steam[i];
             float u = (now - p.Born) / p.Life;
+            if (p.X < -900f && u < 1f) continue; // 近くに出る所が無かった粒は、寿命まで休む
             if (u >= 1f || FxMath.Abs(p.X - x) > SeeX * 1.6f || FxMath.Abs(p.Y - y) > SeeY * 1.8f) { Birth(ref p, now); u = 0f; }
             float s = p.Size * (0.6f + 0.9f * u);
             p.T.position = FxMath.V3(p.X + p.Drift * u * p.Life, p.Y + 0.3f + 1.5f * u, (p.Y - 0.4f) / 1000f);
@@ -291,8 +316,15 @@ internal static class SkyBath
         }
     }
 
+    private static bool LeakNear(float x, float y)
+    {
+        foreach (var q in Leaks) if (FxMath.Abs(q.x - x) < SeeX && FxMath.Abs(q.y - y) < SeeY) return true;
+        return false;
+    }
+
     internal static void Clear()
     {
+        _bath = _calm = false;
         foreach (var r in Reels) foreach (var s in r.Frames) if (s) UnityEngine.Object.Destroy(s);
         Reels.Clear();
         Tubs.Clear();

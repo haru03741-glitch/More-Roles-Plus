@@ -159,7 +159,7 @@ internal static class Athanasios
                     break;
                 case "V": if (!park || a[2] == "P") SkyVents.Add(int.Parse(a[1], CultureInfo.InvariantCulture), a[3], F(a[4]), F(a[5]), int.Parse(a[6], CultureInfo.InvariantCulture), int.Parse(a[7], CultureInfo.InvariantCulture)); break;
                 case "u": SkyBath.AddLeak(F(a[1]), F(a[2])); break;
-                case "A": if (!park || a[1] != "ath_yuU0") SkyBath.AddReel(SkyOutside.For("U"), a, F, mat); break;
+                case "A": if (!park || a[1] != "ath_yuU0" && a[1][4] != 'L') SkyBath.AddReel(SkyOutside.For(a[1][4] == 'L' ? "L" : "U"), a, F, mat); break;
                 case "M":
                     if (park && a[1] != "P") break;
                     _ppu = F(a[2]);
