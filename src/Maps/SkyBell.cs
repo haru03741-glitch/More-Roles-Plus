@@ -13,8 +13,8 @@ internal static class SkyBell
 {
     private const float Ppu = 100f;
     // ath_kane_men.png の中の位置 (左, 幅, 高さ)
-    private const int BackW = 503, BellX = 505, BellW = 240, BellH = 300, QuiltX = 747, QuiltW = 280, QuiltH = 310, MalletX = 1029, MalletW = 100, MalletH = 170, RailX = 1131, RailW = 480, RailH = 165, FistX = 1613, FistW = 96, FistH = 112;
-    private const float FistPpu = 128f;
+    private const int BackW = 503, BellX = 505, BellW = 240, BellH = 300, QuiltX = 747, QuiltW = 280, QuiltH = 310, MalletX = 1029, MalletW = 100, MalletH = 170, RailX = 1131, RailW = 480, RailH = 165, FistX = 1613, FistW = 76, FistH = 71;
+    private const float FistPpu = 88f;
 
     private static readonly float[] Hits = { 0.10f, 0.35f, 0.58f, 0.79f, 0.98f, 1.15f, 1.30f, 1.43f, 1.64f }; // 早鐘の音 (ath_hayagane) と同じ時刻
 
