@@ -2840,6 +2840,7 @@ MenuHint.Rows: Click the list on the right: jump there|Double-click a number: ty
 SettingsMenu.CatPlay: Mode & Map
 SettingsMenu.CatCast: Lineup
 PlayPage.Map: Map
+Map.Athanasios: Athanasios
 PlayPage.Now: Current mode
 PlayPage.Click: Click to switch
 PlayPage.ToRoles: Choose roles

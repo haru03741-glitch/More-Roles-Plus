@@ -2840,6 +2840,7 @@ MenuHint.Rows: 右の一覧を押す: その項目へ移動|数字をダブル�
 SettingsMenu.CatPlay: モードとマップ
 SettingsMenu.CatCast: 今回の配役
 PlayPage.Map: マップ
+Map.Athanasios: Athanasios
 PlayPage.Now: 今のモード
 PlayPage.Click: 押すと切り替わります
 PlayPage.ToRoles: 役職を選ぶ

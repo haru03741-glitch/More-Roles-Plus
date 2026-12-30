@@ -110,6 +110,18 @@ internal static class SettingsPages
         return (CurrentMap * 31 + MapSettings.Mirror.Index) * 31 + modes.Current();
     }
 
+    // 飛行船アサナシオス号の札。本編のマップの番号とは別の物で、部屋の設定には書かない。
+    // 部屋で選んで全員の画面で開く仕組みができるまでは一覧に出さない
+    private const int AthanasiosCard = -100;
+    internal static bool ListAthanasios;
+    private static Sprite _athanasiosIcon;
+
+    private static Sprite AthanasiosIcon()
+    {
+        if (!_athanasiosIcon) _athanasiosIcon = ButtonIcons.Decode("Icons", "map_athanasios", 100f, new Vector2(0.5f, 0.5f));
+        return _athanasiosIcon;
+    }
+
     // 選べるマップと、本編のマップ選びの絵
     internal static List<(int Id, Sprite Icon)> MapIcons()
     {
@@ -119,6 +131,7 @@ internal static class SettingsPages
         if (icons == null) return list;
         foreach (var icon in icons)
             if (icon != null && icon.MapIcon) list.Add(((int)icon.Name, icon.MapIcon));
+        if (ListAthanasios && AthanasiosIcon()) list.Add((AthanasiosCard, _athanasiosIcon));
         return list;
     }
 
@@ -138,6 +151,7 @@ internal static class SettingsPages
 
     internal static string MapNameOf(int map)
     {
+        if (map == AthanasiosCard) return new Text("Map.Athanasios");
         if (!TranslationController.Instance) return "";
         StringNames? n = map switch
         {
@@ -157,7 +171,7 @@ internal static class SettingsPages
     internal static void SelectMap(int id)
     {
         var o = Options;
-        if (o == null || !CanEdit() || o.MapId == id) return;
+        if (o == null || id < 0 || !CanEdit() || o.MapId == id) return;
         o.SetByte(ByteOptionNames.MapId, (byte)id);
         VanillaRoles.Dirty = true;
         SettingsMenu.RefreshAll();
@@ -166,6 +180,11 @@ internal static class SettingsPages
     // 試験用
     internal static string Command(SectionPage page, string[] a)
     {
+        if (page == Game && a.Length > 1 && a[0] == "map" && a[1] == "ath")
+        {
+            ListAthanasios = !ListAthanasios;
+            return $"ath card={ListAthanasios}";
+        }
         if (page == Game && a.Length > 1 && a[0] == "map" && int.TryParse(a[1], out int id))
         {
             SelectMap(id);
