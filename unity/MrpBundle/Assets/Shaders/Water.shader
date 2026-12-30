@@ -70,6 +70,12 @@ Shader "MRP/Water"
         _Fog ("Murk per unit of depth", Float) = 1.3
         _Abyss ("Deep murk color", Color) = (0.05, 0.22, 0.38, 0.95)
         _Caustic ("Caustic net strength", Float) = 0.18
+        _CausticThin ("Caustic line thinness", Float) = 9
+        _Glint ("Glint of the still surface", Float) = 0.06
+        _WaveShade ("Light and dark sides of the waves", Float) = 2.7
+        _WaveGlint ("Glint on the waves", Float) = 0.6
+        _WaveFocus ("Light gathered on the floor by the waves", Float) = 0.1
+        _WaveBend ("Pattern bent by the waves (units)", Float) = 0.9
         _LineWave ("Wall waterline wave (units)", Float) = 0.05
         _FaceView ("Extra thickness seen on the wall face (units)", Float) = 0.1
         _FoamW ("Foam band under the wall waterline (units)", Float) = 0.06
@@ -184,6 +190,13 @@ Shader "MRP/Water"
                 return uv * (1.0 - texel.xy) + texel.xy * 0.5;
             }
 
+            // 細かいざらつきをならしたノイズ (G)。光の網の線がぎざぎざにならない
+            float _CausticThin;
+            float Soft(float2 p)
+            {
+                return tex2D(_Noise, p).g;
+            }
+
             // 水面の高さ (ノイズ 2 枚を逆向きに流す)
             float Surface(float2 w)
             {
@@ -191,6 +204,18 @@ Shader "MRP/Water"
                 float a = tex2D(_Noise, w * 0.22 + t * float2(0.018, 0.011)).r;
                 float b = tex2D(_Noise, w * 0.5 - t * float2(0.014, 0.022)).r;
                 return a * 0.65 + b * 0.35;
+            }
+
+            // 計算した波 (WaterWaves.cs): xy = 水面の傾き・z = 曲がり (正 = 山 = 底に光が集まる)。窓の外と波の無い時は 0
+            sampler2D _MrpWaveTex;
+            float4 _MrpWaveRect;   // 左下 xy と 1 / 広さ (0 = 波なし)
+            float _Glint, _WaveShade, _WaveGlint, _WaveFocus, _WaveBend;
+            float3 Wave(float2 w)
+            {
+                float2 uv = (w - _MrpWaveRect.xy) * _MrpWaveRect.zw;
+                float2 in2 = saturate(min(uv, 1.0 - uv) * 24.0) * step(1e-5, _MrpWaveRect.z);
+                float3 s = tex2Dlod(_MrpWaveTex, float4(uv, 0, 0)).rgb * 255.0 - 128.0;
+                return s * float3(1.0 / 212.0, 1.0 / 212.0, 1.0 / 24.0) * (in2.x * in2.y);
             }
 
             // 夕焼けの海: 海に近い水ほど、空を映した金色の照り返しが横縞に増え、海の際では海の色そのものになる
@@ -254,6 +279,8 @@ Shader "MRP/Water"
                 c.a = lerp(c.a, _Abyss.a, murk);
 
                 // 水面の傾き → 照り返しと光の網
+                float3 wave = Wave(w);
+                w += wave.xy * _WaveBend * saturate(du * 3.0); // 波の下の模様は屈折で揺れる
                 float e = 0.12;
                 float h0 = Surface(w);
                 float hx = Surface(w + float2(e, 0)) - h0;
@@ -265,16 +292,26 @@ Shader "MRP/Water"
                 c.rgb += caustic * 0.1;
                 // 光の網: 逆向きに流れる 2 枚の模様の差が 0 に近い所を細い筋にする。深くなると底まで届かず薄れる
                 float t = _Time.y;
-                float c1 = tex2D(_Noise, w * 0.45 + t * float2(0.031, 0.019)).r;
-                float c2 = tex2D(_Noise, w * 0.7 - t * float2(0.022, 0.037)).r;
-                float net = pow(saturate(1.0 - abs(c1 - c2) * 7.0), 3.0);
+                float c1 = Soft(w * 0.3 + t * float2(0.031, 0.019));
+                float c2 = Soft(w * 0.42 - t * float2(0.022, 0.037));
+                float net = saturate(1.0 - abs(c1 - c2) * _CausticThin);
+                net = net * net * (0.35 + 0.65 * net); // 芯は細く明るく、周りはにじむ
                 c.rgb += net * _Caustic * smoothstep(0.06, 0.25, du) * (1.0 - murk * 0.7) * float3(0.6, 0.88, 1.0);
                 // 頭まで沈む深さ: 水面から斜めに差し込む光の筋
                 float sp = dot(w, float2(0.94, -0.33));
                 float ray = tex2D(_Noise, float2(sp * 0.6 + t * 0.015, t * 0.008)).r;
                 c.rgb += smoothstep(0.55, 0.85, ray) * smoothstep(0.7, 1.2, du) * _Shaft * 0.14 * float3(0.7, 0.95, 1.0);
-                c.rgb = lerp(c.rgb, float3(1, 1, 1), spec * 0.75);
-                c.a = saturate(c.a + spec * 0.35);
+                c.rgb = lerp(c.rgb, float3(1, 1, 1), spec * _Glint);
+                c.a = saturate(c.a + spec * _Glint * 0.5);
+                // 波: 左上の光を向いた面は明るく、裏は暗い。立った面の一部だけが光を返す。山の下の底には光が集まる
+                float lit = dot(wave.xy, float2(0.63, -0.77));
+                float gather = clamp(wave.z, -1.0, 2.0) * smoothstep(0.02, 0.15, du) * (1.0 - murk);
+                float flash = smoothstep(0.2, 0.42, lit) * _WaveGlint;
+                c.rgb *= 1.0 - saturate(-lit * _WaveShade) * 0.5;
+                c.rgb = lerp(c.rgb, float3(0.74, 0.88, 1.0), saturate(lit * _WaveShade) * 0.62);
+                c.rgb += gather * _WaveFocus * float3(0.7, 0.95, 1.0);
+                c.rgb = lerp(c.rgb, float3(0.93, 0.98, 1.0), flash);
+                c.a = saturate(c.a + flash * 0.4 + saturate(abs(lit) * _WaveShade) * 0.3); // 浅い所でも波の面は床の色に負けない
                 Sunset(c, w);
                 return c;
             }
