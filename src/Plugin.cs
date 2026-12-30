@@ -285,6 +285,7 @@ public class Ticker : MonoBehaviour
         Net.MrpRegion.Tick,
         Net.JoinLink.Tick,
         Net.HostChange.Tick,
+        Net.KeepRoom.Tick,
         Roles.TeamSizes.Tick,
         Menu.MatchInfoExtension.Tick,
         Menu.SabotageAlert.Tick,

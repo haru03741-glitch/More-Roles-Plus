@@ -14,6 +14,8 @@ internal static class BuiltinCommands
         TestBridge.Register("ping", "生存確認", (_, reply) => reply("OK ping"));
         LangFiles.RegisterBridge();
 
+        TestBridge.Register("keeproom", "別のアプリを見ている間も部屋に残る機能の状態", (_, reply) => reply(Net.KeepRoom.Describe()));
+
         TestBridge.Register("state", "bridge-state.json を今すぐ書き直す", (_, reply) =>
         {
             TestBridge.WriteState();
