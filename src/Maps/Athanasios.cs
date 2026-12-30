@@ -42,7 +42,7 @@ internal static class Athanasios
     private const float RoofSec = 0.28f, RoofLift = 0.45f;
 
     private static readonly List<Lot> Lots = new();
-    private static int _inside = -1;
+    private static int _inside = -1, _lastRoom = -1;
     private static readonly List<Stair> Stairs = new();
     private static readonly List<Seam> Seams = new();
     private static readonly List<GameObject> Hidden = new();
@@ -79,6 +79,7 @@ internal static class Athanasios
         SkyOutside.BuildSky(_root, mat);
         SkyBath.BuildSteam(New("Bath", ShipLayer), mat);
         SkySound.Begin(_root, ship);
+        SkyDark.Begin(_root);
         SkyVents.Begin(_root, ship);
         SkyMeeting.Begin(_root, ship);
         SkyDevices.Begin(_root, ship);
@@ -108,9 +109,10 @@ internal static class Athanasios
         Lots.Clear();
         SkyBath.Clear();
         SkySound.Clear();
+        SkyDark.Clear();
         Terraces.Clear();
         SkyOutside.Clear();
-        _inside = -1;
+        _inside = _lastRoom = -1;
         _ship = null;
     }
 
@@ -158,6 +160,9 @@ internal static class Athanasios
                     else SkyBath.AddDry(F(a[2]), F(a[3]), F(a[4]), F(a[5]));
                     break;
                 case "V": if (!park || a[2] == "P") SkyVents.Add(int.Parse(a[1], CultureInfo.InvariantCulture), a[3], F(a[4]), F(a[5]), int.Parse(a[6], CultureInfo.InvariantCulture), int.Parse(a[7], CultureInfo.InvariantCulture)); break;
+                case "k": SkyDark.AddMap(_root, a[1], F(a[2]), F(a[3]), F(a[4]), F(a[5])); break;
+                case "i": if (!park || F(a[1]) > SpaX && F(a[2]) > 10f) SkyDark.AddLamp(F(a[1]), F(a[2]), mat); break;
+                case "w": SkyDark.AddWindow(F(a[1]), F(a[2]), F(a[3])); break;
                 case "u": SkyBath.AddLeak(F(a[1]), F(a[2])); break;
                 case "A": if (!park || a[1] != "ath_yuU0") SkyBath.AddReel(SkyOutside.For("U"), a, F, mat); break;
                 case "M":
@@ -271,6 +276,8 @@ internal static class Athanasios
             if (x > l.X0 && x < l.X1 && y > l.Y0 + into && y < l.Y1) { now = i; break; }
         }
         _inside = now;
+        if (now >= 0 && !Lots[now].Airy) _lastRoom = now;
+        if (_lastRoom >= 0 && _lastRoom < Lots.Count) { var r = Lots[_lastRoom]; SkyDark.Room(r.X0, r.Y0, r.X1, r.Y1, 1f - r.Shown); } // 出た後も、屋根が閉じきるまでは中の灯りを残す
         float step = Time.fixedDeltaTime / RoofSec;
         for (int i = 0; i < Lots.Count; i++)
         {
@@ -371,6 +378,7 @@ internal static class Athanasios
         Terraces.Tick(foot.x, foot.y, _mat);
         SkyVents.Tick();
         bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
+        SkyDark.Tick(_inside >= 0 && !Lots[_inside].Airy, up);
         SkySound.Tick(_inside >= 0 && !Lots[_inside].Airy, !up, up && foot.x > SpaX && (foot.y > SpaY || foot.x > SpaX2));
         if (climbing) return;
         foreach (var s in Seams)
@@ -426,5 +434,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} {SkyDark.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }

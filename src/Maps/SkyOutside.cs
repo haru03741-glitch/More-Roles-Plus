@@ -96,7 +96,7 @@ internal static class SkyOutside
             if (_sky) _sky.SetActive(deck != Guest);
         }
         if (!_sea || deck == Guest) return;
-        float t = Time.time;
+        float t = SkyDark.Drift;
         _sea.position = FxMath.V3(Near(eye.x * SeaFollow - t * SeaSpeed, eye.x, TileW), Near(eye.y * SeaFollow, eye.y, TileH), SeaZ);
         foreach (var c in Clouds)
             c.At.position = FxMath.V3(Near(c.X + eye.x * CloudFollow - t * c.Speed, eye.x, LapW), Near(c.Y + eye.y * CloudFollow, eye.y, LapH), CloudZ);

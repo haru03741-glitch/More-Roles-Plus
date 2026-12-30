@@ -24,6 +24,7 @@ internal static class SkySound
     private const float MatsuriHalf = 5f;                        // 櫓からこの距離で、直接の音の力が半分になる
     private const float SpeakerVol = 1f, SpeakerHalf = 2.1f, SpeakerFar = 11f; // スピーカーの直接の音
     private const float ShirabeRoom = 0.2f, ShirabeBelow = 0.45f; // 館内に回り込んだ曲・下の階では控えめに
+    private const float AirVol = 1.7f;                           // 停電の間の館内放送
     private const float Mount = 1.4f;                            // スピーカーの掛かった柱の太さ
     private const float WallNear = 0.22f;                        // 壁を挟んだスピーカーの直接の音
     private const float RoofNear = 0.3f, RoofRoom = 0.7f;        // 家の中で聞く、外の直接の音と響き
@@ -57,6 +58,8 @@ internal static class SkySound
     private static readonly Loop Matsuri = new() { Clip = "ath_matsuri" }, Shirabe = new() { Clip = "ath_shirabe" };
     // 同じ曲の、響きだけの音。直接の音と同じ所を鳴らし続け、大きさの比だけを変える
     private static readonly Loop MatsuriH = new() { Clip = "ath_matsuri_h" }, ShirabeH = new() { Clip = "ath_shirabe_h" };
+    private static readonly Loop[] Music = { Matsuri, Shirabe, MatsuriH, ShirabeH };
+    private static int _turn = 100;
     private static readonly Loop Dome = new() { Clip = "ath_yokujo" }, Cave = new() { Clip = "ath_doukutsu" };
 
     private sealed class Speaker { public float X, Y, Open = 1f; } // Open = 壁に遮られていない割合 (1 = 見通せる)
@@ -172,7 +175,8 @@ internal static class SkySound
         float step = Time.fixedDeltaTime * StepEvery;
         bool meeting = MeetingHud.Instance || ExileController.Instance;
         _water = Toward(_water, meeting ? 0f : 1f, step);
-        _music = Toward(_music, meeting || PortKit.LightsOut() ? 0f : 1f, step);
+        _music = Toward(_music, meeting || SkyDark.On ? 0f : 1f, step);
+        Turn(SkyDark.Tape);
         Vector2 ear = Watch.Ear(lp);
         // 響きのある所。洞窟は屋根が開く家と同じ仕組みなので、家より先に見る
         float cave = Near(Caves, ear, CaveFar), dome = Near(Domes, ear, DomeFar);
@@ -213,7 +217,8 @@ internal static class SkySound
         float calm = FxMath.Max(0f, 1f - _split * 1.6f) * bgm;
         float near1 = Direct(ear, out float pan);
         Set(Shirabe, SpeakerVol * near1 * roofNear * calm, pan);
-        Set(ShirabeH, ShirabeRoom * roofRoom * (below ? ShirabeBelow : 1f) * calm, pan * 0.3f, Shirabe);
+        // 停電の間は、館内のどこかで流れている分だけがかすかに聞こえる
+        Set(ShirabeH, ShirabeRoom * roofRoom * (below ? ShirabeBelow : 1f) * FxMath.Max(calm, SkyDark.Broadcast * AirVol * set.MusicVolume), pan * 0.3f, Shirabe);
         if (meeting) return;
         float now = Time.time;
         Drip(now, ear, inCave, dome >= 1f && !_inside);
@@ -316,12 +321,14 @@ internal static class SkySound
         if (!_host || !pc || !pc.FootSteps) return;
         Vector2 at = pc.GetTruePosition();
         bool cave = Near(Caves, at, 0.01f) >= 1f;
-        if (!cave && (Near(Domes, at, 0.01f) < 1f || pc.AmOwner && _inside)) return;
+        bool empty = !cave && pc.AmOwner && SkyDark.Echo; // 灯りも曲も消えた船では、自分の足音の余韻だけが残る
+        if (!cave && !empty && (Near(Domes, at, 0.01f) < 1f || pc.AmOwner && _inside)) return;
         bool mine = pc.AmOwner;
         if (!mine && (Time.time < _tailAt || !Hearing.CanHear(PlayerControl.LocalPlayer, pc, Ears.All))) return;
         var clip = pc.FootSteps.clip;
         string name = clip ? clip.name : null;
         if (name == null) return;
+        if (empty && (name.Contains("ath_ki") || name.Contains("ath_juu") || name.Contains("ath_tatami"))) name = "ath_ita";
         if (name.Contains("ath_tama")) name = "ath_ishi"; // 玉石の余韻は石と同じ
         foreach (string kind in TailKinds)
         {
@@ -371,6 +378,7 @@ internal static class SkySound
             s.loop = true;
             s.spatialBlend = 0f;
             s.volume = 0f;
+            if (System.Array.IndexOf(Music, l) >= 0) s.pitch = _turn / 100f;
             s.Play();
             if (mate != null && mate.Src) s.timeSamples = mate.Src.timeSamples;
             else if (Mate(l) is { } h && h.Src) s.timeSamples = h.Src.timeSamples;
@@ -384,6 +392,15 @@ internal static class SkySound
             l.Src.volume = qv / 256f;
         }
         if (qp != l.QPan) { l.QPan = qp; l.Src.panStereo = qp / 16f; }
+    }
+
+    // 曲の回る速さ。直接の音と響きがずれないよう、4 つともそろえて変える
+    private static void Turn(float pitch)
+    {
+        int q = (int)(pitch * 100f + 0.5f);
+        if (q == _turn) return;
+        _turn = q;
+        foreach (var l in Music) if (l.Src) l.Src.pitch = q / 100f;
     }
 
     private static Loop Mate(Loop l) => l == Matsuri ? MatsuriH : l == Shirabe ? ShirabeH : null;
@@ -411,6 +428,7 @@ internal static class SkySound
         Floors.Clear();
         Calls.Clear();
         _water = _music = _split = 0f;
+        _turn = 100;
     }
 
     private static void Drop(Loop l)

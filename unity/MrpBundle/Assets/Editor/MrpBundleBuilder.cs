@@ -21,6 +21,7 @@ using UnityEngine;
 //   novabeam.mat … MRP/NovaBeam (ノヴァの光線: 先へ広がるプラズマの筒)
 //   cosmeticorbit.mat … MRP/CosmeticOrbit (背中に浮かぶ輪の着せ替え: 頂点の値と時刻だけで回す)
 //   floordepth.mat … MRP/FloorDepth (床の上の厚みのある絵: 色に続けて画素ごとの奥行きを書き、人と前後させる)
+//   darkship.mat … MRP/DarkShip (停電した飛行船の灯り: 描き上がった絵に光の地図の色を掛ける)
 //   flighttoon.mat / flightbolt.mat / flightsky.mat / flightfx.mat … MRP/Flight* (3D の艦隊戦: 船のトゥーンと縁取り / 光弾 / 宇宙の背景 / 火花・炎・煙・塵)
 //   flightcity.mat / flightlamp.mat / flightnight.mat / flightcar.mat / flightcarglow.mat … 夜の街 (ビル・地面・塔 / 航空障害灯 / 夜空 / 車の立体 / 車の灯)
 //   noise_*.wav  … 壁を壊した音 (爆発・叩く・崩れる)。tools/make-break-sounds.py が先に書き出しておく
@@ -275,6 +276,18 @@ public static class MrpBundleBuilder
         AssetDatabase.DeleteAsset(floorDepthPath);
         AssetDatabase.CreateAsset(new Material(floorDepth) { name = "floordepth" }, floorDepthPath);
         Tag(floorDepthPath);
+
+        Shader darkShip = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/DarkShip.shader");
+        if (darkShip == null)
+        {
+            Debug.LogError("MrpBundleBuilder: DarkShip shader not found");
+            EditorApplication.Exit(2);
+            return;
+        }
+        string darkShipPath = Folder + "/darkship.mat";
+        AssetDatabase.DeleteAsset(darkShipPath);
+        AssetDatabase.CreateAsset(new Material(darkShip) { name = "darkship" }, darkShipPath);
+        Tag(darkShipPath);
 
         // 3D の艦隊戦: 船 (トゥーン + 縁取り)・光弾・宇宙の背景
         foreach (var (shaderName, matName) in new[] { ("FlightToon", "flighttoon"), ("FlightBolt", "flightbolt"), ("FlightSky", "flightsky"), ("FlightFx", "flightfx"), ("FlightCity", "flightcity"), ("FlightLamp", "flightlamp"), ("FlightNight", "flightnight"), ("FlightCar", "flightcar"), ("FlightCarGlow", "flightcarglow"), ("FlightMirage", "flightmirage"), ("FlightPost", "flightpost"), ("FlightSludge", "flightsludge"), ("FlightGate", "flightgate"), ("FlightGateCity", "flightgatecity"), ("MournPrint", "mournprint") })
