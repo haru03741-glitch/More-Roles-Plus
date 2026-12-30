@@ -13,11 +13,12 @@ internal static class SkyBell
 {
     private const float Ppu = 100f;
     // ath_kane_men.png の中の位置 (左, 幅, 高さ)
-    private const int BackW = 503, BellX = 505, BellW = 240, BellH = 300, QuiltX = 747, QuiltW = 280, QuiltH = 310, MalletX = 1029, MalletW = 100, MalletH = 170, RailX = 1131, RailW = 480, RailH = 165;
+    private const int BackW = 503, BellX = 505, BellW = 240, BellH = 300, QuiltX = 747, QuiltW = 280, QuiltH = 310, MalletX = 1029, MalletW = 100, MalletH = 170, RailX = 1131, RailW = 480, RailH = 165, FistX = 1613, FistW = 96, FistH = 112;
+    private const float FistPpu = 128f;
 
     private static readonly float[] Hits = { 0.10f, 0.35f, 0.58f, 0.79f, 0.98f, 1.15f, 1.30f, 1.43f, 1.64f }; // 早鐘の音 (ath_hayagane) と同じ時刻
 
-    private static Sprite _sheet, _obi, _back, _bell, _quilt, _mallet, _rail;
+    private static Sprite _sheet, _obi, _back, _bell, _quilt, _mallet, _rail, _fist;
 
     // 開いている窓
     private static EmergencyMinigame _game;
@@ -43,22 +44,23 @@ internal static class SkyBell
         _quilt = Cut(QuiltX, QuiltW, QuiltH, 0.5f, 2.85f / 3.1f);
         _mallet = Cut(MalletX, MalletW, MalletH, 0.5f, 0.1f / 1.7f); // 原点 = 柄の端
         _rail = Cut(RailX, RailW, RailH, 0.5f, 0f);
+        _fist = Cut(FistX, FistW, FistH, 0.5f, 0.5f, FistPpu);
         Model(root, ship);
     }
 
-    private static Sprite Cut(int x, int w, int h, float px, float py)
+    private static Sprite Cut(int x, int w, int h, float px, float py, float ppu = Ppu)
     {
-        var sp = Sprite.Create(_sheet.texture, new Rect(x, 0f, w, h), FxMath.V2(px, py), Ppu, 0, SpriteMeshType.FullRect);
+        var sp = Sprite.Create(_sheet.texture, new Rect(x, 0f, w, h), FxMath.V2(px, py), ppu, 0, SpriteMeshType.FullRect);
         sp.hideFlags = HideFlags.HideAndDontSave; // 窓を開くまでどこからも使われないので、使っていない物として片付けられないようにする
         return sp;
     }
 
     internal static void Clear()
     {
-        foreach (var sp in new[] { _back, _bell, _quilt, _mallet, _rail }) if (sp) Object.Destroy(sp);
+        foreach (var sp in new[] { _back, _bell, _quilt, _mallet, _rail, _fist }) if (sp) Object.Destroy(sp);
         SkyMeeting.Drop(_sheet);
         SkyMeeting.Drop(_obi);
-        _sheet = _obi = _back = _bell = _quilt = _mallet = _rail = null;
+        _sheet = _obi = _back = _bell = _quilt = _mallet = _rail = _fist = null;
         _game = null;
         _gameBell = _gameMallet = _callBell = _callHand = null;
         _call = null;
@@ -129,7 +131,7 @@ internal static class SkyBell
     }
 
     // ── 知らせ ──
-    private const float CallBellX = 2.05f, CallBellY = 1.75f, HandX = 0.75f, HandY = -0.75f, MalletLean = -32f;
+    private const float CallBellX = 2.05f, CallBellY = 1.75f, HandX = 0.8f, HandY = -0.54f, MalletLean = -32f, MalletSize = 1.2f, Grip = 0.46f; // Grip = 柄の端から握る所まで
 
     // 本編の知らせを隠した入れ物の中へ複製し、絵と音を替えておく。鳴らす時はこれを元の部品の代わりに渡す
     private static void Model(GameObject root, ShipStatus ship)
@@ -148,7 +150,13 @@ internal static class SkyBell
         Piece(crew, "SkyCallRail", _rail, layer, 0.35f, -1.75f, -0.3f);
         Piece(crew, "SkyCallBell", _bell, layer, CallBellX, CallBellY, -0.5f); // 文字の帯の奥から吊り下がる
         hand.localPosition = FxMath.V3(HandX, HandY, -2f);
-        Piece(hand, "SkyCallMallet", _mallet, layer, 0f, 0f, 0.1f).localRotation = Quaternion.Euler(0f, 0f, MalletLean);
+        // 元の手は台を叩く開いた手なので、柄を握った手に替える (体の色を付ける材質は元のまま)
+        if (hand.TryGetComponent<SpriteRenderer>(out var palm)) { palm.sprite = _fist; palm.flipX = palm.flipY = false; }
+        hand.localScale = Vector3.one;
+        // 握りの向きと柄の向きをそろえる: 傾けるのは手ごと
+        var stick = Piece(hand, "SkyCallMallet", _mallet, layer, 0f, -Grip, 0.1f);
+        stick.localScale = FxMath.V3(MalletSize, MalletSize, 1f);
+        hand.localRotation = Quaternion.Euler(0f, 0f, MalletLean);
         var tape = a.emergencyParent ? a.emergencyParent.transform.Find("yellowtape") : null;
         if (tape && _obi && tape.TryGetComponent<SpriteRenderer>(out var band)) band.sprite = _obi;
         var ring = Hearing.Clip("ath_hayagane");
@@ -209,8 +217,8 @@ internal static class SkyBell
         // 槌は打つ 0.07 秒前から振り下ろし、当たった後に引いて次に備える
         float toHit = next - now, back = now - last;
         float lift = toHit < 0.07f ? toHit / 0.07f : back < 0.13f ? back / 0.13f : 1f;
-        _callHand.localRotation = Quaternion.Euler(0f, 0f, 48f * lift);
-        _callHand.localPosition = FxMath.V3(HandX - 0.28f * lift, HandY + 0.12f * lift, -2f);
+        _callHand.localRotation = Quaternion.Euler(0f, 0f, MalletLean + 42f * lift);
+        _callHand.localPosition = FxMath.V3(HandX - 0.12f * lift, HandY + 0.1f * lift, -2f);
     }
 
     internal static string Describe() => $"rung={Rung} windows={Opened}";
