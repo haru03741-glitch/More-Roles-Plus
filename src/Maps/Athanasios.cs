@@ -77,6 +77,8 @@ internal static class Athanasios
         SkySound.Begin(_root, ship);
         SkyVents.Begin(_root, ship);
         SkyMeeting.Begin(_root, ship);
+        SkyLadders.Begin(_root, ship, mat, Floor);
+        Floors.Clear();
         Place(_spawn);
         return true;
     }
@@ -84,6 +86,7 @@ internal static class Athanasios
     internal static void Close()
     {
         SkyVents.Clear(); // 中にいる人を出してから、船ごと消す
+        SkyLadders.Clear();
         SkyMeeting.Clear();
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null;
@@ -118,6 +121,7 @@ internal static class Athanasios
                 case "W": Edge(walls, a); break;
                 case "S": Edge(shade, a); break;
                 case "T": if (!park) Stairs.Add(new Stair { AlongX = a[1] == "x", At = F(a[2]), Lo = F(a[3]), Hi = F(a[4]) }); break;
+                case "E": if (!park) SkyLadders.Add(F(a[2]), F(a[3]), F(a[4]), F(a[5]), F(a[6])); break;
                 case "P": if (!park) _spawn = FxMath.V2(F(a[1]), F(a[2])); break;
                 case "b": if (!park) SkyMeeting.Set(F(a[1]), F(a[2]), F(a[3])); break;
                 case "Z": Terraces.AddBand(_root, int.Parse(a[1], CultureInfo.InvariantCulture), F(a[2]), F(a[3]), F(a[4]), F(a[5]), F(a[6])); break;
@@ -271,6 +275,24 @@ internal static class Athanasios
         var sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = sp;
         if (mat) sr.sharedMaterial = mat;
+        Floors.Add((sp.texture, ppu, x, y));
+    }
+
+    private static readonly List<(Texture2D Tex, float Ppu, float X, float Y)> Floors = new(); // 組み立てている間だけ使う
+
+    // 床の絵のうち、その範囲と重なる分 (x0, y0 = 切り出した絵の左下の角)。物の手前に重ねて、床や天井の陰に隠れたように見せる
+    private static Sprite Floor(ref float x0, ref float y0, float x1, float y1)
+    {
+        foreach (var f in Floors)
+        {
+            float l = Mathf.Max(0f, Mathf.Round((x0 - f.X) * f.Ppu)), b = Mathf.Max(0f, Mathf.Round((y0 - f.Y) * f.Ppu));
+            float r = Mathf.Min(f.Tex.width, Mathf.Round((x1 - f.X) * f.Ppu)), t = Mathf.Min(f.Tex.height, Mathf.Round((y1 - f.Y) * f.Ppu));
+            if (r - l < 4f || t - b < 4f) continue; // 隣の絵とは 2 画素だけ重なっている
+            x0 = f.X + l / f.Ppu;
+            y0 = f.Y + b / f.Ppu;
+            return Sprite.Create(f.Tex, new Rect(l, b, r - l, t - b), FxMath.V2(0f, 0f), f.Ppu, 0, SpriteMeshType.FullRect);
+        }
+        return null;
     }
 
     // 立っている物。足元の y で人との前後が決まる
@@ -293,12 +315,14 @@ internal static class Athanasios
         var lp = PlayerControl.LocalPlayer;
         if (!lp || Teleport.Pending) return;
         var foot = lp.GetTruePosition();
+        bool climbing = SkyLadders.Eye(ref foot);
         Houses(foot.x, foot.y);
         SkyBath.Tick(foot.x, foot.y);
         Terraces.Tick(foot.x, foot.y, _mat);
         SkyVents.Tick();
         bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
         SkySound.Tick(_inside >= 0 && !Lots[_inside].Airy, !up, up && foot.x > SpaX && (foot.y > SpaY || foot.x > SpaX2));
+        if (climbing) return;
         float x = foot.x, y = foot.y - (up ? _upper : _lower);
         foreach (var s in Stairs)
         {
@@ -327,6 +351,11 @@ internal static class Athanasios
     {
         var p = PlayerControl.LocalPlayer.transform.position;
         Teleport.Self(FxMath.V2(p.x + dx, p.y + dy));
+        MoveCamera(dx, dy);
+    }
+
+    internal static void MoveCamera(float dx, float dy)
+    {
         var hud = Vanilla.Hud;
         if (!hud || !hud.PlayerCam) return;
         var cam = hud.PlayerCam;
@@ -337,5 +366,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyLadders.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }
