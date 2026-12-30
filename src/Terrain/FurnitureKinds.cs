@@ -48,11 +48,15 @@ internal static class FurnitureKinds
         ["MiraShip/Garden/PlanterBushMid"] = FurnitureKind.Wobble, // 温室のプランター (茂み・真ん中)
         ["MiraShip/Garden/PlanterBushTop"] = FurnitureKind.Wobble, // 温室のプランター (茂み・上)
         ["MiraShip/Garden/BushesBottom"] = FurnitureKind.Wobble, // 温室の茂み (下)
-        ["SkeldShip/Ground/storage_Boxes"] = FurnitureKind.Shove, // 倉庫の箱の山 (床の箱・燃料缶・奥の塊に分けて動かす = FurnitureSplit)
+        ["SkeldShip/Ground/storage_Boxes"] = FurnitureKind.Shove, // 倉庫の箱の山 (箱・燃料缶・コンテナに 1 つずつ分けて動かす = FurnitureSplit)
         ["SkeldShip/Ground/storage_Boxes-left"] = FurnitureKind.Shove, // 倉庫の左の箱
         ["SkeldShip/Ground/storage_Boxes-front"] = FurnitureKind.Shove, // 倉庫の手前の箱
         ["SkeldShip/Ground/storage_Boxes-can"] = FurnitureKind.Shove, // 倉庫の燃料缶
-        ["SkeldShip/Ground/storage_Boxes-stack"] = FurnitureKind.Shove, // 倉庫の台と積まれた箱 (燃料の端末・転がる箱ごと)
+        ["SkeldShip/Ground/storage_Boxes-boxS"] = FurnitureKind.Shove, // 倉庫のコンテナに載った小さい箱
+        ["SkeldShip/Ground/storage_Boxes-boxL"] = FurnitureKind.Shove, // 倉庫のコンテナに載った大きい箱
+        ["SkeldShip/Ground/storage_Boxes-blue"] = FurnitureKind.Shove, // 倉庫の青いコンテナ
+        ["SkeldShip/Ground/storage_Boxes-red"] = FurnitureKind.Shove, // 倉庫の赤いコンテナ
+        ["SkeldShip/Ground/storage_Boxes-green"] = FurnitureKind.Shove, // 倉庫の緑のコンテナ
         ["SkeldShip/Ground/nav_chairfront"] = FurnitureKind.Tip, // 操縦室の椅子 (前)
         ["SkeldShip/Ground/nav_chairmid"] = FurnitureKind.Tip, // 操縦室の椅子 (真ん中)
         ["SkeldShip/Ground/nav_chairback"] = FurnitureKind.Tip, // 操縦室の椅子 (後ろ)

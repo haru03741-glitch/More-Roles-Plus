@@ -66,6 +66,14 @@ internal static partial class PropSim
     private const int HeavySweepStart = 24;   // 重い物は流れ (×割合) がこの速さ (0.7 単位/秒) 以上の間だけ動く
     private const int HeavyDoorGap = 3;       // 重い物の当たりの箱からこの升数 (0.75 単位) の内に扉があれば流さない (戸口をふさがない)
     private const int SweepEase = 6;
+    // 浮く家具 (木箱・缶 = FurnitureHeights の Floats): 膝の深さから浮き、流れに素直に乗る。沈む重い物のようには震えず、ゆっくり揺れる
+    private const int FloatLight = WaterSim.Full / 5, SweepLight = 210;
+    private const int DriftTwist = 128;       // 流され始めにゆっくり回る角度の最大 (1/16 度・8 度)
+    private const float BobMove = 0.018f, BobTurn = 1.4f;
+    private const float Draft = 0.2f, FloatRise = 0.6f; // 浮いた時に水に沈んでいる高さ (FloatLight と同じ)・水位の分だけ絵を持ち上げる縮み
+    private const int SweepStill = 4;         // 流れがこれより遅ければ止まっているとみなす (摩擦が戻る)
+    // 載っている物が縁から外れて落ちる: 絵の上で下がる量 = 載っていた家具の前面の高さ (水があればその分だけ短い)
+    private const int FallStep = 130, FallOut = 70; // 1 刻みに落ちる長さと、横の縁から落ちる時に家具の外へ出る長さ (1/1024・約 3.8 と 2 単位/秒)
     private const float PerchProbe = 0.05f;
     private const int FurnitureLayer = 12;
     private const int PerchMove = Unit / 4;     // 元の場所からこれだけ動いたら机から落ちたとみなす
@@ -106,6 +114,9 @@ internal static partial class PropSim
         public bool Pulled;         // この刻みで流れに引かれている (摩擦なし)
         public bool Rattle;         // 流れに引かれて動いている (重い物を震わせる・見た目だけで刻みの計算には使わない)
         public bool Gone, Stuck;    // 口から宇宙へ消えた / 口に着いて止まった (大きい物はふさいでいる)
+        public int Base;            // 載っている家具の番号 + 1 (0 = 床)
+        public int Fall;            // 縁から外れて落ちる残り (1/1024)
+        public int FallX;           // 横の縁から落ちた向き (-1・1・0 = 手前・2 = 箱の上から手前へ)
         public int PortalIn;        // 通ったポータルの出口 (持ち主 × 2 + 側 + 1)。その輪の外へ出るまで次は通らない
         public uint Rng;
 
@@ -113,7 +124,7 @@ internal static partial class PropSim
         {
             Px = o.Px; Py = o.Py; Vx = o.Vx; Vy = o.Vy; Spin = o.Spin; Ang = o.Ang; Tip = o.Tip;
             WobStart = o.WobStart; WobAmp = o.WobAmp; Active = o.Active; Moved = o.Moved; Rng = o.Rng;
-            Pulled = o.Pulled; Rattle = o.Rattle; Gone = o.Gone; Stuck = o.Stuck; PortalIn = o.PortalIn;
+            Pulled = o.Pulled; Rattle = o.Rattle; Gone = o.Gone; Stuck = o.Stuck; PortalIn = o.PortalIn; Base = o.Base; Fall = o.Fall; FallX = o.FallX;
         }
     }
 
@@ -161,6 +172,21 @@ internal static partial class PropSim
         public bool Upright; // 真横から見た板 (絵の高さ = 本当の高さ)
         public bool Deep;    // 奥行きのある低い机 (水面の板は天板を越えてから家具ごと沈める)
         public Sunk Sk;    // 水に浸かった時の水面の板
+        public bool Light;   // 水に浮く重い物 (木箱・缶)
+        public bool Lidded;  // 上に物が載る家具。Lid = 上の面 (足元からのずれ・1/1024)
+        public int LidX0, LidY0, LidX1, LidY1;
+        public bool Rests;   // 家具の上に載れる物。Rest = 上の面に触れる点 (足元からのずれ)
+        public int RestX, RestY;
+        public bool Piled;   // 重なった山の 1 つ: 前後は足元の下の縁の高さで決める (PileZ・PileY = 基準)
+        public float PileZ, PileY;
+        public int HomeX, HomeY; // 始めの足元 (描き込まれた影を見せてよいか)
+        public float ColX, ColY; // 当たり判定の始めのずれ
+        public float ShadeZ;     // 影用の写しの順番 (奥から)
+        public int ShadeRank;
+        public bool ShadeOn = true;
+        public bool Shifted; // 元の所から動かして描いた (計算し直しで動いていないことになったら戻す)
+        public bool ColOff;
+        public float Raise, RaiseCol; // 浮いて持ち上がっている高さ (絵の単位・見た目だけ)・当たり判定を下げ戻した分
     }
 
     // 重い物 (家具) の上に載っている絵。Prop = 動く物として数えている物 (自分が押されて動いたら家具から離れる)・
@@ -267,8 +293,10 @@ internal static partial class PropSim
                     foreach (var q in p.Riders)
                         if (q.Tr) { q.Tr.position = q.T0; q.Tr.rotation = FxMath.RotZ(q.Rot0); }
                 if (p.Hidden && p.Tr) p.Tr.gameObject.SetActive(true);
+                if (p.ColOff && p.Col) p.Col.enabled = true;
+                if (p.RaiseCol != 0f && p.Col) p.Col.offset = FxMath.V2(p.ColX, p.ColY);
                 if (p.Lift != null) FurnitureLift.Restore(p.Lift);
-                else if (p.D.Moved || p.D.WobStart != int.MinValue) { p.Tr.position = p.T0; p.Tr.rotation = FxMath.RotZ(p.Rot0); }
+                else if (p.D.Moved || p.Shifted || p.D.WobStart != int.MinValue) { p.Tr.position = p.T0; p.Tr.rotation = FxMath.RotZ(p.Rot0); }
             }
             catch { }
         }
@@ -443,6 +471,7 @@ internal static partial class PropSim
             Stills.Add(q);
             AddFurnished(q, fe);
         }
+        Pile();
         double tSolid = sw.Elapsed.TotalMilliseconds;
         Untie();
         double tUntie = sw.Elapsed.TotalMilliseconds;
@@ -667,6 +696,8 @@ internal static partial class PropSim
         {
             p.Kind = Kind.Heavy;
             p.Col = col;
+            Vector2 co = col.offset;
+            p.ColX = co.x; p.ColY = co.y;
             p.F0 = p.Pivot0 = rect.center;
             InitHeavy(p, rect);
         }
@@ -691,6 +722,331 @@ internal static partial class PropSim
         q.Deep = fe.Deep;
         Furnished.Add(q);
         if (!q.Legs) Solids.Add(q);
+        q.Light = q.Kind == Kind.Heavy && fe.Floats;
+    }
+
+    // 重なって置かれた山 (FurnitureSplit の Lid / Rest) の載せ方を始めの状態から決める。
+    // 世界の座標は端末ごとに末尾が違いうるので、足元の箱と同じく 1/256 に丸めて 1/2048 ずらす
+    private static readonly List<(GameObject Go, Prop[] Of)> Inks = new();
+    private static void Pile()
+    {
+        Inks.Clear();
+        ShadeMake();
+        if (FurnitureSplit.Piles.Count == 0) return;
+        var byTr = new Dictionary<int, Prop>();
+        foreach (var p in Props)
+        {
+            if (p.Kind != Kind.Heavy || !p.Tr || !FurnitureSplit.Piles.TryGetValue(p.Tr.name, out var pile)) continue;
+            byTr[p.Tr.GetInstanceID()] = p;
+            p.Piled = true;
+            p.PileZ = pile.Z; p.PileY = pile.Y;
+            p.HomeX = p.A.Px; p.HomeY = p.A.Py;
+            if (FurnitureSplit.Lids.TryGetValue(p.Tr.name, out var lid))
+            {
+                p.Lidded = true;
+                p.LidX0 = At(lid.xMin, _org.x) - p.A.Px; p.LidX1 = At(lid.xMax, _org.x) - p.A.Px;
+                p.LidY0 = At(lid.yMin, _org.y) - p.A.Py; p.LidY1 = At(lid.yMax, _org.y) - p.A.Py;
+            }
+            if (FurnitureSplit.Rests.TryGetValue(p.Tr.name, out var rest))
+            {
+                p.Rests = true;
+                p.RestX = At(rest.x, _org.x) - p.A.Px; p.RestY = At(rest.y, _org.y) - p.A.Py;
+            }
+        }
+        foreach (var p in Heavies)
+        {
+            if (!p.Rests) continue;
+            p.A.Base = BaseAt(Auth, p, p.A);
+            p.D.Base = p.A.Base;
+            BaseLook(p);
+        }
+        foreach (var (go, of) in FurnitureSplit.Shadows)
+        {
+            var list = new List<Prop>();
+            foreach (var t in of) if (t && byTr.TryGetValue(t.GetInstanceID(), out var p)) list.Add(p);
+            if (go && list.Count == of.Length) Inks.Add((go, list.ToArray()));
+        }
+
+        static int At(float v, float org) => ToU(MathF.Round(v * 256f) / 256f + 1f / 2048f - org);
+    }
+
+    // 影のカメラ (視界の外の絵) は奥行きを見ず、近い絵から塗るので、重なった山では奥の物が手前を塗りつぶす。
+    // 影のカメラだけが写す層に同じ絵を置き、奥から順の番号を付ける (普段のカメラには写らないので、クルーとの前後は変わらない)
+    private const int ShadeLayer = 10, ShadeStep = 32;
+    private const string ShadeName = "MrpShade";
+    private static readonly List<(Prop P, SpriteRenderer Src, SpriteRenderer Copy, int At, bool Live)> Shades = new();
+    private static readonly List<Prop> ShadeOf = new();
+    private static void ShadeMake()
+    {
+        Shades.Clear();
+        ShadeOf.Clear();
+        if (FurnitureSplit.Layered.Count == 0) return;
+        foreach (var p in Props)
+        {
+            if (p.Lift != null || !p.Tr || !FurnitureSplit.Layered.Contains(p.Tr.name)) continue;
+            ShadeOf.Add(p);
+            var srs = new List<(SpriteRenderer Sr, float Z)>();
+            foreach (var sr in p.Tr.GetComponentsInChildren<SpriteRenderer>(true))
+                if (sr && sr.sprite && !sr.name.StartsWith("Mrp", StringComparison.Ordinal)) srs.Add((sr, sr.transform.position.z));
+            // 上に載った飾りや小物 (子ではない) も、写しに塗りつぶされないように一緒に写す
+            if (p.Riders != null)
+                foreach (var r in p.Riders)
+                    if (r.Tr) foreach (var sr in r.Tr.GetComponentsInChildren<SpriteRenderer>(true))
+                        if (sr && sr.sprite && !sr.name.StartsWith("Mrp", StringComparison.Ordinal)) srs.Add((sr, sr.transform.position.z));
+            srs.Sort((a, b) => b.Z.CompareTo(a.Z));
+            for (int i = 0; i < srs.Count && i < ShadeStep; i++)
+            {
+                var src = srs[i].Sr;
+                var go = new GameObject(ShadeName) { layer = ShadeLayer };
+                go.transform.SetParent(src.transform, false);
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = src.sprite;
+                sr.sharedMaterial = src.sharedMaterial;
+                sr.color = src.color;
+                sr.flipX = src.flipX; sr.flipY = src.flipY;
+                // 分けた時に作った絵のほか (端末・転がる箱) は、絵や出し入れが変わる
+                bool live = src.transform != p.Tr && !src.name.StartsWith(p.Tr.name, StringComparison.Ordinal);
+                Shades.Add((p, src, sr, i, live));
+            }
+        }
+        ShadeSort();
+    }
+
+    private static void ShadeSort()
+    {
+        if (ShadeOf.Count == 0) return;
+        foreach (var p in ShadeOf) if (p.Tr) p.ShadeZ = p.Tr.position.z;
+        ShadeOf.Sort((a, b) => a.ShadeZ != b.ShadeZ ? b.ShadeZ.CompareTo(a.ShadeZ) : a.Index.CompareTo(b.Index));
+        foreach (var p in ShadeOf)
+        {
+            // 写しは壁や扉より手前に塗られるので、ほかの物と重なっている間だけ出す (1 つだけの時は元の絵で足りる)
+            bool over = false;
+            foreach (var q in ShadeOf)
+            {
+                if (q == p) continue;
+                int far = (p.SizeU + q.SizeU) / 2;
+                if (Math.Abs(p.D.Px - q.D.Px) < far && Math.Abs(p.D.Py - q.D.Py) < far) { over = true; break; }
+            }
+            if (over == p.ShadeOn) continue;
+            p.ShadeOn = over;
+            foreach (var (of, _, copy, _, _) in Shades) if (of == p && copy) copy.gameObject.SetActive(over);
+        }
+        bool changed = false;
+        for (int i = 0; i < ShadeOf.Count; i++) if (ShadeOf[i].ShadeRank != i + 1) { ShadeOf[i].ShadeRank = i + 1; changed = true; }
+        if (!changed) return;
+        foreach (var (p, _, copy, at, _) in Shades) if (copy) copy.sortingOrder = p.ShadeRank * ShadeStep + at;
+    }
+
+    // 端末と転がる箱の絵の替わりを写す (0.1 秒ごと)
+    private static long _shadeMs;
+    private static void ShadeSync()
+    {
+        if (Shades.Count == 0) return;
+        long ms = Environment.TickCount64;
+        if (ms < _shadeMs) return;
+        _shadeMs = ms + 100;
+        foreach (var (_, src, copy, _, live) in Shades)
+        {
+            if (!live || !src || !copy) continue;
+            if (copy.enabled != src.enabled) copy.enabled = src.enabled;
+            var sp = src.sprite;
+            if (copy.sprite != sp) copy.sprite = sp;
+        }
+    }
+
+    // 触れている点の下に上の面のある家具 (番号 + 1・無ければ 0)
+    private static int BaseAt(World w, Prop p, St st)
+    {
+        int x = st.Px + p.RestX, y = st.Py + p.RestY;
+        foreach (var q in Heavies)
+        {
+            if (!q.Lidded || q == p) continue;
+            var qs = w.S(q);
+            int dx = x - qs.Px, dy = y - qs.Py;
+            if (!qs.Gone && dx >= q.LidX0 && dx <= q.LidX1 && dy >= q.LidY0 && dy <= q.LidY1) return q.Index + 1;
+        }
+        return 0;
+    }
+
+    // 家具が (dx, dy) 動いて da (1/16 度) 回った: 上に載っている物も一緒に運ぶ
+    private static void Carry(World w, Prop p, St st, int dx, int dy, int da)
+    {
+        if (dx == 0 && dy == 0 && da == 0) return;
+        foreach (var q in Heavies)
+        {
+            var qs = w.S(q);
+            if (qs.Base != p.Index + 1) continue;
+            // 小さな角度なので、真ん中のまわりの回りは 1 次で足す (1144 = 1/16 度のラジアン × 2^20)
+            long rx = qs.Px + dx - st.Px, ry = qs.Py + dy - st.Py;
+            int nx = qs.Px + dx - (int)(ry * da * 1144 / (1 << 20)), ny = qs.Py + dy + (int)(rx * da * 1144 / (1 << 20));
+            // 壁に当たる向きへは運ばれない (下の家具だけが動く)
+            if (!Blocked(q, nx, ny)) { qs.Px = nx; qs.Py = ny; }
+            else if (!Blocked(q, nx, qs.Py)) qs.Px = nx;
+            else if (!Blocked(q, qs.Px, ny)) qs.Py = ny;
+            qs.Ang += da; qs.Tip += da;
+            qs.Moved = true;
+        }
+    }
+
+    // 上の面から外れたら床 (か水面) へ落ち始める。別の家具の上へ移ったらそのまま載る
+    private static void LeaveBase(World w, Prop p, St st)
+    {
+        int now = BaseAt(w, p, st), was = st.Base;
+        if (now == was) return;
+        st.Base = now;
+        if (now != 0) return;
+        var b = Props[was - 1];
+        var bs = w.S(b);
+        int rx = st.Px + p.RestX - bs.Px, h = 0;
+        if (WaterSim.Running && AroundFlow(b, bs, out int d, out _, out _)) h = d;
+        int face = Math.Max(0, b.LidY0 - (b.FootOy - b.FootHy)); // 前面の高さ (絵の上)
+        st.Fall = (int)((long)face * Math.Max(0, b.Top - h) / Math.Max(1, b.Top));
+        st.FallX = rx < b.LidX0 ? -1 : rx > b.LidX1 ? 1 : 0;
+    }
+
+    // 載っている面の上に、浮くだけの水がある
+    private static bool AfloatOn(Prop p, int x, int y)
+    {
+        int c = _cellU * WaterSim.Sub;
+        return WaterSim.Running && WaterSim.FlowCell((x + p.RestX) / c, (y + p.RestY) / c, out int h, out _, out _) && h >= FloatLight;
+    }
+
+    // 奥の縁からは落とさない (床へ落ちると家具の裏に隠れて見えなくなる)。別の家具の上へ移る時と、水面に浮いている時は通す
+    private static bool BackLip(Prop p, St st, World w, int x, int y)
+    {
+        var b = Props[st.Base - 1];
+        if (y + p.RestY - w.S(b).Py <= b.LidY1 || AfloatOn(p, x, y)) return false;
+        int px = st.Px, py = st.Py;
+        st.Px = x; st.Py = y;
+        bool other = BaseAt(w, p, st) != 0;
+        st.Px = px; st.Py = py;
+        return !other;
+    }
+
+    private static void FallOne(World w, Prop p, St st)
+    {
+        int d = Math.Min(st.Fall, FallStep);
+        st.Fall -= d;
+        // 落ちてきた家具とは重なっているので、壁と床の物だけを見る
+        if (Blocked(p, st.Px, st.Py - d) || OnFloorThing(w, p, st, st.Px, st.Py - d)) st.Fall = 0;
+        else st.Py -= d;
+        if (st.FallX != 0)
+        {
+            // 横の縁: 家具にも、先に落ちた箱にも重ならない所まで外へ出る。壁で出られなければ、箱の上から手前へ滑り下りる (2)
+            bool crate = OnCrate(w, p, st);
+            if (st.FallX == 2)
+            {
+                if (!crate || Blocked(p, st.Px, st.Py - FallOut)) st.FallX = 0;
+                else { st.Py -= FallOut; st.Fall = Math.Max(1, st.Fall); }
+            }
+            else if (!crate && !InLidded(w, p, st)) st.FallX = 0;
+            else if (Blocked(p, st.Px + st.FallX * FallOut, st.Py)) { st.FallX = crate ? 2 : 0; if (crate) st.Fall = Math.Max(1, st.Fall); }
+            else { st.Px += st.FallX * FallOut; st.Fall = Math.Max(1, st.Fall); }
+        }
+        if (st.Fall > 0 || !w.Display || w.Step <= _heardThrough) return;
+        Bump(p, st, w, BumpFull, false);
+        WaterWaves.Dent(_org.x + st.Px / (float)Unit, _org.y + (st.Py - p.FootHy) / (float)Unit, 0.06f, 0.22f);
+    }
+
+    // 床に立っている物 (コンテナを除く) に、今より深くめり込む
+    private static bool OnFloorThing(World w, Prop p, St st, int x, int y)
+    {
+        foreach (var q in Heavies)
+        {
+            if (q == p || q.Lidded) continue;
+            var qs = w.S(q);
+            if (qs.Base != 0) continue;
+            int pen = Pen(p, q, x - qs.Px, y - qs.Py);
+            if (pen > 0 && pen > Pen(p, q, st.Px - qs.Px, st.Py - qs.Py)) return true;
+        }
+        return false;
+    }
+
+    // 床の箱に深く重なっている
+    private const int CrateLap = 160;
+    private static bool OnCrate(World w, Prop p, St st)
+    {
+        foreach (var q in Heavies)
+            if (q != p && !q.Lidded && w.S(q).Base == 0 && Pen(p, q, st.Px - w.S(q).Px, st.Py - w.S(q).Py) > CrateLap) return true;
+        return false;
+    }
+
+    private static bool InLidded(World w, Prop p, St st)
+    {
+        foreach (var q in Heavies)
+            if (q.Lidded && Pen(p, q, st.Px - w.S(q).Px, st.Py - w.S(q).Py) > 0) return true;
+        return false;
+    }
+
+    // 載っている間は、下の家具の当たり判定で足りる (上の箱の絵は家具の奥の床まで被さっているので、当たりを残すと奥を歩けない)
+    private static void BaseLook(Prop p)
+    {
+        bool off = p.D.Base != 0;
+        if (off == p.ColOff || !p.Col) return;
+        p.ColOff = off;
+        p.Col.enabled = !off;
+    }
+
+    // 浮いている箱は水面と一緒に上がる (足元の深さが Draft を超えた分)。足元と当たり判定は床のまま
+    private static bool RaiseTo(Prop p, float dt)
+    {
+        var st = p.D;
+        int h;
+        bool wet = st.Base != 0
+            ? WaterSim.FlowCell((st.Px + p.RestX) / _cellU / WaterSim.Sub, (st.Py + p.RestY) / _cellU / WaterSim.Sub, out h, out _, out _)
+            : AroundFlow(p, st, out h, out _, out _);
+        float want = wet && WaterSim.Running ? FxMath.Max(0f, h / (float)WaterSim.Full - Draft) * FloatRise : 0f;
+        float was = p.Raise, to = was + (want - was) * FxMath.Min(1f, dt * 4f);
+        if (FxMath.Abs(to - want) < 0.002f) to = want;
+        if (to == was) return false;
+        p.Raise = to;
+        return true;
+    }
+
+    private static long _raiseMs;
+    private static void RaiseAll(float t)
+    {
+        long ms = Environment.TickCount64;
+        float dt = FxMath.Min(0.1f, (ms - _raiseMs) / 1000f);
+        _raiseMs = ms;
+        if (Roles.RewindPlayback.Active) return;
+        foreach (var p in Heavies)
+            if (p.Light && p.Lift == null && p.Tr && RaiseTo(p, dt) && !p.D.Active)
+            {
+                p.Shifted = true;
+                DrawHeavy(p, t);
+                FrontFollow(p, false, Disp.Step);
+            }
+    }
+
+    // 描き込まれた影とにじみは、関わる家具がどれも同じだけ動いている (並びが元のまま) 間だけ見せる
+    private static void InkLook()
+    {
+        ShadeSort();
+        foreach (var (go, of) in Inks)
+        {
+            if (!go) continue;
+            bool same = true;
+            var a = of[0];
+            for (int i = 1; i < of.Length && same; i++)
+            {
+                var b = of[i];
+                same = Math.Abs(b.D.Px - b.HomeX - a.D.Px + a.HomeX) < 12 && Math.Abs(b.D.Py - b.HomeY - a.D.Py + a.HomeY) < 12 && a.D.Ang == b.D.Ang && FxMath.Abs(a.Raise - b.Raise) < 0.012f;
+            }
+            if (go.activeSelf == same) continue;
+            go.SetActive(same);
+            // 影の絵が抜いていた所を、水面の写しの抜き型から戻す
+            foreach (var q in of) MaskDirty(q);
+        }
+    }
+
+    // 山の 1 つの前後 (足元の下の縁が低いほど手前)。載っている物は下の家具のすぐ手前
+    private const float BaseLift = 0.0002f;
+    private static float PileDepth(Prop p, float cy)
+    {
+        // 載っている物は、下の家具の今の足元から同じ式で出す (描く順に関わらず下の家具より手前になる)
+        if (p.D.Base != 0) { var b = Props[p.D.Base - 1]; return PileDepth(b, _org.y + b.D.Py / (float)Unit) - BaseLift; }
+        return p.PileZ + (cy + (p.FootOy - p.FootHy) / (float)Unit - p.PileY) / 1000f;
     }
 
     // 足元の箱を持たない物 (当たり判定の無い動く物・動かない家具の絵): 当たり判定があればその範囲、
@@ -745,10 +1101,12 @@ internal static partial class PropSim
     {
         if (Blocked(p, x, y)) return true;
         if (p.Kind != Kind.Heavy) return false;
+        if (st.Base != 0 && BackLip(p, st, w, x, y)) return true;
         foreach (var q in Heavies)
         {
             if (q == p) continue;
             var qs = w.S(q);
+            if ((st.Base != 0) != (qs.Base != 0)) continue; // 載っている物は床の物の上を通る
             int pen = Pen(p, q, x - qs.Px, y - qs.Py);
             if (pen > 0 && pen > Pen(p, q, st.Px - qs.Px, st.Py - qs.Py)) { _hitHeavy = true; return true; }
         }
@@ -808,16 +1166,25 @@ internal static partial class PropSim
         }
         if (Decompression.Pulling) Pull(w);
         else if (WaterSim.Running) Sweep(w);
+        if (w.Display)
+            foreach (var p in Heavies)
+            {
+                if (p.D.Base == 0 && !p.Lidded) continue;
+                p.Ox = p.D.Px; p.Oy = p.D.Py; p.OAng = p.D.Ang; // 運ばれる分も補間に入るように、動かす前の姿を先に覚える
+            }
         int links = PortalLinks.Count == 0 ? 0 : PortalLinks.OpenAt(w.Step, Links);
         for (int i = w.Act.Count - 1; i >= 0; i--)
         {
             var p = w.Act[i];
             var st = w.S(p);
-            if (w.Display) { p.Ox = st.Px; p.Oy = st.Py; p.OAng = st.Ang; Trace(p, st); }
+            if (w.Display) { if (st.Base == 0) { p.Ox = st.Px; p.Oy = st.Py; p.OAng = st.Ang; } Trace(p, st); }
+            int x0 = st.Px, y0 = st.Py, a0 = st.Ang;
             Move(p, st, w);
+            if (st.Base != 0 && (st.Px != x0 || st.Py != y0)) LeaveBase(w, p, st);
+            if (p.Lidded) Carry(w, p, st, st.Px - x0, st.Py - y0, st.Ang - a0);
             if (links > 0) Portal(p, st, w, links);
             if (w.Display) Trace(p, st);
-            bool done = st.Vx == 0 && st.Vy == 0 && st.Spin == 0 && st.Ang == st.Tip;
+            bool done = st.Vx == 0 && st.Vy == 0 && st.Spin == 0 && st.Ang == st.Tip && st.Fall == 0;
             // 前後の z は部屋の絵を全部見るので 4 刻みに 1 回と止まった時だけ (見た目だけ)
             if (w.Display && p.Kind != Kind.Heavy && (done || (w.Step & 3) == 0)) p.Z = SortZ(_org.x + st.Px / (float)Unit, _org.y + st.Py / (float)Unit);
             if (!done)
@@ -837,6 +1204,8 @@ internal static partial class PropSim
     {
         p.Ox = st.Px; p.Oy = st.Py; p.OAng = st.Ang; Draw(p, 1f);
         FrontSettled(p);
+        if (p.Lidded)
+            foreach (var q in Heavies) if (q.D.Base == p.Index + 1 && !q.D.Active && q.D.Moved) ShowStopped(q, q.D);
         if (p.Kind == Kind.Heavy)
         {
             // 水の型抜きと、影の中の焼いた絵 (元の場所と止まった所) を作り直す (自分の絵を持つ家具は水の型抜きに入らないが同じ扱い)。
@@ -1023,7 +1392,8 @@ internal static partial class PropSim
     private static void Foot(Prop p, int cw, out int x0, out int y0, out int x1, out int y1, out int top)
     {
         x0 = y0 = 0; x1 = y1 = -1;
-        if (!FootBox(p, p.A, out int cx, out int cy, out int hx, out int hy, out top)) return;
+        top = 0;
+        if (p.A.Base != 0 || !FootBox(p, p.A, out int cx, out int cy, out int hx, out int hy, out top)) return;
         int half = cw / 2;
         x0 = CeilDiv(cx - hx - half, cw); x1 = FloorDiv(cx + hx - half, cw);
         y0 = CeilDiv(cy - hy - half, cw); y1 = FloorDiv(cy + hy - half, cw);
@@ -1078,17 +1448,25 @@ internal static partial class PropSim
             if ((p.Perch || p.Planted) && Math.Abs(st.Px - p.A0x) + Math.Abs(st.Py - p.A0y) < PerchMove) continue;
             if (!heavy && (WaterSim.UnderProp(sx / WaterSim.Sub, sy / WaterSim.Sub) || OnFurniture(w, st))) continue;
             int h, fx, fy;
-            if (heavy ? !AroundFlow(p, st, out h, out fx, out fy) : !WaterSim.FlowCell(sx / WaterSim.Sub, sy / WaterSim.Sub, out h, out fx, out fy)) continue;
+            bool light = p.Light;
+            if (st.Base != 0 ? !WaterSim.FlowCell((st.Px + p.RestX) / _cellU / WaterSim.Sub, (st.Py + p.RestY) / _cellU / WaterSim.Sub, out h, out fx, out fy) : heavy ? !AroundFlow(p, st, out h, out fx, out fy) : !WaterSim.FlowCell(sx / WaterSim.Sub, sy / WaterSim.Sub, out h, out fx, out fy)) continue;
             bool small = p.Kind == Kind.Small;
-            if (h < (heavy ? FloatHeavy : small ? FloatSmall : FloatMedium)) continue;
-            int mul = heavy ? SweepHeavy : small ? SweepSmall : SweepMedium;
+            if (h < (light ? FloatLight : heavy ? FloatHeavy : small ? FloatSmall : FloatMedium)) continue;
+            int mul = light ? SweepLight : heavy ? SweepHeavy : small ? SweepSmall : SweepMedium;
             int tx = fx * mul / 256, ty = fy * mul / 256;
-            if (heavy && (Math.Abs(tx) + Math.Abs(ty) < HeavySweepStart || NearDoor(p, st))) continue;
+            if (heavy && ((!light && Math.Abs(tx) + Math.Abs(ty) < HeavySweepStart) || NearDoor(p, st))) continue;
+            if (Math.Abs(tx) + Math.Abs(ty) < SweepStill) continue;
             if (!st.Active)
             {
-                if (Math.Abs(tx) + Math.Abs(ty) < (heavy ? HeavySweepStart : PullStart) || w.Act.Count >= MaxActive) continue;
+                if (Math.Abs(tx) + Math.Abs(ty) < (heavy && !light ? HeavySweepStart : PullStart) || w.Act.Count >= MaxActive) continue;
                 st.Active = true;
                 w.Act.Add(p);
+                if (light)
+                {
+                    if (st.Rng == 0) st.Rng = 0x9E3779B9u ^ (uint)i * 40503u;
+                    int tw = (int)(Next(st) % (uint)(DriftTwist * 2 + 1)) - DriftTwist;
+                    st.Tip = Math.Clamp(st.Tip + tw, -HeavyTwist, HeavyTwist);
+                }
             }
             if (st.Rng == 0) st.Rng = 0x9E3779B9u ^ (uint)i * 40503u;
             st.Vx += (tx - st.Vx) / SweepEase;
@@ -1270,6 +1648,7 @@ internal static partial class PropSim
         int b = Decompression.MouthOf(sx, sy, out int w256);
         if (b < 0) return;
         st.Vx = 0; st.Vy = 0; st.Spin = 0;
+        st.Base = 0; st.Fall = 0; st.FallX = 0; // 口に着いた物は載っていない
         if (p.Kind == Kind.Small) st.Tip = st.Ang;
         if ((long)p.SizeU * 256 > (long)w256 * Unit)
         {
@@ -1333,8 +1712,10 @@ internal static partial class PropSim
         else if (st.Ang != st.Tip)
         {
             int d = st.Tip - st.Ang;
-            st.Ang += Math.Abs(d) <= TipSpeed ? d : Math.Sign(d) * TipSpeed;
+            int turn = p.Light && (st.Pulled || Math.Abs(st.Vx) + Math.Abs(st.Vy) < BumpMin) ? 6 : TipSpeed; // 浮いている物はゆっくり回る (約 11 度/秒)
+            st.Ang += Math.Abs(d) <= turn ? d : Math.Sign(d) * turn;
         }
+        if (st.Fall > 0) FallOne(w, p, st);
         st.Pulled = false; // 次の刻みも引かれるなら Pull がまた立てる (流れが止まったら摩擦が戻る)
     }
 
@@ -1389,6 +1770,7 @@ internal static partial class PropSim
     {
         if (p.Kind == Kind.Heavy) { DrawHeavy(p, t); return; }
         if (!p.Tr) return;
+        if (p.ShadeRank != 0) _inkDirty = true;
         var st = p.D;
         if (st.Gone != p.Hidden)
         {
@@ -1428,13 +1810,23 @@ internal static partial class PropSim
     private static void DrawHeavy(Prop p, float t)
     {
         var st = p.D;
-        if (!st.Moved) return;
+        if (p.Piled) BaseLook(p);
+        if (p.ShadeRank != 0) _inkDirty = true;
+        if (!st.Moved && !(p.Shifted && p.Lift == null)) return;
+        p.Shifted = st.Moved;
         if (p.Lift != null && !FurnitureLift.Ensure(p.Lift)) return;
         float x = p.Ox + (st.Px - p.Ox) * t, y = p.Oy + (st.Py - p.Oy) * t;
         float ang = (p.OAng + (st.Ang - p.OAng) * t) / 16f;
         float cx = _org.x + x / Unit, cy = _org.y + y / Unit;
         PushWater(p, cx, cy, FxMath.Clamp((p.Hx + p.Hy) * (0.5f / Unit), 0.15f, 0.45f));
-        if (st.Rattle)
+        if (st.Rattle && p.Light && !Decompression.Pulling)
+        {
+            // 浮いている箱はゆっくり上下に揺れて傾く (見た目だけ)
+            float tt = (Environment.TickCount64 & 0xFFFFF) / 1000f + p.Index * 1.7f;
+            cy += FxMath.Sin(tt * 2.6f) * BobMove;
+            ang += FxMath.Sin(tt * 1.9f + 1.1f) * BobTurn;
+        }
+        else if (st.Rattle)
         {
             // 流れに引かれている家具はガタガタ震える (見た目だけ・確定の位置は変えない)
             float tt = (Environment.TickCount64 & 0xFFFFF) / 1000f + p.Pivot0.x;
@@ -1447,9 +1839,17 @@ internal static partial class PropSim
         {
             // 自分の絵を持つ家具: 当たり判定の範囲の真ん中を軸に絵を回して動かす (当たり判定も一緒に動く)
             var o = FxMath.RotateZ(ang, p.T0.x - p.Pivot0.x, p.T0.y - p.Pivot0.y);
-            p.Tr.position = FxMath.V3(cx + o.x, cy + o.y, p.Z);
+            p.Tr.position = FxMath.V3(cx + o.x, cy + o.y + p.Raise, p.Piled ? PileDepth(p, cy) : p.Z);
             p.Tr.rotation = FxMath.RotZ(p.Rot0 + MapFlip.Turn(ang));
+            if (p.Col && FxMath.Abs(p.Raise - p.RaiseCol) > 0.04f || p.Raise == 0f && p.RaiseCol != 0f)
+            {
+                p.RaiseCol = p.Raise;
+                float sy = p.Col.transform.lossyScale.y;
+                if (sy != 0f) p.Col.offset = FxMath.V2(p.ColX, p.ColY - p.Raise / sy);
+            }
         }
+        if (p.Lidded)
+            foreach (var q in Heavies) if (q.D.Base == p.Index + 1 && !q.D.Active) DrawHeavy(q, t);
         if (p.Riders == null) return;
         foreach (var q in p.Riders)
         {
@@ -1479,6 +1879,7 @@ internal static partial class PropSim
     private static void TickCore()
     {
         if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Reset(); _failed = false; }
+        ShadeSync();
         if (!_running || TerrainPark.Waiting) return;
         if (Settled.Count > 0)
         {
@@ -1507,8 +1908,13 @@ internal static partial class PropSim
             }
         }
         _heardThrough = Disp.Step - 1;
-        if (Disp.Act.Count == 0 && Disp.Wob.Count == 0) return;
         float t = Disp.Step < now ? 1f : GameClock.Frac;
+        RaiseAll(t);
+        if (Disp.Act.Count == 0 && Disp.Wob.Count == 0)
+        {
+            if (_inkDirty) { _inkDirty = false; InkLook(); }
+            return;
+        }
         for (int i = 0; i < Disp.Act.Count; i++) Draw(Disp.Act[i], t);
         for (int i = Disp.Wob.Count - 1; i >= 0; i--)
         {
@@ -1523,10 +1929,17 @@ internal static partial class PropSim
             }
             if (!p.D.Active) Draw(p, t);
         }
+        if (_inkDirty) { _inkDirty = false; InkLook(); }
     }
+
+    private static bool _inkDirty;
 
     internal static void Reset()
     {
+        Inks.Clear();
+        Shades.Clear();
+        ShadeOf.Clear();
+        _inkDirty = false;
         _ready = false;
         _running = false;
         SunkClear();
@@ -1562,7 +1975,7 @@ internal static partial class PropSim
             var a = Props[i].A;
             if (!a.Moved) continue;
             uint v = (uint)i * 0x9E3779B1u ^ (uint)a.Px * 0x85EBCA77u ^ (uint)a.Py * 0xC2B2AE3Du ^ (uint)a.Ang * 0x27D4EB2Fu
-                ^ (a.Gone ? 0x165667B1u : 0u) ^ (a.Stuck ? 0xD3A2646Cu : 0u);
+                ^ (uint)a.Base * 0x9E3779B9u ^ (a.Gone ? 0x165667B1u : 0u) ^ (a.Stuck ? 0xD3A2646Cu : 0u);
             v ^= v >> 15; v *= 0xC2B2AE3Du; v ^= v >> 13;
             acc += v;
         }
@@ -1643,7 +2056,7 @@ internal static partial class PropSim
             }
             if (args.Trim() == "list")
                 foreach (var p in Props)
-                    reply($"PROP {p.Name} {p.Kind} foot={TestBridge.F(_org.x + p.A.Px / (float)Unit)},{TestBridge.F(_org.y + p.A.Py / (float)Unit)} ang={p.A.Ang / 16} moved={p.A.Moved} size={p.SizeU / (float)Unit:0.00}{(p.A.Gone ? " gone" : "")}{(p.A.Stuck ? " stuck" : "")}{(p.Perch ? " perch" : "")}{(p.Planted ? " planted" : "")}");
+                    reply($"PROP {p.Name} {p.Kind} foot={TestBridge.F(_org.x + p.A.Px / (float)Unit)},{TestBridge.F(_org.y + p.A.Py / (float)Unit)} ang={p.A.Ang / 16} moved={p.A.Moved} size={p.SizeU / (float)Unit:0.00}{(p.A.Gone ? " gone" : "")}{(p.A.Stuck ? " stuck" : "")}{(p.Perch ? " perch" : "")}{(p.Planted ? " planted" : "")}{(p.Tr ? $" z={p.Tr.position.z:0.00000}" : "")}{(p.Light ? " light" : "")}{(p.A.Base != 0 ? " on=" + Props[p.A.Base - 1].Name : "")}");
             reply($"OK props n={Props.Count} small={s} medium={m} fixed={f} moved={moved} active={Auth.Act.Count}/{Disp.Act.Count} wobbling={Disp.Wob.Count} kicks={Kicks} swept={Swept} step={Auth.Step}/{Disp.Step} late={Late} shownDiff={diff} lost={Lost} plugs={Plugs} digest={Digest():x8} bumps={Bumps} lastBump={LastBump} follow={FollowN}/{FollowTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0.0}ms");
         });
     }

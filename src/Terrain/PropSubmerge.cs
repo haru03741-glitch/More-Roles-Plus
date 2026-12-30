@@ -63,7 +63,7 @@ internal static partial class PropSim
         for (int i = 0; i < n; i++)
         {
             var q = Furnished[i];
-            if (q.Lift != null || !q.Tr) continue;
+            if (q.Lift != null || !q.Tr || q.Piled) continue; // 重なった山の前後は PileDepth が決める
             var sr = q.Tr.GetComponent<SpriteRenderer>();
             if (!sr || !sr.sprite) continue;
             var b = sr.bounds;
@@ -346,11 +346,18 @@ internal static partial class PropSim
             var sup = SupportOf(p);
             if (sup == null) return false; // 載っている家具が分からない物は従来どおり沈めない
             around = SupportOver(sup);
+            if (p.Light) around = Math.Min(around, Draft); // 浮くので水際は上がらない
             over = around - top / (float)WaterSim.Full;
             return around >= SunkShow || over > SunkTopWet;
         }
         around = Math.Max(WaterSim.CurrentAt(FxMath.V2(x, by - SunkProbe), out _, out _),
             Math.Max(WaterSim.CurrentAt(FxMath.V2(x - wx - SunkProbe, y), out _, out _), WaterSim.CurrentAt(FxMath.V2(x + wx + SunkProbe, y), out _, out _)));
+        if (p.Light && p.Lift == null && around > Draft)
+        {
+            // 浮いている箱は水面と一緒に持ち上がるので、水際は沈んでいる高さのまま (上は濡れない)
+            around = Draft;
+            return true;
+        }
         // 中の詰まった家具の上の升の水は天板の上の水。脚のある家具は下を通る水が天板を越えた分
         float mid = WaterSim.CurrentAt(FxMath.V2(x, y), out _, out _);
         over = p.Legs ? Math.Max(around, mid) - top / (float)WaterSim.Full : mid;
@@ -358,7 +365,7 @@ internal static partial class PropSim
     }
 
     // 机の上に載ったまま動いていない物
-    private static bool PerchedStill(Prop p) => p.Perch && Math.Abs(p.D.Px - p.A0x) + Math.Abs(p.D.Py - p.A0y) < PerchMove;
+    private static bool PerchedStill(Prop p) => p.D.Base != 0 || p.Perch && Math.Abs(p.D.Px - p.A0x) + Math.Abs(p.D.Py - p.A0y) < PerchMove;
 
     // 影の中は載っている机の水面の板が物の上まで覆うので、物自身の写しは出さない (二重にかぶる)
     private static bool UnderSupportPlate(Prop p)
@@ -378,6 +385,7 @@ internal static partial class PropSim
     // 載っている家具 (動かない物の足元に載っている間だけ。1 回探して持つ)
     private static Prop SupportOf(Prop p)
     {
+        if (p.D.Base != 0) return Props[p.D.Base - 1];
         if (!p.SupportTried)
         {
             p.SupportTried = true;
@@ -745,7 +753,7 @@ internal static partial class PropSim
         foreach (var p in list)
         {
             if (p.Lift != null || p.Hidden || !p.Tr) continue;
-            if (owner != null && p.Perch && PerchedStill(p) && SupportOf(p) == owner && SupportPlated(owner)) continue;
+            if (owner != null && PerchedStill(p) && SupportOf(p) == owner && SupportPlated(owner)) continue;
             if (p.Front == null) FrontOf(p);
             // 足元から絵の端まで (FrontR) で先に間引く (絵の範囲を引くのは本編の呼び出しなので、掛かりそうな物だけ)
             var c = p.FrontAt;
@@ -813,10 +821,18 @@ internal static partial class PropSim
             if (q.Sk == null || q.Front == null) continue;
             var c = q.FrontAt;
             float rr = p.FrontR + q.FrontR;
-            if (Near(was) || Near(at)) q.Sk.OccDirty = true;
+            if (Near(was) || Near(at)) MaskDirty(q);
 
             bool Near(Vector3 o) => (o.x - c.x) * (o.x - c.x) + (o.y - c.y) * (o.y - c.y) < rr * rr;
         }
+    }
+
+    // 水面の写しの抜き型 (家具の板と、子の絵の板) を作り直す
+    private static void MaskDirty(Prop q)
+    {
+        if (q.Sk == null) return;
+        q.Sk.OccDirty = true;
+        if (q.Sk.Kids != null) foreach (var k in q.Sk.Kids) if (k.S != null) k.S.OccDirty = true;
     }
 
     private static void SunkReport(bool force, Action<string> reply)
