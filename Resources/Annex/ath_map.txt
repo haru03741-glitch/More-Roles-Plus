@@ -1,0 +1,70 @@
+# _shared/art/athanasios-map/chizu_honpen.py が書く。手で直さない
+P town A 24 -29 -0.6 27.4 41.6
+P spa A 24 9.6 0.8 48.6 41.6
+P low L 22 -28.6 -0.6 46.6 41.3
+P guest L 32 9 -14.2 39.8 -1
+R Living town A 0 1 -27.1 15.6 -23.5 18.7 -25.3 17.15
+R Kids town A 0 1 -27.1 23.4 -23.5 26.5 -25.3 24.95
+R TeaRoom town A 0 1 -20.9 13.6 -17.3 16.7 -19.1 15.15
+R Arcade town A 0 1 -20.9 21.8 -17.3 24.9 -19.1 23.35
+R TeaHouse town A 0 1 -14.7 13.6 -11.1 16.7 -12.9 15.15
+R Counter town A 0 1 -14.7 21.8 -11.1 24.9 -12.9 23.35
+R Diner town A 0 1 1.1 13.6 5.1 16.7 3.1 15.15
+R Gifts town A 0 1 3.6 21.8 7.1 25.2 5.35 23.5
+R Med town A 0 1 10.9 5 16.9 8.9 13.9 6.95
+R Hearth town A 0 1 0.7 21.8 3.3 25.2 2 23.5
+R Banquet town A 1 1 -20.8 30.6 -10.6 36.2 -15.7 33.4
+R Moon town A 0 1 22.3 3.8 26 8.6 24.15 6.2
+R Lift town A 0 1 10.4 12.2 16.2 13.6 13.3 13.3
+R Men town A 0 1 -8.6 29.6 -0.6 33.9 -4.6 31.75
+R Women town A 0 1 0.4 29.6 8.4 33.9 4.4 31.75
+R Cave spa A 0 1 28.4 5.1 34.4 8 31.4 6.55
+R Inn spa A 0 1 30.5 28.6 34.1 31.7 32.3 30.15
+R Rest spa A 0 1 36.7 28.6 40.3 31.7 38.5 30.15
+R Steam spa A 0 1 42.7 28.6 46.3 31.7 44.5 30.15
+R Souvenir spa A 0 1 30.9 17.8 34.5 20.9 32.7 19.35
+R Soba spa A 0 1 36.9 17.8 40.5 20.9 38.7 19.35
+R Keeper spa A 0 1 42.9 17.8 46.5 20.9 44.7 19.35
+R Engine low L 1 1 -6.4 8 6.4 17 0 12.5
+R Boiler low L 0 1 -4 19.4 4 23.6 0 21.5
+R Furnace low L 0 1 -7 26 4 32 -1.5 29
+R Repair low L 0 1 -15.4 13.8 -10.8 17.4 -13.1 15.6
+R Electrical low L 0 1 -13.4 4.6 -8 8.8 -10.7 6.7
+R Tanks low L 0 1 -20.4 4.2 -15 8.8 -17.7 6.5
+R Security low L 0 1 -26.4 13.6 -21.8 17.2 -24.1 15.4
+R Control low L 0 1 7.8 13.6 12.2 17.2 10 15.4
+R Cargo low L 0 1 10 20.4 18 25.4 14 22.9
+R Comms low L 0 1 9 4.2 14 8.4 11.5 6.3
+R Helm low L 0 1 0.2 0.7 8.4 5.2 4.3 2.95
+R Lobby low L 1 1 20 21 45 27 32.5 24
+R Buffet low L 1 1 23 7.4 43 15.4 33 11.4
+R Court low L 1 1 20.6 32.2 44.4 38.6 32.5 35.4
+R LiftHall guest L 0 1 10.2 -10.4 16.2 -6.8 13.2 -8.6
+R R301 guest L 0 1 17 -13 20.6 -10 18.8 -11.5
+R R302 guest L 0 1 21.2 -13 24.8 -10 23 -11.5
+R R303 guest L 0 1 28 -13 31.3 -10 29.65 -11.5
+R R304 guest L 0 1 31.9 -13 35.2 -10 33.55 -11.5
+R Linen guest L 0 1 11 -5.2 14.8 -2.2 12.9 -3.7
+R R305 guest L 0 1 16.4 -5.2 20.2 -2.2 18.3 -3.7
+R Suite guest L 0 1 21 -5.2 28 -2.2 24.5 -3.7
+R R307 guest L 0 1 28.8 -5.2 32.4 -2.2 30.6 -3.7
+R Lounge guest L 0 1 33.2 -5.2 38.6 -2.2 35.9 -3.7
+R Indoor town A 0 1 -8.6 35.4 10.4 40.4 0.9 37.9
+R SkyBath spa A 1 1 10.4 36.4 47.4 40.4 28.9 38.4
+R GrandBath spa A 1 1 10.4 26.2 28.4 33.2 19.4 29.7
+R Slope spa A 0 0 28.4 25 47.4 33.2 37.4 26.4
+R BathTown spa A 1 0 27.4 12.2 47.4 22.4 37.4 14.4
+R Falls spa A 0 0 27.4 2 47.4 9.4 41.2 5.4
+R Plaza town A 1 0 -21.8 9 9 29 -4.4 18.6
+R Guests guest L 2 0 24 -8 24 -8 24.5 -7.6
+K town -24.05 7.5 low -24.05 7.5
+K town -3.05 4.1 low -3.05 4.1
+K town 14.15 19.3 low 14.15 19.3
+K town 21.95 19.3 low 21.95 19.3
+K town -11.6 27.57 low -11.6 28.72
+K town 15.5 11.42 low 15.5 11.72
+K town -14.8 10.12 low -14.8 11.72
+K town 11.7 14.1 guest 11.7 -11.7
+K town 14.7 14.1 guest 14.7 -11.7
+K low 26.25 39.4 guest 26.25 -12.3
+K low 36.95 39.4 guest 36.95 -12.3

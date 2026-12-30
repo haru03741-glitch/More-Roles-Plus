@@ -29,21 +29,31 @@ internal static class MeetingMemo
     private static readonly Color PickBack = new(0f, 0f, 0f, 0.7f);
     private static readonly Color ClearTint = new(1f, 0.55f, 0.55f, 1f);
 
-    private sealed class Stroke
+    // 階の分かれた地図では、書いた時に見ていた階でだけ見せる
+    private abstract class Item
     {
+        public readonly int View = Maps.SkyMap.View;
+        public abstract GameObject Body { get; }
+        public bool Here => View == Maps.SkyMap.View;
+    }
+
+    private sealed class Stroke : Item
+    {
+        public override GameObject Body => Go;
         public readonly List<Vector2> Points = new();
         public GameObject Go;
     }
 
-    private sealed class Mark
+    private sealed class Mark : Item
     {
+        public override GameObject Body => Sr ? Sr.gameObject : null;
         public byte PlayerId;
         public Vector2 Pos;
         public SpriteRenderer Sr;
     }
 
     // 書いた物 (層の座標)。History は書いた順 (取り消しは最後から)
-    private static readonly List<object> History = new();
+    private static readonly List<Item> History = new();
     private static int _gen = -1;
 
     // 今の地図の上の物
@@ -66,7 +76,7 @@ internal static class MeetingMemo
     private static Drag _drag;
     private static Stroke _stroke;
     private static Mark _mark;
-    private static object _holdTarget;
+    private static Item _holdTarget;
     private static Vector2 _downAt;
     private static float _downTime;
     private static bool _moved;
@@ -262,10 +272,19 @@ internal static class MeetingMemo
 
     // ---- 描く ----
 
-    private static void Draw(object h)
+    // 見る階が替わった: ほかの階に書いた物を隠す
+    internal static void OnFloor()
+    {
+        ClosePicker();
+        _drag = Drag.None;
+        foreach (var h in History) if (h.Body) h.Body.SetActive(h.Here);
+    }
+
+    private static void Draw(Item h)
     {
         if (h is Mark m) m.Sr = NewIcon(_layer.transform, m.PlayerId, m.Pos, -0.2f, "MrpMemoMark");
         else if (h is Stroke s) DrawStroke(s);
+        if (h.Body && !h.Here) h.Body.SetActive(false);
     }
 
     private static void DrawStroke(Stroke s)
@@ -307,7 +326,7 @@ internal static class MeetingMemo
         return sr;
     }
 
-    private static void Remove(object h)
+    private static void Remove(Item h)
     {
         History.Remove(h);
         if (h is Mark m && m.Sr) Object.Destroy(m.Sr.gameObject);
@@ -317,7 +336,8 @@ internal static class MeetingMemo
     internal static void Undo()
     {
         ClosePicker();
-        if (History.Count > 0) Remove(History[^1]);
+        for (int i = History.Count - 1; i >= 0; i--)
+            if (History[i].Here) { Remove(History[i]); return; }
     }
 
     internal static void Clear()
@@ -435,11 +455,12 @@ internal static class MeetingMemo
     private static bool OverLayer() => UI.PointerHit.IsTop(_layerButton);
 
     // いちばん上に描いた物から: 印は中心の近さ・線は区間までの近さ
-    private static object HitTest(Vector2 p)
+    private static Item HitTest(Vector2 p)
     {
         for (int i = History.Count - 1; i >= 0; i--)
         {
             var h = History[i];
+            if (!h.Here) continue;
             if (h is Mark m)
             {
                 float dx = p.x - m.Pos.x, dy = p.y - m.Pos.y;

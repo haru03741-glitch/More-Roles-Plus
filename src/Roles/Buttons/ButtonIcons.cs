@@ -48,7 +48,7 @@ internal static class ButtonIcons
     }
 
     // Resources/<folder>/<name>.<ext> (PNG か JPEG) を読む (持ち続けるかは呼ぶ側が決める)
-    public static Sprite Decode(string folder, string name, float pixelsPerUnit, Vector2 pivot, string ext = "png", bool pack = false)
+    public static Sprite Decode(string folder, string name, float pixelsPerUnit, Vector2 pivot, string ext = "png", bool pack = false, bool mips = false)
     {
         string res = $"MoreRolesPlus.Resources.{folder}.{name}.{ext}";
         if (Fx.Preload.Take(res) is { } ready) return FromPixels(ready, name, pixelsPerUnit, pivot);
@@ -56,20 +56,20 @@ internal static class ButtonIcons
         if (s == null) { Plugin.Logger.LogError($"icon missing: {res}"); return null; }
         using var ms = new MemoryStream();
         s.CopyTo(ms);
-        var sp = FromBytes(ms.ToArray(), name, pixelsPerUnit, pivot, pack);
+        var sp = FromBytes(ms.ToArray(), name, pixelsPerUnit, pivot, pack, mips);
         if (!sp) Plugin.Logger.LogError($"icon decode failed: {name}");
         return sp;
     }
 
     // PNG か JPEG の中身から絵を作る (読めなければ null)
     // pack = GPU の圧縮形式で持つ (マップの床のような大きな絵。メモリが 1/4〜1/8。縦横が 4 の倍数の絵だけ)
-    public static Sprite FromBytes(byte[] bytes, string name, float pixelsPerUnit, Vector2 pivot, bool pack = false)
+    public static Sprite FromBytes(byte[] bytes, string name, float pixelsPerUnit, Vector2 pivot, bool pack = false, bool mips = false)
     {
         // (long) 必須: net10 (Android) では int が nint のポインタ受けコンストラクタに解決され、壊れた配列になる
         var data = new Il2CppStructArray<byte>((long)bytes.Length);
         // 1 バイトずつの添字は 1 回ごとに interop を通る (挿絵の大きな PNG で目立つ) ので中身へ直接写す
         System.Runtime.InteropServices.Marshal.Copy(bytes, 0, Il2Array.Data(data), bytes.Length);
-        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "MrpIcon_" + name, wrapMode = TextureWrapMode.Clamp };
+        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, mips) { name = "MrpIcon_" + name, wrapMode = TextureWrapMode.Clamp };
         // 読み込んだら CPU 側のピクセルは捨てる (描くだけなので要らない)
         if (!tex.LoadImage(data, !pack))
         {

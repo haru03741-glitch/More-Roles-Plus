@@ -27,7 +27,7 @@ internal static class AnnexPlaces
         Hangar => new Text("Place.Hangar"),
         Hall => new Text("Place.Hall"),
         Entry => new Text("Place.Entry"),
-        _ => null,
+        _ => Maps.SkyMap.NameOf(id),
     };
 
     // areas = 場所の範囲 (世界の座標・1 つ目が人数を数える範囲)。root が消えると一緒に消える
@@ -160,7 +160,7 @@ internal static class PlaceNamePatch
 {
     public static bool Prefix(SystemTypes room, ref string __result)
     {
-        if (room < AnnexPlaces.Hangar) return true;
+        if ((int)room < Maps.SkyMap.FirstPlace) return true;
         string name = AnnexPlaces.NameOf(room);
         if (name == null) return true;
         __result = name;
