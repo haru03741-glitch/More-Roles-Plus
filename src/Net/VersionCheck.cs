@@ -384,6 +384,13 @@ internal static class ForgetRoomOnExitPatch
     public static void Prefix() => VersionCheck.ForgetRoom();
 }
 
+// 回線が切れた時は ExitGame を通らない
+[HarmonyPatch(typeof(AmongUsClient), "OnDisconnected")]
+internal static class ForgetRoomOnLostPatch
+{
+    public static void Prefix() => VersionCheck.ForgetRoom();
+}
+
 [HarmonyPatch(typeof(AmongUsClient), "OnGameJoined")]
 internal static class ResetOnJoinPatch
 {

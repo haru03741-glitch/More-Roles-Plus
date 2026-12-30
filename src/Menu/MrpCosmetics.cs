@@ -1162,6 +1162,9 @@ internal static class MrpCosmeticsPatches
     [HarmonyPatch(typeof(AmongUsClient), nameof(AmongUsClient.ExitGame)), HarmonyPrefix]
     public static void Exit() => MrpCosmetics.OnExit();
 
+    [HarmonyPatch(typeof(AmongUsClient), "OnDisconnected"), HarmonyPrefix] // 回線が切れた時は ExitGame を通らない
+    public static void Lost() => MrpCosmetics.OnExit();
+
     [HarmonyPatch(typeof(AmongUsClient), nameof(AmongUsClient.OnPlayerLeft)), HarmonyPrefix]
     public static void Left([HarmonyArgument(0)] ClientData data) => MrpCosmetics.OnLeft(data);
 }

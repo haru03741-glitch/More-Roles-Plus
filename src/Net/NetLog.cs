@@ -39,6 +39,14 @@ internal static class NetLogPatches
         catch (Exception e) { Plugin.Logger.LogError($"net exit: {e.Message}"); }
     }
 
+    // 回線が切れた時は ExitGame を通らない
+    [HarmonyPatch(typeof(AmongUsClient), "OnDisconnected"), HarmonyPrefix]
+    public static void Lost(AmongUsClient __instance)
+    {
+        try { Plugin.Logger.LogInfo($"net lost: reason={__instance.LastDisconnectReason} text=[{__instance.LastCustomDisconnect?.Replace("\r\n", " ")}] {NetLog.Link()}"); }
+        catch (Exception e) { Plugin.Logger.LogError($"net lost: {e.Message}"); }
+    }
+
     [HarmonyPatch(typeof(AmongUsClient), nameof(AmongUsClient.OnPlayerLeft)), HarmonyPrefix]
     public static void Left([HarmonyArgument(0)] ClientData data, [HarmonyArgument(1)] DisconnectReasons reason)
     {
