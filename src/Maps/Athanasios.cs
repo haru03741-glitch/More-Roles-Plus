@@ -22,6 +22,7 @@ internal static class Athanasios
     internal const float FrontZ = 4.98f; // 床と湯の絵より手前・立っている物より奥 (波紋と濡れた足跡を置く所)
 
     private struct Stair { public bool AlongX; public float At, Lo, Hi; }
+    private struct Seam { public float X0, X1, From, To; } // 客室層への口: 元の階の線と客室層の線 (どちらも北へ越えると客室層)
 
     // 家 1 軒。外にいる間は、見る人から見て向こう側の縁だけが視界を止める (手前の正面と屋根は明るく見え、裏の通りは見えない)。
     // 中にいる間は、部屋の壁の線に替わる
@@ -43,6 +44,7 @@ internal static class Athanasios
     private static readonly List<Lot> Lots = new();
     private static int _inside = -1;
     private static readonly List<Stair> Stairs = new();
+    private static readonly List<Seam> Seams = new();
     private static readonly List<GameObject> Hidden = new();
     private static readonly List<Texture2D> Arts = new(); // 開いている間だけ持つ絵 (大きいので、閉じる時に捨てる)
     private static GameObject _root;
@@ -95,6 +97,7 @@ internal static class Athanasios
         foreach (var tex in Arts) if (tex) UnityEngine.Object.Destroy(tex);
         Arts.Clear();
         Stairs.Clear();
+        Seams.Clear();
         Lots.Clear();
         SkyBath.Clear();
         SkySound.Clear();
@@ -121,6 +124,7 @@ internal static class Athanasios
                 case "W": Edge(walls, a); break;
                 case "S": Edge(shade, a); break;
                 case "T": if (!park) Stairs.Add(new Stair { AlongX = a[1] == "x", At = F(a[2]), Lo = F(a[3]), Hi = F(a[4]) }); break;
+                case "U": if (!park) Seams.Add(new Seam { X0 = F(a[1]), X1 = F(a[2]), From = F(a[3]), To = F(a[4]) }); break;
                 case "E": if (!park) SkyLadders.Add(F(a[2]), F(a[3]), F(a[4]), F(a[5]), F(a[6])); break;
                 case "P": if (!park) _spawn = FxMath.V2(F(a[1]), F(a[2])); break;
                 case "b": if (!park) SkyMeeting.Set(F(a[1]), F(a[2]), F(a[3])); break;
@@ -323,6 +327,16 @@ internal static class Athanasios
         bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
         SkySound.Tick(_inside >= 0 && !Lots[_inside].Airy, !up, up && foot.x > SpaX && (foot.y > SpaY || foot.x > SpaX2));
         if (climbing) return;
+        foreach (var s in Seams)
+        {
+            if (foot.x < s.X0 - 0.1f || foot.x > s.X1 + 0.1f) continue;
+            float into = foot.y - s.From, back = s.To - foot.y;
+            bool enter = into > 0f && into < 1f;
+            if (!enter && !(back > 0f && back < 1f)) continue;
+            Shift(0f, enter ? s.To - s.From : s.From - s.To);
+            Crossings++;
+            return;
+        }
         float x = foot.x, y = foot.y - (up ? _upper : _lower);
         foreach (var s in Stairs)
         {
@@ -366,5 +380,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyLadders.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyLadders.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }
