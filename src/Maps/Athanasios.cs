@@ -81,6 +81,7 @@ internal static class Athanasios
         SkyMeeting.Begin(_root, ship);
         SkyDevices.Begin(_root, ship);
         SkyLadders.Begin(_root, ship, mat, Floor);
+        if (!park) SkyMap.Begin(_root, _upper, _lower, (_upper + _lower + _artH) * 0.5f);
         Floors.Clear();
         if (place) Place(_spawn);
         return true;
@@ -92,6 +93,7 @@ internal static class Athanasios
         SkyLadders.Clear();
         SkyMeeting.Clear();
         SkyDevices.Clear();
+        SkyMap.Clear(_root);
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null;
         foreach (var go in Hidden) if (go) go.SetActive(true);
@@ -317,8 +319,11 @@ internal static class Athanasios
     // FixedUpdate
     internal static void Tick()
     {
-        if (!_root) return;
-        if (!On) { Close(); return; }
+        if (!On)
+        {
+            if (_root is not null) Close(); // 試合が終わって先に消えた時も、残した物を片付ける
+            return;
+        }
         var lp = PlayerControl.LocalPlayer;
         if (!lp || Teleport.Pending) return;
         var foot = lp.GetTruePosition();

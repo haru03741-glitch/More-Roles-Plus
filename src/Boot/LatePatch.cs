@@ -16,7 +16,7 @@ internal static class LatePatch
     private static readonly HashSet<Type> InGameOnly = new()
     {
         typeof(PlayerControl), typeof(PlayerPhysics), typeof(MeetingHud), typeof(HudManager), typeof(ShipStatus), typeof(Vent),
-        typeof(LobbyBehaviour), typeof(MapBehaviour), typeof(EndGameManager), typeof(Console), typeof(VitalsPanel), typeof(UseButton),
+        typeof(LobbyBehaviour), typeof(MapBehaviour), typeof(MapTaskOverlay), typeof(EndGameManager), typeof(Console), typeof(VitalsPanel), typeof(UseButton),
         typeof(SystemConsole), typeof(Mushroom), typeof(MapConsole), typeof(LogicGameFlowNormal), typeof(KillButton), typeof(IntroCutscene),
         typeof(EmergencyMinigame), typeof(ZiplineConsole), typeof(SwitchSystem), typeof(SpawnInMinigame), typeof(ShapeshifterRole),
         typeof(ShapeshifterMinigame), typeof(SabotageSystemType), typeof(PlainDoor), typeof(NormalPlayerTask), typeof(MushroomWallDoor),
