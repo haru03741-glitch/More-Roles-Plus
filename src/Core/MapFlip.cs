@@ -9,6 +9,8 @@ public static class MapSettings
 {
     // ゲーム設定のタブのマップ選びの下 (マップのバリエーション) で選ぶ
     public static readonly BoolOpt Mirror = new("MapSettings.Mirror", false) { OffTab = true };
+    // スケルドの代わりに飛行船アサナシオス号で遊ぶ (マップの札で選ぶ)
+    public static readonly BoolOpt Athanasios = new("MapSettings.Athanasios", false) { OffTab = true };
 }
 
 // 船を左右反転する (Skeld の dlekS を全マップへ)。船の根の横の大きさを負にすると子の絵・当たり判定・部屋の範囲は
@@ -29,7 +31,7 @@ internal static class MapFlip
         if (ship && ship.Pointer == _ship && ship.transform.localScale.x < 0f) return;
         Flipped = false;
         _ship = System.IntPtr.Zero;
-        if (!(Next || MapSettings.Mirror) || !ship) return;
+        if (!(Next || MapSettings.Mirror) || !ship || Maps.SkyEntry.Wanted) return;
         var t = ship.transform;
         var s = t.localScale;
         if (s.x < 0f) return;

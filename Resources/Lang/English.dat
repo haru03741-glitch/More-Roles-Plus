@@ -2841,6 +2841,17 @@ SettingsMenu.CatPlay: Mode & Map
 SettingsMenu.CatCast: Lineup
 PlayPage.Map: Map
 Map.Athanasios: Athanasios
+MapSettings.Athanasios: Athanasios (preview)
+Sky.Cam.Plaza: Plaza
+Sky.Cam.Inn: Inn Street
+Sky.Cam.East: East Lane
+Sky.Cam.SpaTown: Spa Town
+Sky.Cam.Engine: Engine Room
+Sky.Cam.West: West Pipes
+Sky.Cam.Lobby: Lobby
+Sky.Cam.EastPipe: East Pipes
+Sky.Cam.Upper: Upper deck (tap for lower)
+Sky.Cam.Lower: Lower deck (tap for upper)
 PlayPage.Now: Current mode
 PlayPage.Click: Click to switch
 PlayPage.ToRoles: Choose roles

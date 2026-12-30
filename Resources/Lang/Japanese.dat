@@ -2841,6 +2841,17 @@ SettingsMenu.CatPlay: モードとマップ
 SettingsMenu.CatCast: 今回の配役
 PlayPage.Map: マップ
 Map.Athanasios: Athanasios
+MapSettings.Athanasios: アサナシオス号 (試作)
+Sky.Cam.Plaza: 櫓広場
+Sky.Cam.Inn: 宿前通り
+Sky.Cam.East: 東の小路
+Sky.Cam.SpaTown: 湯の町
+Sky.Cam.Engine: 機関室
+Sky.Cam.West: 西の配管路
+Sky.Cam.Lobby: ロビー
+Sky.Cam.EastPipe: 東の配管路
+Sky.Cam.Upper: 上の階 (押すと下の階)
+Sky.Cam.Lower: 下の階 (押すと上の階)
 PlayPage.Now: 今のモード
 PlayPage.Click: 押すと切り替わります
 PlayPage.ToRoles: 役職を選ぶ

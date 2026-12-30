@@ -57,7 +57,7 @@ internal static class Athanasios
     internal static bool On => _root && _ship && ShipStatus.Instance == _ship;
 
     // park = 温泉テーマパークだけを 1 つのマップとして使う (船とつながる口を閉じ、船の部屋は組まない)
-    internal static bool Open(bool park = false)
+    internal static bool Open(bool park = false, bool place = true)
     {
         Close();
         var ship = ShipStatus.Instance;
@@ -79,9 +79,10 @@ internal static class Athanasios
         SkySound.Begin(_root, ship);
         SkyVents.Begin(_root, ship);
         SkyMeeting.Begin(_root, ship);
+        SkyDevices.Begin(_root, ship);
         SkyLadders.Begin(_root, ship, mat, Floor);
         Floors.Clear();
-        Place(_spawn);
+        if (place) Place(_spawn);
         return true;
     }
 
@@ -90,6 +91,7 @@ internal static class Athanasios
         SkyVents.Clear(); // 中にいる人を出してから、船ごと消す
         SkyLadders.Clear();
         SkyMeeting.Clear();
+        SkyDevices.Clear();
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null;
         foreach (var go in Hidden) if (go) go.SetActive(true);
@@ -309,6 +311,7 @@ internal static class Athanasios
         var sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = sp;
         if (mat) sr.sharedMaterial = mat;
+        SkyDevices.Seen(sr, F(a[6]), F(a[8]));
     }
 
     // FixedUpdate
@@ -380,5 +383,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyLadders.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }

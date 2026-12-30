@@ -101,7 +101,8 @@ internal static class SettingsPages
 
     private static IGameOptions Options => GameOptionsManager.Instance?.CurrentGameOptions;
 
-    internal static int CurrentMap => Options != null ? Options.MapId : -1;
+    // 選んでいるマップの札 (アサナシオス号は、スケルドを選んだ上の別の設定)
+    internal static int CurrentMap => Options == null ? -1 : Maps.SkyEntry.Chosen ? AthanasiosCard : Options.MapId;
 
     // マップ・左右反転・モードの組 (外で変えた時に頁を組み直すかを決める)
     internal static int TopKey()
@@ -110,13 +111,12 @@ internal static class SettingsPages
         return (CurrentMap * 31 + MapSettings.Mirror.Index) * 31 + modes.Current();
     }
 
-    // 飛行船アサナシオス号の札。本編のマップの番号とは別の物で、部屋の設定には書かない。
-    // 部屋で選んで全員の画面で開く仕組みができるまでは一覧に出さない
+    // 飛行船アサナシオス号の札。本編のマップの番号とは別の物で、選ぶと本編の設定はスケルドになり、MapSettings.Athanasios が立つ
     private const int AthanasiosCard = -100;
-    internal static bool ListAthanasios;
+    internal static bool ListAthanasios = true;
     private static Sprite _athanasiosIcon;
 
-    private static Sprite AthanasiosIcon()
+    internal static Sprite AthanasiosIcon()
     {
         if (!_athanasiosIcon) _athanasiosIcon = ButtonIcons.Decode("Icons", "map_athanasios", 100f, new Vector2(0.5f, 0.5f));
         return _athanasiosIcon;
@@ -171,8 +171,10 @@ internal static class SettingsPages
     internal static void SelectMap(int id)
     {
         var o = Options;
-        if (o == null || id < 0 || !CanEdit() || o.MapId == id) return;
-        o.SetByte(ByteOptionNames.MapId, (byte)id);
+        bool sky = id == AthanasiosCard;
+        if (o == null || id < 0 && !sky || !CanEdit() || CurrentMap == id) return;
+        MapSettings.Athanasios.SetIndex(sky ? 1 : 0);
+        o.SetByte(ByteOptionNames.MapId, (byte)(sky ? 0 : id));
         VanillaRoles.Dirty = true;
         SettingsMenu.RefreshAll();
     }

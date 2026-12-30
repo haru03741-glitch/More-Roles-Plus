@@ -14,7 +14,7 @@ internal static class RandomSpawn
     private static readonly System.Random Rng = new();
 
     // かくれんぼの設定画面には MRP の行を出さないので、通常の試合で入れたままの設定を効かせない
-    private static bool On => MapRules.RandomSpawn && Options.GameModeSwitch.IsNormal;
+    private static bool On => MapRules.RandomSpawn && !Maps.SkyEntry.Wanted && Options.GameModeSwitch.IsNormal;
 
     // 部屋の真ん中あたりの床 (本編の向きの座標)
     private static readonly Vector2[] Skeld =

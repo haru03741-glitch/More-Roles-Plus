@@ -35,7 +35,7 @@ internal static class SelectSpawn
 
     // ランダムスポーンだけの時も、行き先の 1 つを同じ画面で見せる (Airship の本編と同じ)
     internal static bool Active =>
-        (MapRules.SelectSpawn || MapRules.RandomSpawn) && MapRules.MapId != AirshipMap && !OperatingSystem.IsAndroid() && Options.GameModeSwitch.IsNormal;
+        (MapRules.SelectSpawn || MapRules.RandomSpawn) && !Maps.SkyEntry.Wanted && MapRules.MapId != AirshipMap && !OperatingSystem.IsAndroid() && Options.GameModeSwitch.IsNormal;
 
     // 船ができた時 (RulesHooks.OnShipStart)
     internal static void OnShipStart()
