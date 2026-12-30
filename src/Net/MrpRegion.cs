@@ -7,7 +7,7 @@ namespace MoreRolesPlus.Net;
 // MRP のサーバー (地域) を地域の一覧に足し、起動して最初に一覧を読んだ時にそれを選ぶ。
 // 起動の後に利用者が別の地域へ切り替えたら、その起動の間は選び直さない。
 // 接続先は BepInEx/config の [Server] で変えられる (AutoSelect = false で選ぶのをやめる)。
-// 選んだ後に裏で TCP (部屋探しの HTTP) がつながるか確かめ、つながらなければ前の地域へ戻す
+// 選んだ後に裏で HTTP の返事を確かめ、サーバーが落ちていれば前の地域へ戻す
 // (落ちたサーバーのまま部屋を作ると、本編は暗転したまま長く待つ)。戻した後も 20 秒ごとに確かめ、つながったら MRP へ戻す。
 // 地域の一覧では MRP を先頭に置く (本編は足した地域を末尾に付けるので、作成画面の一覧では隠れて見えなかった)
 internal static class MrpRegion
@@ -18,10 +18,11 @@ internal static class MrpRegion
     private static bool _selected;
     private static IRegionInfo _previous;
     private static volatile int _probe; // 0 = 確かめていない / 1 = 確かめ中 / 2 = つながった / 3 = つながらない
-    private static string _host;
+    private static string _probeUrl;
     private static string _fallback; // つながらなくて切り替えた先 (利用者が別の地域へ移したら見張りをやめる)
     private static long _retryAt;
     private const int RetryMs = 20000;
+    private const int ProbeTimeoutMs = 8000;
     private const int BusyCheckMs = 1000;
     private static long _applyAt;
 
@@ -120,8 +121,8 @@ internal static class MrpRegion
         _previous = sm.CurrentRegion;
         sm.SetRegion(region);
         Plugin.Logger.LogInfo($"mrp region selected: {url}:{_port.Value}");
-        _host = host.Replace("http://", "").Replace("https://", "").TrimEnd('/');
-        Probe(_host, _port.Value);
+        _probeUrl = $"{url.TrimEnd('/')}:{_port.Value}/";
+        Probe();
     }
 
     private static void MoveToTop(ServerManager sm)
@@ -135,27 +136,32 @@ internal static class MrpRegion
         sm.AvailableRegions = sorted;
     }
 
-    private static void Probe(string host, int port)
+    // TCP の接続だけでは足りない: 手前の中継 (Cloudflare) は、奥のサーバーが落ちていても接続を受けて 502 などを返す
+    private static void Probe()
     {
         _probe = 1;
+        string url = _probeUrl;
         System.Threading.Tasks.Task.Run(async () =>
         {
             try
             {
-                using var tcp = new System.Net.Sockets.TcpClient();
-                var connect = tcp.ConnectAsync(host, port);
-                bool ok = await System.Threading.Tasks.Task.WhenAny(connect, System.Threading.Tasks.Task.Delay(4000)) == connect && tcp.Connected;
-                _probe = ok ? 2 : 3;
+                using var http = new System.Net.Http.HttpClient { Timeout = System.TimeSpan.FromMilliseconds(ProbeTimeoutMs) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd($"MoreRolesPlus/{Plugin.Version}");
+                using var res = await http.GetAsync(url, System.Net.Http.HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+                _probe = GatewayDown((int)res.StatusCode) ? 3 : 2;
             }
             catch { _probe = 3; }
         });
     }
 
+    // 中継が「奥のサーバーとつながらない」と返す番号 (520〜530 は Cloudflare)。404 などはサーバー本体の返事なので動いている
+    internal static bool GatewayDown(int status) => status is 502 or 503 or 504 or (>= 520 and <= 530);
+
     // 確かめた結果を本編の側 (メインスレッド) で反映する
     public static void Tick()
     {
         if (FoundRegion.Away && !FoundRegion.TryReturn(Joining)) return;
-        if (_fallback != null && _probe == 0 && System.Environment.TickCount64 >= _retryAt) Probe(_host, _port.Value);
+        if (_fallback != null && _probe == 0 && System.Environment.TickCount64 >= _retryAt) Probe();
         if (_probe < 2) return;
         // 部屋を探す・作る・入る途中では地域を替えない。替えると、公式の部屋へつなぐ途中で MRP のサーバー向けの接続になり
         // (認証を省く)、公式のサーバーに切られる

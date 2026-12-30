@@ -237,8 +237,11 @@ internal static class ReportClient
 
     private static string _announced;
     private static Task _announcing;
+    private static volatile bool _announceFailed;
+    private static long _announceRetryAt;
+    private const int AnnounceRetryMs = 20000;
 
-    // 毎フレーム: MRP のサーバーで部屋のホストになったら、その部屋の版を 1 回知らせる
+    // 毎フレーム: MRP のサーバーで部屋のホストになったら、その部屋の版を 1 回知らせる (サーバーが落ちていて届かなければ間を空けて送り直す)
     public static void TickRoom()
     {
         var c = AmongUsClient.Instance;
@@ -248,6 +251,13 @@ internal static class ReportClient
             return;
         }
         if (_announcing != null && !_announcing.IsCompleted) return;
+        if (_announceFailed)
+        {
+            _announceFailed = false;
+            _announced = null;
+            _announceRetryAt = Environment.TickCount64 + AnnounceRetryMs;
+        }
+        if (_announced == null && Environment.TickCount64 < _announceRetryAt) return;
         string code = InnerNet.GameCode.IntToGameName(c.GameId);
         if (string.IsNullOrEmpty(code) || code == _announced || !Net.MrpRegion.IsCurrent()) return;
         _announced = code;
@@ -259,8 +269,9 @@ internal static class ReportClient
                 using var http = Client(TimeSpan.FromSeconds(15));
                 var body = new StringContent(JsonSerializer.Serialize(new Dictionary<string, string> { ["code"] = code, ["modVersion"] = version }), Encoding.UTF8, "application/json");
                 using var res = await http.PostAsync(BaseUrl + "/room", body).ConfigureAwait(false);
+                if (Net.MrpRegion.GatewayDown((int)res.StatusCode)) _announceFailed = true;
             }
-            catch (Exception) { }
+            catch (Exception) { _announceFailed = true; }
         });
     }
 
