@@ -108,6 +108,7 @@ internal static class Athanasios
         var walls = New("Walls", ShipLayer);
         var shade = New("Shade", ShadowLayer);
         var props = new Dictionary<string, Texture2D>();
+        Texture2D goods = null;
         while (r.ReadLine() is { } line)
         {
             var a = line.Split(' ');
@@ -149,7 +150,17 @@ internal static class Athanasios
                     var sheet = ButtonIcons.Decode("MapArt", "ath_props_" + a[1], _ppu, FxMath.V2(0f, 0f), pack: true);
                     props[a[1]] = sheet ? Keep(sheet) : null;
                     break;
-                case "I": Prop(a, props.GetValueOrDefault(a[1]), mat); break;
+                case "I": Prop(a, props.GetValueOrDefault(a[1]), mat, _ppu); break;
+                case "J": // 細かい絵の品物 (おみやげ処)
+                    if (park) break;
+                    if (!goods)
+                    {
+                        var fine = ButtonIcons.Decode("MapArt", a[1], F(a[9]), FxMath.V2(0f, 0f), pack: true);
+                        if (!fine) break;
+                        goods = Keep(fine);
+                    }
+                    Prop(a, goods, mat, F(a[9]));
+                    break;
             }
         }
     }
@@ -263,10 +274,10 @@ internal static class Athanasios
     }
 
     // 立っている物。足元の y で人との前後が決まる
-    private static void Prop(string[] a, Texture2D tex, Material mat)
+    private static void Prop(string[] a, Texture2D tex, Material mat, float ppu)
     {
         if (!tex) return;
-        var sp = Sprite.Create(tex, new Rect(F(a[2]), F(a[3]), F(a[4]), F(a[5])), FxMath.V2(0.5f, 0f), _ppu);
+        var sp = Sprite.Create(tex, new Rect(F(a[2]), F(a[3]), F(a[4]), F(a[5])), FxMath.V2(0.5f, 0f), ppu);
         var go = New("Prop", ShipLayer);
         go.transform.position = FxMath.V3(F(a[6]), F(a[7]), (F(a[8]) + BodyLift) / 1000f);
         var sr = go.AddComponent<SpriteRenderer>();
