@@ -150,6 +150,7 @@ internal static partial class PropSim
         public bool Path;           // 影の中の焼いた絵に写ったかもしれない範囲 (見せる用の足元が通った四角) を持っている
         public int Lx0, Ly0, Lx1, Ly1;
         public int Index;
+        public float WaveX = float.NaN, WaveY; // 前に水面を押した時の足元 (波の絵)
         public int BumpStep = -BumpGap; // 見せる用で最後にぶつかる音を鳴らした刻み
         // 中の詰まった家具: 足元 (当たり判定の範囲) の水の升の床を天板 (Top・水の深さの物差し) まで上げる。
         // 足元の箱は足元 (A) からのずれと半幅 (1/1024)。Sx0..Sy1/STop = 今の刻印 (水の升・Sx1 < Sx0 = 無し)
@@ -1407,6 +1408,20 @@ internal static partial class PropSim
         var o = FxMath.RotateZ(ang, p.T0.x - p.Pivot0.x, p.T0.y - p.Pivot0.y);
         p.Tr.position = FxMath.V3(qx + o.x, qy + o.y, p.Z);
         p.Tr.rotation = FxMath.RotZ(p.Rot0 + MapFlip.Turn(ang));
+        PushWater(p, fx, fy, FxMath.Clamp(p.SizeU * (0.4f / Unit), 0.06f, 0.2f));
+    }
+
+    // 動いた物は、動いた分だけ水面を押して波を立てる (絵だけ)。小さい物ほど弱い
+    private static void PushWater(Prop p, float x, float y, float r)
+    {
+        if (!WaterSim.Running) { p.WaveX = float.NaN; return; }
+        if (!float.IsNaN(p.WaveX))
+        {
+            float dx = x - p.WaveX, dy = y - p.WaveY;
+            if (dx * dx + dy * dy < 1e-5f) return; // 少しずつ動く物は、たまってから押す
+            WaterWaves.Shove(p.WaveX, p.WaveY, x, y, r, FxMath.Min(1f, r * 5f));
+        }
+        p.WaveX = x; p.WaveY = y;
     }
 
     // 部屋の絵から持ち上げた家具: 初めて動く時に切り抜き、絵と当たり判定を一緒に動かす
@@ -1418,6 +1433,7 @@ internal static partial class PropSim
         float x = p.Ox + (st.Px - p.Ox) * t, y = p.Oy + (st.Py - p.Oy) * t;
         float ang = (p.OAng + (st.Ang - p.OAng) * t) / 16f;
         float cx = _org.x + x / Unit, cy = _org.y + y / Unit;
+        PushWater(p, cx, cy, FxMath.Clamp((p.Hx + p.Hy) * (0.5f / Unit), 0.15f, 0.45f));
         if (st.Rattle)
         {
             // 流れに引かれている家具はガタガタ震える (見た目だけ・確定の位置は変えない)

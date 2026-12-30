@@ -13,10 +13,10 @@ namespace MoreRolesPlus.Terrain;
 internal static class WaterWaves
 {
     private const int W = 232, H = 152;             // 升の数 (1/16 単位の升で 14.5 × 9.5 単位 = 普段の画面 + 周りの余り)
-    private const float Dt = 1f / 90f;
+    private const float Dt = 1f / 60f;
     private const int MaxSteps = 4;
     private const float Gravity = 9f;               // 深さ 0.12 で毎秒約 1 単位・0.5 で約 2.1 単位
-    private const float MaxC2 = 9f;                 // 刻みと升の大きさから、これより速いと計算が発散する
+    private const float MaxC2 = 7f;                 // 刻みと升の大きさから、これより速いと計算が発散する
     private const float Quiet = 0.0004f;            // これより低い波は見えない
     private const float MaxPush = 0.5f;             // 1 フレームにこれより動いた人は飛んだとみなす
     private const float BodyR = 0.15f, BodyMaxDepth = 0.35f;
@@ -149,6 +149,18 @@ internal static class WaterWaves
         if (_top < Quiet) Calm();
     }
 
+    // 水の中を (x0, y0) から (x1, y1) へ動いた物 (半径 r) が水を押しのける。share = 人の体と比べた強さ
+    internal static void Shove(float x0, float y0, float x1, float y1, float r, float share)
+    {
+        if (!Enabled || !_placed) return;
+        float dx = x1 - x0, dy = y1 - y0, d2 = dx * dx + dy * dy;
+        if (d2 < 1e-6f || d2 >= MaxPush * MaxPush || !Wet(x1, y1)) return;
+        int cx = (int)((x1 - _x0) / _cell), cy = (int)((y1 - _y0) / _cell);
+        float rise = share * BodyRise * MathF.Min(BodyMaxDepth, _c2[cy * W + cx] / Gravity);
+        Stamp(x1, y1, x0, y0, rise, -rise, r);
+        _live = true;
+    }
+
     // 歩いた分だけ、体のあった所の水が下がり、体の来た所の水が上がる (足し引きは 0)
     private static void Push()
     {
@@ -162,13 +174,7 @@ internal static class WaterWaves
             Vector2 p = w.Pc.GetTruePosition();
             float dx = p.x - w.X, dy = p.y - w.Y, d2 = dx * dx + dy * dy;
             if (w.Seen && d2 < 1e-6f) continue;
-            if (w.Seen && d2 < MaxPush * MaxPush && Wet(p.x, p.y))
-            {
-                int cx = (int)((p.x - _x0) / _cell), cy = (int)((p.y - _y0) / _cell);
-                float rise = BodyRise * MathF.Min(BodyMaxDepth, _c2[cy * W + cx] / Gravity);
-                Stamp(p.x, p.y, w.X, w.Y, rise, -rise, BodyR);
-                _live = true;
-            }
+            if (w.Seen) Shove(w.X, w.Y, p.x, p.y, BodyR, 1f);
             w.X = p.x; w.Y = p.y; w.Seen = true;
             Walkers[id] = w;
         }
