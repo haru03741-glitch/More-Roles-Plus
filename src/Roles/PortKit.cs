@@ -141,7 +141,7 @@ public static class PortKit
             if (target.AmOwner) HideDeadHud();
         }
         MatchLog.OnMurder(killer, target);
-        if (RoleState.All.Count > 0)
+        if (RoleState.Any || GhostRoles.On)
             Events<PlayerMurderedEvent>.Run(new PlayerMurderedEvent { Killer = killer ? killer : target, Target = target });
     }
 

@@ -98,6 +98,217 @@ public class Ticker : MonoBehaviour
 {
     public Ticker(System.IntPtr ptr) : base(ptr) { }
 
+    // 計時の区切り (Perf.Lane) の前の時刻
+    private static long _lane;
+    private static void Lane(int i) => _lane = Bridge.Perf.Lane(i, _lane);
+
+    private static readonly Steps FrameSteps = new("Update",
+        Terrain.GameClock.Tick,
+        Terrain.TerrainRewind.RunDue, () => Lane(0),
+        Terrain.TerrainFx.Tick, () => Lane(1),
+        Terrain.TrickWall.Tick,
+        Roles.ArchitectPlan.Frame,
+        Roles.Neutral.SpectreMinigame.Tick,
+        Roles.Crew.Doppelganger.FrameTick,
+        Roles.UchuKit.FrameTick,
+        Roles.ArchitectDrone.FrameAll,
+        Roles.StatusEffects.Tick,
+        Menu.LaunchFilm.Tick,
+        Menu.PictureWindow.Tick,
+        Menu.LaunchNotice.Tick,
+        Menu.LoginBonus.Tick,
+        Menu.Keybinds.Tick,
+        Menu.KeyNav.Tick,
+        Menu.BotPanel.Tick,
+        Dev.Dummy.Tick,
+        Dev.DummyBrain.Tick,
+        Dev.BotPlay.Tick,
+        Roles.DuelBot.Tick,
+        Rules.Respawn.Tick,
+        Terrain.BreakNoise.Tick, () => Lane(2),
+        Terrain.HammerSwing.Tick, () => Lane(3),
+        Terrain.BombFuse.Tick, () => Lane(4),
+        Terrain.DustCloud.Tick, () => Lane(5),
+        Terrain.TerrainStep.Tick, () => Lane(6),
+        Terrain.Decompression.Tick, () => Lane(7),
+        Terrain.CrewGrip.Tick, () => Lane(8),
+        Terrain.FoamArt.Tick, () => Lane(9),
+        Terrain.DecompFx.Tick, () => Lane(10),
+        Terrain.DecompSound.Tick, () => Lane(11),
+        Terrain.PropSim.Tick, () => Lane(12),
+        Terrain.WaterLeak.Tick, () => Lane(13),
+        Terrain.WaterArt.Tick, () => Lane(14),
+        Terrain.WaterSpray.Tick, () => Lane(15),
+        Terrain.WaterFall.Tick, () => Lane(35),
+        Terrain.WaterWade.Tick, Terrain.BodyCover.Tick, () => Lane(38),
+        Terrain.AirGauge.Tick,
+        Terrain.CrewBrace.Tick, () => Lane(40),
+        Terrain.PropSim.SunkTick, () => Lane(39),
+        Terrain.FireArt.Tick, () => Lane(36),
+        Terrain.FireFx.Tick, () => Lane(37),
+        Fx.FxHands.Tick, () => Lane(16),
+        Fx.EmoteArt.Tick,
+        Roles.CoffinRide.Tick,
+        Fx.CrewFlip.Tick,
+        Fx.FallenCorpse.Tick,
+        Fx.BodyChar.Tick,
+        Fx.DrownFx.Tick,
+        Fx.DrownFx.TickBubbles,
+        Roles.RocketCannon.Tick,
+        Roles.EclipseFx.Tick,
+        Roles.NovaFx.Tick,
+        Roles.GatlingFx.Tick,
+        Roles.KunaiHand.Tick,
+        UI.HandCooldown.Tick,
+        UI.FireStick.Tick,
+        Roles.Impostor.RocketLauncher.LocalTick,
+        Roles.Impostor.Kunoichi.LocalTick,
+        Roles.SwipeInput.Tick,
+        Roles.Neutral.Samurai.LocalTick,
+        Roles.Watch.Tick,
+        Roles.SamuraiBlade.TickAll,
+        Roles.DuelHitFx.Tick,
+        Roles.DoorCutFx.Tick,
+        Roles.CutDoors.HostTick,
+        Roles.SpaceRifts.Tick,
+        Roles.Bodies.Tick,
+        Roles.BodyWreck.Tick,
+        Roles.RiftArt.Tick,
+        Roles.DuelDodge.Tick,
+        Roles.DuelTongue.Tick,
+        Roles.DuelShade.Tick,
+        Roles.DuelTumble.Tick,
+        Roles.CutCorpse.Tick,
+        Roles.PushFall.Tick,
+        Roles.BodyConsume.Tick,
+        Roles.VictimView.Tick,
+        Roles.NullFx.Tick,
+        Roles.HitFeel.Tick,
+        Roles.ChickenFx.Tick,
+        Roles.SenseFx.Tick,
+        Roles.SpiritFx.Tick,
+        Roles.CometTrail.Tick,
+        Roles.WardSpiritFx.Tick,
+        Roles.CurseInk.Tick,
+        Roles.DuelGloom.Tick,
+        UI.DuelHud.Tick,
+        UI.TugHud.Tick,
+        Fx.TautRoots.Tick,
+        Fx.ScreenMelt.Tick,
+        Menu.Emotes.Tick,
+        Menu.MeetingStamps.Tick,
+        Roles.GuessShotFx.Tick,
+        Roles.PortalArt.Tick,
+        Roles.RewindWorldFx.Tick,
+        Roles.RewindChargeFx.Tick,
+        Roles.RewindCinematic.Tick,
+        Roles.KatanaCinematic.Tick,
+        Flight.Arena.Tick,
+        Flight.FlightCineChain.Tick,
+        Flight.FlightHud.Tick,
+        UI.CasketWindow.Tick,
+        Roles.CasketPry.Frame,
+        UI.RootCutWindow.Tick,
+        UI.OfferWindow.Tick,
+        Flight.FlightWire.Tick,
+        Flight.RiteFilm.Tick,
+        Flight.RetreatFilm.Tick,
+        Flight.DefeatFilm.Tick,
+        Flight.VoyageFilm.Tick,
+        Flight.FilmKit.Tick,
+        Flight.Battle.Tick,
+        Flight.BattleMeeting.Tick,
+        Flight.BattleAftermath.Tick,
+        Flight.MournPhotos.Tick,
+        Flight.MapEngines.Tick,
+        Flight.FlightBench.Tick,
+        Fx.Preload.Tick, // 裏で展開した絵と音を 1 フレームに 1 つずつ受け取る
+        Terrain.RubbleBake.Tick, () => Lane(17),
+        Terrain.ShadowPatch.Tick, () => Lane(18),
+        Bridge.Burst.Tick, () => Lane(19),
+        Dev.DevConsole.Tick, () => Lane(20),
+        Commands.Shortcuts.Tick, () => Lane(21),
+        Zoom.Tick, () => Lane(22),
+        NoClip.Tick,
+        Dev.DevCooldown.Tick,
+        Commands.ChatInput.Tick,
+        Menu.ColorPicker.Tick,
+        Menu.MeetingMemo.Tick,
+        Menu.MatchReplay.Tick,
+        Roles.Neutral.RaccoonCarryFx.Tick,
+        Roles.RoleSparks.Tick,
+        Options.RolePage.Tick, UI.ScrollView.TickAll, UI.UiWindow.Tick, UI.TextField.Tick, Options.SearchBox.Tick, Report.ReportWindow.Tick, UI.Backdrop.Tick, UI.UiFx.Tick, UI.Aura.Tick, UI.WayfinderSky.TickAll, UI.EclipseSky.TickAll, UI.EpithetIntro.Tick, UI.IntroIai.Tick, UI.EpithetAnnounce.Tick, UI.AnimatedPicture.Tick, () => Lane(23),
+        Options.CrowdPages.Tick,
+        Options.GameModeSwitch.Tick,
+        Menu.ChatNotes.Tick
+    );
+
+    private static readonly Steps LateSteps = new("LateUpdate",
+        Fx.DropshipLift.Tick, // 船の寄せ先を決めてからカメラを動かす
+        Fx.CameraLean.Tick,
+        Fx.ShipLurch.Tick, // 本編のカメラが人に付いた後
+        Flight.ShipSway.LateTick,
+        Terrain.TerrainWarm.LateTick, // 船が出たフレームだけ準備をまとめて (読み込みの止まりに重ねる)
+        () => Lane(25),
+        Terrain.DamageMap.Flush, // 溜めた損傷マスクの変更を描画の前に送る
+        () => Lane(34),
+        Terrain.DecompFx.LateTick,
+        Roles.PortalArt.LateTick, // 窓は人とカメラが動き終わった後に描く
+        Roles.RiftView.LateTick,
+        Roles.Watch.LateTick,
+        Maps.SkyBell.Tick,
+        Flight.Hangar.LateTick, // 床の下は、人とカメラが動き終わった後に写す
+        Terrain.WaterSim.PlatformLate, // 本編が台を動かした後
+        Terrain.WaterSim.Kick // 預けた水の小刻みを描画の裏で回す (読み手は次に水の配列に触る時に終わりを待つ)
+    );
+
+    private static readonly Steps FixedSteps = new("FixedUpdate",
+        Fx.MrpBundle.Tick, () => Lane(24),
+        Terrain.TerrainWarm.Tick, () => Lane(25),
+        Terrain.TerrainSync.Tick, () => Lane(26),
+        Menu.CustomColors.Tick,
+        Menu.MrpCosmetics.Tick,
+        Commands.AfkGuard.Tick,
+        Menu.AutoRejoin.Tick,
+        Menu.ModUpdate.Tick,
+        Menu.HomeScreen.Tick,
+        Menu.KeyHints.Tick,
+        Net.VersionBanner.Tick,
+        Options.SettingsCover.Tick,
+        Options.FontFallback.Tick,
+        Menu.EmoteTab.Tick,
+        Menu.MrpCosTab.Tick,
+        Voice.VoiceChat.Tick,
+        Menu.Recorder.Tick,
+        Commands.Moderators.Tick,
+        Roles.Spectate.Tick,
+        Net.VersionCheck.Tick, () => Lane(27),
+        Net.MrpRegion.Tick,
+        Net.JoinLink.Tick,
+        Net.HostChange.Tick,
+        Net.KeepRoom.Tick,
+        Roles.TeamSizes.Tick,
+        Menu.MatchInfoExtension.Tick,
+        Menu.SabotageAlert.Tick,
+        Roles.KillAbility.Tick, () => Lane(28),
+        Rules.VanillaTweaks.Tick,
+        Roles.RoleFrame.Tick,
+        () => Roles.Crew.DoppelPuppet.TickAll(UnityEngine.Time.fixedDeltaTime),
+        Roles.TimeRewind.Tick,
+        Roles.Abilities.Tick, () => Lane(29),
+        Roles.ModButton.TickAll, () => Lane(30),
+        Rules.RulesHooks.Tick,
+        Roles.MeetingEndWatch.Tick, () => Lane(31),
+        Bridge.TestBridge.Tick, () => Lane(32),
+        Dev.TpBurst.Tick,
+        Dev.PosTrace.Tick,
+        Roles.Annex.Tick,
+        Maps.SkyEntry.Tick,
+        Maps.Athanasios.Tick,
+        Net.Teleport.Tick,
+        Net.Remote.Tick, () => Lane(33) // 上の Tick が積んだ電文を同じ tick で出す
+    );
+
     private static bool _ran;
 
     // 地域の設定は本編と他の Mod で共用なので、閉じる時に MRP のサーバーを選んだままにしない
@@ -118,216 +329,22 @@ public class Ticker : MonoBehaviour
         Platform.ItchLogin.Tick();
 #endif
         Bridge.Perf.FrameStart();
-        long t0 = Bridge.Perf.Begin(), t = t0;
-        Terrain.GameClock.Tick();
-        Terrain.TerrainRewind.RunDue(); t = Bridge.Perf.Lane(0, t);
-        Terrain.TerrainFx.Tick(); t = Bridge.Perf.Lane(1, t);
-        Terrain.TrickWall.Tick();
-        Roles.ArchitectPlan.Frame();
-        Roles.Neutral.SpectreMinigame.Tick();
-        Roles.Crew.Doppelganger.FrameTick();
-        Roles.UchuKit.FrameTick();
-        Roles.ArchitectDrone.FrameAll();
-        Roles.StatusEffects.Tick();
-        Menu.LaunchFilm.Tick();
-        Menu.PictureWindow.Tick();
-        Menu.LaunchNotice.Tick();
-        Menu.LoginBonus.Tick();
-        Menu.Keybinds.Tick();
-        Menu.KeyNav.Tick();
-        Menu.BotPanel.Tick();
-        Dev.Dummy.Tick();
-        Dev.DummyBrain.Tick();
-        Dev.BotPlay.Tick();
-        Roles.DuelBot.Tick();
-        Rules.Respawn.Tick();
-        Terrain.BreakNoise.Tick(); t = Bridge.Perf.Lane(2, t);
-        Terrain.HammerSwing.Tick(); t = Bridge.Perf.Lane(3, t);
-        Terrain.BombFuse.Tick(); t = Bridge.Perf.Lane(4, t);
-        Terrain.DustCloud.Tick(); t = Bridge.Perf.Lane(5, t);
-        Terrain.TerrainStep.Tick(); t = Bridge.Perf.Lane(6, t);
-        Terrain.Decompression.Tick(); t = Bridge.Perf.Lane(7, t);
-        Terrain.CrewGrip.Tick(); t = Bridge.Perf.Lane(8, t);
-        Terrain.FoamArt.Tick(); t = Bridge.Perf.Lane(9, t);
-        Terrain.DecompFx.Tick(); t = Bridge.Perf.Lane(10, t);
-        Terrain.DecompSound.Tick(); t = Bridge.Perf.Lane(11, t);
-        Terrain.PropSim.Tick(); t = Bridge.Perf.Lane(12, t);
-        Terrain.WaterLeak.Tick(); t = Bridge.Perf.Lane(13, t);
-        Terrain.WaterArt.Tick(); t = Bridge.Perf.Lane(14, t);
-        Terrain.WaterSpray.Tick(); t = Bridge.Perf.Lane(15, t);
-        Terrain.WaterFall.Tick(); t = Bridge.Perf.Lane(35, t);
-        Terrain.WaterWade.Tick(); Terrain.BodyCover.Tick(); t = Bridge.Perf.Lane(38, t);
-        Terrain.AirGauge.Tick();
-        Terrain.CrewBrace.Tick(); t = Bridge.Perf.Lane(40, t);
-        Terrain.PropSim.SunkTick(); t = Bridge.Perf.Lane(39, t);
-        Terrain.FireArt.Tick(); t = Bridge.Perf.Lane(36, t);
-        Terrain.FireFx.Tick(); t = Bridge.Perf.Lane(37, t);
-        Fx.FxHands.Tick(); t = Bridge.Perf.Lane(16, t);
-        Fx.EmoteArt.Tick();
-        Roles.CoffinRide.Tick();
-        Fx.CrewFlip.Tick();
-        Fx.FallenCorpse.Tick();
-        Fx.BodyChar.Tick();
-        Fx.DrownFx.Tick();
-        Fx.DrownFx.TickBubbles();
-        Roles.RocketCannon.Tick();
-        Roles.EclipseFx.Tick();
-        Roles.NovaFx.Tick();
-        Roles.GatlingFx.Tick();
-        Roles.KunaiHand.Tick();
-        UI.HandCooldown.Tick();
-        UI.FireStick.Tick();
-        Roles.Impostor.RocketLauncher.LocalTick();
-        Roles.Impostor.Kunoichi.LocalTick();
-        Roles.SwipeInput.Tick();
-        Roles.Neutral.Samurai.LocalTick();
-        Roles.Watch.Tick();
-        Roles.SamuraiBlade.TickAll();
-        Roles.DuelHitFx.Tick();
-        Roles.DoorCutFx.Tick();
-        Roles.CutDoors.HostTick();
-        Roles.SpaceRifts.Tick();
-        Roles.Bodies.Tick();
-        Roles.BodyWreck.Tick();
-        Roles.RiftArt.Tick();
-        Roles.DuelDodge.Tick();
-        Roles.DuelTongue.Tick();
-        Roles.DuelShade.Tick();
-        Roles.DuelTumble.Tick();
-        Roles.CutCorpse.Tick();
-        Roles.PushFall.Tick();
-        Roles.BodyConsume.Tick();
-        Roles.VictimView.Tick();
-        Roles.NullFx.Tick();
-        Roles.HitFeel.Tick();
-        Roles.ChickenFx.Tick();
-        Roles.SenseFx.Tick();
-        Roles.SpiritFx.Tick();
-        Roles.CometTrail.Tick();
-        Roles.WardSpiritFx.Tick();
-        Roles.CurseInk.Tick();
-        Roles.DuelGloom.Tick();
-        UI.DuelHud.Tick();
-        UI.TugHud.Tick();
-        Fx.TautRoots.Tick();
-        Fx.ScreenMelt.Tick();
-        Menu.Emotes.Tick();
-        Menu.MeetingStamps.Tick();
-        Roles.GuessShotFx.Tick();
-        Roles.PortalArt.Tick();
-        Roles.RewindWorldFx.Tick();
-        Roles.RewindChargeFx.Tick();
-        Roles.RewindCinematic.Tick();
-        Roles.KatanaCinematic.Tick();
-        Flight.Arena.Tick();
-        Flight.FlightCineChain.Tick();
-        Flight.FlightHud.Tick();
-        UI.CasketWindow.Tick();
-        Roles.CasketPry.Frame();
-        UI.RootCutWindow.Tick();
-        UI.OfferWindow.Tick();
-        Flight.FlightWire.Tick();
-        Flight.RiteFilm.Tick();
-        Flight.RetreatFilm.Tick();
-        Flight.DefeatFilm.Tick();
-        Flight.VoyageFilm.Tick();
-        Flight.FilmKit.Tick();
-        Flight.Battle.Tick();
-        Flight.BattleMeeting.Tick();
-        Flight.BattleAftermath.Tick();
-        Flight.MournPhotos.Tick();
-        Flight.MapEngines.Tick();
-        Flight.FlightBench.Tick();
-        Fx.Preload.Tick(); // 裏で展開した絵と音を 1 フレームに 1 つずつ受け取る
-        Terrain.RubbleBake.Tick(); t = Bridge.Perf.Lane(17, t);
-        Terrain.ShadowPatch.Tick(); t = Bridge.Perf.Lane(18, t);
-        Bridge.Burst.Tick(); t = Bridge.Perf.Lane(19, t);
-        Dev.DevConsole.Tick(); t = Bridge.Perf.Lane(20, t);
-        Commands.Shortcuts.Tick(); t = Bridge.Perf.Lane(21, t);
-        Zoom.Tick(); t = Bridge.Perf.Lane(22, t);
-        NoClip.Tick();
-        Dev.DevCooldown.Tick();
-        Commands.ChatInput.Tick();
-        Menu.ColorPicker.Tick();
-        Menu.MeetingMemo.Tick();
-        Menu.MatchReplay.Tick();
-        Roles.Neutral.RaccoonCarryFx.Tick();
-        Roles.RoleSparks.Tick();
-        Options.RolePage.Tick(); UI.ScrollView.TickAll(); UI.UiWindow.Tick(); UI.TextField.Tick(); Options.SearchBox.Tick(); Report.ReportWindow.Tick(); UI.Backdrop.Tick(); UI.UiFx.Tick(); UI.Aura.Tick(); UI.WayfinderSky.TickAll(); UI.EclipseSky.TickAll(); UI.EpithetIntro.Tick(); UI.IntroIai.Tick(); UI.EpithetAnnounce.Tick(); UI.AnimatedPicture.Tick(); t = Bridge.Perf.Lane(23, t);
-        Options.CrowdPages.Tick();
-        Options.GameModeSwitch.Tick();
-        Menu.ChatNotes.Tick();
+        long t0 = _lane = Bridge.Perf.Begin();
+        FrameSteps.Run();
         Bridge.Perf.End(t0);
     }
 
     private void LateUpdate()
     {
-        long t = Bridge.Perf.Begin();
-        Fx.DropshipLift.Tick(); // 船の寄せ先を決めてからカメラを動かす
-        Fx.CameraLean.Tick();
-        Fx.ShipLurch.Tick(); // 本編のカメラが人に付いた後
-        Flight.ShipSway.LateTick();
-        Terrain.TerrainWarm.LateTick(); // 船が出たフレームだけ準備をまとめて (読み込みの止まりに重ねる)
-        t = Bridge.Perf.Lane(25, t);
-        Terrain.DamageMap.Flush(); // 溜めた損傷マスクの変更を描画の前に送る
-        Bridge.Perf.Lane(34, t);
-        Terrain.DecompFx.LateTick();
-        Roles.PortalArt.LateTick(); // 窓は人とカメラが動き終わった後に描く
-        Roles.RiftView.LateTick();
-        Roles.Watch.LateTick();
-        Maps.SkyBell.Tick();
-        Flight.Hangar.LateTick(); // 床の下は、人とカメラが動き終わった後に写す
-        Terrain.WaterSim.PlatformLate(); // 本編が台を動かした後
-        Terrain.WaterSim.Kick(); // 預けた水の小刻みを描画の裏で回す (読み手は次に水の配列に触る時に終わりを待つ)
+        _lane = Bridge.Perf.Begin();
+        LateSteps.Run();
         Bridge.Perf.FrameLate();
     }
 
     private void FixedUpdate()
     {
-        long t0 = Bridge.Perf.Begin(), t = t0;
-        Fx.MrpBundle.Tick(); t = Bridge.Perf.Lane(24, t);
-        Terrain.TerrainWarm.Tick(); t = Bridge.Perf.Lane(25, t);
-        Terrain.TerrainSync.Tick(); t = Bridge.Perf.Lane(26, t);
-        Menu.CustomColors.Tick();
-        Menu.MrpCosmetics.Tick();
-        Commands.AfkGuard.Tick();
-        Menu.AutoRejoin.Tick();
-        Menu.ModUpdate.Tick();
-        Menu.HomeScreen.Tick();
-        Menu.KeyHints.Tick();
-        Net.VersionBanner.Tick();
-        Options.SettingsCover.Tick();
-        Options.FontFallback.Tick();
-        Menu.EmoteTab.Tick();
-        Menu.MrpCosTab.Tick();
-        Voice.VoiceChat.Tick();
-        Menu.Recorder.Tick();
-        Commands.Moderators.Tick();
-        Roles.Spectate.Tick();
-        Net.VersionCheck.Tick(); t = Bridge.Perf.Lane(27, t);
-        Net.MrpRegion.Tick();
-        Net.JoinLink.Tick();
-        Net.HostChange.Tick();
-        Roles.TeamSizes.Tick();
-        Menu.MatchInfoExtension.Tick();
-        Menu.SabotageAlert.Tick();
-        Roles.KillAbility.Tick(); t = Bridge.Perf.Lane(28, t);
-        Rules.VanillaTweaks.Tick();
-        Roles.RoleFrame.Tick();
-        Roles.Crew.DoppelPuppet.TickAll(UnityEngine.Time.fixedDeltaTime);
-        Roles.TimeRewind.Tick();
-        Roles.Abilities.Tick(); t = Bridge.Perf.Lane(29, t);
-        Roles.ModButton.TickAll(); t = Bridge.Perf.Lane(30, t);
-        Rules.RulesHooks.Tick();
-        Roles.MeetingEndWatch.Tick(); t = Bridge.Perf.Lane(31, t);
-        Bridge.TestBridge.Tick(); t = Bridge.Perf.Lane(32, t);
-        Dev.TpBurst.Tick();
-        Dev.PosTrace.Tick();
-        Roles.Annex.Tick();
-        Maps.SkyEntry.Tick();
-        Maps.Athanasios.Tick();
-        Net.Teleport.Tick();
-        Net.Remote.Tick(); t = Bridge.Perf.Lane(33, t); // 上の Tick が積んだ電文を同じ tick で出す
+        long t0 = _lane = Bridge.Perf.Begin();
+        FixedSteps.Run();
         Bridge.Perf.EndFixed(t0);
     }
 }

@@ -172,12 +172,17 @@ public sealed class Polaris : RoleBase
         (w, m) => { w.Write(m.pid); w.Write(m.task); }, r => (r.ReadByte(), r.ReadUInt32()),
         (sender, m) => { if (sender && sender.PlayerId == m.pid && RoleState.ActingOf(sender) is Polaris) Undo(m.pid, m.task); }, perSecond: 10);
 
-    private static void Undo(byte pid, uint task)
+    private static void Undo(byte pid, uint task) => SetDone(pid, task, false);
+
+    private static void SetDone(byte pid, uint task, bool complete)
     {
         var info = GameData.Instance ? GameData.Instance.GetPlayerById(pid) : null;
         if (info == null || info.Tasks == null) return;
+        bool was = false;
         foreach (var t in info.Tasks)
-            if (t != null && t.Id == task) t.Complete = false;
+            if (t != null && t.Id == task) { was |= t.Complete; t.Complete = complete; }
         GameData.Instance.RecomputeTaskCounts();
+        // 幻視の前へ時が戻れば、済んだタスクも済みへ戻る (終える前まで戻る時は、時戻しがこの後で未完了にする)
+        if (was && !complete) Rewind.Undo(_ => SetDone(pid, task, true));
     }
 }

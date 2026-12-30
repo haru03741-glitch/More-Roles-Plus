@@ -579,6 +579,7 @@ internal static class WaterLeak
         int i = ++_fallN;
         if (toVoid) return;
         float u = ((i * 37) % 17) / 16f - 0.5f, v = ((i * 53) % 13) / 12f;
+        WaterWaves.Dent(x1 + u * 0.2f, y1, 0.018f + 0.01f * v, 0.08f);
         // 着地点から跳ね返る粒 (落ちる水の膜は WaterFall が描く)
         SpawnDrop(x1 + u * 0.2f, y1, 0.02f, u * 0.8f, 0.15f * (v - 0.5f), 1.2f + 1.4f * v, i % 3 == 0, _fallZ - 0.00002f * (i & 15), _fallRingZ, DropSize * (0.6f + 0.3f * v), DropPlain, 0);
         if (i % 4 == 0) AddMist(x1 + u * 0.15f, y1 + 0.02f, u * 0.3f, 0.12f, _fallRingZ - 0.0002f, FoamFrom * 0.7f, FoamTo * 0.8f);
@@ -791,6 +792,8 @@ internal static class WaterLeak
     // wave = 大きく広がる波 (細かい絵を使う)
     private static void AddRipple(float x, float y, float strength, float z, float life, float from, float to, bool wave)
     {
+        // 波を計算している水面では、輪の絵の代わりに水面をへこませる (波の計算の窓の外は輪の絵)
+        if (WaterWaves.Dent(x, y, strength * (wave ? 0.12f : 0.045f), wave ? to * 0.3f : 0.09f)) return;
         var r = Rings[_nextRing];
         if (r == null || !r.Tr)
         {
@@ -848,11 +851,12 @@ internal static class WaterLeak
             if (!pc) continue;
             var data = pc.Data;
             byte id = pc.PlayerId;
-            if (data == null || data.IsDead || data.Disconnected) { Tracked[id] = false; WetUntil[id] = 0f; continue; }
+            if (data == null || data.IsDead || data.Disconnected) { Tracked[id] = false; WetUntil[id] = 0f; WaterWaves.Wade(pc, id, false); continue; }
             Vector2 pos = pc.GetTruePosition();
             bool inWater = WaterSim.DepthAt(pos) >= WetDepth;
             if (Maps.SkyBath.On) Maps.SkySound.Wade(pc, inWater, pos);
             if (inWater) WetUntil[id] = _clock + WetFor;
+            WaterWaves.Wade(pc, id, inWater && !pc.inVent && !pc.shouldAppearInvisible && Roles.CrewTraits.LeavesTrace(pc));
             if (WetUntil[id] > _clock) _anyWet = true;
 
             if (!Tracked[id]) { Tracked[id] = true; LastX[id] = pos.x; LastY[id] = pos.y; Walked[id] = 0f; continue; }
@@ -907,7 +911,7 @@ internal static class WaterLeak
     private static void TickCore()
     {
         if (GameClock.TerrainGen != _shipGen) { _shipGen = GameClock.TerrainGen; Clear(); }
-        if (!WaterSim.Ready && !Maps.SkyBath.On && Jets.Count == 0 && _liveDrops == 0 && _liveRings == 0 && _liveMist == 0 && !_anyWet) { _lastMs = 0; return; }
+        if (!WaterSim.Ready && !Maps.SkyBath.On && Jets.Count == 0 && _liveDrops == 0 && _liveRings == 0 && _liveMist == 0 && !_anyWet) { _lastMs = 0; WaterWaves.Clear(); return; }
 
         long now = Environment.TickCount64;
         float dt = _lastMs == 0 ? 0.016f : Math.Min(0.05f, (now - _lastMs) / 1000f);
@@ -930,6 +934,7 @@ internal static class WaterLeak
             TickDrops(dt);
             TickMist(dt);
             TickRipples(dt);
+            WaterWaves.Tick(dt);
         }
 
         _scanAcc += dt;
@@ -937,6 +942,7 @@ internal static class WaterLeak
         {
             _scanAcc = 0f;
             Scan();
+            if (!MeetingHud.Instance) WaterWaves.Place();
         }
     }
 
@@ -945,6 +951,7 @@ internal static class WaterLeak
 
     private static void HideDrops()
     {
+        WaterWaves.Calm();
         foreach (var d in Drops)
             if (d != null && d.Live)
             {
@@ -966,6 +973,7 @@ internal static class WaterLeak
         Jets.Clear();
         WaterSpray.Clear();
         WaterFall.Clear();
+        WaterWaves.Clear();
         foreach (var go in Pipes) if (go) UnityEngine.Object.Destroy(go);
         Pipes.Clear();
         for (int i = 0; i < MaxMist; i++)
@@ -1025,7 +1033,7 @@ internal static class WaterLeak
             var wet = new System.Text.StringBuilder();
             for (int i = 0; i < 256; i++)
                 if (WetUntil[i] > _clock) wet.Append($" {i}({WetUntil[i] - _clock:0.0}s)");
-            reply($"OK leak made={Made} last={Last} jets={Jets.Count} pipes={Pipes.Count} drops={_liveDrops} mist={_liveMist} ripples={_liveRings} depthHere={(lp ? WaterSim.DepthAt(lp.GetTruePosition()) : 0)} {WaterArt.Describe()} {WaterSpray.Describe()} {WaterFall.Describe()} {CliffDrops.Describe()} wet=[{wet}]");
+            reply($"OK leak made={Made} last={Last} jets={Jets.Count} pipes={Pipes.Count} drops={_liveDrops} mist={_liveMist} ripples={_liveRings} depthHere={(lp ? WaterSim.DepthAt(lp.GetTruePosition()) : 0)} {WaterWaves.Describe()} {WaterArt.Describe()} {WaterSpray.Describe()} {WaterFall.Describe()} {CliffDrops.Describe()} wet=[{wet}]");
         });
     }
 }

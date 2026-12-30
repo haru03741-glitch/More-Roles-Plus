@@ -476,6 +476,7 @@ internal static class ReportWindow
     private static string Error(Exception e)
     {
         string code = (e as ReportClient.ReportException ?? e.GetBaseException() as ReportClient.ReportException)?.Code ?? "network";
+        if (code.StartsWith("http", StringComparison.Ordinal) && int.TryParse(code.AsSpan(4), out int status) && Net.MrpRegion.GatewayDown(status)) code = "network";
         return code switch
         {
             "not_seen" => new Text("Report.ErrNotSeen"),
@@ -489,7 +490,7 @@ internal static class ReportWindow
             "bad_media" => new Text("Report.ErrBadMedia"),
             "file_unreadable" => new Text("Report.ErrFileUnreadable"),
             "network" => new Text("Report.ErrNetwork"),
-            "http404" or "http502" or "http503" => new Text("Report.ErrNotReady"),
+            "http404" => new Text("Report.ErrNotReady"),
             _ => new Text("Report.ErrOther").With("code", code),
         };
     }

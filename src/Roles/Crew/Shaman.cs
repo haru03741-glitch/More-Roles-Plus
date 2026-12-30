@@ -139,6 +139,8 @@ public sealed class Shaman : RoleBase
             text += "\n" + string.Join(", ", names);
             mark += ": " + string.Join(", ", names);
         }
+        string wasText = _pending, wasMark = _pendingMark;
+        Rewind.Undo(_ => { _pending = wasText; _pendingMark = wasMark; }); // 回数も戻るので、結果も降霊の前へ戻す
         _pending = text;
         _pendingMark = mark;
     }

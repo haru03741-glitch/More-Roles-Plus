@@ -51,8 +51,8 @@
     <string name="screen_record_channel">螢幕錄影</string>
     <string name="keep_room_channel">保持房間</string>
     <string name="shortcut_choose_mod">選擇模組</string>
-    <string name="keep_room_title">正在主持房間</string>
-    <string name="keep_room_text">使用其他應用程式時，房間仍保持開啟。點一下即可返回遊戲。</string>
+    <string name="keep_room_title">正在房間中</string>
+    <string name="keep_room_text">使用其他應用程式時，仍會保持與房間的連線。點一下即可返回遊戲。</string>
     <string name="screen_record_notice">正在錄製螢幕 (啟動器)</string>
     <string name="home_row_google">Google</string>
     <string name="google_sign_in_done">已使用 Google 登入。</string>

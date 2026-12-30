@@ -1,6 +1,8 @@
 #include "mrp_native.h"
 #include "digest.h"
 #include "capture.h"
+#include "simd.h"
+#include <string.h>
 #include <math.h>
 
 // 小刻みの関数は全部 mrp_water_step の中へ展開する (引数の構造体を手元に写した物の値をレジスタに置いたままにするため)
@@ -282,10 +284,62 @@ static MRP_INLINE int flow_cell(WaterFlowArgs* a, int k)
     return sum;
 }
 
+// 升 k から水が普通に行き来できる向き (ビット d = 向き d)。その向きの隣は全部、段も島も自分と同じで、
+// ほかの向き (壁) には段差も落ちる縁も海も無い時だけ返す。1 つでも外れれば -1 (flow_cell で計算する)
+static MRP_INLINE int plain(const WaterFlowArgs* a, const uint8_t* isl, int k)
+{
+    const int r = k + 1, l = k - 1, u = k + a->w, d = k - a->w;
+    const uint8_t* op = a->open; const uint8_t* e = a->edge; const int8_t* lv = a->lvl;
+    const int go = e[k] & ((op[r] != 0) & (e[r] >> 1 & 1) | ((op[l] != 0) & (e[l] & 1)) << 1 | ((op[u] != 0) & (e[u] >> 3 & 1)) << 2 | ((op[d] != 0) & (e[d] >> 2 & 1)) << 3);
+    const int v = lv[k], n = isl[k];
+    const int other = ((lv[r] != v) | (isl[r] != n)) | ((lv[l] != v) | (isl[l] != n)) << 1 | ((lv[u] != v) | (isl[u] != n)) << 2 | ((lv[d] != v) | (isl[d] != n)) << 3;
+    const int side = (a->stepMask[k] | a->fallMask[k] | a->seaMask[k]) & 15;
+    return ((go & other) | (side & ~go)) == 0 ? go : -1;
+}
+
+// plain な升の流れ出し (flow_cell<true> と同じ値・go = 行き来できる向き)。4 向きをまとめて計算する。流れは負にならないので、256 と 4 で割るのは桁送りでよい
+static MRP_INLINE void flow_plain(WaterFlowArgs* a, int k, int h, int go)
+{
+    static_assert(SubN == 4 && Gain * SubN == 224 && 256 - (256 - Damp) / SubN == 251, "flow_plain");
+    const int w = a->w, r = k + 1, l = k - 1, u = k + w, d = k - w;
+    const int top = h + a->bed[k] + a->furn[k] - WetHold;
+    const I4 hj = i4(a->hgt[r], a->hgt[l], a->hgt[u], a->hgt[d]);
+    const I4 bj = i4(a->bed[r] + a->furn[r], a->bed[l] + a->furn[l], a->bed[u] + a->furn[u], a->bed[d] + a->furn[d]);
+    const I4 zero = i4(0), dry = (hj == zero) & i4(DryHold - WetHold);
+    I4 diff = i4(top) - hj - bj - dry;
+    diff = diff & more(diff, zero);
+    const I4 was = load(a->flux + k * 4);
+    const I4 shut = (i4(go) & i4(1, 2, 4, 8)) == zero;
+    const I4 f = without(shr<8>(shl<8>(was) - shl<2>(was) - was) + shr<8>(shl<8>(diff) - shl<5>(diff)), shut);
+    const I4 f2 = f + f, f3 = f2 + f;
+    const I4 q = a->sub == 0 ? shr<2>(f) : a->sub == 1 ? shr<2>(f2) - shr<2>(f) : a->sub == 2 ? shr<2>(f3) - shr<2>(f2) : f - shr<2>(f3);
+    int32_t* fx = a->flux + k * 4; int32_t* mv = a->move + k * 4;
+    store(fx, f);
+    store(mv, q);
+    const int on = bits(more(f, zero));
+    if (on == 0) return;
+    if (on & 1) wake(a, r);
+    if (on & 2) wake(a, l);
+    if (on & 4) wake(a, u);
+    if (on & 8) wake(a, d);
+    const int sum = mv[0] + mv[1] + mv[2] + mv[3];
+    if (sum <= h) return;
+    for (int i = 0; i < 4; i++) { fx[i] = (int)((int64_t)fx[i] * h / sum); mv[i] = (int)((int64_t)mv[i] * h / sum); }
+}
+
 static MRP_INLINE void flow(WaterFlowArgs* a)
 {
     a->foN = 0;
-    for (int i = 0; i < a->actN; i++) flow_cell<true>(a, a->act[i]);
+    const uint8_t* isl = a->useZ ? a->isl : (const uint8_t*)a->lvl; // 島を使わない時は段だけを見る
+    const bool blow = a->blow && a->sub == 0;
+    for (int i = 0; i < a->actN; i++)
+    {
+        const int k = a->act[i], h = a->hgt[k];
+        if (h <= 0) { store(a->flux + k * 4, i4(0)); store(a->move + k * 4, i4(0)); continue; } // 水の無い升からは流れ出さない
+        const int go = blow ? -1 : plain(a, isl, k);
+        if (go >= 0) flow_plain(a, k, h, go);
+        else flow_cell<true>(a, k);
+    }
 }
 
 // 眠っている升 (濡れていて回す升に居ない) は流れ出しが 0 で、乾いていく深さでもないはず。外れた升を数える

@@ -51,8 +51,8 @@
     <string name="screen_record_channel">Screen recording</string>
     <string name="keep_room_channel">Room kept open</string>
     <string name="shortcut_choose_mod">Choose a mod</string>
-    <string name="keep_room_title">Hosting a room</string>
-    <string name="keep_room_text">Your room stays open while you use other apps. Tap to return to the game.</string>
+    <string name="keep_room_title">You are in a room</string>
+    <string name="keep_room_text">You stay connected while you use other apps. Tap to return to the game.</string>
     <string name="screen_record_notice">Recording the screen (Launcher)</string>
     <string name="home_row_google">Google</string>
     <string name="google_sign_in_done">Signed in with Google.</string>

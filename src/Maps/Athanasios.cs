@@ -164,7 +164,7 @@ internal static class Athanasios
                 case "i": if (!park || F(a[1]) > SpaX && F(a[2]) > 10f) SkyDark.AddLamp(F(a[1]), F(a[2]), mat); break;
                 case "w": SkyDark.AddWindow(F(a[1]), F(a[2]), F(a[3])); break;
                 case "u": SkyBath.AddLeak(F(a[1]), F(a[2])); break;
-                case "A": if (!park || a[1] != "ath_yuU0") SkyBath.AddReel(SkyOutside.For("U"), a, F, mat); break;
+                case "A": if (!park || a[1] != "ath_yuU0" && a[1][4] != 'L') SkyBath.AddReel(SkyOutside.For(a[1][4] == 'L' ? "L" : "U"), a, F, mat); break;
                 case "M":
                     if (park && a[1] != "P") break;
                     _ppu = F(a[2]);
@@ -201,6 +201,16 @@ internal static class Athanasios
             else if (a[0] == "M") list.Add(("ath_props_" + a[1], F(a[2]), "png"));
             else list.Add((a[1], F(a[8]), "png"));
         }
+        // 大きい物から (数えの間に終わらなくても、残るのは小さい物だけになる)
+        var asm = Assembly.GetExecutingAssembly();
+        var size = new Dictionary<string, long>();
+        foreach (var (name, _, ext) in list)
+        {
+            using var file = asm.GetManifestResourceStream($"MoreRolesPlus.Resources.MapArt.{name}.{ext}");
+            size[name] = file != null ? file.Length : 0;
+        }
+        list.RemoveAll(q => size[q.Item1] == 0);
+        list.Sort((p, q) => size[q.Item1].CompareTo(size[p.Item1]));
         return list;
     }
 

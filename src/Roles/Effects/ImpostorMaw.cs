@@ -175,7 +175,7 @@ internal static unsafe class ImpostorMaw
     // 伸びきった時の結果 (ホストから)。len = 舌の長さ
     internal static void Resolve(byte id, float len, bool hit)
     {
-        if (!Maws.TryGetValue(id, out var m) || !m.Active || m.Mode != Mode.Strike || m.CutAt >= 0f) return;
+        if (!Maws.TryGetValue(id, out var m) || !m.Active || !m.Pc || m.Mode != Mode.Strike || m.CutAt >= 0f) return;
         m.Resolved = true;
         m.Hit = hit;
         m.Len = FxMath.Max(0.3f, len);
@@ -184,7 +184,7 @@ internal static unsafe class ImpostorMaw
     // サムライに舌を斬られた: dist = 口から斬られた所まで
     internal static void Cut(byte id, float dist)
     {
-        if (!Maws.TryGetValue(id, out var m) || !m.Active || m.Mode != Mode.Strike || m.CutAt >= 0f) return;
+        if (!Maws.TryGetValue(id, out var m) || !m.Active || !m.Pc || m.Mode != Mode.Strike || m.CutAt >= 0f) return;
         float now = Time.time;
         // 溜めの途中 (舌がまだ出ていない) に斬られたら、舌は斬られた所の少し先まで飛び出した所で斬れる
         float len = FxMath.Max(CurLen(m, now), FxMath.Min(dist + 0.5f, DuelTongue.Reach));

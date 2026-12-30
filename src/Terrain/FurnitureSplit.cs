@@ -16,7 +16,6 @@ namespace MoreRolesPlus.Terrain;
 internal static class FurnitureSplit
 {
     private const int ShadowLayer = 10; // 視界の影の線
-    private const float Front = -0.002f; // 床に置かれた手前の家具の奥行きのずらし
 
     private readonly struct Piece
     {
@@ -27,19 +26,44 @@ internal static class FurnitureSplit
         public readonly int[] Patches;  // 裏地: 切り出す左上 x, y・幅・高さ・置く左上 x, y (絵の画素) の 6 個ずつ
         public readonly float Dz;       // 奥行きのずらし (負 = 手前。動いて重なった時に前後が入れ替わらない)
         public readonly int[] Twins;    // 兄弟の裏地: 写す家具の番号・ずらす x, y (絵の画素) の 3 個ずつ。同じ形の家具の絵をこの家具の位置へ写し、手前の家具に隠れていた所を埋める
+        public int[] Fills { get; init; }     // 引き伸ばす裏地: 切り出す左上 x, y・幅・高さ・置く左上 x, y・幅・高さ (絵の画素) の 8 個ずつ。置く幅が負 = 左右を返す (x は左端のまま)
+        public int[] Flips { get; init; }     // 左右を返した兄弟の裏地: 写す家具の番号・左右の和 (x → 和 - x)・ずらす y (絵の画素) の 3 個ずつ
+        public Shadow[] Shades { get; init; } // この家具に描き込まれた、ほかの家具の影と輪郭のにじみ
+        public int[] Lid { get; init; }       // 物を載せる上の面 (絵の画素・左上 x, y・右下 x, y)
+        public int[] Rest { get; init; }      // 載っている物の、上の面に触れている所の真ん中 (絵の画素)
         public readonly int[] Shade;    // 地面の影の絵 (Entry.ShadeChild) のうちこの家具の分の範囲 (影の絵の画素・左上が原点)
 
         public Piece(string name, float x0, float x1, params int[] poly)
         {
             Name = name; X0 = x0; X1 = x1; Poly = poly; Col = null; Patches = null; Dz = 0f; Twins = null; Shade = null;
+            Fills = null; Flips = null; Shades = null; Lid = null; Rest = null;
         }
 
         public Piece(string name, int[] poly, int[] col, float dz = 0f, int[] patches = null, int[] twins = null, int[] shade = null)
         {
             Name = name; X0 = float.NegativeInfinity; X1 = float.PositiveInfinity; Poly = poly; Col = col; Patches = patches; Dz = dz;
             Twins = twins; Shade = shade;
+            Fills = null; Flips = null; Shades = null; Lid = null; Rest = null;
         }
     }
+
+    // 家具 (この影を持つ家具と With) がどれも元の並びのままの間だけ見せる絵の範囲 (絵の画素)
+    private readonly struct Shadow
+    {
+        public readonly string[] With;
+        public readonly int[] Poly;
+        public Shadow(string[] with, params int[] poly) { With = with; Poly = poly; }
+    }
+
+    // 分けた家具の GameObject の名前で引く (PropSim が載せ降ろしに使う・世界の座標)
+    internal static readonly Dictionary<string, Rect> Lids = new();
+    internal static readonly Dictionary<string, Vector2> Rests = new();
+    // 裏地や重なりのある家具の名前 (影のカメラは奥行きを見ずに塗るので、PropSim が影用の写しに順番を付ける)
+    internal static readonly HashSet<string> Layered = new();
+    // 前後の基準: 分けた家具は、足元の下の縁が低い (手前の) 物ほど手前に描く。値 = 元の絵の奥行きと真ん中の y (世界)
+    internal static readonly Dictionary<string, (float Z, float Y)> Piles = new();
+    // 影の絵と、並びを見る家具 (最初が影を持つ家具)
+    internal static readonly List<(GameObject Go, Transform[] Of)> Shadows = new();
 
     private sealed class Entry
     {
@@ -65,29 +89,91 @@ internal static class FurnitureSplit
                     246, 0, 305, 0, 305, 177, 228, 177, 228, 100, 237, 87, 240, 62, 246, 55),
             },
         },
-        // storage_Boxes (326x335): 床に置かれた左の箱・手前の箱・右の燃料缶と、台 3 枚 (青・赤・緑) とその上の箱 2 つ (奥の塊)。
-        // 当たり判定は元の外周 1 本 (と缶の下の膨らみ) を家具ごとに分けた物。手前の箱は箱の輪郭まで (上の飾りが手前の箱に載る・奥の台と重なる)。
-        // 手前の箱が隠していた緑の台の前面と、缶が隠していた赤い台の角は裏地で埋める
+        // storage_Boxes (326x335): 床に置かれた箱 2 つと燃料缶、コンテナ 3 つ (青・赤・緑)、その上に載った箱 2 つ。
+        // 手前の物に隠れていた面は、同じコンテナの無地の所を引き伸ばすか左右を返して写した裏地 (Fills) で埋める。小さい箱の右側は左の箱を左右に返した物 (同じ形)。
+        // コンテナに描き込まれた箱の影と輪郭のにじみ (Shades) は、箱かコンテナが動くまでだけ見せる。
+        // コンテナの当たり判定は元の外周どおり (3 つで隙間なく埋める)
         ["SkeldShip/Ground/storage_Boxes"] = new Entry
         {
             Pieces = new[]
             {
-                new Piece("left",
+                new Piece("left", // 床の左の箱
                     new[] { 32, 99, 72, 121, 72, 173, 47, 199, -1, 185, -1, 128 },
-                    new[] { 70, 122, 32, 104, -1, 133, 0, 178, 47, 195, 71, 171 }, Front),
-                new Piece("front",
+                    new[] { 70, 122, 32, 104, -1, 133, 0, 178, 47, 195, 71, 171 }, -0.00033f),
+                new Piece("front", // 床の手前の箱
                     new[] { 149, 253, 189, 218, 246, 242, 247, 335, 149, 335 },
-                    new[] { 150, 253, 151, 312, 209, 334, 245, 298, 245, 243, 189, 219 }, Front),
-                new Piece("can",
+                    new[] { 150, 253, 151, 312, 209, 334, 245, 298, 245, 243, 189, 219 }, -0.00201f),
+                new Piece("can", // 燃料缶
                     new[] { 289, 240, 289, 190, 292, 181, 298, 176, 306, 174, 314, 175, 320, 178, 324, 184, 326, 190, 326, 240 },
-                    new[] { 289, 228, 298, 235, 311, 236, 326, 229, 326, 189, 317, 177, 300, 180, 289, 195 }, Front),
-                new Piece("stack",
-                    new[] { 0, 0, 326, 0, 326, 190, 324, 184, 320, 178, 314, 175, 306, 174, 298, 176, 292, 181, 289, 190, 289, 240, 326, 240,
-                            326, 335, 247, 335, 246, 242, 189, 218, 149, 253, 149, 335, 0, 335, -1, 185, 47, 199, 72, 173, 72, 121, 32, 99, -1, 128 },
-                    new[] { 71, 232, 128, 232, 128, 278, 150, 278, 246, 278, 290, 279, 289, 228, 289, 195, 300, 180, 317, 177,
-                            317, 26, 180, 24, 181, 44, 71, 45, 71, 122, 71, 171 }, 0f,
-                    new[] { 250, 216, 26, 63, 147, 216,   250, 216, 26, 63, 173, 216,   250, 216, 26, 63, 199, 216,   250, 216, 26, 63, 225, 216,
-                            289, 152, 32, 18, 289, 168 }),
+                    new[] { 289, 228, 298, 235, 311, 236, 326, 229, 326, 189, 317, 177, 300, 180, 289, 195 }, -0.00087f),
+                new Piece("boxS", // 青いコンテナに載った小さい箱
+                    new[] { 87, 44, 104, 37, 130, 25, 133, 25, 140, 33, 137, 36, 137, 85, 128, 85, 128, 113, 117, 117, 114, 117, 87, 91 },
+                    new[] { 88, 46, 88, 90, 116, 116, 162, 100, 162, 54, 131, 26 }, -0.00097f)
+                {
+                    Rest = new[] { 125, 100 },
+                    Flips = new[] { 0, 163, -78 },
+                },
+                new Piece("boxL", // 緑のコンテナに載った大きい箱
+                    new[] { 138, 36, 141, 33, 178, -1, 184, -1, 207, 11, 240, 24, 240, 88, 203, 124, 199, 124, 138, 101 },
+                    new[] { 139, 37, 139, 100, 202, 123, 239, 87, 239, 25, 180, 2 }, -0.00154f)
+                {
+                    Rest = new[] { 190, 104 },
+                },
+                new Piece("blue", // 青いコンテナ
+                    new[] { 69, 35, 104, 34, 84, 42, 84, 95, 90, 109, 111, 133, 120, 134, 128, 131, 128, 235, 69, 235, 69, 173, 72, 173, 72, 121, 69, 121 },
+                    new[] { 71, 45, 181, 45, 181, 232, 71, 232 }, -0.00077f)
+                {
+                    Lid = new[] { 71, 37, 168, 149 },
+                    Fills = new[]
+                    {
+                        78, 39, 9, 109, 78, 39, 86, 109,
+                        78, 148, 50, 83, 112, 148, 52, 83,
+                        73, 36, 5, 195, 163, 36, -5, 195,
+                        71, 36, 2, 195, 167, 36, -2, 195,
+                        78, 35, 9, 4, 78, 35, 86, 4,
+                    },
+                    Shades = new[]
+                    {
+                        new Shadow(new[] { "boxS" }, 84, 42, 104, 34, 130, 22, 134, 22, 137, 26, 137, 85, 128, 85, 128, 131, 120, 134, 111, 133, 90, 109, 84, 95),
+                    },
+                },
+                new Piece("red", // 赤いコンテナ
+                    new[] { 208, 9, 320, 9, 320, 174, 315, 172, 306, 171, 297, 173, 291, 178, 290, 186, 290, 85, 243, 85, 243, 22 },
+                    new[] { 180, 25, 317, 26, 317, 197, 180, 197 }, -0.00035f)
+                {
+                    Lid = new[] { 168, 12, 318, 86 },
+                    Fills = new[]
+                    {
+                        262, 14, 46, 72, 176, 14, 133, 72,
+                        290, 86, 18, 45, 176, 86, 133, 45,
+                        293, 139, 14, 30, 176, 130, 133, 65,
+                        308, 14, 8, 158, 168, 14, -8, 158,
+                        308, 139, 8, 24, 168, 171, -8, 24,
+                        308, 139, 8, 24, 308, 171, 8, 24,
+                        262, 12, 46, 2, 168, 12, 60, 2,
+                        262, 12, 46, 2, 168, 195, 148, 2,
+                    },
+                    Shades = new[]
+                    {
+                        new Shadow(new[] { "can" }, 290, 242, 290, 186, 291, 178, 297, 173, 306, 171, 315, 172, 322, 175, 327, 182, 329, 190, 329, 242),
+                    },
+                },
+                new Piece("green", // 緑のコンテナ
+                    new[] { 128, 85, 137, 85, 137, 118, 198, 146, 209, 146, 243, 97, 243, 85, 290, 85, 290, 280, 250, 280, 250, 239, 188, 215, 146, 254, 146, 280, 128, 280 },
+                    new[] { 128, 86, 289, 86, 289, 279, 128, 278 }, -0.00134f)
+                {
+                    Lid = new[] { 128, 85, 289, 158 },
+                    Fills = new[]
+                    {
+                        243, 85, 38, 62, 134, 85, 112, 62,
+                        250, 216, 26, 64, 146, 216, 106, 64,
+                    },
+                    Shades = new[]
+                    {
+                        new Shadow(new[] { "boxL", "red" }, 137, 34, 141, 31, 177, -2, 185, -2, 208, 9, 243, 22, 243, 97, 209, 146, 198, 146, 137, 118),
+                        new Shadow(new[] { "front" }, 146, 254, 188, 215, 250, 239, 250, 337, 146, 337),
+                    },
+                },
             },
         },
         // outsideboxes2 (174x200): 手前左の箱・右手前の缶・真ん中の箱・左奥の缶・奥の箱 (並び = 手前から)。
@@ -222,7 +308,13 @@ internal static class FurnitureSplit
         var tr = sr.transform;
         var srcCol = sr.GetComponent<PolygonCollider2D>();
         bool needClip = false;
-        foreach (var piece in pieces) if (piece.Col == null) needClip = true;
+        bool stacked = false, layered = false; // 物を載せる面のある山・裏地のある山
+        foreach (var piece in pieces)
+        {
+            if (piece.Col == null) needClip = true;
+            if (piece.Lid != null) stacked = true;
+            if (piece.Patches != null || piece.Twins != null || piece.Fills != null) layered = true;
+        }
         if (!tex || (needClip && (!srcCol || srcCol.pathCount != 1)) || sr.flipX || sr.flipY ||
             (sp.packed && (sp.packingMode == SpritePackingMode.Tight || sp.packingRotation != SpritePackingRotation.None))) return;
         Vector2 pivot = sp.pivot;
@@ -290,6 +382,18 @@ internal static class FurnitureSplit
 
             AddTwins(piece, pieces, tex, origin, w, h, ppu, meshV, meshT, sr, tr, pivot, go, psp.name);
 
+            AddFills(piece, tex, origin, h, ppu, sr, tr, pivot, go, psp.name);
+            if (piece.Fills != null || piece.Flips != null || piece.Twins != null) Flatten(piece, pieces, psr, tr, pivot, ppu, w, h, center);
+
+            if (piece.Lid != null)
+            {
+                Vector2 a = PixelToWorld(tr, pivot, ppu, h, piece.Lid[0], piece.Lid[1]), b = PixelToWorld(tr, pivot, ppu, h, piece.Lid[2], piece.Lid[3]);
+                Lids[go.name] = Rect.MinMaxRect(MathF.Min(a.x, b.x), MathF.Min(a.y, b.y), MathF.Max(a.x, b.x), MathF.Max(a.y, b.y));
+            }
+            if (layered) Layered.Add(go.name);
+            if (stacked) Piles[go.name] = (tr.position.z, tr.position.y);
+            if (piece.Rest != null) Rests[go.name] = PixelToWorld(tr, pivot, ppu, h, piece.Rest[0], piece.Rest[1]);
+
             var area = new List<Vector2>(piece.Poly.Length / 2);
             for (int i = 0; i + 1 < piece.Poly.Length; i += 2) area.Add(PixelToWorld(tr, pivot, ppu, h, piece.Poly[i], piece.Poly[i + 1]));
             made[k] = ptr;
@@ -297,6 +401,7 @@ internal static class FurnitureSplit
         }
 
         Transform shade = SplitShade(entry, tr, pieces, made);
+        AddShadows(pieces, made, tex, origin, w, h, ppu, meshV, meshT, sr, tr, pivot, sp.name);
 
         Made.Clear(); // ここから先は端末などを付け替えるので、落ちても作った家具は消さない
 
@@ -368,12 +473,173 @@ internal static class FurnitureSplit
         }
     }
 
+    // 引き伸ばす裏地 (Fills)。並びの後ろの物ほど手前に重ねる
+    private static void AddFills(Piece piece, Texture2D tex, Vector2 origin, float h, float ppu, SpriteRenderer sr, Transform tr, Vector2 pivot, GameObject go, string spriteName)
+    {
+        if (piece.Fills == null) return;
+        for (int i = 0; i + 7 < piece.Fills.Length; i += 8)
+        {
+            int sx = piece.Fills[i], sy = piece.Fills[i + 1], sw = piece.Fills[i + 2], sh = piece.Fills[i + 3], dw = piece.Fills[i + 6], dh = piece.Fills[i + 7];
+            var fsp = Sprite.Create(tex, new Rect(origin.x + sx, origin.y + (h - sy - sh), sw, sh), new Vector2(0.5f, 0.5f), ppu, 0, SpriteMeshType.FullRect);
+            fsp.name = spriteName + "-patch";
+            Owned.Add(fsp);
+            var fgo = new GameObject(go.name + "-patch") { layer = go.layer };
+            var ftr = fgo.transform;
+            ftr.SetParent(go.transform, false);
+            ftr.position = PixelToWorld(tr, pivot, ppu, h, piece.Fills[i + 4] + Math.Abs(dw) * 0.5f, piece.Fills[i + 5] + dh * 0.5f) + new Vector3(0f, 0f, piece.Dz + FillGap - i / 8 * FillStep);
+            ftr.localScale = new Vector3(dw / (float)sw, dh / (float)sh, 1f);
+            var fsr = fgo.AddComponent<SpriteRenderer>();
+            fsr.sprite = fsp;
+            CopyLook(sr, fsr);
+        }
+    }
+
+    private const int BakeLayer = 31; // 本編が使っていない層 (描く間だけ)
+    private static Material _bakeMat;
+
+    // 裏地で埋めた家具を 1 枚の絵に焼き直す (同じ画素の大きさ・同じ場所)。重ねたままだと、水面の板や影の写しが絵ごとに分かれて、つぎ目が見える。
+    // できなければ重ねたまま使う
+    private static void Flatten(Piece piece, Piece[] pieces, SpriteRenderer psr, Transform tr, Vector2 pivot, float ppu, float w, float h, Vector2 center)
+    {
+        // 絵の範囲 (絵の画素・左上が原点)
+        float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+        void Grow(float x, float y) { x0 = MathF.Min(x0, x); x1 = MathF.Max(x1, x); y0 = MathF.Min(y0, y); y1 = MathF.Max(y1, y); }
+        for (int i = 0; i + 1 < piece.Poly.Length; i += 2) Grow(piece.Poly[i], piece.Poly[i + 1]);
+        for (int i = 0; piece.Fills != null && i + 7 < piece.Fills.Length; i += 8)
+        {
+            Grow(piece.Fills[i + 4], piece.Fills[i + 5]);
+            Grow(piece.Fills[i + 4] + Math.Abs(piece.Fills[i + 6]), piece.Fills[i + 5] + piece.Fills[i + 7]);
+        }
+        for (int i = 0; piece.Flips != null && i + 2 < piece.Flips.Length; i += 3)
+        {
+            var of = pieces[piece.Flips[i]].Poly;
+            for (int j = 0; j + 1 < of.Length; j += 2) Grow(piece.Flips[i + 1] - of[j], of[j + 1] + piece.Flips[i + 2]);
+        }
+        for (int i = 0; piece.Twins != null && i + 2 < piece.Twins.Length; i += 3)
+        {
+            var of = pieces[piece.Twins[i]].Poly;
+            for (int j = 0; j + 1 < of.Length; j += 2) Grow(of[j] + piece.Twins[i + 1], of[j + 1] + piece.Twins[i + 2]);
+        }
+        // 写した裏地は元の絵の範囲の外へ少し出ることがある (外は何も描かれていない)
+        int pw = (int)(x1 - x0), ph = (int)(y1 - y0);
+        if (pw < 1 || ph < 1) return;
+
+        var go = psr.gameObject;
+        var rs = go.GetComponentsInChildren<SpriteRenderer>(true);
+        var was = new (int Layer, Material Mat, Color Tint)[rs.Length];
+        for (int i = 0; i < rs.Length; i++) was[i] = (rs[i].gameObject.layer, rs[i].sharedMaterial, rs[i].color);
+        if (!_bakeMat) _bakeMat = new Material(Shader.Find("Sprites/Default")) { name = "MrpSplitBake", hideFlags = HideFlags.HideAndDontSave };
+        var prev = RenderTexture.active;
+        var rt = RenderTexture.GetTemporary(pw, ph, 0, RenderTextureFormat.ARGB32);
+        GameObject camGo = null;
+        Texture2D t = null;
+        bool done = false;
+        try
+        {
+            foreach (var r in rs) { r.gameObject.layer = BakeLayer; r.sharedMaterial = _bakeMat; r.color = Color.white; }
+            Vector3 a = PixelToWorld(tr, pivot, ppu, h, x0, y0), b = PixelToWorld(tr, pivot, ppu, h, x1, y1);
+            camGo = new GameObject("MrpSplitCam");
+            var cam = camGo.AddComponent<Camera>();
+            cam.enabled = false;
+            cam.orthographic = true;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = new Color(0f, 0f, 0f, 0f);
+            cam.cullingMask = 1 << BakeLayer;
+            cam.nearClipPlane = 0.01f;
+            cam.farClipPlane = 10f;
+            cam.allowHDR = false;
+            cam.allowMSAA = false;
+            camGo.transform.position = new Vector3((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, go.transform.position.z - 5f);
+            cam.orthographicSize = MathF.Abs(a.y - b.y) * 0.5f;
+            cam.aspect = MathF.Abs(b.x - a.x) / MathF.Abs(a.y - b.y);
+            cam.targetTexture = rt;
+            cam.Render();
+            cam.targetTexture = null;
+            RenderTexture.active = rt;
+            t = new Texture2D(pw, ph, TextureFormat.RGBA32, false) { name = psr.sprite.name, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            t.ReadPixels(new Rect(0, 0, pw, ph), 0, 0, false);
+            byte[] raw = t.GetRawTextureData();
+            // 透けの分が掛かった色で写るので戻す。左右反転の船では写った絵も裏返っている (家具の倍率がもう一度返す)
+            bool mirror = b.x < a.x;
+            var px = new byte[raw.Length];
+            for (int y = 0; y < ph; y++)
+                for (int x = 0; x < pw; x++)
+                {
+                    int s = (y * pw + (mirror ? pw - 1 - x : x)) * 4, d = (y * pw + x) * 4, al = raw[s + 3];
+                    px[d + 3] = (byte)al;
+                    if (al == 0) continue;
+                    for (int c = 0; c < 3; c++) px[d + c] = (byte)Math.Min(255, (raw[s + c] * 255 + al / 2) / al);
+                }
+            t.LoadRawTextureData(px);
+            t.Apply(false, true);
+            // 家具の原点 (元の切り出しの真ん中・左下が原点の画素) は動かさない
+            var sp = Sprite.Create(t, new Rect(0, 0, pw, ph), new Vector2((center.x - x0) / pw, (center.y - (h - y1)) / ph), ppu, 0, SpriteMeshType.FullRect);
+            sp.name = psr.sprite.name;
+            Owned.Add(t);
+            Owned.Add(sp);
+            psr.sprite = sp;
+            t = null;
+            done = true;
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"furniture split bake {go.name}: {e.Message}"); }
+        finally
+        {
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+            if (camGo) UnityEngine.Object.DestroyImmediate(camGo);
+            if (t) UnityEngine.Object.Destroy(t);
+            for (int i = 0; i < rs.Length; i++) { rs[i].gameObject.layer = was[i].Layer; rs[i].sharedMaterial = was[i].Mat; rs[i].color = was[i].Tint; }
+        }
+        // すぐ後で子の絵を集めるので、今のフレームのうちに消す
+        if (done) foreach (var r in rs) if (r != psr) UnityEngine.Object.DestroyImmediate(r.gameObject);
+    }
+
+    private const float FillGap = 0.0002f, FillStep = 0.00001f, ShadowGap = 0.00003f;
+
+    // 描き込まれた影とにじみ (Shades): 影を持つ家具のすぐ手前。載っている箱より奥
+    private static void AddShadows(Piece[] pieces, Transform[] made, Texture2D tex, Vector2 origin, float w, float h, float ppu, Vector2[] meshV, ushort[] meshT,
+                                   SpriteRenderer sr, Transform tr, Vector2 pivot, string spriteName)
+    {
+        for (int k = 0; k < pieces.Length; k++)
+        {
+            if (pieces[k].Shades == null || !made[k]) continue;
+            foreach (var s in pieces[k].Shades)
+            {
+                var ssp = Shape(tex, origin, w, h, ppu, s.Poly, meshV, meshT, true, pivot, out Vector2 sc, spriteName + "-" + pieces[k].Name + "-ink");
+                if (!ssp) continue;
+                var sgo = new GameObject(made[k].name + "-ink") { layer = sr.gameObject.layer };
+                var str = sgo.transform;
+                str.SetParent(made[k], false);
+                str.position = tr.TransformPoint(new Vector3((sc.x - pivot.x) / ppu, (sc.y - pivot.y) / ppu, 0f)) + new Vector3(0f, 0f, pieces[k].Dz - ShadowGap);
+                var ssr = sgo.AddComponent<SpriteRenderer>();
+                ssr.sprite = ssp;
+                CopyLook(sr, ssr);
+                var of = new List<Transform> { made[k] };
+                for (int j = 0; j < pieces.Length; j++) if (Array.IndexOf(s.With, pieces[j].Name) >= 0 && made[j]) of.Add(made[j]);
+                Shadows.Add((sgo, of.ToArray()));
+            }
+        }
+    }
+
     // 兄弟の裏地: この家具の少し奥 (自分の絵より奥・後ろの家具より手前)。自分の絵が透けている所 (手前の家具が隠していた所) だけに見える
     private static void AddTwins(Piece piece, Piece[] pieces, Texture2D tex, Vector2 origin, float w, float h, float ppu, Vector2[] meshV, ushort[] meshT,
                                  SpriteRenderer sr, Transform tr, Vector2 pivot, GameObject go, string spriteName)
     {
-        if (piece.Twins == null) return;
         var ptr = go.transform;
+        for (int i = 0; piece.Flips != null && i + 2 < piece.Flips.Length; i += 3)
+        {
+            var fsp = Shape(tex, origin, w, h, ppu, pieces[piece.Flips[i]].Poly, meshV, meshT, true, pivot, out Vector2 fc, spriteName + "-patch");
+            if (!fsp) continue;
+            var fgo = new GameObject(go.name + "-flip") { layer = go.layer };
+            var ftr = fgo.transform;
+            ftr.SetParent(ptr, false);
+            ftr.position = tr.TransformPoint(new Vector3((piece.Flips[i + 1] - fc.x - pivot.x) / ppu, (fc.y - piece.Flips[i + 2] - pivot.y) / ppu, 0f)) + new Vector3(0f, 0f, piece.Dz + FillGap);
+            ftr.localScale = new Vector3(-1f, 1f, 1f);
+            var fsr = fgo.AddComponent<SpriteRenderer>();
+            fsr.sprite = fsp;
+            CopyLook(sr, fsr);
+        }
+        if (piece.Twins == null) return;
         for (int i = 0; i + 2 < piece.Twins.Length; i += 3)
         {
             var src = pieces[piece.Twins[i]];
@@ -678,5 +944,10 @@ internal static class FurnitureSplit
     {
         foreach (var o in Owned) if (o) UnityEngine.Object.Destroy(o);
         Owned.Clear();
+        Lids.Clear();
+        Rests.Clear();
+        Shadows.Clear();
+        Piles.Clear();
+        Layered.Clear();
     }
 }

@@ -345,7 +345,7 @@ internal static class DuelTongue
             var imp = Pc((byte)i);
             var s = Pc(l.S);
             // 押してから立ち合いが終わっていたら当てない (当てると新しい立ち合いが始まる)
-            if (!Alive(s) || MeetingHud.Instance || !Duel.SameGroup((byte)i, l.S)) continue;
+            if (!Alive(imp) || !Alive(s) || MeetingHud.Instance || !Duel.SameGroup((byte)i, l.S)) continue;
             Vector2 a = imp.GetTruePosition(), b = s.GetTruePosition();
             float ar = l.Ang * FxMath.Deg2Rad, dx = b.x - a.x, dy = b.y - a.y;
             float along = dx * FxMath.Cos(ar) + dy * FxMath.Sin(ar), side = FxMath.Abs(dx * FxMath.Sin(ar) - dy * FxMath.Cos(ar));

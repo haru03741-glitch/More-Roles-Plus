@@ -40,7 +40,11 @@ internal static class FurnitureHeights
         ["SkeldShip/storage_Boxes-left"] = new(0.35f, S, true), // 倉庫の左の箱
         ["SkeldShip/storage_Boxes-front"] = new(0.35f, S, true),// 倉庫の手前の箱
         ["SkeldShip/storage_Boxes-can"] = new(0.30f, S, true),  // 倉庫の燃料缶
-        ["SkeldShip/storage_Boxes-stack"] = new(0.70f, S),      // 倉庫の台と積まれた箱
+        ["SkeldShip/storage_Boxes-boxS"] = new(0.35f, S, true), // 倉庫のコンテナに載った箱
+        ["SkeldShip/storage_Boxes-boxL"] = new(0.35f, S, true),
+        ["SkeldShip/storage_Boxes-blue"] = new(0.70f, S),       // 倉庫のコンテナ
+        ["SkeldShip/storage_Boxes-red"] = new(0.70f, S),
+        ["SkeldShip/storage_Boxes-green"] = new(0.70f, S),
         ["SkeldShip/nav_chairfront"] = new(0.25f, L, true),     // 操縦室の椅子
         ["SkeldShip/nav_chairmid"] = new(0.25f, L, true),
         ["SkeldShip/nav_chairback"] = new(0.25f, L, true),

@@ -101,6 +101,8 @@ public sealed class Survivor : RoleBase
         if (!near)
         {
             _scatterLeft.Value = total;
+            var (a, b, c, n) = (_spots[0], _spots[1], _spots[2], _spotCount);
+            Rewind.Undo(_ => { _spots[0] = a; _spots[1] = b; _spots[2] = c; _spotCount = n; });
             for (int i = System.Math.Min(_spotCount, _spots.Length - 1); i > 0; i--) _spots[i] = _spots[i - 1];
             _spots[0] = at;
             if (_spotCount < _spots.Length) _spotCount++;
