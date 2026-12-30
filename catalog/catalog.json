@@ -3,10 +3,10 @@
   "mods": [
     {
       "id": "tohl",
-      "version": "10.0.5",
-      "url": "https://github.com/haru03741-glitch/TownOfHost_L/releases/download/v10.0.5/TownOfHost_L-Android.dll",
-      "sha256": "7c775d0fa48b7ac8b901fd34c229546a5d75cb6c82fbf65e3c95e23845f72551",
-      "size": 20318720,
+      "version": "10.0.6",
+      "url": "https://github.com/haru03741-glitch/TownOfHost_L/releases/download/v10.0.6/TownOfHost_L-Android.dll",
+      "sha256": "817d2dd797a94c99ccb64cb8a71ec8917d202b7ccdb239bfa0ec3f331e278d78",
+      "size": 20857856,
       "minLauncher": 3
     }
   ]
