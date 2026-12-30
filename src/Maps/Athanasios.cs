@@ -79,6 +79,7 @@ internal static class Athanasios
         SkyOutside.BuildSky(_root, mat);
         SkyBath.BuildSteam(New("Bath", ShipLayer), mat);
         SkySound.Begin(_root, ship);
+        SkyClock.Begin(_root);
         SkyDark.Begin(_root);
         SkyVents.Begin(_root, ship);
         SkyMeeting.Begin(_root, ship);
@@ -373,6 +374,7 @@ internal static class Athanasios
             return;
         }
         if (!_root.activeSelf) _root.SetActive(true);
+        SkyClock.Tick();
         Walk();
         SkyOutside.Tick();
     }

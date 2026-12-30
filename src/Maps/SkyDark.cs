@@ -11,7 +11,8 @@ namespace MoreRolesPlus.Maps;
 //   10 秒〜  誰もいない家の障子や客室の窓が、1 つずつ音もなく灯る。画面に入っていない窓は、いつの間にか消えたり点いたりする
 //   その後   止まったはずの館内放送が、遠くで少し低く流れて途切れる。茶の間の黒電話が鳴り、途中で切れる
 // 灯りの明滅はしない (赤い灯りは十数秒の周期でわずかに強弱するだけ)。人の影・足音・声のような、遊びの手がかりと紛れる物も出さない。
-// どの端末も配電盤の状態だけを見て自分の画面に出す (通信は無い)。窓と放送と電話の頃合いは人ごとに違う
+// どの端末も配電盤の状態だけを見て自分の画面に出す (通信は無い)。窓と放送と電話の頃合いは人ごとに違う。
+// 時戻しの逆再生では、0.1 秒ごとの控えを逆にたどって、灯りも雲も見えていたとおりに戻す
 internal static class SkyDark
 {
     private const float OverZ = 0.1f;               // 視界の影の板より、これだけ手前
@@ -42,6 +43,16 @@ internal static class SkyDark
 
     private static AudioSource _hum, _clock, _shot, _phone;
     private static float _phoneAt, _airAt, _airEnd, _air, _humVol, _clockVol, _tape = 1f, _phoneX = -20.6f, _phoneY = 23.1f;
+
+    // 時戻しのための控え (0.1 秒ごと・約 40 秒ぶん)
+    private struct Mark { public float At, Mix, Red, Sky, Flow, Tape, Air, Drift, Since, AirAt, AirEnd, PhoneAt; public bool Dark; }
+    private const int Marks = 400;
+    private static readonly Mark[] Past = new Mark[Marks];
+    private static float[] _pastNow = new float[0], _pastNext = new float[0]; // 窓ごとの明るさと、次に変わる時刻
+    private static bool[] _pastWant = new bool[0];
+    private static int _head, _kept;
+    private static bool _back;
+    private static float _holdTo;                    // 戻し終わった直後は、配電盤の状態が届くまで切り替えない
 
     internal static bool On => _dark;
     internal static float Drift => _drift;                       // 雲が流れてきた秒
@@ -135,9 +146,12 @@ internal static class SkyDark
     internal static void Tick(bool inside, bool up)
     {
         float dt = Time.fixedDeltaTime;
+        if (SkyClock.Back) { Replay(); return; }
+        if (_back) Resume();
         if (++_tick % 5 == 0)
         {
-            bool dark = PortKit.LightsOut();
+            Keep();
+            bool dark = SkyClock.Now < _holdTo ? _dark : PortKit.LightsOut();
             if (dark != _dark) Switch(dark);
             if (_dark)
             {
@@ -175,7 +189,7 @@ internal static class SkyDark
     {
         _dark = dark;
         _since = 0f;
-        float now = Time.time;
+        float now = SkyClock.Now;
         if (!dark) { _air = 0f; return; }
         _sky = 0f;
         foreach (var w in Windows) { w.Now = w.Want = 0f; w.Next = now + WindowAt + FxMath.Range(0f, 14f); }
@@ -197,12 +211,12 @@ internal static class SkyDark
             foreach (var l in Lamps) if (l) l.sprite = lit ? _lampOn : _lampOff;
         }
         if (!show) return;
-        float t = Time.time;
+        float t = SkyClock.Now;
         // 赤い灯りは、周期の違う 2 つの波でごくゆっくり強弱する
         float breath = 0.9f + 0.06f * FxMath.Sin(t * 0.55f) + 0.04f * FxMath.Sin(t * 0.37f + 1.3f);
         float red = _red * _red * (3f - 2f * _red);
         // 表示灯が灯るまでの暗がりで真っ黒にならないよう、空の分は下げきらない
-        if (_tick % 4 == 0 || _red < 1f) _mat.SetVector(_levelId, new Vector4(red * breath, _dark ? red : 0f, 1f - 0.35f * _sky, 0f));
+        if (_tick % 4 == 0 || _red < 1f || _back) _mat.SetVector(_levelId, new Vector4(red * breath, _dark ? red : 0f, 1f - 0.35f * _sky, 0f));
         if (Changed(Near, _roomOn)) _mat.SetFloat(_roomOnId, _roomOn);
         if (Changed(Near + 1, _room.x + _room.y * 131f)) _mat.SetVector(_roomId, _room);
         if (Changed(Near + 2, _mix * _clear)) _mat.SetFloat(_mixId, _mix * _clear);
@@ -220,13 +234,13 @@ internal static class SkyDark
         {
             float dx = FxMath.Abs(w.X - eye.x), dy = FxMath.Abs(w.Y - eye.y);
             bool seen = dx < _viewX + 1f + w.R && dy < _viewY + 1f + w.R;
-            if (t >= w.Next)
+            if (!_back && t >= w.Next)
             {
                 if (w.Want <= 0f && w.Now <= 0f && _since < WindowAt + 16f) { w.Want = 1f; w.Next = t + FxMath.Range(18f, 40f); }
                 else if (seen) w.Next = t + 2f;
                 else { w.Want = w.Want > 0f ? 0f : 1f; w.Now = w.Want; w.Next = t + (w.Want > 0f ? FxMath.Range(25f, 60f) : FxMath.Range(8f, 20f)); }
             }
-            w.Now = Step(w.Now, _dark ? w.Want : 0f, dt / WindowSec);
+            if (!_back) w.Now = Step(w.Now, _dark ? w.Want : 0f, dt / WindowSec);
             if (w.Now <= 0f || !seen) continue;
             for (int i = 0; i < Near; i++) if (Shown[i] == null) { Shown[i] = w; break; }
         }
@@ -235,6 +249,69 @@ internal static class SkyDark
             var w = Shown[i];
             if (Changed(i, w == null ? 0f : w.X * 131f + w.Y * 17f + w.Now)) _mat.SetVector(WinIds[i], w == null ? new Vector4(0f, 0f, 1f, 0f) : new Vector4(w.X, w.Y, w.R, w.Now));
         }
+    }
+
+    // ---- 時戻し ----
+
+    private static void Keep()
+    {
+        int n = Windows.Count;
+        if (_pastNow.Length != n * Marks)
+        {
+            _pastNow = new float[n * Marks];
+            _pastNext = new float[n * Marks];
+            _pastWant = new bool[n * Marks];
+            _kept = 0;
+        }
+        Past[_head] = new Mark
+        {
+            At = SkyClock.Now, Mix = _mix, Red = _red, Sky = _sky, Flow = _flow, Tape = _tape, Air = _air, Drift = _drift, Since = _since,
+            AirAt = _airAt, AirEnd = _airEnd, PhoneAt = _phoneAt, Dark = _dark,
+        };
+        for (int i = 0; i < n; i++)
+        {
+            int k = _head * n + i;
+            _pastNow[k] = Windows[i].Now;
+            _pastNext[k] = Windows[i].Next;
+            _pastWant[k] = Windows[i].Want > 0f;
+        }
+        _head = (_head + 1) % Marks;
+        if (_kept < Marks) _kept++;
+    }
+
+    // 今の時計より後の控えを捨てながら、その時の姿を置く
+    private static void Replay()
+    {
+        if (!_back)
+        {
+            _back = true;
+            if (_ringing) { _ringing = false; if (_phone) _phone.Stop(); }
+            if (_shot) _shot.Stop();
+        }
+        float now = SkyClock.Now;
+        while (_kept > 1 && Past[(_head + Marks - 1) % Marks].At > now) { _head = (_head + Marks - 1) % Marks; _kept--; }
+        if (_kept == 0) return;
+        int s = (_head + Marks - 1) % Marks, n = Windows.Count;
+        ref var m = ref Past[s];
+        _mix = m.Mix; _red = m.Red; _sky = m.Sky; _flow = m.Flow; _tape = m.Tape; _air = m.Air; _dark = m.Dark;
+        float past = FxMath.Clamp(now - m.At, 0f, 0.1f); // 雲は控えの間もなめらかに
+        _drift = m.Drift + past * m.Flow;
+        _since = m.Since + past;
+        _airAt = m.AirAt; _airEnd = m.AirEnd; _phoneAt = m.PhoneAt;
+        for (int i = 0; i < n && (s + 1) * n <= _pastNow.Length; i++)
+        {
+            var w = Windows[i];
+            w.Now = _pastNow[s * n + i];
+            w.Next = _pastNext[s * n + i];
+            w.Want = _pastWant[s * n + i] ? 1f : 0f;
+        }
+        Light(true, 0f);
+    }
+
+    private static void Resume()
+    {
+        _back = false;
+        _holdTo = SkyClock.Now + 0.8f;
     }
 
     private static bool Changed(int i, float v)
@@ -246,7 +323,7 @@ internal static class SkyDark
 
     private static void Sound(bool inside, bool up, bool meeting, float dt)
     {
-        float now = Time.time, sfx = _sfx;
+        float now = SkyClock.Now, sfx = _sfx;
         Loop(ref _humVol, _hum, "ath_tei_unari", _dark && !meeting ? 0.1f * _red * (inside ? 0.55f : 1f) * sfx : 0f, dt * 0.2f);
         Loop(ref _clockVol, _clock, "ath_tei_tokei", _dark && !meeting && inside && up ? 0.5f * _red * sfx : 0f, dt * 0.8f);
         // 館内の曲: 電気が抜けて回転が落ちる → 止まったはずの放送が、低いまま遠くで流れる → また落ちて途切れる
@@ -321,6 +398,9 @@ internal static class SkyDark
         _since = _mix = _red = _sky = _roomOn = _air = _drift = 0f;
         _humVol = _clockVol = 0f;
         _flow = _tape = _clear = 1f;
+        _head = _kept = 0;
+        _back = false;
+        _holdTo = 0f;
         System.Array.Fill(Sent, float.NaN);
     }
 
@@ -328,6 +408,6 @@ internal static class SkyDark
     {
         int on = 0;
         foreach (var w in Windows) if (w.Now > 0.5f) on++;
-        return $"dark={(_dark ? 1 : 0)} since={_since:0.0} mix={_mix:0.00} red={_red:0.00} lamps={Lamps.Count} windows={on}/{Windows.Count} flow={_flow:0.00} tape={_tape:0.00} air={_air:0.00} map={(_over ? 1 : 0)}";
+        return $"dark={(_dark ? 1 : 0)} since={_since:0.0} mix={_mix:0.00} red={_red:0.00} lamps={Lamps.Count} windows={on}/{Windows.Count} flow={_flow:0.00} tape={_tape:0.00} air={_air:0.00} map={(_over ? 1 : 0)} drift={_drift:0.00} clock={SkyClock.Now:0.00} back={(SkyClock.Back ? 1 : 0)}";
     }
 }

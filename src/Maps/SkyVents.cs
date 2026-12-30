@@ -24,7 +24,7 @@ internal static class SkyVents
         public Vent Vent;
         public SpriteRenderer Art;
         public Sprite[] Set;
-        public float X, Y, Hold, At = -1f; // At = 開き始めた時刻 (負 = 閉じている)
+        public float X, Y, Hold, At = -1f, Last = -1f; // At = 開き始めた時刻 (負 = 閉じている)・Last = 最後に開いた時刻 (逆再生が使う)
         public int Frame;
     }
 
@@ -101,7 +101,7 @@ internal static class SkyVents
         if (!Athanasios.On || !pc || !Lids.TryGetValue(id, out var lid)) return;
         if (VanillaTweaks.HideVentOutOfSight && Options.GameModeSwitch.IsNormal && !VanillaTweaks.InSight(pc)) return;
         if (lid.At < 0f) _moving++;
-        lid.At = Time.time;
+        lid.At = lid.Last = SkyClock.Now;
         lid.Hold = enter ? EnterHold : ExitHold;
         Opened++;
         var lp = PlayerControl.LocalPlayer;
@@ -119,20 +119,52 @@ internal static class SkyVents
     // Athanasios.Tick から。動いている蓋がある時だけ触る
     internal static void Tick()
     {
+        if (SkyClock.Back) { Back(); return; }
+        if (_back) Resume();
         if (_moving == 0) return;
-        float now = Time.time;
+        float now = SkyClock.Now;
         foreach (var lid in Lids.Values)
         {
             if (lid.At < 0f) continue;
-            float t = now - lid.At, u;
-            if (t < OpenSec) u = t / OpenSec;
-            else if (t < OpenSec + lid.Hold) u = 1f;
-            else u = 1f - (t - OpenSec - lid.Hold) / ShutSec;
+            float t = now - lid.At, u = Open(lid, t);
             if (u <= 0f && t > OpenSec) { u = 0f; lid.At = -1f; _moving--; }
-            int f = (int)(u * (Frames - 1) + 0.5f);
-            if (f == lid.Frame || !lid.Art) continue;
-            lid.Frame = f;
-            lid.Art.sprite = lid.Set[f];
+            Show(lid, u);
+        }
+    }
+
+    private static float Open(Lid lid, float t) =>
+        t < OpenSec ? t / OpenSec : t < OpenSec + lid.Hold ? 1f : 1f - (t - OpenSec - lid.Hold) / ShutSec;
+
+    private static void Show(Lid lid, float u)
+    {
+        int f = (int)(FxMath.Clamp01(u) * (Frames - 1) + 0.5f);
+        if (f == lid.Frame || !lid.Art) return;
+        lid.Frame = f;
+        lid.Art.sprite = lid.Set[f];
+    }
+
+    // 時戻しの逆再生: 最後の開け閉めを逆にたどる
+    private static bool _back;
+
+    private static void Back()
+    {
+        _back = true;
+        foreach (var lid in Lids.Values)
+            if (lid.Last >= 0f) Show(lid, Open(lid, SkyClock.Now - lid.Last));
+    }
+
+    // 戻し終わり: 途中のふただけを続きから動かす
+    private static void Resume()
+    {
+        _back = false;
+        _moving = 0;
+        foreach (var lid in Lids.Values)
+        {
+            float t = SkyClock.Now - lid.Last;
+            bool on = lid.Last >= 0f && t >= 0f && (t < OpenSec || Open(lid, t) > 0f);
+            lid.At = on ? lid.Last : -1f;
+            if (t < 0f) lid.Last = -1f;
+            if (on) _moving++; else Show(lid, 0f);
         }
     }
 
@@ -151,6 +183,7 @@ internal static class SkyVents
         foreach (var set in Art.Values) foreach (var s in set) if (s) Object.Destroy(s);
         Art.Clear();
         _moving = 0;
+        _back = false;
     }
 
     internal static string Describe() => $"vents={Lids.Count} opened={Opened}";

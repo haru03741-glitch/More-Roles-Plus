@@ -206,7 +206,7 @@ internal static class SkyBath
             var sr = Plate(root, "Steam", 0f, 0f, 0f, mat);
             sr.sprite = soft;
             Steam[i] = new Puff { T = sr.transform, Sr = sr };
-            Birth(ref Steam[i], Time.time - (float)Rng.NextDouble() * 5f);
+            Birth(ref Steam[i], SkyClock.Now - (float)Rng.NextDouble() * 5f);
         }
         _steam = true;
     }
@@ -268,7 +268,7 @@ internal static class SkyBath
     {
         if (Reels.Count == 0) return;
         _sx = x; _sy = y;
-        float now = Time.time, t = now / FrameSec;
+        float now = SkyClock.Now, t = now / FrameSec;
         int at = (int)t;
         float f = t - at;
         foreach (var r in Reels)
@@ -306,8 +306,10 @@ internal static class SkyBath
         {
             ref var p = ref Steam[i];
             float u = (now - p.Born) / p.Life;
+            if (SkyClock.Back && (u < 0f || u >= 1f)) { p.Sr.color = new Color(1f, 1f, 1f, 0f); continue; } // 逆再生の間は、今ある粒が出た所へ吸い込まれるだけ
+            if (u < 0f) u = 1f; // 戻した時刻より後に立つはずだった粒は、立て直す
             if (p.X < -900f && u < 1f) continue; // 近くに出る所が無かった粒は、寿命まで休む
-            if (u >= 1f || FxMath.Abs(p.X - x) > SeeX * 1.6f || FxMath.Abs(p.Y - y) > SeeY * 1.8f) { Birth(ref p, now); u = 0f; }
+            if (!SkyClock.Back && (u >= 1f || FxMath.Abs(p.X - x) > SeeX * 1.6f || FxMath.Abs(p.Y - y) > SeeY * 1.8f)) { Birth(ref p, now); u = 0f; }
             float s = p.Size * (0.6f + 0.9f * u);
             p.T.position = FxMath.V3(p.X + p.Drift * u * p.Life, p.Y + 0.3f + 1.5f * u, (p.Y - 0.4f) / 1000f);
             p.T.localScale = FxMath.V3(s * 1.5f, s, 1f);
