@@ -71,7 +71,7 @@ internal static class SkyEntry
     // ---- 開始の数えの間に、大きな絵を 1 枚ずつ先に読む ----
     // 全部を船ができた時に読むと、そこで数秒止まる (実測 4〜8 秒・混んだ機械では 20 秒を超えた)
 
-    private const int WarmEvery = 3;
+    private const int WarmEvery = 2;
     private static List<(string Name, float Ppu, string Ext)> _arts;
     private static int _warmAt;
 

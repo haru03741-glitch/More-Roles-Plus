@@ -196,6 +196,16 @@ internal static class Athanasios
             else if (a[0] == "M") list.Add(("ath_props_" + a[1], F(a[2]), "png"));
             else list.Add((a[1], F(a[8]), "png"));
         }
+        // 大きい物から (数えの間に終わらなくても、残るのは小さい物だけになる)
+        var asm = Assembly.GetExecutingAssembly();
+        var size = new Dictionary<string, long>();
+        foreach (var (name, _, ext) in list)
+        {
+            using var file = asm.GetManifestResourceStream($"MoreRolesPlus.Resources.MapArt.{name}.{ext}");
+            size[name] = file != null ? file.Length : 0;
+        }
+        list.RemoveAll(q => size[q.Item1] == 0);
+        list.Sort((p, q) => size[q.Item1].CompareTo(size[p.Item1]));
         return list;
     }
 
