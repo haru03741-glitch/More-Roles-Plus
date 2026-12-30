@@ -100,10 +100,16 @@ internal static class PlayPage
         var icons = SettingsPages.MapIcons();
         if (icons.Count > 0)
         {
-            var maps = new Stack(true) { Gap = Gap, Align = Align.Start };
-            float mw = (ListW - Gap * (icons.Count - 1)) / icons.Count;
-            foreach (var (id, icon) in icons) maps.Add(MapCard(id, icon, mw));
-            left.Add(maps);
+            // 5 枚までは 1 段。増えたら同じ大きさの札を 2 段に分け、絵の右に名前を置く (全体の高さは変わらない)
+            bool two = icons.Count > 5;
+            int cols = two ? (icons.Count + 1) / 2 : icons.Count;
+            float mw = (ListW - Gap * (cols - 1)) / cols;
+            for (int at = 0; at < icons.Count; at += cols)
+            {
+                var maps = new Stack(true) { Gap = Gap, Align = Align.Start };
+                for (int i = at; i < Math.Min(at + cols, icons.Count); i++) maps.Add(MapCard(icons[i].Id, icons[i].Icon, mw, two));
+                left.Add(maps);
+            }
         }
         var line = new Stack(true) { Gap = Gap, Align = Align.Start };
         int cur = Variants.Current();
@@ -145,15 +151,26 @@ internal static class PlayPage
         return card;
     }
 
-    private static Widget MapCard(int id, Sprite icon, float w)
+    private static Widget MapCard(int id, Sprite icon, float w, bool wide)
     {
         bool on = SettingsPages.CurrentMap == id;
-        var face = new Stack(false,
-            new Picture(icon, w - 0.16f, MapH - 0.36f) { Fit = true, Color = on ? Color.white : new Color(0.72f, 0.72f, 0.76f) },
-            new Label(SettingsPages.MapNameOf(id), 1.05f) { Bold = true, NoWrap = true, MinFontSize = 0.6f, Width = w - 0.1f, TextAlign = TextAlignmentOptions.Center }) { Gap = 0.03f };
+        float h = wide ? (MapH - Gap) * 0.5f : MapH;
+        var tint = on ? Color.white : new Color(0.72f, 0.72f, 0.76f);
+        Widget face;
+        if (wide)
+        {
+            const float artW = 0.4f;
+            face = new Stack(true,
+                new Picture(icon, artW, h - 0.13f) { Fit = true, Color = tint },
+                new Label(SettingsPages.MapNameOf(id), 1.05f) { Bold = true, NoWrap = true, MinFontSize = 0.6f, Width = w - artW - 0.14f, TextAlign = TextAlignmentOptions.Left }) { Gap = 0.05f };
+        }
+        else
+            face = new Stack(false,
+                new Picture(icon, w - 0.16f, MapH - 0.36f) { Fit = true, Color = tint },
+                new Label(SettingsPages.MapNameOf(id), 1.05f) { Bold = true, NoWrap = true, MinFontSize = 0.6f, Width = w - 0.1f, TextAlign = TextAlignmentOptions.Center }) { Gap = 0.03f };
         return new Button(face, () => SettingsPages.SelectMap(id))
         {
-            Size = new Vector2(w, MapH),
+            Size = new Vector2(w, h),
             Padding = new Vector2(0.04f, 0.04f),
             Color = on ? TabColor : Line,
             Fill = on ? Color.Lerp(Color.black, TabColor, 0.3f) : Ground,

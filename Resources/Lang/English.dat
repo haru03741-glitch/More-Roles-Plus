@@ -2776,6 +2776,65 @@ Voyage.BoardedAirship: You made it aboard the Skeld. Wait in the airlock until i
 Place.Hangar: Hangar
 Place.Hall: Funeral Hall
 Place.Entry: Airlock
+Sky.Room.Living: Living Room
+Sky.Room.Kids: Kids'<br>Room
+Sky.Room.TeaRoom: Family<br>Room
+Sky.Room.Arcade: Arcade
+Sky.Room.TeaHouse: Tea<br>House
+Sky.Room.Counter: Front<br>Desk
+Sky.Room.Diner: Diner
+Sky.Room.Gifts: Gift<br>Shop
+Sky.Room.Hearth: Hearth
+Sky.Room.Med: MedBay
+Sky.Room.Banquet: Banquet Hall
+Sky.Room.Moon: Moon<br>Deck
+Sky.Room.Lift: Elevators
+Sky.Room.Men: Men's Bath
+Sky.Room.Women: Women's Bath
+Sky.Room.Indoor: Indoor Bath
+Sky.Room.SkyBath: Sky Bath
+Sky.Room.GrandBath: Grand Bath
+Sky.Room.Slope: Bath Slope
+Sky.Room.BathTown: Bath Town
+Sky.Room.Falls: Waterfall Bath
+Sky.Room.Cave: Cave Bath
+Sky.Room.Inn: Inn
+Sky.Room.Rest: Rest<br>House
+Sky.Room.Steam: Steam<br>Bath
+Sky.Room.Souvenir: Souvenirs
+Sky.Room.Soba: Soba<br>Shop
+Sky.Room.Keeper: Keeper's<br>House
+Sky.Room.Engine: Engine Room
+Sky.Room.Boiler: Steam Room
+Sky.Room.Furnace: Furnace
+Sky.Room.Repair: Repair
+Sky.Room.Electrical: Electrical
+Sky.Room.Tanks: Water<br>Tanks
+Sky.Room.Security: Security
+Sky.Room.Control: Control
+Sky.Room.Cargo: Cargo
+Sky.Room.Comms: Comms
+Sky.Room.Helm: Helm
+Sky.Room.Lobby: Hotel Lobby
+Sky.Room.Buffet: Buffet
+Sky.Room.Court: Courtyard
+Sky.Room.LiftHall: Elevator<br>Hall
+Sky.Room.R301: 301
+Sky.Room.R302: 302
+Sky.Room.R303: 303
+Sky.Room.R304: 304
+Sky.Room.R305: 305
+Sky.Room.Suite: Suite<br>306
+Sky.Room.R307: 307
+Sky.Room.Linen: Linen
+Sky.Room.Lounge: Lounge
+Sky.Room.Plaza: Festival Plaza
+Sky.Room.Guests: Guest Floor
+Sky.Floor.guest: Guest Floor
+Sky.Floor.town: Upper Deck
+Sky.Floor.spa: Hot Springs
+Sky.Floor.low: Lower Deck
+Sky.Floor.Stack: All Floors
 Hangar.Started: Alert: a giant monster is attacking the ship. Follow the yellow arrows up the stairs into the ship. The control panel by the stairs can call an emergency meeting. {goal}
 Entry.Started: Alert: a giant monster is attacking the ship. When the door opens, go through the hangar and up either staircase into the ship. The control panel by the stairs can call an emergency meeting. {goal}
 Hangar.DoorBlocked: Someone is standing on the bay doors
@@ -2840,6 +2899,18 @@ MenuHint.Rows: Click the list on the right: jump there|Double-click a number: ty
 SettingsMenu.CatPlay: Mode & Map
 SettingsMenu.CatCast: Lineup
 PlayPage.Map: Map
+Map.Athanasios: Athanasios
+MapSettings.Athanasios: Athanasios (preview)
+Sky.Cam.Plaza: Plaza
+Sky.Cam.Inn: Inn Street
+Sky.Cam.East: East Lane
+Sky.Cam.SpaTown: Spa Town
+Sky.Cam.Engine: Engine Room
+Sky.Cam.West: West Pipes
+Sky.Cam.Lobby: Lobby
+Sky.Cam.EastPipe: East Pipes
+Sky.Cam.Upper: Upper deck (tap for lower)
+Sky.Cam.Lower: Lower deck (tap for upper)
 PlayPage.Now: Current mode
 PlayPage.Click: Click to switch
 PlayPage.ToRoles: Choose roles

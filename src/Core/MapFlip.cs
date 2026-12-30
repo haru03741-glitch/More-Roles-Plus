@@ -9,6 +9,8 @@ public static class MapSettings
 {
     // ゲーム設定のタブのマップ選びの下 (マップのバリエーション) で選ぶ
     public static readonly BoolOpt Mirror = new("MapSettings.Mirror", false) { OffTab = true };
+    // スケルドの代わりに飛行船アサナシオス号で遊ぶ (マップの札で選ぶ)
+    public static readonly BoolOpt Athanasios = new("MapSettings.Athanasios", false) { OffTab = true };
 }
 
 // 船を左右反転する (Skeld の dlekS を全マップへ)。船の根の横の大きさを負にすると子の絵・当たり判定・部屋の範囲は
@@ -29,7 +31,7 @@ internal static class MapFlip
         if (ship && ship.Pointer == _ship && ship.transform.localScale.x < 0f) return;
         Flipped = false;
         _ship = System.IntPtr.Zero;
-        if (!(Next || MapSettings.Mirror) || !ship) return;
+        if (!(Next || MapSettings.Mirror) || !ship || Maps.SkyEntry.Wanted) return;
         var t = ship.transform;
         var s = t.localScale;
         if (s.x < 0f) return;
@@ -139,7 +141,7 @@ internal static class MapFlipMapShowPatch
         for (int i = 0; i < root.childCount; i++)
         {
             var c = root.GetChild(i);
-            if (c.name is "CloseButton" or Mark or Menu.MeetingMemo.LayerName or Roles.ArchitectPlan.LayerName or Flight.Hangar.MapLayer) continue;
+            if (c.name is "CloseButton" or Mark or Menu.MeetingMemo.LayerName or Roles.ArchitectPlan.LayerName or Flight.Hangar.MapLayer or Maps.SkyMap.LayerName) continue;
             // 背景の絵は flipX で裏返す (地図の大きさ合わせ (AspectSize) が絵の幅を読むので、負の倍率にすると全体が逆さになる)。その子は鏡に映す
             var sr = c.GetComponent<SpriteRenderer>();
             if (!sr) { Mirror(c); continue; }

@@ -14,7 +14,7 @@ internal static class RandomSpawn
     private static readonly System.Random Rng = new();
 
     // かくれんぼの設定画面には MRP の行を出さないので、通常の試合で入れたままの設定を効かせない
-    private static bool On => MapRules.RandomSpawn && Options.GameModeSwitch.IsNormal;
+    private static bool On => MapRules.RandomSpawn && !Maps.SkyEntry.Wanted && Options.GameModeSwitch.IsNormal;
 
     // 部屋の真ん中あたりの床 (本編の向きの座標)
     private static readonly Vector2[] Skeld =
@@ -101,7 +101,7 @@ internal static class RandomSpawn
     {
         at = default;
         // 化物との戦いの間の会議の後は湧き直さず、会議の席から続ける (船を替えた試合では、元のマップの湧き場所は船の外になる)
-        if (Flight.Battle.Active) return false;
+        if (Flight.Battle.Active || Maps.SkyEntry.Wanted) return false; // アサナシオス号は円卓の周りから始める
         int map = MapRules.MapId;
         var spots = SpotsFor(map);
         if (spots == null || (map != 4 && !On && !(MapRules.SelectSpawn && Options.GameModeSwitch.IsNormal))) return false;

@@ -10,7 +10,7 @@ namespace MoreRolesPlus.Maps;
 // どちらも自分の画面だけの物で、時計がずれても遊びには関わらない
 internal static class SkyOutside
 {
-    internal const int Upper = 0, Lower = 1, Guest = 2;
+    internal const int Upper = 0, Lower = 1, Guest = 2, All = 3; // All = 監視カメラを見ている間 (別の階が写る)
     private const float TileW = 24f, TileH = 14f; // 雲の海 1 枚の大きさ (四方の端がつながる絵)
     private const float SeaZ = 5.6f, CloudZ = 5.4f;
     private const float SeaSpeed = 0.55f, CloudSpeed = 1.5f; // 船は右へ進むので、雲は左へ流れる
@@ -88,11 +88,11 @@ internal static class SkyOutside
         var hud = Vanilla.Hud;
         if (!hud || !hud.PlayerCam) return;
         var eye = hud.PlayerCam.transform.position;
-        int deck = eye.y > UpperEdge ? Upper : eye.y > GuestEdge ? Lower : Guest;
+        int deck = SkyDevices.Watching ? All : eye.y > UpperEdge ? Upper : eye.y > GuestEdge ? Lower : Guest;
         if (deck != _deck)
         {
             _deck = deck;
-            for (int i = 0; i < Decks.Length; i++) if (Decks[i]) Decks[i].SetActive(i == deck);
+            for (int i = 0; i < Decks.Length; i++) if (Decks[i]) Decks[i].SetActive(deck == All || i == deck);
             if (_sky) _sky.SetActive(deck != Guest);
         }
         if (!_sea || deck == Guest) return;

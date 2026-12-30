@@ -57,7 +57,7 @@ internal static class Athanasios
     internal static bool On => _root && _ship && ShipStatus.Instance == _ship;
 
     // park = 温泉テーマパークだけを 1 つのマップとして使う (船とつながる口を閉じ、船の部屋は組まない)
-    internal static bool Open(bool park = false)
+    internal static bool Open(bool park = false, bool place = true)
     {
         Close();
         var ship = ShipStatus.Instance;
@@ -81,9 +81,11 @@ internal static class Athanasios
         SkySound.Begin(_root, ship);
         SkyVents.Begin(_root, ship);
         SkyMeeting.Begin(_root, ship);
+        SkyDevices.Begin(_root, ship);
         SkyLadders.Begin(_root, ship, mat, Floor);
+        if (!park) SkyMap.Begin(_root, _upper, _lower, (_upper + _lower + _artH) * 0.5f);
         Floors.Clear();
-        Place(_spawn);
+        if (place) Place(_spawn);
         SkyOutside.Tick();
         return true;
     }
@@ -93,6 +95,8 @@ internal static class Athanasios
         SkyVents.Clear(); // 中にいる人を出してから、船ごと消す
         SkyLadders.Clear();
         SkyMeeting.Clear();
+        SkyDevices.Clear();
+        SkyMap.Clear(_root);
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null;
         foreach (var go in Hidden) if (go) go.SetActive(true);
@@ -175,6 +179,24 @@ internal static class Athanasios
                     break;
             }
         }
+    }
+
+    // 組み立てる時に読む大きな絵の一覧 (名前・1 単位の画素・拡張子)。SkyEntry が先に読む
+    internal static List<(string Name, float Ppu, string Ext)> BigArts()
+    {
+        var list = new List<(string, float, string)>();
+        using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("MoreRolesPlus.Resources.Annex.athanasios.txt");
+        if (s == null) return list;
+        using var r = new StreamReader(s);
+        while (r.ReadLine() is { } line)
+        {
+            if (line.Length < 2 || line[1] != ' ' || line[0] is not ('G' or 'M' or 'A')) continue;
+            var a = line.Split(' ');
+            if (a[0] == "G") list.Add((a[1], F(a[2]), a[1].EndsWith("_a", System.StringComparison.Ordinal) ? "png" : "jpg"));
+            else if (a[0] == "M") list.Add(("ath_props_" + a[1], F(a[2]), "png"));
+            else list.Add((a[1], F(a[8]), "png"));
+        }
+        return list;
     }
 
     internal static Texture2D Keep(Sprite s)
@@ -316,13 +338,24 @@ internal static class Athanasios
         var sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = sp;
         if (mat) sr.sharedMaterial = mat;
+        SkyDevices.Seen(sr, F(a[6]), F(a[8]));
     }
 
     // FixedUpdate
     internal static void Tick()
     {
-        if (!_root) return;
-        if (!On) { Close(); return; }
+        if (!On)
+        {
+            // 演出で船を一時的に替えている間は、元の船と一緒に待つ (戻ったらそのまま続ける)
+            if (Flight.ShipSwap.Active && _ship && _root)
+            {
+                if (_root.activeSelf) _root.SetActive(false);
+                return;
+            }
+            if (_root is not null) Close(); // 試合が終わって先に消えた時も、残した物を片付ける
+            return;
+        }
+        if (!_root.activeSelf) _root.SetActive(true);
         Walk();
         SkyOutside.Tick();
     }
@@ -393,5 +426,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }

@@ -57,7 +57,11 @@ public static class SabotageRules
     private static FloatOpt Limit(string key, float def) => new(key, def, 5f, 120f, 5f) { OffTab = true, Parent = TimeLimit, Format = MapRules.Seconds };
 
     // その種類のサボタージュを無くしているか (起こす時の SystemTypes で)
-    internal static bool IsOff(SystemTypes t) => Disable && t switch
+    // アサナシオス号で直せるのは停電だけ (電気室の配電盤)。ほかは直す所がまだ無いので起こせない
+    internal static bool Any => Disable || Maps.Athanasios.On;
+    internal static bool DoorsOff => Maps.Athanasios.On || Disable && NoDoors;
+
+    internal static bool IsOff(SystemTypes t) => Maps.Athanasios.On && t != SystemTypes.Electrical || Disable && t switch
     {
         SystemTypes.Reactor => NoReactor,
         SystemTypes.Laboratory => NoSeismic,
@@ -183,7 +187,7 @@ internal static class SabotageRulesUpdatePatch
             return false;
         }
         bool hold = Roles.Annex.HoldsCritical || Flight.FilmKit.On || Flight.Voyage.On || Flight.Battle.Active;
-        if (!SabotageRules.Disable && !hold) return true;
+        if (!SabotageRules.Any && !hold) return true;
         var r = MessageReader.Get(msgReader);
         var t = (SystemTypes)r.ReadByte();
         r.Recycle();
@@ -193,7 +197,7 @@ internal static class SabotageRulesUpdatePatch
             Plugin.Logger.LogInfo($"sabotage rules: {t} refused during the rite or the battle");
             return false;
         }
-        if (!SabotageRules.Disable || !SabotageRules.IsOff(t)) return true;
+        if (!SabotageRules.IsOff(t)) return true;
         Plugin.Logger.LogInfo($"sabotage rules: {t} refused");
         return false;
     }
@@ -229,7 +233,7 @@ internal static class SabotageRulesHeliPatch
 [HarmonyPatch(typeof(ShipStatus), nameof(ShipStatus.CloseDoorsOfType))]
 internal static class SabotageRulesDoorsPatch
 {
-    public static bool Prefix() => !(SabotageRules.Disable && SabotageRules.NoDoors) && !Roles.Impostor.Abyss.RiteOn;
+    public static bool Prefix() => !SabotageRules.DoorsOff && !Roles.Impostor.Abyss.RiteOn;
 }
 
 // 各端末: サボタージュの地図のボタンを押しても起こさない (無くした種類)
@@ -274,7 +278,7 @@ internal static class SabotageRulesMapRoomPatch
     public static bool Mixup() => !InRite() && !SabotageRules.IsOff(SystemTypes.MushroomMixupSabotage);
 
     [HarmonyPatch(nameof(MapRoom.SabotageDoors)), HarmonyPrefix]
-    public static bool Doors() => !InRite() && !(SabotageRules.Disable && SabotageRules.NoDoors);
+    public static bool Doors() => !InRite() && !SabotageRules.DoorsOff;
 }
 
 // サボタージュの地図を開いた時: 無くした種類のボタンを隠す
@@ -283,12 +287,12 @@ internal static class SabotageRulesOverlayPatch
 {
     public static void Postfix(InfectedOverlay __instance)
     {
-        if (!SabotageRules.Disable || __instance.rooms == null) return;
+        if (!SabotageRules.Any || __instance.rooms == null) return;
         foreach (var room in __instance.rooms)
         {
             if (!room) continue;
             if (room.special && room.special.gameObject.activeSelf && SpecialOff(room.room)) room.special.gameObject.SetActive(false);
-            if (room.door && SabotageRules.NoDoors) room.door.gameObject.SetActive(false);
+            if (room.door && SabotageRules.DoorsOff) room.door.gameObject.SetActive(false);
         }
     }
 

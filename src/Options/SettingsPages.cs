@@ -101,13 +101,24 @@ internal static class SettingsPages
 
     private static IGameOptions Options => GameOptionsManager.Instance?.CurrentGameOptions;
 
-    internal static int CurrentMap => Options != null ? Options.MapId : -1;
+    // 選んでいるマップの札 (アサナシオス号は、スケルドを選んだ上の別の設定)
+    internal static int CurrentMap => Options == null ? -1 : Maps.SkyEntry.Chosen ? AthanasiosCard : Options.MapId;
 
     // マップ・左右反転・モードの組 (外で変えた時に頁を組み直すかを決める)
     internal static int TopKey()
     {
         var modes = MapVariants.Rows[1];
         return (CurrentMap * 31 + MapSettings.Mirror.Index) * 31 + modes.Current();
+    }
+
+    // 飛行船アサナシオス号の札。本編のマップの番号とは別の物で、選ぶと本編の設定はスケルドになり、MapSettings.Athanasios が立つ
+    private const int AthanasiosCard = -100;
+    private static Sprite _athanasiosIcon;
+
+    internal static Sprite AthanasiosIcon()
+    {
+        if (!_athanasiosIcon) _athanasiosIcon = ButtonIcons.Decode("Icons", "map_athanasios", 100f, new Vector2(0.5f, 0.5f));
+        return _athanasiosIcon;
     }
 
     // 選べるマップと、本編のマップ選びの絵
@@ -119,6 +130,7 @@ internal static class SettingsPages
         if (icons == null) return list;
         foreach (var icon in icons)
             if (icon != null && icon.MapIcon) list.Add(((int)icon.Name, icon.MapIcon));
+        if (GameModeSwitch.IsNormal && AthanasiosIcon()) list.Add((AthanasiosCard, _athanasiosIcon));
         return list;
     }
 
@@ -133,11 +145,12 @@ internal static class SettingsPages
     internal static string MapName()
     {
         string name = MapNameOf(CurrentMap);
-        return MapSettings.Mirror.Value && name.Length > 0 ? $"{name}・{new Text("MapVariants.Mirrored")}" : name;
+        return MapSettings.Mirror.Value && !Maps.SkyEntry.Chosen && name.Length > 0 ? $"{name}・{new Text("MapVariants.Mirrored")}" : name;
     }
 
     internal static string MapNameOf(int map)
     {
+        if (map == AthanasiosCard) return new Text("Map.Athanasios");
         if (!TranslationController.Instance) return "";
         StringNames? n = map switch
         {
@@ -157,8 +170,10 @@ internal static class SettingsPages
     internal static void SelectMap(int id)
     {
         var o = Options;
-        if (o == null || !CanEdit() || o.MapId == id) return;
-        o.SetByte(ByteOptionNames.MapId, (byte)id);
+        bool sky = id == AthanasiosCard;
+        if (o == null || id < 0 && !sky || !CanEdit() || CurrentMap == id) return;
+        MapSettings.Athanasios.SetIndex(sky ? 1 : 0);
+        o.SetByte(ByteOptionNames.MapId, (byte)(sky ? 0 : id));
         VanillaRoles.Dirty = true;
         SettingsMenu.RefreshAll();
     }
@@ -166,6 +181,11 @@ internal static class SettingsPages
     // 試験用
     internal static string Command(SectionPage page, string[] a)
     {
+        if (page == Game && a.Length > 1 && a[0] == "map" && a[1] == "ath")
+        {
+            SelectMap(AthanasiosCard);
+            return $"map={CurrentMap} ath={MapSettings.Athanasios.Value}";
+        }
         if (page == Game && a.Length > 1 && a[0] == "map" && int.TryParse(a[1], out int id))
         {
             SelectMap(id);

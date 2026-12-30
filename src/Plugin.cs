@@ -324,6 +324,7 @@ public class Ticker : MonoBehaviour
         Dev.TpBurst.Tick();
         Dev.PosTrace.Tick();
         Roles.Annex.Tick();
+        Maps.SkyEntry.Tick();
         Maps.Athanasios.Tick();
         Net.Teleport.Tick();
         Net.Remote.Tick(); t = Bridge.Perf.Lane(33, t); // 上の Tick が積んだ電文を同じ tick で出す

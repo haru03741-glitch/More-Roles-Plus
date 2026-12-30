@@ -47,29 +47,58 @@ internal static class ButtonIcons
         return sp;
     }
 
-    // Resources/<folder>/<name>.<ext> (PNG か JPEG) を読む (持ち続けるかは呼ぶ側が決める)
-    public static Sprite Decode(string folder, string name, float pixelsPerUnit, Vector2 pivot, string ext = "png", bool pack = false)
+    // 使う前に読んでおいた大きな絵 (次の Decode が受け取る)。使わずに終わったら DropWarm で捨てる
+    private static readonly Dictionary<string, Sprite> Warmed = new();
+
+    internal static void Warm(string folder, string name, float pixelsPerUnit, Vector2 pivot, string ext)
     {
         string res = $"MoreRolesPlus.Resources.{folder}.{name}.{ext}";
+        if (Warmed.ContainsKey(res)) return;
+        var sp = Decode(folder, name, pixelsPerUnit, pivot, ext, true);
+        if (sp) Warmed[res] = sp;
+    }
+
+    internal static void DropWarm()
+    {
+        foreach (var sp in Warmed.Values)
+        {
+            if (!sp) continue;
+            Object.Destroy(sp.texture);
+            Object.Destroy(sp);
+        }
+        Warmed.Clear();
+    }
+
+    internal static int WarmCount => Warmed.Count;
+
+    // Resources/<folder>/<name>.<ext> (PNG か JPEG) を読む (持ち続けるかは呼ぶ側が決める)
+    public static Sprite Decode(string folder, string name, float pixelsPerUnit, Vector2 pivot, string ext = "png", bool pack = false, bool mips = false)
+    {
+        string res = $"MoreRolesPlus.Resources.{folder}.{name}.{ext}";
+        if (Warmed.Count > 0 && Warmed.Remove(res, out var warm))
+        {
+            if (warm && warm.pixelsPerUnit == pixelsPerUnit) return warm;
+            if (warm) { Object.Destroy(warm.texture); Object.Destroy(warm); }
+        }
         if (Fx.Preload.Take(res) is { } ready) return FromPixels(ready, name, pixelsPerUnit, pivot);
         using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(res);
         if (s == null) { Plugin.Logger.LogError($"icon missing: {res}"); return null; }
         using var ms = new MemoryStream();
         s.CopyTo(ms);
-        var sp = FromBytes(ms.ToArray(), name, pixelsPerUnit, pivot, pack);
+        var sp = FromBytes(ms.ToArray(), name, pixelsPerUnit, pivot, pack, mips);
         if (!sp) Plugin.Logger.LogError($"icon decode failed: {name}");
         return sp;
     }
 
     // PNG か JPEG の中身から絵を作る (読めなければ null)
     // pack = GPU の圧縮形式で持つ (マップの床のような大きな絵。メモリが 1/4〜1/8。縦横が 4 の倍数の絵だけ)
-    public static Sprite FromBytes(byte[] bytes, string name, float pixelsPerUnit, Vector2 pivot, bool pack = false)
+    public static Sprite FromBytes(byte[] bytes, string name, float pixelsPerUnit, Vector2 pivot, bool pack = false, bool mips = false)
     {
         // (long) 必須: net10 (Android) では int が nint のポインタ受けコンストラクタに解決され、壊れた配列になる
         var data = new Il2CppStructArray<byte>((long)bytes.Length);
         // 1 バイトずつの添字は 1 回ごとに interop を通る (挿絵の大きな PNG で目立つ) ので中身へ直接写す
         System.Runtime.InteropServices.Marshal.Copy(bytes, 0, Il2Array.Data(data), bytes.Length);
-        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = "MrpIcon_" + name, wrapMode = TextureWrapMode.Clamp };
+        var tex = new Texture2D(2, 2, TextureFormat.RGBA32, mips) { name = "MrpIcon_" + name, wrapMode = TextureWrapMode.Clamp };
         // 読み込んだら CPU 側のピクセルは捨てる (描くだけなので要らない)
         if (!tex.LoadImage(data, !pack))
         {
