@@ -52,6 +52,7 @@ internal static class Rescue
         public byte Tid, ById;
         public bool Spirit, Cling;
         public sbyte Flip = -1; // 最後に書いた引きずられる体の向き (-1 = まだ)
+        public float LeftAt; // 掴んだ時に残っていた運べる秒 (時戻しで返す)
         public float StartMouth, SafeFor, OutFor, NextDrift, Born, LiftK = -1f; // LiftK = 絵の単位 1 が世界の何単位か (浮かせる体の光を合わせる)
         public Vector2 ByLast;
         public float StillFor, NextPose;
@@ -229,6 +230,7 @@ internal static class Rescue
         if (Hauls.Count == 0) _shipGen = Terrain.GameClock.ShipGen;
         Hauls.Add(h);
         if (!Left.ContainsKey(target)) Left[target] = TerrainDeath.CarryTime;
+        h.LeftAt = Left[target];
         TerrainDeath.Hold(target, true);
         Terrain.CrewGrip.Hold(target, true);
         CrewFlip.Stop(target);
@@ -241,7 +243,7 @@ internal static class Rescue
             if (!spirit) Terrain.CrewGrip.Cancel();
         }
         // 掴む前へ時間を戻すと、手は離れて元の瀕死に戻る
-        Rewind.Undo(_ => End(target, false));
+        Rewind.Undo(_ => { End(target, false); Left[target] = h.LeftAt; });
         Plugin.Logger.LogInfo($"[Rescue] carry {target} by {by} spirit={spirit} cling={cling} left={Left[target]:0.0}");
     }
 
@@ -262,6 +264,8 @@ internal static class Rescue
             if (saved || !h.T || h.T.Data == null || h.T.Data.IsDead) continue;
             // 瀕死でない (浮かせている間に瀕死から抜けた) 人は放されるとその場に戻るだけ。運べる秒は次の瀕死のために数え直す
             if (!Dying(target)) { Left.Remove(target); Plugin.Logger.LogInfo($"[Rescue] release {target}"); continue; }
+            // 時間切れで離した後に、まだ瀕死だった時へ時が戻ったら、もう一度運べる
+            if (Left.TryGetValue(target, out float rest) && rest <= 0f) Rewind.Undo(_ => Left[target] = h.LeftAt);
             if (h.Cling) Terrain.CrewGrip.Recling(target);
             else TerrainDeath.Recollapse(target);
             Plugin.Logger.LogInfo($"[Rescue] drop {target}");
@@ -382,9 +386,10 @@ internal static class Rescue
             }
             if (!host) continue;
             bool byGone = !h.By || h.By.Data == null || h.By.Data.Disconnected || h.By.inVent || h.By.Data.IsDead != h.Spirit || Flight.Battle.Fixed(h.By);
+            if (byGone || left <= 0f) { HostDrop(h.Tid); continue; } // 部屋を抜けた人は体ごと消えているので、位置を読む前に手を離す
             Vector2 tp = h.T.GetTruePosition(), bp = h.By.GetTruePosition();
             float dx = tp.x - bp.x, dy = tp.y - bp.y;
-            if (byGone || left <= 0f || dx * dx + dy * dy > LetGo * LetGo) { HostDrop(h.Tid); continue; }
+            if (dx * dx + dy * dy > LetGo * LetGo) { HostDrop(h.Tid); continue; }
             // 足の着かない水の上でも、浮かせた体の頭が水から出ていれば息が戻り始め、少し続けば瀕死から抜けて運ばれ続ける。
             // 足の着く所まで来ていれば下の助かる判定へ (起き上がって息が全部戻る)
             if (h.Spirit && !h.Cling && Dying(h.Tid) && TerrainDeath.InHazard(h.Tid, tp))

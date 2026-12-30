@@ -47,6 +47,7 @@ internal static class ClientOptions
     public static ConfigEntry<bool> CompactRoleCards { get; private set; } // 役職の一覧をつめて並べるか (一覧の下の札で切り替える)
     public static ConfigEntry<bool> AutoPlayAgain { get; private set; }
     public static ConfigEntry<bool> Reconnect { get; private set; }
+    public static ConfigEntry<bool> KeepRoom { get; private set; } // スマホだけ
     public static ConfigEntry<bool> Spectate { get; private set; }
     public static ConfigEntry<bool> WatchDuels { get; private set; }
     public static ConfigEntry<bool> SabotageFlash { get; private set; }
@@ -78,6 +79,8 @@ internal static class ClientOptions
         SummaryToChat = Add(Cat.Match, "SummaryToChat", true, new Text("ClientOptions.SummaryToChat"), null);
         AutoPlayAgain = Add(Cat.Match, "AutoPlayAgain", false, new Text("ClientOptions.AutoReturn"), null);
         Reconnect = Add(Cat.Match, "Reconnect", true, new Text("ClientOptions.AutoRejoin"), null);
+        KeepRoom = Add(Cat.Match, "KeepRoom", true, new Text("ClientOptions.KeepRoom"), null);
+        Items[^1].Visible = () => OperatingSystem.IsAndroid();
         CopyRoomCode = Add(Cat.Match, "CopyRoomCode", true, new Text("ClientOptions.CopyRoomCode"), null);
         CompactRoleCards = cfg.Bind("Client", "CompactRoleCards", false, "役職の一覧を名前だけで詰めて並べる");
         HintsShown = cfg.Bind("Client", "HintsShown", false, "初回の操作のヒントを出したか");

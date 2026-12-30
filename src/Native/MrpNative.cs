@@ -11,7 +11,7 @@ namespace MoreRolesPlus.Native;
 // 読めない時は mod ごと起動しない (Plugin.Load が最初に Loaded を見る)
 internal static unsafe class MrpNative
 {
-    internal const int Abi = 55;
+    internal const int Abi = 56;
 #if ANDROID
     private const string FileName = "libmrpnative.so";
 #else
@@ -60,6 +60,8 @@ internal static unsafe class MrpNative
     internal static delegate* unmanaged[Cdecl]<void*, void> WetFilter;
     internal static delegate* unmanaged[Cdecl]<void*, void> IslandCells;
     internal static delegate* unmanaged[Cdecl]<void*, void> WaterSpray;
+    internal static delegate* unmanaged[Cdecl]<void*, void> WaveMove;  // 絵だけの波 (指紋は取らない)
+    internal static delegate* unmanaged[Cdecl]<void*, float> WaveStep;
     internal static delegate* unmanaged[Cdecl]<void*, void> CineFrame;
     internal static delegate* unmanaged[Cdecl]<void*, void> CineLight;
     internal static delegate* unmanaged[Cdecl]<void*, void> CineWarp;
@@ -243,6 +245,8 @@ internal static unsafe class MrpNative
         WetFilter = (delegate* unmanaged[Cdecl]<void*, void>)NativeLibrary.GetExport(_lib, (dg ? "mrp_dg_" : "mrp_") + "wet_filter");
         IslandCells = (delegate* unmanaged[Cdecl]<void*, void>)NativeLibrary.GetExport(_lib, (dg ? "mrp_dg_" : "mrp_") + "island_cells");
         WaterSpray = (delegate* unmanaged[Cdecl]<void*, void>)NativeLibrary.GetExport(_lib, (dg ? "mrp_dg_" : "mrp_") + "water_spray");
+        WaveMove = (delegate* unmanaged[Cdecl]<void*, void>)NativeLibrary.GetExport(_lib, "mrp_wave_move");
+        WaveStep = (delegate* unmanaged[Cdecl]<void*, float>)NativeLibrary.GetExport(_lib, "mrp_wave_step");
         CineFrame = (delegate* unmanaged[Cdecl]<void*, void>)NativeLibrary.GetExport(_lib, "mrp_cine_frame");
         CineLight = (delegate* unmanaged[Cdecl]<void*, void>)NativeLibrary.GetExport(_lib, "mrp_cine_light");
         CineWarp = (delegate* unmanaged[Cdecl]<void*, void>)NativeLibrary.GetExport(_lib, "mrp_cine_warp");

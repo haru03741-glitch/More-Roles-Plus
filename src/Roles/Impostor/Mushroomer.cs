@@ -34,7 +34,6 @@ public sealed class Mushroomer : RoleBase
     public static readonly BoolOpt ActiveUsedMushroom = new("Mushroomer.ActiveUsedMushroom", true);
 
     private Ability _plant;
-    [Carry] private readonly List<Mushroom> _nextTurn = new();
 
     public override void OnAssigned()
     {
@@ -62,22 +61,17 @@ public sealed class Mushroomer : RoleBase
         {
             Cooldown = () => ExplodeCooldown,
             MaxUses = () => ExplodeCount,
-            Usable = () => _plant.UsesLeft <= 0 && _nextTurn.Count == 0, // 使えない間はボタンを暗くする
+            Usable = () => _plant.UsesLeft <= 0 && !Placed.AnyAsleep(this), // 使えない間はボタンを暗くする
             OnUse = () =>
             {
-                if (!Player.CanMove || _plant.UsesLeft > 0 || _nextTurn.Count > 0) return false;
+                if (!Player.CanMove || _plant.UsesLeft > 0 || Placed.AnyAsleep(this)) return false;
                 ExplodeCall.SendAs(Player, 0);
                 Explode();
                 return true;
             },
         });
-        // 植えたキノコは全員分を 1 つの表で持つ。ほかのマッシュルーマーが残っている間は消さない
-        Lifespan.OnRelease(() =>
-        {
-            foreach (var r in RoleState.All) if (r is Mushroomer && r != this) return;
-            Spores.Clear();
-        });
-        RoleState.Match.OnRelease(Spores.Clear);
+        // 植えたキノコは全員分を 1 つの表で持つ。植えた人の役職が途中で替わってもキノコはマップに残るので、表も試合の終わりまで残す
+        Spores.Watch();
     }
 
     // キノコの位置は床の点からこれだけ上 (体の真ん中に植えていた頃と同じ高さ)
@@ -109,13 +103,6 @@ public sealed class Mushroomer : RoleBase
         return _ghost;
     }
 
-    // 会議の後、植えたキノコが動き出す
-    private void OnMeetingEnd(MeetingEndEvent e)
-    {
-        foreach (var m in _nextTurn) SetActive(m, true);
-        _nextTurn.Clear();
-    }
-
     private static void SetActive(Mushroom m, bool active)
     {
         if (!m) return;
@@ -137,20 +124,21 @@ public sealed class Mushroomer : RoleBase
         Spores.Add(owner.PlayerId, at, m =>
         {
             if (!m) return;
-            m.gameObject.SetActive(false);
-            if (m.mushroom) m.mushroom.enabled = !ActiveUsedMushroom || owner.AmOwner;
-            mu._nextTurn.Add(m);
-            if (PortKit.IsImpostor(PlayerControl.LocalPlayer)) SetActive(m, false);
-            else m.gameObject.SetActive(false);
-            Rewind.Undo(_ => Unplant(mu, m)); // 植える前へ戻るとキノコは無くなる (植えた回数は能力が戻す)
-            AddBody(m);
-            FxRoot.TrackWorld(m.gameObject); // 逆再生の間は控えの絵で出す (植えた所を過ぎると消える)
+            // 植えた人の役職が替わっても残り、次の会議の後に動き出す。植える前へ時を戻すと無くなる (植えた回数は能力が戻す)
+            Placed.Put(mu, PlacedStay.Match, show: () =>
+            {
+                m.gameObject.SetActive(false);
+                if (m.mushroom) m.mushroom.enabled = !ActiveUsedMushroom || owner.AmOwner;
+                if (PortKit.IsImpostor(PlayerControl.LocalPlayer)) SetActive(m, false);
+                else m.gameObject.SetActive(false);
+                AddBody(m);
+                FxRoot.TrackWorld(m.gameObject); // 逆再生の間は控えの絵で出す (植えた所を過ぎると消える)
+            }, hide: () => Unplant(m), wake: () => SetActive(m, true));
         });
     }
 
-    private static void Unplant(Mushroomer mu, Mushroom m)
+    private static void Unplant(Mushroom m)
     {
-        mu._nextTurn.Remove(m);
         if (!m) return;
         var fungle = ShipStatus.Instance ? ShipStatus.Instance.TryCast<FungleShipStatus>() : null;
         if (fungle != null && fungle.sporeMushrooms.TryGetValue(m.id, out var f) && f == m) fungle.sporeMushrooms.Remove(m.id);
@@ -239,7 +227,16 @@ public sealed class Mushroomer : RoleBase
     {
         internal static readonly Dictionary<int, Mushroom> All = new();
 
-        internal static void Clear() => All.Clear();
+        private static object _watched;
+
+        // 試合に 1 回だけ: 試合の終わりに表を空にする
+        internal static void Watch()
+        {
+            var match = RoleState.Match;
+            if (ReferenceEquals(_watched, match)) return;
+            _watched = match;
+            match.OnRelease(() => { All.Clear(); _watched = null; });
+        }
 
         // 番号は植えた人ごとの帯の中で振る。踏んだ・斬った時は番号だけを送るので、2 人が同時に植えて届く順が端末で違っても、同じキノコが同じ番号になる
         private const int FirstId = 1000, PerOwner = 256;

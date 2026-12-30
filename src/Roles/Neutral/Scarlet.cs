@@ -98,6 +98,7 @@ public sealed class Scarlet : RoleBase, IGuessBlock
         AddAbility(new Ability(new Text("Scarlet.Command"), "scarlet_command")
         {
             Target = AbilityTarget.Meeting,
+            MeetingSelf = true,
             UsesPerMeeting = 1,
             CanTarget = (u, t) => t.PlayerId == PlayerId && _leftCommand > 0 && _commandBy != PlayerId && PortKit.Alive(Player),
             OnUsed = (_, _) =>

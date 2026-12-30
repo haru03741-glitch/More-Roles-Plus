@@ -406,7 +406,7 @@ internal static class MeetingTagPatch
 {
     public static void Postfix(MeetingHud __instance)
     {
-        if (RoleState.All.Count == 0) return;
+        if (!RoleState.Any) return;
         try
         {
             foreach (var pva in __instance.playerStates) RoleDisplay.AddMeetingTag(pva);

@@ -91,7 +91,8 @@ internal static partial class PropSim
             }
             if (k.S.Failed) continue;
             bool back = !k.On;
-            if (back)
+            // 手前の家具が動いたら、出ている間でも抜き型を作り直す
+            if (back || k.S.OccDirty)
             {
                 k.S.Go.SetActive(true);
                 k.On = true;
@@ -144,6 +145,9 @@ internal static partial class PropSim
             lo = Math.Min(lo, vs[c]);
             hi = Math.Max(hi, vs[c]);
         }
+        // 範囲は影の写しの抜き型 (_FrontMask) にも使うので、床の線だけでなく子の絵の全体を入れる
+        lo = Math.Min(lo, uv.z);
+        hi = Math.Max(hi, uv.z + uv.w);
         float dv = Math.Max(hi - lo, 1e-4f);
         var col = new byte[BaseCols];
         for (int c = 0; c < BaseCols; c++) col[c] = (byte)Math.Clamp((int)MathF.Round((vs[c] - lo) / dv * 255f), 0, 255);

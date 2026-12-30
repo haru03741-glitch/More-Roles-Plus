@@ -58,12 +58,30 @@ internal static class AutoRejoin
         if (_countdown) Object.Destroy(_countdown.gameObject);
         _countdown = null;
         var c = AmongUsClient.Instance;
-        if (!ClientOptions.Reconnect.Value || !c || c.NetworkMode != NetworkModes.OnlineGame || c.GameId == 0 || !Recoverable(reason)) return;
+        if (c && Recoverable(reason)) Schedule(c, reason);
+    }
+
+    // 回線が切れた (本編はこの時 ExitGame を通らない)。通信のスレッドから呼ばれることがあるので Unity の時計は読まない
+    public static void OnLost(InnerNetClient c, DisconnectReasons reason, string text)
+    {
+        if (Recoverable(reason) || reason == DisconnectReasons.Custom && IsLinkLoss(text)) Schedule(c, reason);
+    }
+
+    // 返事が途絶えて切れた時も、サーバーが理由の文を付けて外した時も Custom で来る。
+    // 本編は途絶えた時だけ「決まりの文 + 空行 + 通信の部品の英語」の形にする
+    private static bool IsLinkLoss(string text) =>
+        text != null && text.StartsWith(TranslationController.Instance.GetString(StringNames.ErrorDisconnectPacket) + "\r\n\r\n", StringComparison.Ordinal);
+
+    private static void Schedule(InnerNetClient c, DisconnectReasons reason)
+    {
+        if (!ClientOptions.Reconnect.Value || c.NetworkMode != NetworkModes.OnlineGame || c.GameId == 0) return;
+        // 試合の途中の部屋にはサーバーが入れないので、ロビーと試合の後だけ
+        if (c.GameState is not (InnerNetClient.GameStates.Joined or InnerNetClient.GameStates.Ended)) return;
         if (_rejoinId != -1) return; // 入り直しの途中で切れた時は繰り返さない
-        _rejoinId = c.GameId;
-        _rejoinSince = Time.realtimeSinceStartup;
+        _rejoinSince = 0f;
         _cleanSince = 0f;
         _joinRequested = false;
+        _rejoinId = c.GameId;
         Plugin.Logger.LogInfo($"auto rejoin: disconnected ({reason}), will rejoin {GameCode.IntToGameName(_rejoinId)}");
     }
 
@@ -101,6 +119,7 @@ internal static class AutoRejoin
         }
 
         if (_rejoinId == -1) return;
+        if (_rejoinSince == 0f) _rejoinSince = now;
         if (now - _rejoinSince > GiveUpSeconds)
         {
             Plugin.Logger.LogInfo($"auto rejoin: gave up {GameCode.IntToGameName(_rejoinId)}");
@@ -138,6 +157,13 @@ internal static class AutoRejoinPatches
     public static void Exit([HarmonyArgument(0)] DisconnectReasons reason)
     {
         try { AutoRejoin.OnExit(reason); }
+        catch (Exception e) { Plugin.Logger.LogError($"auto rejoin: {e.Message}"); }
+    }
+
+    [HarmonyPatch(typeof(InnerNetClient), "DisconnectInternal"), HarmonyPrefix]
+    public static void Lost(InnerNetClient __instance, [HarmonyArgument(0)] DisconnectReasons reason, [HarmonyArgument(1)] string stringReason)
+    {
+        try { AutoRejoin.OnLost(__instance, reason, stringReason); }
         catch (Exception e) { Plugin.Logger.LogError($"auto rejoin: {e.Message}"); }
     }
 

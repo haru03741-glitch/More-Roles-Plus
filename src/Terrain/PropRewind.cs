@@ -16,7 +16,7 @@ internal static partial class PropSim
         public bool Lifted;   // 読み戻しで切り抜いたままにした家具がある (指紋が記録と違って正しい)
     }
 
-    private const int StInts = 12;
+    private const int StInts = 15;
     private static readonly RewindRing<RewindRec> Rewound = new();
     private static readonly List<Prop> RewindMoved = new();
     internal static int RewindCount => Rewound.Count;
@@ -49,13 +49,15 @@ internal static partial class PropSim
         d[o + 9] = (a.Active ? 1 : 0) | (a.Moved ? 2 : 0) | (a.Pulled ? 4 : 0) | (a.Rattle ? 8 : 0) | (a.Gone ? 16 : 0) | (a.Stuck ? 32 : 0);
         d[o + 10] = a.PortalIn;
         d[o + 11] = unchecked((int)a.Rng);
+        d[o + 12] = a.Base; d[o + 13] = a.Fall; d[o + 14] = a.FallX;
     }
 
     private static bool Same(St a, int[] d, int o)
     {
         int f = (a.Active ? 1 : 0) | (a.Moved ? 2 : 0) | (a.Pulled ? 4 : 0) | (a.Rattle ? 8 : 0) | (a.Gone ? 16 : 0) | (a.Stuck ? 32 : 0);
         return d[o] == a.Px && d[o + 1] == a.Py && d[o + 2] == a.Vx && d[o + 3] == a.Vy && d[o + 4] == a.Spin && d[o + 5] == a.Ang
-            && d[o + 6] == a.Tip && d[o + 7] == a.WobStart && d[o + 8] == a.WobAmp && d[o + 9] == f && d[o + 10] == a.PortalIn && d[o + 11] == unchecked((int)a.Rng);
+            && d[o + 6] == a.Tip && d[o + 7] == a.WobStart && d[o + 8] == a.WobAmp && d[o + 9] == f && d[o + 10] == a.PortalIn && d[o + 11] == unchecked((int)a.Rng)
+            && d[o + 12] == a.Base && d[o + 13] == a.Fall && d[o + 14] == a.FallX;
     }
 
     private static void Unpack(St a, int[] d, int o, int shift)
@@ -66,6 +68,7 @@ internal static partial class PropSim
         a.Active = (f & 1) != 0; a.Moved = (f & 2) != 0; a.Pulled = (f & 4) != 0; a.Rattle = (f & 8) != 0; a.Gone = (f & 16) != 0; a.Stuck = (f & 32) != 0;
         a.PortalIn = d[o + 10];
         a.Rng = unchecked((uint)d[o + 11]);
+        a.Base = d[o + 12]; a.Fall = d[o + 13]; a.FallX = d[o + 14];
     }
 
     private static void RewindSave(RewindRec s)

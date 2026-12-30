@@ -15,6 +15,9 @@ internal static class GhostRoles
         Events<TerrainKilledEvent>.Subscribe(e => { if (e.Kind == MatchLog.Kind.Spaced) OnDeath(e.Target); }, Lifespan.Forever, owner: "GhostRoles");
     }
 
+    // 幽霊役職の出る試合か (役職もアドオンも配られていない試合でも、倒れた人に付ける)
+    internal static bool On => Options.Registry.Addons.Any(a => a.Ghost && a.Chance > 0);
+
     private static void OnDeath(PlayerControl dead)
     {
         if (!dead || !AmongUsClient.Instance || !AmongUsClient.Instance.AmHost) return;
@@ -39,6 +42,8 @@ internal static class GhostRoles
             if (have >= ap.Count.Value) continue;
             if (!ap.CanAttach(team, role)) continue;
             if (UnityEngine.Random.Range(0, 100) >= ap.Chance) continue;
+            // 能力のボタンは役職が持つので、役職の付かなかった人には先に素のクルーの役職を付ける (無いと「救う」が出ない)
+            if (RoleState.Of(p) == null) RoleState.Change(p, role);
             RoleState.AddAddon(p, ap);
             return;
         }

@@ -343,6 +343,7 @@ public static class MrpBundleBuilder
         int[] cells = { 4, 8, 16, 32 };
         float[] weights = { 0.5f, 0.27f, 0.15f, 0.08f };
         var grids = new float[cells.Length][];
+        var raw = new float[NoiseSize * NoiseSize];
         for (int o = 0; o < cells.Length; o++)
         {
             grids[o] = new float[cells[o] * cells[o]];
@@ -368,7 +369,23 @@ public static class MrpBundleBuilder
             }
 
             v = Mathf.Clamp01((v - 0.5f) * 1.8f + 0.5f);
-            tex.SetPixel(x, y, new Color(v, v, v, 1f));
+            raw[y * NoiseSize + x] = v;
+        }
+
+        // G = 周りの画素とならした値 (細い線を引く模様で、線がぎざぎざにならない)
+        for (int y = 0; y < NoiseSize; y++)
+        for (int x = 0; x < NoiseSize; x++)
+        {
+            float sum = 0f, all = 0f;
+            for (int j = -4; j <= 4; j++)
+            for (int i = -4; i <= 4; i++)
+            {
+                float k = Mathf.Exp(-(i * i + j * j) / 5f);
+                sum += k * raw[(y + j + NoiseSize) % NoiseSize * NoiseSize + (x + i + NoiseSize) % NoiseSize];
+                all += k;
+            }
+            float v = raw[y * NoiseSize + x];
+            tex.SetPixel(x, y, new Color(v, sum / all, v, 1f));
         }
 
         File.WriteAllBytes(path, tex.EncodeToPNG());

@@ -802,6 +802,9 @@ internal static class CustomColorsPatches
     [HarmonyPatch(typeof(AmongUsClient), nameof(AmongUsClient.ExitGame)), HarmonyPrefix]
     public static void Exit() => CustomColors.OnExit();
 
+    [HarmonyPatch(typeof(AmongUsClient), "OnDisconnected"), HarmonyPrefix] // 回線が切れた時は ExitGame を通らない
+    public static void Lost() => CustomColors.OnExit();
+
     [HarmonyPatch(typeof(AmongUsClient), nameof(AmongUsClient.OnPlayerLeft)), HarmonyPrefix]
     public static void Left([HarmonyArgument(0)] ClientData data)
     {

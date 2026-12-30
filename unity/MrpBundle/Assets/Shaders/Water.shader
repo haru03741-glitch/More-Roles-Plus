@@ -4,8 +4,8 @@
 // _Mode = 0 (水たまり): R = 深さ (1 = _RUnits 単位)・G = 見せてよいか (壁の中・家具の上 = 0)・B = 濡れた升をならした値 (_WetLevel の線が水の縁)。_FloorMask = 床の画素 (0.5 の線が床の縁)。
 //   深いほど濃く不透明・浅いほど床が透ける。縁の内側に細い濃い輪郭とその内に明るい縁 (表面張力の盛り上がり)。
 //   水面の揺れ = ノイズ 2 枚を逆向きに流して、その傾きで光の照り返し (きらめき) と浅い所の明暗 (光の網) を出す。
-//   _FlowTex = 升ごとの流れ (RG = 128 + 速さ / _FlowMax × 127・周りに隣のタイルの升を 1 列)。流れの向きに伸びた明るい筋をその速さで流す (2 つの位相を交互に
-//   重ねるので、筋は流れが曲がっても伸び続けずに入れ替わる)。速い所ほど筋が濃く、白く泡立つ。
+//   _FlowTex = 升ごとの流れ (RG = 128 + 速さ / _FlowMax × 127・周りに隣のタイルの升を 1 列)。流れの向きに伸びた明るい筋を流す (決まった 8 つの
+//   向きの模様を混ぜるので、流れが曲がる所でも歪まない)。速い所ほど筋が濃く、白く泡立つ。
 //   A = 壁の面の上の水の厚さ (単位 × _FaceScale / 255 + 0.5・壁の面でない所 = 0)。斜め上から見た絵では深い水は奥の壁を這い上がって見えるので、
 //   床マスクの外 (壁の面) は A の 0.5 の線を水面の線にして、その下を水で覆う。
 // _Mode = 2 (体の水面): クルー・小物の手前に置く板。板の原点 = 足元。_Depth = 足元の水の深さ (単位)・_Body = (半幅, 体の高さ, 沈んだ時に足す頭の上, 水面の輪の縦の半径)。
@@ -60,9 +60,8 @@ Shader "MRP/Water"
         _Flow ("Flow dir (spray)", Vector) = (1, 0, 0, 0)
         [PerRendererData] _FlowTex ("Current per cell (puddle)", 2D) = "gray" {}
         _FlowMax ("Speed (units/s) at full scale of the current", Float) = 4
-        _FlowCycle ("Streak refresh period (s)", Float) = 1.6
-        _FlowStreak ("Streak strength", Float) = 0.55
-        _FlowFoam ("Foam where fast", Float) = 0.35
+        _FlowStreak ("Streak strength", Float) = 0.4
+        _FlowFoam ("Foam where fast", Float) = 0.3
         _SprayEdge ("Spray edge level", Float) = 0.3
         _FaceScale ("Face water thickness scale (A)", Float) = 96
         _RUnits ("Depth (units) at R = 1", Float) = 1.5625
@@ -70,6 +69,12 @@ Shader "MRP/Water"
         _Fog ("Murk per unit of depth", Float) = 1.3
         _Abyss ("Deep murk color", Color) = (0.05, 0.22, 0.38, 0.95)
         _Caustic ("Caustic net strength", Float) = 0.18
+        _CausticThin ("Caustic line thinness", Float) = 9
+        _Glint ("Glint of the still surface", Float) = 0.06
+        _WaveShade ("Light and dark sides of the waves", Float) = 2.7
+        _WaveGlint ("Glint on the waves", Float) = 0.6
+        _WaveFocus ("Light gathered on the floor by the waves", Float) = 0.1
+        _WaveBend ("Pattern bent by the waves (units)", Float) = 0.9
         _LineWave ("Wall waterline wave (units)", Float) = 0.05
         _FaceView ("Extra thickness seen on the wall face (units)", Float) = 0.1
         _FoamW ("Foam band under the wall waterline (units)", Float) = 0.06
@@ -156,7 +161,7 @@ Shader "MRP/Water"
             float4 _Flow;
             sampler2D _FlowTex;
             float4 _FlowTex_TexelSize;
-            float _FlowMax, _FlowCycle, _FlowStreak, _FlowFoam;
+            float _FlowMax, _FlowStreak, _FlowFoam;
             float _Depth, _SubMax, _Lvl, _Cover, _SilR, _FaceH, _VPerUnit, _VBase, _Rise, _FlatTop;
             float4 _Body, _Quad;
             sampler2D _RoomTex;   // 家具の水面: 持ち上げた家具を描き込んだ部屋の絵 (_RoomOn = 1 の時だけ)
@@ -184,6 +189,13 @@ Shader "MRP/Water"
                 return uv * (1.0 - texel.xy) + texel.xy * 0.5;
             }
 
+            // 細かいざらつきをならしたノイズ (G)。光の網の線がぎざぎざにならない
+            float _CausticThin;
+            float Soft(float2 p)
+            {
+                return tex2D(_Noise, p).g;
+            }
+
             // 水面の高さ (ノイズ 2 枚を逆向きに流す)
             float Surface(float2 w)
             {
@@ -191,6 +203,18 @@ Shader "MRP/Water"
                 float a = tex2D(_Noise, w * 0.22 + t * float2(0.018, 0.011)).r;
                 float b = tex2D(_Noise, w * 0.5 - t * float2(0.014, 0.022)).r;
                 return a * 0.65 + b * 0.35;
+            }
+
+            // 計算した波 (WaterWaves.cs): xy = 水面の傾き・z = 曲がり (正 = 山 = 底に光が集まる)。窓の外と波の無い時は 0
+            sampler2D _MrpWaveTex;
+            float4 _MrpWaveRect;   // 左下 xy と 1 / 広さ (0 = 波なし)
+            float _Glint, _WaveShade, _WaveGlint, _WaveFocus, _WaveBend;
+            float3 Wave(float2 w)
+            {
+                float2 uv = (w - _MrpWaveRect.xy) * _MrpWaveRect.zw;
+                float2 in2 = saturate(min(uv, 1.0 - uv) * 24.0) * step(1e-5, _MrpWaveRect.z);
+                float3 s = tex2Dlod(_MrpWaveTex, float4(uv, 0, 0)).rgb * 255.0 - 128.0;
+                return s * float3(1.0 / 212.0, 1.0 / 212.0, 1.0 / 24.0) * (in2.x * in2.y);
             }
 
             // 夕焼けの海: 海に近い水ほど、空を映した金色の照り返しが横縞に増え、海の際では海の色そのものになる
@@ -254,6 +278,8 @@ Shader "MRP/Water"
                 c.a = lerp(c.a, _Abyss.a, murk);
 
                 // 水面の傾き → 照り返しと光の網
+                float3 wave = Wave(w);
+                w += wave.xy * _WaveBend * saturate(du * 3.0); // 波の下の模様は屈折で揺れる
                 float e = 0.12;
                 float h0 = Surface(w);
                 float hx = Surface(w + float2(e, 0)) - h0;
@@ -265,29 +291,39 @@ Shader "MRP/Water"
                 c.rgb += caustic * 0.1;
                 // 光の網: 逆向きに流れる 2 枚の模様の差が 0 に近い所を細い筋にする。深くなると底まで届かず薄れる
                 float t = _Time.y;
-                float c1 = tex2D(_Noise, w * 0.45 + t * float2(0.031, 0.019)).r;
-                float c2 = tex2D(_Noise, w * 0.7 - t * float2(0.022, 0.037)).r;
-                float net = pow(saturate(1.0 - abs(c1 - c2) * 7.0), 3.0);
+                float c1 = Soft(w * 0.3 + t * float2(0.031, 0.019));
+                float c2 = Soft(w * 0.42 - t * float2(0.022, 0.037));
+                float net = saturate(1.0 - abs(c1 - c2) * _CausticThin);
+                net = net * net * (0.35 + 0.65 * net); // 芯は細く明るく、周りはにじむ
                 c.rgb += net * _Caustic * smoothstep(0.06, 0.25, du) * (1.0 - murk * 0.7) * float3(0.6, 0.88, 1.0);
                 // 頭まで沈む深さ: 水面から斜めに差し込む光の筋
                 float sp = dot(w, float2(0.94, -0.33));
                 float ray = tex2D(_Noise, float2(sp * 0.6 + t * 0.015, t * 0.008)).r;
                 c.rgb += smoothstep(0.55, 0.85, ray) * smoothstep(0.7, 1.2, du) * _Shaft * 0.14 * float3(0.7, 0.95, 1.0);
-                c.rgb = lerp(c.rgb, float3(1, 1, 1), spec * 0.75);
-                c.a = saturate(c.a + spec * 0.35);
+                c.rgb = lerp(c.rgb, float3(1, 1, 1), spec * _Glint);
+                c.a = saturate(c.a + spec * _Glint * 0.5);
+                // 波: 左上の光を向いた面は明るく、裏は暗い。立った面の一部だけが光を返す。山の下の底には光が集まる
+                float lit = dot(wave.xy, float2(0.63, -0.77));
+                float gather = clamp(wave.z, -1.0, 2.0) * smoothstep(0.02, 0.15, du) * (1.0 - murk);
+                float flash = smoothstep(0.2, 0.42, lit) * _WaveGlint;
+                c.rgb *= 1.0 - saturate(-lit * _WaveShade) * 0.5;
+                c.rgb = lerp(c.rgb, float3(0.74, 0.88, 1.0), saturate(lit * _WaveShade) * 0.62);
+                c.rgb += gather * _WaveFocus * float3(0.7, 0.95, 1.0);
+                c.rgb = lerp(c.rgb, float3(0.93, 0.98, 1.0), flash);
+                c.a = saturate(c.a + flash * 0.4 + saturate(abs(lit) * _WaveShade) * 0.3); // 浅い所でも波の面は床の色に負けない
                 Sunset(c, w);
                 return c;
             }
 
-            // 流れ: 流れの向きに伸びた筋を速さで流す。筋の座標は位相ごとに 0 から流れの分ずらし、位相の切り替わりは重みを 0 にして隠す
-            float Streak(float2 w, float2 dir, float2 off, float seed)
+            // 流れ: 流れの向きに伸びた筋を流す。画素ごとの向きで模様を回すと、流れが曲がる所で等高線のように歪むので、
+            // 決まった 8 つの向きと 2 つの速さの模様を、流れに近い物どうしで混ぜる
+            float Streak(float2 w, float turn, float speed)
             {
-                float2 p = w - off;
-                float2 q = float2(dot(p, dir), dot(p, float2(-dir.y, dir.x)));
-                // 流れの向きに長く (約 2.5 単位)・横に細い (約 0.3 単位) 筋。2 枚目で筋の途中を切って、途切れ途切れの泡の線にする
-                float a = tex2D(_Noise, q * float2(0.18, 1.5) + seed).r;
-                float b = tex2D(_Noise, q * float2(0.9, 0.9) + seed * 1.7 + 0.31).r;
-                return smoothstep(0.6, 0.78, a) * smoothstep(0.35, 0.65, b);
+                float2 dir; sincos(turn * 0.78539816, dir.y, dir.x);
+                // ゆるくうねらせる (まっすぐな線の束に見えない)
+                float2 q = float2(dot(w, dir) - _Time.y * speed, dot(w, float2(-dir.y, dir.x)));
+                // 流れの向きに長く (約 2.5 単位)・横に細い (約 0.3 単位) 筋。向きごとに模様の場所をずらす
+                return smoothstep(0.52, 0.95, tex2Dlod(_Noise, float4(q * float2(0.13, 1.1) + turn * 0.37, 0, 0)).r);
             }
 
             void Current(inout fixed4 c, v2f i, float du)
@@ -297,18 +333,18 @@ Shader "MRP/Water"
                 float2 v = (tex2D(_FlowTex, (i.uv * (n - 2.0) + 1.0) / n).rg - 0.5) * (2.0 * _FlowMax);
                 float sp = length(v);
                 if (sp < 0.03) return;
-                float2 dir = v / sp;
-                float t = _Time.y / _FlowCycle;
-                float p0 = frac(t), p1 = frac(t + 0.5);
-                float w0 = 1.0 - abs(p0 * 2.0 - 1.0);
-                float s0 = Streak(i.world, dir, v * (p0 * _FlowCycle), floor(t) * 0.37);
-                float s1 = Streak(i.world, dir, v * (p1 * _FlowCycle), floor(t + 0.5) * 0.37 + 0.5);
-                float s = s0 * w0 + s1 * (1.0 - w0);
+                float turn = min(atan2(v.y, v.x) / 0.78539816, 3.999);
+                float t0 = floor(turn), mixTurn = smoothstep(0.2, 0.8, turn - t0), quick = smoothstep(0.8, 2.2, sp);
+                float t1 = t0 + 1.0 > 3.5 ? t0 - 7.0 : t0 + 1.0; // -4〜3 の 8 つで 1 周
+                float2 w = i.world + (tex2Dlod(_Noise, float4(i.world * 0.16 + _Time.y * float2(0.02, -0.015), 0, 0)).g - 0.5) * float2(0.9, -0.7) + Wave(i.world).xy * 0.4;
+                float s = lerp(lerp(Streak(w, t0, 0.7), Streak(w, t1, 0.7), mixTurn), lerp(Streak(w, t0, 2.4), Streak(w, t1, 2.4), mixTurn), quick);
+                // 途切れ途切れの泡の線にする
+                s *= smoothstep(0.35, 0.65, tex2Dlod(_Noise, float4(i.world * 0.55 - _Time.y * 0.03, 0, 0)).g);
                 float k = saturate(sp / (_FlowMax * 0.5));
                 float lane = s * k * smoothstep(0.02, 0.1, du);
                 // 速い所は筋が太り白く泡立つ
                 float foam = s * saturate((sp - _FlowMax * 0.4) / (_FlowMax * 0.5));
-                c.rgb = lerp(c.rgb, float3(0.86, 0.95, 1.0), saturate(lane * _FlowStreak + foam * _FlowFoam));
+                c.rgb = lerp(c.rgb, float3(0.8, 0.91, 1.0), saturate(lane * _FlowStreak + foam * _FlowFoam));
                 c.a = saturate(c.a + lane * _FlowStreak * 0.3 + foam * _FlowFoam * 0.5);
             }
 

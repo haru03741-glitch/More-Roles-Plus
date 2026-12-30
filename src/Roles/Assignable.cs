@@ -97,7 +97,7 @@ public abstract class Assignable
     public virtual void OnRewound() { }
 
     // 時戻しで、外れていたこの役職が付け直された直後 (全員の端末で)。Tracked・値の一覧・[Carry] の欄は外れる前の中身が入っている。
-    // 外れた時に片付けた物 (置き物の絵など) をここで作り直す
+    // 外れた時に片付けた物をここで作り直す。マップに置いた物は Placed.Put で置けば、作り直しも片付けも要らない
     internal virtual void OnReattached() { }
 
     private ITracked[] _tracked;

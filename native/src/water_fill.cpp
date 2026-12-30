@@ -2,6 +2,7 @@
 #include "digest.h"
 #include "capture.h"
 #include <math.h>
+#include <string.h>
 
 // 水の升の写し元を決め直す。
 // 歩ける所の地図の升 (1 升 = 水の升の 1/sub) を、水の開いた升から床マスクの床の上だけ幅優先で max 升まで塗り広げ、
@@ -26,16 +27,35 @@ struct WaterFillArgs
 
 static const int TileDx[8] = { -1, 0, 1, -1, 1, -1, 0, 1 }, TileDy[8] = { -1, -1, -1, 0, 0, 1, 1, 1 };
 
+// 切り捨て・切り上げ (floorf / ceilf と同じ値・地図の画素の番号なので int に入る)
+static inline int down(float v) { int t = (int)v; return t - ((float)t > v); }
+static inline int up(float v) { int t = (int)v; return t + ((float)t < v); }
+
+// 床マスクの k 番目から n 画素が全部床か (56 画素ずつまとめて見る)。bytes = マスクの大きさ
+static inline bool run_floor(const uint8_t* mask, int64_t bytes, int k, int n)
+{
+    while (n > 0)
+    {
+        const int at = k >> 3, sh = k & 7, c = n < 56 ? n : 56;
+        uint64_t v = 0;
+        if (at + 8 <= bytes) memcpy(&v, mask + at, 8);
+        else for (int i = 0; at + i < bytes; i++) v |= (uint64_t)mask[at + i] << (i * 8);
+        const uint64_t want = (1ull << c) - 1;
+        if ((v >> sh & want) != want) return false;
+        k += c; n -= c;
+    }
+    return true;
+}
+
 // FloorMask.AllFloor: 世界の四角 (x, y から size 四方) の画素が全部床か
-static bool all_floor(const WaterFillArgs* a, float x, float y, float size)
+static inline bool all_floor(const WaterFillArgs* a, float x, float y, float size)
 {
     if (!a->mask) return false;
-    int x0 = (int)floorf((x - a->mox) * a->mppu), y0 = (int)floorf((y - a->moy) * a->mppu);
-    int x1 = (int)ceilf((x + size - a->mox) * a->mppu), y1 = (int)ceilf((y + size - a->moy) * a->mppu);
+    int x0 = down((x - a->mox) * a->mppu), y0 = down((y - a->moy) * a->mppu);
+    int x1 = up((x + size - a->mox) * a->mppu), y1 = up((y + size - a->moy) * a->mppu);
     if (x0 < 0 || y0 < 0 || x1 > a->mw || y1 > a->mh) return false;
-    for (int my = y0; my < y1; my++)
-    for (int mx = x0, k = my * a->mw + x0; mx < x1; mx++, k++)
-        if ((a->mask[k >> 3] & (1 << (k & 7))) == 0) return false;
+    const int64_t bytes = ((int64_t)a->mw * a->mh + 7) >> 3;
+    for (int my = y0; my < y1; my++) if (!run_floor(a->mask, bytes, my * a->mw + x0, x1 - x0)) return false;
     return true;
 }
 
@@ -46,21 +66,38 @@ MRP_API void mrp_water_fill(WaterFillArgs* a)
     for (int i = 0; i < n; i++) { src[i] = -1; dist[i] = 0; }
     int head = 0, tail = 0;
     for (int y = 0; y < rh; y++)
-    for (int x = 0; x < rw; x++)
     {
-        int k = (ry0 + y) * sw + rx0 + x;
-        if (a->solidOpen[k] == 0) continue;
-        int wx = (rx0 + x) / sub, wy = (ry0 + y) / sub;
-        if (wx >= w || wy >= a->h || a->waterOpen[wy * w + wx] == 0) continue;
-        src[y * rw + x] = wy * w + wx;
-        queue[tail++] = y * rw + x;
+        const int wy = (ry0 + y) / sub;
+        if (wy >= a->h) break;
+        const uint8_t* so = a->solidOpen + (int64_t)(ry0 + y) * sw + rx0;
+        for (int x = 0; x < rw; )
+        {
+            // 同じ水の升に入る地図の升をまとめて見る
+            const int wx = (rx0 + x) / sub, wk = wy * w + wx;
+            int end = (wx + 1) * sub - rx0;
+            if (wx >= w) break;
+            if (end > rw) end = rw;
+            if (a->waterOpen[wk] == 0) { x = end; continue; }
+            for (; x < end; x++)
+            {
+                if (so[x] == 0) continue;
+                src[y * rw + x] = wk;
+                queue[tail++] = y * rw + x;
+            }
+        }
     }
+    const int seeds = tail; // ここまでは升の番号順に並んでいる
+    int row = 0;
     while (head < tail)
     {
         int k = queue[head++];
         int d = dist[k] + 1;
         if (d > a->max) continue;
-        int y = k / rw, x = k - y * rw;
+        int y;
+        if (head <= seeds) { while (k >= (row + 1) * rw) row++; y = row; }
+        else y = k / rw;
+        const int x = k - y * rw;
+        if (x > 0 && x < rw - 1 && y > 0 && y < rh - 1 && src[k - 1] != -1 && src[k + 1] != -1 && src[k - rw] != -1 && src[k + rw] != -1) continue; // 広げる先が無い
         int js[4]; int jn = 0;
         if (x > 0) js[jn++] = k - 1;
         if (x < rw - 1) js[jn++] = k + 1;
@@ -70,7 +107,8 @@ MRP_API void mrp_water_fill(WaterFillArgs* a)
         {
             int j = js[i];
             if (src[j] != -1) continue;
-            if (!all_floor(a, a->sox + (float)(rx0 + j % rw) * a->cell, a->soy + (float)(ry0 + j / rw) * a->cell, a->cell)) { src[j] = -2; continue; }
+            const int jy = (x > 0 && j == k - 1) || (x < rw - 1 && j == k + 1) ? y : j < k ? y - 1 : y + 1, jx = j - jy * rw;
+            if (!all_floor(a, a->sox + (float)(rx0 + jx) * a->cell, a->soy + (float)(ry0 + jy) * a->cell, a->cell)) { src[j] = -2; continue; }
             src[j] = src[k];
             dist[j] = (uint8_t)d;
             queue[tail++] = j;

@@ -83,6 +83,7 @@ public static class RoleState
     private static void Reattached(Assignable a, object[] kept)
     {
         RoleFields.Refill(a, kept); // OnAssigned が入れた初めの値の上から
+        Placed.Reattached(a);
         try { a.OnReattached(); }
         catch (Exception e) { Plugin.Logger.LogError($"{a.Id}.OnReattached: {e}"); }
     }

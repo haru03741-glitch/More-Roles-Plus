@@ -69,6 +69,7 @@ internal static class FxRoot
         var go = new GameObject(name) { layer = layer };
         var p = parent ? parent : Get();
         if (p) go.transform.SetParent(p, true);
+        RewindPlayback.NoteRestored(go);
         return go;
     }
 
@@ -77,6 +78,7 @@ internal static class FxRoot
     {
         var r = Get();
         if (r) go.transform.SetParent(r, true);
+        RewindPlayback.NoteRestored(go);
     }
 
     internal static bool Exists => _gen == Terrain.GameClock.TerrainGen && _root;
@@ -368,6 +370,7 @@ internal static partial class RewindPlayback
         MeshCache.Clear(); MeshIndex.Clear(); FilterOf.Clear();
         TextCache.Clear(); TextIndex.Clear(); TextSrc.Clear(); IsTextMesh.Clear();
         Born.Clear(); SeenNow.Clear(); SeenPrev.Clear();
+        Restored.Clear();
     }
 
     private static void CaptureView(int s, long now)
@@ -1024,6 +1027,7 @@ internal static partial class RewindPlayback
     internal static void HideBornAfter(long destMs)
     {
         ViewHidden = 0;
+        AgeRestored();
         var root = FxRoot.Current;
         if (root) HideUnder(root, destMs);
         var world = FxRoot.CurrentWorld;
@@ -1034,6 +1038,27 @@ internal static partial class RewindPlayback
         foreach (var id in Gone) Born.Remove(id);
         SeenPrev.Clear();
         foreach (var id in Born.Keys) SeenPrev.Add(id);
+    }
+
+    // 時を戻した時に作り直した絵 (役職ごと戻った時の錨・アンテナ・隕石の印など) の入れ物。戻し終わりに空にする
+    private static readonly List<Transform> Restored = new();
+
+    internal static void NoteRestored(GameObject go)
+    {
+        if (RoleRewind.Restoring || RewindJournal.Undoing) Restored.Add(go.transform);
+    }
+
+    // 作り直した絵は「ずっと前からあった」ことにする。物そのものは前からあったので、続けてもっと前へ戻した時に、作り直した時刻で隠さない。
+    // 置く前まで戻った時は、持ち主が Rewind.Undo で消す
+    private static void AgeRestored()
+    {
+        foreach (var t in Restored)
+        {
+            if (!t) continue;
+            var rs = t.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < rs.Count; i++) if (rs[i]) Born[rs[i].Pointer] = 0;
+        }
+        Restored.Clear();
     }
 
     private static void HideUnder(Transform root, long destMs)

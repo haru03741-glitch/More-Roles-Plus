@@ -988,6 +988,7 @@ ClientOptions.DarkChat: Dark chat
 ClientOptions.ShowRolesAtEnd: Show everyone's role at game end
 ClientOptions.AutoReturn: Return to the lobby after a game
 ClientOptions.AutoRejoin: Rejoin the room after a connection drop
+ClientOptions.KeepRoom: Stay in the room while using other apps
 ClientOptions.Spectate: Spectate the next game (as a ghost)
 ClientOptions.WatchDuels: As a ghost, move the camera to duels as they start
 ClientOptions.DarkMeetingScreen: Dark meeting screen

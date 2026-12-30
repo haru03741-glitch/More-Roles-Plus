@@ -60,6 +60,8 @@ internal static class ServerModeSwitch
                 using var h = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
                 h.DefaultRequestHeaders.UserAgent.ParseAdd($"MoreRolesPlus/{Plugin.Version}");
                 using var res = await h.GetAsync(url).ConfigureAwait(false);
+                // サーバーが落ちている間の中継の返事は「未対応」と決めず、次に押した時にまた聞く
+                if (MrpRegion.GatewayDown((int)res.StatusCode)) { _state = 0; return; }
                 // 返事はあるが成功でない (MrpServer が入っていない・古い) = 未対応。つながらない時だけ聞き直す
                 if (!res.IsSuccessStatusCode) { _state = 3; return; }
                 string body = await res.Content.ReadAsStringAsync().ConfigureAwait(false);

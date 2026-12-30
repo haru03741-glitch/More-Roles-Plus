@@ -480,6 +480,14 @@ public sealed partial class Kunoichi : RoleBase
         _hide?.Button?.SetLabel(new Text(on ? "Kunoichi.Unhide" : "Kunoichi.Hide").ToString());
     }
 
+    // 透明になる前へ時が戻ると姿は現れるので、隠れている扱いも解く (立ち止まったままだと動いて解けることが無い)
+    public override void OnRewound()
+    {
+        if (!IsLocal || !_hidden || Cloak.IsOn(PlayerId)) return;
+        _still = 0f;
+        Hide(false);
+    }
+
     private void OnMeetingStart(MeetingStartEvent e)
     {
         if (ResetHitsOnMeeting) _hits.Clear();

@@ -34,7 +34,6 @@ public sealed class Anchor : RoleBase
     private readonly List<Vector2> _anchors = new(); // 全員の端末で同じ
     private bool _picking;                            // 自分の端末: 幻聴で地図を開いている
     private readonly List<SpriteRenderer> _pins = new();
-    private readonly List<SpriteRenderer> _arts = new(); // _anchors と同じ並び
 
     public override void OnAssigned()
     {
@@ -82,36 +81,27 @@ public sealed class Anchor : RoleBase
     private void Place(Vector2 at)
     {
         _anchors.Add(at);
-        Rewind.Undo(_ => Unplace(at));
-        CrewTraits.AddHold(at); // 重い錨: そばの人は掴まって、水の流れと吸い出しに押されない
-        Show(at);
+        SpriteRenderer art = null;
+        Placed.Put(this, PlacedStay.WithRole, show: () =>
+        {
+            CrewTraits.AddHold(at); // 重い錨: そばの人は掴まって、水の流れと吸い出しに押されない
+            art = FloorPropArt.Place(Lifespan, at, "anchor");
+            Bodies.Prop(AnchorKind, art.transform, 0.05f, 0.3f); // 重い錨は当たっても火花だけ
+        }, hide: () =>
+        {
+            CrewTraits.DropHold(at);
+            if (art) Object.Destroy(art.gameObject);
+        }, undone: () => Forget(at));
         MoreRolesPlus.Fx.Hearing.At("anchor_drop", at.x, at.y, 8f, 0.7f, Player);
         Notify(at);
     }
 
-    private void Show(Vector2 at)
-    {
-        var art = FloorPropArt.Place(Lifespan, at, "anchor");
-        _arts.Add(art);
-        Bodies.Prop(AnchorKind, art.transform, 0.05f, 0.3f); // 重い錨は当たっても火花だけ
-    }
-
-    internal override void OnReattached()
-    {
-        foreach (var at in _anchors) Show(at);
-    }
-
-    // 置く前へ時を戻した: 数と絵と地図のピンも戻す (掴まる所は CrewTraits が消す)
-    private void Unplace(Vector2 at)
+    // 置く前へ時を戻した: 数と地図のピンも戻す
+    private void Forget(Vector2 at)
     {
         int i = _anchors.LastIndexOf(at);
         if (i < 0) return;
         _anchors.RemoveAt(i);
-        if (i < _arts.Count)
-        {
-            if (_arts[i]) Object.Destroy(_arts[i].gameObject);
-            _arts.RemoveAt(i);
-        }
         if (i >= _pins.Count) return;
         if (_pins[i]) Object.Destroy(_pins[i].gameObject);
         _pins.RemoveAt(i);
