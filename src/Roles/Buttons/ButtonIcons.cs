@@ -47,10 +47,39 @@ internal static class ButtonIcons
         return sp;
     }
 
+    // 使う前に読んでおいた大きな絵 (次の Decode が受け取る)。使わずに終わったら DropWarm で捨てる
+    private static readonly Dictionary<string, Sprite> Warmed = new();
+
+    internal static void Warm(string folder, string name, float pixelsPerUnit, Vector2 pivot, string ext)
+    {
+        string res = $"MoreRolesPlus.Resources.{folder}.{name}.{ext}";
+        if (Warmed.ContainsKey(res)) return;
+        var sp = Decode(folder, name, pixelsPerUnit, pivot, ext, true);
+        if (sp) Warmed[res] = sp;
+    }
+
+    internal static void DropWarm()
+    {
+        foreach (var sp in Warmed.Values)
+        {
+            if (!sp) continue;
+            Object.Destroy(sp.texture);
+            Object.Destroy(sp);
+        }
+        Warmed.Clear();
+    }
+
+    internal static int WarmCount => Warmed.Count;
+
     // Resources/<folder>/<name>.<ext> (PNG か JPEG) を読む (持ち続けるかは呼ぶ側が決める)
     public static Sprite Decode(string folder, string name, float pixelsPerUnit, Vector2 pivot, string ext = "png", bool pack = false, bool mips = false)
     {
         string res = $"MoreRolesPlus.Resources.{folder}.{name}.{ext}";
+        if (Warmed.Count > 0 && Warmed.Remove(res, out var warm))
+        {
+            if (warm && warm.pixelsPerUnit == pixelsPerUnit) return warm;
+            if (warm) { Object.Destroy(warm.texture); Object.Destroy(warm); }
+        }
         if (Fx.Preload.Take(res) is { } ready) return FromPixels(ready, name, pixelsPerUnit, pivot);
         using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(res);
         if (s == null) { Plugin.Logger.LogError($"icon missing: {res}"); return null; }

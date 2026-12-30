@@ -57,11 +57,11 @@ public static class SabotageRules
     private static FloatOpt Limit(string key, float def) => new(key, def, 5f, 120f, 5f) { OffTab = true, Parent = TimeLimit, Format = MapRules.Seconds };
 
     // その種類のサボタージュを無くしているか (起こす時の SystemTypes で)
-    // アサナシオス号にはサボタージュを直す所がまだ無いので、どれも起こせない
+    // アサナシオス号で直せるのは停電だけ (電気室の配電盤)。ほかは直す所がまだ無いので起こせない
     internal static bool Any => Disable || Maps.Athanasios.On;
     internal static bool DoorsOff => Maps.Athanasios.On || Disable && NoDoors;
 
-    internal static bool IsOff(SystemTypes t) => Maps.Athanasios.On || Disable && t switch
+    internal static bool IsOff(SystemTypes t) => Maps.Athanasios.On && t != SystemTypes.Electrical || Disable && t switch
     {
         SystemTypes.Reactor => NoReactor,
         SystemTypes.Laboratory => NoSeismic,
@@ -187,7 +187,7 @@ internal static class SabotageRulesUpdatePatch
             return false;
         }
         bool hold = Roles.Annex.HoldsCritical || Flight.FilmKit.On || Flight.Voyage.On || Flight.Battle.Active;
-        if (!SabotageRules.Disable && !hold) return true;
+        if (!SabotageRules.Any && !hold) return true;
         var r = MessageReader.Get(msgReader);
         var t = (SystemTypes)r.ReadByte();
         r.Recycle();

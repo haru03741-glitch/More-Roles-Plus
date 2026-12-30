@@ -1,6 +1,9 @@
+using System.Collections.Generic;
 using HarmonyLib;
+using MoreRolesPlus.Fx;
 using MoreRolesPlus.Options;
 using MoreRolesPlus.Roles;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
 
@@ -10,11 +13,11 @@ namespace MoreRolesPlus.Maps;
 //   - 部屋: 「あそび方」の頁でアサナシオス号の札を選ぶと、部屋の設定 (MapSettings.Athanasios) が全員へ配られ、
 //     スケルドの船ができた所で、全員が自分の端末に同じ間取りを組む (間取りは MOD の中にあるので、ほかに送る物は無い)。
 //   - フリープレイ: 本編のマップ選びに足した札から入る。設定は変えない。
-// タスクとサボタージュを直す所はまだ無いので、サボタージュは起こせないようにしてある (SabotageRules.IsOff)
+// タスクはまだ無い。サボタージュは停電だけ (直すのは電気室の配電盤)。ほかは直す所が無いので起こせない (SabotageRules.IsOff)
 internal static class SkyEntry
 {
     private const int BaseMap = 0; // 土台の船 (スケルド)
-    internal static bool Freeplay; // フリープレイの札から入った
+    internal static bool Freeplay; // フリープレイの札を押した (船を組んだら下ろす)
     private static int _gen = -1, _dummiesUntil;
 
     // これから出る (今の) 船をアサナシオス号にするか
@@ -24,8 +27,9 @@ internal static class SkyEntry
         {
             var c = AmongUsClient.Instance;
             if (!c) return false;
+            if (Athanasios.On) return true;
             if (c.NetworkMode == NetworkModes.FreePlay) return Freeplay && c.TutorialMapId == BaseMap;
-            return Chosen && !Rules.MapRules.RandomMap && GameModeSwitch.IsNormal;
+            return Chosen && !Rules.MapRules.RandomMap;
         }
     }
 
@@ -34,14 +38,16 @@ internal static class SkyEntry
     {
         get
         {
+            if (!MapSettings.Athanasios) return false;
             var o = GameOptionsManager.Instance?.CurrentGameOptions;
-            return MapSettings.Athanasios && o != null && o.MapId == BaseMap;
+            return o != null && o.MapId == BaseMap && GameModeSwitch.IsNormal;
         }
     }
 
     // FixedUpdate: 船ができて自分の体が出たら組む (1 つの船につき 1 回)
     internal static void Tick()
     {
+        TickWarm();
         if (_dummiesUntil > 0 && --_dummiesUntil % 10 == 0) PlaceDummies();
         int gen = Terrain.GameClock.ShipGen;
         if (_gen == gen) return;
@@ -52,6 +58,8 @@ internal static class SkyEntry
         bool alone = AmongUsClient.Instance.NetworkMode == NetworkModes.FreePlay;
         long t = System.Environment.TickCount64;
         if (!Athanasios.Open(place: alone)) return;
+        Freeplay = false;
+        ButtonIcons.DropWarm();
         if (alone) _dummiesUntil = 250;
         else
             // 全員の端末で同じ順に円卓の周りへ並べる (本編の始まりと同じ並べ方・位置は送らない)
@@ -60,8 +68,33 @@ internal static class SkyEntry
         Plugin.Logger.LogInfo($"[SkyEntry] opened in {System.Environment.TickCount64 - t}ms players={PlayerControl.AllPlayerControls.Count}");
     }
 
+    // ---- 開始の数えの間に、大きな絵を 1 枚ずつ先に読む ----
+    // 全部を船ができた時に読むと、そこで数秒止まる (実測 4〜8 秒・混んだ機械では 20 秒を超えた)
+
+    private const int WarmEvery = 3;
+    private static List<(string Name, float Ppu, string Ext)> _arts;
+    private static int _warmAt;
+
+    private static void TickWarm()
+    {
+        var start = Vanilla.StartManager;
+        bool counting = start && !ShipStatus.Instance && Wanted && (Net.SlowStart.Counting || start.startState == GameStartManager.StartingStates.Countdown);
+        if (!counting)
+        {
+            _warmAt = 0;
+            // 選び直した・部屋を出た (数えを取りやめただけなら、次のために持っておく)
+            if (ButtonIcons.WarmCount > 0 && !(Wanted && AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.NotJoined)) ButtonIcons.DropWarm();
+            return;
+        }
+        _arts ??= Athanasios.BigArts();
+        int i = _warmAt++ / WarmEvery;
+        if (_warmAt % WarmEvery != 0 || i >= _arts.Count) return;
+        var (name, ppu, ext) = _arts[i];
+        ButtonIcons.Warm("MapArt", name, ppu, FxMath.V2(0f, 0f), ext);
+    }
+
     // フリープレイのダミーは元の船の部屋に立っているので、アドミンとカメラに映る所へ移す
-    private static readonly Vector2[] Stands = { new(-5f, 23.4f), new(-15.8f, 35.4f), new(12f, 19.2f), new(33f, -16f), new(0f, -26.6f), new(-17f, -25f), new(35f, 24f) };
+    private static readonly Vector2[] Stands = { new(-5f, 23.4f), new(-15.8f, 35.4f), new(12f, 19.2f), new(33f, -13.6f), new(0f, -26.6f), new(-17f, -25f), new(35f, 24f) };
 
     private static void PlaceDummies()
     {
@@ -82,21 +115,16 @@ internal static class SkyEntry
 [HarmonyPatch(typeof(FreeplayPopover))]
 internal static class SkyEntryPopoverPatch
 {
-    private static bool _ours;
-
     [HarmonyPatch(nameof(FreeplayPopover.Show)), HarmonyPostfix]
     public static void Show(FreeplayPopover __instance) => SkyEntryCard.Ensure(__instance);
 
-    [HarmonyPatch("PlayMap"), HarmonyPrefix]
-    public static void Play()
-    {
-        SkyEntry.Freeplay = _ours;
-        _ours = false;
-    }
+    // 本編の札を押した (中で呼ぶ PlayMap は畳み込まれていて、そちらへのパッチは効かない)
+    [HarmonyPatch("OnMapButtonPressed"), HarmonyPrefix]
+    public static void Pressed() => SkyEntry.Freeplay = false;
 
     internal static void Go(FreeplayPopover pop)
     {
-        _ours = true;
+        SkyEntry.Freeplay = true;
         pop.PlayMap(MapNames.Skeld);
     }
 }
@@ -104,39 +132,62 @@ internal static class SkyEntryPopoverPatch
 internal static class SkyEntryCard
 {
     private const string Name = "MrpAthanasiosCard";
+    private const float IconH = 0.5f;
 
     internal static void Ensure(FreeplayPopover pop)
     {
         if (!pop || !pop.content) return;
         var list = pop.buttons;
-        if (list == null || list.Length == 0 || !list[0]) return;
-        var parent = list[0].transform.parent;
-        if (parent.Find(Name)) return;
+        if (list == null || list.Length == 0) return;
         var icon = SettingsPages.AthanasiosIcon();
-        if (!icon) return;
-        // 本編の札は横 1 列・縦何段かに並ぶ。一番下の段の続きに、同じ大きさで置く
-        float low = float.MaxValue, minX = float.MaxValue, maxX = float.MinValue;
+        // 本編の札は 2 列で、最後の段だけ 1 枚が真ん中にある。その札を左へ寄せて、空いた右に並べる
+        FreeplayPopoverButton last = null;
+        float left = float.MaxValue, right = float.MinValue;
         foreach (var b in list)
         {
             if (!b) continue;
             var p = b.transform.localPosition;
-            if (p.y < low) low = p.y;
-            if (p.x < minX) minX = p.x;
-            if (p.x > maxX) maxX = p.x;
+            if (!last || p.y < last.transform.localPosition.y) last = b;
+            if (p.x < left) left = p.x;
+            if (p.x > right) right = p.x;
         }
-        var src = list[0];
-        var go = Object.Instantiate(src.gameObject, parent);
+        if (!last || !icon) return;
+        var parent = last.transform.parent;
+        if (parent.Find(Name)) return;
+        var at = last.transform.localPosition;
+        last.transform.localPosition = new Vector3(left, at.y, at.z);
+        var go = Object.Instantiate(last.gameObject, parent);
         go.name = Name;
+        go.transform.localPosition = new Vector3(right, at.y, at.z);
         var old = go.GetComponent<FreeplayPopoverButton>();
         var button = old.button;
         Object.DestroyImmediate(old);
-        var size = src.Size;
-        go.transform.localPosition = new Vector3((minX + maxX) * 0.5f, low - size.y * 1.12f, src.transform.localPosition.z);
-        foreach (var sr in go.GetComponentsInChildren<SpriteRenderer>(true))
+
+        var logo = go.GetComponent<SpriteRenderer>();
+        if (logo) logo.sprite = null;
+        var art = new GameObject("icon") { layer = go.layer };
+        art.transform.SetParent(go.transform, false);
+        art.transform.localPosition = new Vector3(-0.82f, 0f, -0.1f);
+        float k = IconH / icon.bounds.size.y;
+        art.transform.localScale = new Vector3(k, k, 1f);
+        art.AddComponent<SpriteRenderer>().sprite = icon;
+        TextMeshPro like = null;
+        foreach (var t in Object.FindObjectsOfType<TextMeshPro>()) if (t && t.isActiveAndEnabled) { like = t; break; }
+        if (like)
         {
-            if (!sr.sprite) continue;
-            if (sr.gameObject != go && sr.sprite.bounds.size.x < 0.5f) continue;
-            Plugin.Logger.LogInfo($"[SkyEntry] card part {sr.name} {sr.sprite.name} {sr.sprite.bounds.size}");
+            var word = new GameObject("name") { layer = go.layer }.AddComponent<TextMeshPro>();
+            word.transform.SetParent(go.transform, false);
+            word.transform.localPosition = new Vector3(0.27f, 0f, -0.1f);
+            word.rectTransform.sizeDelta = new Vector2(1.6f, 0.5f);
+            word.font = like.font;
+            word.text = new Text("Map.Athanasios");
+            word.enableWordWrapping = false;
+            word.enableAutoSizing = true;
+            word.fontSizeMin = 1f;
+            word.fontSizeMax = 2.6f;
+            word.fontStyle = FontStyles.Bold;
+            word.alignment = TextAlignmentOptions.Center;
+            word.color = new Color(1f, 0.86f, 0.62f);
         }
         button.OnClick = new UnityEngine.UI.Button.ButtonClickedEvent();
         button.OnClick.AddListener((UnityAction)(() => SkyEntryPopoverPatch.Go(pop)));

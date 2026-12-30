@@ -17,6 +17,7 @@ internal static class SlowStart
     private const double Held = 5.0;         // 足している間、本編の数えをこの秒で止めておく
 
     private static int _map = -1;
+    internal static bool Counting => _map >= 0; // 開始の数えの間 (ホストも客も)
 
     // 開始の数えが動いている: 今のマップの船を裏で読み込む
     internal static void Want()

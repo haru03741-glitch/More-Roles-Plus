@@ -113,7 +113,6 @@ internal static class SettingsPages
 
     // 飛行船アサナシオス号の札。本編のマップの番号とは別の物で、選ぶと本編の設定はスケルドになり、MapSettings.Athanasios が立つ
     private const int AthanasiosCard = -100;
-    internal static bool ListAthanasios = true;
     private static Sprite _athanasiosIcon;
 
     internal static Sprite AthanasiosIcon()
@@ -131,7 +130,7 @@ internal static class SettingsPages
         if (icons == null) return list;
         foreach (var icon in icons)
             if (icon != null && icon.MapIcon) list.Add(((int)icon.Name, icon.MapIcon));
-        if (ListAthanasios && AthanasiosIcon()) list.Add((AthanasiosCard, _athanasiosIcon));
+        if (GameModeSwitch.IsNormal && AthanasiosIcon()) list.Add((AthanasiosCard, _athanasiosIcon));
         return list;
     }
 
@@ -146,7 +145,7 @@ internal static class SettingsPages
     internal static string MapName()
     {
         string name = MapNameOf(CurrentMap);
-        return MapSettings.Mirror.Value && name.Length > 0 ? $"{name}・{new Text("MapVariants.Mirrored")}" : name;
+        return MapSettings.Mirror.Value && !Maps.SkyEntry.Chosen && name.Length > 0 ? $"{name}・{new Text("MapVariants.Mirrored")}" : name;
     }
 
     internal static string MapNameOf(int map)
@@ -184,8 +183,8 @@ internal static class SettingsPages
     {
         if (page == Game && a.Length > 1 && a[0] == "map" && a[1] == "ath")
         {
-            ListAthanasios = !ListAthanasios;
-            return $"ath card={ListAthanasios}";
+            SelectMap(AthanasiosCard);
+            return $"map={CurrentMap} ath={MapSettings.Athanasios.Value}";
         }
         if (page == Game && a.Length > 1 && a[0] == "map" && int.TryParse(a[1], out int id))
         {

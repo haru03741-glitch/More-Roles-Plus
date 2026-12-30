@@ -177,6 +177,24 @@ internal static class Athanasios
         }
     }
 
+    // 組み立てる時に読む大きな絵の一覧 (名前・1 単位の画素・拡張子)。SkyEntry が先に読む
+    internal static List<(string Name, float Ppu, string Ext)> BigArts()
+    {
+        var list = new List<(string, float, string)>();
+        using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("MoreRolesPlus.Resources.Annex.athanasios.txt");
+        if (s == null) return list;
+        using var r = new StreamReader(s);
+        while (r.ReadLine() is { } line)
+        {
+            if (line.Length < 2 || line[1] != ' ' || line[0] is not ('G' or 'M' or 'A')) continue;
+            var a = line.Split(' ');
+            if (a[0] == "G") list.Add((a[1], F(a[2]), a[1].EndsWith("_a", System.StringComparison.Ordinal) ? "png" : "jpg"));
+            else if (a[0] == "M") list.Add(("ath_props_" + a[1], F(a[2]), "png"));
+            else list.Add((a[1], F(a[8]), "png"));
+        }
+        return list;
+    }
+
     internal static Texture2D Keep(Sprite s)
     {
         var tex = s.texture;
@@ -321,9 +339,16 @@ internal static class Athanasios
     {
         if (!On)
         {
+            // 演出で船を一時的に替えている間は、元の船と一緒に待つ (戻ったらそのまま続ける)
+            if (Flight.ShipSwap.Active && _ship && _root)
+            {
+                if (_root.activeSelf) _root.SetActive(false);
+                return;
+            }
             if (_root is not null) Close(); // 試合が終わって先に消えた時も、残した物を片付ける
             return;
         }
+        if (!_root.activeSelf) _root.SetActive(true);
         var lp = PlayerControl.LocalPlayer;
         if (!lp || Teleport.Pending) return;
         var foot = lp.GetTruePosition();
