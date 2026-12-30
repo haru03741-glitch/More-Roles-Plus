@@ -74,7 +74,9 @@ internal static class Athanasios
         }
         _mat = mat;
         _root = new GameObject("MrpAthanasios") { layer = ShipLayer };
+        SkyOutside.Begin(_root);
         Read(mat, park);
+        SkyOutside.BuildSky(_root, mat);
         SkyBath.BuildSteam(New("Bath", ShipLayer), mat);
         SkySound.Begin(_root, ship);
         SkyVents.Begin(_root, ship);
@@ -82,6 +84,7 @@ internal static class Athanasios
         SkyLadders.Begin(_root, ship, mat, Floor);
         Floors.Clear();
         Place(_spawn);
+        SkyOutside.Tick();
         return true;
     }
 
@@ -102,6 +105,7 @@ internal static class Athanasios
         SkyBath.Clear();
         SkySound.Clear();
         Terraces.Clear();
+        SkyOutside.Clear();
         _inside = -1;
         _ship = null;
     }
@@ -151,14 +155,14 @@ internal static class Athanasios
                     break;
                 case "V": if (!park || a[2] == "P") SkyVents.Add(int.Parse(a[1], CultureInfo.InvariantCulture), a[3], F(a[4]), F(a[5]), int.Parse(a[6], CultureInfo.InvariantCulture), int.Parse(a[7], CultureInfo.InvariantCulture)); break;
                 case "u": SkyBath.AddLeak(F(a[1]), F(a[2])); break;
-                case "A": if (!park || a[1] != "ath_yuU0") SkyBath.AddReel(_root, a, F, mat); break;
+                case "A": if (!park || a[1] != "ath_yuU0") SkyBath.AddReel(SkyOutside.For("U"), a, F, mat); break;
                 case "M":
                     if (park && a[1] != "P") break;
                     _ppu = F(a[2]);
                     var sheet = ButtonIcons.Decode("MapArt", "ath_props_" + a[1], _ppu, FxMath.V2(0f, 0f), pack: true);
                     props[a[1]] = sheet ? Keep(sheet) : null;
                     break;
-                case "I": Prop(a, props.GetValueOrDefault(a[1]), mat, _ppu); break;
+                case "I": Prop(a, props.GetValueOrDefault(a[1]), mat, _ppu, a[1]); break;
                 case "J": // 細かい絵の品物 (おみやげ処)
                     if (park) break;
                     if (!goods)
@@ -167,7 +171,7 @@ internal static class Athanasios
                         if (!fine) break;
                         goods = Keep(fine);
                     }
-                    Prop(a, goods, mat, F(a[9]));
+                    Prop(a, goods, mat, F(a[9]), "U");
                     break;
             }
         }
@@ -218,6 +222,7 @@ internal static class Athanasios
         if (!tex) return;
         l.RoofX = F(a[6]); l.RoofY = F(a[7]); l.RoofZ = (F(a[8]) + BodyLift) / 1000f;
         var go = New("Roof" + a[1], ShipLayer);
+        go.transform.SetParent(SkyOutside.For(a[13]).transform, false);
         l.Roof = go.transform;
         l.Roof.position = FxMath.V3(l.RoofX, l.RoofY, l.RoofZ);
         l.Art = go.AddComponent<SpriteRenderer>();
@@ -268,13 +273,14 @@ internal static class Athanasios
 
     private static float _ppu = 64f;
 
-    // 床の絵 1 枚 (左下の角が x, y)
+    // 床の絵 1 枚 (左下の角が x, y)。名前の終わりが _a の物は、空の見える所が透けている
     private static void Sheet(string name, float ppu, float x, float y, float z, Material mat)
     {
-        var sp = ButtonIcons.Decode("MapArt", name, ppu, FxMath.V2(0f, 0f), "jpg", true);
+        var sp = ButtonIcons.Decode("MapArt", name, ppu, FxMath.V2(0f, 0f), name.EndsWith("_a", System.StringComparison.Ordinal) ? "png" : "jpg", true);
         if (!sp) return;
         Keep(sp);
         var go = New(name, ShipLayer);
+        go.transform.SetParent(SkyOutside.For(name).transform, false);
         go.transform.position = FxMath.V3(x, y, z);
         var sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = sp;
@@ -300,11 +306,12 @@ internal static class Athanasios
     }
 
     // 立っている物。足元の y で人との前後が決まる
-    private static void Prop(string[] a, Texture2D tex, Material mat, float ppu)
+    private static void Prop(string[] a, Texture2D tex, Material mat, float ppu, string deck)
     {
         if (!tex) return;
         var sp = Sprite.Create(tex, new Rect(F(a[2]), F(a[3]), F(a[4]), F(a[5])), FxMath.V2(0.5f, 0f), ppu);
         var go = New("Prop", ShipLayer);
+        go.transform.SetParent(SkyOutside.For(deck).transform, false);
         go.transform.position = FxMath.V3(F(a[6]), F(a[7]), (F(a[8]) + BodyLift) / 1000f);
         var sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = sp;
@@ -316,6 +323,12 @@ internal static class Athanasios
     {
         if (!_root) return;
         if (!On) { Close(); return; }
+        Walk();
+        SkyOutside.Tick();
+    }
+
+    private static void Walk()
+    {
         var lp = PlayerControl.LocalPlayer;
         if (!lp || Teleport.Pending) return;
         var foot = lp.GetTruePosition();
@@ -380,5 +393,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyLadders.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }
