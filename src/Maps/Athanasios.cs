@@ -83,6 +83,7 @@ internal static class Athanasios
         SkyDark.Begin(_root);
         SkyVents.Begin(_root, ship);
         SkyMeeting.Begin(_root, ship);
+        SkyExile.Begin(_root, ship);
         SkyDevices.Begin(_root, ship);
         SkyLadders.Begin(_root, ship, mat, Floor);
         BuildGround(ship);
@@ -111,6 +112,7 @@ internal static class Athanasios
         SkyVents.Clear(); // 中にいる人を出してから、船ごと消す
         SkyLadders.Clear();
         SkyMeeting.Clear();
+        SkyExile.Clear();
         SkyDevices.Clear();
         SkyMap.Clear(_root);
         if (_root) UnityEngine.Object.Destroy(_root);
@@ -470,5 +472,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} {SkyDark.Describe()} {SkyGates.Describe()} {Terrain.Ground.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} {SkyExile.Describe()} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} {SkyDark.Describe()} {SkyGates.Describe()} {Terrain.Ground.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }
