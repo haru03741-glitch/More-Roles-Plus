@@ -252,7 +252,8 @@ internal static class HammerSwing
     private static void Play(Vector2 face, Vector2 toward, bool flipHint, int color, bool own, bool air)
     {
         // 奥行きは本編のクルーと同じ数え方 (y/1000)。壁に当てる所なので少し手前
-        Hearing.At("hammer_swish", face.x, face.y, 8f, 0.9f);
+        // 自分 = 振りかぶりから当たる所 (HitAt) まで・ほかの人 = 当たる所から見えるので、風切りの終わりだけ
+        Hearing.At(own ? "hammer_swish" : "hammer_swish_hit", face.x, face.y, 8f, 0.9f, null, Ears.All, FxMath.Range(0.95f, 1.06f));
         float z = face.y / 1000f - 0.01f;
         face.y += toward.y > 0.5f ? LiftUp : toward.y < -0.5f ? LiftDown : LiftSide;
         bool flip = MathF.Abs(toward.x) > 0.1f ? toward.x < 0f : flipHint;
