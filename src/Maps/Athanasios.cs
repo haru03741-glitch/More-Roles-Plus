@@ -88,6 +88,7 @@ internal static class Athanasios
         SkyDevices.Begin(_root, ship);
         SkyTasks.Begin(_root, ship);
         SkyLadders.Begin(_root, ship, mat, Floor);
+        BuildWays();
         BuildGround(ship);
         if (!park) SkyGates.Begin(_root, mat);
         if (!park) SkyMap.Begin(_root, _upper, _lower, (_upper + _lower + _artH) * 0.5f);
@@ -95,6 +96,20 @@ internal static class Athanasios
         if (place) Place(_spawn);
         SkyOutside.Tick();
         return true;
+    }
+
+    // 階のつなぎ目 (矢印の案内)
+    private static void BuildWays()
+    {
+        SkyWays.Begin((_upper + _lower + _artH) * 0.5f, _lower);
+        foreach (var s in Stairs)
+        {
+            float mid = (s.Lo + s.Hi) * 0.5f;
+            if (s.AlongX) SkyWays.Add(FxMath.V2(s.At + 0.3f, _upper + mid), FxMath.V2(s.At - 0.3f, _lower + mid));
+            else SkyWays.AddLine(mid, _upper + s.At, _lower + s.At);
+        }
+        foreach (var s in Seams) SkyWays.AddLine((s.X0 + s.X1) * 0.5f, s.From, s.To);
+        SkyLadders.AddWays();
     }
 
     // 役職が床を調べる地図。床の上と分かっている点 = 湧く所・ベント・はしごの乗り口・木戸の前
@@ -126,6 +141,7 @@ internal static class Athanasios
         Arts.Clear();
         Stairs.Clear();
         Seams.Clear();
+        SkyWays.Clear();
         Lots.Clear();
         SkyBath.Clear();
         SkySound.Clear();

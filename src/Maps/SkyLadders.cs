@@ -82,6 +82,13 @@ internal static class SkyLadders
         ShowLid(r);
     }
 
+    internal static bool IsShut(int i) => i < Rungs.Count && Rungs[i].Shut;
+
+    internal static void AddWays()
+    {
+        for (int i = 0; i < Rungs.Count; i++) SkyWays.Add(FxMath.V2(Rungs[i].X, Rungs[i].Top), FxMath.V2(Rungs[i].X, Rungs[i].Foot), i);
+    }
+
     internal static void TickLids()
     {
         foreach (var r in Rungs)

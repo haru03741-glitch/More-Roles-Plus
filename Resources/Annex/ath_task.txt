@@ -11,9 +11,9 @@ t AlignEngineOutput UpperEngine 0 4.8 -21.7 Engine
 t AlignEngineOutput LowerEngine 1 -2.5 -14.7 Boiler
 t SubmitScan MedBay 0 11.5 13.9 Med
 t InspectSample MedBay 0 -14.75 -21.5 Repair
-t FuelEngines Storage 0 3.33 -5.7 Furnace
+t FuelEngines Storage 0 2.845 -7.05 Furnace
 t FuelEngines UpperEngine 0 -4.8 -21.7 Engine
-t FuelEngines LowerEngine 0 2.2 -13.45 Boiler
+t FuelEngines LowerEngine 0 -2.5 -14.7 Boiler
 t StartReactor Reactor 2 0 -25.6 Engine
 t EmptyChute LifeSupp 0 -12.65 23.05 TeaHouse 1.775 31.1 Hearth
 t EmptyGarbage Cafeteria 2 7.95 23.2 Plaza

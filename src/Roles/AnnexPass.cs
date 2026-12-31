@@ -149,14 +149,15 @@ internal static partial class Annex
         return best < 1e9f ? best * best : straight;
     }
 
-    // 矢印の指す所。空間の中と外では座標がつながっていないので、間にある口を指す (同じ側にいればそのまま)
+    // 矢印の指す所。空間の中と外では座標がつながっていないので、間にある口を指す (同じ側にいればそのまま)。
+    // 飛行船アサナシオス号では、別の階へのつなぎ目も同じに指す
     internal static Vector3 PointTo(Vector3 target)
     {
-        if (_phase == Phase.None || Doors.Count == 0) return target;
+        if (_phase == Phase.None || Doors.Count == 0) return Deck(target);
         var lp = PlayerControl.LocalPlayer;
         if (!lp) return target;
         int room = RoomAt(_venue, target.x, target.y), view = ViewRoom;
-        if (room == view) return target;
+        if (room == view) return view < 0 ? Deck(target) : target;
         var eye = Eye(lp, lp.GetTruePosition());
         float best = float.MaxValue, x = target.x, y = target.y;
         foreach (var d in Doors)
@@ -167,18 +168,21 @@ internal static partial class Annex
             if (q >= best) continue;
             best = q; x = to.X; y = to.Y;
         }
-        return FxMath.V3(x, y, target.z);
+        var at = FxMath.V3(x, y, target.z);
+        return view < 0 ? Deck(at) : at;
     }
+
+    private static Vector3 Deck(Vector3 target) => Maps.Athanasios.On ? Maps.SkyWays.PointTo(target) : target;
 }
 
-// 本編の矢印 (タスク・死体の知らせ・追跡) も、空間の口を指す
+// 本編の矢印 (タスク・死体の知らせ・追跡) も、空間の口を指す。飛行船アサナシオス号では、別の階へのつなぎ目を指す
 [HarmonyPatch(typeof(ArrowBehaviour), nameof(ArrowBehaviour.UpdatePosition))]
 internal static class AnnexArrowPatch
 {
     public static void Prefix(ArrowBehaviour __instance, out (bool on, Vector3 was) __state)
     {
         __state = default;
-        if (!Annex.Busy) return;
+        if (!Annex.Busy && !Maps.Athanasios.On) return;
         var was = __instance.target;
         var to = Annex.PointTo(was);
         if (to.x == was.x && to.y == was.y) return;
