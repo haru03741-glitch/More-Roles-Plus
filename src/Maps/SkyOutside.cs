@@ -41,11 +41,15 @@ internal static class SkyOutside
         return Decks[c == 'L' ? Lower : c == 'G' ? Guest : Upper];
     }
 
+    // 空の絵 (舵を取る画面の窓の外にも使う)
+    internal static Texture2D Sea { get; private set; }
+
     internal static void BuildSky(GameObject root, Material mat)
     {
         var sea = Load("ath_sora", "jpg");
         if (!sea) return;
         sea.wrapMode = TextureWrapMode.Repeat;
+        Sea = sea;
         _sky = new GameObject("Sky") { layer = root.layer };
         _sky.transform.SetParent(root.transform, false);
         var sr = Add("Sea", sea, sea.width / TileW, mat);
@@ -133,6 +137,7 @@ internal static class SkyOutside
 
     internal static void Clear()
     {
+        Sea = null;
         Clouds.Clear();
         _sea = null;
         _sky = null;

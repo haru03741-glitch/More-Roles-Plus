@@ -213,6 +213,7 @@ internal static class SkyTasks
 
     internal static void Clear()
     {
+        SkyChores.Clear();
         if (_ship)
         {
             if (_was != null) _ship.AllConsoles = _was;
@@ -296,7 +297,7 @@ internal static class SkyTasks
             if (d.Now == d.Spare) spare++;
             if (!d.Now.Art) bare++;
         }
-        return $"tasks={made}/{Desks.Count} spare={spare} noart={bare} vents={Lids.Count} moves={Moves}";
+        return $"tasks={made}/{Desks.Count} spare={spare} noart={bare} vents={Lids.Count} moves={Moves} {SkyChores.Describe()}";
     }
 
     // 試験用: 台ごとの今の場所
@@ -323,7 +324,8 @@ internal static class SkyTasksTextPatch
     public static void Postfix(NormalPlayerTask __instance, [HarmonyArgument(0)] Il2CppSystem.Text.StringBuilder sb, int __state)
     {
         if (__state < 0 || !__instance || sb.Length <= __state) return;
-        var line = SkyTasks.Rename(__instance, sb.ToString(__state, sb.Length - __state));
+        string was = sb.ToString(__state, sb.Length - __state), line = SkyTasks.Rename(__instance, was);
+        line = SkyChores.Rename(__instance.TaskType, line ?? was) ?? line;
         if (line == null) return;
         sb.Length = __state;
         sb.Append(line);

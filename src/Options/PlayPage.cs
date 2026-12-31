@@ -95,7 +95,7 @@ internal static class PlayPage
         for (int i = 0; i < n; i++) row.Add(ModeCard(i, w));
         left.Add(row);
 
-        left.Add(new Spacer(ListW, 0.01f));
+        if (!Maps.SkyEntry.Chosen) left.Add(new Spacer(ListW, 0.01f)); // アサナシオス号は札が 1 段多いので詰める
         left.Add(Head(new Text("PlayPage.Map"), SettingsPages.MapName()));
         var icons = SettingsPages.MapIcons();
         if (icons.Count > 0)
@@ -111,20 +111,28 @@ internal static class PlayPage
                 left.Add(maps);
             }
         }
-        var line = new Stack(true) { Gap = Gap, Align = Align.Start };
-        int cur = Variants.Current();
-        float vw = (ListW - Gap * (Variants.Items.Length - 1)) / Variants.Items.Length;
-        foreach (var (name, index) in Variants.Items)
-        {
-            int v = index;
-            bool on = v == cur;
-            line.Add(new IconChip(new Vector2(vw, 0.34f), new Label(name(), 1.3f) { Bold = true, NoWrap = true, TextAlign = TextAlignmentOptions.Center, Color = on ? Color.white : new Color(0.78f, 0.8f, 0.86f) }, on, TabColor,
-                () => { if (SettingsPages.CanEdit() && Variants.Current() != v) Variants.Select(v); }));
-        }
-        left.Add(line);
+        left.Add(Chips(Variants));
+        if (Maps.SkyEntry.Chosen) left.Add(Chips(MapVariants.Chores));
 
         _side = new Holder(new Vector2(SideW, H), Side());
         _screen.Set(new Stack(true, new Holder(new Vector2(ListW, H), left), _side) { Gap = 0.15f, Align = Align.Start });
+    }
+
+    // 札を 1 段に並べる
+    private static Widget Chips(MapVariants.ChipRow row)
+    {
+        var line = new Stack(true) { Gap = Gap, Align = Align.Start };
+        int cur = row.Current();
+        bool two = Maps.SkyEntry.Chosen;
+        float vw = (ListW - Gap * (row.Items.Length - 1)) / row.Items.Length;
+        foreach (var (name, index) in row.Items)
+        {
+            int v = index;
+            bool on = v == cur;
+            line.Add(new IconChip(new Vector2(vw, two ? 0.25f : 0.34f), new Label(name(), two ? 1.1f : 1.3f) { Bold = true, NoWrap = true, TextAlign = TextAlignmentOptions.Center, Color = on ? Color.white : new Color(0.78f, 0.8f, 0.86f) }, on, TabColor,
+                () => { if (SettingsPages.CanEdit() && row.Current() != v) row.Select(v); }));
+        }
+        return line;
     }
 
     private static Widget Head(string title, string sub) =>

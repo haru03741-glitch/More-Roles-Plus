@@ -2906,6 +2906,17 @@ MapSettings.SkyGates: Ship gates (Athanasios)
 MapVariants.GatesOn: Shrinks with players
 MapVariants.GatesTurn: Changes every meeting
 MapVariants.GatesOff: Always fully open
+MapSettings.SkyChores: Ship-only tasks (Athanasios)
+MapVariants.ChoresOn: With ship-only tasks
+MapVariants.ChoresOff: Original tasks only
+SkyChores.Furnace: Stoke the Furnace
+SkyChores.Furnace.Hint: Hold to pump. Keep the needle in gold (red: 2x speed, but don't overshoot)
+SkyChores.Tea: Pour Iced Tea
+SkyChores.Tea.Hint: Hold a cup to pour. Let go at the line
+SkyChores.Helm: Take the Helm
+SkyChores.Helm.Hint: Turn the wheel and keep the gold mark at the top
+SkyChores.Tank: Scrub the Tank
+SkyChores.Tank.Hint: Scrub off all the algae
 Sky.Gates.Portal: Your portal behind a closed gate has been moved in front of it.
 Sky.Gates.Back: Your "{name}" was behind a closed gate and has been returned. You can place it again.
 Placement.Later: This area will be closed off after a later meeting.

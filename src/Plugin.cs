@@ -109,6 +109,7 @@ public class Ticker : MonoBehaviour
         Terrain.TrickWall.Tick,
         Roles.ArchitectPlan.Frame,
         Roles.Neutral.SpectreMinigame.Tick,
+        Maps.SkyChores.Tick,
         Roles.Crew.Doppelganger.FrameTick,
         Roles.UchuKit.FrameTick,
         Roles.ArchitectDrone.FrameAll,

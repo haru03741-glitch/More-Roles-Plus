@@ -2906,6 +2906,17 @@ MapSettings.SkyGates: 木戸の開け閉め (アサナシオス号)
 MapVariants.GatesOn: 人数で狭くなる
 MapVariants.GatesTurn: 会議ごとに入れ替わる
 MapVariants.GatesOff: ずっと全部開く
+MapSettings.SkyChores: 船だけのタスク (アサナシオス号)
+MapVariants.ChoresOn: 船だけのタスクあり
+MapVariants.ChoresOff: 本編のタスクだけ
+SkyChores.Furnace: 釜を焚く
+SkyChores.Furnace.Hint: 押して風を送り、針を金の帯に保つ (赤は 2 倍速・行き過ぎに注意)
+SkyChores.Tea: 冷茶をくむ
+SkyChores.Tea.Hint: コップを押している間だけ注ぐ。線の所で離す
+SkyChores.Helm: 舵を取る
+SkyChores.Helm.Hint: 舵輪を回して、金の印を真上に合わせて保つ
+SkyChores.Tank: 水槽を磨く
+SkyChores.Tank.Hint: たわしでこすって、藻を全部落とす
 Sky.Gates.Portal: 戸の向こうになったポータルを、戸の前へ移しました
 Sky.Gates.Back: 戸の向こうになった「{name}」を片付けました。もう一度置けます
 Placement.Later: ここは、この先の会議で戸が閉まる区画です

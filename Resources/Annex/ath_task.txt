@@ -28,7 +28,7 @@ t CalibrateDistributor Electrical 0 -8.55 -28.8 Electrical
 t ChartCourse Nav 0 1.8 -31.25 Helm
 t StabilizeSteering Nav 0 6.505 -33.5 Helm
 t CleanO2Filter LifeSupp 0 -15.51 -28.85 Tanks
-t UnlockManifolds Reactor 2 -20.64 22.9 TeaRoom 5.455 -34.45 Helm
+t UnlockManifolds Reactor 2 -20.64 22.9 TeaRoom 5.35 32.4 Hearth
 t PrimeShields Shields 0 -11.6 -21.1 Repair
 t DivertPower Electrical 0 -12.75 -28.8 Electrical
 t DivertPower Shields 1 -11.625 -19.5 Repair

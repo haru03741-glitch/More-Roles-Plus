@@ -69,6 +69,18 @@ internal static class MapVariants
         },
     };
 
+    internal static readonly ChipRow Chores = new()
+    {
+        Label = () => new Text("MapSettings.SkyChores"),
+        Items = new (Func<string>, int)[] { (() => new Text("MapVariants.ChoresOn"), 1), (() => new Text("MapVariants.ChoresOff"), 0) },
+        Current = () => MapSettings.SkyChores.Index,
+        Select = i =>
+        {
+            MapSettings.SkyChores.SetIndex(i);
+            SettingsMenu.RefreshAll();
+        },
+    };
+
     // 本編の部屋の作成画面と同じ名前 (クラシック / かくれんぼ)
     private static string ModeName(GameModes mode)
     {
