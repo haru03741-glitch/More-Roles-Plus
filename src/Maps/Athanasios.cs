@@ -448,7 +448,13 @@ internal static class Athanasios
     {
         var p = PlayerControl.LocalPlayer.transform.position;
         Teleport.Self(FxMath.V2(p.x + dx, p.y + dy));
-        MoveCamera(dx, dy);
+        if (!SkyOutside.Apart(p.y, p.y + dy)) MoveCamera(dx, dy); // 別の階なら Teleport が移す
+    }
+
+    // 自分が飛んだ時 (Teleport)。別の階へ出たら、カメラも同じだけ移す (追いかけさせると、階の間の何も無い所が映る)
+    internal static void CameraAlong(Vector3 from, Vector2 to)
+    {
+        if (SkyOutside.Apart(from.y, to.y)) MoveCamera(to.x - from.x, to.y - from.y);
     }
 
     internal static void MoveCamera(float dx, float dy)

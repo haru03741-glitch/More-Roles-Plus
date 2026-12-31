@@ -88,11 +88,14 @@ internal static class SkyOutside
         var hud = Vanilla.Hud;
         if (!hud || !hud.PlayerCam) return;
         var eye = hud.PlayerCam.transform.position;
-        int deck = SkyDevices.Watching ? All : eye.y > UpperEdge ? Upper : eye.y > GuestEdge ? Lower : Guest;
-        if (deck != _deck)
+        int deck = SkyDevices.Watching ? All : DeckOf(eye.y);
+        bool peek = _peek >= 0 && Time.time < _peekUntil;
+        if (!peek) _peek = -1;
+        if (deck != _deck || _peek != _peekShown)
         {
             _deck = deck;
-            for (int i = 0; i < Decks.Length; i++) if (Decks[i]) Decks[i].SetActive(deck == All || i == deck);
+            _peekShown = _peek;
+            for (int i = 0; i < Decks.Length; i++) if (Decks[i]) Decks[i].SetActive(deck == All || i == deck || i == _peek);
             if (_sky) _sky.SetActive(deck != Guest);
         }
         if (!_sea || deck == Guest) return;
@@ -102,6 +105,29 @@ internal static class SkyOutside
             c.At.position = FxMath.V3(Near(c.X + eye.x * CloudFollow - t * c.Speed, eye.x, LapW), Near(c.Y + eye.y * CloudFollow, eye.y, LapH), CloudZ);
     }
 
+    private static int DeckOf(float y) => y > UpperEdge ? Upper : y > GuestEdge ? Lower : Guest;
+
+    private const float PeekSec = 0.5f;
+    private static int _peek = -1, _peekShown = -1; // 別のカメラ (ポータルの窓) が今映している階
+    private static float _peekUntil;
+
+    // 別のカメラが高さ y を映す直前に呼ぶ: その階の絵も出しておく (呼ばれなくなって少しすると消す)
+    internal static void Peek(float y)
+    {
+        if (!Athanasios.On) return;
+        int deck = DeckOf(y);
+        if (deck == _deck || _deck == All) return;
+        _peek = deck;
+        _peekUntil = Time.time + PeekSec;
+        if (_peekShown == deck) return;
+        if (_peekShown >= 0 && _peekShown != _deck && Decks[_peekShown]) Decks[_peekShown].SetActive(false);
+        _peekShown = deck;
+        if (Decks[deck]) Decks[deck].SetActive(true);
+    }
+
+    // 2 つの高さが別の階か
+    internal static bool Apart(float a, float b) => Athanasios.On && DeckOf(a) != DeckOf(b);
+
     // 同じ間隔で並ぶ物のうち、カメラに一番近い所
     private static float Near(float at, float eye, float step) => at + Mathf.Round((eye - at) / step) * step;
 
@@ -110,7 +136,7 @@ internal static class SkyOutside
         Clouds.Clear();
         _sea = null;
         _sky = null;
-        _deck = -1;
+        _deck = _peek = _peekShown = -1;
         for (int i = 0; i < Decks.Length; i++) Decks[i] = null;
     }
 

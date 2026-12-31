@@ -61,11 +61,13 @@ internal static class Teleport
         var client = AmongUsClient.Instance;
         if (!lp || !client) { _pending = false; return true; }
         var nt = lp.NetTransform;
+        var from = lp.transform.position;
         if (client.NetworkMode == NetworkModes.FreePlay)
         {
             nt.SnapTo(_pendingTo, (ushort)(nt.lastSequenceId + SidStep));
             _pending = false;
             Moves++;
+            Maps.Athanasios.CameraAlong(from, _pendingTo);
             return true;
         }
         if (!Remote.HasBudget()) return false;
@@ -74,6 +76,7 @@ internal static class Teleport
         Moved.Send(new Move(_pendingTo.x, _pendingTo.y, sid));
         _pending = false;
         Moves++;
+        Maps.Athanasios.CameraAlong(from, _pendingTo);
         return true;
     }
 }

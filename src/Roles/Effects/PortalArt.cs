@@ -608,6 +608,7 @@ internal static class PortalArt
                 r.enabled = false;
                 BodyHidden.Add(r);
             }
+            Maps.SkyOutside.Peek(pick.Cam.transform.position.y); // 飛行船は自分のいる階の絵だけを出している
             pick.Cam.Render();
         }
         finally
