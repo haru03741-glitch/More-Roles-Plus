@@ -119,7 +119,7 @@
 * **[Freesound](https://freesound.org/) の録音 (CC0)**  
   飛行船アサナシオス号の停電の音。kyles (大きな開閉器・変圧器の唸り)、robotjay (古い電話のベル)、felix.blume (柱時計) の録音を切り出して響きを付けています
 * **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  ポータルと、壁が壊れる・爆発・家具がぶつかる・火が付く・外壁に穴が開く音。CHallSmith・dslrguide・LPA134・ldezem・rosshutton・JeffPearson・kyles・ThabzMalik (鉄板と金具の打撃)、17nflores2 (裂ける金属)、Richard27・xkeril (降る破片)、Sheyvan・Briarheart02・lolamadeus・PostProdDog (石と砂利)、craigsmith・PappaBert・JohnsonBrandEditing・Duisterwho・Aurelon (木が当たる・折れる)、craigsmith・Robo9418・SamsterBirdies (爆発)、Kinoton (高電圧の火花)、kyles (変圧器の唸り)、brunoboselli (噴き出す空気)、Qvantor・saturdaysoundguy・squashy555 (風切りと風鳴り)、TRP (雷)、LookIMadeAThing・FunWithSound (炎とたき火) の録音を切り出して重ねています
+  ポータルと、ハンマーを振る・壁が壊れる・爆発・家具がぶつかる・火が付く・外壁に穴が開く音。CHallSmith・dslrguide・LPA134・ldezem・rosshutton・JeffPearson・kyles・ThabzMalik (鉄板と金具の打撃)、17nflores2 (裂ける金属)、Richard27・xkeril (降る破片)、Sheyvan・Briarheart02・lolamadeus・PostProdDog (石と砂利)、Fission9・TheLittleCrow・LampEight・modusmogulus・PappaBert・JohnsonBrandEditing・Duisterwho・Aurelon (木の板が落ちる・当たる・折れる)、craigsmith・Robo9418・SamsterBirdies (爆発)、Kinoton (高電圧の火花)、kyles (変圧器の唸り)、brunoboselli (噴き出す空気)、velcronator・Sadiquecat・Danjocross (剣や竿が空を切る音)、saturdaysoundguy・squashy555 (服の擦れと風鳴り)、TRP (雷)、LookIMadeAThing・FunWithSound (炎とたき火) の録音を切り出して重ねています
 * **[Versilian Studios](https://versilian-studios.com/) の楽器の録音 (CC0)・MuseScore_General (MIT)・GeneralUser GS**  
   サムライと姿なき深淵の映像の曲と、飛行船アサナシオス号に流れる曲で鳴る楽器の音。弦・金管・オルガン・ピアノ・打楽器は「VSCO 2: Community Edition」と「Versilian Community Sample Library」、三味線・尺八・箏・合唱・太鼓は MuseScore_General、ドラムとギターは S. Christian Collins さんの GeneralUser GS です。曲は自作です
 
