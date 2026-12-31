@@ -227,14 +227,46 @@ public sealed partial class PortalMaker : RoleBase
         _useReadyAt = Environment.TickCount64 + (long)(UseCooldown * 1000f);
     }
 
-    // 片方でも木戸の向こうになったら組ごと片付ける (残すと、閉じた区画へ入れてしまう)。回数の決まりは無いので、また置ける
+    // 木戸の向こうになった方だけを、一番近い戸の前へ運び出す (有効なポータルは有効なまま)。
+    // 運ぶ先は当たり判定で探すので、ホストが決めて配る。もう片方に近すぎる時は組ごと片付ける
+    [HostOnly]
     private void OnGatesShut(GatesShutEvent e)
     {
-        bool shut = false;
-        for (int i = 0; i < _count; i++) shut |= Maps.SkyGates.Shut(_x[i], _y[i]);
-        if (!shut) return;
+        for (int i = 0; i < _count; i++)
+        {
+            if (!Maps.SkyGates.Shut(_x[i], _y[i])) continue;
+            var to = Maps.SkyGates.Carry(FxMath.V2(_x[i], _y[i]));
+            float dx = _count == 2 ? to.x - _x[1 - i] : MinGap, dy = _count == 2 ? to.y - _y[1 - i] : 0f;
+            int which = Maps.SkyGates.Shut(to.x, to.y) || dx * dx + dy * dy < MinGap * MinGap ? BothGone : i;
+            CarryCall.Send((PlayerId, (byte)which, to.x, to.y));
+            Carried(which, to.x, to.y);
+            if (which == BothGone) return;
+        }
+    }
+
+    private const int BothGone = 255;
+    private static readonly RemoteCall<(byte Id, byte Which, float X, float Y)> CarryCall = new("PortalMaker.Carry", Route.HostToAll,
+        (w, m) => { w.Write(m.Id); w.Write(m.Which); w.Write(m.X); w.Write(m.Y); }, r => (r.ReadByte(), r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
+        (_, m) => (RoleState.Of(m.Id) as PortalMaker)?.Carried(m.Which, m.X, m.Y));
+
+    // 全員: 運ばれた所で開き直す
+    private void Carried(int which, float x, float y)
+    {
+        int n = _count, hits = _hits;
+        bool live = _live;
+        if (which != BothGone && which >= n) return;
+        float x0 = which == 0 ? x : _x[0], y0 = which == 0 ? y : _y[0], x1 = which == 1 ? x : _x[1], y1 = which == 1 ? y : _y[1];
         ClearMarks();
-        if (IsLocal) Maps.SkyGates.GiveBack(Abilities[0], 1);
+        if (which != BothGone)
+        {
+            TryAdd(x0, y0);
+            if (n == 2) TryAdd(x1, y1);
+            if (live) Activate();
+            _hits = hits;
+        }
+        if (!IsLocal) return;
+        if (which == BothGone) Maps.SkyGates.GiveBack(Abilities[0], 1);
+        else PortKit.Notice(new Text("Sky.Gates.Portal").ToString());
     }
 
     private static readonly int[] LightColors = { 3, 4, 5, 7, 10, 11, 13, 14, 17 };

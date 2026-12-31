@@ -2905,6 +2905,7 @@ MapSettings.Athanasios: Athanasios (preview)
 MapSettings.SkyGates: Ship shrinks as players die (Athanasios)
 MapVariants.GatesOn: Size follows players
 MapVariants.GatesOff: Always fully open
+Sky.Gates.Portal: Your portal behind a closed gate has been moved in front of it.
 Sky.Gates.Back: Your "{name}" was behind a closed gate and has been returned. You can place it again.
 Placement.Later: This area will be closed off after a later meeting.
 Sky.Gates.Hotel: Night deepens. The hotel and guest rooms are now closed.
