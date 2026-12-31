@@ -109,13 +109,15 @@ internal static class TerrainPermits
     // 確かめて、使えるならその場で使ったと記録する (ホストが客の依頼を受ける時)。使えない理由 (使えるなら null)
     public static string TryUse(byte playerId, TerrainUse use, float radius, bool host)
     {
-        string bad = Check(playerId, use, radius, host);
-        if (bad == null) Mark(playerId, use);
+        // ホスト自身の分は、使う前に確かめて使った時に記録してある (TerrainApi)。振ってから当たるまでの間にもう一度見ると、自分の記録で「待ち時間中」になる
+        bool own = host && PlayerControl.LocalPlayer && PlayerControl.LocalPlayer.PlayerId == playerId;
+        string bad = Check(playerId, use, radius, host, own);
+        if (bad == null && !own) Mark(playerId, use);
         return bad;
     }
 
     // 使えない理由 (使えるなら null)。記録はしない (使えたら Mark)。host = 客の依頼を確かめる時 (待ち時間を少し甘くする)
-    public static string Check(byte playerId, TerrainUse use, float radius, bool host)
+    public static string Check(byte playerId, TerrainUse use, float radius, bool host, bool skipCooldown = false)
     {
         Reset();
 
@@ -154,7 +156,7 @@ internal static class TerrainPermits
                 cooldown = p.BombCooldown;
                 break;
         }
-        if (cooldown > 0f)
+        if (cooldown > 0f && !skipCooldown)
         {
             float need = host ? cooldown * HostCooldownSlack : cooldown;
             if (LastUse.TryGetValue(Key(playerId, use), out float last) && Time.time - last < need) return "cooling down";
