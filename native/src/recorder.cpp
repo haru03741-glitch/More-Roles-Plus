@@ -41,6 +41,9 @@ namespace
 {
     const size_t MaxQueued = 400u * 1024u * 1024u; // 書き込み待ちの上限 (超えたら画面を捨てる)
     const int Ring = 3;
+    const size_t MaxFree = 4; // 使い回しのために取っておく画面の入れ物の数
+    const int64_t AudioSlip = 1500000; // 音がこれ (0.15 秒) より時計とずれたら合わせ直す
+    std::atomic<int> g_segNo{0}; // 区切りの番号。前の録りためが後始末をしている間に次を始めても、同じ名前にしない
 
     struct Item
     {
@@ -58,6 +61,7 @@ namespace
         std::condition_variable Cv;
         std::deque<Item> Q;
         size_t Bytes = 0;
+        std::deque<std::vector<uint8_t>> Free; // 書き終えた画面の入れ物 (古い順・使い回す)。一番新しい物は確かめ用に残す
         bool Stop = false, AutoDelete = false;
         std::atomic<int> State{0}; // 0 = 準備中 / 1 = 書いている / 2 = 書き終えた / -1 = 失敗
         std::atomic<int> Frames{0}, Dropped{0}, AudioPeak{0};
@@ -76,8 +80,6 @@ namespace
         LARGE_INTEGER T0{}, Freq{};
         int64_t AudioBase = -1; // 最初の音の時刻
 
-        std::mutex PeekM;
-        std::vector<uint8_t> Peek; // 確かめ用: 最後に読んだ画面 (BGRA・上から)
         bool Flip = false;
         HRESULT Error = S_OK;
 
@@ -92,7 +94,6 @@ namespace
         };
         std::mutex SegM;
         std::deque<Seg> Segs; // 書き終えた区切り (古い順)
-        int SegNo = 0;
         // 保存の頼み (M の中で読み書き)
         bool ClipWant = false, MarkWant = false;
         std::wstring ClipPath;
@@ -351,7 +352,7 @@ namespace
         std::wstring segPath;
         auto open = [&](int64_t start) -> bool
         {
-            segPath = seg ? r->Dir + L"\\seg_" + std::to_wstring(r->SegNo++) + L".mp4" : r->Path;
+            segPath = seg ? r->Dir + L"\\seg_" + std::to_wstring(g_segNo++) + L".mp4" : r->Path;
             HRESULT hr = mf ? Setup(r, segPath, &w, &vs, &as) : E_FAIL;
             if (FAILED(hr))
             {
@@ -415,11 +416,6 @@ namespace
             if (seg && it.Kind == 0 && (cut || newMark || !w || it.Time - segStart >= r->SegLen))
             {
                 close(it.Time);
-                if (newMark)
-                {
-                    r->Mark = it.Time;
-                    Prune(r);
-                }
                 if (cut)
                 {
                     // 今までの区切りのうち、直前 clipLen (0 なら試合の始まりから・始まりがまだ無ければ全部) にかかる物をつなぐ
@@ -437,6 +433,12 @@ namespace
                     if (r->ClipTh.joinable()) r->ClipTh.join();
                     if (list.empty()) r->ClipState = (int)E_FAIL;
                     else r->ClipTh = std::thread(ClipWorker, r, std::move(list), clipPath);
+                }
+                // 保存と同時に次の試合が始まった時に前の試合を消さないよう、保存する区切りを押さえた後で切り替える
+                if (newMark)
+                {
+                    r->Mark = it.Time;
+                    Prune(r);
                 }
                 if (!open(it.Time)) continue;
                 lastVideo = -1;
@@ -457,6 +459,12 @@ namespace
             HRESULT whr = Write(w, it.Kind == 0 ? vs : as, rel);
             if (FAILED(whr) && SUCCEEDED(r->Error)) r->Error = whr;
             lastTime = it.Time + it.Dur;
+            if (it.Kind == 0)
+            {
+                std::lock_guard<std::mutex> lk(r->M);
+                if (r->Free.size() >= MaxFree) r->Free.pop_front();
+                r->Free.push_back(std::move(rel.Data));
+            }
         }
         close(lastTime);
         if (r->State == 1) r->State = 2;
@@ -505,6 +513,15 @@ namespace
             it.Time = r->StageTime[i];
             it.Dur = r->FrameDur;
             size_t row = (size_t)r->W * 4;
+            // 1080p で 1 枚 8MB あり、毎回新しく取ると取り直しと 0 埋めだけで描画のスレッドが止まるので使い回す
+            {
+                std::lock_guard<std::mutex> lk(r->M);
+                if (r->Free.size() > 1)
+                {
+                    it.Data = std::move(r->Free.front());
+                    r->Free.pop_front();
+                }
+            }
             it.Data.resize(row * r->H);
             const uint8_t* src = (const uint8_t*)m.pData;
             for (int y = 0; y < r->H; y++)
@@ -522,11 +539,6 @@ namespace
                     }
             }
             ctx->Unmap(r->Stage[i], 0);
-            {
-                std::lock_guard<std::mutex> lk(r->PeekM);
-                if (r->Peek.size() != it.Data.size()) r->Peek.resize(it.Data.size());
-                memcpy(r->Peek.data(), it.Data.data(), it.Data.size());
-            }
             r->Frames++;
             Push(r, std::move(it), true);
         }
@@ -694,12 +706,33 @@ static void __stdcall RenderEvent(int)
 
 MRP_API void* mrp_rec_render_event() { return (void*)&RenderEvent; }
 
-// ゲームの音 (16bit・channels 本を交互に)。最初に届いた時刻を音の始まりにし、あとは数で進める
+// ゲームの音 (16bit・channels 本を交互に)。最初に届いた時刻を音の始まりにし、あとは数で進める。
+// 場面の切り替えや音の機器の変更で届かない間があると、数だけでは後の音がその分ずっと早くなるので、時計から離れたら合わせ直す
 MRP_API void mrp_rec_audio(void* h, const int16_t* pcm, int32_t frames)
 {
     auto* r = (Rec*)h;
     if (!r || !pcm || frames <= 0 || r->State < 0) return;
-    if (r->AudioBase < 0) r->AudioBase = Now100ns(r);
+    int64_t now = Now100ns(r);
+    if (r->AudioBase < 0) r->AudioBase = now;
+    int64_t late = now - (r->AudioBase + r->AudioFrames * 10000000LL / r->Rate);
+    if (late < -AudioSlip) return; // 音が先へ進みすぎた: 時計が追いつくまで捨てる
+    if (late > AudioSlip)
+    {
+        // 届かなかった間を無音で埋める (長すぎる分は時刻だけ進める)
+        const int64_t MaxFill = 100000000LL;
+        if (late > MaxFill)
+        {
+            r->AudioBase += late - MaxFill;
+            late = MaxFill;
+        }
+        int64_t fill = late * r->Rate / 10000000LL;
+        Item gap;
+        gap.Kind = 1;
+        gap.Time = r->AudioBase + r->AudioFrames.fetch_add(fill) * 10000000LL / r->Rate;
+        gap.Dur = fill * 10000000LL / r->Rate;
+        gap.Data.resize((size_t)fill * r->Channels * 2);
+        Push(r, std::move(gap), false);
+    }
     int64_t done = r->AudioFrames.fetch_add(frames);
     Item it;
     it.Kind = 1;
@@ -730,15 +763,16 @@ MRP_API void mrp_rec_info(void* h, int32_t* out)
     out[5] = (int32_t)r->Error;
 }
 
-// 確かめ用: 最後に読んだ画面 (BGRA・上から下) を out へ。戻り = 書いたバイト数
+// 確かめ用: 最後に書いた画面 (BGRA・上から下) を out へ。戻り = 書いたバイト数
 MRP_API int32_t mrp_rec_peek(void* h, uint8_t* out, int32_t size)
 {
     auto* r = (Rec*)h;
     if (!r || !out) return 0;
-    std::lock_guard<std::mutex> lk(r->PeekM);
-    if (r->Peek.empty() || (int32_t)r->Peek.size() > size) return 0;
-    memcpy(out, r->Peek.data(), r->Peek.size());
-    return (int32_t)r->Peek.size();
+    std::lock_guard<std::mutex> lk(r->M);
+    if (r->Free.empty() || (int32_t)r->Free.back().size() > size) return 0;
+    const auto& last = r->Free.back();
+    memcpy(out, last.data(), last.size());
+    return (int32_t)last.size();
 }
 
 // 止める。wait = 書き終えるまで待つ (待たない時は書き終えたら自分で片付く)。戻り = 待った時の結果 (0 = 書けた)
@@ -757,8 +791,8 @@ MRP_API int32_t mrp_rec_stop(void* h, int32_t wait)
         std::lock_guard<std::mutex> lk(r->M);
         r->Stop = true;
         if (!wait) r->AutoDelete = true;
+        r->Cv.notify_one(); // 待たない時は、鍵を離した後だと書き手が r を消し終えていることがある
     }
-    r->Cv.notify_one();
     if (!wait)
     {
         th.detach();

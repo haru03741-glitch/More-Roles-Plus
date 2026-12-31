@@ -60,6 +60,9 @@ internal static unsafe class Recorder
 
     private static int ReplayKeepSeconds() => Math.Clamp(ReplayMaxMinutes.Value, 10, 180) * 60;
 
+    // 録りためが一時フォルダーで使う一番大きな量 (GB)。映像 + 音 192kbps
+    private static string ReplayMaxGb(int bitrate) => $"{(bitrate + 192_000L) / 8.0 * ReplayKeepSeconds() / 1e9:0.0}";
+
     /// <summary>試合のイントロが始まった: ここからを 1 試合分として録りためる (前の試合の分は消す)</summary>
     internal static void MarkMatchStart()
     {
@@ -98,6 +101,8 @@ internal static unsafe class Recorder
         _bufferRetry = 0f;
     }
 
+    private static bool _leftoversCleared; // 前に落ちた時などの残りを消したか (起動ごとに 1 回)
+
     private static string BufferRoot => Path.Combine(Path.GetTempPath(), "MoreRolesPlus");
 
     // 区切りを置くフォルダー (同じ PC で 2 つ動かしても重ならないよう、プロセスごと)。もう動いていないプロセスの残りは消す
@@ -114,8 +119,11 @@ internal static unsafe class Recorder
                     try { Directory.Delete(d, true); } catch { }
                 }
             Directory.CreateDirectory(dir);
-            foreach (var f in Directory.GetFiles(dir, "seg_*.mp4"))
-                try { File.Delete(f); } catch { }
+            // 消すのは最初の 1 回だけ: 止めた録りためが裏でまだ保存に使っている区切りを消さない (使い終わった区切りは部品が消す)
+            if (!_leftoversCleared)
+                foreach (var f in Directory.GetFiles(dir, "seg_*.mp4"))
+                    try { File.Delete(f); } catch { }
+            _leftoversCleared = true;
         }
         catch (Exception e) { Plugin.Logger.LogWarning($"recorder: replay dir {e.Message}"); }
         return dir;
@@ -157,7 +165,7 @@ internal static unsafe class Recorder
         try
         {
             Directory.CreateDirectory(Folder);
-            path = Path.Combine(Folder, $"MRP_Replay_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+            path = NewFile("MRP_Replay_");
         }
         catch (Exception e) { return Fail(e.Message); }
         int r;
@@ -229,9 +237,11 @@ internal static unsafe class Recorder
 #else
     private static RenderTexture _rt;
     private static CommandBuffer _cmd;
+    private static int _startRate; // 始めた時の音の速さ
 #endif
     private static Camera _cam;
     private static AudioListener _listener;
+    private static RecordTap _tap;
     private static float _since, _nextCheck;
     private static string _path;
     private static int _channels;
@@ -250,6 +260,17 @@ internal static unsafe class Recorder
         if (!Active) return new Text("Recorder.Off");
         int s = (int)(Time.realtimeSinceStartup - _since);
         return new Text("Recorder.On").With("time", $"{s / 60}:{s % 60:00}");
+    }
+
+    private static string _lastFile;
+
+    // 新しい動画の名前。止めた録画は裏で書き終えるので、同じ秒に始め直しても前の動画と重ならないようにする
+    private static string NewFile(string head)
+    {
+        string stem = Path.Combine(Folder, $"{head}{DateTime.Now:yyyyMMdd_HHmmss}");
+        string path = stem + ".mp4";
+        for (int i = 2; path == _lastFile || File.Exists(path); i++) path = $"{stem}_{i}.mp4";
+        return _lastFile = path;
     }
 
     private static string _folder;
@@ -334,7 +355,7 @@ internal static unsafe class Recorder
             else
             {
                 Directory.CreateDirectory(Folder);
-                _path = Path.Combine(Folder, $"MRP_{DateTime.Now:yyyyMMdd_HHmmss}.mp4");
+                _path = NewFile("MRP_");
             }
 #if !ANDROID
             // 場面が変わる時の「使っていない物の片付け」で消されないようにする (消されると部品が消えた絵を写し続け、録画が真っ黒になる)
@@ -346,6 +367,9 @@ internal static unsafe class Recorder
                     : MrpNative.RecStart(p, w, h, q.Fps, q.Bitrate, rate, 2);
             if (_h == null) throw new Exception("start failed");
             _buffer = buffer;
+#if !ANDROID
+            _startRate = rate;
+#endif
 #if ANDROID
             _w = w;
             _h2 = h;
@@ -378,7 +402,8 @@ internal static unsafe class Recorder
         if (buffer)
         {
             if (announce)
-                Options.SettingNotice.Toast(new Text("Recorder.ReplayStarted").With("key", Keybinds.Key(Keybinds.Slot.ReplaySave).ToString()));
+                Options.SettingNotice.Toast(new Text("Recorder.ReplayStarted").With("key", Keybinds.Key(Keybinds.Slot.ReplaySave).ToString())
+                    .With("gb", ReplayMaxGb(q.Bitrate)));
             return "OK buffer " + _path;
         }
         Options.SettingNotice.Toast(Android ? new Text("Recorder.StartedTouch") : new Text("Recorder.Started").With("key", Keybinds.Key(Keybinds.Slot.Record).ToString()));
@@ -498,6 +523,14 @@ internal static unsafe class Recorder
             {
                 _nextCheck = Time.realtimeSinceStartup + 0.5f;
                 Attach();
+#if !ANDROID
+                if (_buffer && AudioSettings.outputSampleRate != _startRate)
+                {
+                    // 音の機器が変わって音の速さが変わった: そのまま続けると音の高さがずれるので作り直す
+                    RestartBuffer();
+                    return;
+                }
+#endif
                 var info = stackalloc int[6];
                 MrpNative.RecInfo(_h, info);
                 if (info[0] == 3)
@@ -549,11 +582,13 @@ internal static unsafe class Recorder
     private static void AttachTap()
     {
         var l = _listener ? _listener : Object.FindObjectOfType<AudioListener>();
-        if (l != _listener || l && !l.GetComponent<RecordTap>())
-        {
-            _listener = l;
-            if (l && !l.GetComponent<RecordTap>()) l.gameObject.AddComponent<RecordTap>();
-        }
+        if (l == _listener && _tap) return;
+        _listener = l;
+        _tap = null;
+        if (!l) return;
+        _tap = l.GetComponent<RecordTap>();
+        if (!_tap) _tap = l.gameObject.AddComponent<RecordTap>();
+        _tap.enabled = true;
     }
 
     private static void Detach()
@@ -563,6 +598,8 @@ internal static unsafe class Recorder
 #endif
         _cam = null;
         _listener = null;
+        if (_tap) _tap.enabled = false; // 録っていない間は音のスレッドから呼ばれないようにする
+        _tap = null;
     }
 
     private static short[] _pcm = new short[8192];
@@ -590,10 +627,11 @@ internal static unsafe class Recorder
             int frames = data.Length / channels;
             if (_pcm.Length < frames * 2) _pcm = new short[frames * 2];
             _channels = channels;
+            float* src = (float*)Il2Array.Data(data); // 添字は 1 点ごとに interop を通る
             for (int i = 0; i < frames; i++)
             {
-                float l = data[i * channels];
-                float r = channels > 1 ? data[i * channels + 1] : l;
+                float l = src[i * channels];
+                float r = channels > 1 ? src[i * channels + 1] : l;
                 _energy += l * l;
                 _pcm[i * 2] = (short)(Math.Clamp(l, -1f, 1f) * 32767f);
                 _pcm[i * 2 + 1] = (short)(Math.Clamp(r, -1f, 1f) * 32767f);

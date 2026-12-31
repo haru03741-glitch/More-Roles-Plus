@@ -1972,7 +1972,7 @@ Keybinds.ReplaySave: インスタントリプレイを保存 (試合の始まり
 ClientOptions.InstantReplay: インスタントリプレイ (録りためて試合をイントロから保存)
 Recorder.ReplayOnLabel: ON (録りため中・{key} で保存)
 Recorder.ReplayOffLabel: OFF
-Recorder.ReplayStarted: インスタントリプレイを始めました ({key} で今の試合 (終わった後は前の試合) をイントロから保存)
+Recorder.ReplayStarted: インスタントリプレイを始めました ({key} で今の試合 (終わった後は前の試合) をイントロから保存)。録画中のデータは一時フォルダーに最大 {gb}GB たまります
 Recorder.ReplayOff: インスタントリプレイが OFF です (MRP の設定の「録画」で ON にできます)
 Recorder.ReplayNotReady: インスタントリプレイの準備中です。少し待ってからもう一度押してください
 Recorder.ReplayWhileRecording: 録画中はインスタントリプレイを保存できません (録画を止めると再開します)

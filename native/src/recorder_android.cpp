@@ -595,6 +595,25 @@ MRP_API void mrp_rec_audio(void* h, const int16_t* pcm, int32_t frames)
         base = Mono100ns() - r->T0;
         r->AudioBase = base;
     }
+    // 場面の切り替えなどで音が届かない間があると、数だけでは後の音がその分ずっと早くなるので、時計から離れたら合わせ直す
+    const int64_t Slip = 1500000, MaxFill = 100000000LL;
+    int64_t late = Mono100ns() - r->T0 - (base + r->AudioFrames * 10000000LL / r->Rate);
+    if (late < -Slip) return; // 音が先へ進みすぎた: 時計が追いつくまで捨てる
+    if (late > Slip)
+    {
+        // 届かなかった間を無音で埋める (長すぎる分は時刻だけ進める)
+        if (late > MaxFill)
+        {
+            base += late - MaxFill;
+            r->AudioBase = base;
+            late = MaxFill;
+        }
+        int64_t fill = late * r->Rate / 10000000LL;
+        Item gap;
+        gap.Time = base + r->AudioFrames.fetch_add(fill) * 10000000LL / r->Rate;
+        gap.Data.resize((size_t)fill * r->Channels * 2);
+        Push(r, std::move(gap));
+    }
     int64_t done = r->AudioFrames.fetch_add(frames);
     Item it;
     it.Time = base + done * 10000000LL / r->Rate;
@@ -633,8 +652,8 @@ MRP_API int32_t mrp_rec_stop(void* h, int32_t wait)
         std::lock_guard<std::mutex> lk(r->M);
         r->Stop = true;
         if (!wait) r->AutoDelete = true;
+        r->Cv.notify_one(); // 待たない時は、鍵を離した後だと書き手が r を消し終えていることがある
     }
-    r->Cv.notify_one();
     if (!wait)
     {
         th.detach();

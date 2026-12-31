@@ -1972,7 +1972,7 @@ Keybinds.ReplaySave: Save instant replay (the whole match)
 ClientOptions.InstantReplay: Instant replay (keep recording, save the match from its intro)
 Recorder.ReplayOnLabel: ON (buffering, {key} to save)
 Recorder.ReplayOffLabel: OFF
-Recorder.ReplayStarted: Instant replay is on (press {key} to save the current match, or the last one after it ends, from its intro)
+Recorder.ReplayStarted: Instant replay is on (press {key} to save the current match, or the last one after it ends, from its intro). Uses up to {gb} GB in the temp folder
 Recorder.ReplayOff: Instant replay is off (turn it on in MRP settings > Recording)
 Recorder.ReplayNotReady: Instant replay is getting ready. Try again in a moment
 Recorder.ReplayWhileRecording: Can't save an instant replay while recording (it resumes when you stop)
