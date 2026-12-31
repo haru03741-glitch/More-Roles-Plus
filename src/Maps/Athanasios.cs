@@ -55,6 +55,7 @@ internal static class Athanasios
     internal static int Crossings; // 計器: 自分が階を移った回数
 
     internal static bool On => _root && _ship && ShipStatus.Instance == _ship;
+    internal static bool Kept => _root && _ship; // この船の試合か (演出で船を一時的に替えている間も)
 
     // park = 温泉テーマパークだけを 1 つのマップとして使う (船とつながる口を閉じ、船の部屋は組まない)
     internal static bool Open(bool park = false, bool place = true)
@@ -85,6 +86,7 @@ internal static class Athanasios
         SkyMeeting.Begin(_root, ship);
         SkyExile.Begin(_root, ship);
         SkyDevices.Begin(_root, ship);
+        SkyTasks.Begin(_root, ship);
         SkyLadders.Begin(_root, ship, mat, Floor);
         BuildGround(ship);
         if (!park) SkyGates.Begin(_root, mat);
@@ -113,6 +115,7 @@ internal static class Athanasios
         SkyLadders.Clear();
         SkyMeeting.Clear();
         SkyExile.Clear();
+        SkyTasks.Clear();
         SkyDevices.Clear();
         SkyMap.Clear(_root);
         if (_root) UnityEngine.Object.Destroy(_root);
@@ -374,6 +377,7 @@ internal static class Athanasios
         sr.sprite = sp;
         if (mat) sr.sharedMaterial = mat;
         SkyDevices.Seen(sr, F(a[6]), F(a[8]));
+        SkyTasks.Seen(sr, F(a[6]), F(a[8]));
     }
 
     // FixedUpdate
@@ -472,5 +476,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} {SkyExile.Describe()} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} {SkyDark.Describe()} {SkyGates.Describe()} {Terrain.Ground.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} {SkyExile.Describe()} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} {SkyDark.Describe()} {SkyGates.Describe()} {SkyTasks.Describe()} {Terrain.Ground.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }

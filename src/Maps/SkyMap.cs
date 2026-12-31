@@ -46,7 +46,7 @@ internal static class SkyMap
         public Pose Now, From, To;
         public Transform Node, Spin;
         public readonly List<SpriteRenderer> Streets = new(); // 通りの色と紋
-        public readonly SpriteRenderer[] Dark = new SpriteRenderer[3]; // 閉じた区画に重ねる暗い絵 (SkyGates の段 1〜3)
+        public readonly SpriteRenderer[] Dark = new SpriteRenderer[SkyGates.Areas]; // 閉じた区画に重ねる暗い絵 (区画ごと)
         public SpriteRenderer Sr, Side;
         public Transform Mini;
         public SpriteRenderer MiniSr;
@@ -321,13 +321,13 @@ internal static class SkyMap
         p.Side.sharedMaterial = _back.sharedMaterial;
         p.Sr = Art(spin, "art", p.Art, layer);
         p.Sr.sharedMaterial = _back.sharedMaterial;
-        foreach (var (page, rank, art) in SkyGates.MapShades)
+        foreach (var (page, area, art) in SkyGates.MapShades)
         {
             if (page != i) continue;
             var sp = ButtonIcons.Decode("MapArt", art, 8f, FxMath.V2(0f, 0f), pack: true);
             if (!sp) continue;
             Darks.Add(sp);
-            var sr = p.Dark[rank - 1] = Art(p.Sr.transform, "dark" + rank, sp, layer);
+            var sr = p.Dark[area - 1] = Art(p.Sr.transform, "dark" + area, sp, layer);
             sr.transform.localPosition = FxMath.V3(0f, 0f, -0.01f);
         }
         Streets(p, i, layer);
@@ -385,14 +385,34 @@ internal static class SkyMap
         }
     }
 
-    // 閉じた区画の暗い絵を、今の段に合わせる
+    // その点の部屋の名前 (部屋の外なら一番近い部屋)
+    internal static string PlaceName(float x, float y)
+    {
+        char floor = y > _split ? 'A' : 'L';
+        y -= floor == 'A' ? _upper : _lower;
+        string key = null;
+        float near = float.MaxValue;
+        foreach (var r in Rooms)
+        {
+            if (r.Title || r.Floor != floor) continue;
+            float dx = x < r.X0 ? r.X0 - x : x > r.X1 ? x - r.X1 : 0f, dy = y < r.Y0 ? r.Y0 - y : y > r.Y1 ? y - r.Y1 : 0f;
+            float d = dx * dx + dy * dy + (r.X1 - r.X0) * (r.Y1 - r.Y0) * 0.0001f; // 重なる所は小さい部屋
+            if (d < near) { near = d; key = r.Key; }
+        }
+        return key == null ? null : NameOf(key);
+    }
+
+    // 1 行で書く部屋の名前 (地図の名前には、折り返しの印が入っていることがある)
+    internal static string NameOf(string key) => new Text("Sky.Room." + key).ToString().Replace("<br>", "");
+
+    // 閉じた区画の暗い絵を、今の閉じ方に合わせる
     internal static void Shade()
     {
         if (!_layer) return;
-        int level = SkyGates.Applied;
+        int shut = SkyGates.Applied;
         foreach (var p in All)
-            for (int k = 0; k < 3; k++)
-                if (p.Dark[k]) p.Dark[k].gameObject.SetActive(k < level);
+            for (int k = 0; k < p.Dark.Length; k++)
+                if (p.Dark[k]) p.Dark[k].gameObject.SetActive((shut & (1 << k)) != 0);
         foreach (var r in Rooms)
             if (r.Label && !r.Title) r.Label.alpha = SkyGates.IsClosed((r.X0 + r.X1) * 0.5f, (r.Y0 + r.Y1) * 0.5f + (r.Floor == 'A' ? _upper : _lower)) ? 0.35f : 1f;
     }
@@ -593,7 +613,7 @@ internal static class SkyMap
             float deep = 0.055f / FxMath.Max(q.S * q.K, 0.001f), r = q.Deg * 0.017453292f;
             p.Side.transform.localPosition = FxMath.V3(at.x - deep * FxMath.Sin(r), at.y - deep * FxMath.Cos(r), 0.02f);
             p.Sr.enabled = q.Alpha > 0.01f;
-            for (int k = 0; k < 3; k++) if (p.Dark[k]) p.Dark[k].enabled = p.Sr.enabled;
+            for (int k = 0; k < p.Dark.Length; k++) if (p.Dark[k]) p.Dark[k].enabled = p.Sr.enabled;
             foreach (var s in p.Streets) if (s) s.enabled = p.Sr.enabled;
             p.Side.enabled = q.Alpha > 0.01f && q.K < 0.9f;
         }
@@ -636,7 +656,7 @@ internal static class SkyMap
             if (View == Stack && !SameFloor(i, _own)) a *= Mix(1f, 0.78f, _t);
             p.Sr.color = new Color(c.r, c.g, c.b, a);
             foreach (var s in p.Streets) if (s) s.color = new Color(1f, 1f, 1f, a);
-            for (int k = 0; k < 3; k++) if (p.Dark[k]) p.Dark[k].color = new Color(0.02f, 0.02f, 0.05f, 0.68f * a);
+            for (int k = 0; k < p.Dark.Length; k++) if (p.Dark[k]) p.Dark[k].color = new Color(0.02f, 0.02f, 0.05f, 0.68f * a);
             if (p.Side.enabled) p.Side.color = new Color(c.r * 0.35f, c.g * 0.35f, c.b * 0.35f, a);
             if (p.MiniSr) p.MiniSr.color = new Color(c.r, c.g, c.b, View == i ? 1f : Dim);
             if (MiniStack[i]) MiniStack[i].color = new Color(c.r, c.g, c.b, View == Stack ? 1f : Dim);

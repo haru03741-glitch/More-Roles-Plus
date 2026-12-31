@@ -108,7 +108,7 @@ internal static class SettingsPages
     internal static int TopKey()
     {
         var modes = MapVariants.Rows[1];
-        return ((CurrentMap * 31 + MapSettings.Mirror.Index) * 2 + MapSettings.SkyGates.Index) * 31 + modes.Current();
+        return ((CurrentMap * 31 + MapSettings.Mirror.Index) * 3 + MapSettings.SkyGates.Index) * 31 + modes.Current();
     }
 
     // 飛行船アサナシオス号の札。本編のマップの番号とは別の物で、選ぶと本編の設定はスケルドになり、MapSettings.Athanasios が立つ
@@ -191,7 +191,7 @@ internal static class SettingsPages
             SelectMap(id);
             return $"map={(Options != null ? Options.MapId : -1)}";
         }
-        if (page == Game && a.Length > 1 && a[0] == "gates" && int.TryParse(a[1], out int g) && g is 0 or 1)
+        if (page == Game && a.Length > 1 && a[0] == "gates" && int.TryParse(a[1], out int g) && g is >= 0 and <= 2)
         {
             MapVariants.Gates.Select(g);
             return $"gates={MapSettings.SkyGates.Value}";

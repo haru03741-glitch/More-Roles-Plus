@@ -10,9 +10,10 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Maps;
 
-// 飛行船アサナシオス号の木戸。生きている人が減ると、会議の後に区画の戸が閉まって船が狭くなる。
-//   - 段は 0 (全部開く)・1 (13 人から)・2 (9〜12 人)・3 (8 人まで)。戸は、段が自分の番以上の時に閉じる。
-//   - 段はホストが決めて全員へ配り、受けた端末は今の段より大きい時だけ替える (1 つの試合の中で広がらない・届く順に左右されない)。
+// 飛行船アサナシオス号の木戸。船の 5 つの区画を、会議の後に閉じたり開けたりする。戸は、両側のどちらかの区画が閉じていれば閉じる。
+//   - 「人数で広さが変わる」= 13 人からは温泉と西の端、9〜12 人は + ホテル、8 人までは + 西の町と下の東を閉じる (1 つの試合の中で広がらない)。
+//   - 「会議ごとに入れ替わる」= 開く区画を会議のたびに引き直す。数は生きている人で決まる (Turn)。
+//   - 閉じる区画の組はホストが決め、何回目かの番号を付けて全員へ配る。受けた端末は、番号が今より大きい時だけ替える (届く順に左右されない)。
 //   - 決めるのは試合の始めと会議の後だけ。会議の外で人が減っても動かないので、戸から人の数は分からない。
 //   - 戸の場所・閉じる床・絵の置き場は Resources/Annex/ath_kido.txt
 internal static class SkyGates
@@ -27,12 +28,21 @@ internal static class SkyGates
     private const float CarryGap = 0.95f, CarryBody = 0.32f; // 運び出した物どうしの間・物の足元の広さ
     private const int CheckTicks = 25;
 
+    // 区画の番号 (表と同じ)。組は 1 << (番号 - 1) の和
+    internal const int Areas = 5;
+    private const int West = 1, East = 2, Hotel = 4, Spa = 8, Edge = 16, All = 31;
+    private static readonly string[] Names = { "Sky.Area.West", "Sky.Area.East", "Sky.Area.Hotel", "Sky.Area.Spa", "Sky.Area.Edge" };
+    private const int Shrink = 1, Turning = 2; // 設定の値 (0 = 全部開く)
+
     private sealed class Gate
     {
         public char Deck;
-        public int Rank, OutRank, Shown = -1; // OutRank = 戸の外の床が閉じる段 (0 = いつも開く)
-        public bool OutOpen => OutRank == 0 || OutRank > _applied;
-        public float X0, Y0, X1, Y1, OutX, OutY; // 戸の両端・開いている側の、戸の前
+        public int Shown = -1, SideA, SideB; // 両側の区画 (0 = いつも開く所)
+        public bool OutOpen => !IsShut(SideA) || !IsShut(SideB);
+        public float X0, Y0, X1, Y1, Ax, Ay, Bx, By; // 戸の両端・両側の、戸の前
+        public bool AtA => IsShut(SideA) ? IsShut(SideB) && SideA < SideB : IsShut(SideB) || SideA == 0; // 戸の前にするのは開いている側
+        public float OutX => AtA ? Ax : Bx;
+        public float OutY => AtA ? Ay : By;
         public bool Closed;
         public float T; // 0 開いている 〜 1 閉じた
         public Sprite[] Art;
@@ -41,58 +51,88 @@ internal static class SkyGates
     }
 
     private struct Strip { public string Kind; public int Y, W, H; public float Foot; }
-    private sealed class Field { public float X0, Y0, Cell; public int W, H; public byte[] Rank; }
+    private sealed class Field { public float X0, Y0, Cell; public int W, H; public byte[] Area; }
 
     private static readonly List<Gate> Gates = new();
     private static readonly List<Strip> Strips = new();
     private static readonly List<Field> Fields = new();
     private static readonly List<Sprite> Made = new();
-    private static readonly List<(int Page, int Rank, string Art)> Maps = new();
+    private static readonly List<(int Page, int Area, string Art)> Maps = new();
     private static readonly List<int> Lids = new();
     private static Sprite _sheet;
     private static float _wait;
     private static int _tick, _stuck, _applied, _sweep;
     internal static int Pushed; // 計器: 閉じた床から外へ出した回数
 
-    // 今の段 (-1 = まだ決まっていない)。船を組むより先に届くことがあるので、船と一緒には消さない
-    internal static int Level { get; private set; } = -1;
+    // 今閉じている区画の組と、何回目の組か (0 = まだ決まっていない)。船を組むより先に届くことがあるので、船と一緒には消さない
+    internal static int Shuts { get; private set; }
+    internal static int Turn { get; private set; }
+    private static int _ended, _alive; // 自分の端末で終わった会議の数・その時に生きていた人の数
 
-    private static readonly RemoteCall<byte> LevelCall = new("SkyGates.Level", Route.HostToAll,
-        (w, v) => w.Write(v), r => r.ReadByte(), (sender, v) => { if (Rpc.FromHost(sender)) Take(v); });
+    private static readonly RemoteCall<(byte turn, byte shut)> ShutCall = new("SkyGates.Shut", Route.HostToAll,
+        (w, v) => { w.Write(v.turn); w.Write(v.shut); }, r => (r.ReadByte(), r.ReadByte()), (sender, v) => { if (Rpc.FromHost(sender)) Take(v.turn, v.shut); });
 
-    internal static int For(int alive) => alive <= Small ? 3 : alive <= Mid ? 2 : 1;
+    private static bool IsShut(int area) => area > 0 && _applied > 0 && (_applied & (1 << (area - 1))) != 0;
 
-    private static void Take(int level)
+    private static int ByCount(int alive) => alive <= Small ? All : alive <= Mid ? Hotel | Spa | Edge : Spa | Edge;
+
+    // 会議ごとに入れ替わる時の、閉じる区画の組。前と同じ組は選ばない。
+    // 8 人まで = 西の町・下の東・西の端のうち 1 つだけ開く。12 人まで = そのうち 2 つ。13 人から = 2 つと、ホテルか温泉のどちらか
+    internal static int Pick(int alive, int was, Func<int, int> dice)
     {
-        if (level > 3 || level <= Level || !Started) return;
-        int was = Level;
-        Level = level;
-        Plugin.Logger.LogInfo($"[SkyGates] level {was} -> {level}");
+        var small = new[] { West, East, Edge };
+        var sets = new List<int>();
+        foreach (int one in small)
+        {
+            int open = alive <= Small ? one : (West | East | Edge) & ~one;
+            if (alive <= Mid) { sets.Add(All & ~open); continue; }
+            // ホテルと温泉は交互に開く (始めはどちらでも)
+            if (was < 0 || (was & Hotel) != 0) sets.Add(All & ~(open | Hotel));
+            if (was < 0 || (was & Hotel) == 0) sets.Add(All & ~(open | Spa));
+        }
+        sets.Remove(was);
+        return sets[dice(sets.Count)];
+    }
+
+    private static void Take(int turn, int shut)
+    {
+        if (turn <= Turn || !Started) return;
+        Plugin.Logger.LogInfo($"[SkyGates] turn {Turn} -> {turn} shut {Shuts} -> {shut}");
+        bool first = Turn == 0;
+        Turn = turn;
+        Shuts = shut & All;
         if (!Athanasios.On || _applied < 0) return; // 船を組む時に、閉じた姿で置く
-        Apply(was < 0);
+        Apply(first);
     }
 
     private static bool Started => AmongUsClient.Instance && AmongUsClient.Instance.GameState == InnerNet.InnerNetClient.GameStates.Started;
 
-    // ホスト: 今の人数の段を配る
+    // ホスト: 始めの分と、会議が終わるたびの分を配る。組が前と同じでも番号は進める (進めないと、ホストが抜けた時に新しいホストが会議の外で決め直す)
     private static void Decide()
     {
         var c = AmongUsClient.Instance;
-        if (!c || !c.AmHost || !Started || c.NetworkMode == NetworkModes.FreePlay || !Athanasios.On) return;
-        int want = MapSettings.SkyGates.Value ? For(PortKit.AliveCount()) : 0;
-        if (want <= Level) return;
-        LevelCall.Send((byte)want);
-        Take(want);
+        if (!c || !c.AmHost || !Started || c.NetworkMode == NetworkModes.FreePlay || !Athanasios.On || Turn > _ended) return;
+        int alive = _ended == 0 ? PortKit.AliveCount() : _alive, mode = MapSettings.SkyGates.Value;
+        int want = mode == Shrink ? ByCount(alive) | Shuts : mode == Turning ? Pick(alive, Turn == 0 ? -1 : Shuts, n => UnityEngine.Random.Range(0, n)) : 0;
+        int turn = _ended + 1;
+        ShutCall.Send(((byte)turn, (byte)want));
+        Take(turn, want);
     }
 
-    // 会議が終わって歩けるようになった時 (RulesHooks)
-    internal static void AfterMeeting() => Decide();
-
-    // 試験用
-    internal static void Force(int level)
+    // 会議が終わって歩けるようになった時 (RulesHooks・全員の端末)
+    internal static void AfterMeeting()
     {
-        if (AmongUsClient.Instance.NetworkMode != NetworkModes.FreePlay) { LevelCall.Send((byte)level); Take(level); return; }
-        Level = level;
+        if (!Athanasios.Kept) return; // 演出で船を替えている間の会議も数え、配るのは戻ってから (Tick)
+        _ended = Math.Min(_ended + 1, 254);
+        _alive = PortKit.AliveCount();
+        Decide();
+    }
+
+    // 試験用: 組をそのまま渡す
+    internal static void Force(int shut)
+    {
+        if (AmongUsClient.Instance.NetworkMode != NetworkModes.FreePlay) { int turn = Turn + 1; ShutCall.Send(((byte)turn, (byte)shut)); Take(turn, shut); _ended = Math.Max(_ended, turn - 1); return; }
+        Shuts = shut & All;
         Apply(false);
     }
 
@@ -121,8 +161,7 @@ internal static class SkyGates
             g.Sr = go.AddComponent<SpriteRenderer>();
             if (mat) g.Sr.sharedMaterial = mat;
             g.Wall = Line(walls, g, 0f, 0f);
-            // 手前から見える戸は、戸の上の端まで明るいままにする (足元で切ると、戸の絵が影に入る)。横向きの戸は、札の幅だけ奥で切る
-            g.Shade = Line(shade, g, flat ? 0f : g.OutX < g.X0 ? FudaHalf : -FudaHalf, flat && g.OutY < g.Y0 ? GateH : 0f);
+            g.Shade = Line(shade, g, 0f, 0f);
         }
         SkyLadders.BuildLids(strips.GetValueOrDefault("futa"), mat);
         _applied = 0;
@@ -133,7 +172,7 @@ internal static class SkyGates
     internal static void Fronts(List<Vector2> into)
     {
         if (Gates.Count == 0) Read();
-        foreach (var g in Gates) into.Add(FxMath.V2(g.OutX, g.OutY));
+        foreach (var g in Gates) { into.Add(FxMath.V2(g.Ax, g.Ay)); into.Add(FxMath.V2(g.Bx, g.By)); }
     }
 
     private static GameObject Holder(GameObject parent, string name, int layer)
@@ -146,10 +185,13 @@ internal static class SkyGates
     private static EdgeCollider2D Line(GameObject go, Gate g, float aside, float up)
     {
         var e = go.AddComponent<EdgeCollider2D>();
-        e.points = new Vector2[] { new(g.X0 + aside, g.Y0 + up), new(g.X1 + aside, g.Y1 + up) };
+        Set(e, g, aside, up);
         e.enabled = false;
         return e;
     }
+
+    private static void Set(EdgeCollider2D e, Gate g, float aside, float up) =>
+        e.points = new Vector2[] { new(g.X0 + aside, g.Y0 + up), new(g.X1 + aside, g.Y1 + up) };
 
     private static Sprite[] Cut(in Strip s)
     {
@@ -175,28 +217,55 @@ internal static class SkyGates
         _applied = -1;
     }
 
-    // ---- 閉める ----
+    // ---- 閉める・開ける ----
 
     // now = 動きを付けずに、その姿で置く (試合の始め)
     private static void Apply(bool now)
     {
-        int level = Level > 0 ? Level : 0, was = _applied;
-        _applied = level;
+        int was = _applied;
+        _applied = Shuts;
         foreach (var g in Gates)
         {
-            g.Closed = g.Rank <= level;
+            g.Closed = IsShut(g.SideA) || IsShut(g.SideB);
             if (g.Wall) g.Wall.enabled = g.Closed;
-            if (g.Shade) g.Shade.enabled = g.Closed;
+            if (g.Shade)
+            {
+                // 手前から見える戸は、戸の上の端まで明るいままにする (足元で切ると、戸の絵が影に入る)。横向きの戸は、札の幅だけ奥で切る
+                bool flat = g.Y1 - g.Y0 < 0.01f;
+                Set(g.Shade, g, flat ? 0f : g.OutX < g.X0 ? FudaHalf : -FudaHalf, flat && g.OutY < g.Y0 ? GateH : 0f);
+                g.Shade.enabled = g.Closed;
+            }
             if (now) g.T = g.Closed ? 1f : 0f;
             Show(g);
         }
-        for (int i = 0; i < Lids.Count; i++) SkyLadders.Lid(i, Lids[i] > 0 && Lids[i] <= level, now);
+        for (int i = 0; i < Lids.Count; i++) SkyLadders.Lid(i, IsShut(Lids[i]), now);
         SkyMap.Shade();
-        if (now || level <= was) return;
+        int moved = SkyTasks.Settle();
+        if (now || _applied == was) return;
         _sweep = SweepTicks; // 次の tick で片付ける
         _wait = WaitSec;
         PortSound.Play("ath_hyoshigi", null, 0.55f);
-        PortKit.Notice(new Text(level < 3 ? "Sky.Gates.Hotel" : was < 2 ? "Sky.Gates.Both" : "Sky.Gates.West").ToString());
+        PortKit.Notice(News(_applied & ~was, was & ~_applied, moved));
+    }
+
+    // 「西の町が開き、下の東が閉まりました」と、場所の変わった自分のタスクの数
+    private static string News(int shut, int open, int moved)
+    {
+        string text = shut != 0 && open != 0 ? new Text("Sky.Gates.Turned").With("open", Join(open)).With("shut", Join(shut)).ToString()
+            : new Text(open != 0 ? "Sky.Gates.Opened" : "Sky.Gates.Shut").With("name", Join(open != 0 ? open : shut)).ToString();
+        return moved > 0 ? text + "\n" + new Text("Sky.Gates.Tasks").With("n", moved.ToString()) : text;
+    }
+
+    private static string Join(int set)
+    {
+        string all = null;
+        for (int i = 0; i < Areas; i++)
+        {
+            if ((set & (1 << i)) == 0) continue;
+            string one = new Text(Names[i]).ToString();
+            all = all == null ? one : new Text("Sky.Area.And").With("a", all).With("b", one).ToString();
+        }
+        return all;
     }
 
     private static void Show(Gate g)
@@ -210,17 +279,16 @@ internal static class SkyGates
     internal static bool IsClosed(float x, float y)
     {
         if (_applied <= 0 || Flight.ShipSwap.Active) return false; // 演出で船を替えている間は、別の船の同じ座標
-        int r = RankAt(x, y);
-        return r > 0 && r <= _applied;
+        return IsShut(AreaAt(x, y));
     }
 
-    private static int RankAt(float x, float y)
+    private static int AreaAt(float x, float y)
     {
         foreach (var f in Fields)
         {
             int cx = (int)((x - f.X0) / f.Cell), cy = (int)((y - f.Y0) / f.Cell);
             if (x < f.X0 || y < f.Y0 || cx >= f.W || cy >= f.H) continue;
-            int r = f.Rank[cy * f.W + cx];
+            int r = f.Area[cy * f.W + cx];
             if (r > 0) return r;
         }
         return 0;
@@ -229,11 +297,11 @@ internal static class SkyGates
     // FixedUpdate (船が無い間も)
     internal static void Tick()
     {
-        if (!Started) { if (AmongUsClient.Instance && AmongUsClient.Instance.NetworkMode == NetworkModes.FreePlay && Athanasios.On) Step(); else Level = -1; return; }
+        if (!Started) { if (AmongUsClient.Instance && AmongUsClient.Instance.NetworkMode == NetworkModes.FreePlay && Athanasios.On) Step(); else Turn = Shuts = _ended = 0; return; }
         if (!Athanasios.On) return;
-        if (_applied >= 0 && Level > _applied) Apply(false); // 演出で船を替えていた間に届いた分
+        if (_applied >= 0 && Shuts != _applied) Apply(false); // 演出で船を替えていた間に届いた分
         Step();
-        if (++_tick % CheckTicks == 0 && Level < 0) Decide(); // 始めの分。ホストが配る前に抜けた時は、新しいホストがここで配る
+        if (++_tick % CheckTicks == 0 && Turn <= _ended) Decide(); // 始めの分。ホストが配る前に抜けた時は、新しいホストがここで配る
     }
 
     private static void Step()
@@ -277,11 +345,15 @@ internal static class SkyGates
         return true;
     }
 
-    // 今は開いているが、この先の会議で閉まる区画か (今の段だけから決まるので、死んだ人の数は分からない)
-    internal static bool Later(float x, float y) => _applied > 0 && !IsClosed(x, y) && RankAt(x, y) > _applied;
+    // 今は開いているが、この先の会議で閉まることのある区画か (設定だけから決まるので、死んだ人の数は分からない)
+    internal static bool Later(float x, float y) => _applied > 0 && AreaAt(x, y) > 0 && !IsClosed(x, y);
 
-    // どの人数でも閉じない所か
-    internal static bool Always(float x, float y) => RankAt(x, y) == 0;
+    // いつも開いている所か
+    internal static bool Always(float x, float y)
+    {
+        if (Gates.Count == 0) Read();
+        return AreaAt(x, y) == 0;
+    }
 
     // 一番近い、外が開いている閉じた戸
     private static Gate Nearest(float x, float y)
@@ -365,8 +437,8 @@ internal static class SkyGates
         return d * side > 0f && FxMath.Abs(d) < 1f;
     }
 
-    // 地図に重ねる、閉じた区画の暗い絵 (頁・番・絵の名前)
-    internal static List<(int Page, int Rank, string Art)> MapShades { get { if (Gates.Count == 0) Read(); return Maps; } }
+    // 地図に重ねる、閉じた区画の暗い絵 (頁・区画・絵の名前)
+    internal static List<(int Page, int Area, string Art)> MapShades { get { if (Gates.Count == 0) Read(); return Maps; } }
     internal static int Applied => _applied > 0 ? _applied : 0;
 
     private static void Read()
@@ -380,9 +452,9 @@ internal static class SkyGates
             var a = line.Split(' ');
             switch (a[0])
             {
-                case "g": Gates.Add(new Gate { Deck = a[1][0], Rank = I(a[2]), X0 = F(a[3]), Y0 = F(a[4]), X1 = F(a[5]), Y1 = F(a[6]), OutX = F(a[7]), OutY = F(a[8]), OutRank = I(a[9]) }); break;
-                case "m": Fields.Add(field = new Field { X0 = F(a[2]), Y0 = F(a[3]), Cell = F(a[4]), W = I(a[5]), H = I(a[6]), Rank = new byte[I(a[5]) * I(a[6])] }); break;
-                case "r": for (int x = I(a[2]); x < I(a[3]); x++) field.Rank[I(a[1]) * field.W + x] = (byte)I(a[4]); break;
+                case "g": Gates.Add(new Gate { Deck = a[1][0], X0 = F(a[2]), Y0 = F(a[3]), X1 = F(a[4]), Y1 = F(a[5]), SideA = I(a[6]), Ax = F(a[7]), Ay = F(a[8]), SideB = I(a[9]), Bx = F(a[10]), By = F(a[11]) }); break;
+                case "m": Fields.Add(field = new Field { X0 = F(a[2]), Y0 = F(a[3]), Cell = F(a[4]), W = I(a[5]), H = I(a[6]), Area = new byte[I(a[5]) * I(a[6])] }); break;
+                case "r": for (int x = I(a[2]); x < I(a[3]); x++) field.Area[I(a[1]) * field.W + x] = (byte)I(a[4]); break;
                 case "l": Lids.Add(I(a[2])); break;
                 case "a": Strips.Add(new Strip { Kind = a[1], Y = I(a[2]), W = I(a[3]), H = I(a[4]), Foot = F(a[5]) }); break;
                 case "d": Maps.Add((I(a[1]), I(a[2]), a[3])); break;
@@ -397,6 +469,6 @@ internal static class SkyGates
     {
         int shut = 0;
         foreach (var g in Gates) if (g.Closed && g.T >= 1f) shut++;
-        return $"gates level={Level} applied={_applied} shut={shut}/{Gates.Count} pushed={Pushed}";
+        return $"gates turn={Turn} ended={_ended} shut={Shuts} applied={_applied} closed={shut}/{Gates.Count} pushed={Pushed}";
     }
 }

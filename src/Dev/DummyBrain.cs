@@ -63,7 +63,8 @@ internal static class DummyBrain
             if (Minds.Count > 0) Reset();
             return;
         }
-        if (_gen != GameClock.ShipGen) { Reset(); _gen = GameClock.ShipGen; BuildConsoles(); }
+        if (_gen != GameClock.ShipGen) { Reset(); _gen = GameClock.ShipGen; _desks = Maps.SkyTasks.Version; BuildConsoles(); }
+        if (_desks != Maps.SkyTasks.Version) { _desks = Maps.SkyTasks.Version; BuildConsoles(); } // 飛行船の作業台は、木戸に合わせて動く
         long now = Environment.TickCount64;
         var hud = MeetingHud.Instance;
         bool meeting = hud || ExileController.Instance;
@@ -456,6 +457,8 @@ internal static class DummyBrain
         (pc.Data.Role && pc.Data.Role.IsImpostor) || KillAbility.UsesFor(pc);
 
     private static long KillCooldownMs(PlayerControl pc) => (long)(KillAbility.CooldownOf(pc) * 1000f);
+
+    private static int _desks;
 
     private static void BuildConsoles()
     {

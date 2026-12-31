@@ -2902,15 +2902,23 @@ SettingsMenu.CatCast: 今回の配役
 PlayPage.Map: マップ
 Map.Athanasios: Athanasios
 MapSettings.Athanasios: アサナシオス号 (試作)
-MapSettings.SkyGates: 生存者が減ると船が狭くなる (アサナシオス号)
-MapVariants.GatesOn: 人数で広さが変わる
+MapSettings.SkyGates: 木戸の開け閉め (アサナシオス号)
+MapVariants.GatesOn: 人数で狭くなる
+MapVariants.GatesTurn: 会議ごとに入れ替わる
 MapVariants.GatesOff: ずっと全部開く
 Sky.Gates.Portal: 戸の向こうになったポータルを、戸の前へ移しました
 Sky.Gates.Back: 戸の向こうになった「{name}」を片付けました。もう一度置けます
 Placement.Later: ここは、この先の会議で戸が閉まる区画です
-Sky.Gates.Hotel: 夜が更けて、ホテルと客室の戸が閉まりました
-Sky.Gates.West: 夜が更けて、西の町と、下の階の東側の戸が閉まりました
-Sky.Gates.Both: 夜が更けて、ホテルと客室、西の町、下の階の東側の戸が閉まりました
+Sky.Gates.Shut: {name}の戸が閉まりました
+Sky.Gates.Opened: {name}の戸が開きました
+Sky.Gates.Turned: {open}の戸が開き、{shut}の戸が閉まりました
+Sky.Gates.Tasks: あなたのタスク {n} 件の場所が変わりました
+Sky.Area.West: 西の町
+Sky.Area.East: 下の階の東側
+Sky.Area.Hotel: ホテルと客室
+Sky.Area.Spa: 温泉
+Sky.Area.Edge: 西の端
+Sky.Area.And: {a}と{b}
 Sky.Cam.Plaza: 櫓広場
 Sky.Cam.Inn: 宿前通り
 Sky.Cam.East: 東の小路
