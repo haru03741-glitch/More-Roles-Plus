@@ -106,6 +106,7 @@ public sealed partial class Eclipse : RoleBase
     {
         // 印を付けた別の空間が閉じた: 落ちる所が無いので印を消す (回数は減らさない)
         if (_mark is Vector2 m && Annex.InArea(m.x, m.y) && !Annex.Covers(m.x, m.y)) ClearMark();
+        else if (_mark is Vector2 g && Maps.SkyGates.Shut(g.x, g.y)) ClearMark(); // 木戸の向こうには誰もいない
         _blast?.Button?.SetUsable(_mark != null && _blast.UsesLeft != 0);
     }
 

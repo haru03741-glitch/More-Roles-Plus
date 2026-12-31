@@ -133,7 +133,7 @@ public sealed class Mushroomer : RoleBase
                 else m.gameObject.SetActive(false);
                 AddBody(m);
                 FxRoot.TrackWorld(m.gameObject); // 逆再生の間は控えの絵で出す (植えた所を過ぎると消える)
-            }, hide: () => Unplant(m), wake: () => SetActive(m, true));
+            }, hide: () => Unplant(m), wake: () => SetActive(m, true), at: new Vector2(at.x, at.y - StemLift), lost: () => { if (mu.IsLocal) Maps.SkyGates.GiveBack(mu._plant, 1); });
         });
     }
 

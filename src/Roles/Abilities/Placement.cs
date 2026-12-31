@@ -45,6 +45,7 @@ internal static class Placement
 
     private static readonly Color Ok = new(0.35f, 0.78f, 1f, 1f);
     private static readonly Color No = new(1f, 0.28f, 0.26f, 1f);
+    private static readonly Color Soon = new(1f, 0.82f, 0.25f, 1f); // 置けるが、この先の会議で戸が閉まる区画 (飛行船)
 
     private static Ability _aiming;
     private static float _until;
@@ -57,6 +58,7 @@ internal static class Placement
     private static bool _reachDirty = true;
     private static Vector2 _at;
     private static bool _valid;
+    private static bool _later, _laterTold;
     private static int _tick;
     private static float _flashUntil;
     private static Ability _ghostFailed;
@@ -123,7 +125,18 @@ internal static class Placement
         a.Button?.SetLabel(new Text("Ability.PlaceHere").ToString());
         Follow(lp);
         _valid = (LastWhy = Why(a, lp.GetTruePosition(), _at)) == null;
+        _laterTold = false;
+        Warn();
         Paint();
+    }
+
+    // この先の会議で閉まる区画なら形を黄色にし、狙い始めてから 1 回だけ訳を伝える
+    private static void Warn()
+    {
+        _later = _valid && Maps.SkyGates.Later(_at.x, _at.y);
+        if (!_later || _laterTold) return;
+        _laterTold = true;
+        PortKit.Notice(new Text("Placement.Later").ToString());
     }
 
     // 狙うのをやめる (形を消し、ボタンを元へ)
@@ -169,6 +182,7 @@ internal static class Placement
         {
             _tick = 0;
             _valid = (LastWhy = Why(a, lp.GetTruePosition(), _at)) == null;
+            Warn();
         }
         Paint();
         a.Button.ShowGauge(_until - Time.time, AimSeconds, null);
@@ -253,7 +267,7 @@ internal static class Placement
         float now = Time.time;
         float pulse = 0.78f + 0.1f * FxMath.Sin(now * 7f);
         bool flash = now < _flashUntil;
-        var c = _valid && !flash ? Ok : No;
+        var c = !_valid || flash ? No : _later ? Soon : Ok;
         _sr.color = FxMath.Rgba(c.r, c.g, c.b, flash ? 1f : pulse);
     }
 
@@ -264,12 +278,21 @@ internal static class Placement
     internal static string Why(Ability a, Vector2 feet, Vector2 at)
     {
         var spec = a.Place;
+        if (Maps.SkyGates.Shut(at.x, at.y)) return "closed";
         try { return spec.Check != null ? spec.Check(feet, at) : Why(feet, at, spec.Radius); }
         catch (Exception e) { Plugin.Logger.LogError($"{a.Role?.Id} place check: {e}"); return "error"; }
     }
 
     internal static string Why(Vector2 feet, Vector2 at, float radius)
     {
+        if (Maps.Athanasios.On)
+        {
+            // 飛行船は歩ける所の地図 (SolidMap) を持たない。足元から壁も家具も越えずに届くなら床の上
+            if (!float.IsFinite(at.x) || !float.IsFinite(at.y)) return "bad point";
+            if (!Maps.SkyGates.Clear(feet, at, radius)) return "behind a wall";
+            if (NearFixture(at, radius + 0.1f)) return "fixture";
+            return SomeoneAt(at, radius + BodyClear) ? "someone in the way" : null;
+        }
         if (!SolidMap.Ensure() || !SolidMap.Valid) return "no map";
         if (!float.IsFinite(at.x) || !float.IsFinite(at.y)) return "bad point";
         if (SolidMap.Solid(at.x, at.y) || SolidMap.SealedAt(at.x, at.y)) return "solid";

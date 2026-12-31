@@ -56,6 +56,22 @@ public sealed class Sonar : RoleBase
         return true;
     }
 
+    // 木戸の向こうになったアンテナは片付けて、置いた回数を返す (壊れた物は返さない)
+    [LocalOnly]
+    private void OnGatesShut(GatesShutEvent e)
+    {
+        int n = 0;
+        for (int i = _antennas.Count - 1; i >= 0; i--)
+        {
+            var a = _antennas[i];
+            if (!Maps.SkyGates.Shut(a.At.x, a.At.y)) continue;
+            _antennas.RemoveAt(i);
+            if (a.Art) Object.Destroy(a.Art.gameObject);
+            if (!a.Broken) n++;
+        }
+        Maps.SkyGates.GiveBack(Abilities[0], n);
+    }
+
     internal override void OnReattached()
     {
         foreach (var a in _antennas)

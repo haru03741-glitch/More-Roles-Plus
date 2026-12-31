@@ -80,12 +80,13 @@ internal static class SpectreDishes
     {
         var cand = new List<Vector2>();
         var ship = ShipStatus.Instance;
-        if (ship && ship.AllConsoles != null)
+        bool sky = Maps.Athanasios.On; // 飛行船: 元の船の端末は隠れている。皿は試合の終わりまで残るので、木戸で閉じない所のベントのそばだけに置く
+        if (ship && ship.AllConsoles != null && !sky)
             foreach (var c in ship.AllConsoles)
                 if (c && Floor(c.transform.position, out var p)) cand.Add(p);
         if (ship && ship.AllVents != null)
             foreach (var v in ship.AllVents)
-                if (v && Floor(v.transform.position, out var p)) cand.Add(p);
+                if (v && (!sky || Maps.SkyGates.Always(v.transform.position.x, v.transform.position.y)) && Floor(v.transform.position, out var p)) cand.Add(p);
         var rng = new System.Random();
         for (int i = cand.Count - 1; i > 0; i--) { int j = rng.Next(i + 1); (cand[i], cand[j]) = (cand[j], cand[i]); }
         var picked = new List<Vector2>();
@@ -104,6 +105,17 @@ internal static class SpectreDishes
     private static bool Floor(Vector3 from, out Vector2 at)
     {
         at = default;
+        if (Maps.Athanasios.On)
+        {
+            for (float r = 0.5f; r <= 1.4f; r += 0.15f)
+                for (int k = 0; k < 12; k++)
+                {
+                    float a = k * Mathf.PI / 6f + r;
+                    at = FxMath.V2(from.x + Mathf.Cos(a) * r, from.y + Mathf.Sin(a) * r);
+                    if (Maps.SkyGates.Clear(from, at, 0.28f)) return true;
+                }
+            return false;
+        }
         if (!SolidMap.Ensure()) { at = from; return true; }
         bool beyond = false;
         for (float r = 0.35f; r <= 1.4f; r += 0.15f)

@@ -2905,6 +2905,8 @@ MapSettings.Athanasios: アサナシオス号 (試作)
 MapSettings.SkyGates: 生存者が減ると船が狭くなる (アサナシオス号)
 MapVariants.GatesOn: 人数で広さが変わる
 MapVariants.GatesOff: ずっと全部開く
+Sky.Gates.Back: 戸の向こうになった「{name}」を片付けました。もう一度置けます
+Placement.Later: ここは、この先の会議で戸が閉まる区画です
 Sky.Gates.Hotel: 夜が更けて、ホテルと客室の戸が閉まりました
 Sky.Gates.West: 夜が更けて、西の町と、下の階の東側の戸が閉まりました
 Sky.Gates.Both: 夜が更けて、ホテルと客室、西の町、下の階の東側の戸が閉まりました

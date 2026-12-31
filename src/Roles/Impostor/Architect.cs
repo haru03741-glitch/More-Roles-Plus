@@ -1016,6 +1016,24 @@ public sealed partial class Architect : RoleBase
         }
     }
 
+    // 木戸の向こうになった設計台も、消える空間の台と同じに片付ける
+    private void OnGatesShut(GatesShutEvent e)
+    {
+        int n = 0;
+        for (int i = 0; i < _desks.Count; i++)
+        {
+            var d = _desks[i];
+            if (d.Melted || d.Annex || d.Away || !Maps.SkyGates.Shut(d.X, d.Y)) continue;
+            d.Melted = true;
+            if (d.Broken) continue;
+            LeaveDesk((byte)i);
+            ArchitectDeskArt.Melt(d);
+            RefreshDrone();
+            n++;
+        }
+        if (IsLocal) Maps.SkyGates.GiveBack(Abilities[0], n);
+    }
+
     // 全員: 会場の中に壁が立った (owner = 台の構築士・actor = 線を引いた人)
     internal static void OnAnnexWall(byte owner, byte actor, Vector2 at, float length)
     {

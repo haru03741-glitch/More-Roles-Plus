@@ -227,6 +227,16 @@ public sealed partial class PortalMaker : RoleBase
         _useReadyAt = Environment.TickCount64 + (long)(UseCooldown * 1000f);
     }
 
+    // 片方でも木戸の向こうになったら組ごと片付ける (残すと、閉じた区画へ入れてしまう)。回数の決まりは無いので、また置ける
+    private void OnGatesShut(GatesShutEvent e)
+    {
+        bool shut = false;
+        for (int i = 0; i < _count; i++) shut |= Maps.SkyGates.Shut(_x[i], _y[i]);
+        if (!shut) return;
+        ClearMarks();
+        if (IsLocal) Maps.SkyGates.GiveBack(Abilities[0], 1);
+    }
+
     private static readonly int[] LightColors = { 3, 4, 5, 7, 10, 11, 13, 14, 17 };
 
     // 誰かがポータルを通った (全員の端末で)。会議で持ち主に見せる記録 (原作 tpLogEntry)。死んでいる人は記録しない

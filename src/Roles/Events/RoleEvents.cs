@@ -134,6 +134,10 @@ public sealed class MeetingEndEvent : GameEvent
     public NetworkedPlayerInfo Exiled { get; internal set; }
 }
 
+// アサナシオス号の木戸が閉まっている (Maps.SkyGates)。閉まった時と、その後も 1 秒ごとに全員の端末で流す (置いた知らせが戸より後に届いた物も拾う)。
+// 閉じた所に物を置いている役職は、ここで Maps.SkyGates.Shut(x, y) を見て片付ける
+public sealed class GatesShutEvent : GameEvent { }
+
 // 試合が終わった。Result = 第三陣営がいる試合で配られた結果 (本編の判定のまま終わった試合は null)
 public sealed class GameEndEvent : GameEvent
 {

@@ -52,6 +52,31 @@ internal static class AnnexPlaces
         Open.Add(place);
     }
 
+    // 役職がくじで選ぶ行き先の部屋。飛行船では元の船の部屋が隠れているので、飛行船の部屋のうち今開いている物から選ぶ
+    internal static List<PlainShipRoom> Lottery()
+    {
+        var list = new List<PlainShipRoom>();
+        if (Maps.Athanasios.On)
+        {
+            foreach (var p in Open)
+                if (p.Counted && p.Room && !Closed(p.Room)) list.Add(p.Room);
+            return list;
+        }
+        var ship = ShipStatus.Instance;
+        if (!ship) return list;
+        foreach (var r in ship.AllRooms)
+            if (r && r.roomArea && r.RoomId != SystemTypes.Ventilation && r.RoomId != SystemTypes.Hallway) list.Add(r);
+        return list;
+    }
+
+    // 木戸の向こうの部屋か
+    internal static bool Closed(PlainShipRoom room)
+    {
+        if (!room || !room.roomArea) return false;
+        var c = room.roomArea.bounds.center;
+        return Maps.SkyGates.Shut(c.x, c.y);
+    }
+
     // 今、本編がその場所の人数を数えられるか
     internal static bool Counts(SystemTypes id)
     {

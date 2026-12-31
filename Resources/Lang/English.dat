@@ -2905,6 +2905,8 @@ MapSettings.Athanasios: Athanasios (preview)
 MapSettings.SkyGates: Ship shrinks as players die (Athanasios)
 MapVariants.GatesOn: Size follows players
 MapVariants.GatesOff: Always fully open
+Sky.Gates.Back: Your "{name}" was behind a closed gate and has been returned. You can place it again.
+Placement.Later: This area will be closed off after a later meeting.
 Sky.Gates.Hotel: Night deepens. The hotel and guest rooms are now closed.
 Sky.Gates.West: Night deepens. The west town and the lower east side are now closed.
 Sky.Gates.Both: Night deepens. The hotel, guest rooms, west town and lower east side are now closed.

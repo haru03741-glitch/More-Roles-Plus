@@ -90,12 +90,16 @@ public abstract class RaccoonBase : RoleBase
         else if (IsLocal && !_room) PickRoom();
     }
 
+    // 行き先が木戸の向こうになったら選び直す
+    [LocalOnly]
+    private void OnGatesShut(GatesShutEvent e) { if (AnnexPlaces.Closed(_room)) PickRoom(); }
+
     private void PickRoom()
     {
         var ship = ShipStatus.Instance;
         if (!ship) return;
         var me = Player.GetTruePosition();
-        var rooms = ship.AllRooms.Where(r => r && r.roomArea && r.RoomId != SystemTypes.Ventilation && r.RoomId != SystemTypes.Hallway && !r.roomArea.OverlapPoint(me)).ToList();
+        var rooms = AnnexPlaces.Lottery().Where(r => !r.roomArea.OverlapPoint(me)).ToList();
         _room = rooms.Count == 0 ? null : rooms[Random.Range(0, rooms.Count)];
     }
 

@@ -18,6 +18,7 @@ internal enum PlacedStay : byte
 //   役職ごと時を戻した  外れて隠れていた WithRole の物を show
 //   置く前へ時を戻した  出ていれば hide、続けて undone (役職の側の数や一覧を戻す)
 //   次の会議の終わり    wake (渡した時だけ・1 回だけ)。置いた人の役職が替わっていても呼ぶ
+//   木戸が閉まった      at を渡した物が戸の向こうなら hide、続けて lost (役職の側の数や一覧を戻し、回数を返す)。渡さない物は残る
 //   試合の終わり        一覧を空にする (場面の物はもう消えているので、Match の物の hide は呼ばない)
 // 役職の数・ボタン・地図のピンのように役職と一緒に終わる物は Lifespan で片付ける
 internal sealed class Placed
@@ -31,8 +32,13 @@ internal sealed class Placed
     private Action _wake; // 起きるまでの間だけ持つ
     private bool _shown;
 
-    private Placed(Assignable role, PlacedStay stay, Action show, Action hide, Action wake, Action undone)
+    private readonly UnityEngine.Vector2? _at;
+    private readonly Action _lost;
+
+    private Placed(Assignable role, PlacedStay stay, Action show, Action hide, Action wake, Action undone, UnityEngine.Vector2? at, Action lost)
     {
+        _at = at;
+        _lost = lost;
         _role = role;
         _stay = stay;
         _show = show;
@@ -41,10 +47,11 @@ internal sealed class Placed
         _undone = undone;
     }
 
-    internal static void Put(Assignable role, PlacedStay stay, Action show, Action hide, Action wake = null, Action undone = null)
+    internal static void Put(Assignable role, PlacedStay stay, Action show, Action hide, Action wake = null, Action undone = null,
+        UnityEngine.Vector2? at = null, Action lost = null)
     {
         Watch();
-        var p = new Placed(role, stay, show, hide, wake, undone);
+        var p = new Placed(role, stay, show, hide, wake, undone, at, lost);
         All.Add(p);
         Rewind.Undo(_ => p.Undo());
         p.Show();
@@ -87,12 +94,26 @@ internal sealed class Placed
         Call(_undone);
     }
 
+    private static void SweepShut()
+    {
+        for (int i = All.Count - 1; i >= 0; i--)
+        {
+            var p = All[i];
+            if (p._at is not { } at || !Maps.SkyGates.Shut(at.x, at.y)) continue;
+            All.RemoveAt(i);
+            p._wake = null;
+            p.Hide();
+            Call(p._lost);
+        }
+    }
+
     private static void Watch()
     {
         var match = RoleState.Match;
         if (ReferenceEquals(_match, match)) return;
         _match = match;
         Events<MeetingEndEvent>.Subscribe(_ => WakeAll(), match, owner: "Placed");
+        Events<GatesShutEvent>.Subscribe(_ => SweepShut(), match, owner: "Placed");
         match.OnRelease(() => { All.Clear(); _match = null; });
     }
 

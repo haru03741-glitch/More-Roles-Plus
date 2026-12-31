@@ -52,9 +52,22 @@ internal static class StandSpot
     // 体の根 (transform.position) を置く先 root を、足元で確かめてずらした根。ずらせなければ root のまま
     internal static Vector2 ForRoot(PlayerControl p, Vector2 root, float max = 1.5f)
     {
-        if (!p || !SolidMap.Valid) return root;
+        if (!p || !SolidMap.Valid && !Maps.Athanasios.On) return root;
         Vector2 off = p.Collider ? p.Collider.offset : Vector2.zero;
         var foot = FxMath.V2(root.x + off.x, root.y + off.y);
+        if (!SolidMap.Valid)
+        {
+            // 飛行船は歩ける所の地図を持たない: 当たりに体が掛かる時だけ、近い順に空いた所を探す
+            if (Maps.SkyGates.Clear(foot, foot, Body)) return root;
+            for (float r = Step; r <= max + 1e-4f; r += Step)
+                for (int i = 0; i < Around; i++)
+                {
+                    float a = i * (FxMath.PI * 2f / Around);
+                    var s = FxMath.V2(foot.x + FxMath.Cos(a) * r, foot.y + FxMath.Sin(a) * r);
+                    if (Maps.SkyGates.Clear(foot, s, Body)) return FxMath.V2(s.x - off.x, s.y - off.y);
+                }
+            return root;
+        }
         if (Open(foot) || !TryNear(foot, max, out var q)) return root;
         return FxMath.V2(q.x - off.x, q.y - off.y);
     }

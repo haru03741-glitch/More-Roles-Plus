@@ -77,11 +77,15 @@ public sealed class Shaman : RoleBase
         return _room.roomArea.OverlapPoint(Player.GetTruePosition());
     }
 
+    // 行き先が木戸の向こうになったら選び直す
+    [LocalOnly]
+    private void OnGatesShut(GatesShutEvent e) { if (AnnexPlaces.Closed(_room)) Reroll(); }
+
     private void Reroll()
     {
         var ship = ShipStatus.Instance;
         if (!ship) return;
-        var rooms = ship.AllRooms.Where(r => r && r.roomArea && r.RoomId != SystemTypes.Ventilation && r.RoomId != SystemTypes.Hallway && r.RoomId != _room?.RoomId).ToList();
+        var rooms = AnnexPlaces.Lottery().Where(r => r.RoomId != _room?.RoomId).ToList();
         if (rooms.Count == 0) return;
         _room = rooms[Random.Range(0, rooms.Count)];
     }

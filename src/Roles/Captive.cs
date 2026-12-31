@@ -330,6 +330,42 @@ public static class Captive
         catch (System.Exception ex) { Plugin.Logger.LogError($"Captive.OnSiteShown: {ex}"); }
     }
 
+    // ---- アサナシオス号の木戸: 閉じた区画の場は、一番近い戸の前へ運び出す ----
+
+    private static readonly List<Vector2> CarryBuf = new();
+
+    // ホスト: 閉じた所に残った場を運ぶ。まだ明かしていない場は、明かす時の場所だけを変える
+    internal static void HostCarry()
+    {
+        if (!AmHost || Taken.Count == 0 || Impostor.Abyss.RiteOn) return;
+        foreach (var kv in Taken)
+        {
+            var e = kv.Value;
+            if (!e.HasAt || !Maps.SkyGates.Shut(e.At.x, e.At.y)) continue;
+            CarryBuf.Clear();
+            foreach (var o in Taken.Values) if (o != e && o.HasAt) CarryBuf.Add(o.At);
+            var to = Maps.SkyGates.Carry(e.At, CarryBuf);
+            if (to == e.At) continue;
+            CarryCall.Send((kv.Key, to.x, to.y));
+            OnCarry(kv.Key, to);
+        }
+    }
+
+    private static readonly RemoteCall<(byte id, float x, float y)> CarryCall = new("Captive.Carry", Route.HostToAll,
+        (w, m) => { w.Write(m.id); w.Write(m.x); w.Write(m.y); }, r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle()),
+        (_, m) => OnCarry(m.id, new Vector2(m.x, m.y)));
+
+    private static void OnCarry(byte id, Vector2 at)
+    {
+        if (!Taken.TryGetValue(id, out var e)) return;
+        e.At = at;
+        e.HasAt = true;
+        Plugin.Logger.LogInfo($"[Captive] carry {id} to {at.x:F2},{at.y:F2} shown={e.Shown}");
+        if (!e.Shown) return;
+        try { OnSiteShown?.Invoke(id, at); } // 棺は新しい所でもう一度せり上がり、根の部屋もホストが決め直す
+        catch (System.Exception ex) { Plugin.Logger.LogError($"Captive.OnCarry: {ex}"); }
+    }
+
     // ---- 戻す ----
 
     // ホストの端末でだけ: その人を囚われた場所へ生きて戻す

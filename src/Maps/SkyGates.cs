@@ -22,13 +22,16 @@ internal static class SkyGates
     private const int Frames = 8, Small = 8, Mid = 12;
     private const float Ppu = 100f, BodyLift = 0.3636f, GateH = 1.05f, FudaHalf = 0.22f;
     private const float CloseSec = 0.9f, WaitSec = 0.5f; // 拍子木が鳴り始めてから、戸が動き出すまで
-    private const int StuckTicks = 75;                   // 閉じた床にこれだけ (1.5 秒) いたら外へ出す
+    private const int StuckTicks = 40;                   // 閉じた床にこれだけ (0.8 秒) いたら外へ出す
+    private const int SweepTicks = 50;                   // 閉じた所に残った物を片付け直す間隔
+    private const float CarryGap = 0.95f, CarryBody = 0.32f; // 運び出した物どうしの間・物の足元の広さ
     private const int CheckTicks = 25;
 
     private sealed class Gate
     {
         public char Deck;
-        public int Rank, Shown = -1;
+        public int Rank, OutRank, Shown = -1; // OutRank = 戸の外の床が閉じる段 (0 = いつも開く)
+        public bool OutOpen => OutRank == 0 || OutRank > _applied;
         public float X0, Y0, X1, Y1, OutX, OutY; // 戸の両端・開いている側の、戸の前
         public bool Closed;
         public float T; // 0 開いている 〜 1 閉じた
@@ -48,7 +51,7 @@ internal static class SkyGates
     private static readonly List<int> Lids = new();
     private static Sprite _sheet;
     private static float _wait;
-    private static int _tick, _stuck, _applied;
+    private static int _tick, _stuck, _applied, _sweep;
     internal static int Pushed; // 計器: 閉じた床から外へ出した回数
 
     // 今の段 (-1 = まだ決まっていない)。船を組むより先に届くことがあるので、船と一緒には消さない
@@ -183,6 +186,7 @@ internal static class SkyGates
         for (int i = 0; i < Lids.Count; i++) SkyLadders.Lid(i, Lids[i] > 0 && Lids[i] <= level, now);
         SkyMap.Shade();
         if (now || level <= was) return;
+        _sweep = SweepTicks; // 次の tick で片付ける
         _wait = WaitSec;
         PortSound.Play("ath_hyoshigi", null, 0.55f);
         PortKit.Notice(new Text(level < 3 ? "Sky.Gates.Hotel" : was < 2 ? "Sky.Gates.Both" : "Sky.Gates.West").ToString());
@@ -199,14 +203,20 @@ internal static class SkyGates
     internal static bool IsClosed(float x, float y)
     {
         if (_applied <= 0) return false;
+        int r = RankAt(x, y);
+        return r > 0 && r <= _applied;
+    }
+
+    private static int RankAt(float x, float y)
+    {
         foreach (var f in Fields)
         {
             int cx = (int)((x - f.X0) / f.Cell), cy = (int)((y - f.Y0) / f.Cell);
             if (x < f.X0 || y < f.Y0 || cx >= f.W || cy >= f.H) continue;
             int r = f.Rank[cy * f.W + cx];
-            if (r > 0) return r <= _applied;
+            if (r > 0) return r;
         }
-        return false;
+        return 0;
     }
 
     // FixedUpdate (船が無い間も)
@@ -232,6 +242,7 @@ internal static class SkyGates
                 Show(g);
             }
         if (_wait <= 0f) SkyLadders.TickLids();
+        if (_applied > 0 && ++_sweep >= SweepTicks && !MeetingHud.Instance && !ExileController.Instance && !TimeRewind.Playing && !Flight.ShipSwap.Active) { _sweep = 0; Sweep(); }
         Free();
     }
 
@@ -242,21 +253,99 @@ internal static class SkyGates
         var lp = PlayerControl.LocalPlayer;
         if (!PortKit.Alive(lp) || lp.inVent || lp.onLadder || !lp.CanMove || Annex.LocalInside || Teleport.Pending || MeetingHud.Instance || ExileController.Instance || TimeRewind.Playing) { _stuck = 0; return; }
         var p = lp.GetTruePosition();
-        if (!IsClosed(p.x, p.y)) { _stuck = 0; return; }
-        foreach (var g in Gates) if (g.Closed && Before(g, p.x, p.y)) { _stuck = 0; return; }
+        if (!Shut(p.x, p.y)) { _stuck = 0; return; }
         if (++_stuck < StuckTicks) return;
         _stuck = 0;
+        var best = Nearest(p.x, p.y);
+        if (best == null) return;
+        Pushed++;
+        Athanasios.Place(FxMath.V2(best.OutX, best.OutY));
+    }
+
+    // 閉じた床か。戸に寄って立つ所は開いている扱い (人・物・置く点の判定はこちらを使う)
+    internal static bool Shut(float x, float y)
+    {
+        if (!IsClosed(x, y)) return false;
+        foreach (var g in Gates) if (g.Closed && g.OutOpen && Before(g, x, y)) return false;
+        return true;
+    }
+
+    // 今は開いているが、この先の会議で閉まる区画か (今の段だけから決まるので、死んだ人の数は分からない)
+    internal static bool Later(float x, float y) => _applied > 0 && !IsClosed(x, y) && RankAt(x, y) > _applied;
+
+    // どの人数でも閉じない所か
+    internal static bool Always(float x, float y) => RankAt(x, y) == 0;
+
+    // 一番近い、外が開いている閉じた戸
+    private static Gate Nearest(float x, float y)
+    {
         Gate best = null;
         float near = float.MaxValue;
         foreach (var g in Gates)
         {
-            if (!g.Closed || IsClosed(g.OutX, g.OutY)) continue;
-            float dx = g.OutX - p.x, dy = g.OutY - p.y, d = dx * dx + dy * dy;
+            if (!g.Closed || !g.OutOpen) continue;
+            float dx = g.OutX - x, dy = g.OutY - y, d = dx * dx + dy * dy;
             if (d < near) { near = d; best = g; }
         }
-        if (best == null) return;
-        Pushed++;
-        Athanasios.Place(FxMath.V2(best.OutX, best.OutY));
+        return best;
+    }
+
+    // 閉じた所の物を運び出す先: 一番近い戸の前。taken の点と重ならず、体の幅が収まる所を、戸に沿って左右へずらしながら探す
+    internal static Vector2 Carry(Vector2 from, List<Vector2> taken = null)
+    {
+        var g = Nearest(from.x, from.y);
+        if (g == null) return from;
+        bool flat = g.Y1 - g.Y0 < 0.01f;
+        float ox = flat ? 0f : g.OutX < g.X0 ? -1f : 1f, oy = !flat ? 0f : g.OutY < g.Y0 ? -1f : 1f;
+        for (int row = 0; row < 3; row++)
+            for (int k = 0; k < 7; k++)
+            {
+                float side = (k + 1) / 2 * CarryGap * ((k & 1) == 0 ? 1f : -1f);
+                var q = FxMath.V2(g.OutX + ox * row * CarryGap + (flat ? side : 0f), g.OutY + oy * row * CarryGap + (flat ? 0f : side));
+                if (Shut(q.x, q.y) || !Clear(FxMath.V2(g.OutX, g.OutY), q, CarryBody)) continue;
+                bool hit = false;
+                if (taken != null) foreach (var t in taken) if ((t - q).sqrMagnitude < 0.8f * 0.8f) { hit = true; break; }
+                if (!hit) return q;
+            }
+        return FxMath.V2(g.OutX, g.OutY);
+    }
+
+    // a から b まで壁も家具も越えず、b に半径 r の物が収まるか (この船は地形の表を持たないので、当たりの線で見る)
+    internal static bool Clear(Vector2 a, Vector2 b, float r)
+    {
+        const int mask = 1 << ShipLayer;
+        float dx = b.x - a.x, dy = b.y - a.y, len = FxMath.Sqrt(dx * dx + dy * dy);
+        if (len > 0.05f)
+            foreach (var hit in Physics2D.CircleCastAll(a, 0.1f, FxMath.V2(dx / len, dy / len), len, mask))
+                if (hit.collider && !hit.collider.isTrigger && hit.distance > 0.02f) return false;
+        foreach (var c in Physics2D.OverlapCircleAll(b, r, mask))
+            if (c && !c.isTrigger) return false;
+        return true;
+    }
+
+    // 閉じた所に置いた物を片付けた後: 置いた本人に使った回数を返して知らせる
+    internal static void GiveBack(Ability a, int n)
+    {
+        if (n <= 0 || a == null) return;
+        if (a.UsesLeft >= 0) a.RestoreUses(Math.Min(a.UsesLeft + n, a.MaxUses?.Invoke() ?? 0));
+        PortKit.Notice(new Text("Sky.Gates.Back").With("name", a.Label.ToString()).ToString());
+    }
+
+    // 閉じた所に残った物: 役職の物はそれぞれが片付け、死体は戸の前へ出す (戸の向こうでは誰も通報できない)
+    private static void Sweep()
+    {
+        Events<GatesShutEvent>.Run(new GatesShutEvent());
+        Captive.HostCarry();
+        foreach (var b in UnityEngine.Object.FindObjectsOfType<DeadBody>())
+        {
+            if (!PortKit.Reportable(b)) continue;
+            var p = b.TruePosition;
+            if (!Shut(p.x, p.y)) continue;
+            var to = Carry(p);
+            var t = b.transform;
+            var q = t.position;
+            t.position = FxMath.V3(q.x + to.x - p.x, q.y + to.y - p.y, (q.y + to.y - p.y) / 1000f);
+        }
     }
 
     // 戸の開いている側のすぐ前か (床の升は粗いので、戸に寄った人まで閉じた床にいる扱いになる)
@@ -284,7 +373,7 @@ internal static class SkyGates
             var a = line.Split(' ');
             switch (a[0])
             {
-                case "g": Gates.Add(new Gate { Deck = a[1][0], Rank = I(a[2]), X0 = F(a[3]), Y0 = F(a[4]), X1 = F(a[5]), Y1 = F(a[6]), OutX = F(a[7]), OutY = F(a[8]) }); break;
+                case "g": Gates.Add(new Gate { Deck = a[1][0], Rank = I(a[2]), X0 = F(a[3]), Y0 = F(a[4]), X1 = F(a[5]), Y1 = F(a[6]), OutX = F(a[7]), OutY = F(a[8]), OutRank = I(a[9]) }); break;
                 case "m": Fields.Add(field = new Field { X0 = F(a[2]), Y0 = F(a[3]), Cell = F(a[4]), W = I(a[5]), H = I(a[6]), Rank = new byte[I(a[5]) * I(a[6])] }); break;
                 case "r": for (int x = I(a[2]); x < I(a[3]); x++) field.Rank[I(a[1]) * field.W + x] = (byte)I(a[4]); break;
                 case "l": Lids.Add(I(a[2])); break;

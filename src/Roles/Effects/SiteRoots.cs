@@ -106,6 +106,7 @@ internal static class SiteRoots
     private static void OnShown(byte id, Vector2 at)
     {
         var c = AmongUsClient.Instance;
+        SiteRoom.Remove(id); // 木戸の前へ運ばれた場は、部屋から決め直す
         if (c && c.AmHost) HostBind(id, at);
     }
 
@@ -119,7 +120,8 @@ internal static class SiteRoots
     private static void HostBind(byte id, Vector2 at)
     {
         // スケルドへ船を替えている間は元のマップの部屋を引けない (戻った時に HostRebind で配る)
-        if (SiteRoom.ContainsKey(id) || Flight.ShipSwap.Active) return;
+        // 飛行船には根の覆う部屋がまだ無い (本編の部屋の一覧は、隠した元の船の物)
+        if (SiteRoom.ContainsKey(id) || Flight.ShipSwap.Active || Maps.Athanasios.On) return;
         SystemTypes room;
         Vector2 core;
         if (BattleBlight.HasSpots)

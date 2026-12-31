@@ -122,6 +122,20 @@ public sealed partial class Phosphorus : RoleBase
         }
     }
 
+    // 木戸の向こうになったランタンは片付けて、置いた回数を返す
+    private void OnGatesShut(GatesShutEvent e)
+    {
+        int n = 0;
+        for (int i = _lanterns.Count - 1; i >= 0; i--)
+        {
+            var l = _lanterns[i];
+            if (!Maps.SkyGates.Shut(l.X, l.Y)) continue;
+            Remove(l);
+            if (!l.Broken) n++;
+        }
+        if (IsLocal) Maps.SkyGates.GiveBack(Abilities[0], n);
+    }
+
     private static readonly RemoteCall<Vector2> PutCall = new("Phosphorus.Put", Route.Anyone,
         (w, p) => { w.Write(p.x); w.Write(p.y); }, r => new Vector2(r.ReadSingle(), r.ReadSingle()),
         (sender, p) => { if (RoleState.Of(sender) is Phosphorus ph) ph.Put(p); });
