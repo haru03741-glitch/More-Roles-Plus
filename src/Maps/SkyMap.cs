@@ -45,6 +45,7 @@ internal static class SkyMap
         // 今の置き方と、動き始めの置き方・行き先
         public Pose Now, From, To;
         public Transform Node, Spin;
+        public readonly List<SpriteRenderer> Streets = new(); // 通りの色と紋
         public readonly SpriteRenderer[] Dark = new SpriteRenderer[3]; // 閉じた区画に重ねる暗い絵 (SkyGates の段 1〜3)
         public SpriteRenderer Sr, Side;
         public Transform Mini;
@@ -148,6 +149,11 @@ internal static class SkyMap
         }
         foreach (var sp in Darks) SkyMeeting.Drop(sp);
         Darks.Clear();
+        foreach (var sp in Cuts) if (sp) Object.Destroy(sp);
+        Cuts.Clear();
+        SkyMeeting.Drop(_mons);
+        _mons = null;
+        foreach (var p in All) p.Streets.Clear();
         _layer = null;
         _map = null;
         _back = null;
@@ -324,7 +330,59 @@ internal static class SkyMap
             var sr = p.Dark[rank - 1] = Art(p.Sr.transform, "dark" + rank, sp, layer);
             sr.transform.localPosition = FxMath.V3(0f, 0f, -0.01f);
         }
+        Streets(p, i, layer);
         p.Now = p.To = default;
+    }
+
+    // ---- 通りの色と紋 (床の帯・提灯・のれんと同じ色。Resources/Annex/ath_iro.txt) ----
+
+    private const float MonPpu = 96f, MonSize = 1.9f; // 紋の絵 1 枚の画素・地図での大きさ (間取りの長さ)
+    private static List<(char Kind, int Page, int N, float X, float Y, string Art)> _streets;
+    private static Sprite _mons;
+
+    private static void Streets(Page p, int page, int layer)
+    {
+        if (_streets == null) ReadStreets();
+        foreach (var s in _streets)
+        {
+            if (s.Page != page) continue;
+            SpriteRenderer sr;
+            if (s.Kind == 'i')
+            {
+                var sp = ButtonIcons.Decode("MapArt", s.Art, s.N, FxMath.V2(0f, 0f), pack: true);
+                if (!sp) continue;
+                Darks.Add(sp);
+                sr = Art(p.Sr.transform, "street", sp, layer);
+                sr.transform.localPosition = FxMath.V3(0f, 0f, -0.004f);
+            }
+            else
+            {
+                if (!_mons) _mons = ButtonIcons.Decode("MapArt", "ath_mon", MonPpu, FxMath.V2(0f, 0f));
+                if (!_mons) continue;
+                var one = Sprite.Create(_mons.texture, new Rect(s.N * MonPpu, 0f, MonPpu, MonPpu), FxMath.V2(0.5f, 0.5f), MonPpu, 0, SpriteMeshType.FullRect);
+                Cuts.Add(one);
+                sr = Art(p.Sr.transform, "mon", one, layer);
+                sr.transform.localPosition = FxMath.V3(s.X, s.Y, -0.006f);
+                sr.transform.localScale = FxMath.V3(MonSize, MonSize, 1f);
+            }
+            p.Streets.Add(sr);
+        }
+    }
+
+    private static readonly List<Sprite> Cuts = new();
+
+    private static void ReadStreets()
+    {
+        _streets = new();
+        using Stream st = Assembly.GetExecutingAssembly().GetManifestResourceStream("MoreRolesPlus.Resources.Annex.ath_iro.txt");
+        if (st == null) { Plugin.Logger.LogError("[SkyMap] street table missing"); return; }
+        using var r = new StreamReader(st);
+        while (r.ReadLine() is { } line)
+        {
+            var a = line.Split(' ');
+            if (a[0] == "i") _streets.Add(('i', int.Parse(a[1], CultureInfo.InvariantCulture), int.Parse(a[2], CultureInfo.InvariantCulture), 0f, 0f, a[3]));
+            else if (a[0] == "c") _streets.Add(('c', int.Parse(a[1], CultureInfo.InvariantCulture), int.Parse(a[2], CultureInfo.InvariantCulture), F(a[3]), F(a[4]), null));
+        }
     }
 
     // 閉じた区画の暗い絵を、今の段に合わせる
@@ -536,6 +594,7 @@ internal static class SkyMap
             p.Side.transform.localPosition = FxMath.V3(at.x - deep * FxMath.Sin(r), at.y - deep * FxMath.Cos(r), 0.02f);
             p.Sr.enabled = q.Alpha > 0.01f;
             for (int k = 0; k < 3; k++) if (p.Dark[k]) p.Dark[k].enabled = p.Sr.enabled;
+            foreach (var s in p.Streets) if (s) s.enabled = p.Sr.enabled;
             p.Side.enabled = q.Alpha > 0.01f && q.K < 0.9f;
         }
         foreach (var r in Rooms)
@@ -576,6 +635,7 @@ internal static class SkyMap
             float a = p.Now.Alpha * c.a;
             if (View == Stack && !SameFloor(i, _own)) a *= Mix(1f, 0.78f, _t);
             p.Sr.color = new Color(c.r, c.g, c.b, a);
+            foreach (var s in p.Streets) if (s) s.color = new Color(1f, 1f, 1f, a);
             for (int k = 0; k < 3; k++) if (p.Dark[k]) p.Dark[k].color = new Color(0.02f, 0.02f, 0.05f, 0.68f * a);
             if (p.Side.enabled) p.Side.color = new Color(c.r * 0.35f, c.g * 0.35f, c.b * 0.35f, a);
             if (p.MiniSr) p.MiniSr.color = new Color(c.r, c.g, c.b, View == i ? 1f : Dim);

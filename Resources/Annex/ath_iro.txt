@@ -1,0 +1,11 @@
+# _shared/art/athanasios-map/make_iro.py が書く。手で直さない
+i 0 16 ath_map_town_iro
+c 0 0 10.4 28.3
+c 0 1 9.4 19.8
+c 0 2 9.6 11.2
+c 0 3 35.3 6.6
+c 0 4 23.9 13.8
+i 2 16 ath_map_low_iro
+c 2 0 15.55 23.6
+c 2 2 9.2 11.7
+c 2 3 40.9 11.7
