@@ -377,7 +377,7 @@ public static class Captive
         if (e.Shown) at = Flight.ShipSwap.Site(id, at);
         if (e.Shown && StepOut != null) at = StepOut(at);
         // 囚われている間に、戻る所へ壁や台や瓦礫が置かれていたら、近くの歩ける所へずらす
-        if (Terrain.SolidMap.Valid && !Terrain.StandSpot.Open(at) && Terrain.StandSpot.TryNear(at, 1.5f, out var open)) at = open;
+        if (Terrain.Ground.Valid && !Terrain.StandSpot.Open(at) && Terrain.StandSpot.TryNear(at, 1.5f, out var open)) at = open;
         FreeCall.Send((id, at.x, at.y));
         OnFree(id, at);
         // ダミーには自分で立ち位置を決める端末が無い

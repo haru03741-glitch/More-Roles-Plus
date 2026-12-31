@@ -37,7 +37,7 @@ internal static class TrickWall
     internal static event Action<string, Vector2, float, byte> Placed;
 
     // 立てられない床か。マップの外の空間の中は、空間が決めた床だけを立てられる所と見る
-    internal static bool Solid(float x, float y) => Roles.Annex.InArea(x, y) ? !Roles.AnnexWalls.Buildable(x, y) : SolidMap.Solid(x, y);
+    internal static bool Solid(float x, float y) => Roles.Annex.InArea(x, y) ? !Roles.AnnexWalls.Buildable(x, y) : Ground.Solid(x, y) || Maps.SkyGates.Shut(x, y);
 
     // 二点の間を壁が仕切っているか。薄い壁は地図の 1 升 (0.06) の線なので、それより細かく見る。
     // 壁際に立つと足元が壁の升に入るので、出だしの壁の升は数えない
@@ -62,7 +62,7 @@ internal static class TrickWall
     {
         r = default;
         why = null;
-        if (!SolidMap.Ensure() || !SolidMap.Valid) { why = "wall no map"; return false; }
+        if (!Ground.Ensure() || !Ground.Valid) { why = "wall no map"; return false; }
         Vector2 t = e.Direction.sqrMagnitude > 1e-6f ? e.Direction.normalized : Vector2.right;
         Vector2 c = e.Position;
         if (Solid(c.x, c.y)) { why = "wall not on floor"; return false; }
@@ -89,8 +89,8 @@ internal static class TrickWall
         c = p;
         t = along.sqrMagnitude > 1e-6f ? along.normalized : Vector2.right;
         len = 0f;
-        if (!SolidMap.Ensure() || !SolidMap.Valid) { why = "no map"; return false; }
-        if (SolidMap.Solid(p)) { why = "not on floor"; return false; }
+        if (!Ground.Ensure() || !Ground.Valid) { why = "no map"; return false; }
+        if (Ground.Solid(p)) { why = "not on floor"; return false; }
         float half = TerrainPermit.MaxWallLength * 0.5f;
         float plus = Reach(p, t, half, true), minus = Reach(p, -t, half, true);
         if (plus >= half || minus >= half) { why = "hole too wide"; return false; }
@@ -188,14 +188,14 @@ internal static class TrickWall
     // 離れた所から立てる壁 (人に掛かってもよい) をこの点に通してよいか。立てる前に線を床と物で切るのに使う
     internal static bool FreeForPushWall(Vector2 at)
     {
-        if (!SolidMap.Valid || Solid(at.x, at.y)) return false;
+        if (!Ground.Valid || Solid(at.x, at.y)) return false;
         return ProbeAt(at, true, true) == null;
     }
 
     // FreeForPushWall が断った理由 (ログ用)
     internal static string WhyNotFreeForPushWall(Vector2 at)
     {
-        if (!SolidMap.Valid) return "no map";
+        if (!Ground.Valid) return "no map";
         if (Solid(at.x, at.y)) return "solid";
         return ProbeAt(at, true, true) ?? "free";
     }
@@ -253,7 +253,7 @@ internal static class TrickWall
         float bx1 = Math.Max(Math.Max(foot[0].x, foot[1].x), Math.Max(foot[2].x, foot[3].x));
         float by1 = Math.Max(Math.Max(foot[0].y, foot[1].y), Math.Max(foot[2].y, foot[3].y));
 
-        int filled = SolidMap.Fill(new RectShape(c, t, len, Thickness));
+        int filled = Ground.Fill(new RectShape(c, t, len, Thickness));
         BreakableProps.AddWall(name, art.Master, art.Slices, cols, bx0, by0, bx1, by1,
             new RectShape(c, t, len + CarveMargin * 2f, Thickness + CarveMargin * 2f), art.Owned, art.Seeds, plate);
         TerrainUndo.OnUndo(() =>
@@ -394,7 +394,7 @@ internal static class TrickWall
         float tx = me.x + n.x * want, ty = me.y + n.y * want;
         // 出す先に別の壁・台・瓦礫・家具があれば、その近くの空いた所へ (この壁の中は当たり判定があるので選ばれない)
         bool annex = Roles.Annex.InArea(me.x, me.y); // マップの外の空間は歩ける所の地図に無い
-        if (annex || SolidMap.Valid && !StandSpot.Open(FxMath.V2(tx, ty)))
+        if (annex || Ground.Valid && !StandSpot.Open(FxMath.V2(tx, ty)))
         {
             if (!(annex ? Roles.AnnexWalls.TryStand(FxMath.V2(tx, ty), 1.5f, out var open) : StandSpot.TryNear(FxMath.V2(tx, ty), 1.5f, out open))) return " push=none";
             tx = open.x; ty = open.y;

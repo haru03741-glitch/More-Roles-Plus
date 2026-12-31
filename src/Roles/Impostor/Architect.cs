@@ -300,7 +300,7 @@ public sealed partial class Architect : RoleBase
     {
         if (_drone == null || _drone.Done) return;
         float tx = x, ty = y - DroneFront;
-        if (SolidMap.Valid && SolidMap.Solid(tx, ty) && SolidMap.NearestFloor(x, y, 1.5f, 0.3f, out var floor)) { tx = floor.x; ty = floor.y; }
+        if (Ground.Valid && Ground.Solid(tx, ty) && Ground.NearestFloor(x, y, 1.5f, 0.3f, out var floor)) { tx = floor.x; ty = floor.y; }
         _drone.Visit(tx, ty);
     }
 
@@ -553,7 +553,7 @@ public sealed partial class Architect : RoleBase
     // 二点の間に壁が無いか (歩ける所の地図で・終わりの点は台の縁なので見ない)
     private static bool OpenBetween(float ax, float ay, float bx, float by)
     {
-        if (!SolidMap.Valid) return true;
+        if (!Ground.Valid) return true;
         float dx = bx - ax, dy = by - ay;
         int n = Math.Max(1, (int)MathF.Ceiling(MathF.Sqrt(dx * dx + dy * dy) / FloorProbe));
         for (int i = 1; i < n; i++)
@@ -674,7 +674,7 @@ public sealed partial class Architect : RoleBase
     // 足元から (tx, ty) まで歩ける所が続いているか。足元のすぐ近くは見ない (壁際に立つと地図の太らせた壁の中に入る)
     private static bool Reachable(float mx, float my, float tx, float ty)
     {
-        if (!SolidMap.Ensure() || !SolidMap.Valid) return false;
+        if (!Ground.Ensure() || !Ground.Valid) return false;
         float dx = tx - mx, dy = ty - my, len = MathF.Sqrt(dx * dx + dy * dy);
         const float skip = 0.3f, step = 0.05f; // 薄い壁 (0.06) をまたがない間隔
         for (float d = skip; d < len; d += step)
@@ -722,7 +722,7 @@ public sealed partial class Architect : RoleBase
     private static string Blocked(float x, float y)
     {
         const float hw = ArchitectDeskArt.FootHalfW, f = ArchitectDeskArt.FootFront, bk = ArchitectDeskArt.FootBack;
-        if (!SolidMap.Ensure() || !SolidMap.Valid) return "no map";
+        if (!Ground.Ensure() || !Ground.Valid) return "no map";
         for (int i = -1; i <= 1; i++)
             for (int j = 0; j <= 2; j++)
             {
@@ -773,7 +773,7 @@ public sealed partial class Architect : RoleBase
         if (t - me.y < best) { tx = me.x; ty = t + 0.05f; }
         // 出す先に壁・別の台・瓦礫・家具があれば、その近くの空いた所へ (この台の中は当たり判定があるので選ばれない)
         bool annex = Annex.InArea(me.x, me.y); // マップの外の空間は歩ける所の地図に無い
-        if (annex || SolidMap.Ensure() && SolidMap.Valid && !StandSpot.Open(FxMath.V2(tx, ty)))
+        if (annex || Ground.Ensure() && Ground.Valid && !StandSpot.Open(FxMath.V2(tx, ty)))
         {
             if (!(annex ? AnnexWalls.TryStand(FxMath.V2(tx, ty), 1.5f, out var open) : StandSpot.TryNear(FxMath.V2(tx, ty), 1.5f, out open))) return;
             tx = open.x; ty = open.y;
@@ -902,7 +902,7 @@ public sealed partial class Architect : RoleBase
         float cost = PipeCost;
         // 台を借りた人は配管を裂けない (壁だけ)
         if (!IsLocal) { _lastPipe = "not owner"; return false; }
-        if (_gauge.Value < cost || !SolidMap.Valid || SolidMap.Solid(at.x, at.y) || !WaterLeak.IsWaterRoom(at)) { _lastPipe = "not here"; return false; }
+        if (_gauge.Value < cost || !Ground.Valid || Ground.Solid(at.x, at.y) || Maps.Athanasios.On || !WaterLeak.IsWaterRoom(at)) { _lastPipe = "not here"; return false; }
         // いちばん近い壁の面 (歩ける所の地図の縁) を 16 方向に探す
         float best = float.MaxValue, bx = 0f, by = 0f;
         for (int k = 0; k < PipeDirs; k++)
@@ -910,7 +910,7 @@ public sealed partial class Architect : RoleBase
             float a = k * MathF.PI * 2f / PipeDirs, dx = MathF.Cos(a), dy = MathF.Sin(a);
             for (float d = PipeStep; d <= PipeSearch && d < best; d += PipeStep)
             {
-                if (!SolidMap.Solid(at.x + dx * d, at.y + dy * d)) continue;
+                if (!Ground.Solid(at.x + dx * d, at.y + dy * d)) continue;
                 best = d; bx = dx; by = dy;
                 break;
             }

@@ -481,7 +481,7 @@ internal static class SolidMap
             sy[i] = (int)MathF.Floor((seeds[i].P.y - _origin.y) * _ppu);
         }
         var fl = new Flood(n, sn);
-        FloodNative(barrier, sx, sy, sn, fl);
+        FloodNative(barrier, _w, _h, sx, sy, sn, fl);
         sw.Stop();
         _half = new Half { Ship = ship, Sw = sw, Fl = fl, Seeds = seeds, Cols = cols, Movable = movable, N = n, TSeg = tSeg, TRaster = tRaster, TSeeds = tSeeds };
     }
@@ -557,16 +557,33 @@ internal static class SolidMap
         public int OpenCells, Islands, Accepted, LeakedN, Valid;
     }
 
-    private static unsafe void FloodNative(byte[] barrier, int[] sx, int[] sy, int sn, Flood f)
+    // 別の原点の格子を、床の上と分かっている点から塗る (Ground)
+    internal static void FloodFloors(byte[] barrier, int w, int h, Vector2 org, float ppu, List<Vector2> seeds, out byte[] open, out byte[] island,
+        out int islands, out int leaked, out bool valid)
     {
-        var tmp = new byte[_w * _h];
+        int n = seeds.Count;
+        var sx = new int[n];
+        var sy = new int[n];
+        for (int i = 0; i < n; i++)
+        {
+            sx[i] = (int)MathF.Floor((seeds[i].x - org.x) * ppu);
+            sy[i] = (int)MathF.Floor((seeds[i].y - org.y) * ppu);
+        }
+        var f = new Flood(w * h, n);
+        FloodNative(barrier, w, h, sx, sy, n, f);
+        open = f.Open; island = f.Island; islands = f.Islands; leaked = f.LeakedN; valid = f.Valid;
+    }
+
+    private static unsafe void FloodNative(byte[] barrier, int w, int h, int[] sx, int[] sy, int sn, Flood f)
+    {
+        var tmp = new byte[w * h];
         fixed (byte* bar = barrier) fixed (int* px = sx) fixed (int* py = sy)
         fixed (byte* blk = f.Blocked) fixed (byte* t = tmp) fixed (byte* op = f.Open) fixed (byte* lk = f.Leaked) fixed (byte* isl = f.Island)
         fixed (byte* res = f.SeedRes)
         {
             var a = new SolidFloodArgs
             {
-                Barrier = bar, W = _w, H = _h, Dilate = Dilate,
+                Barrier = bar, W = w, H = h, Dilate = Dilate,
                 SeedX = px, SeedY = py, SeedN = sn,
                 Blocked = blk, Tmp = t, Open = op, Leaked = lk, Island = isl, Queue = null, SeedRes = res,
             };
@@ -957,10 +974,15 @@ internal static class SolidMap
     }
 
     // 線分が通る升を全部塗る (升の縁を通る所も両側を塗る)。grid の原点は (gx0, gy0) 升
-    internal static void Raster(byte[] grid, int w, int h, int gx0, int gy0, Vector2 a, Vector2 b)
+    internal static void Raster(byte[] grid, int w, int h, int gx0, int gy0, Vector2 a, Vector2 b) =>
+        Raster(grid, w, h, (a.x - _origin.x) * _ppu - gx0, (a.y - _origin.y) * _ppu - gy0, (b.x - _origin.x) * _ppu - gx0, (b.y - _origin.y) * _ppu - gy0);
+
+    // 別の原点の格子へ (Ground)
+    internal static void RasterAt(byte[] grid, int w, int h, Vector2 org, float ppu, Vector2 a, Vector2 b) =>
+        Raster(grid, w, h, (a.x - org.x) * ppu, (a.y - org.y) * ppu, (b.x - org.x) * ppu, (b.y - org.y) * ppu);
+
+    private static void Raster(byte[] grid, int w, int h, float ax, float ay, float bx, float by)
     {
-        float ax = (a.x - _origin.x) * _ppu - gx0, ay = (a.y - _origin.y) * _ppu - gy0;
-        float bx = (b.x - _origin.x) * _ppu - gx0, by = (b.y - _origin.y) * _ppu - gy0;
         int x = (int)MathF.Floor(ax), y = (int)MathF.Floor(ay);
         int ex = (int)MathF.Floor(bx), ey = (int)MathF.Floor(by);
         float dx = bx - ax, dy = by - ay;

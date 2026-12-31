@@ -129,6 +129,13 @@ internal static class SkyGates
         Apply(true);
     }
 
+    // 戸の前の床 (開いている側)
+    internal static void Fronts(List<Vector2> into)
+    {
+        if (Gates.Count == 0) Read();
+        foreach (var g in Gates) into.Add(FxMath.V2(g.OutX, g.OutY));
+    }
+
     private static GameObject Holder(GameObject parent, string name, int layer)
     {
         var go = new GameObject(name) { layer = layer };
@@ -202,7 +209,7 @@ internal static class SkyGates
 
     internal static bool IsClosed(float x, float y)
     {
-        if (_applied <= 0) return false;
+        if (_applied <= 0 || Flight.ShipSwap.Active) return false; // 演出で船を替えている間は、別の船の同じ座標
         int r = RankAt(x, y);
         return r > 0 && r <= _applied;
     }

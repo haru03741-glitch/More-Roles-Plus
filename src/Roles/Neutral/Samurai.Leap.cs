@@ -44,8 +44,8 @@ public sealed partial class Samurai
     private static void EnsureLinks()
     {
         var ship = ShipStatus.Instance;
-        if (!ship || _linksGen == GameClock.TerrainGen) return; // 試合の途中で船が替わると、はしごの所も替わる
-        _linksGen = GameClock.TerrainGen;
+        if (!ship || _linksGen == Ground.Gen) return; // 試合の途中で船が替わると、はしごの所も替わる
+        _linksGen = Ground.Gen;
         Links.Clear();
         foreach (var (top, bottom) in ShipLadders.Of(ship)) AddLink(top, bottom, LeapMax);
         foreach (var mp in ship.GetComponentsInChildren<MovingPlatformBehaviour>(true))
@@ -63,8 +63,8 @@ public sealed partial class Samurai
     // 両端を歩ける床へ寄せて、両向きを足す
     private static void AddLink(Vector2 a, Vector2 b, float max)
     {
-        if (SolidMap.NearestFloor(a.x, a.y, 0.8f, LandClear, out var fa)) a = fa;
-        if (SolidMap.NearestFloor(b.x, b.y, 0.8f, LandClear, out var fb)) b = fb;
+        if (Ground.NearestFloor(a.x, a.y, 0.8f, LandClear, out var fa)) a = fa;
+        if (Ground.NearestFloor(b.x, b.y, 0.8f, LandClear, out var fb)) b = fb;
         Links.Add((a, b, max));
         Links.Add((b, a, max));
     }
@@ -100,12 +100,12 @@ public sealed partial class Samurai
     private static bool FindLedge(Vector2 me, float dx, float dy, out Vector2 to)
     {
         to = default;
-        int home = SolidMap.IslandNear(me.x, me.y, 1f);
+        int home = Ground.IslandNear(me.x, me.y, 1f);
         if (home == 0) { LastMiss = "no floor here"; return false; }
         bool left = false;
         for (float d = 0.1f; d <= ScanMax; d += 0.1f)
         {
-            int k = SolidMap.IslandAt(me.x + dx * d, me.y + dy * d);
+            int k = Ground.IslandAt(me.x + dx * d, me.y + dy * d);
             if (k == home)
             {
                 // 自分の床を出た後に自分の床へ戻った = 同じ高さの壁を挟んだだけ
@@ -116,12 +116,12 @@ public sealed partial class Samurai
             if (k == 0) continue;
             // 縁から少し内側を着地点にする
             float ex = me.x + dx * (d + 0.35f), ey = me.y + dy * (d + 0.35f);
-            if (!SolidMap.NearestFloor(ex, ey, 0.6f, LandClear, out var at) || SolidMap.IslandAt(at.x, at.y) != k) { LastMiss = $"no room to land at {d:0.0}"; return false; }
+            if (!Ground.NearestFloor(ex, ey, 0.6f, LandClear, out var at) || Ground.IslandAt(at.x, at.y) != k) { LastMiss = $"no room to land at {d:0.0}"; return false; }
             if (Buried(at))
             {
                 // 当たり判定の中の島 = 歩いては入れない所。その島を抜けるまで進めて、先の島を探し直す
                 LastMiss = $"buried at {d:0.0}";
-                while (d <= ScanMax && SolidMap.IslandAt(me.x + dx * d, me.y + dy * d) == k) d += 0.1f;
+                while (d <= ScanMax && Ground.IslandAt(me.x + dx * d, me.y + dy * d) == k) d += 0.1f;
                 d -= 0.1f;
                 continue;
             }
@@ -211,7 +211,7 @@ public sealed partial class Samurai
         if (_leapCol && pc.Collider) pc.Collider.enabled = true;
         if (!land) return;
         // 跳んでいる間に着地点へ壁や台や瓦礫が置かれていたら、近くの空いた所へ降りる
-        if (SolidMap.Valid && !StandSpot.Open(_leapTo, LandClear) && StandSpot.TryNear(_leapTo, 0.6f, out var open, LandClear)) _leapTo = open;
+        if (Ground.Valid && !StandSpot.Open(_leapTo, LandClear) && StandSpot.TryNear(_leapTo, 0.6f, out var open, LandClear)) _leapTo = open;
         Teleport.Self(_leapTo);
     }
 

@@ -37,13 +37,13 @@ internal static class DummyNav
 
     private static bool Ensure()
     {
-        if (!SolidMap.Ensure()) return false;
+        if (!Ground.Ensure()) return false;
         long now = Environment.TickCount64;
-        if (_free != null && _gen == GameClock.TerrainGen && now - _builtMs < RebuildMs) return true;
-        var o = SolidMap.Origin;
+        if (_free != null && _gen == Ground.Gen && now - _builtMs < RebuildMs) return true;
+        var o = Ground.Org;
         _ox = o.x; _oy = o.y;
-        _w = (int)(SolidMap.W / SolidMap.Ppu / Cell) + 1;
-        _h = (int)(SolidMap.H / SolidMap.Ppu / Cell) + 1;
+        _w = (int)(Ground.W / Ground.Ppu / Cell) + 1;
+        _h = (int)(Ground.H / Ground.Ppu / Cell) + 1;
         int n = _w * _h;
         EnsureDisc();
         if (_free == null || _free.Length != n) { _free = new bool[n]; _shift = new byte[n]; _prev = new int[n]; _queue = new int[n]; }
@@ -55,11 +55,11 @@ internal static class DummyNav
                 float x = _ox + (i + 0.5f) * Cell;
                 int k = j * _w + i;
                 _shift[k] = 0;
-                _free[k] = !SolidMap.Solid(x, y);
+                _free[k] = !Ground.Solid(x, y) && !Maps.SkyGates.IsClosed(x, y);
                 if (_free[k] && !Settle(k, x, y)) _free[k] = Roomy(x, y);
             }
         }
-        _gen = GameClock.TerrainGen;
+        _gen = Ground.Gen;
         _builtMs = now;
         return true;
     }
@@ -73,7 +73,7 @@ internal static class DummyNav
 
     private static void EnsureDisc()
     {
-        float ppu = SolidMap.Ppu;
+        float ppu = Ground.Ppu;
         if (_disc != null && _discPpu == ppu) return;
         _discPpu = ppu;
         var list = new List<(int X, int Y, float R)>();
@@ -90,9 +90,9 @@ internal static class DummyNav
 
     private static int Room(float x, float y)
     {
-        var open = SolidMap.OpenCells;
-        int w = SolidMap.W, h = SolidMap.H;
-        var o = SolidMap.Origin;
+        var open = Ground.OpenCells;
+        int w = Ground.W, h = Ground.H;
+        var o = Ground.Org;
         int cx = (int)MathF.Floor((x - o.x) * _discPpu), cy = (int)MathF.Floor((y - o.y) * _discPpu);
         foreach (var (dx, dy, r) in _disc)
         {
@@ -122,7 +122,7 @@ internal static class DummyNav
     {
         float step = 1f / _discPpu;
         for (float r = 0f; r <= Clear; r += step)
-            if (SolidMap.Solid(x + r, y) || SolidMap.Solid(x - r, y) || SolidMap.Solid(x, y + r) || SolidMap.Solid(x, y - r)) return false;
+            if (Ground.Solid(x + r, y) || Ground.Solid(x - r, y) || Ground.Solid(x, y + r) || Ground.Solid(x, y - r)) return false;
         return true;
     }
 

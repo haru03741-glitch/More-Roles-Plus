@@ -135,7 +135,8 @@ public sealed class Pusher : RoleBase
     internal static bool CanStand(Vector2 at) => Terrain.StandSpot.Roomy(at, Terrain.StandSpot.Body);
 
     // 船をスケルドへ替えている間は、スケルドの突き落とせる所
-    private static byte MapId => Flight.ShipSwap.Swapped ? (byte)0 : GameManager.Instance ? GameManager.Instance.LogicOptions.MapId : (byte)255;
+    // (飛行船の土台はスケルドだが、部屋が違うので突き落とせる所は無い。はしごは使える)
+    private static byte MapId => Flight.ShipSwap.Swapped ? (byte)0 : Maps.Athanasios.On ? (byte)255 : GameManager.Instance ? GameManager.Instance.LogicOptions.MapId : (byte)255;
 
     // 船を左右反転している時は、場所を鏡に映して左右の向きを入れ替える (突き落とす時だけ呼ぶ)
     private static (Vector2 push, Dir dir) Spot(int i)

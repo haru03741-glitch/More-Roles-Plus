@@ -93,8 +93,12 @@ public abstract class RoleBase : Assignable
     // 出るマップ (本編の MapId: 0 Skeld・1 Mira・2 Polus・4 Airship・5 Fungle)。null = どのマップでも
     public virtual byte[] OnlyMaps => null;
 
+    // 飛行船アサナシオス号で出るか
+    public virtual bool OnAthanasios => true;
+
     internal bool AllowedOnMap()
     {
+        if (!OnAthanasios && Maps.SkyEntry.Wanted) return false;
         var only = OnlyMaps;
         if (only == null || GameOptionsManager.Instance == null) return true;
         byte map = GameOptionsManager.Instance.CurrentGameOptions.MapId;

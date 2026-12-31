@@ -105,26 +105,15 @@ internal static class SpectreDishes
     private static bool Floor(Vector3 from, out Vector2 at)
     {
         at = default;
-        if (Maps.Athanasios.On)
-        {
-            for (float r = 0.5f; r <= 1.4f; r += 0.15f)
-                for (int k = 0; k < 12; k++)
-                {
-                    float a = k * Mathf.PI / 6f + r;
-                    at = FxMath.V2(from.x + Mathf.Cos(a) * r, from.y + Mathf.Sin(a) * r);
-                    if (Maps.SkyGates.Clear(from, at, 0.28f)) return true;
-                }
-            return false;
-        }
-        if (!SolidMap.Ensure()) { at = from; return true; }
+        if (!Ground.Ensure()) { at = from; return true; }
         bool beyond = false;
         for (float r = 0.35f; r <= 1.4f; r += 0.15f)
             for (int k = 0; k < 12; k++)
             {
                 float a = k * Mathf.PI / 6f + r;
                 var p = FxMath.V2(from.x + Mathf.Cos(a) * r, from.y + Mathf.Sin(a) * r);
-                if (SolidMap.Solid(p) || SolidMap.Solid(p.x + 0.25f, p.y) || SolidMap.Solid(p.x - 0.25f, p.y)
-                    || SolidMap.Solid(p.x, p.y + 0.25f) || SolidMap.Solid(p.x, p.y - 0.25f)) continue;
+                if (Ground.Solid(p) || Ground.Solid(p.x + 0.25f, p.y) || Ground.Solid(p.x - 0.25f, p.y)
+                    || Ground.Solid(p.x, p.y + 0.25f) || Ground.Solid(p.x, p.y - 0.25f)) continue;
                 if (!TrickWall.Between(from.x, from.y, p.x, p.y)) { at = p; return true; }
                 if (!beyond) { beyond = true; at = p; }
             }

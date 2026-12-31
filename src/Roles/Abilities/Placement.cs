@@ -285,23 +285,15 @@ internal static class Placement
 
     internal static string Why(Vector2 feet, Vector2 at, float radius)
     {
-        if (Maps.Athanasios.On)
-        {
-            // 飛行船は歩ける所の地図 (SolidMap) を持たない。足元から壁も家具も越えずに届くなら床の上
-            if (!float.IsFinite(at.x) || !float.IsFinite(at.y)) return "bad point";
-            if (!Maps.SkyGates.Clear(feet, at, radius)) return "behind a wall";
-            if (NearFixture(at, radius + 0.1f)) return "fixture";
-            return SomeoneAt(at, radius + BodyClear) ? "someone in the way" : null;
-        }
-        if (!SolidMap.Ensure() || !SolidMap.Valid) return "no map";
+        if (!Ground.Ensure() || !Ground.Valid) return "no map";
         if (!float.IsFinite(at.x) || !float.IsFinite(at.y)) return "bad point";
-        if (SolidMap.Solid(at.x, at.y) || SolidMap.SealedAt(at.x, at.y)) return "solid";
+        if (Ground.Solid(at.x, at.y) || Ground.SealedAt(at.x, at.y)) return "solid";
         if (!Reachable(feet, at)) return "behind a wall";
         if (!TrickWall.FreeForPushWall(at)) return "not on floor";
         for (int k = 0; k < 4; k++)
         {
             float px = at.x + (k == 0 ? radius : k == 1 ? -radius : 0f), py = at.y + (k == 2 ? radius : k == 3 ? -radius : 0f);
-            if (SolidMap.Solid(px, py)) return "narrow";
+            if (Ground.Solid(px, py)) return "narrow";
         }
         if (NearFixture(at, radius + 0.1f)) return "fixture";
         if (SomeoneAt(at, radius + BodyClear)) return "someone in the way";
@@ -311,7 +303,7 @@ internal static class Placement
     // ベント・端末・扉・はしごの近くか (置くと使えなくなる・重なって見える)
     internal static bool NearFixture(Vector2 at, float clear)
     {
-        if (SolidMap.Valid && SolidMap.Solid(at.x, at.y)) return true;
+        if (Ground.Valid && Ground.Solid(at.x, at.y)) return true;
         foreach (var col in Physics2D.OverlapCircleAll(at, clear, ~0))
         {
             if (!col) continue;
@@ -341,8 +333,8 @@ internal static class Placement
         if (len < 0.05f) return true;
         const float skip = 0.3f, step = 0.05f;
         for (float d = skip; d < len; d += step)
-            if (SolidMap.Solid(feet.x + dx * d / len, feet.y + dy * d / len)) return false;
-        if (SolidMap.Solid(at.x, at.y)) return false;
+            if (Ground.Solid(feet.x + dx * d / len, feet.y + dy * d / len)) return false;
+        if (Ground.Solid(at.x, at.y)) return false;
         // 線の判定は短い区間だと壁の継ぎ目を素通りするので、細い円を滑らせる
         foreach (var hit in Physics2D.CircleCastAll(feet, 0.1f, FxMath.V2(dx / len, dy / len), len, 1 << ShipLayer))
             if (hit.collider && !hit.collider.isTrigger && hit.distance > TouchSlack) return false;

@@ -467,7 +467,7 @@ public sealed partial class PortalMaker : RoleBase
     private static bool FindArrival(float mx, float my, out float ax, out float ay)
     {
         ax = mx; ay = my;
-        if (!SolidMap.Valid) return true;
+        if (!Ground.Valid) return true;
         _physicsLeft = ArrivePhysics;
         _arriveWhy = "-";
         if (Arrivable(mx, my, mx, my)) return true;
@@ -503,8 +503,8 @@ public sealed partial class PortalMaker : RoleBase
     private static bool Arrivable(float mx, float my, float cx, float cy)
     {
         bool center = cx == mx && cy == my;
-        if (SolidMap.Solid(cx, cy) || SolidMap.SealedAt(cx, cy)) return No(center, "solid");
-        if (SolidMap.Solid(cx - Body, cy) || SolidMap.Solid(cx + Body, cy) || SolidMap.Solid(cx, cy - Body) || SolidMap.Solid(cx, cy + Body)) return No(center, "narrow");
+        if (Ground.Solid(cx, cy) || Ground.SealedAt(cx, cy)) return No(center, "solid");
+        if (Ground.Solid(cx - Body, cy) || Ground.Solid(cx + Body, cy) || Ground.Solid(cx, cy - Body) || Ground.Solid(cx, cy + Body)) return No(center, "narrow");
         // ポータルが壁に埋まっていても、その壁を抜けた先の床なら着いてよい (出た後にまた壁を越えるのはだめ)
         if (!LineOpen(mx, my, cx, cy, true)) return No(center, "line");
         // 地図に載らない物 (大きな瓦礫・閉じた扉・家具) にめり込まないか・ポータルからそこまでの間に閉じた扉が無いか
@@ -527,14 +527,14 @@ public sealed partial class PortalMaker : RoleBase
     // a から b まで歩ける所が続くか (1/32 刻み)。skipLead = 始めの歩けない所は数えない (壁に埋まったポータルから出る時)
     private static bool LineOpen(float ax, float ay, float bx, float by, bool skipLead)
     {
-        if (!SolidMap.Valid) return true;
+        if (!Ground.Valid) return true;
         float dx = bx - ax, dy = by - ay;
         int n = (int)(MathF.Sqrt(dx * dx + dy * dy) * 32f) + 1;
         bool lead = skipLead;
         for (int i = 0; i <= n; i++)
         {
             float t = i / (float)n;
-            if (SolidMap.Solid(ax + dx * t, ay + dy * t))
+            if (Ground.Solid(ax + dx * t, ay + dy * t))
             {
                 if (!lead) return false;
             }

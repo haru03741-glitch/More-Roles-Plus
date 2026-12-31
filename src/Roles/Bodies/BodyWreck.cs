@@ -208,7 +208,7 @@ internal static class BodyWreck
         }
         float nx = p.X + p.Vx * dt, ny = p.Y + p.Vy * dt;
         // 壁へ入る動きは止める (床の点で調べる)
-        if (SolidMap.Valid && SolidMap.Solid(nx, ny)) { p.Vx = p.Vy = 0f; }
+        if (Ground.Valid && Ground.Solid(nx, ny)) { p.Vx = p.Vy = 0f; }
         else { p.X = nx; p.Y = ny; }
         var sprite = p.Look(Idx(p.Yaw), p.Landed, age, out bool flip);
         if (sprite && !ReferenceEquals(sprite, p.Shown)) { p.Art.sprite = sprite; p.Shown = sprite; }

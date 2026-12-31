@@ -18,6 +18,7 @@ namespace MoreRolesPlus.Roles.Impostor;
 public sealed class Abyss : RoleBase
 {
     public override Team BaseTeam => Team.Impostor;
+    public override bool OnAthanasios => false; // 葬式会場につながる部屋がまだ無い
     public override string Color => "#FF1919";
     public override Text Name => new("Abyss.Name");
     public override string Reading => "のうかんし";

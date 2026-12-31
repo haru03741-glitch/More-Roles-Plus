@@ -73,17 +73,20 @@ internal static class ArchitectPlan
     // 会場の中で開いた時の設計図: 船の地図の代わりに、会場の床だけを大きく映す
     private const float HallPpu = 16f, HallMargin = 0.5f, HallFill = 0.78f;
     private static bool _hall;
+    // 飛行船: 階が離れて並ぶので、自分のいる階の、届く範囲のまわりだけを会場と同じに大きく映す (_hall も立てる)
+    private static bool _deck;
+    private const float DeckPad = 1f;
     private static byte[] _hallOpen;
     private static int _hallW, _hallH;
     private static Vector2 _hallOrg;
     private static SpriteRenderer _back, _self;
     private static GameObject _names;   // 隠した地図の部屋の名前
     private static MapBehaviour _shipMap; // 部屋の名前と印を隠した地図 (null = 隠していない)。船を替えると本編の地図も替わるので、戻す相手を覚えておく
-    private static int GridW => _hall ? _hallW : SolidMap.W;
-    private static int GridH => _hall ? _hallH : SolidMap.H;
-    private static byte[] GridOpen => _hall ? _hallOpen : SolidMap.OpenCells;
-    private static float GridPpu => _hall ? HallPpu : SolidMap.Ppu;
-    private static Vector2 GridOrg => _hall ? _hallOrg : SolidMap.Org;
+    private static int GridW => _hall ? _hallW : Ground.W;
+    private static int GridH => _hall ? _hallH : Ground.H;
+    private static byte[] GridOpen => _hall ? _hallOpen : Ground.OpenCells;
+    private static float GridPpu => _hall ? HallPpu : Ground.Ppu;
+    private static Vector2 GridOrg => _hall ? _hallOrg : Ground.Org;
     private static readonly List<SpriteRenderer> Shades = new();
     private static int _shown, _tick, _opens;
     private static Transform _droneMark;
@@ -172,9 +175,18 @@ internal static class ArchitectPlan
         Vector2 me = lp ? lp.GetTruePosition() : default;
         int room = v != null && v.Builds && Annex.Open ? Annex.RoomAt(v, me.x, me.y) : -1;
         _hall = room >= 0;
+        float l = 0f, b = 0f, r = 0f, t = 0f;
+        _deck = !_hall && Maps.SkyMap.DeckAt(me.x, me.y, out l, out b, out r, out t);
+        if (_deck)
+        {
+            const float see = Impostor.Architect.Reach + DeckPad;
+            l = Math.Max(l, me.x - see); r = Math.Min(r, me.x + see);
+            b = Math.Max(b, me.y - see); t = Math.Min(t, me.y + see);
+            _hall = true;
+        }
         ShowShipMap(!_hall);
         if (!_hall) return;
-        AnnexWalls.Rect(v, room, out float l, out float b, out float r, out float t);
+        if (!_deck) AnnexWalls.Rect(v, room, out l, out b, out r, out t);
         _hallOrg = FxMath.V2(l - HallMargin, b - HallMargin);
         _hallW = (int)MathF.Ceiling((r - l + HallMargin * 2f) * HallPpu);
         _hallH = (int)MathF.Ceiling((t - b + HallMargin * 2f) * HallPpu);
@@ -209,6 +221,19 @@ internal static class ArchitectPlan
     // 会場の床の升。立っている壁の所は、船の設計図と同じく歩けない所として抜く
     private static void FillHall()
     {
+        if (_deck)
+        {
+            const int block = 4; // 木戸の向こうかは 0.25 単位ごとに見る
+            for (int y = 0; y < _hallH; y += block)
+                for (int x = 0; x < _hallW; x += block)
+                {
+                    bool shut = Maps.SkyGates.Shut(_hallOrg.x + (x + block * 0.5f) / HallPpu, _hallOrg.y + (y + block * 0.5f) / HallPpu);
+                    for (int j = y; j < Math.Min(_hallH, y + block); j++)
+                        for (int i = x; i < Math.Min(_hallW, x + block); i++)
+                            _hallOpen[j * _hallW + i] = !shut && !Ground.Solid(_hallOrg.x + (i + 0.5f) / HallPpu, _hallOrg.y + (j + 0.5f) / HallPpu) ? (byte)1 : (byte)0;
+                }
+            return;
+        }
         for (int y = 0; y < _hallH; y++)
             for (int x = 0; x < _hallW; x++)
             {
@@ -273,9 +298,10 @@ internal static class ArchitectPlan
 
     private static void SetShipMap(MapBehaviour map, bool on)
     {
-        if (_names) _names.SetActive(on);
+        if (_names && !Maps.Athanasios.On) _names.SetActive(on); // 飛行船の地図は元の部屋の名前を隠したままにする
         if (map.HerePoint) map.HerePoint.enabled = on;
         if (map.taskOverlay) map.taskOverlay.gameObject.SetActive(on);
+        Maps.SkyMap.Visible(on);
     }
 
     internal static void OnMapShown(MapBehaviour map, MapOptions opts)
@@ -337,7 +363,7 @@ internal static class ArchitectPlan
     private static bool Build(MapBehaviour map)
     {
         var ship = ShipStatus.Instance;
-        if (!ship || !map.HerePoint || !SolidMap.Ensure() || !SolidMap.Valid) return false;
+        if (!ship || !map.HerePoint || !Ground.Ensure() || !Ground.Valid) return false;
         var parent = map.HerePoint.transform.parent;
         if (!_layer || _layer.transform.parent != parent)
         {
@@ -504,7 +530,7 @@ internal static class ArchitectPlan
         Vector2 so = GridOrg;
         int step = Math.Max(1, (int)MathF.Round(ppu * 0.125f));
         _fixtureCount = 0;
-        if (_hall)
+        if (_hall && !_deck)
         {
             HallFixtures();
             _fixtureMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
@@ -570,7 +596,7 @@ internal static class ArchitectPlan
         var ship = ShipStatus.Instance;
         if (!ship) return _wetRoom;
         int step = Math.Max(1, (int)MathF.Round(_ppu * 0.25f));
-        Vector2 so = SolidMap.Org;
+        Vector2 so = Ground.Org;
         foreach (var r in ship.AllRooms)
         {
             if (!r || !r.roomArea || !WaterLeak.IsWaterRoomName(r.RoomId.ToString())) continue;

@@ -85,6 +85,7 @@ internal static class Athanasios
         SkyMeeting.Begin(_root, ship);
         SkyDevices.Begin(_root, ship);
         SkyLadders.Begin(_root, ship, mat, Floor);
+        BuildGround(ship);
         if (!park) SkyGates.Begin(_root, mat);
         if (!park) SkyMap.Begin(_root, _upper, _lower, (_upper + _lower + _artH) * 0.5f);
         Floors.Clear();
@@ -93,9 +94,20 @@ internal static class Athanasios
         return true;
     }
 
+    // 役職が床を調べる地図。床の上と分かっている点 = 湧く所・ベント・はしごの乗り口・木戸の前
+    private static void BuildGround(ShipStatus ship)
+    {
+        var floors = new List<Vector2> { _spawn };
+        foreach (var v in ship.AllVents) if (v) floors.Add(v.transform.position);
+        foreach (var l in ship.Ladders) if (l) floors.Add(l.transform.position);
+        SkyGates.Fronts(floors);
+        Terrain.Ground.BuildSky(_root, floors);
+    }
+
     internal static void Close()
     {
         SkyGates.Clear();
+        Terrain.Ground.ClearSky();
         SkyVents.Clear(); // 中にいる人を出してから、船ごと消す
         SkyLadders.Clear();
         SkyMeeting.Clear();
@@ -364,7 +376,9 @@ internal static class Athanasios
     // FixedUpdate
     internal static void Tick()
     {
-        if (!On)
+        bool on = On;
+        Terrain.Ground.OnSky(on);
+        if (!on)
         {
             // 演出で船を一時的に替えている間は、元の船と一緒に待つ (戻ったらそのまま続ける)
             if (Flight.ShipSwap.Active && _ship && _root)
@@ -449,5 +463,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} {SkyDark.Describe()} {SkyGates.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} {SkyDark.Describe()} {SkyGates.Describe()} {Terrain.Ground.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }

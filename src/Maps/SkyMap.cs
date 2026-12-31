@@ -204,6 +204,24 @@ internal static class SkyMap
         return x > 10.4f && (y > 25f || x > 27.2f) ? Spa : Town;
     }
 
+    // その点のある階の範囲 (世界の座標)。設計図が映す所
+    internal static bool DeckAt(float wx, float wy, out float l, out float b, out float r, out float t)
+    {
+        l = b = r = t = 0f;
+        if (!_ready || !Athanasios.On) return false;
+        int i = Where(wx, wy, out _, out _);
+        var p = All[i];
+        float dy = i is Low or Guest ? _lower : _upper;
+        // 上の階と温泉は同じ床の続きなので、合わせた範囲で返す
+        var q = i is Town or Spa ? All[i == Town ? Spa : Town] : p;
+        l = FxMath.Min(p.X0, q.X0); r = FxMath.Max(p.X1, q.X1);
+        b = FxMath.Min(p.Y0, q.Y0) + dy; t = FxMath.Max(p.Y1, q.Y1) + dy;
+        return true;
+    }
+
+    // 設計図を重ねている間は、この地図を隠す
+    internal static void Visible(bool on) { if (_layer) _layer.SetActive(on); }
+
     // ---- 地図を開いた ----
 
     internal static void OnShown(MapBehaviour map, MapOptions opts)
@@ -216,6 +234,7 @@ internal static class SkyMap
         bool sabotage = opts != null && opts.Mode == MapOptions.Modes.Sabotage;
         Look(sabotage || _stacked ? Stack : _own, true, !sabotage);
         Tint();
+        Visible(!ArchitectPlan.IsOpen); // 初めて開いた時は、設計図の方が先に出ている
     }
 
     private static void Build(MapBehaviour map)
