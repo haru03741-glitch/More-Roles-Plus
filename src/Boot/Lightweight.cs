@@ -1,3 +1,4 @@
+// Ported from https://github.com/haru03741-glitch/TownOfHost_L (Modules/BackgroundFps.cs, Modules/MemoryTrim.cs, GPL-3.0)
 using System;
 using System.Runtime.InteropServices;
 using BepInEx.Configuration;

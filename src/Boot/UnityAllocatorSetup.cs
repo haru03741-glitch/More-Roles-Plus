@@ -1,4 +1,5 @@
 // Based on https://github.com/waffle-ful/Aeterna-End-K-not (Modules/UnityAllocatorSetup.cs, GPL-3.0)
+// job-worker-count: ported from https://github.com/haru03741-glitch/TownOfHost_L (Modules/UnityAllocatorSetup.cs, GPL-3.0)
 using System;
 using System.IO;
 using System.Linq;
