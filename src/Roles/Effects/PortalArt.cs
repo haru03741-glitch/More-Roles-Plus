@@ -27,6 +27,7 @@ internal static class PortalArt
     private const float BodyLift = 0.3636f;        // 人の奥行きは体の y/1000 で、体は足元よりこれだけ上
     private const float LayerStep = 0.00001f;      // 重ねる絵どうしの奥行きの差 (人との前後は変えない程度)
     private const float OpenTime = 0.35f, CloseTime = 0.3f, PassTime = 0.4f;
+    private const float SnapTime = 0.22f;          // 装置が壊れた時に門がつぶれて消えるまで
     private const float AnimRange = 14f;           // これより遠いポータルは毎フレーム動かさない
     private const int Motes = 4;
     private const int MaxBursts = 12;              // 通った光が同時にこれより多ければ足さない
@@ -64,6 +65,7 @@ internal static class PortalArt
         internal bool WinOn;
         internal float Water, WaterShown; // 足元の水の深さ (単位) と、見せている深さ (なめらかに追う)
         internal bool FoamOn;
+        internal bool Snapped;  // 装置が壊れて閉じる (台座はもう破片になっている)
         internal bool OpenDone; // 開く動きを最後の大きさで止めた (重いフレームを挟んでも途中の大きさで残さない)
         internal readonly Transform[] Mote = new Transform[Motes];
         internal readonly SpriteRenderer[] MoteSr = new SpriteRenderer[Motes];
@@ -144,11 +146,19 @@ internal static class PortalArt
         BreakNoise.PlayAt("noise_portal_close", h.X, h.Y, 9f, 5f, 0.8f, FxMath.Range(0.95f, 1.05f));
     }
 
-    // 装置が壊れた: 光が弾けて、装置ごと縮んで閉じる
-    public static void Break(Handle h)
+    // 装置が壊れた: 台座が割れて飛び散り、支えを失った門の光が乱れて縦の線につぶれる
+    public static void Break(Handle h, WreckFate fate, float ax, float ay)
     {
         if (h == null || h.Closing >= 0f) return;
         h.Closing = Time.time;
+        if (PortalWreck.Spawn(h.X, h.Y + MachineRise, ax, ay, fate))
+        {
+            h.Snapped = true;
+            if (h.Machine) h.Machine.gameObject.SetActive(false);
+            // レンズの穴から吹き出す火花 (上と左右)
+            float ly = h.Y + GateGround + PortalMachineArt.Thick;
+            for (int i = 0; i < 5; i++) GatlingFx.Deflect(h.X + FxMath.Range(-0.12f, 0.12f), ly, FxMath.Range(-0.9f, 0.9f), FxMath.Range(0.4f, 1f));
+        }
         Pulse(h.X, h.Y, 1.5f);
         BreakNoise.PlayAt("noise_portal_break", h.X, h.Y, 9f, 5f, 1f, FxMath.Range(0.95f, 1.05f));
     }
@@ -229,9 +239,18 @@ internal static class PortalArt
             float age = now - h.Born;
             if (h.Closing >= 0f)
             {
-                float k = (now - h.Closing) / CloseTime;
+                float k = (now - h.Closing) / (h.Snapped ? SnapTime : CloseTime);
                 if (k >= 1f) { Live.RemoveAt(i); Drop(h); continue; }
                 float q = 1f - k;
+                if (h.Snapped)
+                {
+                    // 途切れ途切れに太さが暴れながら細り、レンズのあった所へ落ち込む
+                    float jag = 0.65f + 0.35f * FxMath.Sin(k * 47f) * FxMath.Sin(k * 23f + 1f);
+                    h.Body.localScale = FxMath.V3(W * q * jag, H * (1f - 0.35f * k * k), 1f);
+                    h.Body.localPosition = FxMath.V3(0.05f * q * FxMath.Sin(k * 61f), -0.2f * k * k, 0f);
+                    ShowWindow(h, false);
+                    continue;
+                }
                 h.Body.localScale = FxMath.V3(W * q * q, H * (1f + 0.15f * k), 1f);
                 h.Floor.color = FxMath.Rgba(Teal.r, Teal.g, Teal.b, 0.3f * q);
                 h.Machine.localScale = FxMath.V3(q, q, 1f);

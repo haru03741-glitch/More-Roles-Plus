@@ -29,7 +29,10 @@ internal sealed class WreckPart
     public Sprite ShadowArt;         // 床の影の絵 (黒で塗る)
     public float Shadow = 0.3f;      // 影の絵の倍率
     public float Pitch = 1f;         // 床に当たる音の高さ
+    public float Splash = 1f;        // 水に落ちた時のしぶきの強さ (0 = 出さない)。音は 1 の片だけ
+    public float Depth;              // 奥行きを決める床の y に足す長さ (0 = 同じ所に立つ人の手前・0.3636 = 足元の y どうしで比べる)
     public bool Sparks, Smoke;       // この片から火花・煙を出すか
+    public bool Charred;             // 割れた時から焦げている (付けないと、焼けた残骸は床に着いた時に焦げた色になる)
     public Action<BodyWreck.Wreck, WreckPart> OnLand; // 最初に床に当たった時 (外れる部品を足す等)
 
     internal GameObject Go;
@@ -68,6 +71,8 @@ internal static class BodyWreck
         }
     }
 
+    private static readonly Color Char = FxMath.Rgba(0.40f, 0.37f, 0.35f, 1f);
+
     private enum PuffKind : byte { Smoke, Drop, Ring }
 
     private sealed class Puff
@@ -102,6 +107,7 @@ internal static class BodyWreck
         if (w.Parts.Count == 0) return null;
         Live.Add(w);
         Made++;
+        Rewind.Undo(_ => { if (Live.Remove(w)) Remove(w); }); // 壊れる前へ時を戻すと、残骸も残らない
         return w;
     }
 
@@ -118,6 +124,7 @@ internal static class BodyWreck
         var sr = art.AddComponent<SpriteRenderer>();
         sr.sprite = sp;
         sr.flipX = flip;
+        if (p.Charred) sr.color = Char;
         var sh = new GameObject("Shadow");
         sh.transform.SetParent(tf, false);
         var ssr = sh.AddComponent<SpriteRenderer>();
@@ -224,14 +231,14 @@ internal static class BodyWreck
             // 水の中に沈んで見える (水の色が乗り、少し透ける)
             p.Art.color = new Color(0.62f, 0.76f, 0.86f, 0.82f);
             p.Lift -= 0.03f;
-            Splash(p.X, p.Y);
-            if (w.SplashSound != null) Hearing.At(w.SplashSound, p.X, p.Y, LandRange, LandVolume, null, Ears.All, p.Pitch);
+            if (p.Splash > 0f) Splash(p.X, p.Y, p.Splash);
+            if (w.SplashSound != null && p.Splash >= 1f) Hearing.At(w.SplashSound, p.X, p.Y, LandRange, LandVolume, null, Ears.All, p.Pitch);
             w.SmokeUntil = 0f;
             w.SparkUntil = FxMath.Min(w.SparkUntil, Time.time + 0.3f);
         }
         else if (w.LandSound != null && hit > 0.4f)
             Hearing.At(w.LandSound, p.X, p.Y, LandRange, LandVolume * FxMath.Min(1f, hit / 3f + 0.4f), null, Ears.All, p.Pitch);
-        if (w.Fate == WreckFate.Burn) p.Art.color = new Color(0.40f, 0.37f, 0.35f, 1f);
+        if (w.Fate == WreckFate.Burn) p.Art.color = Char;
         p.OnLand?.Invoke(w, p);
     }
 
@@ -240,7 +247,7 @@ internal static class BodyWreck
     // 位置を書く: 根は床の点 (奥行きは床の y)・絵は高さの分だけ上・影は床で、高いほど小さく薄い
     private static void Place(WreckPart p)
     {
-        p.Tf.position = FxMath.V3(p.X, p.Y, p.Y / 1000f);
+        p.Tf.position = FxMath.V3(p.X, p.Y, (p.Y + p.Depth) / 1000f);
         p.ArtTf.localPosition = FxMath.V3(0f, p.H + p.Lift, 0f);
         float up = FxMath.Clamp01(p.H / 0.6f);
         float s = p.Shadow * (1f - 0.45f * up);

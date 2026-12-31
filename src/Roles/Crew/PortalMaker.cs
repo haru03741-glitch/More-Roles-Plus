@@ -61,10 +61,10 @@ public sealed partial class PortalMaker : RoleBase
     private static readonly RemoteCall<byte> HitCall = new("PortalMaker.Hit", Route.ToHost,
         (w, id) => w.Write(id), r => r.ReadByte(), (sender, id) => (RoleState.Of(id) as PortalMaker)?.HostHit(sender));
 
-    // 叩かれた回数 (ホスト → 全員)。値 = ポータルメーカー | 叩いた人 << 8 | 回数 << 16 | ハンマーでない << 24。3 回目で壊れる
+    // 叩かれた回数 (ホスト → 全員)。値 = ポータルメーカー | 叩いた人 << 8 | 回数 << 16 | ハンマーでない << 24 | 壊れ方 (WreckFate) << 25 | (当たった装置の番号 + 1) << 27 (0 = 叩いた人に近い方)。3 回目で壊れる
     private static readonly RemoteCall<int> HitsCall = new("PortalMaker.Hits", Route.HostToAll,
         (w, v) => w.Write(v), r => r.ReadInt32(),
-        (_, v) => (RoleState.Of((byte)v) as PortalMaker)?.ShowHit((byte)(v >> 8), (v >> 16) & 0xFF, (v >> 24) == 0));
+        (_, v) => (RoleState.Of((byte)v) as PortalMaker)?.ShowHit((byte)(v >> 8), (v >> 16) & 0xFF, ((v >> 24) & 1) == 0, (WreckFate)((v >> 25) & 3), ((v >> 27) & 3) - 1));
 
     private const int HammerHits = 3;
     private const float MachineR = 0.5f;       // ハンマーが当たる装置の大きさ (円)
@@ -121,6 +121,7 @@ public sealed partial class PortalMaker : RoleBase
     {
         Active.Add(this);
         PortalMachineArt.Prewarm();
+        PortalWreck.Preload();
         AddAbility(new Ability(new Text("PortalMaker.Portal"), "portal")
         {
             Cooldown = () => PlaceCooldown,
@@ -211,6 +212,7 @@ public sealed partial class PortalMaker : RoleBase
     {
         if (_live || _count < 2) return;
         _live = true;
+        PortalWreck.Prewarm();
         for (int i = 0; i < 2; i++)
         {
             if (_art[i] == null) _art[i] = PortalArt.Open(_x[i], _y[i]);
@@ -585,7 +587,7 @@ public sealed partial class PortalMaker : RoleBase
         {
             float dx = _x[i] - c.x, dy = _y[i] + PortalArt.MachineRise - c.y;
             if (dx * dx + dy * dy > r * r) continue;
-            Break();
+            Break(i, dx, dy, WreckFate.Break);
             return;
         }
     }
@@ -639,17 +641,20 @@ public sealed partial class PortalMaker : RoleBase
     }
 
     // 全員: 叩かれた (他の人の振りはここで見せる)。3 回目で壊れる
-    private void ShowHit(byte hitter, int hits, bool hammer = true)
+    private void ShowHit(byte hitter, int hits, bool hammer = true, WreckFate fate = WreckFate.Break, int which = -1)
     {
         if (!_live) return;
         _hits = hits;
         var pc = GameData.Instance ? GameData.Instance.GetPlayerById(hitter) : null;
         var obj = pc != null ? pc.Object : null;
-        int k = 0;
+        int k = which >= 0 && which < _count ? which : 0;
+        float ax = 0f, ay = 0f; // 破片が飛ぶ向き (壊した人から離れる向き)
         if (obj)
         {
             Vector2 p = obj.GetTruePosition();
             float d = NearestMachine(p.x, p.y, out k);
+            if (which >= 0 && which < _count) k = which;
+            ax = _x[k] - p.x; ay = _y[k] + PortalArt.MachineRise - p.y;
             var lp = PlayerControl.LocalPlayer;
             if (hammer && (!lp || lp.PlayerId != hitter) && obj.Visible)
             {
@@ -658,7 +663,7 @@ public sealed partial class PortalMaker : RoleBase
                 HammerSwing.PlayOther(FxMath.V2(p.x + dx / len * edge, p.y + dy / len * edge), FxMath.V2(dx / len, dy / len), GatlingFx.ShownColor(obj));
             }
         }
-        if (hits >= HammerHits) { Break(); return; }
+        if (hits >= HammerHits) { Break(k, ax, ay, fate); return; }
         PortalArt.Crack(_art[k]);
     }
 
@@ -674,10 +679,11 @@ public sealed partial class PortalMaker : RoleBase
         return best;
     }
 
-    private void Break()
+    // hit = 壊された方の装置・(ax, ay) = 破片が飛ぶ向き。もう片方は、つながりが切れた反動で自分から弾ける
+    private void Break(int hit, float ax, float ay, WreckFate fate)
     {
         _hits = 0;
-        for (int i = 0; i < 2; i++) { PortalArt.Break(_art[i]); _art[i] = null; }
+        for (int i = 0; i < 2; i++) { PortalArt.Break(_art[i], i == hit ? fate : WreckFate.Break, i == hit ? ax : 0f, i == hit ? ay : 0f); _art[i] = null; }
         if (_live) PortalLinks.HostSet(PlayerId, false, 0f, 0f, 0f, 0f);
         _live = _linked = false;
         _count = 0;
