@@ -45,6 +45,7 @@ internal static class SkyMap
         // 今の置き方と、動き始めの置き方・行き先
         public Pose Now, From, To;
         public Transform Node, Spin;
+        public readonly SpriteRenderer[] Dark = new SpriteRenderer[3]; // 閉じた区画に重ねる暗い絵 (SkyGates の段 1〜3)
         public SpriteRenderer Sr, Side;
         public Transform Mini;
         public SpriteRenderer MiniSr;
@@ -145,6 +146,8 @@ internal static class SkyMap
             Object.Destroy(p.Art);
             p.Art = null;
         }
+        foreach (var sp in Darks) SkyMeeting.Drop(sp);
+        Darks.Clear();
         _layer = null;
         _map = null;
         _back = null;
@@ -245,6 +248,7 @@ internal static class SkyMap
         BuildCounts(map, root, layer);
         PlaceSabotage(map);
         _back.enabled = false;
+        Shade();
     }
 
     // 部屋の名前。狭い部屋からはみ出す長さなら、読める大きさまで縮める
@@ -277,8 +281,31 @@ internal static class SkyMap
         p.Side.sharedMaterial = _back.sharedMaterial;
         p.Sr = Art(spin, "art", p.Art, layer);
         p.Sr.sharedMaterial = _back.sharedMaterial;
+        foreach (var (page, rank, art) in SkyGates.MapShades)
+        {
+            if (page != i) continue;
+            var sp = ButtonIcons.Decode("MapArt", art, 8f, FxMath.V2(0f, 0f), pack: true);
+            if (!sp) continue;
+            Darks.Add(sp);
+            var sr = p.Dark[rank - 1] = Art(p.Sr.transform, "dark" + rank, sp, layer);
+            sr.transform.localPosition = FxMath.V3(0f, 0f, -0.01f);
+        }
         p.Now = p.To = default;
     }
+
+    // 閉じた区画の暗い絵を、今の段に合わせる
+    internal static void Shade()
+    {
+        if (!_layer) return;
+        int level = SkyGates.Applied;
+        foreach (var p in All)
+            for (int k = 0; k < 3; k++)
+                if (p.Dark[k]) p.Dark[k].gameObject.SetActive(k < level);
+        foreach (var r in Rooms)
+            if (r.Label && !r.Title) r.Label.alpha = SkyGates.IsClosed((r.X0 + r.X1) * 0.5f, (r.Y0 + r.Y1) * 0.5f + (r.Floor == 'A' ? _upper : _lower)) ? 0.35f : 1f;
+    }
+
+    private static readonly List<Sprite> Darks = new();
 
     private static Transform Child(Transform parent, string name, int layer)
     {
@@ -474,6 +501,7 @@ internal static class SkyMap
             float deep = 0.055f / FxMath.Max(q.S * q.K, 0.001f), r = q.Deg * 0.017453292f;
             p.Side.transform.localPosition = FxMath.V3(at.x - deep * FxMath.Sin(r), at.y - deep * FxMath.Cos(r), 0.02f);
             p.Sr.enabled = q.Alpha > 0.01f;
+            for (int k = 0; k < 3; k++) if (p.Dark[k]) p.Dark[k].enabled = p.Sr.enabled;
             p.Side.enabled = q.Alpha > 0.01f && q.K < 0.9f;
         }
         foreach (var r in Rooms)
@@ -514,6 +542,7 @@ internal static class SkyMap
             float a = p.Now.Alpha * c.a;
             if (View == Stack && !SameFloor(i, _own)) a *= Mix(1f, 0.78f, _t);
             p.Sr.color = new Color(c.r, c.g, c.b, a);
+            for (int k = 0; k < 3; k++) if (p.Dark[k]) p.Dark[k].color = new Color(0.02f, 0.02f, 0.05f, 0.68f * a);
             if (p.Side.enabled) p.Side.color = new Color(c.r * 0.35f, c.g * 0.35f, c.b * 0.35f, a);
             if (p.MiniSr) p.MiniSr.color = new Color(c.r, c.g, c.b, View == i ? 1f : Dim);
             if (MiniStack[i]) MiniStack[i].color = new Color(c.r, c.g, c.b, View == Stack ? 1f : Dim);

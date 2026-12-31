@@ -56,6 +56,19 @@ internal static class MapVariants
         },
     };
 
+    // アサナシオス号は左右反転できないので、その行の代わりに出す
+    internal static readonly ChipRow Gates = new()
+    {
+        Label = () => new Text("MapSettings.SkyGates"),
+        Items = new (Func<string>, int)[] { (() => new Text("MapVariants.GatesOn"), 1), (() => new Text("MapVariants.GatesOff"), 0) },
+        Current = () => MapSettings.SkyGates.Index,
+        Select = i =>
+        {
+            MapSettings.SkyGates.SetIndex(i);
+            SettingsMenu.RefreshAll();
+        },
+    };
+
     // 本編の部屋の作成画面と同じ名前 (クラシック / かくれんぼ)
     private static string ModeName(GameModes mode)
     {

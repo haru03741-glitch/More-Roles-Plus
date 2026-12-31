@@ -43,7 +43,7 @@ internal static class PlayPage
     private static int _key, _hover = -1;
 
     private static bool Built => _root && _screen != null && _screen.Alive;
-    private static MapVariants.ChipRow Variants => MapVariants.Rows[0];
+    private static MapVariants.ChipRow Variants => Maps.SkyEntry.Chosen ? MapVariants.Gates : MapVariants.Rows[0];
     private static MapVariants.ChipRow Modes => MapVariants.Rows[1];
 
     public static void Forget()

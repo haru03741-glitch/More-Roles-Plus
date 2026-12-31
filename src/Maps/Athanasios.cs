@@ -85,6 +85,7 @@ internal static class Athanasios
         SkyMeeting.Begin(_root, ship);
         SkyDevices.Begin(_root, ship);
         SkyLadders.Begin(_root, ship, mat, Floor);
+        if (!park) SkyGates.Begin(_root, mat);
         if (!park) SkyMap.Begin(_root, _upper, _lower, (_upper + _lower + _artH) * 0.5f);
         Floors.Clear();
         if (place) Place(_spawn);
@@ -94,6 +95,7 @@ internal static class Athanasios
 
     internal static void Close()
     {
+        SkyGates.Clear();
         SkyVents.Clear(); // 中にいる人を出してから、船ごと消す
         SkyLadders.Clear();
         SkyMeeting.Clear();
@@ -418,7 +420,8 @@ internal static class Athanasios
         }
     }
 
-    private static void Place(Vector2 foot)
+    // 自分の足元をその点へ (体とカメラを一緒に動かす)
+    internal static void Place(Vector2 foot)
     {
         var lp = PlayerControl.LocalPlayer;
         if (!lp) return;
@@ -446,5 +449,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} {SkyDark.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} {SkyDark.Describe()} {SkyGates.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }

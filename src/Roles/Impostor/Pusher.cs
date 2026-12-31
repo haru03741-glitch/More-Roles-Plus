@@ -174,7 +174,7 @@ public sealed class Pusher : RoleBase
         if (!p || !ship || ship.Ladders == null) return -1;
         var ls = ship.Ladders;
         for (int i = 0; i < ls.Length; i++)
-            if (ls[i] && ls[i].IsTop && Vector2.Distance(ls[i].transform.position, p.transform.position) <= ls[i].UsableDistance) return i;
+            if (ls[i] && ls[i].IsTop && ls[i].isActiveAndEnabled && Vector2.Distance(ls[i].transform.position, p.transform.position) <= ls[i].UsableDistance) return i;
         return -1;
     }
 

@@ -2902,6 +2902,12 @@ SettingsMenu.CatCast: 今回の配役
 PlayPage.Map: マップ
 Map.Athanasios: Athanasios
 MapSettings.Athanasios: アサナシオス号 (試作)
+MapSettings.SkyGates: 生存者が減ると船が狭くなる (アサナシオス号)
+MapVariants.GatesOn: 人数で広さが変わる
+MapVariants.GatesOff: ずっと全部開く
+Sky.Gates.Hotel: 夜が更けて、ホテルと客室の戸が閉まりました
+Sky.Gates.West: 夜が更けて、西の町と、下の階の東側の戸が閉まりました
+Sky.Gates.Both: 夜が更けて、ホテルと客室、西の町、下の階の東側の戸が閉まりました
 Sky.Cam.Plaza: 櫓広場
 Sky.Cam.Inn: 宿前通り
 Sky.Cam.East: 東の小路

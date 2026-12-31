@@ -32,6 +32,9 @@ internal static class SkyLadders
     {
         public float X, Hole, Top, Foot, Wall; // 穴の手前の縁・上の乗り口・下の乗り口・下の壁
         public Ladder Upper, Lower;
+        public SpriteRenderer Lid;
+        public bool Shut;
+        public float LidT;
         public float UpperZ, LowerZ; // 登り降りの間の体の奥行き
     }
 
@@ -46,6 +49,7 @@ internal static class SkyLadders
     private static readonly List<Rung> Rungs = new();
     private static readonly List<Climber> Live = new();
     private static ShipStatus _ship;
+    private static GameObject _root;
     private static Il2CppReferenceArray<Ladder> _was;
     private static Sprite _sheet, _black;
     private static SpriteRenderer _veil;
@@ -53,6 +57,48 @@ internal static class SkyLadders
     // 床の絵から、その範囲と重なる分を切り出す (x0, y0 は切り出した絵の左下の角に替わる)
     internal delegate Sprite Floor(ref float x0, ref float y0, float x1, float y1);
     internal static int Climbs, Broken; // 計器: 登り降りした回数・途中で止めた回数
+
+    // ---- 下りた先の区画が閉じている間のふた (SkyGates) ----
+
+    private const float LidSec = 0.9f;
+    private static Sprite[] _lidArt;
+
+    internal static void BuildLids(Sprite[] art, Material mat)
+    {
+        _lidArt = art;
+        foreach (var r in Rungs)
+            r.Lid = Put(_root, "LadderLid", null, r.X, r.Hole, Athanasios.FrontZ - 0.001f, mat);
+    }
+
+    internal static void Lid(int i, bool shut, bool now)
+    {
+        if (i >= Rungs.Count) return;
+        var r = Rungs[i];
+        r.Shut = shut;
+        if (now) r.LidT = shut ? 1f : 0f;
+        // 使える物の一覧は当たりから集まるので、当たりごと消すと乗れなくなる
+        if (r.Upper) r.Upper.gameObject.SetActive(!shut);
+        if (r.Lower) r.Lower.gameObject.SetActive(!shut);
+        ShowLid(r);
+    }
+
+    internal static void TickLids()
+    {
+        foreach (var r in Rungs)
+        {
+            float to = r.Shut ? 1f : 0f;
+            if (r.LidT == to) continue;
+            float step = Time.fixedDeltaTime / LidSec;
+            r.LidT = r.Shut ? FxMath.Min(1f, r.LidT + step) : FxMath.Max(0f, r.LidT - step);
+            ShowLid(r);
+        }
+    }
+
+    private static void ShowLid(Rung r)
+    {
+        if (!r.Lid || _lidArt == null) return;
+        r.Lid.sprite = r.LidT <= 0f ? null : _lidArt[(int)(r.LidT * (_lidArt.Length - 1) + 0.5f)];
+    }
 
     // E <番号> <x> <穴の手前の縁> <上の乗り口> <下の乗り口> <下の壁>
     internal static void Add(float x, float hole, float top, float foot, float wall) =>
@@ -88,6 +134,7 @@ internal static class SkyLadders
             all[i * 2 + 1] = r.Lower;
         }
         _ship = ship;
+        _root = root;
         _was = ship.Ladders;
         ship.Ladders = all;
     }

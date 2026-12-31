@@ -305,6 +305,7 @@ public class Ticker : MonoBehaviour
         Roles.Annex.Tick,
         Maps.SkyEntry.Tick,
         Maps.Athanasios.Tick,
+        Maps.SkyGates.Tick,
         Net.Teleport.Tick,
         Net.Remote.Tick, () => Lane(33) // 上の Tick が積んだ電文を同じ tick で出す
     );

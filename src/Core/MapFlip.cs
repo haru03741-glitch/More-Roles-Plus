@@ -11,6 +11,8 @@ public static class MapSettings
     public static readonly BoolOpt Mirror = new("MapSettings.Mirror", false) { OffTab = true };
     // スケルドの代わりに飛行船アサナシオス号で遊ぶ (マップの札で選ぶ)
     public static readonly BoolOpt Athanasios = new("MapSettings.Athanasios", false) { OffTab = true };
+    // アサナシオス号: 生きている人の数に合わせて、会議の後に区画の木戸を閉じる
+    public static readonly BoolOpt SkyGates = new("MapSettings.SkyGates", true) { OffTab = true };
 }
 
 // 船を左右反転する (Skeld の dlekS を全マップへ)。船の根の横の大きさを負にすると子の絵・当たり判定・部屋の範囲は

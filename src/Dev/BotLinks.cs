@@ -52,10 +52,12 @@ internal static class BotLinks
     internal static List<Link> For(PlayerControl pc)
     {
         var all = All();
-        if (!Rules.MapRules.ZiplineRules) return all;
+        bool sky = Maps.SkyGates.Applied > 0; // 木戸と一緒にふたをしたはしごは使えない
+        if (!Rules.MapRules.ZiplineRules && !sky) return all;
         Usable.Clear();
         foreach (var l in all)
-            if (!l.Zip || !Rules.MapGimmicks.ZiplineBlocked(pc.Data, l.Zip.atTop)) Usable.Add(l);
+            if (sky && l.Ladder && !(l.Ladder.isActiveAndEnabled && l.Ladder.Destination.isActiveAndEnabled)) continue;
+            else if (!Rules.MapRules.ZiplineRules || !l.Zip || !Rules.MapGimmicks.ZiplineBlocked(pc.Data, l.Zip.atTop)) Usable.Add(l);
         return Usable;
     }
 

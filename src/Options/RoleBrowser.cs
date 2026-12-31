@@ -1541,7 +1541,7 @@ internal sealed class RoleBrowser
             }
             yield return (Join(VanillaGame.TabName, sec.Title), GameColor, 0, opts);
         }
-        yield return (Join(VanillaGame.TabName, MapVariants.Title), GameColor, 0, new Opt[] { MapSettings.Mirror });
+        yield return (Join(VanillaGame.TabName, MapVariants.Title), GameColor, 0, new Opt[] { MapSettings.Mirror, MapSettings.SkyGates });
         foreach (var g in GameTabRows.All()) yield return (Join(VanillaGame.TabName, g.Title), GameColor, 0, g.Opts);
         foreach (var sec in Registry.SectionsOf(Tab.General))
             yield return (Join(SettingsMenu.TabName(false), sec.Title), SettingsMenu.TabColor(false), 1, OnTab(sec.Opts));
