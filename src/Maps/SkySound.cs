@@ -13,6 +13,7 @@ namespace MoreRolesPlus.Maps;
 //   水音 = 滝・噴き上がる湯・樋・湯の川・水車。1 種類につき音は 1 つだけ鳴らし、周りの出どころをまとめて大きさと左右を決める
 //   響き = 大浴場と洞窟風呂では、近い水の音 (直接の音) と別に、壁で返って満ちる音を重ねる。直接の音は離れると消え、響きはどこでもほぼ同じに残る。
 //          足音にも余韻を付け、天井からは滴が落ちる
+//   汽笛 = 試合が始まり、動けるようになった時に 1 回。船のどこにいても同じ大きさ。館内の曲と同じ旋律なので、吹き終わるまで曲は始めない
 //   曲   = 広場の櫓の祭囃子と、館内放送の静かな曲。どちらも出どころ (櫓・壁と柱のスピーカー) に近いほど大きくはっきり、
 //          離れるほど響きだけになる。壁や屋根を挟むとこもる。停電と会議の間は止む
 // 船の揺れやエンジンの唸りは、機関のある下の階でだけ聞こえる
@@ -32,6 +33,7 @@ internal static class SkySound
     private const float CaveVol = 0.75f, CaveFar = 4f;
     private const float Ease = 1.6f;                             // 響きの移り変わり (1/秒)
     private const float TailVol = 0.34f, TailRange = 9f;         // 足音の余韻
+    private const float HornVol = 0.42f, HornRing = 4.4f, HornWait = 30f; // 汽笛の大きさ・余韻が引いて曲を始めてよくなるまでの秒・イントロの始まりと終わりを待つ上限
     private const int Shots = 6;
 
     private sealed class Loop
@@ -82,6 +84,9 @@ internal static class SkySound
     private static float _water, _music, _split;
     private static int _tick;
     private static float _hushAt;
+    private static AudioSource _horn;
+    private static bool _hornDone, _introSeen;
+    private static float _hornEnd, _hornBy;
     private static readonly List<AudioSource> Hushed = new();
 
     // Q <音> <x> <y> <強さ>
@@ -156,6 +161,7 @@ internal static class SkySound
         _host.transform.SetParent(root.transform, false);
         foreach (var l in Loops) if (l.At.Count > 0) Preload.Sound(l.Clip);
         foreach (var l in new[] { Matsuri, Shirabe, MatsuriH, ShirabeH, Dome, Cave }) Preload.Sound(l.Clip);
+        Preload.Sound("ath_kiteki");
         for (int i = 0; i < Shots; i++)
         {
             var s = Shot[i] = _host.AddComponent<AudioSource>();
@@ -163,6 +169,7 @@ internal static class SkySound
             s.spatialBlend = 0f;
         }
         _dripAt = Time.time + 3f;
+        _hornBy = Time.time + HornWait;
     }
 
     // Athanasios.Tick から。inside = 家の中・below = 下の階・spa = 温泉テーマパーク
@@ -175,7 +182,8 @@ internal static class SkySound
         float step = Time.fixedDeltaTime * StepEvery;
         bool meeting = MeetingHud.Instance || ExileController.Instance;
         _water = Toward(_water, meeting ? 0f : 1f, step);
-        _music = Toward(_music, meeting || SkyDark.On ? 0f : 1f, step);
+        bool horn = Horn(lp, meeting);
+        _music = Toward(_music, meeting || horn || SkyDark.On ? 0f : 1f, step);
         Turn(SkyDark.Tape);
         Vector2 ear = Watch.Ear(lp);
         // 響きのある所。洞窟は屋根が開く家と同じ仕組みなので、家より先に見る
@@ -232,6 +240,41 @@ internal static class SkySound
             if (dx * dx + dy * dy < c.Range * c.Range)
                 Hearing.At(c.Clip + "_" + (1 + (int)(FxMath.Value * 0.999f * c.Count)), c.X, c.Y, c.Range, c.Vol, pitch: FxMath.Range(0.96f, 1.04f));
         }
+    }
+
+    // 出航の汽笛。戻り値 = 曲を待たせる間 (イントロの前と間・吹き終わるまで)。途中で会議になったら止める
+    private static bool Horn(PlayerControl lp, bool meeting)
+    {
+        if (!_hornDone)
+        {
+            // 練習にはイントロが無い。途中から入り直した人には鳴らさない
+            bool practice = AmongUsClient.Instance && AmongUsClient.Instance.NetworkMode == NetworkModes.FreePlay;
+            // 終わりは「動けるようになった」で見る。IntroCutscene.Instance と操作のボタンは、イントロの頭ではまだ当てにならない
+            bool sailing = lp.CanMove && (practice || Spectate.IntroStarted);
+            if (meeting) return false;
+            if (Spectate.IntroStarted && !_introSeen) { _introSeen = true; _hornBy = Time.time + HornWait; }
+            if (!sailing)
+            {
+                bool late = Time.time >= _hornBy;
+                if (late && _introSeen) _hornDone = true; // 動けないまま時間が過ぎた。間の抜けた頃には鳴らさない
+                return !late;
+            }
+            _hornDone = true;
+            var clip = Hearing.Clip("ath_kiteki");
+            if (!clip) return false;
+            _horn = _host.AddComponent<AudioSource>();
+            _horn.playOnAwake = false;
+            _horn.spatialBlend = 0f;
+            _horn.clip = clip;
+            _horn.volume = HornVol * AmongUs.Data.DataManager.Settings.Audio.SfxVolume;
+            _horn.Play();
+            _hornEnd = Time.time + HornRing;
+        }
+        if (Time.time >= _hornEnd) return false;
+        if (!meeting) return true;
+        if (_horn) _horn.Stop();
+        _hornEnd = 0f;
+        return false;
     }
 
     // 四角の並びへの近さ (中 = 1・far 離れると 0)
@@ -427,7 +470,9 @@ internal static class SkySound
         Groups.Clear();
         Floors.Clear();
         Calls.Clear();
-        _water = _music = _split = 0f;
+        _water = _music = _split = _hornEnd = 0f;
+        _horn = null;
+        _hornDone = _introSeen = false;
         _turn = 100;
     }
 
@@ -441,7 +486,7 @@ internal static class SkySound
 
     internal static string Describe()
     {
-        var sb = new System.Text.StringBuilder($"floors={Floors.Count} hushed={Hushed.Count} music={_music:0.00} water={_water:0.00}");
+        var sb = new System.Text.StringBuilder($"floors={Floors.Count} hushed={Hushed.Count} horn={(_hornDone ? _horn && _horn.isPlaying ? "playing" : "done" : "armed")} music={_music:0.00} water={_water:0.00}");
         foreach (var l in Loops) if (l.At.Count > 0) sb.Append($" {l.Clip}={l.QVol}");
         int open = 0;
         foreach (var s in Speakers) if (s.Open > 0.6f) open++;

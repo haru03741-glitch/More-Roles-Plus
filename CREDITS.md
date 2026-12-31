@@ -115,7 +115,7 @@
 * **[Freesound](https://freesound.org/) の録音 (CC0)**  
   サムライと姿なき深淵の映像の効果音。サムライの刀の音 (上の項目の録音) に、Qat (刀を納める音)、funkymuskrat・chungkury・kibibu・d00121058 (刃と刃がぶつかる音)、KVV_Audio・Hano_van_Dalen (刃が擦れる音)、Robo9418・craigsmith (爆発と落ちる瓦礫・布が裂ける音・金属のきしみ)、Joshua_van_Zyl (布が裂ける音)、hnhnh (炎) の録音を切り出して重ねています
 * **[Freesound](https://freesound.org/) の録音 (CC0)**  
-  飛行船アサナシオス号の水音と足音。Nox_Sound・Brikaro・craigsmith (滝)、bassimat・guanescape・craigsmith (噴き上がる湯)、Peter_Hopes (注ぐ湯)、kyles・lolamadeus (湯の川)、hoshisato (水車)、PappaBert (桶)、Romeo_Kaleikau (鹿威し)、doctorphil・RutgerMuller・xkeril・Bia12・TheSpiderWriter・lolamadeus (板・畳・石・玉石・絨毯の足音)、ryansitz (湯の中を歩く音) の録音を切り出して重ねています
+  飛行船アサナシオス号の水音・足音・汽笛。nathanvladimirovic・bone666138 (フェリーの汽笛)、SamsterBirdies (霧笛)、Fercraft64 (機関車の警笛)、Nox_Sound・Brikaro・craigsmith (滝)、bassimat・guanescape・craigsmith (噴き上がる湯)、Peter_Hopes (注ぐ湯)、kyles・lolamadeus (湯の川)、hoshisato (水車)、PappaBert (桶)、Romeo_Kaleikau (鹿威し)、doctorphil・RutgerMuller・xkeril・Bia12・TheSpiderWriter・lolamadeus (板・畳・石・玉石・絨毯の足音)、ryansitz (湯の中を歩く音) の録音を切り出して重ねています
 * **[Freesound](https://freesound.org/) の録音 (CC0)**  
   飛行船アサナシオス号の停電の音。kyles (大きな開閉器・変圧器の唸り)、robotjay (古い電話のベル)、felix.blume (柱時計) の録音を切り出して響きを付けています
 * **[Freesound](https://freesound.org/) の録音 (CC0)**  
