@@ -80,6 +80,7 @@ internal static class Perf
             {
                 try
                 {
+                    Boot.Lightweight.Hold(true);
                     // Android の libunity には vSyncCount の読みが無い (ICall 照合)。端末は targetFrameRate だけ外す
 #if !ANDROID
                     _vsync = UnityEngine.QualitySettings.vSyncCount;
@@ -184,6 +185,7 @@ internal static class Perf
                 UnityEngine.QualitySettings.vSyncCount = _vsync;
 #endif
                 UnityEngine.Application.targetFrameRate = _target;
+                Boot.Lightweight.Hold(false);
             }
             catch { }
         }

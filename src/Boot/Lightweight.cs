@@ -16,8 +16,21 @@ internal static class Lightweight
     public const int Cap = 30;
     internal static ConfigEntry<bool> SaveCpu, TrimMemory;
 
-    private static int _saved = -1;
-    internal static bool Capped => _saved >= 0; // 裏の窓なので 30fps に落としている間
+    private const int StepMs = 200; // 前の窓を調べる間隔 (毎フレーム調べると、そのたびに Windows への問い合わせとごみが出る)
+
+    private static int _savedRate, _savedVSync;
+    internal static bool Capped { get; private set; } // 裏の窓なので 30fps に落としている間
+    private static long _nextStep;
+    private static bool _held;
+
+    // 計測などでフレームの上限を外している間は落とさない (落としていれば先に元へ戻す)
+    internal static void Hold(bool on)
+    {
+        _held = on;
+#if !ANDROID
+        if (on) SetCap(false);
+#endif
+    }
     private static float _dueAt = -1, _unfocusedSince = -1;
     private static bool _wasInMatch, _bootTrimmed, _bgTrimmed;
 
@@ -25,22 +38,15 @@ internal static class Lightweight
 
     private static void Tick()
     {
-        if (OperatingSystem.IsAndroid()) return;
+#if !ANDROID
+        long ms = Environment.TickCount64;
+        if (ms < _nextStep) return;
+        _nextStep = ms + StepMs;
         bool focused = Zoom.GameWindowInFront();
         float now = Time.realtimeSinceStartup;
 
-        // 裏では 30fps
-        bool want = SaveCpu != null && SaveCpu.Value && !focused;
-        if (want && _saved < 0)
-        {
-            int cur = Application.targetFrameRate;
-            if (cur <= 0 || cur > Cap) { _saved = cur; Application.targetFrameRate = Cap; }
-        }
-        else if (!want && _saved >= 0)
-        {
-            if (Application.targetFrameRate == Cap) Application.targetFrameRate = _saved;
-            _saved = -1;
-        }
+        // 裏では 30fps (録画中は、録画まで 30fps になるので落とさない)
+        SetCap(SaveCpu != null && SaveCpu.Value && !focused && !_held && !Menu.Recorder.Active);
 
         // 使っていないメモリを返す
         if (TrimMemory == null || !TrimMemory.Value) return;
@@ -58,7 +64,38 @@ internal static class Lightweight
         _dueAt = -1;
         if (inMatch) return;
         Trim();
+#endif
     }
+
+#if !ANDROID
+    private static void SetCap(bool want)
+    {
+        if (want)
+        {
+            int cur = Application.targetFrameRate; // -1 = 上限なし
+            if (cur <= 0 || cur > Cap)
+            {
+                _savedRate = cur;
+                if (!Capped) _savedVSync = 0;
+                Capped = true;
+                Application.targetFrameRate = Cap;
+            }
+            // 垂直同期が ON だと targetFrameRate は無視される
+            int sync = QualitySettings.vSyncCount;
+            if (Capped && sync > 0)
+            {
+                _savedVSync = sync;
+                QualitySettings.vSyncCount = 0;
+            }
+        }
+        else if (Capped)
+        {
+            Capped = false;
+            if (Application.targetFrameRate == Cap) Application.targetFrameRate = _savedRate;
+            if (_savedVSync > 0 && QualitySettings.vSyncCount == 0) QualitySettings.vSyncCount = _savedVSync;
+        }
+    }
+#endif
 
     private static void Schedule(float now, float delay)
     {
