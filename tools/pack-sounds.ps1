@@ -9,7 +9,13 @@ if (-not (Test-Path $Native)) { Write-Host "pack-sounds: no native ($Native)"; e
 $src = Join-Path $root 'Resources\Sounds'
 $out = Join-Path $root 'build\sounds'
 New-Item -ItemType Directory -Force $out | Out-Null
-$nativeTime = (Get-Item $Native).LastWriteTimeUtc
+# 詰め直すのは音の詰め方が変わった時だけ (部品の DLL は水や録画を直しても新しくなり、そのたびに全部詰め直すと 1 分半かかる)
+$codecTime = (@('native\src\sfx_codec.cpp', 'tools\opus-sources.txt') | ForEach-Object { (Get-Item (Join-Path $root $_)).LastWriteTimeUtc } | Measure-Object -Maximum).Maximum
+# 途中で止まると書きかけが新しい物として残るので、別の名前で書いてから置き換える
+function Write-Whole([string]$path, [byte[]]$bytes) {
+    [System.IO.File]::WriteAllBytes("$path.tmp", $bytes)
+    Move-Item -LiteralPath "$path.tmp" -Destination $path -Force
+}
 # 同じ PowerShell で 2 回読み込めないので、DLL の場所ごとに型の名前を変える
 $type = 'MrpSfxPack' + [Math]::Abs($Native.GetHashCode())
 Add-Type -TypeDefinition @"
@@ -24,7 +30,7 @@ $packed = 0; $kept = 0; $raw = 0; $small = 0
 foreach ($f in Get-ChildItem $src -Filter *.wav) {
     $dst = Join-Path $out ($f.BaseName + '.mrps')
     $raw += $f.Length
-    if ((Test-Path $dst) -and (Get-Item $dst).LastWriteTimeUtc -gt $f.LastWriteTimeUtc -and (Get-Item $dst).LastWriteTimeUtc -gt $nativeTime) {
+    if ((Test-Path $dst) -and (Get-Item $dst).LastWriteTimeUtc -gt $f.LastWriteTimeUtc -and (Get-Item $dst).LastWriteTimeUtc -gt $codecTime) {
         $kept++; $small += (Get-Item $dst).Length; continue
     }
     $b = [System.IO.File]::ReadAllBytes($f.FullName)
@@ -33,7 +39,7 @@ foreach ($f in Get-ChildItem $src -Filter *.wav) {
     if ($n -le 0) { Write-Host "pack-sounds: ERR $($f.Name) ($n)"; exit 1 }
     $o = New-Object byte[] $n
     [Array]::Copy($buf, $o, $n)
-    [System.IO.File]::WriteAllBytes($dst, $o)
+    Write-Whole $dst $o
     $packed++; $small += $n
 }
 # 3D の模型 (Resources/Flight/*.mrpm) は gzip にして build/flight へ (ModelBank が読む時に戻す)
@@ -50,7 +56,7 @@ foreach ($f in Get-ChildItem $fsrc -Filter *.mrpm) {
         $b = [System.IO.File]::ReadAllBytes($f.FullName)
         $gz.Write($b, 0, $b.Length)
         $gz.Close()
-        [System.IO.File]::WriteAllBytes($dst, $ms.ToArray())
+        Write-Whole $dst $ms.ToArray()
     }
     $fsmall += (Get-Item $dst).Length
 }
