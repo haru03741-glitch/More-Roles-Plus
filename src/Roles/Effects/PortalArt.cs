@@ -150,8 +150,7 @@ internal static class PortalArt
         if (h == null || h.Closing >= 0f) return;
         h.Closing = Time.time;
         Pulse(h.X, h.Y, 1.5f);
-        BreakNoise.PlayAt("noise_hit_metal", h.X, h.Y, 9f, 5f, 1f, FxMath.Range(0.85f, 0.95f));
-        BreakNoise.PlayAt("noise_portal_close", h.X, h.Y, 9f, 5f, 0.9f, FxMath.Range(0.75f, 0.85f));
+        BreakNoise.PlayAt("noise_portal_break", h.X, h.Y, 9f, 5f, 1f, FxMath.Range(0.95f, 1.05f));
     }
 
     // 装置がハンマーで叩かれた (まだ壊れていない): 光が揺らぎ、金属の音
@@ -159,7 +158,7 @@ internal static class PortalArt
     {
         if (h == null || h.Closing >= 0f) return;
         Pulse(h.X, h.Y, 0.8f);
-        BreakNoise.PlayAt("noise_hit_metal", h.X, h.Y + MachineRise, 9f, 5f, 0.8f, FxMath.Range(1.05f, 1.15f));
+        BreakNoise.PlayAt("noise_portal_crack", h.X, h.Y + MachineRise, 9f, 5f, 0.8f, FxMath.Range(0.95f, 1.05f));
     }
 
     // 演出なしですぐ消す (役職が外れた時)
