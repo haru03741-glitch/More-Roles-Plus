@@ -219,6 +219,19 @@ internal static class SkyMap
         return true;
     }
 
+    // 設計図に載せる部屋の名前 (世界の座標の範囲の中・木戸の向こうは除く)
+    internal static void NamesIn(float l, float b, float r, float t, List<(TextMeshPro Label, float X, float Y)> into)
+    {
+        into.Clear();
+        if (!On) return;
+        foreach (var q in Rooms)
+        {
+            float dy = q.Floor == 'A' ? _upper : _lower, x = q.NameX, y = q.NameY + dy;
+            if (!q.Label || q.Title || x < l || x > r || y < b || y > t || SkyGates.IsClosed((q.X0 + q.X1) * 0.5f, (q.Y0 + q.Y1) * 0.5f + dy)) continue;
+            into.Add((q.Label, x, y));
+        }
+    }
+
     // 設計図を重ねている間は、この地図を隠す
     internal static void Visible(bool on) { if (_layer) _layer.SetActive(on); }
 
@@ -234,7 +247,9 @@ internal static class SkyMap
         bool sabotage = opts != null && opts.Mode == MapOptions.Modes.Sabotage;
         Look(sabotage || _stacked ? Stack : _own, true, !sabotage);
         Tint();
-        Visible(!ArchitectPlan.IsOpen); // 初めて開いた時は、設計図の方が先に出ている
+        if (!ArchitectPlan.IsOpen) return;
+        Visible(false); // 初めて開いた時は、設計図の方が先に出ている
+        ArchitectPlan.DeckNames();
     }
 
     private static void Build(MapBehaviour map)

@@ -62,7 +62,7 @@ internal static class SkyEntry
         ButtonIcons.DropWarm();
         if (alone) _dummiesUntil = 250;
         else
-            // 全員の端末で同じ順に円卓の周りへ並べる (本編の始まりと同じ並べ方・位置は送らない)
+            // 全員の端末で同じ順に櫓広場へ並べる (本編の始まりと同じ並べ方・位置は送らない)
             foreach (var p in PlayerControl.AllPlayerControls)
                 if (p && p.Data != null) ship.SpawnPlayer(p, GameData.Instance.PlayerCount, true);
         Plugin.Logger.LogInfo($"[SkyEntry] opened in {System.Environment.TickCount64 - t}ms players={PlayerControl.AllPlayerControls.Count}");

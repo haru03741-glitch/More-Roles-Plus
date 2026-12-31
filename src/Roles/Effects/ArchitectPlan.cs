@@ -20,6 +20,7 @@ internal static class ArchitectPlan
 
     private const float FloorZ = -0.05f;      // 地図の絵のすぐ手前 (部屋の名前・自分の印より奥)
     private const float WaterZ = -0.06f;      // 床の水 (床の絵のすぐ手前)
+    private const float NameZ = -0.08f;       // 部屋の名前 (床と水の手前・影の奥)
     private const float ShadeZ = -0.9f;       // 本編の自分の印 (-1) のすぐ奥
     private const float WallBand = 2f;        // 歩ける所の周りの壁をこの幅だけ紺で塗る (部屋の間の厚い壁も埋まる。その外は本編の地図の絵のまま)
     private const int ShadeEvery = 2;         // 影の位置を書き直す間隔 (FixedUpdate の回数)
@@ -215,6 +216,32 @@ internal static class ArchitectPlan
         ShowShipMap(false);
     }
 
+    private static GameObject _deckNames;
+    private static readonly List<(TMPro.TextMeshPro Label, float X, float Y)> NameBuf = new();
+
+    // 飛行船の設計図に、映している階の部屋の名前を載せる (飛行船の地図の名札を写す。地図ができていなければ、できた時にもう一度呼ばれる)
+    internal static void DeckNames()
+    {
+        if (_deckNames) Object.Destroy(_deckNames);
+        _deckNames = null;
+        if (!_deck || !_layer) return;
+        Maps.SkyMap.NamesIn(_hallOrg.x, _hallOrg.y, _hallOrg.x + _hallW / HallPpu, _hallOrg.y + _hallH / HallPpu, NameBuf);
+        if (NameBuf.Count == 0) return;
+        _deckNames = new GameObject("names") { layer = _layer.layer };
+        var root = _deckNames.transform;
+        root.SetParent(_layer.transform, false);
+        var own = root.lossyScale;
+        foreach (var (label, x, y) in NameBuf)
+        {
+            var from = label.transform.lossyScale;
+            var t = Object.Instantiate(label, root);
+            t.gameObject.SetActive(true);
+            t.alpha = 0.9f;
+            t.transform.localScale = FxMath.V3(from.x / own.x, from.y / own.y, 1f);
+            t.transform.localPosition = FxMath.V3(MapX(x), MapY(y), NameZ);
+        }
+    }
+
     private static Annex.Venue _hallVenue;
     private static int _hallRoom;
 
@@ -314,6 +341,7 @@ internal static class ArchitectPlan
         }
         _layer.SetActive(true);
         _open = true;
+        DeckNames();
         _opens++;
         _tick = 0;
         var lp = PlayerControl.LocalPlayer;

@@ -6,7 +6,7 @@ using UnityEngine;
 namespace MoreRolesPlus.Maps;
 
 // 飛行船アサナシオス号の会議。緊急ボタンの代わりに半鐘を 5 か所へ置き (どこで鳴らしても同じ会議)、
-// 試合の始めと会議の後に人が並ぶ所を大広間の円卓の周りへ移す。
+// 試合の始めと会議の後に人が並ぶ所を、どの通りも見渡せる櫓広場へ移す (覚える起点を 1 つにする)。
 // 本編の緊急ボタンの台と同じ部品なので、残り回数・サボタージュ中は押せない決まり・機器の設定は元の船と同じに働く。
 // 鐘の窓と会議の知らせの絵と音は SkyBell
 internal static class SkyMeeting
@@ -40,11 +40,14 @@ internal static class SkyMeeting
     private static ShipStatus _ship;
     private static bool _moved;
     private static Vector2 _initial, _meeting, _meeting2;
-    private static float _radius, _x, _y, _ring;
+    private static float _radius, _x, _y, _ring, _homeX, _homeY, _homeRing;
     private static int _bells;
 
     // b <円卓の真ん中の x> <y> <人が並ぶ輪の半径>
     internal static void Set(float x, float y, float ring) { _x = x; _y = y; _ring = ring; }
+
+    // h <試合の始めと会議の後に人が並ぶ輪の真ん中の x> <y> <半径>
+    internal static void SetHome(float x, float y, float ring) { _homeX = x; _homeY = y; _homeRing = ring; }
 
     // 今の船の緊急ボタンが半鐘か
     internal static bool On => _bells > 0 && Athanasios.On;
@@ -60,8 +63,8 @@ internal static class SkyMeeting
             _meeting = ship.MeetingSpawnCenter;
             _meeting2 = ship.MeetingSpawnCenter2;
             _radius = ship.SpawnRadius;
-            ship.InitialSpawnCenter = ship.MeetingSpawnCenter = ship.MeetingSpawnCenter2 = FxMath.V2(_x, _y);
-            ship.SpawnRadius = _ring;
+            ship.InitialSpawnCenter = ship.MeetingSpawnCenter = ship.MeetingSpawnCenter2 = FxMath.V2(_homeX, _homeY);
+            ship.SpawnRadius = _homeRing;
         }
 
         SystemConsole src = null;

@@ -153,6 +153,7 @@ internal static class Athanasios
                 case "E": if (!park) SkyLadders.Add(F(a[2]), F(a[3]), F(a[4]), F(a[5]), F(a[6])); break;
                 case "P": if (!park) _spawn = FxMath.V2(F(a[1]), F(a[2])); break;
                 case "b": if (!park) SkyMeeting.Set(F(a[1]), F(a[2]), F(a[3])); break;
+                case "h": if (!park) { SkyMeeting.SetHome(F(a[1]), F(a[2]), F(a[3])); _spawn = FxMath.V2(F(a[1]), F(a[2]) + F(a[3])); } break;
                 case "Z": Terraces.AddBand(_root, int.Parse(a[1], CultureInfo.InvariantCulture), F(a[2]), F(a[3]), F(a[4]), F(a[5]), F(a[6])); break;
                 case "z": Terraces.AddStage(F(a[1]), F(a[2]), F(a[3]), F(a[4])); break;
                 case "s": SkyBath.AddSpray(F(a[1]), F(a[2]), F(a[3])); break;
