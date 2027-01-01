@@ -153,6 +153,7 @@ internal static partial class FireSim
         try
         {
             if (r.Kind != DamageKind.Ignite && r.Kind != DamageKind.Spill && r.Kind != DamageKind.Explosion) return;
+            if (Ground.Sky) return; // 飛行船ではまだ燃えない (爆発の熱も入れない): 火の升は隠れている元の船の部屋と壁から作るので、船の壁を抜けて燃え広がる
             int tick = GameClock.Expand(r.Tick);
             if (!Begin(tick)) return;
             var p = new Pending

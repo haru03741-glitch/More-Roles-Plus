@@ -60,7 +60,26 @@ public sealed class Pusher : RoleBase
             (new Vector2(16.5f, 13.49f), 1.3f, new Vector2(16.8f, 13.6f), Dir.Left),
             (new Vector2(6.8f, -0.14f), 0.75f, new Vector2(6.8f, -0.14f), Dir.Left),
             (new Vector2(5.85f, 1.19f), 0.75f, new Vector2(5.85f, 1.19f), Dir.Left) } },
+        // アサナシオス号: 大階段 4 つの上の広間と、温泉の崖に張り出した舞台 3 つ。下に床があるので、落ちた人は SkyLands の所に倒れて残る
+        { SkyMap, new[] {
+            (new Vector2(-26.55f, 18.45f), 1f, new Vector2(-26.55f, 18.85f), Dir.Down),
+            (new Vector2(-5.55f, 15.05f), 1f, new Vector2(-5.55f, 15.45f), Dir.Down),
+            (new Vector2(11.65f, 30.25f), 1f, new Vector2(11.65f, 30.65f), Dir.Down),
+            (new Vector2(19.45f, 30.25f), 1f, new Vector2(19.45f, 30.65f), Dir.Down),
+            (new Vector2(26.95f, 43.75f), 1.1f, new Vector2(26.95f, 44.35f), Dir.Down),
+            (new Vector2(42.3f, 32.6f), 1.2f, new Vector2(42.1f, 33.1f), Dir.Down),
+            (new Vector2(37.3f, 19.65f), 0.95f, new Vector2(37.3f, 20.2f), Dir.Down) } },
     };
+    private const byte SkyMap = Rules.MapRules.Sky;
+
+    // 上と同じ順の、落ちた先の床 (階段の踊り場・舞台の下の段)
+    private static readonly Vector2[] SkyLands =
+    {
+        new(-26.55f, 13f), new(-5.55f, 9.6f), new(11.65f, 24.8f), new(19.45f, 24.8f), new(26.95f, 40.6f), new(42.1f, 29.5f), new(37.3f, 16.9f),
+    };
+
+    // 落ちた先に床がある所なら、その点 (死体が残る)
+    private static Vector2? LandOf(int spot) => spot >= 0 && MapId == SkyMap ? SkyLands[spot] : null;
 
     public override void OnAssigned()
     {
@@ -135,8 +154,7 @@ public sealed class Pusher : RoleBase
     internal static bool CanStand(Vector2 at) => Terrain.StandSpot.Roomy(at, Terrain.StandSpot.Body);
 
     // 船をスケルドへ替えている間は、スケルドの突き落とせる所
-    // (飛行船の土台はスケルドだが、部屋が違うので突き落とせる所は無い。はしごは使える)
-    private static byte MapId => Flight.ShipSwap.Swapped ? (byte)0 : Maps.Athanasios.On ? (byte)255 : GameManager.Instance ? GameManager.Instance.LogicOptions.MapId : (byte)255;
+    private static byte MapId => Flight.ShipSwap.Swapped ? (byte)0 : Maps.Athanasios.On ? SkyMap : GameManager.Instance ? GameManager.Instance.LogicOptions.MapId : (byte)255;
 
     // 船を左右反転している時は、場所を鏡に映して左右の向きを入れ替える (突き落とす時だけ呼ぶ)
     private static (Vector2 push, Dir dir) Spot(int i)
@@ -158,7 +176,7 @@ public sealed class Pusher : RoleBase
         {
             var s = list[i];
             float dx = (flip ? MapFlip.Mirror(s.at.x) : s.at.x) - px, dy = s.at.y - py;
-            if (dx * dx + dy * dy <= s.r * s.r) return i;
+            if (dx * dx + dy * dy <= s.r * s.r) return LandOf(i) is { } land && (Maps.SkyGates.Shut(s.at.x, s.at.y) || Maps.SkyGates.Shut(land.x, land.y)) ? -1 : i; // 落ちた先も開いている時だけ
         }
         return -1;
     }
@@ -211,7 +229,7 @@ public sealed class Pusher : RoleBase
         if (m.spot < 0 && !ladder) return;
         if (user.AmOwner) user.SetKillTimer(GameOptionsManager.Instance.CurrentGameOptions.GetFloat(AmongUs.GameOptions.FloatOptionNames.KillCooldown));
         Dev.DummyBrain.HoldKill(user);
-        Vector2? bottom = ladder ? (Vector2)ladder.Destination.transform.position + new Vector2(0.15f, 0.2f) : null;
+        Vector2? bottom = ladder ? (Vector2)ladder.Destination.transform.position + new Vector2(0.15f, 0.2f) : LandOf(m.spot);
         if (m.blocked)
         {
             // はしごの下に台や瓦礫が置かれていたら、その近くの空いた所へ降りる
@@ -224,7 +242,7 @@ public sealed class Pusher : RoleBase
         if (user.AmOwner && CanStand(at)) Net.Teleport.Self(at);
         Fall(target, at, dir, bottom);
         if (!AmongUsClient.Instance.AmHost || !PortKit.Alive(user) || !PortKit.Alive(target)) return;
-        if (ladder)
+        if (bottom != null)
         {
             PortKit.HostKillAsked(user, target, PortKit.Harm.Blunt); // 守りは Push で確かめ済み
             BodyCall.Send((target.PlayerId, bottom.Value));
@@ -237,7 +255,7 @@ public sealed class Pusher : RoleBase
         (w, m) => { w.Write(m.id); w.Write(m.at.x); w.Write(m.at.y); }, r => (r.ReadByte(), new Vector2(r.ReadSingle(), r.ReadSingle())),
         (_, m) => MoveBody(m.id, m.at));
 
-    // 死体ができるのを少し待ってから、はしごの下へ置く
+    // 死体ができるのを少し待ってから、落ちた先 (はしごの下など) へ置く
     private static void MoveBody(byte id, Vector2 at)
     {
         PortKit.After(0.3f, () =>

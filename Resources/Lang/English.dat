@@ -1627,9 +1627,9 @@ RocketLauncher.CanUseNormalKill: Can kill normally
 # ── 突き落と師 (Pusher) ──
 Pusher.Name: Pusher
 Pusher.Blurb: Watch your step
-Pusher.Summary: An impostor who pushes people standing at the ship's edges or atop ladders (Skeld, Polus, Airship, Fungle). When the hull is breached, they can shove people into the hole or tear the foam off a sealed one.
+Pusher.Summary: An impostor who pushes people standing at the ship's edges or atop ladders (Skeld, Polus, Airship, Fungle, Athanasios). When the hull is breached, they can shove people into the hole or tear the foam off a sealed one.
 Pusher.Push: Push
-Pusher.Push.Help: Pushes a crewmate standing at a ship edge (fixed spots). They fall and leave no body. Pushing someone atop a ladder leaves their body at the bottom.
+Pusher.Push.Help: Pushes a crewmate standing at a ship edge (fixed spots). They fall and leave no body. Pushing someone atop a ladder leaves their body at the bottom. On Athanasios, you can push people from the top of the grand stairs or off the hot spring decks; their body stays where they land.
 Pusher.Push.Short: Push someone off an edge
 Pusher.Cooldown: Push cooldown
 Pusher.Shove: Shove
