@@ -58,7 +58,7 @@ internal static class SkyEntry
         bool alone = AmongUsClient.Instance.NetworkMode == NetworkModes.FreePlay;
         long t = System.Environment.TickCount64;
         if (!Athanasios.Open(place: alone)) return;
-        Freeplay = false;
+        Freeplay = _held = false;
         ButtonIcons.DropWarm();
         if (alone) _dummiesUntil = 250;
         else
@@ -68,12 +68,13 @@ internal static class SkyEntry
         Plugin.Logger.LogInfo($"[SkyEntry] opened in {System.Environment.TickCount64 - t}ms players={PlayerControl.AllPlayerControls.Count}");
     }
 
-    // ---- 開始の数えの間に、大きな絵を 1 枚ずつ先に読む ----
-    // 全部を船ができた時に読むと、そこで数秒止まる (実測 4〜8 秒・混んだ機械では 20 秒を超えた)
+    // ---- 開始の数えの間に、大きな絵を先に用意する ----
+    // 展開と圧縮は裏の作業 (PackedArt)。ここでは出来た物から、1 フレームに少しずつ GPU へ渡す
 
-    private const int WarmEvery = 2;
+    private const double WarmMs = 2.0;
     private static List<(string Name, float Ppu, string Ext)> _arts;
     private static int _warmAt;
+    private static bool _asked, _held; // この数えで頼んだ・まだ捨てていない分があるかもしれない
 
     private static void TickWarm()
     {
@@ -82,15 +83,32 @@ internal static class SkyEntry
         if (!counting)
         {
             _warmAt = 0;
+            _asked = false;
             // 選び直した・部屋を出た (数えを取りやめただけなら、次のために持っておく)
-            if (ButtonIcons.WarmCount > 0 && !(Wanted && AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.NotJoined)) ButtonIcons.DropWarm();
+            if (_held && !(Wanted && AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.NotJoined)) { _held = false; ButtonIcons.DropWarm(); }
             return;
         }
         _arts ??= Athanasios.BigArts();
-        int i = _warmAt++ / WarmEvery;
-        if (_warmAt % WarmEvery != 0 || i >= _arts.Count) return;
-        var (name, ppu, ext) = _arts[i];
-        ButtonIcons.Warm("MapArt", name, ppu, FxMath.V2(0f, 0f), ext);
+        if (!_asked)
+        {
+            _asked = _held = true;
+            var all = new List<string>();
+            foreach (var (name, _, ext) in _arts)
+            {
+                string res = ButtonIcons.Res("MapArt", name, ext);
+                if (!ButtonIcons.IsWarm(res)) all.Add(res);
+            }
+            PackedArt.Start(all);
+        }
+        long until = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(WarmMs * 0.001 * System.Diagnostics.Stopwatch.Frequency);
+        while (_warmAt < _arts.Count)
+        {
+            var (name, ppu, ext) = _arts[_warmAt];
+            if (!PackedArt.Done(ButtonIcons.Res("MapArt", name, ext))) return;
+            ButtonIcons.Warm("MapArt", name, ppu, FxMath.V2(0f, 0f), ext);
+            _warmAt++;
+            if (System.Diagnostics.Stopwatch.GetTimestamp() >= until) return;
+        }
     }
 
     // フリープレイのダミーは元の船の部屋に立っているので、アドミンとカメラに映る所へ移す

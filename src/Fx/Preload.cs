@@ -60,6 +60,14 @@ internal static unsafe class Preload
         if (!PortSound.Cached(name)) Add(PortSound.PackedRes(name), true, () => PortSound.Get(name));
     }
 
+    // まだ受け取っていない音のうち、名前がこの頭で始まる物をやめる (展開した中身は Tick が捨てる)
+    internal static void CancelSounds(string head)
+    {
+        string res = PortSound.PackedRes(head);
+        res = res.Substring(0, res.LastIndexOf('.'));
+        foreach (var it in Uses) if (it.Sound && it.Res.StartsWith(res, StringComparison.Ordinal)) it.Use = static () => { };
+    }
+
     // 展開の要らない準備 (主スレッドの仕事) を、同じ列に 1 フレームに 1 つずつ並べる
     internal static void Step(Action use, Func<bool> when = null) => Uses.Enqueue(new Item { State = 2, Use = use, When = when });
 
@@ -122,10 +130,11 @@ internal static unsafe class Preload
             if (!sound) made = (IntPtr)_decode(p, b.Length, &w, &h);
             else
             {
-                w = MrpNative.SfxInfo(p, b.Length, &h);
+                int rate = PortSound.RateOf(res);
+                w = MrpNative.SfxInfo(p, b.Length, &h) / (PortSound.FullRate / rate);
                 if (w <= 0 || h < 1) return default;
                 var o = (float*)NativeMemory.Alloc((nuint)w * (nuint)h, sizeof(float));
-                w = MrpNative.SfxUnpack(p, b.Length, o, w);
+                w = MrpNative.SfxUnpack(p, b.Length, o, w, rate);
                 if (w <= 0) { NativeMemory.Free(o); return default; }
                 made = (IntPtr)o;
             }

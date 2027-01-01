@@ -41,6 +41,7 @@ internal static class SkyDark
     private static float _clear = 1f, _sfx = 1f, _viewX = 5.4f, _viewY = 3f; // 見通しの残し方・効果音の大きさ・画面の半分の広さ (5 回に 1 回だけ読む)
     private static readonly float[] Sent = new float[Near + 4];              // 前に渡した値 (変わった時だけ渡す)
 
+    private static readonly string[] Slow = { "ath_tei_unari", "ath_tei_denwa", "ath_tei_tokei" }; // 停電が始まってしばらくしてから鳴る音
     private static AudioSource _hum, _clock, _shot, _phone;
     private static float _phoneAt, _airAt, _airEnd, _air, _humVol, _clockVol, _tape = 1f, _phoneX = -20.6f, _phoneY = 23.1f;
 
@@ -132,7 +133,7 @@ internal static class SkyDark
         _clock = Make(true);
         _shot = Make(false);
         _phone = Make(false);
-        foreach (string n in new[] { "ath_tei_ochi", "ath_tei_unari", "ath_tei_denwa", "ath_tei_tokei" }) Preload.Sound(n);
+        Preload.Sound("ath_tei_ochi"); // 落ちた瞬間に要る。残りは最初の停電で読む (Switch)
     }
 
     // 自分のいる家の範囲と、屋根の開き具合 (Athanasios.Houses から)
@@ -190,6 +191,7 @@ internal static class SkyDark
         _dark = dark;
         _since = 0f;
         float now = SkyClock.Now;
+        if (dark) foreach (string n in Slow) Preload.Sound(n);
         if (!dark) { _air = 0f; return; }
         _sky = 0f;
         foreach (var w in Windows) { w.Now = w.Want = 0f; w.Next = now + WindowAt + FxMath.Range(0f, 14f); }

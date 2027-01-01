@@ -50,9 +50,12 @@ internal static class ButtonIcons
     // 使う前に読んでおいた大きな絵 (次の Decode が受け取る)。使わずに終わったら DropWarm で捨てる
     private static readonly Dictionary<string, Sprite> Warmed = new();
 
+    internal static string Res(string folder, string name, string ext) => $"MoreRolesPlus.Resources.{folder}.{name}.{ext}";
+    internal static bool IsWarm(string res) => Warmed.ContainsKey(res);
+
     internal static void Warm(string folder, string name, float pixelsPerUnit, Vector2 pivot, string ext)
     {
-        string res = $"MoreRolesPlus.Resources.{folder}.{name}.{ext}";
+        string res = Res(folder, name, ext);
         if (Warmed.ContainsKey(res)) return;
         var sp = Decode(folder, name, pixelsPerUnit, pivot, ext, true);
         if (sp) Warmed[res] = sp;
@@ -67,6 +70,7 @@ internal static class ButtonIcons
             Object.Destroy(sp);
         }
         Warmed.Clear();
+        Fx.PackedArt.Drop();
     }
 
     internal static int WarmCount => Warmed.Count;
@@ -79,6 +83,11 @@ internal static class ButtonIcons
         {
             if (warm && warm.pixelsPerUnit == pixelsPerUnit) return warm;
             if (warm) { Object.Destroy(warm.texture); Object.Destroy(warm); }
+        }
+        if (pack && !mips && Fx.PackedArt.Take(res) is { } packed)
+        {
+            packed.name = "MrpIcon_" + name;
+            return Whole(packed, name, pixelsPerUnit, pivot);
         }
         if (Fx.Preload.Take(res) is { } ready) return FromPixels(ready, name, pixelsPerUnit, pivot);
         using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(res);

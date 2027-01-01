@@ -84,7 +84,7 @@ internal static unsafe class MrpNative
     internal static delegate* unmanaged[Cdecl]<void*, int> RecClipState;
     internal static delegate* unmanaged[Cdecl]<void*, void> RecMark;
     internal static delegate* unmanaged[Cdecl]<byte*, int, int*, int> SfxInfo;
-    internal static delegate* unmanaged[Cdecl]<byte*, int, float*, int, int> SfxUnpack;
+    internal static delegate* unmanaged[Cdecl]<byte*, int, float*, int, int, int> SfxUnpack; // 最後 = 戻す細かさ (Hz)
     internal static delegate* unmanaged[Cdecl]<char*, int, int, int, int, int, int, void*> RecStart;
     internal static delegate* unmanaged[Cdecl]<void*, void*, int, void> RecTexture;
     internal static delegate* unmanaged[Cdecl]<void*> RecRenderEvent;
@@ -269,7 +269,7 @@ internal static unsafe class MrpNative
         RecClipState = (delegate* unmanaged[Cdecl]<void*, int>)NativeLibrary.GetExport(_lib, "mrp_rec_clip_state");
         RecMark = (delegate* unmanaged[Cdecl]<void*, void>)NativeLibrary.GetExport(_lib, "mrp_rec_mark");
         SfxInfo = (delegate* unmanaged[Cdecl]<byte*, int, int*, int>)NativeLibrary.GetExport(_lib, "mrp_sfx_info");
-        SfxUnpack = (delegate* unmanaged[Cdecl]<byte*, int, float*, int, int>)NativeLibrary.GetExport(_lib, "mrp_sfx_unpack");
+        SfxUnpack = (delegate* unmanaged[Cdecl]<byte*, int, float*, int, int, int>)NativeLibrary.GetExport(_lib, "mrp_sfx_unpack_at");
         RecStart = (delegate* unmanaged[Cdecl]<char*, int, int, int, int, int, int, void*>)NativeLibrary.GetExport(_lib, "mrp_rec_start");
         RecTexture = (delegate* unmanaged[Cdecl]<void*, void*, int, void>)NativeLibrary.GetExport(_lib, "mrp_rec_texture");
         RecRenderEvent = (delegate* unmanaged[Cdecl]<void*>)NativeLibrary.GetExport(_lib, "mrp_rec_render_event");

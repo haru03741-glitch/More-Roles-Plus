@@ -165,15 +165,18 @@ MRP_API int32_t mrp_sfx_info(const uint8_t* pack, int32_t len, int32_t* ch)
 }
 
 // 戻す。out = ch 本が交互に並んだ (点の数 × ch) の float。戻り = 書いた点の数 (1ch 分)。失敗は負
-MRP_API int32_t mrp_sfx_unpack(const uint8_t* pack, int32_t len, float* out, int32_t maxFrames)
+// rate = 戻す細かさ (48000・24000・16000・12000・8000)。高い音の無い長い音は、粗く戻すとメモリが減る
+MRP_API int32_t mrp_sfx_unpack_at(const uint8_t* pack, int32_t len, float* out, int32_t maxFrames, int32_t rate)
 {
     int32_t ch = 0;
     int32_t n = mrp_sfx_info(pack, len, &ch);
-    if (n <= 0 || !out || ch < 1 || ch > 2) return -1;
+    if (n <= 0 || !out || ch < 1 || ch > 2 || rate <= 0 || Rate % rate != 0) return -1;
     uint16_t look;
     memcpy(&look, pack + 6, 2);
+    n /= Rate / rate;
+    look = (uint16_t)(look / (Rate / rate));
     int err = 0;
-    OpusDecoder* d = opus_decoder_create(Rate, ch, &err);
+    OpusDecoder* d = opus_decoder_create(rate, ch, &err);
     if (err != OPUS_OK || !d) return -1;
     std::vector<float> tmp((size_t)Frame * 6 * ch);
     int at = 16, skip = look, got = 0;
@@ -201,3 +204,5 @@ MRP_API int32_t mrp_sfx_unpack(const uint8_t* pack, int32_t len, float* out, int
     opus_decoder_destroy(d);
     return got;
 }
+
+MRP_API int32_t mrp_sfx_unpack(const uint8_t* pack, int32_t len, float* out, int32_t maxFrames) { return mrp_sfx_unpack_at(pack, len, out, maxFrames, Rate); }

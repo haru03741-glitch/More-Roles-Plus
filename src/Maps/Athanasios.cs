@@ -47,6 +47,7 @@ internal static class Athanasios
     private static readonly List<Seam> Seams = new();
     private static readonly List<GameObject> Hidden = new();
     private static readonly List<Texture2D> Arts = new(); // 開いている間だけ持つ絵 (大きいので、閉じる時に捨てる)
+    private static readonly List<Sprite> Faces = new();
     private static GameObject _root;
     private static Material _mat;
     private static ShipStatus _ship;
@@ -76,8 +77,10 @@ internal static class Athanasios
         _mat = mat;
         _root = new GameObject("MrpAthanasios") { layer = ShipLayer };
         SkyOutside.Begin(_root);
+        if (!park) PrepareArts(); // 読む順に、少し先まで裏で作っておく
         Read(mat, park);
         SkyOutside.BuildSky(_root, mat);
+        PackedArt.Drop(); // 使わなかった分
         SkyBath.BuildSteam(New("Bath", ShipLayer), mat);
         SkySound.Begin(_root, ship);
         SkyClock.Begin(_root);
@@ -139,6 +142,8 @@ internal static class Athanasios
         Hidden.Clear();
         foreach (var tex in Arts) if (tex) UnityEngine.Object.Destroy(tex);
         Arts.Clear();
+        foreach (var face in Faces) if (face) UnityEngine.Object.Destroy(face);
+        Faces.Clear();
         Stairs.Clear();
         Seams.Clear();
         SkyWays.Clear();
@@ -223,8 +228,19 @@ internal static class Athanasios
         }
     }
 
-    // 組み立てる時に読む大きな絵の一覧 (名前・1 単位の画素・拡張子)。SkyEntry が先に読む
-    internal static List<(string Name, float Ppu, string Ext)> BigArts()
+    private static void PrepareArts()
+    {
+        var all = new List<string>();
+        foreach (var (name, _, ext) in BigArts(false))
+        {
+            string res = ButtonIcons.Res("MapArt", name, ext);
+            if (!ButtonIcons.IsWarm(res)) all.Add(res);
+        }
+        PackedArt.Start(all);
+    }
+
+    // 組み立てる時に読む大きな絵の一覧 (名前・1 単位の画素・拡張子)。SkyEntry が先に読む。bySize = 大きい順 (そうでなければ、組み立てる時に読む順)
+    internal static List<(string Name, float Ppu, string Ext)> BigArts(bool bySize = true)
     {
         var list = new List<(string, float, string)>();
         using Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("MoreRolesPlus.Resources.Annex.athanasios.txt");
@@ -238,6 +254,7 @@ internal static class Athanasios
             else if (a[0] == "M") list.Add(("ath_props_" + a[1], F(a[2]), "png"));
             else list.Add((a[1], F(a[8]), "png"));
         }
+        if (!bySize) return list;
         // 大きい物から (数えの間に終わらなくても、残るのは小さい物だけになる)
         var asm = Assembly.GetExecutingAssembly();
         var size = new Dictionary<string, long>();
@@ -255,6 +272,7 @@ internal static class Athanasios
     {
         var tex = s.texture;
         Arts.Add(tex);
+        Faces.Add(s);
         return tex;
     }
 

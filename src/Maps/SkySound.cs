@@ -35,6 +35,7 @@ internal static class SkySound
     private const float TailVol = 0.34f, TailRange = 9f;         // 足音の余韻
     private const float HornVol = 0.42f, HornRing = 4.4f, HornWait = 30f; // 汽笛の大きさ・余韻が引いて曲を始めてよくなるまでの秒・イントロの始まりと終わりを待つ上限
     private const int Shots = 6;
+    private const float KeepSec = 40f;                           // 聞こえなくなってから、展開した音を持っておく秒
 
     private sealed class Loop
     {
@@ -42,6 +43,9 @@ internal static class SkySound
         public float Vol, Range;
         public AudioSource Src;
         public int QVol = -1, QPan = 99;
+        public bool Asked;                        // 裏での展開を頼んである
+        public float QuietAt = -1f, LeftAt = -1f; // 聞こえなくなった時刻・音を手放した時刻
+        public float LeftSec;                     // 手放した時に鳴らしていた所
         public readonly List<Vector3> At = new(); // x, y, 強さ
     }
 
@@ -159,8 +163,6 @@ internal static class SkySound
         Hush();
         _host = new GameObject("Sound");
         _host.transform.SetParent(root.transform, false);
-        foreach (var l in Loops) if (l.At.Count > 0) Preload.Sound(l.Clip);
-        foreach (var l in new[] { Matsuri, Shirabe, MatsuriH, ShirabeH, Dome, Cave }) Preload.Sound(l.Clip);
         Preload.Sound("ath_kiteki");
         for (int i = 0; i < Shots; i++)
         {
@@ -411,8 +413,19 @@ internal static class SkySound
         int qv = (int)(vol * 256f + 0.5f), qp = (int)(pan * 16f);
         if (!l.Src)
         {
-            // 聞こえる所へ来てから鳴らし始める (長い曲の展開は裏で済ませておく)
-            if (qv == 0 || !PortSound.Cached(l.Clip)) return;
+            // 聞こえる所へ来てから裏で展開して、できたら鳴らし始める。長い音を全部持っておくと 60MB を超える
+            if (qv == 0)
+            {
+                // 展開している間に聞こえなくなった
+                if (l.Asked && PortSound.Cached(l.Clip)) { l.Asked = false; PortSound.Forget(l.Clip); }
+                return;
+            }
+            if (!PortSound.Cached(l.Clip))
+            {
+                if (!l.Asked) { l.Asked = true; Preload.Sound(l.Clip); }
+                return;
+            }
+            l.Asked = false;
             var clip = Hearing.Clip(l.Clip);
             if (!clip) return;
             var s = l.Src = _host.AddComponent<AudioSource>();
@@ -423,11 +436,16 @@ internal static class SkySound
             s.volume = 0f;
             if (System.Array.IndexOf(Music, l) >= 0) s.pitch = _turn / 100f;
             s.Play();
-            if (mate != null && mate.Src) s.timeSamples = mate.Src.timeSamples;
-            else if (Mate(l) is { } h && h.Src) s.timeSamples = h.Src.timeSamples;
+            if (mate != null && mate.Src) Align(s, mate.Src);
+            else if (Mate(l) is { } h && h.Src) Align(s, h.Src);
+            else if (l.LeftAt >= 0f && clip.length > 0f) s.time = (l.LeftSec + Time.time - l.LeftAt) % clip.length; // 聞こえない間も鳴り続けていた所から
+            l.LeftAt = -1f;
             l.QVol = 0;
             l.QPan = 99;
         }
+        if (qv > 0) l.QuietAt = -1f;
+        else if (l.QuietAt < 0f) l.QuietAt = Time.time;
+        else if (Time.time - l.QuietAt > KeepSec) { Leave(l); return; }
         if (qv != l.QVol)
         {
             if (l.QVol == 0 && !l.Src.isPlaying) l.Src.Play();
@@ -435,6 +453,24 @@ internal static class SkySound
             l.Src.volume = qv / 256f;
         }
         if (qp != l.QPan) { l.QPan = qp; l.Src.panStereo = qp / 16f; }
+    }
+
+    // 同じ曲の別の音と、鳴らしている所をそろえる (展開の細かさが違うので、点の数で換算する)
+    private static void Align(AudioSource s, AudioSource to) =>
+        s.timeSamples = (int)System.Math.Min((long)to.timeSamples * s.clip.frequency / to.clip.frequency, s.clip.samples - 1);
+
+    // しばらく聞こえない音を手放す
+    private static void Leave(Loop l)
+    {
+        l.LeftSec = l.Src.time;
+        l.LeftAt = Time.time;
+        l.Src.Stop();
+        Object.Destroy(l.Src);
+        l.Src = null;
+        l.QVol = -1;
+        l.QPan = 99;
+        l.QuietAt = -1f;
+        PortSound.Forget(l.Clip);
     }
 
     // 曲の回る速さ。直接の音と響きがずれないよう、4 つともそろえて変える
@@ -474,6 +510,7 @@ internal static class SkySound
         _horn = null;
         _hornDone = _introSeen = false;
         _turn = 100;
+        PortSound.ForgetAll("ath_"); // この船だけの音は、ほかのマップの間は持たない
     }
 
     private static void Drop(Loop l)
@@ -482,6 +519,8 @@ internal static class SkySound
         l.Src = null;
         l.QVol = -1;
         l.QPan = 99;
+        l.Asked = false;
+        l.QuietAt = l.LeftAt = -1f;
     }
 
     internal static string Describe()
@@ -490,7 +529,7 @@ internal static class SkySound
         foreach (var l in Loops) if (l.At.Count > 0) sb.Append($" {l.Clip}={l.QVol}");
         int open = 0;
         foreach (var s in Speakers) if (s.Open > 0.6f) open++;
-        string lag = Shirabe.Src && ShirabeH.Src ? (Shirabe.Src.timeSamples - ShirabeH.Src.timeSamples).ToString() : "-";
+        string lag = Shirabe.Src && ShirabeH.Src ? $"{(Shirabe.Src.time - ShirabeH.Src.time) * 1000f:0.0}ms" : "-";
         return sb.Append($" matsuri={Matsuri.QVol}/{MatsuriH.QVol} shirabe={Shirabe.QVol}/{ShirabeH.QVol} pan={Shirabe.QPan} lag={lag} speakers={open}/{Speakers.Count} dome={Dome.QVol} cave={Cave.QVol} roof={_roof:0.00} tails={_steps}").ToString();
     }
 }

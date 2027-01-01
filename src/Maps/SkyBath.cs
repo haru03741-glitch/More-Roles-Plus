@@ -42,6 +42,7 @@ internal static class SkyBath
     private static readonly List<Vector3> Sprays = new();
     private static readonly List<Vector2> Leaks = new();
     private static readonly List<Reel> Reels = new();
+    private static readonly Dictionary<string, Texture2D> Sheets = new();
     private static readonly Puff[] Steam = new Puff[Puffs];
     private static readonly System.Random Rng = new();
     private static Material _wade, _cover;
@@ -170,15 +171,19 @@ internal static class SkyBath
     internal static void AddReel(GameObject root, string[] a, Func<string, float> num, Material mat)
     {
         float ppu = num(a[8]);
-        var sheet = ButtonIcons.Decode("MapArt", a[1], ppu, FxMath.V2(0f, 0f), pack: true);
+        // 同じ絵を何か所にも置く物 (風車・灯) は、1 枚を分け合う
+        if (!Sheets.TryGetValue(a[1], out var sheet))
+        {
+            var sp = ButtonIcons.Decode("MapArt", a[1], ppu, FxMath.V2(0f, 0f), pack: true);
+            Sheets[a[1]] = sheet = sp ? Athanasios.Keep(sp) : null;
+        }
         if (!sheet) return;
-        Athanasios.Keep(sheet);
         int n = (int)num(a[2]), cols = (int)num(a[3]);
         float w = num(a[4]), h = num(a[5]);
         bool floor = a[9] == "F";
         var r = new Reel { Frames = new Sprite[n], Cover = floor };
         for (int i = 0; i < n; i++)
-            r.Frames[i] = Sprite.Create(sheet.texture, new Rect(i % cols * w, sheet.texture.height - (i / cols + 1) * h, w, h), FxMath.V2(0f, 0f), ppu, 0, SpriteMeshType.FullRect);
+            r.Frames[i] = Sprite.Create(sheet, new Rect(i % cols * w, sheet.height - (i / cols + 1) * h, w, h), FxMath.V2(0f, 0f), ppu, 0, SpriteMeshType.FullRect);
         float z = floor ? FloorZ : num(a[9]) / 1000f;
         r.Now = Plate(root, a[1], num(a[6]), num(a[7]), z, mat);
         r.Next = Plate(root, a[1], num(a[6]), num(a[7]), z - 0.00005f, mat);
@@ -329,6 +334,7 @@ internal static class SkyBath
         _bath = _calm = false;
         foreach (var r in Reels) foreach (var s in r.Frames) if (s) UnityEngine.Object.Destroy(s);
         Reels.Clear();
+        Sheets.Clear();
         Tubs.Clear();
         Dry.Clear();
         Arcs.Clear();
