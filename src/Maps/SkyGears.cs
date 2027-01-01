@@ -245,7 +245,9 @@ internal static class SkyGears
         if (Pics.TryGetValue(name, out var sp) && sp) return sp;
         if (!_sheet || !Cells.TryGetValue(name, out var c)) return null;
         // 絵の中の原点 (足元) を軸にする
-        return Pics[name] = Sprite.Create(_sheet, new Rect(c.X, c.Y, c.W, c.H), FxMath.V2(0.5f, -c.Low * Ppu / c.H), Ppu, 0, SpriteMeshType.FullRect);
+        sp = Sprite.Create(_sheet, new Rect(c.X, c.Y, c.W, c.H), FxMath.V2(0.5f, -c.Low * Ppu / c.H), Ppu, 0, SpriteMeshType.FullRect);
+        sp.hideFlags = HideFlags.DontUnloadUnusedAsset; // 今出していないコマが、途中の片付けで捨てられないように (Clear で消す)
+        return Pics[name] = sp;
     }
 
     private static SpriteRenderer Put(string name, string pic, float x, float y, float z, Material mat)
@@ -735,7 +737,11 @@ internal static class SkyGears
         _mouth.enabled = bed >= 6;
         if (bed < 0 || !_bedSheet) return;
         var s = Cells["bed"];
-        if (!Beds[bed]) Beds[bed] = Sprite.Create(_bedSheet, new Rect(bed % BedCols * s.W, _bedSheet.height - (bed / BedCols + 1) * s.H, s.W, s.H), FxMath.V2(0f, 0f), s.Low, 0, SpriteMeshType.FullRect);
+        if (!Beds[bed])
+        {
+            Beds[bed] = Sprite.Create(_bedSheet, new Rect(bed % BedCols * s.W, _bedSheet.height - (bed / BedCols + 1) * s.H, s.W, s.H), FxMath.V2(0f, 0f), s.Low, 0, SpriteMeshType.FullRect);
+            Beds[bed].hideFlags = HideFlags.DontUnloadUnusedAsset;
+        }
         _bed.sprite = Beds[bed];
     }
 
@@ -845,7 +851,7 @@ internal static class SkyGears
 
     internal static void Clear()
     {
-        if (!_ship) return;
+        if (_ship is null) return; // 試合の終わりは船が先に消えているので、Unity の生き死にでは見ない (見ると前の試合の表が残る)
         Drop(null);
         if (_ship) _ship.Ladders = _was;
         foreach (var sp in Pics.Values) if (sp) UnityEngine.Object.Destroy(sp);
@@ -879,6 +885,6 @@ internal static class SkyGears
         float now = SkyClock.Now;
         string dead = "";
         foreach (var b in UnityEngine.Object.FindObjectsOfType<DeadBody>()) if (b) dead += $" body={b.ParentId}@{b.transform.position.x:0.0},{b.transform.position.y:0.0}";
-        return $"gears riding={Live.Count} rides={Rides} falls={Falls} gaps={open}/{Opened} steam={Fog(now):0.00} vision={VisionMul:0.00} level={_level:0.00}{dead}";
+        return $"gears vents={Vents.Count} halls={Halls.Count} riding={Live.Count} rides={Rides} falls={Falls} gaps={open}/{Opened} steam={Fog(now):0.00} vision={VisionMul:0.00} level={_level:0.00}{dead}";
     }
 }
