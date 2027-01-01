@@ -348,7 +348,7 @@ public sealed partial class Kunoichi : RoleBase
         var sr = FloorPropArt.Stuck(RoleState.Match, at, angle, out float turn);
         BodyKunai.Add(sr);
         // 死体の子にする: 死体が運ばれれば一緒に動き、食べられる・時が戻るなどで消えれば一緒に消える
-        sr.transform.SetParent(found.transform, true);
+        Core.Discard.Move(sr.transform, found.transform);
         Quiver(sr.transform, turn);
         PortKit.After(BodySettled, () =>
         {

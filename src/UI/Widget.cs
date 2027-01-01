@@ -823,9 +823,7 @@ internal sealed class UiScreen
         for (int i = Root.childCount - 1; i >= 0; i--)
         {
             var c = Root.GetChild(i).gameObject;
-            // Destroy は遅れるので、同じフレームで作り直す物と混ざらないよう先に外す
-            c.transform.SetParent(null, false);
-            Object.Destroy(c);
+            Core.Discard.Now(c);
         }
     }
 }

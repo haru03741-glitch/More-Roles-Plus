@@ -37,11 +37,7 @@ internal static class MatchInfoExtension
     {
         g.numOfTabs = g.TabButtons.Count;
         foreach (var go in g.NormalModeSettings)
-            if (go)
-            {
-                go.transform.SetParent(null, false);
-                Object.Destroy(go);
-            }
+            if (go) Core.Discard.Now(go);
         g.NormalModeSettings.Clear();
         g.CreateNormalModeSettings();
         g.CreatePlayerEntries();
@@ -69,8 +65,7 @@ internal static class MatchInfoExtension
         for (int i = inner.childCount - 1; i >= 0; i--)
         {
             var c = inner.GetChild(i).gameObject;
-            c.transform.SetParent(null, false);
-            Object.Destroy(c);
+            Core.Discard.Now(c);
         }
 
         var list = waiting ? new List<Assignable>() : Collect();
@@ -439,11 +434,7 @@ internal static class MatchInfoExtension
     private static void BuildSettings(MatchInfoGuide g, bool waiting)
     {
         foreach (var go in Added)
-            if (go)
-            {
-                go.transform.SetParent(null, false);
-                Object.Destroy(go);
-            }
+            if (go) Core.Discard.Now(go);
         Added.Clear();
         if (g.NormalModeSettings.Count == 0) return;
         var grid = g.NormalModeSettings[0] ? g.NormalModeSettings[0].transform.parent : null;

@@ -180,9 +180,7 @@ internal static partial class Overgrowth
     {
         Fell(v);
         if (!v.Go) return;
-        var root = Roles.FxRoot.Get();
-        if (root) v.T.SetParent(root, true);
-        else v.T.SetParent(null, true);
+        Core.Discard.Move(v.T, Roles.FxRoot.Get());
         v.Torn = true;
         v.TornAt = Time.time;
         v.TornPos = v.T.position;

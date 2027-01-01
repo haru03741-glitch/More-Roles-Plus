@@ -162,8 +162,7 @@ public static class RolePicker
         {
             foreach (var pb in _body.GetComponentsInChildren<PassiveButton>(true))
                 if (pb) { pb.OnClick.RemoveAllListeners(); _buttons.Remove(pb); }
-            _body.transform.SetParent(null);
-            Object.Destroy(_body);
+            Core.Discard.Now(_body);
         }
         _body = new GameObject("MrpRolePickerBody");
         _body.transform.SetParent(_root.transform, false);

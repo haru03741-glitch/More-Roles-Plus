@@ -491,7 +491,7 @@ internal static class FallenCorpse
 
     private static void Reparent(Transform t, Transform parent, int layer)
     {
-        t.SetParent(parent, true);
+        Core.Discard.Move(t, parent);
         t.gameObject.layer = layer;
         for (int i = 0; i < t.childCount; i++) t.GetChild(i).gameObject.layer = layer;
     }

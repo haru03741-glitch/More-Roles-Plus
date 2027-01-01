@@ -82,8 +82,7 @@ internal sealed class InventoryGrid
         for (int i = inner.childCount - 1; i >= 0; i--)
         {
             var c = inner.GetChild(i).gameObject;
-            c.transform.SetParent(null, false);
-            Object.Destroy(c);
+            Core.Discard.Now(c);
         }
         _lowest = 0f;
     }
