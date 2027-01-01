@@ -203,6 +203,18 @@ internal static class SkyTasks
         return null;
     }
 
+    // 台を順に回る仕事 (配線) の、次の台がある所の名前。全部終えた後は最後の台
+    internal static string PlaceOf(NormalPlayerTask task)
+    {
+        if (!On) return null;
+        var ids = task.Data;
+        if (ids == null || ids.Length == 0) return null;
+        int id = ids[FxMath.Min(task.taskStep, ids.Length - 1)];
+        var type = task.TaskType;
+        foreach (var d in Desks) if (d.Id == id && d.Type == type && d.Con) return d.Now.Name;
+        return null;
+    }
+
     // 木戸が動いた: 閉じた所の作業台を代わりの場所へ、開いた所の作業台を元の場所へ。戻す値 = 自分のまだ終えていないタスクのうち、場所が変わった数
     internal static int Settle()
     {
@@ -355,7 +367,7 @@ internal static class SkyTasksTextPatch
     {
         if (__state < 0 || !__instance || sb.Length <= __state) return;
         string was = sb.ToString(__state, sb.Length - __state), line = SkyTasks.Rename(__instance, was);
-        line = SkyChores.Rename(__instance.TaskType, line ?? was) ?? line;
+        line = SkyChores.Rename(__instance, line ?? was) ?? line;
         if (line == null) return;
         sb.Length = __state;
         sb.Append(line);

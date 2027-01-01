@@ -2962,6 +2962,12 @@ SkyChores.Clinic: Scan the Patient Card
 SkyChores.Clinic.Hint: Put the card in the slot and follow the light
 SkyChores.Arcade: Scan the Arcade Card
 SkyChores.Arcade.Hint: Put the card in the slot and follow the light
+SkyChores.Haiden: Wire the Switchboard
+SkyChores.Haiden.Hint: Drag each plug to the socket with the same mark
+SkyChores.Chochin: Wire the Lanterns
+SkyChores.Chochin.Hint: Drag each plug to the lantern with the same mark
+SkyChores.Yukuda: Connect the Hot Spring Hoses
+SkyChores.Yukuda.Hint: Drag each hose to the tub with the same mark
 Sky.Gates.Portal: Your portal behind a closed gate has been moved in front of it.
 Sky.Gates.Back: Your "{name}" was behind a closed gate and has been returned. You can place it again.
 Placement.Later: This area will be closed off after a later meeting.

@@ -16,6 +16,7 @@ namespace MoreRolesPlus.Maps;
 // アサナシオス号だけのタスクの画面 (釜焚き・冷茶・舵取り・水槽みがき)。
 //   - 冷茶と水槽みがきは、台が温泉やホテルへ引っ越している間、その場所の仕事に替わる (湯上がりの牛乳・バイキングの飲み物・湯船みがき)。段の数は同じ。
 //   - 検査・小惑星・カードは、場所によって船の仕事になる (温泉卵・煮込み・煎じ薬 / 水鉄砲・花火・射的 / 湯札・宿の鍵・診察券・遊技カード)。ほかの場所では本編の画面のまま。
+//   - 配線は 3 つの台を回る。今の台の場所で 配電盤・祭りの提灯・湯の管 のどれかになる。1 回の画面で進むのは 1 段だけ。
 //   - 本編のタスクの画面をそのまま開き、中の絵と操作だけを入れ替える。開け閉め・歩けない間・会議やキルで閉じる所・終えた知らせは本編のまま。
 //   - 配られる種類と数は変えないので、タスクの重さとタスクで勝つまでの長さは元の割り振りのまま。通信も増えない。
 //   - 長い仕事 (釜焚き) は元の仕事より少し短く、短い仕事 3 つは同じか少し長い。失敗で失うのは手元の数秒だけ。
@@ -36,7 +37,7 @@ internal static class SkyChores
 
     internal static bool On => Athanasios.On && !Flight.ShipSwap.Active && MapSettings.SkyChores;
 
-    private static string KeyOf(TaskTypes t) => t switch
+    private static string KeyOf(NormalPlayerTask task) => task.TaskType is var t && t == TaskTypes.FixWiring ? WireKey(SkyTasks.PlaceOf(task)) : t switch
     {
         TaskTypes.StartReactor => "Furnace",
         TaskTypes.UnlockManifolds => SkyTasks.PlaceOf(t) switch { "Inn" or "Soba" => "Milk", "Buffet" => "Juice", _ => "Tea" },
@@ -48,11 +49,20 @@ internal static class SkyChores
         _ => null,
     };
 
-    // タスクの一覧の中の、本編の仕事の名前を替える
-    internal static string Rename(TaskTypes type, string line)
+    // 配線は台が 6 つあり、1 つ終えるごとに次の台へ回る。次の台の場所で中身が決まる
+    private static string WireKey(string place) => place switch
     {
-        if (!On || KeyOf(type) is not { } key) return null;
-        string was = TranslationController.Instance.GetString(type);
+        null => null,
+        "GrandBath" or "BathTown" => "Yukuda",
+        "Plaza" or "Diner" or "Court" or "TeaHouse" or "Lobby" or "Kids" => "Chochin",
+        _ => "Haiden",
+    };
+
+    // タスクの一覧の中の、本編の仕事の名前を替える
+    internal static string Rename(NormalPlayerTask task, string line)
+    {
+        if (!On || KeyOf(task) is not { } key) return null;
+        string was = TranslationController.Instance.GetString(task.TaskType);
         int k = string.IsNullOrEmpty(was) ? -1 : line.IndexOf(was, StringComparison.Ordinal);
         return k < 0 ? null : string.Concat(line.AsSpan(0, k), new Text("SkyChores." + key).ToString(), line.AsSpan(k + was.Length));
     }
@@ -62,7 +72,7 @@ internal static class SkyChores
     {
         // コントローラーでは動かせないので、本編の画面のまま出す
         if (!On || ActiveInputManager.currentControlType == ActiveInputManager.InputType.Joystick || !g || !g.MyNormTask || g.MyNormTask.IsComplete) return;
-        if (KeyOf(g.MyNormTask.TaskType) is not { } key) return;
+        if (KeyOf(g.MyNormTask) is not { } key) return;
         Read();
         Drop();
         var t = g.transform;
@@ -98,7 +108,8 @@ internal static class SkyChores
         root.transform.localScale = FxMath.V3(size, size, 1f);
         Chore made = key switch { "Furnace" => new Furnace(), "Tea" => new Tea(), "Milk" => new Milk(), "Juice" => new Juice(), "Helm" => new Helm(), "Bath" => new Bath(),
             "Egg" => new Egg(), "Taste" => new Taste(), "Medicine" => new Medicine(), "Meteor" => new Meteor(), "Hanabi" => new Hanabi(), "Shateki" => new Shateki(),
-            "Yufuda" => new Yufuda(), "Checkin" => new Checkin(), "Clinic" => new Clinic(), "Arcade" => new Arcade(), _ => new Tank() };
+            "Yufuda" => new Yufuda(), "Checkin" => new Checkin(), "Clinic" => new Clinic(), "Arcade" => new Arcade(),
+            "Haiden" => new Haiden(), "Chochin" => new Chochin(), "Yukuda" => new Yukuda(), _ => new Tank() };
         made.Key = key;
         made.Game = g;
         made.Root = root.transform;
@@ -167,7 +178,8 @@ internal static class SkyChores
         _ended = true;
         Finished++;
         var task = _game.MyNormTask;
-        for (int i = 0; task && !task.IsComplete && i < 10; i++) task.NextStep();
+        if (Now is Wire) { if (task && !task.IsComplete) task.NextStep(); } // 残りの段は別の台
+        else for (int i = 0; task && !task.IsComplete && i < 10; i++) task.NextStep();
         _game.StartCoroutine(_game.CoStartClose(0.75f));
     }
 
@@ -1520,6 +1532,349 @@ internal static class SkyChores
         protected override string Card => "yuuC";
         protected override string Lip => "mizoP";
     }
+
+    // ---- 線をつなぐ: 差し込みを、同じ印の口までひっぱる。合えばはまって先の物が動き、違えば元の所へ戻る。印は色と形の両方で見分けられる ----
+    internal abstract class Wire : Chore
+    {
+        internal const int Count = 4;
+        private const int Bits = 14;
+        private const float Grab = 0.5f, Snap = 0.3f, Miss = 0.45f;
+
+        internal readonly float[] Px = new float[Count], Py = new float[Count];
+        internal readonly bool[] On = new bool[Count];
+        protected readonly float[] Lit = new float[Count]; // つないだ口の先が動き出す具合 0〜1 (口の順)
+        private readonly int[] _from = new int[Count], _to = new int[Count], _mark = new int[Count]; // 印ごとの元と口の場所・口の場所ごとの印
+        private readonly float[] _cx = new float[Count], _cy = new float[Count], _vx = new float[Count], _vy = new float[Count], _bad = new float[Count];
+        private readonly bool[] _still = new bool[Count];
+        private readonly Transform[] _plug = new Transform[Count], _sign = new Transform[Count], _goal = new Transform[Count];
+        private readonly Transform[,] _ink = new Transform[Count, Bits], _bit = new Transform[Count, Bits];
+        private int _hand = -1, _made;
+
+        protected static readonly Color[] Tints = { FxMath.Rgba(0.9f, 0.3f, 0.22f), FxMath.Rgba(0.97f, 0.74f, 0.22f), FxMath.Rgba(0.25f, 0.5f, 0.9f), FxMath.Rgba(0.3f, 0.66f, 0.34f) };
+
+        private static readonly Color Ink0 = FxMath.Rgba(0.07f, 0.04f, 0.063f);
+
+        protected override string Sheet => Scene;
+        protected abstract string Scene { get; }
+        protected virtual string Cord => "himo";
+        protected virtual float Thick => 1f;
+        protected abstract float Turn { get; } // 差し込みの向き
+        // 場所ごとの、線の根元・差し込みの休む所・口・口の印
+        protected abstract (float X, float Y) Root0(int at);
+        protected abstract (float X, float Y) Rest(int at);
+        protected abstract (float X, float Y) Mouth(int at);
+        protected abstract (float X, float Y) Sign(int at);
+        protected abstract void Far(int at, int mark);              // 口の先の物を置く
+        protected abstract void Live(int at, int mark, float dt);   // つないだ後の動き
+        protected virtual void Joined(int nth) { }
+
+        internal float GoalX(int mark) => Mouth(_to[mark]).X;
+        internal float GoalY(int mark) => Mouth(_to[mark]).Y;
+        internal override string State => $"{Scene} joined={_made} hand={_hand} t={Age:0.0}";
+
+        private static void Shuffle(int[] a)
+        {
+            for (int i = 0; i < a.Length; i++) a[i] = i;
+            for (int i = a.Length - 1; i > 0; i--) { int j = FxMath.Min(i, (int)FxMath.Range(0f, i + 1f)); (a[i], a[j]) = (a[j], a[i]); }
+        }
+
+        internal override void Build()
+        {
+            Part(Scene, 0f, 0f, 0f);
+            Shuffle(_from);
+            Shuffle(_to);
+            for (int m = 0; m < Count; m++)
+            {
+                int at = _to[m];
+                _mark[at] = m;
+                var mouth = Mouth(at);
+                var sign = Sign(at);
+                Far(at, m);
+                Part("uke", mouth.X, mouth.Y, -1f, "tsunagi");
+                _goal[m] = Part("shi" + m, sign.X, sign.Y, -2f, "tsunagi").transform;
+                float z = -3f - 0.5f * m;
+                for (int i = 0; i < Bits; i++)
+                {
+                    var ink = Part("himoI", 0f, 0f, z, "tsunagi");
+                    ink.color = Ink0;
+                    _ink[m, i] = ink.transform;
+                    var bit = Part(Cord, 0f, 0f, z - 0.1f, "tsunagi");
+                    bit.color = Tints[m];
+                    _bit[m, i] = bit.transform;
+                }
+                (Px[m], Py[m]) = Rest(_from[m]);
+                var plug = Part("sashi", Px[m], Py[m], z - 0.2f, "tsunagi");
+                plug.transform.localRotation = FxMath.RotZ(Turn);
+                _plug[m] = plug.transform;
+                _sign[m] = Part("shi" + m, Px[m], Py[m], z - 0.3f, "tsunagi").transform;
+                (_cx[m], _cy[m]) = Slack(m);
+                Draw(m);
+            }
+        }
+
+        internal override void Step(float dt)
+        {
+            Age += dt;
+            if (!Held) Release();
+            if (Pressed && _hand < 0 && !Done)
+            {
+                float best = Grab * Grab;
+                for (int m = 0; m < Count; m++)
+                {
+                    float dx = X - Px[m], dy = Y - Py[m], d = dx * dx + dy * dy;
+                    if (!On[m] && d < best) { best = d; _hand = m; }
+                }
+                if (_hand >= 0) Say("ath_ki_1", 0.25f, 1.4f);
+            }
+            for (int m = 0; m < Count; m++)
+            {
+                if (!On[m])
+                {
+                    bool mine = m == _hand;
+                    var rest = Rest(_from[m]);
+                    float tx = mine ? X : rest.X, ty = mine ? Y : rest.Y, k = 1f - FxMath.Exp(-dt * (mine ? 30f : 11f));
+                    if (FxMath.Abs(tx - Px[m]) + FxMath.Abs(ty - Py[m]) > 0.002f) _still[m] = false;
+                    Px[m] += (tx - Px[m]) * k;
+                    Py[m] += (ty - Py[m]) * k;
+                    if (mine && Close(m, _to[m], Snap)) Join(m);
+                }
+                if (!_still[m]) Swing(m, dt);
+                if (_bad[m] > 0f)
+                {
+                    _bad[m] = FxMath.Max(0f, _bad[m] - dt);
+                    _sign[m].localRotation = FxMath.RotZ(28f * FxMath.Sin(_bad[m] * 42f) * _bad[m] / 0.45f);
+                }
+            }
+            for (int at = 0; at < Count; at++)
+            {
+                int m = _mark[at];
+                if (!On[m]) continue;
+                Lit[at] = FxMath.Min(1f, Lit[at] + dt * 3f);
+                float pop = 1f + 0.35f * FxMath.Sin(Lit[at] * FxMath.PI);
+                _goal[m].localScale = FxMath.V3(pop, pop, 1f);
+                Live(at, m, dt);
+            }
+            After(dt);
+        }
+
+        protected virtual void After(float dt) { }
+
+        private bool Close(int m, int at, float reach)
+        {
+            var p = Mouth(at);
+            float dx = Px[m] - p.X, dy = Py[m] - p.Y;
+            return dx * dx + dy * dy < reach * reach;
+        }
+
+        private void Join(int m)
+        {
+            On[m] = true;
+            _hand = -1;
+            _still[m] = false;
+            (Px[m], Py[m]) = Mouth(_to[m]);
+            _made++;
+            Say("hangar_lever", 0.35f, 1.35f);
+            Joined(_made);
+            Done = _made == Count;
+        }
+
+        // 離した: 違う口の上なら首を振って戻る
+        private void Release()
+        {
+            int m = _hand;
+            _hand = -1;
+            if (m < 0 || On[m]) return;
+            Px[m] = X; // 差し込みは少し遅れて付いてくるので、離した指の場所で見る
+            Py[m] = Y;
+            _still[m] = false;
+            for (int at = 0; at < Count; at++)
+            {
+                if (!Close(m, at, Miss)) continue;
+                if (at == _to[m]) { Join(m); return; }
+                _bad[m] = 0.45f;
+                Say("ath_ki_2", 0.4f, 0.8f);
+                return;
+            }
+        }
+
+        // ---- 線のたるみ: 真ん中の 1 点がばねで付いてくる ----
+
+        private (float X, float Y) Slack(int m)
+        {
+            var a = Root0(_from[m]);
+            var b = Butt(m);
+            float dx = b.X - a.X, dy = b.Y - a.Y, len = FxMath.Sqrt(dx * dx + dy * dy);
+            float flat = len > 0.01f ? FxMath.Abs(dx) / len : 0f, loose = FxMath.Max(0.12f, 0.7f - 0.1f * len) * FxMath.Clamp01(len * len);
+            return ((a.X + b.X) * 0.5f + (1f - flat) * loose * 0.4f, (a.Y + b.Y) * 0.5f - flat * loose);
+        }
+
+        // 差し込みの尻 (線の付く所)
+        private (float X, float Y) Butt(int m) => (Px[m] - 0.3f * FxMath.Cos(Turn * FxMath.Deg2Rad), Py[m] - 0.3f * FxMath.Sin(Turn * FxMath.Deg2Rad));
+
+        private void Swing(int m, float dt)
+        {
+            var to = Slack(m);
+            for (int n = 0; n < 2; n++) // 1 コマを 2 つに割ると、遅い端末でも暴れない
+            {
+                float h = dt * 0.5f;
+                _vx[m] += ((to.X - _cx[m]) * 190f - _vx[m] * 11f) * h;
+                _vy[m] += ((to.Y - _cy[m]) * 190f - _vy[m] * 11f) * h;
+                _cx[m] += _vx[m] * h;
+                _cy[m] += _vy[m] * h;
+            }
+            if (m != _hand && FxMath.Abs(to.X - _cx[m]) + FxMath.Abs(to.Y - _cy[m]) < 0.002f && FxMath.Abs(_vx[m]) + FxMath.Abs(_vy[m]) < 0.02f) _still[m] = true;
+            Draw(m);
+        }
+
+        private void Draw(int m)
+        {
+            var a = Root0(_from[m]);
+            var (ex, ey) = Butt(m);
+            float bx = 2f * _cx[m] - (a.X + ex) * 0.5f, by = 2f * _cy[m] - (a.Y + ey) * 0.5f;
+            float z = -3f - 0.5f * m, px = a.X, py = a.Y;
+            for (int i = 0; i < Bits; i++)
+            {
+                float t = (i + 1f) / Bits, u = 1f - t;
+                float x = u * u * a.X + 2f * u * t * bx + t * t * ex, y = u * u * a.Y + 2f * u * t * by + t * t * ey;
+                float dx = x - px, dy = y - py, len = FxMath.Sqrt(dx * dx + dy * dy) / 0.3f;
+                var rot = FxMath.RotZ(FxMath.Atan2(dy, dx) * FxMath.Rad2Deg);
+                float mx = (x + px) * 0.5f, my = (y + py) * 0.5f;
+                Lay(_ink[m, i], mx, my, z, rot, len * 1.2f + 0.06f, 1.9f * Thick);
+                Lay(_bit[m, i], mx, my, z - 0.1f, rot, len * 1.12f + 0.02f, 1f);
+                px = x;
+                py = y;
+            }
+            _plug[m].localPosition = FxMath.V3(Px[m], Py[m], z - 0.2f);
+            _sign[m].localPosition = FxMath.V3(Px[m], Py[m], z - 0.3f);
+        }
+
+        private static void Lay(Transform t, float x, float y, float z, Quaternion rot, float long_, float wide)
+        {
+            t.localPosition = FxMath.V3(x, y, z);
+            t.localRotation = rot;
+            t.localScale = FxMath.V3(long_, wide, 1f);
+        }
+
+        protected static float Scale(int nth) => nth switch { 1 => 1f, 2 => 1.122f, 3 => 1.26f, _ => 1.498f }; // つなぐほど音が上がる
+    }
+
+    // 配電盤 (機関室・釜場・電気室・荷室・医務室): 電球がともる
+    private sealed class Haiden : Wire
+    {
+        private readonly SpriteRenderer[] _lamp = new SpriteRenderer[Count], _halo = new SpriteRenderer[Count];
+        private readonly bool[] _lit = new bool[Count];
+        private Sprite _dark, _bright;
+        protected override string Scene => "haiden";
+        protected override float Turn => 0f;
+        private static float Row(int at) => 1.5f - at;
+        protected override (float X, float Y) Root0(int at) => (-1.96f, Row(at));
+        protected override (float X, float Y) Rest(int at) => (-1.35f, Row(at));
+        protected override (float X, float Y) Mouth(int at) => (0.94f, Row(at));
+        protected override (float X, float Y) Sign(int at) => (1.5f, Row(at));
+
+        protected override void Far(int at, int mark)
+        {
+            _dark = Pic("denkyu");
+            _bright = Pic("denkyuL");
+            _lamp[at] = Part("denkyu", 2.05f, Row(at), -1f);
+            _halo[at] = Part("goko", 2.05f, Row(at) + 0.06f, -1.5f, "tsunagi");
+            _halo[at].enabled = false;
+        }
+
+        protected override void Live(int at, int mark, float dt)
+        {
+            bool on = Lit[at] > 0.35f || Lit[at] is > 0.1f and < 0.2f; // 一度またたいてからともる
+            if (on != _lit[at])
+            {
+                _lit[at] = on;
+                _lamp[at].sprite = on ? _bright : _dark;
+                _halo[at].enabled = on;
+            }
+            float s = Done ? 0.95f + 0.12f * FxMath.Sin(Age * 9f) : 0.75f;
+            _halo[at].transform.localScale = FxMath.V3(s, s, 1f);
+        }
+
+        protected override void Joined(int nth) => Say("ath_tama_1", 0.55f, Scale(nth));
+    }
+
+    // 祭りの提灯 (広場・食堂・中庭・茶屋・ロビー・子供部屋): 1 つずつ灯がともる
+    private sealed class Chochin : Wire
+    {
+        private readonly SpriteRenderer[] _lamp = new SpriteRenderer[Count], _halo = new SpriteRenderer[Count];
+        protected override string Scene => "matsuri";
+        protected override float Turn => 90f;
+        private static float Col(int at) => -1.8f + 1.2f * at;
+        protected override (float X, float Y) Root0(int at) => (Col(at), -1.8f);
+        protected override (float X, float Y) Rest(int at) => (Col(at), -1.2f);
+        protected override (float X, float Y) Mouth(int at) => (Col(at), -0.24f);
+        protected override (float X, float Y) Sign(int at) => (Col(at), 0.38f);
+
+        protected override void Far(int at, int mark)
+        {
+            _lamp[at] = Part("cho" + mark, Col(at), 1.2f, -1f);
+            _lamp[at].color = FxMath.Rgba(0.42f, 0.42f, 0.56f);
+            _halo[at] = Part("goko", Col(at), 1.2f, -0.5f, "tsunagi");
+            _halo[at].enabled = false;
+        }
+
+        protected override void Live(int at, int mark, float dt)
+        {
+            float u = Lit[at], beat = Done ? 0.1f * FxMath.Sin(Age * 8f + at) : 0f;
+            _lamp[at].color = FxMath.Rgba(0.42f + 0.58f * u, 0.42f + 0.54f * u, 0.56f + 0.26f * u);
+            _lamp[at].transform.localRotation = FxMath.RotZ(7f * FxMath.Sin(Age * 7f) * (1f - u) + (Done ? 3f * FxMath.Sin(Age * 6f + at) : 0f));
+            _halo[at].enabled = true;
+            _halo[at].transform.localScale = FxMath.V3((1.15f + beat) * u, (1.25f + beat) * u, 1f);
+        }
+
+        protected override void Joined(int nth) => Say("ath_tama_1", 0.6f, Scale(nth));
+    }
+
+    // 湯の管 (大湯・温泉街): 桶に湯が張る。印ごとに湯の色が違う
+    private sealed class Yukuda : Wire
+    {
+        private const float Top = -1.3f, Spout = -0.7f;
+        private static readonly Color[] Waters = { FxMath.Rgba(0.86f, 0.5f, 0.34f), FxMath.Rgba(0.93f, 0.82f, 0.45f), FxMath.Rgba(0.45f, 0.74f, 0.92f), FxMath.Rgba(0.5f, 0.8f, 0.56f) };
+        private readonly SpriteRenderer[] _water = new SpriteRenderer[Count], _fall = new SpriteRenderer[Count], _steam = new SpriteRenderer[Count];
+        protected override string Scene => "yukuda";
+        protected override string Cord => "kuda";
+        protected override float Thick => 1.25f;
+        protected override float Turn => -90f;
+        private static float Col(int at) => -1.8f + 1.2f * at;
+        protected override (float X, float Y) Root0(int at) => (Col(at), 1.72f);
+        protected override (float X, float Y) Rest(int at) => (Col(at), 1.05f);
+        protected override (float X, float Y) Mouth(int at) => (Col(at), -0.32f);
+        protected override (float X, float Y) Sign(int at) => (Col(at), -1.72f);
+
+        protected override void Far(int at, int mark)
+        {
+            Part("oke", Col(at), -2.05f, -0.5f);
+            _water[at] = Part("yumen", Col(at), Top, -0.8f);
+            _water[at].color = Waters[mark];
+            _fall[at] = Ink("ekisuji", Waters[mark], Col(at), Spout, -0.9f);
+            _steam[at] = Part("yuge", Col(at), Top + 0.3f, -1.4f, "eki");
+            _water[at].enabled = _fall[at].enabled = _steam[at].enabled = false;
+        }
+
+        protected override void Live(int at, int mark, float dt)
+        {
+            float u = Lit[at], y = Top - 0.07f * (1f - u), wide = 0.35f + 0.65f * u; // 湯の面は縁の内側だけで広がる (下げると桶の手前に出る)
+            _water[at].enabled = _fall[at].enabled = _steam[at].enabled = true;
+            _water[at].transform.localPosition = FxMath.V3(Col(at), y, -0.8f);
+            _water[at].transform.localScale = FxMath.V3(wide, wide, 1f);
+            _fall[at].transform.localScale = FxMath.V3(1f + 0.12f * FxMath.Sin(Age * 23f + at), Spout - y, 1f);
+            _steam[at].transform.localPosition = FxMath.V3(Col(at) + 0.06f * FxMath.Sin(Age * 1.7f + at), Top + 0.3f + 0.05f * FxMath.Sin(Age * 2.3f + at), -1.4f);
+            _steam[at].color = FxMath.Rgba(1f, 1f, 1f, 0.8f * u);
+        }
+
+        protected override void After(float dt)
+        {
+            int n = 0;
+            foreach (bool b in On) if (b) n++;
+            Hum("ath_sosogi", 0.14f * n, 0.85f + 0.06f * n, dt);
+        }
+
+        protected override void Joined(int nth) => Say("ath_tama_1", 0.5f, Scale(nth));
+    }
 }
 
 // 中身を入れ替える本編の画面
@@ -1528,7 +1883,7 @@ internal static class SkyChoresPatch
 {
     public static IEnumerable<MethodBase> TargetMethods()
     {
-        foreach (var t in new[] { typeof(SimonSaysGame), typeof(UnlockManifoldsMinigame), typeof(NavigationMinigame), typeof(LeafMinigame), typeof(SampleMinigame), typeof(WeaponsMinigame), typeof(CardSlideGame) })
+        foreach (var t in new[] { typeof(SimonSaysGame), typeof(UnlockManifoldsMinigame), typeof(NavigationMinigame), typeof(LeafMinigame), typeof(SampleMinigame), typeof(WeaponsMinigame), typeof(CardSlideGame), typeof(WireMinigame) })
             yield return AccessTools.DeclaredMethod(t, nameof(Minigame.Begin));
     }
 
