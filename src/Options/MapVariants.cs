@@ -60,7 +60,7 @@ internal static class MapVariants
     internal static readonly ChipRow Gates = new()
     {
         Label = () => new Text("MapSettings.SkyGates"),
-        Items = new (Func<string>, int)[] { (() => new Text("MapVariants.GatesOn"), 1), (() => new Text("MapVariants.GatesTurn"), 2), (() => new Text("MapVariants.GatesOff"), 0) },
+        Items = new (Func<string>, int)[] { (() => new Text("MapVariants.GatesTurn"), 2), (() => new Text("MapVariants.GatesOn"), 1), (() => new Text("MapVariants.GatesOff"), 0) },
         Current = () => MapSettings.SkyGates.Index,
         Select = i =>
         {

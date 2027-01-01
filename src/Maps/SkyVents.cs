@@ -95,6 +95,30 @@ internal static class SkyVents
         return Art[art] = set;
     }
 
+    // 木戸が動いた: 閉じた区画のベントを行き先から外し、輪の次の開いているベントへつなぐ (戸の向こうへ抜けられないように)
+    internal static void Settle()
+    {
+        foreach (var r in Rows)
+        {
+            if (!Lids.TryGetValue(r.Id, out var lid) || !lid.Vent) continue;
+            var left = Next(r.Id, r.Left, true);
+            var right = Next(r.Id, r.Right, false);
+            lid.Vent.Left = left;
+            lid.Vent.Right = right == left ? null : right;
+        }
+    }
+
+    private static Vent Next(int from, int id, bool left)
+    {
+        for (int i = 0; i < Rows.Count && id >= 0 && id != from; i++)
+        {
+            if (!Lids.TryGetValue(id, out var lid)) return null;
+            if (!SkyGates.IsClosed(lid.X, lid.Y)) return lid.Vent;
+            foreach (var r in Rows) if (r.Id == id) { id = left ? r.Left : r.Right; break; }
+        }
+        return null;
+    }
+
     // 誰かがベントの出入りを始めた時 (全員の端末で呼ばれる)
     internal static void Used(PlayerControl pc, int id, bool enter)
     {

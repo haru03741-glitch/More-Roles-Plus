@@ -15,6 +15,7 @@ namespace MoreRolesPlus.Maps;
 //   - 元の船の作業台と同じ中身 (部屋・番号・受け持つタスク) の物を、間取りの家具の所へ置いて、作業台の一覧で入れ替える。
 //     段の進み方・矢印・地図の印・終わった知らせは本編のまま動く。
 //   - 木戸の向こうになった作業台は、いつも開いている所の代わりの場所へ動かし、区画がまた開いたら元の場所へ戻す。
+//     会議ごとに入れ替わる設定では、開いた主役の区画にも場所のある台がそこへ引っ越す (スキャンの立つ所も一緒に動く)。
 //     配られたタスクと進み具合は変わらない。場所は閉じている区画だけから決まるので、どの端末でも同じになる。
 //   - タスクの一覧の部屋の名前は、作業台が今ある所の名前に替える。
 //   - 場所の表 = Resources/Annex/ath_task.txt
@@ -25,6 +26,7 @@ internal static class SkyTasks
 
     private sealed class Spot
     {
+        public int Area; // 木戸の区画の番号 (0 = いつも開いている所)
         public float X, Foot;
         public string Name;
         public SpriteRenderer Art;
@@ -36,7 +38,9 @@ internal static class SkyTasks
         public TaskTypes Type;
         public SystemTypes Room;
         public int Id;
-        public Spot Home, Spare, Now; // Spare = 代わりの場所 (無ければ、いつも開いている所)
+        public Spot[] Spots; // 先頭 = ふだんの場所。1 つは必ず、いつも開いている所
+        public Spot Now;
+        public Spot Home => Spots[0];
         public Console Con;
         public readonly HashSet<TaskTypes> Types = new(); // その台が受け持つタスク全部
         public string RoomText;       // 本編がタスクの一覧に書く、元の部屋の名前
@@ -46,7 +50,7 @@ internal static class SkyTasks
     private static readonly List<Console> Lids = new(); // ベントの掃除
     private static ShipStatus _ship;
     private static Il2CppReferenceArray<Console> _was; // 元の船の作業台の一覧
-    private static Vector2 _scan;
+    private static readonly Dictionary<int, Vector2> Scans = new(); // 区画ごとの、スキャンの立つ所
     private static Vector3 _scanWas;
     private static bool _scanMoved;
     internal static int Moves; // 計器: 作業台が動いた回数
@@ -58,7 +62,7 @@ internal static class SkyTasks
     internal static void Seen(SpriteRenderer sr, float x, float foot)
     {
         if (Desks.Count == 0) Read();
-        foreach (var d in Desks) { Take(d.Home, sr, x, foot); if (d.Spare != null) Take(d.Spare, sr, x, foot); }
+        foreach (var d in Desks) foreach (var s in d.Spots) Take(s, sr, x, foot);
     }
 
     private static void Take(Spot s, SpriteRenderer sr, float x, float foot)
@@ -87,7 +91,7 @@ internal static class SkyTasks
             if (was.TaskTypes != null) for (int i = 0; i < was.TaskTypes.Length; i++) d.Types.Add(was.TaskTypes[i]);
             if (was.ValidTasks != null) for (int i = 0; i < was.ValidTasks.Length; i++) d.Types.Add(was.ValidTasks[i].taskType);
             d.RoomText = TranslationController.Instance.GetString(d.Room);
-            if (glow) { if (d.Home.Art) d.Home.Art.sharedMaterial = glow; if (d.Spare?.Art) d.Spare.Art.sharedMaterial = glow; }
+            if (glow) foreach (var s in d.Spots) if (s.Art) s.Art.sharedMaterial = glow;
             Put(d, d.Home);
             all[at] = d.Con;
             made++;
@@ -100,10 +104,9 @@ internal static class SkyTasks
         Version++;
         if (ship.MedScanner)
         {
-            var t = ship.MedScanner.transform;
-            _scanWas = t.position;
+            _scanWas = ship.MedScanner.transform.position;
             _scanMoved = true;
-            t.position = FxMath.V3(_scan.x, _scan.y, _scanWas.z);
+            foreach (var d in Desks) if (d.Type == TaskTypes.SubmitScan && d.Now != null) Pad(d.Now);
         }
         if (made != Desks.Count) Plugin.Logger.LogWarning($"[SkyTasks] {made}/{Desks.Count} consoles placed");
     }
@@ -175,6 +178,23 @@ internal static class SkyTasks
         d.Con.transform.position = to.At;
     }
 
+    private static void Pad(Spot to)
+    {
+        if (_scanMoved && _ship.MedScanner && Scans.TryGetValue(to.Area, out var at)) _ship.MedScanner.transform.position = FxMath.V3(at.x, at.y, _scanWas.z);
+    }
+
+    // 今の木戸での置き場。閉じている区画だけから決まる。主役の回 = 表で先に書いた、開いている区画。それ以外 = ふだんの場所が閉じていれば、いつも開いている所
+    private static Spot Pick(Desk d)
+    {
+        bool stage = SkyGates.Staged;
+        if (!stage && SkyGates.Open(d.Home.Area)) return d.Home;
+        Spot rest = d.Home;
+        foreach (var s in d.Spots)
+            if (s.Area == 0) rest = s;
+            else if (stage && SkyGates.Open(s.Area)) return s;
+        return rest;
+    }
+
     // 木戸が動いた: 閉じた所の作業台を代わりの場所へ、開いた所の作業台を元の場所へ。戻す値 = 自分のまだ終えていないタスクのうち、場所が変わった数
     internal static int Settle()
     {
@@ -182,11 +202,12 @@ internal static class SkyTasks
         var gone = new List<(Vector3 From, Vector3 To, Console Con)>();
         foreach (var d in Desks)
         {
-            if (!d.Con || d.Spare == null) continue;
-            var to = SkyGates.IsClosed(d.Home.X, d.Home.Foot - 0.3f) ? d.Spare : d.Home;
+            if (!d.Con || d.Spots.Length == 1) continue;
+            var to = Pick(d);
             if (to == d.Now) continue;
             var from = d.Con.transform.position;
             Put(d, to);
+            if (d.Type == TaskTypes.SubmitScan) Pad(to);
             Moves++;
             Version++;
             gone.Add((from, d.Con.transform.position, d.Con));
@@ -274,17 +295,18 @@ internal static class SkyTasks
         while (r.ReadLine() is { } line)
         {
             var a = line.Split(' ');
-            if (a[0] == "s") _scan = FxMath.V2(F(a[1]), F(a[2]));
+            if (a[0] == "s") Scans[I(a[1])] = FxMath.V2(F(a[2]), F(a[3]));
             if (a[0] != "t") continue;
+            var spots = new Spot[(a.Length - 4) / 4];
+            for (int i = 0; i < spots.Length; i++) spots[i] = new Spot { Area = I(a[i * 4 + 4]), X = F(a[i * 4 + 5]), Foot = F(a[i * 4 + 6]), Name = a[i * 4 + 7] };
             Desks.Add(new Desk
             {
-                Type = Enum.Parse<TaskTypes>(a[1]), Room = Enum.Parse<SystemTypes>(a[2]), Id = int.Parse(a[3], CultureInfo.InvariantCulture),
-                Home = new Spot { X = F(a[4]), Foot = F(a[5]), Name = a[6] },
-                Spare = a.Length > 7 ? new Spot { X = F(a[7]), Foot = F(a[8]), Name = a[9] } : null,
+                Type = Enum.Parse<TaskTypes>(a[1]), Room = Enum.Parse<SystemTypes>(a[2]), Id = I(a[3]), Spots = spots,
             });
         }
     }
 
+    private static int I(string s) => int.Parse(s, CultureInfo.InvariantCulture);
     private static float F(string s) => float.Parse(s, CultureInfo.InvariantCulture);
 
     internal static string Describe()
@@ -294,7 +316,7 @@ internal static class SkyTasks
         {
             if (!d.Con) continue;
             made++;
-            if (d.Now == d.Spare) spare++;
+            if (d.Now != d.Home) spare++;
             if (!d.Now.Art) bare++;
         }
         return $"tasks={made}/{Desks.Count} spare={spare} noart={bare} vents={Lids.Count} moves={Moves} {SkyChores.Describe()}";
@@ -305,7 +327,7 @@ internal static class SkyTasks
     {
         var sb = new System.Text.StringBuilder();
         foreach (var d in Desks)
-            if (d.Con) sb.Append($"\n{d.Type} {d.Room} {d.Id} {d.Now.Name} {(d.Now == d.Spare ? "spare" : "home")} {d.Con.transform.position.x:0.00} {d.Con.transform.position.y:0.00} shut={(SkyGates.IsClosed(d.Now.X, d.Now.Foot - 0.3f) ? 1 : 0)}");
+            if (d.Con) sb.Append($"\n{d.Type} {d.Room} {d.Id} {d.Now.Name} {(d.Now != d.Home ? "spare" : "home")} {d.Con.transform.position.x:0.00} {d.Con.transform.position.y:0.00} shut={(SkyGates.IsClosed(d.Now.X, d.Now.Foot - 0.3f) ? 1 : 0)}");
         return sb.ToString();
     }
 }

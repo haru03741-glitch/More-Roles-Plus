@@ -2929,6 +2929,8 @@ Sky.Area.East: lower east side
 Sky.Area.Hotel: hotel and guest rooms
 Sky.Area.Spa: hot springs
 Sky.Area.Edge: far west
+Sky.Area.Bow: medical room and moon deck
+Sky.Area.South: lower hot springs
 Sky.Area.And: {a}, {b}
 Sky.Cam.Plaza: Plaza
 Sky.Cam.Inn: Inn Street

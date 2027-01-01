@@ -11,8 +11,8 @@ public static class MapSettings
     public static readonly BoolOpt Mirror = new("MapSettings.Mirror", false) { OffTab = true };
     // スケルドの代わりに飛行船アサナシオス号で遊ぶ (マップの札で選ぶ)
     public static readonly BoolOpt Athanasios = new("MapSettings.Athanasios", false) { OffTab = true };
-    // アサナシオス号の木戸: 0 = ずっと全部開く・1 = 生きている人が減ると、会議の後に区画が閉じる・2 = 会議のたびに、開く区画が入れ替わる
-    public static readonly ChoiceOpt SkyGates = new("MapSettings.SkyGates", 1, new Text("MapVariants.GatesOff"), new Text("MapVariants.GatesOn"), new Text("MapVariants.GatesTurn")) { OffTab = true };
+    // アサナシオス号の木戸: 0 = ずっと全部開く・1 = 生きている人が減ると、会議の後に区画が閉じる・2 = 会議のたびに主役の区画が替わり、仕事もそこへ集まる
+    public static readonly ChoiceOpt SkyGates = new("MapSettings.SkyGates", 2, new Text("MapVariants.GatesOff"), new Text("MapVariants.GatesOn"), new Text("MapVariants.GatesTurn")) { OffTab = true };
     // アサナシオス号のタスクのうち 4 つを、この船だけの中身にする (切ると全部が本編の画面)
     public static readonly BoolOpt SkyChores = new("MapSettings.SkyChores", true) { OffTab = true };
 }

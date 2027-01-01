@@ -2929,6 +2929,8 @@ Sky.Area.East: 下の階の東側
 Sky.Area.Hotel: ホテルと客室
 Sky.Area.Spa: 温泉
 Sky.Area.Edge: 西の端
+Sky.Area.Bow: 医務室と月見台
+Sky.Area.South: 湯の町と滝壺
 Sky.Area.And: {a}と{b}
 Sky.Cam.Plaza: 櫓広場
 Sky.Cam.Inn: 宿前通り

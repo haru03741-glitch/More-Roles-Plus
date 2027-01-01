@@ -10,9 +10,9 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Maps;
 
-// 飛行船アサナシオス号の木戸。船の 5 つの区画を、会議の後に閉じたり開けたりする。戸は、両側のどちらかの区画が閉じていれば閉じる。
+// 飛行船アサナシオス号の木戸。船の 7 つの区画を、会議の後に閉じたり開けたりする。戸は、両側のどちらかの区画が閉じていれば閉じる。
 //   - 「人数で広さが変わる」= 13 人からは温泉と西の端、9〜12 人は + ホテル、8 人までは + 西の町と下の東を閉じる (1 つの試合の中で広がらない)。
-//   - 「会議ごとに入れ替わる」= 開く区画を会議のたびに引き直す。数は生きている人で決まる (Turn)。
+//   - 「会議ごとに入れ替わる」= 会議のたびに主役の区画を 1 つ開き、仕事をそこへ集める (Pick)。組に Stage の印が付く。
 //   - 閉じる区画の組はホストが決め、何回目かの番号を付けて全員へ配る。受けた端末は、番号が今より大きい時だけ替える (届く順に左右されない)。
 //   - 決めるのは試合の始めと会議の後だけ。会議の外で人が減っても動かないので、戸から人の数は分からない。
 //   - 戸の場所・閉じる床・絵の置き場は Resources/Annex/ath_kido.txt
@@ -29,9 +29,10 @@ internal static class SkyGates
     private const int CheckTicks = 25;
 
     // 区画の番号 (表と同じ)。組は 1 << (番号 - 1) の和
-    internal const int Areas = 5;
-    private const int West = 1, East = 2, Hotel = 4, Spa = 8, Edge = 16, All = 31;
-    private static readonly string[] Names = { "Sky.Area.West", "Sky.Area.East", "Sky.Area.Hotel", "Sky.Area.Spa", "Sky.Area.Edge" };
+    internal const int Areas = 7;
+    private const int West = 1, East = 2, Hotel = 4, Spa = 8, Edge = 16, Bow = 32, South = 64, All = 127;
+    private const int Stage = 128; // 主役の回の印。作業台は、開いている主役の区画へ集まる (SkyTasks)
+    private static readonly string[] Names = { "Sky.Area.West", "Sky.Area.East", "Sky.Area.Hotel", "Sky.Area.Spa", "Sky.Area.Edge", "Sky.Area.Bow", "Sky.Area.South" };
     private const int Shrink = 1, Turning = 2; // 設定の値 (0 = 全部開く)
 
     private sealed class Gate
@@ -74,24 +75,26 @@ internal static class SkyGates
 
     private static bool IsShut(int area) => area > 0 && _applied > 0 && (_applied & (1 << (area - 1))) != 0;
 
-    private static int ByCount(int alive) => alive <= Small ? All : alive <= Mid ? Hotel | Spa | Edge : Spa | Edge;
+    private static int ByCount(int alive) => alive <= Small ? All & ~Bow : alive <= Mid ? Hotel | Spa | South | Edge : Spa | South | Edge;
+    private static int _big; // 前に開いた広い主役 (Hotel / Spa・0 = まだ)
+    internal static bool Staged => _applied > 0 && (_applied & Stage) != 0;
+    internal static bool Open(int area) => !IsShut(area);
 
-    // 会議ごとに入れ替わる時の、閉じる区画の組。前と同じ組は選ばない。
-    // 8 人まで = 西の町・下の東・西の端のうち 1 つだけ開く。12 人まで = そのうち 2 つ。13 人から = 2 つと、ホテルか温泉のどちらか
-    internal static int Pick(int alive, int was, Func<int, int> dice)
+    // 会議ごとに入れ替わる時の、閉じる区画の組。前と同じ主役は続けない。
+    // 狭い主役 = 西の町と西の端・下の東・船首。広い主役 = ホテルと下の東・温泉 (13 人からは南まで)。
+    // 9 人からは狭い主役と広い主役を交互に開く (始めはどちらでも)。広い主役は前の物と替える。8 人までは狭い主役だけ
+    internal static int Pick(int alive, int was, int big, Func<int, int> dice)
     {
-        var small = new[] { West, East, Edge };
-        var sets = new List<int>();
-        foreach (int one in small)
+        var open = new List<int>();
+        bool first = was < 0, wide = !first && (was & (Hotel | Spa)) != (Hotel | Spa);
+        if (alive <= Small || first || wide) { open.Add(West | Edge); open.Add(East); open.Add(Bow); }
+        if (alive > Small && !wide)
         {
-            int open = alive <= Small ? one : (West | East | Edge) & ~one;
-            if (alive <= Mid) { sets.Add(All & ~open); continue; }
-            // ホテルと温泉は交互に開く (始めはどちらでも)
-            if (was < 0 || (was & Hotel) != 0) sets.Add(All & ~(open | Hotel));
-            if (was < 0 || (was & Hotel) == 0) sets.Add(All & ~(open | Spa));
+            if (big != Hotel) open.Add(Hotel | East);
+            if (big != Spa) open.Add(alive > Mid ? Spa | South : Spa);
         }
-        sets.Remove(was);
-        return sets[dice(sets.Count)];
+        open.RemoveAll(o => (Stage | All & ~o) == was);
+        return Stage | All & ~open[dice(open.Count)];
     }
 
     private static void Take(int turn, int shut)
@@ -100,10 +103,14 @@ internal static class SkyGates
         Plugin.Logger.LogInfo($"[SkyGates] turn {Turn} -> {turn} shut {Shuts} -> {shut}");
         bool first = Turn == 0;
         Turn = turn;
-        Shuts = shut & All;
+        Shuts = Whole(shut);
+        if ((shut & Stage) != 0 && (shut & (Hotel | Spa)) != (Hotel | Spa)) _big = (shut & Hotel) == 0 ? Hotel : Spa;
         if (!Athanasios.On || _applied < 0) return; // 船を組む時に、閉じた姿で置く
         Apply(first);
     }
+
+    // 温泉の南は温泉を通らないと行けないので、温泉が閉じる時は一緒に閉じる
+    private static int Whole(int shut) => (shut & Spa) != 0 ? shut | South : shut;
 
     private static bool Started => AmongUsClient.Instance && AmongUsClient.Instance.GameState == InnerNet.InnerNetClient.GameStates.Started;
 
@@ -113,7 +120,7 @@ internal static class SkyGates
         var c = AmongUsClient.Instance;
         if (!c || !c.AmHost || !Started || c.NetworkMode == NetworkModes.FreePlay || !Athanasios.On || Turn > _ended) return;
         int alive = _ended == 0 ? PortKit.AliveCount() : _alive, mode = MapSettings.SkyGates.Value;
-        int want = mode == Shrink ? ByCount(alive) | Shuts : mode == Turning ? Pick(alive, Turn == 0 ? -1 : Shuts, n => UnityEngine.Random.Range(0, n)) : 0;
+        int want = mode == Shrink ? ByCount(alive) | Shuts : mode == Turning ? Pick(alive, Turn == 0 ? -1 : Shuts, _big, n => UnityEngine.Random.Range(0, n)) : 0;
         int turn = _ended + 1;
         ShutCall.Send(((byte)turn, (byte)want));
         Take(turn, want);
@@ -132,7 +139,7 @@ internal static class SkyGates
     internal static void Force(int shut)
     {
         if (AmongUsClient.Instance.NetworkMode != NetworkModes.FreePlay) { int turn = Turn + 1; ShutCall.Send(((byte)turn, (byte)shut)); Take(turn, shut); _ended = Math.Max(_ended, turn - 1); return; }
-        Shuts = shut & All;
+        Shuts = Whole(shut);
         Apply(false);
     }
 
@@ -240,20 +247,25 @@ internal static class SkyGates
         }
         for (int i = 0; i < Lids.Count; i++) SkyLadders.Lid(i, IsShut(Lids[i]), now);
         SkyMap.Shade();
+        SkyVents.Settle();
         int moved = SkyTasks.Settle();
         if (now || _applied == was) return;
         _sweep = SweepTicks; // 次の tick で片付ける
         _wait = WaitSec;
         PortSound.Play("ath_hyoshigi", null, 0.55f);
-        PortKit.Notice(News(_applied & ~was, was & ~_applied, moved));
+        string news = News(_applied & ~was & All, was & ~_applied & All, moved);
+        if (news.Length > 0) PortKit.Notice(news);
     }
 
     // 「西の町が開き、下の東が閉まりました」と、場所の変わった自分のタスクの数
     private static string News(int shut, int open, int moved)
     {
-        string text = shut != 0 && open != 0 ? new Text("Sky.Gates.Turned").With("open", Join(open)).With("shut", Join(shut)).ToString()
+        // 温泉の南は、温泉と一緒に動く時は名前を並べない
+        if ((open & Spa) != 0) open &= ~South;
+        if ((shut & Spa) != 0) shut &= ~South;
+        string text = shut == 0 && open == 0 ? "" : shut != 0 && open != 0 ? new Text("Sky.Gates.Turned").With("open", Join(open)).With("shut", Join(shut)).ToString()
             : new Text(open != 0 ? "Sky.Gates.Opened" : "Sky.Gates.Shut").With("name", Join(open != 0 ? open : shut)).ToString();
-        return moved > 0 ? text + "\n" + new Text("Sky.Gates.Tasks").With("n", moved.ToString()) : text;
+        return moved > 0 ? (text.Length > 0 ? text + "\n" : "") + new Text("Sky.Gates.Tasks").With("n", moved.ToString()) : text;
     }
 
     private static string Join(int set)
@@ -297,7 +309,7 @@ internal static class SkyGates
     // FixedUpdate (船が無い間も)
     internal static void Tick()
     {
-        if (!Started) { if (AmongUsClient.Instance && AmongUsClient.Instance.NetworkMode == NetworkModes.FreePlay && Athanasios.On) Step(); else Turn = Shuts = _ended = 0; return; }
+        if (!Started) { if (AmongUsClient.Instance && AmongUsClient.Instance.NetworkMode == NetworkModes.FreePlay && Athanasios.On) Step(); else Turn = Shuts = _ended = _big = 0; return; }
         if (!Athanasios.On) return;
         if (_applied >= 0 && Shuts != _applied) Apply(false); // 演出で船を替えていた間に届いた分
         Step();

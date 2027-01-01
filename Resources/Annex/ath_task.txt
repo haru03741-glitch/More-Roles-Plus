@@ -1,42 +1,46 @@
 # _shared/art/athanasios-map/shigoto.py が書く。手で直さない
-t SwipeCard Admin 0 -20.475 31.15 Arcade 7.18 20.3 Plaza
-t FixWiring Electrical 0 -4.9 -26.9 Engine
-t FixWiring Storage 1 3.805 23.4 Diner
-t FixWiring Admin 2 -5 26.2 Plaza
-t FixWiring Nav 3 8.45 27 Plaza
-t FixWiring Cafeteria 4 -3.7 -8.7 Furnace
-t FixWiring Security 5 -10.8 -30.2 Electrical
-t ClearAsteroids Weapons 0 24.43 13.3 Moon
-t AlignEngineOutput UpperEngine 0 4.8 -21.7 Engine
-t AlignEngineOutput LowerEngine 1 -2.5 -14.7 Boiler
-t SubmitScan MedBay 0 11.5 13.9 Med
-t InspectSample MedBay 0 -14.75 -21.5 Repair
-t FuelEngines Storage 0 2.845 -7.05 Furnace
-t FuelEngines UpperEngine 0 -4.8 -21.7 Engine
-t FuelEngines LowerEngine 0 -2.5 -14.7 Boiler
-t StartReactor Reactor 2 0 -25.6 Engine
-t EmptyChute LifeSupp 0 -12.65 23.05 TeaHouse 1.775 31.1 Hearth
-t EmptyGarbage Cafeteria 2 7.95 23.2 Plaza
-t EmptyGarbage Storage 0 -1.6 -5.8 Furnace
-t UploadData Comms 1 -19.765 -28.8 Tanks
-t UploadData Electrical 0 -5.82 -23.2 Engine
-t UploadData Weapons 1 23.785 16.15 Moon
-t UploadData Cafeteria 2 -18.25 32.45 Arcade 3.805 23.4 Diner
-t UploadData Nav 0 5.55 -32.25 Helm
-t UploadData Admin 0 16.3 15.1 Med
-t CalibrateDistributor Electrical 0 -8.55 -28.8 Electrical
-t ChartCourse Nav 0 1.8 -31.25 Helm
-t StabilizeSteering Nav 0 6.505 -33.5 Helm
-t CleanO2Filter LifeSupp 0 -15.51 -28.85 Tanks
-t UnlockManifolds Reactor 2 -20.64 22.9 TeaRoom 5.35 32.4 Hearth
-t PrimeShields Shields 0 -11.6 -21.1 Repair
-t DivertPower Electrical 0 -12.75 -28.8 Electrical
-t DivertPower Shields 1 -11.625 -19.5 Repair
-t DivertPower Weapons 1 24.43 13.3 Moon
-t DivertPower Comms 1 -17.8 -30.7 Tanks
-t DivertPower UpperEngine 1 4.9 -26.9 Engine
-t DivertPower LifeSupp 1 -11.8 24.2 TeaHouse 2.84 32.72 Hearth
-t DivertPower Nav 1 -5 32.9 Plaza
-t DivertPower LowerEngine 1 -2.01 -8.65 Furnace
-t DivertPower Security 1 14.7 15.05 Med
-s 13.2 14
+t SwipeCard Admin 0 1 -20.475 31.15 Arcade 0 7.18 20.3 Plaza 3 24.15 -10 Lobby 2 15.125 -11.2 Cargo 4 2.9 41.2 Women 6 16.3 15.1 Med
+t FixWiring Electrical 0 0 -4.9 -26.9 Engine
+t FixWiring Storage 1 0 3.805 23.4 Diner 3 35.875 -2.4 Court 7 31.725 22.6 BathTown 4 11.025 35.394 GrandBath 1 -12.65 23.05 TeaHouse
+t FixWiring Admin 2 0 -5 26.2 Plaza
+t FixWiring Nav 3 0 8.45 27 Plaza 3 40.175 -9.5 Lobby 4 16.91 35.138 GrandBath 5 -25.25 33.9 Kids 6 14.7 15.05 Med
+t FixWiring Cafeteria 4 0 -3.7 -8.7 Furnace
+t FixWiring Security 5 0 -10.8 -30.2 Electrical 2 10.9 -12.6 Cargo
+t ClearAsteroids Weapons 0 6 24.43 13.3 Moon 0 5.55 -32.25 Helm 3 29.15 -2.4 Court 4 20.08 47.8 SkyBath 1 -17.61 32.45 Arcade
+t AlignEngineOutput UpperEngine 0 0 4.8 -21.7 Engine 2 10 -21 Control
+t AlignEngineOutput LowerEngine 1 0 -2.5 -14.7 Boiler
+t SubmitScan MedBay 0 6 11.5 13.9 Med 0 1.775 31.1 Hearth 3 29.69 -12.7 Lobby 4 -4.9 39.5 Men 1 -19.25 22.85 TeaRoom
+t InspectSample MedBay 0 0 -14.75 -21.5 Repair 3 29.11 -26.5 Buffet 2 10.9 -12.6 Cargo 7 32.1 27.3 Souvenir 4 10.9 38.28 GrandBath 5 -26.57 32.5 Kids 6 11.5 13.9 Med
+t FuelEngines Storage 0 0 2.845 -7.05 Furnace 2 13.3 -12.7 Cargo
+t FuelEngines UpperEngine 0 0 -4.8 -21.7 Engine
+t FuelEngines LowerEngine 0 0 -2.5 -14.7 Boiler
+t StartReactor Reactor 2 0 0 -25.6 Engine
+t EmptyChute LifeSupp 0 1 -12.65 23.05 TeaHouse 0 1.775 31.1 Hearth 4 28.58 47.7 SkyBath
+t EmptyGarbage Cafeteria 2 0 7.95 23.2 Plaza 2 16.55 -11.7 Cargo 4 -1.595 47.75 Indoor 5 -25.45 24.9 Living
+t EmptyGarbage Storage 0 0 -1.6 -5.8 Furnace
+t UploadData Comms 1 0 -19.765 -28.8 Tanks 2 9.575 -29.3 Comms
+t UploadData Electrical 0 0 -5.82 -23.2 Engine
+t UploadData Weapons 1 6 23.785 16.15 Moon 0 3.805 23.4 Diner 3 42.3 -12.4 Lobby 2 15.125 -11.2 Cargo 4 22.585 39.662 GrandBath 1 -18.89 32.45 Arcade
+t UploadData Cafeteria 2 1 -18.25 32.45 Arcade 0 3.805 23.4 Diner 3 23.485 -22.8 Buffet 4 11.05 47.6 SkyBath 6 23.785 16.15 Moon
+t UploadData Nav 0 0 5.55 -32.25 Helm
+t UploadData Admin 0 6 16.3 15.1 Med 0 2.84 32.72 Hearth 3 32.7 -13 Lobby 2 11.5 -30.6 Comms 4 4.7 39.5 Women 1 -19.25 22.85 TeaRoom
+t CalibrateDistributor Electrical 0 0 -8.55 -28.8 Electrical
+t ChartCourse Nav 0 0 1.8 -31.25 Helm
+t StabilizeSteering Nav 0 0 6.505 -33.5 Helm
+t CleanO2Filter LifeSupp 0 0 -15.51 -28.85 Tanks 4 19.5 38.3 GrandBath
+t UnlockManifolds Reactor 2 1 -20.64 22.9 TeaRoom 0 5.35 32.4 Hearth 3 26.095 -24.239 Buffet 7 38.705 27.55 Soba 4 32.55 37.95 Inn 6 24.43 13.3 Moon
+t PrimeShields Shields 0 0 -11.6 -21.1 Repair 2 10 -21 Control
+t DivertPower Electrical 0 0 -12.75 -28.8 Electrical
+t DivertPower Shields 1 0 -11.625 -19.5 Repair
+t DivertPower Weapons 1 6 24.43 13.3 Moon 0 1.8 -31.25 Helm 3 41.35 -9.65 Lobby 2 13.3 -12.7 Cargo 4 11.05 47.6 SkyBath 1 -18.25 32.45 Arcade
+t DivertPower Comms 1 0 -17.8 -30.7 Tanks 2 11.5 -30.6 Comms
+t DivertPower UpperEngine 1 0 4.9 -26.9 Engine
+t DivertPower LifeSupp 1 1 -11.8 24.2 TeaHouse 0 2.84 32.72 Hearth 4 8.44 47.6 Indoor
+t DivertPower Nav 1 0 -5 32.9 Plaza 5 -25.25 33.9 Kids
+t DivertPower LowerEngine 1 0 -2.01 -8.65 Furnace
+t DivertPower Security 1 6 14.7 15.05 Med 0 8.45 27 Plaza 3 35.715 -12.7 Lobby 7 44.2 27.1 Keeper 4 25.705 35.735 GrandBath 1 -11.8 24.2 TeaHouse
+s 6 13.2 14
+s 0 2.9 31
+s 3 29.7 -13.6
+s 4 -4.9 38.6
+s 1 -18.1 23.1
