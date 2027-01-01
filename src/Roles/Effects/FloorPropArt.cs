@@ -64,7 +64,7 @@ internal static class FloorPropArt
     // 体に刺さったクナイ: 刃が体の表面の下に沈み、柄が浮いて体の上に影を落とす絵 (飛んできた向きを 45° ごとに 8 枚・同じ光で描いた物)。
     // entry = 刺さった点 (絵の原点・z もこの値)。angle = 飛んできた向き (度)。いちばん近い絵との差 (±22.5°) は回して合わせる。
     // 影は体の上に落とすので、物と体の間の奥行きに置く (呼ぶ側は entry.z を体より StuckGap 手前にする)
-    internal const float StuckGap = 0.002f;
+    internal const float StuckGap = 0.0004f;
     internal static SpriteRenderer Stuck(Lifespan life, Vector3 entry, float angle, out float baseTurn)
     {
         int k = ((int)Mathf.Round(angle / 45f) % 8 + 8) % 8;

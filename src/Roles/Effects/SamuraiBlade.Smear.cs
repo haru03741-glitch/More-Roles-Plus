@@ -49,7 +49,7 @@ internal sealed unsafe partial class SamuraiBlade
         float drop = world ? SwingDrop + _last.Hop : 0f;
         _smCx = at.x + (world ? _last.Dx : 0f);
         _smCy = at.y + drop;
-        _smZ = at.y / 1000f - 0.004f;
+        _smZ = at.y / 1000f - 0.0003f; // 刀のすぐ手前 (物の陰では帯も一緒に隠れる)
         _smA0 = a0;
         _smA1 = a1;
         _smStr = strength;

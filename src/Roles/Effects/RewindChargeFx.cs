@@ -177,7 +177,7 @@ internal static class RewindChargeFx
             MoteY[i] = y;
             // 進む向きに筋を向ける (絵の頭は上)。速くなるほど長く
             float speed = FxMath.Sqrt(dx * dx + dy * dy) / (dt > 0f ? dt : 0.016f);
-            MoteTf[i].localPosition = FxMath.V3(x, y, -0.003f);
+            MoteTf[i].localPosition = FxMath.V3(x, y, -0.0003f);
             MoteTf[i].localRotation = FxMath.RotZ(FxMath.Atan2(dy, dx) * FxMath.Rad2Deg - 90f);
             float len = FxMath.Clamp(0.12f + speed * 0.06f, 0.12f, 0.45f);
             MoteTf[i].localScale = FxMath.V3(MoteW[i], len, 1f);
@@ -214,22 +214,22 @@ internal static class RewindChargeFx
         _backSr = Part(_root.transform, "Back", _glow, 0.0004f, layer);
         _backTf = _backSr.transform;
         _backTf.localPosition = FxMath.V3(0f, ChestY, 0.0004f);
-        _auraSr = Part(_root.transform, "Aura", _glow, -0.002f, layer);
+        _auraSr = Part(_root.transform, "Aura", _glow, -0.0002f, layer);
         _auraTf = _auraSr.transform;
-        _auraTf.localPosition = FxMath.V3(0f, ChestY, -0.002f);
-        _coreSr = Part(_root.transform, "Core", _glow, -0.0035f, layer);
+        _auraTf.localPosition = FxMath.V3(0f, ChestY, -0.0002f);
+        _coreSr = Part(_root.transform, "Core", _glow, -0.00035f, layer);
         _coreTf = _coreSr.transform;
-        _coreTf.localPosition = FxMath.V3(0f, ChestY, -0.0035f);
+        _coreTf.localPosition = FxMath.V3(0f, ChestY, -0.00035f);
         for (int i = 0; i < Rings; i++)
         {
-            RingSr[i] = Part(_root.transform, "Ring", _ring, -0.0025f, layer);
+            RingSr[i] = Part(_root.transform, "Ring", _ring, -0.00025f, layer);
             RingTf[i] = RingSr[i].transform;
-            RingTf[i].localPosition = FxMath.V3(0f, ChestY, -0.0025f);
+            RingTf[i].localPosition = FxMath.V3(0f, ChestY, -0.00025f);
         }
         var streak = RewindWorldFx.StreakSprite;
         for (int i = 0; i < Motes; i++)
         {
-            MoteSr[i] = Part(_root.transform, "Mote", streak, -0.003f, layer);
+            MoteSr[i] = Part(_root.transform, "Mote", streak, -0.0003f, layer);
             MoteTf[i] = MoteSr[i].transform;
         }
         _root.SetActive(false);

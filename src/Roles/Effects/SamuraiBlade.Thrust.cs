@@ -101,7 +101,7 @@ internal sealed unsafe partial class SamuraiBlade
         var at = pc.transform.position;
         _smCx = at.x;
         _smCy = at.y + SwingDrop + _last.Hop;
-        _smZ = at.y / 1000f - 0.004f;
+        _smZ = at.y / 1000f - 0.0003f;
         _smA0 = _smA1 = a;
         _smLen = len;
         _smStr = 1f;

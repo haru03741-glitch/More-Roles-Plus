@@ -15,7 +15,7 @@ internal static class ChickenFx
     internal const float OmenTime = 1.7f;                       // 震え始めてから死ぬまで (秒・体の動きは下の BodyKeys)
     private const float DeathWait = 1.5f;                         // 死ぬ時刻の後も倒れた姿で待つ長さ (ホストを経た死の知らせの遅れ)
     // 手 (エモートの手の絵を本人の色で)。苦しむ間は片手で胸を押さえ、もう片手で宙をつかむ。倒れる時は前の手を頭の先へ伸ばし、胸の手で床をつく
-    private const float HandSize = 0.17f, FistSize = 0.15f, HandZ = -0.002f;
+    private const float HandSize = 0.17f, FistSize = 0.15f, HandZ = -0.0003f;
     private const int Open = 0, Fist = 1;
     private const float BodyHalf = 0.38f;                         // 体の中心から足元まで (倒れる・縮む軸)
     private const float HeadH = 0.3f;                             // 体の中心から着せ替え (帽子・顔) の高さ

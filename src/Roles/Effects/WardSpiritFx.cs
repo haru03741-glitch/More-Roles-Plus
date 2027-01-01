@@ -46,7 +46,7 @@ internal static class WardSpiritFx
     {
         if (!p || !ShipStatus.Instance) return;
         var pos = p.transform.position;
-        Emit(false, pos.x + (Random.value - 0.5f) * 0.45f, pos.y + Random.value * 0.3f, pos.z - 0.004f,
+        Emit(false, pos.x + (Random.value - 0.5f) * 0.45f, pos.y + Random.value * 0.3f, pos.z - 0.0004f,
             (Random.value - 0.5f) * 0.08f, MoteRise * (0.4f + 0.4f * Random.value), MoteLife * 0.6f, MoteS * (0.5f + 0.5f * Random.value), Time.time);
     }
 
@@ -117,7 +117,7 @@ internal static class WardSpiritFx
             var pos = a.Pc.transform.position;
             float breathe = 0.92f + 0.08f * FxMath.Sin(now * 2.1f + a.Id);
             // 体は足元から Lift だけ上 (世界の単位)。光は体の中ほどに体より手前、影は足元の床に平たく敷いて人より奥へ
-            a.Body.transform.position = FxMath.V3(pos.x, pos.y + 0.05f + a.Lift, pos.z - 0.002f);
+            a.Body.transform.position = FxMath.V3(pos.x, pos.y + 0.05f + a.Lift, pos.z - 0.0003f);
             a.Body.transform.localScale = FxMath.V3(1.5f * breathe, 1.15f * breathe, 1f);
             a.Body.color = FxMath.Rgba(1f, 0.93f, 0.72f, AuraA * a.A * breathe);
             a.Floor.transform.position = FxMath.V3(pos.x, pos.y - 0.36f, pos.z + 0.004f);

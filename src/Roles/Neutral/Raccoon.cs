@@ -398,7 +398,7 @@ internal static class RaccoonCarryFx
         Vector3 cc = BodyCenter(carrier);
         Vector3 target = new(cc.x + (left ? -pose.Side : pose.Side), cc.y + pose.Up + bob, restCenter.z);
         Vector3 d = (target - restCenter) / l.Scale * up;
-        d.z = -0.012f * up / l.Scale; // アライグマより手前に描く
+        d.z = (carrier.transform.position.z - 0.0004f - restCenter.z) * up / l.Scale; // アライグマのすぐ手前 (離すと、物の陰にいる時に担いだ人だけが物の手前へ出る)
 
         Place(l.Body, l.Pivot, rot, d);
         Place(l.Cos, l.Pivot, rot, d);

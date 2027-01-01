@@ -415,7 +415,7 @@ internal sealed partial class RocketCannon
         // 手は相手の肩の上 (相手の体の中心に対して)。押し込んだ後は筒の中の位置に付いていく
         Vector2 body = _hasHold ? _hold : _p0;
         var hc = HandCenter[frame];
-        float z = Z() - 0.004f;
+        float z = Z() - 0.0004f;
         // 絵の中心が置きたい所に来るよう、回した後の中心のずれを引く (右の手は左右の鏡)
         float r = HandRot * (System.MathF.PI / 180f), cs = FxMath.Cos(r), sn = FxMath.Sin(r);
         float ox = (hc.x * cs - hc.y * sn) * HandSize, oy = (hc.x * sn + hc.y * cs) * HandSize;

@@ -24,7 +24,7 @@ internal static class EmoteArt
     private const float HandSize = 0.3f;    // 手の絵 (指先から手首まで約 1.2 単位) の倍率
     private const float FistSize = 0.26f;   // 握りこぶしは開いた手より幅がある
     private const float ClapSize = 0.24f;   // 体の前で打つ手は体を隠しすぎない大きさに
-    private const float HandZ = -0.002f;    // 体の手前
+    private const float HandZ = -0.0003f;   // 体と着せ替えのすぐ手前
     private const float Fade = 0.15f;       // 出入りの秒
     private const int CheckEvery = 6;       // 見えるか・生きているかを見直す間隔 (フレーム)
 
@@ -549,7 +549,7 @@ internal static class EmoteArt
     {
         if (!s.PropT) return;
         float inv = s.Inv;
-        s.PropT.localPosition = FxMath.V3(x * inv, y * inv, (HandZ - 0.003f) * inv);
+        s.PropT.localPosition = FxMath.V3(x * inv, y * inv, (HandZ - 0.0001f) * inv);
         s.PropT.localRotation = FxMath.RotZ(rot);
         s.PropT.localScale = FxMath.V3(size * inv, size * inv, 1f);
         s.PropR.color = FxMath.Rgba(1f, 1f, 1f, alpha);
@@ -669,7 +669,7 @@ internal static class EmoteArt
             }
             return;
         }
-        float inv = s.Inv, z = (HandZ - 0.002f) * inv;
+        float inv = s.Inv, z = (HandZ - 0.0002f) * inv;
         if (hit != s.Hit)
         {
             s.Hit = hit;
@@ -683,7 +683,7 @@ internal static class EmoteArt
                 s.Lines[i].localRotation = FxMath.RotZ(a);
             }
             s.Glow.localPosition = FxMath.V3(ClapX * inv, ClapY * inv, z);
-            s.Core.localPosition = FxMath.V3(ClapX * inv, ClapY * inv, z - 0.0005f * inv);
+            s.Core.localPosition = FxMath.V3(ClapX * inv, ClapY * inv, z - 0.0001f * inv);
             s.FlashOn = true;
         }
         if (!s.FxOn)

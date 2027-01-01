@@ -33,7 +33,7 @@ internal static class UiCommands
                 foreach (var c in t.GetComponents<Component>()) if (c && c is not Transform) comps += c.GetIl2CppType().Name + ",";
                 var sr = t.GetComponent<SpriteRenderer>();
                 if (sr) comps += $"order={sr.sortingOrder}{(sr.enabled ? "" : "(disabled)")} sprite={(sr.sprite ? sr.sprite.name : "-")},";
-                reply($"TREE {new string(' ', lv * 2)}{t.name} {(t.gameObject.activeInHierarchy ? "" : "(off) ")}vp=({vp.x:0.000},{vp.y:0.000}) [{comps.TrimEnd(',')}]");
+                reply($"TREE {new string(' ', lv * 2)}{t.name} {(t.gameObject.activeInHierarchy ? "" : "(off) ")}vp=({vp.x:0.000},{vp.y:0.000}) z={t.position.z * 1000f:0.00}/1000 [{comps.TrimEnd(',')}]");
                 if (lv >= depth) return;
                 for (int i = 0; i < t.childCount; i++) Walk(t.GetChild(i), lv + 1);
             }

@@ -202,7 +202,7 @@ internal sealed partial class SamuraiBlade
         float u = t / dur;
         float pop = u < 0.3f ? u / 0.3f : 1f - (u - 0.3f) / 0.7f;
         float s = size * pop;
-        _glintTf.localPosition = FxMath.V3(from + (to - from) * u, 0.01f, -0.002f);
+        _glintTf.localPosition = FxMath.V3(from + (to - from) * u, 0.01f, -0.00012f);
         _glintTf.localRotation = FxMath.RotZ(u * 90f);
         _glintTf.localScale = FxMath.V3(s, s, 1f);
         if (!_glOn) { _glOn = true; _glint.color = FxMath.Rgba(0.85f, 0.93f, 1f, 1f); }

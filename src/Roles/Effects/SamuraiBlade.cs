@@ -19,6 +19,8 @@ internal sealed partial class SamuraiBlade
     private const float TipLen = 0.79f;
     // 拳の絵 (FxHands の握った手・1.4 単位) を 0.24 単位に
     private const float FistSize = 0.24f / 1.4f;
+    // 手前への重なり (地図の 1 単位 = 0.001)。体と着せ替えのすぐ手前に収める: 大きくすると、物の陰にいる時に刀だけが物の手前へ出る
+    private const float FistZ = -0.0002f, BladeBack = 0.00008f, SayaFrontZ = -0.00016f, SayaBackZ = -0.00008f;
     private const float FistRot = -90f;       // 刀の向きに対する拳の絵の傾き
     private const float SwingGrip = 0.22f;    // 振る間の体の中心から拳までの長さ
     internal const float BladeReach = SwingGrip + TipLen; // 振った刀の切っ先が通る体の中心からの長さ
@@ -259,7 +261,7 @@ internal sealed partial class SamuraiBlade
         // 刀は拳の奥
         var bgo = new GameObject("Blade") { layer = layer };
         bgo.transform.SetParent(_gripTf, false);
-        bgo.transform.localPosition = FxMath.V3(0f, 0f, 0.0006f);
+        bgo.transform.localPosition = FxMath.V3(0f, 0f, BladeBack);
         _sr = bgo.AddComponent<SpriteRenderer>();
         _sr.sprite = blade;
         // 鞘は納めた刀と同じ置き方 (握る所が同じ枠の絵)。刀より奥/手前は WritePose で
@@ -647,8 +649,8 @@ internal sealed partial class SamuraiBlade
         if (_sayaOn != on) _saya.enabled = _sayaOn = on;
         if (!on) return;
         float x = SayaX - _sayaBack * FwdX, y = SayaY - _sayaBack * FwdY;
-        // 刀の奥は拳の z から刀の差 (0.0006) だけ奥。中にある間は鞘を刀の手前へ
-        float z = _sayaFront ? -0.0027f : -0.0021f;
+        // 中にある間は鞘を刀の手前へ
+        float z = _sayaFront ? SayaFrontZ : SayaBackZ;
         _sayaTf.localPosition = FxMath.V3(mirror ? -x : x, y, z);
         _sayaTf.localRotation = FxMath.RotZ(mirror ? 180f - SayaA : SayaA);
         _sayaTf.localScale = FxMath.V3(1f, mirror ? -1f : 1f, 1f);
@@ -743,7 +745,7 @@ internal sealed partial class SamuraiBlade
         float blade = p.Blade;
         float gsy = world && (FxMath.Repeat(blade + 90f, 360f) > 180f) ? -1f : 1f;
         float fs = FxMath.Max(p.Fs, 0f) * FistSize;
-        _gripTf.localPosition = FxMath.V3(p.Fx + p.Dx, p.Fy + p.Hop, -0.003f);
+        _gripTf.localPosition = FxMath.V3(p.Fx + p.Dx, p.Fy + p.Hop, FistZ);
         _gripTf.localRotation = FxMath.RotZ(blade);
         _gripTf.localScale = FxMath.V3(1f, gsy, 1f);
         _fistTf.localScale = FxMath.V3(fs, fs, 1f);
