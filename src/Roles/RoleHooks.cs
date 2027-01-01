@@ -26,6 +26,7 @@ internal static class VisionPatch
         var role = RoleState.All.Count > 0 ? RoleState.Of(player.PlayerId) : null;
         if (NeutralKillSettings.Applies(role) && !player.IsDead) result = ship.MaxLightRadius * NeutralKillSettings.Vision;
         if (Terrain.DustCloud.VisionMul < 1f && player.PlayerId == Terrain.DustCloud.LocalId) result *= Terrain.DustCloud.VisionMul;
+        if (Maps.SkyGears.VisionMul < 1f && player.Object && player.Object.AmOwner) result *= Maps.SkyGears.VisionMul;
         if (NovaFx.VisionMul < 1f && player.PlayerId == NovaFx.LocalId) result *= NovaFx.VisionMul;
         if (Annex.VisionActive && player.Object && player.Object.AmOwner) result *= Annex.LocalVision;
         if (Flight.DefeatShip.VisionMul != 1f && player.Object && player.Object.AmOwner) result *= Flight.DefeatShip.VisionMul;

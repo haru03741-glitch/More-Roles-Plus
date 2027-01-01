@@ -88,7 +88,7 @@ internal static class MapGimmicks
 
     internal static void OnClimb(PlayerPhysics physics, Ladder source)
     {
-        if (!MapRules.LadderDeath || !Options.GameModeSwitch.IsNormal || !AmongUsClient.Instance.AmHost || !physics || !source || !source.Destination) return;
+        if (!MapRules.LadderDeath || !Options.GameModeSwitch.IsNormal || !AmongUsClient.Instance.AmHost || !physics || !source || !source.Destination || Maps.SkyGears.Owns(source)) return;
         var p = physics.myPlayer;
         if (!p || p.Data == null || p.Data.IsDead) return;
         if (source.transform.position.y <= source.Destination.transform.position.y) return; // 上りは落ちない

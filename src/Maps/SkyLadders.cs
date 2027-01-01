@@ -204,23 +204,36 @@ internal static class SkyLadders
         return null;
     }
 
+    // 新しい知らせか (遅れて届いた古い物は使わない)
+    internal static bool Fresh(PlayerPhysics body, byte sid)
+    {
+        byte ahead = (byte)(sid - body.lastClimbLadderSid);
+        if (ahead == 0 || ahead > 127) return false;
+        body.lastClimbLadderSid = sid;
+        return true;
+    }
+
+    // 体をこちらで動かす間の形にする (Free で戻す)
+    internal static void Seize(PlayerControl pc)
+    {
+        pc.MyPhysics.ResetMoveState(true);
+        pc.onLadder = true;
+        pc.moveable = false;
+        if (pc.Collider) pc.Collider.enabled = false;
+        if (pc.NetTransform) pc.NetTransform.SetPaused(true);
+    }
+
     // 本編のはしごの知らせを受けた時 (全員の端末)。false = この船のはしごではない
     internal static bool Take(PlayerPhysics body, Ladder from, byte sid)
     {
         if (!Athanasios.On) return false;
         var r = Of(from);
         if (r == null) return false;
-        byte ahead = (byte)(sid - body.lastClimbLadderSid);
-        if (ahead == 0 || ahead > 127) return true; // 遅れて届いた古い知らせ
-        body.lastClimbLadderSid = sid;
+        if (!Fresh(body, sid)) return true;
         var pc = body.myPlayer;
         if (!pc || pc.Data == null) return true;
         Drop(pc);
-        body.ResetMoveState(true);
-        pc.onLadder = true;
-        pc.moveable = false;
-        if (pc.Collider) pc.Collider.enabled = false;
-        if (pc.NetTransform) pc.NetTransform.SetPaused(true);
+        Seize(pc);
         body.StartClimb(from.IsTop);
         var p = pc.transform.position;
         Live.Add(new Climber { Pc = pc, At = r, Down = from.IsTop, X0 = p.x, Y0 = p.y, LastX = p.x, LastY = p.y });
@@ -315,7 +328,7 @@ internal static class SkyLadders
     private static float Ease(float u) => u * u * (3f - 2f * u);
 
     // 階が替わる一瞬、景色だけを暗くする板 (操作ボタンは隠さない)。濃さは登り降りの進みだけで決まる
-    private static void Veil(float a)
+    internal static void Veil(float a)
     {
         if (a <= 0f)
         {
@@ -338,7 +351,7 @@ internal static class SkyLadders
         _veil.enabled = true;
     }
 
-    private static void Free(PlayerControl pc)
+    internal static void Free(PlayerControl pc)
     {
         if (!pc) return;
         pc.onLadder = false;
@@ -435,10 +448,14 @@ internal static class SkyLadderBodyPatch
 {
     [HarmonyPatch(nameof(PlayerPhysics.ClimbLadder)), HarmonyPrefix]
     public static bool Climb(PlayerPhysics __instance, [HarmonyArgument(0)] Ladder source, [HarmonyArgument(1)] byte climbLadderSid) =>
-        !SkyLadders.Take(__instance, source, climbLadderSid);
+        !SkyLadders.Take(__instance, source, climbLadderSid) && !SkyGears.Take(__instance, source, climbLadderSid);
 
     [HarmonyPatch(nameof(PlayerPhysics.LateUpdate)), HarmonyPostfix]
-    public static void Late(PlayerPhysics __instance) => SkyLadders.Step(__instance);
+    public static void Late(PlayerPhysics __instance)
+    {
+        SkyLadders.Step(__instance);
+        SkyGears.Step(__instance);
+    }
 }
 
 [HarmonyPatch(typeof(PlayerControl))]
@@ -447,9 +464,15 @@ internal static class SkyLadderStopPatch
     [HarmonyPatch(nameof(PlayerControl.MurderPlayer)), HarmonyPrefix]
     public static void Murder([HarmonyArgument(0)] PlayerControl target)
     {
-        if (target) SkyLadders.Drop(target);
+        if (!target) return;
+        SkyLadders.Drop(target);
+        SkyGears.Drop(target);
     }
 
     [HarmonyPatch(nameof(PlayerControl.StartMeeting)), HarmonyPrefix]
-    public static void Meeting() => SkyLadders.Drop(null);
+    public static void Meeting()
+    {
+        SkyLadders.Drop(null);
+        SkyGears.OnMeeting();
+    }
 }

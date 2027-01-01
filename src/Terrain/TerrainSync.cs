@@ -169,6 +169,7 @@ internal static class TerrainSync
             Roles.Annex.Damaged(r);
             return;
         }
+        Maps.SkyGears.OnBlast(seq, r);
         WaterLeak.OnApplied(r);
         TerrainDamage.Mark("leak");
         WaterSim.OnApplied(r);

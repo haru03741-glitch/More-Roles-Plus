@@ -92,6 +92,7 @@ internal static class Athanasios
         SkyDevices.Begin(_root, ship);
         SkyTasks.Begin(_root, ship);
         SkyLadders.Begin(_root, ship, mat, Floor);
+        if (!park) SkyGears.Begin(_root, ship, mat, _lower - _upper);
         BuildWays();
         BuildGround(ship);
         if (!park) SkyGates.Begin(_root, mat);
@@ -165,6 +166,7 @@ internal static class Athanasios
         SkyGates.Clear();
         Terrain.Ground.ClearSky();
         SkyVents.Clear(); // 中にいる人を出してから、船ごと消す
+        SkyGears.Clear(); // はしごの一覧に足した分を、はしごより先に戻す
         SkyLadders.Clear();
         SkyMeeting.Clear();
         SkyExile.Clear();
@@ -486,6 +488,7 @@ internal static class Athanasios
         Houses(foot.x, foot.y, Time.fixedDeltaTime);
         SkyBath.Tick(foot.x, foot.y);
         Terraces.Tick(foot.x, foot.y, _mat);
+        SkyGears.Tick(foot.x, foot.y);
         SkyVents.Tick();
         bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
         SkyDark.Tick(_inside >= 0 && !Lots[_inside].Airy, up);
@@ -579,5 +582,5 @@ internal static class Athanasios
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
     }
 
-    internal static string Describe() => $"on={On} {SkyExile.Describe()} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyOutside.Describe()} {SkyDark.Describe()} {SkyGates.Describe()} {SkyTasks.Describe()} {Terrain.Ground.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
+    internal static string Describe() => $"on={On} {SkyExile.Describe()} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyGears.Describe()} {SkyOutside.Describe()} {SkyDark.Describe()} {SkyGates.Describe()} {SkyTasks.Describe()} {Terrain.Ground.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
 }

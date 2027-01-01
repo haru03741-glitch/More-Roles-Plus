@@ -104,7 +104,7 @@ internal static class SkyBath
             if (p.y > a.Y && p.y < a.Y + a.W + a.H * (1f - u * u)) return 0f;
         }
         float deep = Deep * FxMath.Min(1f, 0.25f + inner / Slope);
-        return pool > Slope ? deep + (PoolDeep - Deep) * FxMath.Min(1f, (pool - Slope) / PoolSlope) : deep;
+        return SkyGears.Shallow(p.x, p.y, pool > Slope ? deep + (PoolDeep - Deep) * FxMath.Min(1f, (pool - Slope) / PoolSlope) : deep);
     }
 
     // 船の水と同じ読み口 (WaterSim.CurrentAt)。湯の川は滝の落ち口へ流れ、滝つぼは外へ押し出す
