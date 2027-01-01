@@ -20,6 +20,7 @@ internal static class DummyBrain
     private const long JamMs = 600;           // 止まっていると死ぬボットは、これだけ進まなければ引っ掛かったと見る
     private const long LinkMs = 600;          // 扉が開くのを待つ間・はしごなどに乗った後は、道を探し直す間を空ける
     private const int NoPathTries = 10;
+    private const int MaxCrossings = 20;      // 渡れない物の手前で頼み続けない
     private const long NoPathMs = 1500;       // 続けて道が無かった時に、次に探すまで (道が無い時は地図の全部を 4 回見るので重い)
     private const long FirstKillMs = 10000;   // 試合の始めの待ち時間 (本編のインポスターと同じ)
     private const float ReportRange = 2.5f;
@@ -39,6 +40,9 @@ internal static class DummyBrain
         public float AtX, AtY;      // 止まっていると死ぬ人だけ: 最後に動いたと見た所と時刻
         public long StillMs;
         public bool TaskIsReal;
+        public float ToX, ToY;      // 行き先
+        public bool Crossing;       // 今の道は、はしごや階段の手前まで (着いたら渡って、続きの道を探す)
+        public int Crossings;       // 1 つの行き先へ向かう間に渡ろうとした回数
     }
 
     private static readonly Dictionary<byte, Mind> Minds = new();
@@ -127,7 +131,7 @@ internal static class DummyBrain
         if (!m.Boarding) { m.Boarding = true; m.HasGoal = m.Working = false; Dummy.StopWalk(pc); }
         BotPlay.Engage(pc, null); // 使っている途中の能力は止める
         if (Flight.Voyage.BotBoard(pc)) { Dummy.StopWalk(pc); return; }
-        if (!pc.CanMove || Dummy.IsWalking(pc.PlayerId) || !Flight.Voyage.BotSpot(Rng, out var at)) return;
+        if (!pc.CanMove || BotLinks.Riding(pc) || Dummy.IsWalking(pc.PlayerId) || !Flight.Voyage.BotSpot(Rng, out var at)) return;
         var pos = pc.GetTruePosition();
         if (Dummy.TakeStuck(pc.PlayerId) && !OpenDoor(pc, pos) && StepAside(pc, pos)) return;
         // 家具と閉じた扉をよけて歩く → 除染室・はしごなども使う → 壁だけを見た道で行けるところまで行く、の順
@@ -183,7 +187,7 @@ internal static class DummyBrain
     // 止まっていると死ぬボット: 止まっている・引っ掛かって進んでいない時は、近くの空いた所へ動く
     internal static void KeepMoving(PlayerControl pc)
     {
-        if (!BotRules.Restless(pc)) return;
+        if (!BotRules.Restless(pc) || BotLinks.Riding(pc)) return;
         long now = Environment.TickCount64;
         if (!Minds.TryGetValue(pc.PlayerId, out var m)) Minds[pc.PlayerId] = m = new Mind { KillReadyMs = now + FirstKillMs };
         var pos = pc.GetTruePosition();
@@ -225,7 +229,7 @@ internal static class DummyBrain
 
     private static bool Think(PlayerControl pc, Mind m, long now)
     {
-        if (!pc.CanMove) return false;
+        if (!pc.CanMove || BotLinks.Riding(pc)) return false;
         var pos = pc.GetTruePosition();
         bool killer = IsKiller(pc);
 
@@ -293,15 +297,50 @@ internal static class DummyBrain
         }
         if (Dummy.IsWalking(pc.PlayerId)) return false;
         bool stuck = Dummy.TakeStuck(pc.PlayerId);
-        if (m.HasGoal && !stuck)
+        if (m.HasGoal && !stuck && m.Crossing && ++m.Crossings <= MaxCrossings)
+        {
+            if (!Head(pc, m, pos.x, pos.y, now)) m.HasGoal = false;
+            return false;
+        }
+        if (m.HasGoal && !stuck && !m.Crossing)
         {
             // 着いた: 数秒立ってから終える
             m.Working = true;
             m.WorkUntilMs = now + (m.Dish >= 0 ? 4000 : 2000) + Rng.Next(2500);
             return false;
         }
-        PickGoal(pc, m, pos.x, pos.y, killer);
+        PickGoal(pc, m, pos.x, pos.y, killer, now);
+        // 道が無い時は地図の全部を見終わるまで分からないので、続けて探さない
+        if (m.HasGoal) m.NoPath = 0;
+        else if (++m.NoPath >= 2) m.NextThinkMs = now + NoPathMs;
         return false;
+    }
+
+    // 行き先 (ToX, ToY) への道を歩かせる。歩いて行けなければ、はしご・階段・除染室などを渡る道を探す
+    private static bool Head(PlayerControl pc, Mind m, float x, float y, long now)
+    {
+        BotLinks.Link via = null;
+        bool apart = Maps.Athanasios.On && Maps.SkyWays.DeckOf(y) != Maps.SkyWays.DeckOf(m.ToY); // 別の階へは、歩くだけでは必ず行けない
+        if (apart || !DummyNav.Path(x, y, m.ToX, m.ToY, Xs, Ys))
+        {
+            var links = BotLinks.For(pc);
+            if (links.Count == 0 || !DummyNav.Path(x, y, m.ToX, m.ToY, Xs, Ys, false, links, out via)) return false;
+        }
+        m.Crossing = via != null;
+        if (via != null && (Xs.Count == 0 || Dist(Xs[^1], Ys[^1], x, y) < 0.3f))
+        {
+            BotLinks.Use(pc, via);
+            m.NextThinkMs = now + LinkMs;
+        }
+        else Dummy.WalkPath(pc, Xs.ToArray(), Ys.ToArray());
+        return true;
+    }
+
+    private static bool Head(PlayerControl pc, Mind m, float x, float y, Vector2 to, long now)
+    {
+        m.ToX = to.x; m.ToY = to.y;
+        m.Crossings = 0;
+        return m.HasGoal = Head(pc, m, x, y, now);
     }
 
     // 皿のお揚げを食べ終えた (その間に誰かが食べた・離された時は何も起きない)
@@ -326,16 +365,14 @@ internal static class DummyBrain
         return true;
     }
 
-    private static void PickGoal(PlayerControl pc, Mind m, float x, float y, bool killer)
+    private static void PickGoal(PlayerControl pc, Mind m, float x, float y, bool killer, long now)
     {
         m.HasGoal = false;
         m.Dish = -1;
         m.TaskIsReal = false;
-        if (Dish(pc, x, y, out var plate, out int dish) && DummyNav.Path(x, y, plate.x, plate.y, Xs, Ys))
+        if (Dish(pc, x, y, out var plate, out int dish) && Head(pc, m, x, y, plate, now))
         {
-            Dummy.WalkPath(pc, Xs.ToArray(), Ys.ToArray());
             m.Dish = dish;
-            m.HasGoal = true;
             return;
         }
         // クルーは終わっていないタスク、キル役はどこかの端末
@@ -359,10 +396,7 @@ internal static class DummyBrain
             }
             else if (killer && Rng.Next(2) == 0 && Prey(pc, out at)) { }
             else if (!Random(out at)) return;
-            if (!DummyNav.Path(x, y, at.x, at.y, Xs, Ys)) continue;
-            Dummy.WalkPath(pc, Xs.ToArray(), Ys.ToArray());
-            m.HasGoal = true;
-            return;
+            if (Head(pc, m, x, y, at, now)) return;
         }
     }
 
@@ -467,15 +501,19 @@ internal static class DummyBrain
         var ship = ShipStatus.Instance;
         foreach (var c in ship.AllConsoles)
         {
-            if (!c || c.TaskTypes == null) continue;
+            if (!c) continue;
             Vector2 p = c.transform.position;
             AnyConsole.Add(p);
-            foreach (var tt in c.TaskTypes)
-            {
-                if (!Consoles.TryGetValue((int)tt, out var list)) Consoles[(int)tt] = list = new List<(Vector2, SystemTypes)>();
-                list.Add((p, c.Room));
-            }
+            if (c.TaskTypes != null) foreach (var tt in c.TaskTypes) Know(tt, p, c.Room);
+            // 給油・ゴミ捨て・航路・水やりの台は、種類をこちらの欄だけに持つ
+            if (c.ValidTasks != null) foreach (var v in c.ValidTasks) if (v != null) Know(v.taskType, p, c.Room);
         }
+    }
+
+    private static void Know(TaskTypes type, Vector2 at, SystemTypes room)
+    {
+        if (!Consoles.TryGetValue((int)type, out var list)) Consoles[(int)type] = list = new List<(Vector2, SystemTypes)>();
+        if (!list.Contains((at, room))) list.Add((at, room));
     }
 
     private static bool ConsoleFor(byte typeId, out Vector2 at, out SystemTypes room)
@@ -512,13 +550,29 @@ internal static class DummyBrain
         return MathF.Sqrt(dx * dx + dy * dy);
     }
 
+    // テスト用: 終えていない仕事の種類と、知っている台の数
+    private static string Left(byte id)
+    {
+        var tasks = PortKit.ById(id)?.Data?.Tasks;
+        if (tasks == null || !ShipStatus.Instance) return "-";
+        var sb = new System.Text.StringBuilder();
+        foreach (var t in tasks)
+        {
+            if (t == null || t.Complete) continue;
+            var task = ShipStatus.Instance.GetTaskById(t.TypeId);
+            if (!task) { sb.Append($"?{t.TypeId},"); continue; }
+            sb.Append($"{task.TaskType}:{(Consoles.TryGetValue((int)task.TaskType, out var l) ? l.Count : 0)},");
+        }
+        return sb.ToString();
+    }
+
     // テスト用: ダミーごとの今の状態
     internal static string Describe()
     {
         var sb = new System.Text.StringBuilder();
         long now = Environment.TickCount64;
         foreach (var (id, m) in Minds)
-            sb.Append($" [{id} goal={m.HasGoal} work={m.Working} walk={Dummy.IsWalking(id)} task={(m.TaskIsReal ? m.TaskId.ToString() : "-")} kill={Math.Max(0, m.KillReadyMs - now) / 1000}s voted={m.Voted}]");
+            sb.Append($" [{id} left={Left(id)} goal={m.HasGoal} work={m.Working} walk={Dummy.IsWalking(id)} task={(m.TaskIsReal ? m.TaskId.ToString() : "-")} kill={Math.Max(0, m.KillReadyMs - now) / 1000}s voted={m.Voted}]");
         return $"minds={Minds.Count}{sb}";
     }
 

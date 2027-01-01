@@ -36,7 +36,7 @@ internal static class SkyWays
 
     internal static void AddLine(float x, float near, float far) => Add(FxMath.V2(x, near - Step), FxMath.V2(x, far + Step));
 
-    private static bool Usable(in Way w) =>
+    internal static bool Usable(in Way w) =>
         (w.Rung < 0 || !SkyLadders.IsShut(w.Rung)) && !SkyGates.IsClosed(w.In.x, w.In.y) && !SkyGates.IsClosed(w.Out.x, w.Out.y);
 
     // from から to へ行く時に、最初に通るつなぎ目 (同じ階か、道が無ければ false)

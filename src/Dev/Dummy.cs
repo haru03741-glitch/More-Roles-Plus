@@ -184,6 +184,7 @@ internal static class Dummy
             var nt = pc.NetTransform;
             if (nt.OwnerId != me) nt.OwnerId = me;
             if (!nt.enabled) nt.enabled = true;
+            if (Maps.Athanasios.On) Maps.Athanasios.Carry(pc); // 操られて階段を越えた時など
         }
         DummyPilot.Tick();
         if (Walking.Count == 0) return;

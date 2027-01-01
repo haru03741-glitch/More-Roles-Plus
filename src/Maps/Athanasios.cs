@@ -508,6 +508,18 @@ internal static class Athanasios
         }
     }
 
+    // ホストが動かすボットが階段の線を越えた時、向こうの階へ移す (本物の人は本人の端末が Walk で移す)
+    internal static void Carry(PlayerControl pc)
+    {
+        // 掴まれている・運ばれている・時が戻っている間は、位置を書く側が別にいる (ここでも移すと送り合いになる)
+        byte id = pc.PlayerId;
+        if (Roles.TimeRewind.Playing || Roles.Impostor.RocketLauncher.Held.Contains(id) || Roles.Rescue.Carried(id)) return;
+        if (pc.onLadder || pc.inMovingPlat || pc.Data == null || pc.Data.IsDead || !Crossing(pc.GetTruePosition(), out float dy)) return;
+        Dev.Dummy.StopWalk(pc); // 歩きの行き先は元の階にある
+        var p = pc.transform.position;
+        pc.NetTransform.RpcSnapTo(FxMath.V2(p.x, p.y + dy));
+    }
+
     private const float DroneFoot = 0.2f; // ドローンの当たりの円の中心 (Ubiquitous)。上り下りのどちらでも、奥の壁に止められる前に線へ届く
 
     // 画面が自分以外を追っている時 (遠隔操作・ドローン・死んだ後の観戦) の、追っている物とその足元。自分を追っていれば null

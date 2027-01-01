@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using MoreRolesPlus.Fx;
 using MoreRolesPlus.Terrain;
@@ -5,7 +6,7 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Dev;
 
-// ボットが歩くだけでは越えられない所 (はしご・ジップライン・除染室の扉) を、人と同じ本編の処理で越える。
+// ボットが歩くだけでは越えられない所 (はしご・ジップライン・除染室の扉・飛行船の階段) を、人と同じ処理で越える。
 // 考えるのも送るのもホストだけ
 internal static class BotLinks
 {
@@ -18,22 +19,27 @@ internal static class BotLinks
         public Vector2 Gate;     // 除染室の扉の真ん中
         public bool Upper;       // 除染室の上の扉か
         public bool Leaving;     // 除染室の中から外へ
+        public Maps.SkyWays.Way? Stairs; // 飛行船の階段 (上の階と下の階は離して置いてあり、地図の上ではつながっていない)
     }
 
     private const float DoorStep = 0.9f; // 扉の真ん中から、前と後ろの立つ所まで
     internal const float Reach = 1f;     // つなぎの手前からこの距離なら使える
     private static readonly List<Link> Links = new();
-    private static int _gen = -1;
+    private static int _gen = -1, _ways;
 
     internal static List<Link> All()
     {
         var ship = ShipStatus.Instance;
         if (!ship) { Links.Clear(); _gen = -1; return Links; }
-        if (_gen == GameClock.TerrainGen) return Links;
+        var ways = Maps.Athanasios.On ? Maps.SkyWays.All : Array.Empty<Maps.SkyWays.Way>(); // 演出で船を替えている間は、別の船
+        if (_gen == GameClock.TerrainGen && _ways == ways.Count) return Links;
         _gen = GameClock.TerrainGen;
+        _ways = ways.Count;
         Links.Clear();
-        foreach (var l in ship.GetComponentsInChildren<Ladder>())
-            if (l.Destination) Links.Add(new Link { From = At(l), To = At(l.Destination), Ladder = l });
+        // 飛行船のはしごは船の部品の外にあり、木戸と一緒に消えたり出たりする。全部覚えておき、使えるかは For が見る。滑車や列車は道に入れない
+        IEnumerable<Ladder> ladders = ways.Count > 0 ? ship.Ladders : ship.GetComponentsInChildren<Ladder>();
+        foreach (var l in ladders)
+            if (l && l.Destination && !Maps.SkyGears.Owns(l)) Links.Add(new Link { From = At(l), To = At(l.Destination), Ladder = l });
         foreach (var z in ship.GetComponentsInChildren<ZiplineConsole>())
             if (z.destination && z.zipline) Links.Add(new Link { From = At(z), To = At(z.destination), Zip = z });
         foreach (var d in ship.GetComponentsInChildren<DeconSystem>())
@@ -43,6 +49,8 @@ internal static class BotLinks
             AddDoor(d, d.UpperDoor, true, mid);
             AddDoor(d, d.LowerDoor, false, mid);
         }
+        foreach (var w in ways)
+            if (w.Rung < 0) Links.Add(new Link { From = w.In, To = w.Out, Stairs = w });
         return Links;
     }
 
@@ -52,14 +60,18 @@ internal static class BotLinks
     internal static List<Link> For(PlayerControl pc)
     {
         var all = All();
-        bool sky = Maps.SkyGates.Applied > 0; // 木戸と一緒にふたをしたはしごは使えない
+        bool sky = Maps.Athanasios.On; // 木戸で閉じた階段と、一緒にふたをしたはしごは使えない
         if (!Rules.MapRules.ZiplineRules && !sky) return all;
         Usable.Clear();
         foreach (var l in all)
             if (sky && l.Ladder && !(l.Ladder.isActiveAndEnabled && l.Ladder.Destination.isActiveAndEnabled)) continue;
+            else if (l.Stairs is { } w && !Maps.SkyWays.Usable(w)) continue;
             else if (!Rules.MapRules.ZiplineRules || !l.Zip || !Rules.MapGimmicks.ZiplineBlocked(pc.Data, l.Zip.atTop)) Usable.Add(l);
         return Usable;
     }
+
+    // はしごや動く足場の途中か。この間に歩かせると、登りが途中で壊れる
+    internal static bool Riding(PlayerControl pc) => pc.onLadder || pc.inMovingPlat;
 
     private static Vector2 At(Component c)
     {
@@ -88,6 +100,13 @@ internal static class BotLinks
     internal static void Use(PlayerControl pc, Link l)
     {
         if (l.Ladder) { Dummy.StopWalk(pc); pc.MyPhysics.RpcClimbLadder(l.Ladder); }
+        else if (l.Stairs != null)
+        {
+            Dummy.StopWalk(pc);
+            Vector2 foot = pc.GetTruePosition();
+            Vector3 p = pc.transform.position;
+            pc.NetTransform.RpcSnapTo(FxMath.V2(p.x + l.To.x - foot.x, p.y + l.To.y - foot.y));
+        }
         else if (l.Zip) { Dummy.StopWalk(pc); pc.CmdCheckUseZipline(pc, l.Zip.zipline, l.Zip.atTop); }
         else if (IsOpen(l)) Dummy.WalkTo(pc, l.To.x, l.To.y);
         else Knock(l);
@@ -126,7 +145,7 @@ internal static class BotLinks
     {
         var sb = new System.Text.StringBuilder();
         foreach (var l in All())
-            sb.Append($" | {(l.Ladder ? "ladder" : l.Zip ? "zip" : $"decon {l.Decon.name} upper={l.Upper} leaving={l.Leaving} open={IsOpen(l)} state={l.Decon.CurState}")} ({l.From.x:0.0},{l.From.y:0.0})->({l.To.x:0.0},{l.To.y:0.0})");
+            sb.Append($" | {(l.Ladder ? "ladder" : l.Zip ? "zip" : l.Stairs != null ? "stairs" : $"decon {l.Decon.name} upper={l.Upper} leaving={l.Leaving} open={IsOpen(l)} state={l.Decon.CurState}")} ({l.From.x:0.0},{l.From.y:0.0})->({l.To.x:0.0},{l.To.y:0.0})");
         return sb.ToString();
     }
 }

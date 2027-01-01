@@ -451,6 +451,7 @@ internal static class BotPlay
     // 相手の所へ歩く (道は時々引き直す)
     private static void Approach(PlayerControl pc, Mind m, PlayerControl target, float now)
     {
+        if (BotLinks.Riding(pc)) return;
         Vector2 a = pc.GetTruePosition(), b = target.GetTruePosition();
         // 道案内の地図は壁だけで家具 (机など) を知らないので、詰まったら横へよけてから引き直す
         if (Dummy.TakeStuck(pc.PlayerId))
@@ -476,6 +477,13 @@ internal static class BotPlay
         m.Last = "walk";
         Xs.Clear(); Ys.Clear();
         if (DummyNav.Path(a.x, a.y, b.x, b.y, Xs, Ys) && Xs.Count > 0) Dummy.WalkPath(pc, Xs.ToArray(), Ys.ToArray());
+        // 歩いて行けない所 (別の階など) へは、はしごや階段を渡る
+        else if (BotLinks.For(pc) is { Count: > 0 } links && DummyNav.Path(a.x, a.y, b.x, b.y, Xs, Ys, false, links, out var via) && via != null)
+        {
+            float lx = Xs.Count > 0 ? Xs[^1] - a.x : 0f, ly = Ys.Count > 0 ? Ys[^1] - a.y : 0f;
+            if (lx * lx + ly * ly >= 0.3f * 0.3f) { Dummy.WalkPath(pc, Xs.ToArray(), Ys.ToArray()); m.NextPath = now; }
+            else { BotLinks.Use(pc, via); m.NextThink = now + 0.6f; } // 渡り終える・扉が開くまで待つ
+        }
         else Dummy.WalkTo(pc, b.x, b.y);
     }
 
