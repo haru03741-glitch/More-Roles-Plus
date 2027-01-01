@@ -15,7 +15,8 @@ namespace MoreRolesPlus.Maps;
 
 // 飛行船アサナシオス号のギミック。
 //   滑車 = 天空の湯から滝壺の湯へ綱で滑り降りる (上りは遅い)。握り棒は 2 つで、片方が下りるともう片方が上がる = どちらの端にも必ずある
-//   台車 = バイキング会場の台の前を走るお膳の台車 2 台。これも入れ違いに動く
+//   列車 = 下の階の通路を西の端からホテルの奥まで結ぶ、3 両のお膳の列車。2 本が両端から同時に出て、途中ですれ違う。
+//          発車の鐘が鳴っている間は誰でも乗れる。閉じた区画があれば、その手前の駅で折り返す
 //   蒸気の栓 = ひねると機関区画が湯気で見えなくなる
 //   湯の栓 = 鎖を引くと大湯の湯が抜け、底の穴から下の階の釜場へ滑り下りられる。しばらくすると湯が戻る
 //   床の穴 = 大ホールの床で爆発が起きると穴が開き、踏んだ人は真下の階へ落ちる。泡がふくらんでふさぐ
@@ -25,13 +26,13 @@ internal static class SkyGears
 {
     private const string Res = "MoreRolesPlus.Resources.Annex.ath_shikake.txt";
     private const float BodyLift = 0.3636f, Ppu = 100f;
-    private const int ZipTop = 0, ZipBottom = 1, CartL = 2, CartR = 3, ValveA = 4, ValveB = 5, Chain = 6, Drain = 7, Hole0 = 8, HoleMax = 4, Count = Hole0 + HoleMax;
+    private const int Cars = 3, Seats = Cars * 2, ZipTop = 0, ZipBottom = 1, Car0 = 2, CarEnd = Car0 + Seats - 1, ValveA = Car0 + Seats, ValveB = ValveA + 1, Chain = ValveB + 1, Drain = Chain + 1, Hole0 = Drain + 1, HoleMax = 4, Count = Hole0 + HoleMax;
     private const byte FirstId = 100; // 本編のはしごの番号と重ならない所から
 
     // 滑車: 柱は乗り口のすぐ先に立ち、綱は柱の滑車どうしを結ぶ。握り棒の綱からの下がりと、ぶら下がった人の足元までの長さ
     private const float DownSec = 4.2f, UpSec = 6.6f, GateOff = 0.45f, PulleyUp = 1.97f, HangDrop = 1.35f, HopSec = 0.28f;
     private const float AirZ = -1f;
-    private const float CartSec = 3.3f, CartUp = 0.23f;
+    private const float BellSec = 2f, BellLate = 1f, TrainSpeed = 7.4f, TrainEase = 0.9f, RestSec = 1.2f, CarGap = 1.28f, CartUp = 0.23f, StepDown = 0.42f; // BellLate = 知らせが遅れて届いた人を乗せる余裕
     private const float SteamSec = 12f, SteamRise = 1.4f, SteamFall = 2.6f, ValveWait = 32f, TurnSec = 0.9f, FogNear = 2.4f, FogVision = 0.5f, FogSeeX = 9f, FogSeeY = 6f;
     private const float DrainSec = 4.2f, DrySec = 20f, FillSec = 5f, PullSec = 0.5f, ChainWait = 45f;
     private const float DiveSec = 0.45f, FallSec = 0.5f, LandSec = 0.3f, FallFrom = 2.9f;
@@ -44,6 +45,7 @@ internal static class SkyGears
         public PlayerControl Pc;
         public int Gear;
         public float T, Dur, X0, Y0, X1, Y1, LastX, LastY; // 足元
+        public float Hop;
         public bool Moved;
         public Vector3 Size; // 乗る前の体の縮尺
     }
@@ -68,9 +70,9 @@ internal static class SkyGears
     private static readonly List<Ride> Live = new();
     private static readonly Gap[] Gaps = new Gap[HoleMax];
     private static readonly SpriteRenderer[] Wheels = new SpriteRenderer[2];
-    private static readonly SpriteRenderer[] Bars = new SpriteRenderer[2], Carts = new SpriteRenderer[2];
+    private static readonly SpriteRenderer[] Bars = new SpriteRenderer[2], Carts = new SpriteRenderer[Seats];
     private static readonly SpriteRenderer[] Puffs = new SpriteRenderer[MaxPuffs];
-    private static readonly float[] BarAt = { -1f, -1f }, CartAt = { -1f, -1f }; // 今置いてある所 (動いた時だけ書く)
+    private static readonly float[] BarAt = { -1f, -1f }, CartAt = new float[Seats]; // 今置いてある所 (動いた時だけ書く)
     private static readonly bool[] Shown = new bool[Count];
     private static readonly Sprite[] Beds = new Sprite[8];
     private static readonly AudioSource[] Hum = new AudioSource[3]; // 綱・台車・蒸気
@@ -84,7 +86,12 @@ internal static class SkyGears
     private static SpriteRenderer _bed, _chain, _mouth;
     private static Material _lit;
     private static Vector2 _top, _bottom, _pull, _drain, _out;
-    private static float _pipeX, _wallY, _left, _right, _back, _front, _deck; // _deck = 上の階から下の階への y のずれ
+    // 列車: 線路の西の端・奥と手前の線の y・光の柱をよけて南へ曲がる所。駅は東側だけ、開いている区画で替わる
+    private static float _west, _back, _front, _bendFar, _bendNear, _bend;
+    private static readonly List<float> Stops = new();
+    private static float _trainAt = -1f, _trainSec, _trainEast; // 発車の鐘が鳴り始めた時刻 (負 = まだ)・走る秒・その便の東の端
+    private static int _side; // 0 = 奥の列車が西にいる (発車の前の並び)
+    private static float _pipeX, _wallY, _deck; // _deck = 上の階から下の階への y のずれ
     private static float _steamAt = -1f, _drainAt = -1f, _wheelAt = -9f, _x, _y;
     private static int _bedAt = -2, _turnAt, _pullAt;
     private static bool _fogShown;
@@ -108,7 +115,8 @@ internal static class SkyGears
                 case "i": Cells[a[1]] = new Cell { X = int.Parse(a[2]), Y = int.Parse(a[3]), W = int.Parse(a[4]), H = int.Parse(a[5]), Low = F(a[6]) }; break;
                 case "s": Cells["bed"] = new Cell { X = 0, Y = 0, W = int.Parse(a[1]), H = int.Parse(a[2]), Low = F(a[5]) }; _bedX = F(a[3]); _bedY = F(a[4]); break;
                 case "z": _top = FxMath.V2(F(a[1]), F(a[2])); _bottom = FxMath.V2(F(a[3]), F(a[4])); break;
-                case "d": _left = F(a[1]); _right = F(a[2]); _back = F(a[3]); _front = F(a[4]); break;
+                case "d": _west = F(a[1]); _back = F(a[2]); _front = F(a[3]); _bendFar = F(a[4]); _bendNear = F(a[5]); _bend = F(a[6]); break;
+                case "e": for (int i = 1; i < a.Length; i++) Stops.Add(F(a[i])); break;
                 case "v": if (valves < 2) Valves[valves++] = FxMath.V2(F(a[1]), F(a[2])); break;
                 case "f": Vents.Add(FxMath.V2(F(a[1]), F(a[2]))); break;
                 case "y": _pull = FxMath.V2(F(a[1]), F(a[2])); _drain = FxMath.V2(F(a[3]), F(a[4])); _pipeX = F(a[5]); _wallY = F(a[6]); _out = FxMath.V2(_pipeX, F(a[7])); break;
@@ -117,6 +125,8 @@ internal static class SkyGears
                 case "n": Spare.Add(FxMath.V3(F(a[1]), F(a[2]), F(a[3]))); break;
             }
         }
+        var k = Cells["kidou"];
+        Cells["kidou4"] = new Cell { X = k.X, Y = k.Y, W = k.W / 4, H = k.H, Low = k.Low };
         return true;
     }
 
@@ -144,15 +154,15 @@ internal static class SkyGears
         Make(ZipTop, _top, Bars[0]);
         Make(ZipBottom, _bottom, Bars[1]);
 
-        // 台車
-        for (float x = _left - 0.5f; x < _right + 0.6f; x += 1f)
+        // 列車
+        Rails(mat);
+        foreach (float x in Stops) Post(x + 0.9f, mat);
+        Post(_west - 0.9f, mat);
+        for (int i = 0; i < Seats; i++)
         {
-            Put("Rail", "kidou", x, _back, Athanasios.FrontZ + 0.002f, mat);
-            Put("Rail", "kidou", x, _front, Athanasios.FrontZ + 0.0015f, mat);
+            Carts[i] = Put("Cart", "daisha", 0f, 0f, 0f, _lit ? _lit : mat);
+            Make(Car0 + i, default, Carts[i]);
         }
-        for (int i = 0; i < 2; i++) Carts[i] = Put("Cart", "daisha", 0f, 0f, 0f, _lit ? _lit : mat);
-        Make(CartL, FxMath.V2(_left, _back), Carts[0]);
-        Make(CartR, FxMath.V2(_right, _front), Carts[1]);
 
         // 蒸気の栓
         for (int i = 0; i < 2; i++)
@@ -279,6 +289,36 @@ internal static class SkyGears
             }
     }
 
+    private static void Post(float x, Material mat) => Put("Post", "eki", x, _back + 0.42f, (_back + 0.42f + BodyLift) / 1000f, mat);
+
+    // 線路の y。光の柱の所だけ、なめらかに南へよける
+    private static float Track(int lane, float x)
+    {
+        float y = lane == 0 ? _back : _front, d = FxMath.Abs(x);
+        if (d >= _bendFar) return y;
+        float u = d <= _bendNear ? 1f : (_bendFar - d) / (_bendFar - _bendNear);
+        return y - _bend * u * u * (3f - 2f * u);
+    }
+
+    private static void Rails(Material mat)
+    {
+        float end = Stops[Stops.Count - 1] + 0.7f;
+        for (int lane = 0; lane < 2; lane++)
+            for (float x = _west - 0.7f; x < end;)
+            {
+                bool curve = FxMath.Abs(x + 0.25f) < _bendFar + 0.3f;
+                float step = curve ? 0.25f : 1f, x1 = x + step, y0 = Track(lane, x), y1 = Track(lane, x1), dx = x1 - x, dy = y1 - y0, len = FxMath.Sqrt(dx * dx + dy * dy);
+                var sr = Put("Rail", "kidou", (x + x1) * 0.5f, (y0 + y1) * 0.5f, Athanasios.FrontZ + (lane == 0 ? 0.002f : 0.0015f), mat);
+                if (curve)
+                {
+                    sr.sprite = Pic("kidou4"); // 曲がる所は枕木 1 本ずつに切った絵
+                    sr.transform.localRotation = FxMath.RotZ(FxMath.Atan2(dy, dx) * 57.29578f);
+                    sr.transform.localScale = FxMath.V3(len / 0.25f * 1.12f, 1f, 1f);
+                }
+                x = x1;
+            }
+    }
+
     private static void Make(int i, Vector2 at, SpriteRenderer art)
     {
         var go = new GameObject("SkyGearUse" + i) { layer = LayerMask.NameToLayer("ShortObjects") };
@@ -310,15 +350,17 @@ internal static class SkyGears
         var pc = body.myPlayer;
         if (!pc || pc.Data == null) return true;
         // 閉じた区画の物と、湯の残っている底の穴は使えない (端末ごとの時刻の差の分だけ余裕を見る)
-        var spot = At(k);
+        var spot = k is >= Car0 and <= CarEnd ? FxMath.V2(_west, _back) : At(k); // 列車は開いている駅の間を走る
         if (SkyGates.IsClosed(spot.x, spot.y) || k == Drain && _level > 0.4f) return true;
         float now = SkyClock.Now;
         switch (k)
         {
             case ZipTop: Board(pc, k, _top, _bottom, DownSec); Wait(ZipTop, DownSec + 1f); Wait(ZipBottom, DownSec + 1f); break;
             case ZipBottom: Board(pc, k, _bottom, _top, UpSec); Wait(ZipTop, UpSec + 1f); Wait(ZipBottom, UpSec + 1f); break;
-            case CartL: Board(pc, k, FxMath.V2(_left, _back), FxMath.V2(_right, _back), CartSec); Wait(CartL, CartSec + 1f); Wait(CartR, CartSec + 1f); break;
-            case CartR: Board(pc, k, FxMath.V2(_right, _front), FxMath.V2(_left, _front), CartSec); Wait(CartL, CartSec + 1f); Wait(CartR, CartSec + 1f); break;
+            case >= Car0 and <= CarEnd:
+                Call(now);
+                if (now - _trainAt <= BellSec + BellLate) Board(pc, k, default, default, _trainSec);
+                break;
             case ValveA: case ValveB:
                 _steamAt = _wheelAt = now;
                 Wait(ValveA, ValveWait); Wait(ValveB, ValveWait);
@@ -340,6 +382,53 @@ internal static class SkyGears
         return true;
     }
 
+    // 発車の鐘。もう鳴っているか走っていれば、何もしない (後から押した人は乗るだけ)
+    private static void Call(float now)
+    {
+        if (_trainAt >= 0f && now < _trainAt + _trainSec + RestSec) return;
+        if (_trainAt >= 0f) _side ^= 1; // 前の便で入れ替わった
+        _trainEast = East();
+        _trainSec = BellSec + TrainEase + (_trainEast - _west - CarGap * (Cars - 1)) / TrainSpeed;
+        _trainAt = now;
+        float mid = CarGap * (Cars - 1) * 0.5f;
+        Hearing.At("ath_gk_beru", _west + mid, _back, 15f, 0.8f);
+        Hearing.At("ath_gk_beru", _trainEast - mid, _back, 15f, 0.8f);
+    }
+
+    // いちばん遠い、開いている東の駅 (会議の後に替わる。全員の端末で同じ)
+    private static float East()
+    {
+        float at = Stops[0];
+        foreach (float x in Stops)
+        {
+            if (SkyGates.IsClosed(x, _back)) break;
+            at = x;
+        }
+        return at;
+    }
+
+    // 便の進み (0 = 発車の前の並び・1 = 入れ替わった後)
+    private static float Ran(float now)
+    {
+        float t = _trainAt < 0f ? 0f : now - _trainAt - BellSec;
+        return t <= 0f ? 0f : t >= _trainSec - BellSec ? 1f : Run(t, _trainSec - BellSec, TrainEase);
+    }
+
+    // 車両の場所。c = 0〜2 奥の線・3〜5 手前の線 (西から順)
+    private static void CarAt(int c, float now, out float x, out float y)
+    {
+        int lane = c / Cars;
+        float p = Ran(now), span = (_trainAt < 0f ? East() : Waiting(now) ? East() : _trainEast) - _west - CarGap * (Cars - 1);
+        if ((lane ^ _side) == 1) p = 1f - p;
+        x = _west + CarGap * (c % Cars) + span * p;
+        y = Track(lane, x);
+    }
+
+    private static bool Waiting(float now) => _trainAt < 0f || now >= _trainAt + _trainSec + RestSec;
+
+    // 画面のコマごとの時刻 (SkyClock は物理の刻みで進むので、速い乗り物はその間を補う)
+    private static float Frame => SkyClock.Now + (SkyClock.Back ? 0f : FxMath.Clamp(Time.time - Time.fixedTime, 0f, 0.05f));
+
     private static void Wait(int k, float sec)
     {
         UsedAt[k] = SkyClock.Now;
@@ -355,6 +444,11 @@ internal static class SkyGears
     private static void Board(PlayerControl pc, int gear, Vector2 a, Vector2 b, float dur)
     {
         Drop(pc);
+        if (gear is >= Car0 and <= CarEnd)
+        {
+            a = b = pc.GetTruePosition();
+            pc.cosmetics.SetFlipX((((gear - Car0) / Cars) ^ _side) == 1); // 進む方を向く
+        }
         SkyLadders.Seize(pc);
         pc.MyPhysics.ResetAnimState();
         var p = pc.transform.position;
@@ -366,7 +460,9 @@ internal static class SkyGears
     // PlayerPhysics.LateUpdate の後
     internal static void Step(PlayerPhysics body)
     {
-        if (Live.Count == 0 || !body) return;
+        if (!_ship || !body) return;
+        if (_trainAt >= 0f && body.myPlayer == PlayerControl.LocalPlayer) Train(Frame); // 走っている間はコマごとに置く
+        if (Live.Count == 0) return;
         for (int i = 0; i < Live.Count; i++)
         {
             var r = Live[i];
@@ -383,9 +479,17 @@ internal static class SkyGears
         bool mine = pc == PlayerControl.LocalPlayer;
         if (!Athanasios.On || !pc.onLadder || FxMath.Abs(now.x - r.LastX) + FxMath.Abs(now.y - r.LastY) > Thrown) { Leave(r); return false; }
         r.T += Time.deltaTime;
+        bool aboard = r.Gear is >= Car0 and <= CarEnd;
+        float clock = Frame;
+        if (aboard)
+        {
+            CarAt(r.Gear - Car0, clock, out r.X1, out r.Y1); // 下りる所 = 今の車両の所
+            if (_trainAt < 0f) { Leave(r); return false; }   // 会議・時戻しで便が無くなった
+            r.T = clock - _trainAt;
+        }
         if (r.T >= r.Dur)
         {
-            float y = r.Y1 + BodyLift;
+            float y = r.Y1 + BodyLift - (aboard ? StepDown : 0f); // 列車からは手前へ下りる
             pc.transform.position = FxMath.V3(r.X1, y, y / 1000f);
             Leave(r);
             if (mine) Teleport.Self(FxMath.V2(r.X1, y));
@@ -393,12 +497,12 @@ internal static class SkyGears
         }
         float x, foot, z, scale = 1f;
         if (r.Gear <= ZipBottom) Hang(r, out x, out foot, out z);
-        else if (r.Gear <= CartR)
+        else if (aboard)
         {
-            float u = Run(r.T, r.Dur);
+            float u = FxMath.Min(1f, (r.Hop += Time.deltaTime) / HopSec); // 乗り込む
             x = r.X0 + (r.X1 - r.X0) * u;
-            foot = r.Y0 + CartUp;
-            z = (r.Y0 + BodyLift) / 1000f - 0.0002f;
+            foot = r.Y0 + (r.Y1 + CartUp - r.Y0) * u;
+            z = (r.Y1 + BodyLift) / 1000f - 0.0002f;
         }
         else Plunge(r, mine, now.y, out x, out foot, out z, out scale);
         r.LastX = x;
@@ -410,9 +514,9 @@ internal static class SkyGears
     }
 
     // 走り出しと止まり際だけゆるめる (0〜1)
-    private static float Run(float t, float dur)
+    private static float Run(float t, float dur, float ease = 0.5f)
     {
-        float ease = 0.5f, v = 1f / (dur - ease);
+        float v = 1f / (dur - ease);
         if (t < ease) return 0.5f * v * t * t / ease;
         if (t > dur - ease) { float q = dur - t; return 1f - 0.5f * v * q * q / ease; }
         return v * (t - ease * 0.5f);
@@ -496,8 +600,9 @@ internal static class SkyGears
             if (r.Pc && pc && r.Pc != pc) continue;
             Live.RemoveAt(i);
             if (!r.Pc) continue;
-            bool end = r.Gear >= Drain ? r.Moved : r.T > r.Dur * 0.5f;
+            bool end = r.Gear is >= Car0 and <= CarEnd || (r.Gear >= Drain ? r.Moved : r.T > r.Dur * 0.5f); // 列車はその場で下りる
             float x = end ? r.X1 : r.X0, y = (end ? r.Y1 : r.Y0) + BodyLift;
+            if (r.Gear is >= Car0 and <= CarEnd && !StandSpot.Open(FxMath.V2(x, y - BodyLift)) && StandSpot.TryNear(FxMath.V2(x, y - BodyLift), 2f, out var near)) { x = near.x; y = near.y + BodyLift; }
             if (r.Gear >= Hole0 && !end) // 穴の上には立てないので、脇の空いた床へ
             {
                 var side = FxMath.V2(x + HoleX + 0.35f, y - BodyLift);
@@ -515,7 +620,8 @@ internal static class SkyGears
     {
         if (!_ship) return;
         Drop(null);
-        _steamAt = _drainAt = -1f;
+        _steamAt = _drainAt = _trainAt = -1f;
+        _side = 0;
         for (int i = 0; i < Count; i++) Ready(i);
         foreach (var g in Gaps) if (g != null) Shut(g);
         Show();
@@ -663,6 +769,7 @@ internal static class SkyGears
         // 時戻しで始まりより前へ戻った
         if (_steamAt > now) _steamAt = -1f;
         if (_drainAt > now) _drainAt = -1f;
+        if (_trainAt > now) _trainAt = -1f;
         if (_wheelAt > now) _wheelAt = -9f;
         if (_steamAt >= 0f && now - _steamAt > SteamSec) _steamAt = -1f;
         if (_drainAt >= 0f && now - _drainAt > PullSec + DrainSec + DrySec + FillSec)
@@ -670,9 +777,17 @@ internal static class SkyGears
         float was = _level;
         _level = Level(now);
         if (!SkyClock.Back && was <= 0f && _level > 0f) Hearing.At("ath_gk_hari", _drain.x, _drain.y, 13f, 0.7f);
-        bool spa = !SkyGates.IsClosed(_top.x, _top.y) && !SkyGates.IsClosed(_bottom.x, _bottom.y), hotel = !SkyGates.IsClosed(_left, _back);
+        bool spa = !SkyGates.IsClosed(_top.x, _top.y) && !SkyGates.IsClosed(_bottom.x, _bottom.y);
         Turn(ZipTop, spa); Turn(ZipBottom, spa);
-        Turn(CartL, hotel); Turn(CartR, hotel);
+        // 列車は、止まっている時と発車の鐘の間だけ、空いている車両に乗れる
+        bool open = Waiting(now) || now < _trainAt + BellSec;
+        for (int i = 0; i < Seats; i++)
+        {
+            bool free = open;
+            foreach (var q in Live) free &= q.Gear != Car0 + i;
+            if (free) { CarAt(i, now, out float cx, out float cy); Gears[Car0 + i].transform.position = FxMath.V3(cx, cy - 0.2f, 0f); }
+            Turn(Car0 + i, free);
+        }
         Turn(Chain, !SkyGates.IsClosed(_pull.x, _pull.y));
         Turn(Drain, _level <= 0f && !SkyGates.IsClosed(_drain.x, _drain.y));
         for (int i = 0; i < HoleMax; i++)
@@ -696,30 +811,26 @@ internal static class SkyGears
     {
         if (Shown[i] == on) return;
         Shown[i] = on;
+        if (!on) Gears[i].SetOutline(false, false); // 近くにいる間に使えなくなると、縁の光が残る
         Gears[i].gameObject.SetActive(on);
     }
 
-    // 2 つの握り棒・2 台の台車は、動いている人に合わせて入れ違いに動く
+    // 2 つの握り棒は、動いている人に合わせて入れ違いに動く
     private static void Show()
     {
-        float a = 0f, b = 1f, l = 0f, r = 1f;
-        bool za = false, zb = false, ca = false, cb = false;
+        float a = 0f, b = 1f;
+        bool za = false, zb = false;
         foreach (var q in Live)
         {
             if (q.Gear == ZipTop) { a = Slide(q.T, true); za = true; }
             else if (q.Gear == ZipBottom) { b = 1f - Slide(q.T, false); zb = true; }
-            else if (q.Gear == CartL) { l = Run(q.T, CartSec); ca = true; }
-            else if (q.Gear == CartR) { r = 1f - Run(q.T, CartSec); cb = true; }
         }
         if (za && !zb) b = 1f - a;
         if (zb && !za) a = 1f - b;
-        if (ca && !cb) r = 1f - l;
-        if (cb && !ca) l = 1f - r;
         Bar(0, a, -0.045f);
         Bar(1, b, 0.045f);
-        Cart(0, l, _back);
-        Cart(1, r, _front);
         float now = SkyClock.Now, w = now - _wheelAt;
+        Train(Frame);
         int turn = w >= 0f && w < TurnSec ? (int)(w / TurnSec * 24f) % 8 : 0;
         if (turn != _turnAt)
         {
@@ -753,11 +864,15 @@ internal static class SkyGears
         Bars[i].transform.position = FxMath.V3(_top.x + (_bottom.x - _top.x) * p + (p is > 0.01f and < 0.99f ? 0f : side), y, AirZ + 0.01f);
     }
 
-    private static void Cart(int i, float u, float y)
+    private static void Train(float now)
     {
-        if (!Carts[i] || u == CartAt[i]) return;
-        CartAt[i] = u;
-        Carts[i].transform.position = FxMath.V3(_left + (_right - _left) * u, y, (y + BodyLift) / 1000f);
+        for (int i = 0; i < Seats; i++)
+        {
+            CarAt(i, now, out float x, out float y);
+            if (x == CartAt[i] && !SkyClock.Back || !Carts[i]) continue;
+            CartAt[i] = x;
+            Carts[i].transform.position = FxMath.V3(x, y, (y + BodyLift) / 1000f);
+        }
     }
 
     // ---- 蒸気 ----
@@ -808,15 +923,23 @@ internal static class SkyGears
 
     private static void Sounds(float now, PlayerControl lp)
     {
-        bool zip = false, cart = false;
-        float zx = 0f, zy = 0f, cx = 0f, cy = 0f;
+        bool zip = false;
+        float zx = 0f, zy = 0f;
         foreach (var q in Live)
         {
             if (q.Gear <= ZipBottom) { zip = true; zx = q.LastX; zy = q.LastY; }
-            else if (q.Gear <= CartR) { cart = true; cx = q.LastX; cy = q.LastY; }
         }
         Play(0, zip, zx, zy, 1f);
-        Play(1, cart, cx, cy, 1f);
+        bool train = _trainAt >= 0f && now > _trainAt + BellSec && now < _trainAt + _trainSec;
+        float cx = 0f, cy = 0f, far = 1e9f;
+        if (train)
+            for (int i = 1; i < Seats; i += Cars) // 2 本のうち近い方
+            {
+                CarAt(i, now, out float x, out float y);
+                float d = (x - _x) * (x - _x) + (y - _y) * (y - _y);
+                if (d < far) { far = d; cx = x; cy = y; }
+            }
+        Play(1, train, cx, cy, 1f);
         float fog = Fog(now), sx = 0f, sy = 0f, best = 1e9f;
         if (fog > 0f)
             foreach (var v in Vents) { float dx = v.x - _x, dy = v.y - _y, d = dx * dx + dy * dy; if (d < best) { best = d; sx = v.x; sy = v.y; } }
@@ -856,7 +979,7 @@ internal static class SkyGears
         if (_ship) _ship.Ladders = _was;
         foreach (var sp in Pics.Values) if (sp) UnityEngine.Object.Destroy(sp);
         for (int i = 0; i < Beds.Length; i++) { if (Beds[i]) UnityEngine.Object.Destroy(Beds[i]); Beds[i] = null; }
-        Pics.Clear(); Cells.Clear(); Vents.Clear(); Halls.Clear(); Keep.Clear(); Spare.Clear();
+        Pics.Clear(); Cells.Clear(); Vents.Clear(); Halls.Clear(); Keep.Clear(); Spare.Clear(); Stops.Clear();
         Array.Clear(Gears, 0, Count);
         Array.Clear(Gaps, 0, HoleMax);
         _ship = null;
@@ -868,7 +991,10 @@ internal static class SkyGears
         _wheelAt = -9f;
         _bedAt = -2;
         _turnAt = _pullAt = 0;
-        for (int i = 0; i < 2; i++) BarAt[i] = CartAt[i] = -1f;
+        for (int i = 0; i < 2; i++) BarAt[i] = -1f;
+        Array.Clear(CartAt, 0, Seats);
+        _trainAt = -1f;
+        _side = 0;
         _level = VisionMul = 1f;
         _fogShown = false;
     }

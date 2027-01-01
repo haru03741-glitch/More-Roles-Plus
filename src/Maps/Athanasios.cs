@@ -580,6 +580,7 @@ internal static class Athanasios
         var t = cam.transform;
         var q = t.position;
         t.position = FxMath.V3(q.x + dx, q.y + dy, q.z);
+        if (On) SkyOutside.Tick(); // 移った先の階の絵をすぐ出す (次の物理の刻みまで待つと、1〜2 コマ床が真っ黒になる)
     }
 
     internal static string Describe() => $"on={On} {SkyExile.Describe()} inside={_inside} lots={Lots.Count} stairs={Stairs.Count} seams={Seams.Count} crossings={Crossings} hidden={Hidden.Count} arts={Arts.Count} {SkySound.Describe()} {SkyVents.Describe()} {SkyDevices.Describe()} {SkyLadders.Describe()} {SkyGears.Describe()} {SkyOutside.Describe()} {SkyDark.Describe()} {SkyGates.Describe()} {SkyTasks.Describe()} {Terrain.Ground.Describe()} spawn={_spawn.x:0.0},{_spawn.y:0.0}";
