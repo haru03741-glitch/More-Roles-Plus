@@ -972,6 +972,7 @@ internal static class DevCommands
         {
             var a = args.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
             if (!AmongUsClient.Instance.AmHost) { reply("ERR vset host only"); return; }
+            Options.VanillaGame.MarkCustom(GameOptionsManager.Instance.CurrentGameOptions); // 設定画面で書いた時と同じ (印が残ると次の試合で値が戻る)
             if (a.Length == 2 && Enum.TryParse(a[0], out BoolOptionNames bkey) && int.TryParse(a[1], out int bv))
             {
                 GameOptionsManager.Instance.CurrentGameOptions.SetBool(bkey, bv != 0);
