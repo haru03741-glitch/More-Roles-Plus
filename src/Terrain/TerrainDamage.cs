@@ -53,6 +53,7 @@ internal static class TerrainDamage
         bool wall = FindWall(e.Position, dir, p.Reach, out Vector2 hit, out Vector2 normal);
         if (BreakableProps.TryResolve(e, dir, p.Reach, wall, hit, out r)) return true; // 壁より手前の物ごと壊れる家具
         if (!wall) { why = "blunt no wall in reach"; return false; }
+        if (Ground.Sky) { why = OuterWallWhy; return false; } // 飛行船の壁はまだ壊れない
         // 叩いた辺りの多角形・箱の壁を先に折れ線へ (奥の面を辿れるように)
         WallsNear(hit, MaxDepth);
         float far = FarSide(hit, -normal);
@@ -661,6 +662,8 @@ internal static class TerrainDamage
     private static List<EdgeCollider2D> WallsNear(Vector2 c, float r)
     {
         var list = new List<EdgeCollider2D>();
+        // 飛行船の壁はまだ壊れない。内壁か外壁かを決める地図 (SolidMap) が、隠れている元の船の物なので、切ると絵はそのままで通れる穴が開く
+        if (Ground.Sky) return list;
         foreach (var c2 in Physics2D.OverlapCircleAll(c, r, WallMask))
         {
             if (!c2 || c2.isTrigger || !c2.enabled || IsProtected(c2, c)) continue;
