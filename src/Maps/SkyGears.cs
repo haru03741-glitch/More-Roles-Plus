@@ -16,7 +16,9 @@ namespace MoreRolesPlus.Maps;
 // 飛行船アサナシオス号のギミック。
 //   滑車 = 天空の湯から滝壺の湯へ綱で滑り降りる (上りは遅い)。握り棒は 2 つで、片方が下りるともう片方が上がる = どちらの端にも必ずある
 //   列車 = 下の階の通路を西の端からホテルの奥まで結ぶ、3 両のお膳の列車。2 本が両端から同時に出て、途中ですれ違う。
-//          発車の鐘が鳴っている間は誰でも乗れる。閉じた区画があれば、その手前の駅で折り返す
+//          発車の鐘が鳴っている間は誰でも乗れる。走っている列車に当たった人は、脇へはねられて転ぶ。
+//          機関室には踏切があり、列車が来る前に提灯と鐘で知らせる。
+//          閉じた区画があれば、その手前の駅で折り返す
 //   蒸気の栓 = ひねると機関区画が湯気で見えなくなる
 //   湯の栓 = 鎖を引くと大湯の湯が抜け、底の穴から下の階の釜場へ滑り下りられる。しばらくすると湯が戻る
 //   床の穴 = 大ホールの床で爆発が起きると穴が開き、踏んだ人は真下の階へ落ちる。泡がふくらんでふさぐ
@@ -89,6 +91,9 @@ internal static class SkyGears
     // 列車: 線路の西の端・奥と手前の線の y・光の柱をよけて南へ曲がる所。駅は東側だけ、開いている区画で替わる
     private static float _west, _back, _front, _bendFar, _bendNear, _bend;
     private static readonly List<float> Stops = new();
+    private static readonly List<Vector2> Cross = new();                       // 踏切の柱
+    private static readonly List<SpriteRenderer> Poles = new(), Glows = new(); // Glows = 灯った提灯のまわりの明かり
+    private static int _ringAt; // 今の灯り (0 = 消えている・1 = 左・2 = 右)
     private static float _trainAt = -1f, _trainSec, _trainEast; // 発車の鐘が鳴り始めた時刻 (負 = まだ)・走る秒・その便の東の端
     private static int _side; // 0 = 奥の列車が西にいる (発車の前の並び)
     private static float _pipeX, _wallY, _deck; // _deck = 上の階から下の階への y のずれ
@@ -117,6 +122,7 @@ internal static class SkyGears
                 case "z": _top = FxMath.V2(F(a[1]), F(a[2])); _bottom = FxMath.V2(F(a[3]), F(a[4])); break;
                 case "d": _west = F(a[1]); _back = F(a[2]); _front = F(a[3]); _bendFar = F(a[4]); _bendNear = F(a[5]); _bend = F(a[6]); break;
                 case "e": for (int i = 1; i < a.Length; i++) Stops.Add(F(a[i])); break;
+                case "c": Cross.Add(FxMath.V2(F(a[1]), F(a[2]))); break;
                 case "v": if (valves < 2) Valves[valves++] = FxMath.V2(F(a[1]), F(a[2])); break;
                 case "f": Vents.Add(FxMath.V2(F(a[1]), F(a[2]))); break;
                 case "y": _pull = FxMath.V2(F(a[1]), F(a[2])); _drain = FxMath.V2(F(a[3]), F(a[4])); _pipeX = F(a[5]); _wallY = F(a[6]); _out = FxMath.V2(_pipeX, F(a[7])); break;
@@ -158,6 +164,17 @@ internal static class SkyGears
         Rails(mat);
         foreach (float x in Stops) Post(x + 0.9f, mat);
         Post(_west - 0.9f, mat);
+        var halo = FxSprites.Rect(64, 64, FxSprites.Soft, "MrpGearHalo");
+        foreach (var c in Cross)
+        {
+            Poles.Add(Put("Crossing", "fumi0", c.x, c.y, (c.y + BodyLift) / 1000f, mat));
+            var g = Put("CrossingGlow", "fumi0", c.x, c.y, (c.y + BodyLift) / 1000f - 0.00001f, mat);
+            g.sprite = halo;
+            g.color = FxMath.Rgba(1f, 0.5f, 0.16f, 0.34f);
+            g.transform.localScale = FxMath.V3(1.1f, 1.1f, 1f);
+            g.enabled = false;
+            Glows.Add(g);
+        }
         for (int i = 0; i < Seats; i++)
         {
             Carts[i] = Put("Cart", "daisha", 0f, 0f, 0f, _lit ? _lit : mat);
@@ -422,6 +439,99 @@ internal static class SkyGears
         if ((lane ^ _side) == 1) p = 1f - p;
         x = _west + CarGap * (c % Cars) + span * p;
         y = Track(lane, x);
+    }
+
+    // ---- 踏切 ----
+
+    private const float RingAhead = 15f, RingNear = 7f, RingStep = 0.42f; // 列車がこの距離まで来たら鳴る (約 2 秒前)・発車の鐘の間から鳴る距離・提灯が入れ替わる間
+
+    // 列車が近づいて通り過ぎるまで、提灯が左右交互に灯り、鐘が鳴る。列車の場所から毎回決まるので、全員の画面で同じ
+    private static void Ring(float now)
+    {
+        bool on = false;
+        if (_trainAt >= 0f && now < _trainAt + _trainSec)
+            for (int i = 0; i < Seats && !on; i++)
+            {
+                CarAt(i, now, out float x, out _);
+                float dir = ((i / Cars) ^ _side) == 1 ? -1f : 1f;
+                bool stand = now < _trainAt + BellSec;
+                foreach (var c in Cross)
+                {
+                    float ahead = (c.x - x) * dir;
+                    on |= ahead > -1.2f && ahead < (stand ? RingNear : RingAhead);
+                }
+            }
+        int lit = on ? 1 + (int)(now / RingStep) % 2 : 0;
+        if (lit == _ringAt) return;
+        _ringAt = lit;
+        for (int i = 0; i < Poles.Count; i++)
+        {
+            Poles[i].sprite = Pic("fumi" + lit);
+            Glows[i].enabled = lit > 0;
+            if (lit == 0) continue;
+            var c = Cross[i];
+            Glows[i].transform.position = FxMath.V3(c.x + (lit == 1 ? -0.4f : 0.4f), c.y + 1.1f, (c.y + BodyLift) / 1000f - 0.00001f);
+            if (!SkyClock.Back) Hearing.At("ath_gk_fumi", c.x, c.y, 10f, 0.5f, pitch: lit == 1 ? 1f : 0.94f);
+        }
+    }
+
+    // ---- 列車に当たる ----
+
+    private const float HitX = 0.72f, HitY = 0.26f, HitRest = 1.6f, ShoveSec = 0.16f, ShoveOn = 0.55f; // 車両の半分の長さ・線路の真ん中からの幅 (壁ぎわへ寄ればよけられる)
+    private static float _hitAt = -9f, _shoveT = 1f;
+    private static Vector2 _shoveFrom, _shoveTo;
+    internal static int Hits; // 計器
+
+    // 自分が走っている車両に触れたか (自分の端末だけで決め、転んだことは転ぶ側の知らせで全員へ届く)
+    private static void Collide(float now, PlayerControl lp)
+    {
+        if (_shoveT < 1f) Shove(lp);
+        if (_trainAt < 0f || SkyClock.Back || Time.time - _hitAt < HitRest) return;
+        float p = Ran(now);
+        if (p <= 0.004f || p >= 0.996f) return; // 止まる寸前と動き出しは、触れても転ばない
+        if (!lp || lp.Data == null || lp.Data.IsDead || lp.inVent || lp.walkingToVent || lp.inMovingPlat || lp.onLadder || MeetingHud.Instance || DuelTumble.Posing(lp.PlayerId)) return;
+        var me = lp.GetTruePosition();
+        if (FxMath.Abs(me.y - _back) > _bend + 1.2f) return;
+        for (int i = 0; i < Seats; i++)
+        {
+            CarAt(i, now, out float x, out float y);
+            if (FxMath.Abs(me.x - x) > HitX || FxMath.Abs(me.y - y) > HitY) continue;
+            int lane = i / Cars;
+            float dir = (lane ^ _side) == 1 ? -1f : 1f, side = lane == 0 ? 1f : -1f; // 奥の線は奥の壁ぎわへ、手前の線は手前へ
+            var to = FxMath.V2(me.x + dir * ShoveOn, y + side * (HitY + 0.12f));
+            if (!StandSpot.Open(to) && !StandSpot.TryNear(to, 0.7f, out to)) to = me;
+            _hitAt = Time.time;
+            _shoveFrom = me; _shoveTo = to; _shoveT = 0f;
+            Hits++;
+            if (Minigame.Instance) Minigame.Instance.Close();
+            DuelTumble.TripSelf(FxMath.V2(0f, 0f), FxMath.V2(dir, side * 0.35f)); // 進む向きへ倒れる (全員の画面で)
+            return;
+        }
+    }
+
+    // はねられた短い間に、脇へ押し出す (位置は本編の同期で届く)
+    private static void Shove(PlayerControl lp)
+    {
+        if (!lp || lp.Data == null || lp.Data.IsDead || lp.inVent || lp.onLadder || MeetingHud.Instance) { _shoveT = 1f; return; }
+        _shoveT = FxMath.Min(1f, _shoveT + Time.fixedDeltaTime / ShoveSec);
+        float u = _shoveT * (2f - _shoveT), y = _shoveFrom.y + (_shoveTo.y - _shoveFrom.y) * u + BodyLift;
+        lp.transform.position = FxMath.V3(_shoveFrom.x + (_shoveTo.x - _shoveFrom.x) * u, y, y / 1000f);
+    }
+
+    // 誰かが転んだ (全員の端末): 列車のそばなら、ぶつかった音を鳴らす
+    internal static void OnTrip(PlayerControl pc)
+    {
+        if (!_ship || _trainAt < 0f || !pc) return;
+        float now = SkyClock.Now, p = Ran(now);
+        if (p <= 0f || p >= 1f) return;
+        var at = pc.GetTruePosition();
+        for (int i = 0; i < Seats; i++)
+        {
+            CarAt(i, now, out float x, out float y);
+            if (FxMath.Abs(at.x - x) > 3f || FxMath.Abs(at.y - y) > 1.2f) continue; // 知らせが届くまでに列車は先へ進んでいる
+            Hearing.At("ath_gk_butsukaru", at.x, at.y, 11f, 0.85f, pc);
+            return;
+        }
     }
 
     private static bool Waiting(float now) => _trainAt < 0f || now >= _trainAt + _trainSec + RestSec;
@@ -803,6 +913,8 @@ internal static class SkyGears
             Gears[i].CoolDown = wait;
         }
         Show();
+        Ring(now);
+        Collide(now, lp);
         Fog(now, lp);
         Sounds(now, lp);
     }
@@ -979,7 +1091,7 @@ internal static class SkyGears
         if (_ship) _ship.Ladders = _was;
         foreach (var sp in Pics.Values) if (sp) UnityEngine.Object.Destroy(sp);
         for (int i = 0; i < Beds.Length; i++) { if (Beds[i]) UnityEngine.Object.Destroy(Beds[i]); Beds[i] = null; }
-        Pics.Clear(); Cells.Clear(); Vents.Clear(); Halls.Clear(); Keep.Clear(); Spare.Clear(); Stops.Clear();
+        Pics.Clear(); Cells.Clear(); Vents.Clear(); Halls.Clear(); Keep.Clear(); Spare.Clear(); Stops.Clear(); Cross.Clear(); Poles.Clear(); Glows.Clear();
         Array.Clear(Gears, 0, Count);
         Array.Clear(Gaps, 0, HoleMax);
         _ship = null;
@@ -995,6 +1107,9 @@ internal static class SkyGears
         Array.Clear(CartAt, 0, Seats);
         _trainAt = -1f;
         _side = 0;
+        _hitAt = -9f;
+        _ringAt = 0;
+        _shoveT = 1f;
         _level = VisionMul = 1f;
         _fogShown = false;
     }
@@ -1011,6 +1126,6 @@ internal static class SkyGears
         float now = SkyClock.Now;
         string dead = "";
         foreach (var b in UnityEngine.Object.FindObjectsOfType<DeadBody>()) if (b) dead += $" body={b.ParentId}@{b.transform.position.x:0.0},{b.transform.position.y:0.0}";
-        return $"gears vents={Vents.Count} halls={Halls.Count} riding={Live.Count} rides={Rides} falls={Falls} gaps={open}/{Opened} steam={Fog(now):0.00} vision={VisionMul:0.00} level={_level:0.00}{dead}";
+        return $"gears vents={Vents.Count} halls={Halls.Count} riding={Live.Count} rides={Rides} falls={Falls} hits={Hits} ring={_ringAt} trips={DuelTumble.Trips} gaps={open}/{Opened} steam={Fog(now):0.00} vision={VisionMul:0.00} level={_level:0.00}{dead}";
     }
 }
