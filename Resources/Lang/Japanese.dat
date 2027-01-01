@@ -2928,6 +2928,12 @@ SkyChores.Helm: 舵を取る
 SkyChores.Helm.Hint: 舵輪を回して、金の印を真上に合わせて保つ
 SkyChores.Tank: 水槽を磨く
 SkyChores.Tank.Hint: たわしでこすって、藻を全部落とす
+SkyChores.Bath: 湯船を磨く
+SkyChores.Bath.Hint: ブラシでこすって、ぬめりを全部落とす
+SkyChores.Milk: 湯上がりの牛乳を注ぐ
+SkyChores.Milk.Hint: 瓶を押している間だけ注ぐ。線の所で離す
+SkyChores.Juice: 飲み物を注ぐ
+SkyChores.Juice.Hint: グラスを押している間だけ注ぐ。飲み物ごとに勢いが違う
 Sky.Gates.Portal: 戸の向こうになったポータルを、戸の前へ移しました
 Sky.Gates.Back: 戸の向こうになった「{name}」を片付けました。もう一度置けます
 Placement.Later: ここは、この先の会議で戸が閉まる区画です

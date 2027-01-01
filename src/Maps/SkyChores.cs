@@ -14,6 +14,7 @@ using UnityEngine;
 namespace MoreRolesPlus.Maps;
 
 // アサナシオス号だけのタスクの画面 (釜焚き・冷茶・舵取り・水槽みがき)。
+//   - 冷茶と水槽みがきは、台が温泉やホテルへ引っ越している間、その場所の仕事に替わる (湯上がりの牛乳・バイキングの飲み物・湯船みがき)。段の数は同じ。
 //   - 本編のタスクの画面をそのまま開き、中の絵と操作だけを入れ替える。開け閉め・歩けない間・会議やキルで閉じる所・終えた知らせは本編のまま。
 //   - 配られる種類と数は変えないので、タスクの重さとタスクで勝つまでの長さは元の割り振りのまま。通信も増えない。
 //   - 長い仕事 (釜焚き) は元の仕事より少し短く、短い仕事 3 つは同じか少し長い。失敗で失うのは手元の数秒だけ。
@@ -37,9 +38,9 @@ internal static class SkyChores
     private static string KeyOf(TaskTypes t) => t switch
     {
         TaskTypes.StartReactor => "Furnace",
-        TaskTypes.UnlockManifolds => "Tea",
+        TaskTypes.UnlockManifolds => SkyTasks.PlaceOf(t) switch { "Inn" or "Soba" => "Milk", "Buffet" => "Juice", _ => "Tea" },
         TaskTypes.StabilizeSteering => "Helm",
-        TaskTypes.CleanO2Filter => "Tank",
+        TaskTypes.CleanO2Filter => SkyTasks.PlaceOf(t) == "GrandBath" ? "Bath" : "Tank",
         _ => null,
     };
 
@@ -90,7 +91,7 @@ internal static class SkyChores
         var root = new GameObject("SkyChore") { layer = g.gameObject.layer };
         root.transform.SetParent(t, false);
         root.transform.localScale = FxMath.V3(size, size, 1f);
-        Chore made = key switch { "Furnace" => new Furnace(), "Tea" => new Tea(), "Helm" => new Helm(), _ => new Tank() };
+        Chore made = key switch { "Furnace" => new Furnace(), "Tea" => new Tea(), "Milk" => new Milk(), "Juice" => new Juice(), "Helm" => new Helm(), "Bath" => new Bath(), _ => new Tank() };
         made.Root = root.transform;
         made.Task = g.MyNormTask;
         made.Build();
@@ -238,6 +239,16 @@ internal static class SkyChores
 
         protected Sprite Pic(string name) => Cut(Sheet, name);
 
+        // 白い液の絵に色を付けて置く
+        protected SpriteRenderer Ink(string name, Color tint, float x, float y, float z)
+        {
+            var sr = Part(name, x, y, z, "eki");
+            sr.color = tint;
+            return sr;
+        }
+
+        protected static Color Pale(Color c) => FxMath.Rgba(c.r + (1f - c.r) * 0.35f, c.g + (1f - c.g) * 0.35f, c.b + (1f - c.b) * 0.35f);
+
         protected static void Say(string clip, float volume, float pitch = 1f) => Hearing.Self(clip, volume, pitch);
 
         // 続く音 (注ぐ・火の勢い)。大きさは滑らかに変わる
@@ -337,7 +348,7 @@ internal static class SkyChores
 
     // ---- 冷茶をくむ: コップの上を押している間だけ注ぐ。青い線で離す。長く押すほど勢いがつき、注ぎ過ぎるとくみ直し ----
 
-    internal sealed class Tea : Chore
+    internal class Tea : Chore
     {
         internal const int Cups = 3;
         internal const float Gap = 1.25f, CupY = -1.55f, Under = 0.05f, Over = 0.08f;
@@ -348,29 +359,42 @@ internal static class SkyChores
         private readonly float[] _spill = new float[Cups];
         private readonly SpriteRenderer[] _tea = new SpriteRenderer[Cups], _top = new SpriteRenderer[Cups], _line = new SpriteRenderer[Cups];
         private SpriteRenderer _pot, _stream;
+        protected int Pouring { get; private set; } = -1; // 今注いでいるコップ
         private float _px = RestX, _py = RestY, _lean, _press;
         private int _at = -1;
         private bool _wait; // 注ぎ過ぎた後、一度離すまで注がない
 
         protected override string Sheet => "cha";
-        internal override string State => $"tea {Level[0]:0.00}/{Mark[0]:0.00} {Level[1]:0.00}/{Mark[1]:0.00} {Level[2]:0.00}/{Mark[2]:0.00} t={Age:0.0}";
+        protected virtual string Name => "tea";
+        protected virtual float Speed(int i) => 1f;      // コップごとの注ぐ勢い
+        protected virtual bool Fixed => false;           // 注ぎ口が動かない (蛇口)
+        protected virtual float Mouth => Tip;            // 蛇口の高さ
+        internal override string State => $"{Name} {Level[0]:0.00}/{Mark[0]:0.00} {Level[1]:0.00}/{Mark[1]:0.00} {Level[2]:0.00}/{Mark[2]:0.00} t={Age:0.0}";
         internal static float CupX(int i) => (i - 1) * Gap;
 
         internal override void Build()
         {
-            Part("chaya", 0f, 0f, 0f);
+            Scene();
             for (int i = 0; i < Cups; i++)
             {
                 Mark[i] = FxMath.Range(0.48f, 0.84f);
-                _tea[i] = Part("ocha", CupX(i), CupY, -1f);
-                _top[i] = Part("ochaue", CupX(i), CupY, -1.1f);
-                Part("koppu", CupX(i), CupY, -2f);
-                _line[i] = Part("sen", CupX(i), CupY + Mark[i] * Full, -2.1f);
+                _tea[i] = Liquid(i, CupX(i), CupY, -1f);
+                _top[i] = Surface(i, CupX(i), CupY, -1.1f);
+                Cup(i, CupX(i), CupY, -2f);
+                _line[i] = Part("sen", CupX(i), CupY + Mark[i] * Full, -2.1f, "cha");
             }
-            _stream = Part("suji", 0f, 0f, -1.5f);
-            _pot = Part("dobin", _px, _py, -3f);
+            _stream = Stream();
+            _pot = Pot();
             _stream.enabled = false;
         }
+
+        protected virtual void Scene() => Part("chaya", 0f, 0f, 0f);
+        protected virtual SpriteRenderer Liquid(int i, float x, float y, float z) => Part("ocha", x, y, z);
+        protected virtual SpriteRenderer Surface(int i, float x, float y, float z) => Part("ochaue", x, y, z);
+        protected virtual void Cup(int i, float x, float y, float z) => Part("koppu", x, y, z);
+        protected virtual SpriteRenderer Stream() => Part("suji", 0f, 0f, -1.5f);
+        protected virtual SpriteRenderer Pot() => Part("dobin", RestX, RestY, -3f);
+        protected virtual void After(float dt) { }
 
         internal override void Step(float dt)
         {
@@ -383,21 +407,27 @@ internal static class SkyChores
             if (over != _at) { if (_at >= 0) Judge(_at); _at = over; _press = 0f; }
             bool to = _at >= 0;
             float gx = to ? CupX(_at) : _px, gy = to ? Tip : RestY, k = 1f - FxMath.Exp(-dt * 15f);
-            _px += (gx - _px) * k;
-            _py += (gy - _py) * k;
-            _lean += ((to ? Lean : 0f) - _lean) * k;
-            _pot.transform.localPosition = FxMath.V3(_px, _py, -3f);
-            _pot.transform.localRotation = FxMath.RotZ(_lean);
+            if (Fixed) { if (to) { _px = gx; _py = Mouth; } _lean = to ? Lean : 0f; }
+            else
+            {
+                _px += (gx - _px) * k;
+                _py += (gy - _py) * k;
+                _lean += ((to ? Lean : 0f) - _lean) * k;
+                _pot.transform.localPosition = FxMath.V3(_px, _py, -3f);
+                _pot.transform.localRotation = FxMath.RotZ(_lean);
+            }
             bool pour = to && FxMath.Abs(_px - gx) < 0.12f && _lean > Lean * 0.75f;
             if (pour)
             {
                 _press += dt;
-                Level[_at] += FxMath.Lerp(Slow, Fast, _press / 1.3f) * dt;
+                Level[_at] += FxMath.Lerp(Slow, Fast, _press / 1.3f) * Speed(_at) * dt;
                 if (Level[_at] > Mark[_at] + Over) { _spill[_at] = 0.7f; _wait = true; _at = -1; pour = false; Say("ath_zabu_1", 0.5f); }
             }
             _stream.enabled = pour;
+            Pouring = pour ? _at : -1;
             if (pour)
             {
+                _stream.color = Tint(_at);
                 float low = CupY + Level[_at] * Full;
                 _stream.transform.localPosition = FxMath.V3(_px, _py, -1.5f);
                 _stream.transform.localScale = FxMath.V3(0.8f + 0.5f * FxMath.Clamp01(_press), FxMath.Max(_py - low, 0.01f), 1f);
@@ -417,16 +447,75 @@ internal static class SkyChores
                 _top[i].transform.localPosition = FxMath.V3(CupX(i), CupY + Level[i] * Full, -1.1f);
             }
             Hum("ath_sosogi", pour ? 0.55f : 0f, 1f + 0.25f * FxMath.Clamp01(_press), dt);
+            After(dt);
         }
+
+        protected virtual Color Tint(int i) => Color.white;
 
         private void Judge(int i)
         {
             if (_spill[i] > 0f || Level[i] < Mark[i] - Under) return;
             Good[i] = true;
-            _line[i].sprite = Pic("senkin");
+            _line[i].sprite = Cut("cha", "senkin");
             Say("ath_tama_1", 0.6f, 1f + 0.12f * i);
             foreach (bool g in Good) if (!g) return;
             Done = true;
+        }
+    }
+
+    // 湯上がりの牛乳: 牛乳・コーヒー・フルーツを、缶から瓶へ 1 本ずつ注ぐ
+    private sealed class Milk : Tea
+    {
+        private static readonly (float R, float G, float B)[] Inks = { (1f, 0.98f, 0.93f), (0.72f, 0.5f, 0.33f), (1f, 0.8f, 0.4f) };
+        protected override string Sheet => "gyunyu";
+        protected override string Name => "milk";
+        protected override void Scene() => Part("gyunyuya", 0f, 0f, 0f);
+        protected override Color Tint(int i) => FxMath.Rgba(Inks[i].R, Inks[i].G, Inks[i].B);
+        protected override SpriteRenderer Liquid(int i, float x, float y, float z) => Ink("eki", Tint(i), x, y, z);
+        protected override SpriteRenderer Surface(int i, float x, float y, float z) => Ink("ekiue", Pale(Tint(i)), x, y, z);
+        protected override void Cup(int i, float x, float y, float z) => Part("bin", x, y, z);
+        protected override SpriteRenderer Stream() => Part("ekisuji", 0f, 0f, -1.5f, "eki");
+        protected override SpriteRenderer Pot() => Part("kan", 0f, 0f, -3f);
+    }
+
+    // バイキングの飲み物: 蛇口は動かず、飲み物ごとに勢いが違う (オレンジ・コーラ・メロンソーダの順に速い)
+    private sealed class Juice : Tea
+    {
+        private static readonly (float R, float G, float B)[] Inks = { (1f, 0.56f, 0.13f), (0.32f, 0.15f, 0.09f), (0.38f, 0.82f, 0.3f) };
+        private const float LeverY = 0.5f;
+        private readonly SpriteRenderer[] _lever = new SpriteRenderer[Cups], _ice = new SpriteRenderer[Cups];
+        protected override string Sheet => "nomimono";
+        protected override string Name => "juice";
+        protected override bool Fixed => true;
+        protected override float Speed(int i) => 0.75f + 0.3f * i;
+        protected override Color Tint(int i) => FxMath.Rgba(Inks[i].R, Inks[i].G, Inks[i].B);
+        protected override SpriteRenderer Liquid(int i, float x, float y, float z) => Ink("eki", Tint(i), x, y, z);
+        protected override SpriteRenderer Surface(int i, float x, float y, float z) => Ink("ekiue", Pale(Tint(i)), x, y, z);
+        protected override SpriteRenderer Stream() => Part("ekisuji", 0f, 0f, -1.5f, "eki");
+        protected override SpriteRenderer Pot() => null;
+
+        protected override void Scene()
+        {
+            Part("sabaa", 0f, 0f, 0f);
+            for (int i = 0; i < Cups; i++) _lever[i] = Part("reba", CupX(i), LeverY, -2.5f);
+        }
+
+        protected override void Cup(int i, float x, float y, float z)
+        {
+            Part("koppu", x, y, z, "cha");
+            _ice[i] = Part("koori", x, y + 0.14f, -1.2f);
+        }
+
+        protected override void After(float dt)
+        {
+            for (int i = 0; i < Cups; i++)
+            {
+                var p = _lever[i].transform.localPosition;
+                float y = Pouring == i ? LeverY - 0.09f : LeverY;
+                if (p.y != y) _lever[i].transform.localPosition = FxMath.V3(p.x, y, p.z);
+                // 氷は底から浮いてくる
+                _ice[i].transform.localPosition = FxMath.V3(CupX(i), CupY + FxMath.Max(0.14f, Level[i] * 0.98f - 0.04f) + 0.012f * FxMath.Sin(Age * 3f + i), -1.2f);
+            }
         }
     }
 
@@ -513,7 +602,7 @@ internal static class SkyChores
 
     // ---- 水槽を磨く: たわしで硝子の藻をこすり落とす ----
 
-    internal sealed class Tank : Chore
+    internal class Tank : Chore
     {
         internal const int Cols = 3, Rows = 3, Count = Cols * Rows;
         private const float Reach = 0.62f, Rub = 0.42f, RestX = 1.55f, RestY = -1.5f;
@@ -526,24 +615,33 @@ internal static class SkyChores
         private float _bx = RestX, _by = RestY, _way, _splash, _happy;
 
         protected override string Sheet => "suisou";
-        internal override string State { get { int n = 0; foreach (float l in Left) if (l > 0f) n++; return $"tank left={n} t={Age:0.0}"; } }
+        protected virtual string Name => "tank";
+        protected virtual string Dirt => "koke";
+        protected virtual string Brush => "tawashi";
+        protected virtual float Turn => 360f; // 汚れの向きのばらつき
+        internal override string State { get { int n = 0; foreach (float l in Left) if (l > 0f) n++; return $"{Name} left={n} t={Age:0.0}"; } }
 
         internal override void Build()
         {
-            Part("suisou", 0f, 0f, 0f);
-            for (int i = 0; i < 2; i++) _koi[i] = Part("koi", 0f, 0f, -1f - i * 0.1f);
-            _koi[1].transform.localScale = FxMath.V3(0.7f, 0.7f, 1f);
+            Scene();
             for (int i = 0; i < Count; i++)
             {
                 Px[i] = (i % Cols - 1) * 1.22f + FxMath.Range(-0.2f, 0.2f);
                 Py[i] = (i / Cols - 1) * 1.05f + 0.1f + FxMath.Range(-0.16f, 0.16f);
                 Left[i] = 1f;
                 _size[i] = FxMath.Range(0.95f, 1.25f);
-                _moss[i] = Part("koke" + i % 3, Px[i], Py[i], -2f - i * 0.01f);
-                _moss[i].transform.localRotation = FxMath.RotZ(FxMath.Range(0f, 360f));
+                _moss[i] = Part(Dirt + i % 3, Px[i], Py[i], -2f - i * 0.01f);
+                _moss[i].transform.localRotation = FxMath.RotZ(FxMath.Range(-0.5f, 0.5f) * Turn);
                 _moss[i].transform.localScale = FxMath.V3(_size[i], _size[i], 1f);
             }
-            _brush = Part("tawashi", _bx, _by, -4f);
+            _brush = Part(Brush, _bx, _by, -4f);
+        }
+
+        protected virtual void Scene()
+        {
+            Part("suisou", 0f, 0f, 0f);
+            for (int i = 0; i < 2; i++) _koi[i] = Part("koi", 0f, 0f, -1f - i * 0.1f);
+            _koi[1].transform.localScale = FxMath.V3(0.7f, 0.7f, 1f);
         }
 
         internal override void Step(float dt)
@@ -559,10 +657,16 @@ internal static class SkyChores
             }
             _brush.transform.localPosition = FxMath.V3(_bx, _by + (Held ? 0f : 0.03f * FxMath.Sin(Age * 2f)), -4f);
             if (Done) _happy += dt;
+            Live(_happy);
+        }
+
+        // 奥で動く物。happy = 磨き終えてからの秒
+        protected virtual void Live(float happy)
+        {
             for (int i = 0; i < 2; i++)
             {
                 float w = (i == 0 ? 0.55f : -0.8f) * (Done ? 1f : 0.7f), a = Age * w + i * 2f, pace = FxMath.Cos(a) * (w > 0f ? 1f : -1f);
-                _koi[i].transform.localPosition = FxMath.V3(1.35f * FxMath.Sin(a), (i == 0 ? 0.35f : -0.55f) + 0.2f * FxMath.Sin(Age * 1.1f + i) + 0.25f * FxMath.Sin(_happy * 6f) * FxMath.Clamp01(_happy * 3f), -1f - i * 0.1f);
+                _koi[i].transform.localPosition = FxMath.V3(1.35f * FxMath.Sin(a), (i == 0 ? 0.35f : -0.55f) + 0.2f * FxMath.Sin(Age * 1.1f + i) + 0.25f * FxMath.Sin(happy * 6f) * FxMath.Clamp01(happy * 3f), -1f - i * 0.1f);
                 _koi[i].flipX = pace < 0f;
             }
         }
@@ -593,6 +697,38 @@ internal static class SkyChores
             _way = 0f;
             _splash = Age;
             Say(FxMath.Value < 0.5f ? "ath_zabu_1" : "ath_zabu_2", 0.28f, FxMath.Range(1.25f, 1.5f));
+        }
+    }
+
+    // 湯船を磨く: 檜の湯船のぬめりをブラシで落とす。終えると湯が張られ、あひるが浮く
+    private sealed class Bath : Tank
+    {
+        private const float Floor = -1.92f, Deep = 2.1f;
+        private SpriteRenderer _yu, _top, _duck;
+        protected override string Sheet => "yubune";
+        protected override string Name => "bath";
+        protected override string Dirt => "nume";
+        protected override string Brush => "burashi";
+        protected override float Turn => 40f; // 垂れた向きが分かるように、あまり回さない
+
+        protected override void Scene()
+        {
+            Part("yubune", 0f, 0f, 0f);
+            _yu = Part("yu", 0f, Floor, -3f);
+            _top = Part("yuue", 0f, Floor, -3.1f);
+            _duck = Part("ahiru", -1.55f, Floor + 0.2f, -1.5f);
+            _yu.enabled = _top.enabled = false;
+        }
+
+        protected override void Live(float happy)
+        {
+            if (happy <= 0f) return;
+            float up = Deep * (1f - FxMath.Exp(-happy * 3.2f)), y = Floor + up;
+            _yu.enabled = _top.enabled = true;
+            _yu.transform.localScale = FxMath.V3(1f, FxMath.Max(up, 0.01f), 1f);
+            _top.transform.localPosition = FxMath.V3(0f, y, -3.1f);
+            _duck.transform.localPosition = FxMath.V3(-1.55f + 0.5f * happy, y + 0.13f + 0.03f * FxMath.Sin(happy * 7f), -1.5f);
+            _duck.transform.localRotation = FxMath.RotZ(5f * FxMath.Sin(happy * 6f));
         }
     }
 }

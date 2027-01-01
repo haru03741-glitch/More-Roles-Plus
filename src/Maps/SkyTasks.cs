@@ -195,6 +195,14 @@ internal static class SkyTasks
         return rest;
     }
 
+    // その種類の台が今ある所の名前 (台が 1 つだけの種類に使う)
+    internal static string PlaceOf(TaskTypes type)
+    {
+        if (!On) return null;
+        foreach (var d in Desks) if (d.Con && d.Type == type) return d.Now.Name;
+        return null;
+    }
+
     // 木戸が動いた: 閉じた所の作業台を代わりの場所へ、開いた所の作業台を元の場所へ。戻す値 = 自分のまだ終えていないタスクのうち、場所が変わった数
     internal static int Settle()
     {

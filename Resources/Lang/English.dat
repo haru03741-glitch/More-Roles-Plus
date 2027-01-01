@@ -2928,6 +2928,12 @@ SkyChores.Helm: Take the Helm
 SkyChores.Helm.Hint: Turn the wheel and keep the gold mark at the top
 SkyChores.Tank: Scrub the Tank
 SkyChores.Tank.Hint: Scrub off all the algae
+SkyChores.Bath: Scrub the Bath
+SkyChores.Bath.Hint: Brush off all the slime
+SkyChores.Milk: Pour After-Bath Milk
+SkyChores.Milk.Hint: Hold a bottle to pour. Let go at the line
+SkyChores.Juice: Pour the Drinks
+SkyChores.Juice.Hint: Hold a glass to pour. Each drink flows at its own speed
 Sky.Gates.Portal: Your portal behind a closed gate has been moved in front of it.
 Sky.Gates.Back: Your "{name}" was behind a closed gate and has been returned. You can place it again.
 Placement.Later: This area will be closed off after a later meeting.
