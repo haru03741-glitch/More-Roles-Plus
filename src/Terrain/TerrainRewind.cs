@@ -92,11 +92,15 @@ internal static class TerrainRewind
     // 戻す合図 (全員の手元・連番の順)。一度に戻さず、逆再生として段に分ける: 合図の刻み T から長さ P の間に N 段、
     // 段 k (刻み T + P·r_k・r_k は人の逆再生と同じ緩急で世界の進みが k/N に届く所) で「T − back·k/N より後」を取り消す。壁は新しい件から組み戻り、水・火などは記録を過去へ順に読み戻す。
     // 段の刻みと戻す所は合図の刻みと秒数だけから決まるので、全員が同じ刻みで同じ段を当てる
-    internal static void OnApplied(in ResolvedDamage r)
+    internal static void OnApplied(ushort seq, in ResolvedDamage r)
     {
-        if (!_on) return;
-        CheckShip();
-        FlushPlan(); // 前の逆再生の残り (続けて戻した時)
+        if (_on)
+        {
+            CheckShip();
+            FlushPlan(); // 前の逆再生の残り (続けて戻した時)
+        }
+        TerrainDigest.BeginRewind(seq);
+        if (!_on) { TerrainDigest.EndRewind(); return; }
         int tick = GameClock.Expand(r.Tick), back = r.Seed;
         int play = PlayMs(back * 1000 / GameClock.Hz) * GameClock.Hz / 1000;
         int n = Math.Max(1, Math.Min(Math.Min((back + Every - 1) / Every, MaxSteps), play / MinStepGap));
@@ -149,11 +153,10 @@ internal static class TerrainRewind
         var o = new Order { Tick = tick, Target = target };
         FireFx.DropScorch(); // まだ地図へ書いていない焦げ (ほぼ戻す刻みより後に燃えた分)
         DustCloud.RewindNewer((GameClock.Now - target) / (float)GameClock.Hz);
-        // 取り消した線と耐久を指紋に積む (合図の件の中で当てる時はその件に入る)
-        bool fold = !TerrainDigest.Open;
-        if (fold) TerrainDigest.Begin();
+        // 取り消した線と耐久を指紋に積む
+        TerrainDigest.Begin();
         try { Walls += TerrainUndo.Rewind(target, tick); }
-        finally { if (fold) TerrainDigest.Fold(); }
+        finally { TerrainDigest.EndRewindStep(); }
         o.Done[(int)Sim.Decomp] = !Decompression.Running;
         o.Done[(int)Sim.Prop] = !PropSim.Drives;
         o.Done[(int)Sim.Water] = !WaterSim.Running;
@@ -161,7 +164,7 @@ internal static class TerrainRewind
         Orders.Add(o);
         Prune();
         if (Plan.Count > 0) return;
-        if (fold) TerrainDigest.Rebase();
+        TerrainDigest.EndRewind();
         FireFx.HidePuffs();
         WaterLeak.HideSpray();
     }

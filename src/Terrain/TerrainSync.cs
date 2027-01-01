@@ -117,9 +117,7 @@ internal static class TerrainSync
             // 壁は今ここで取り消す (指紋は取り消した件の前の値へ戻り、戻した線と耐久を積む)。水・火などは刻みが来た時 (TerrainRewind)
             landings = Array.Empty<RubbleLanding>();
             TerrainFx.RunDeferred();
-            TerrainDigest.Begin();
-            try { TerrainRewind.OnApplied(r); }
-            finally { TerrainDigest.End(seq); }
+            TerrainRewind.OnApplied(seq, r);
             return $"rewind walls={TerrainRewind.Walls}";
         }
         TerrainRewind.FlushPlan(); // 逆再生の残りの段は、この件より前に当て切る (全員が同じ順で取り消す)

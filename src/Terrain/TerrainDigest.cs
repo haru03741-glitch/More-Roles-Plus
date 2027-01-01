@@ -31,19 +31,29 @@ internal static class TerrainDigest
         History.Clear();
     }
 
-    internal static bool Open => _open;
+    // 時戻しの件: 逆再生の段をいくつまとめて当てるかは、合図が届いた時刻 (端末ごと) で変わる。
+    // 段ごとに混ぜると同じ地形でも指紋が割れるので、全部の段の和を貯めて、当て終えた時に 1 回だけ混ぜる
+    private static ulong _rewind;
 
-    // 時戻しの逆再生の段: 件の外で取り消した線と耐久を、連番を進めずに積む (Begin の後に呼ぶ)
-    public static void Fold()
+    public static void BeginRewind(ushort seq)
     {
-        _open = false;
-        Running = (uint)Mix(Running ^ _event ^ 0x5851F42D4C957F2DUL);
+        _rewind = 0;
+        LastSeq = seq;
+        Any = true;
     }
 
-    // 逆再生を当て終えた時: 最後の件の指紋を今の値に置き直す (ホストと客が段を当て終えた後の値で比べる)
-    public static void Rebase()
+    // 段 1 つ (Begin の後に呼ぶ)
+    public static void EndRewindStep()
     {
-        if (Any) History[LastSeq] = Running;
+        _open = false;
+        _rewind += _event;
+    }
+
+    // 最後の段を当て終えた
+    public static void EndRewind()
+    {
+        _event = _rewind;
+        End(LastSeq);
     }
 
     public static void Begin()
