@@ -2934,6 +2934,24 @@ SkyChores.Milk: Pour After-Bath Milk
 SkyChores.Milk.Hint: Hold a bottle to pour. Let go at the line
 SkyChores.Juice: Pour the Drinks
 SkyChores.Juice.Hint: Hold a glass to pour. Each drink flows at its own speed
+SkyChores.Egg: Boil Onsen Eggs
+SkyChores.Egg.Hint: Drag the eggs into the hot spring
+SkyChores.Egg.Wait: Ready in {n} s
+SkyChores.Egg.Take: Move the boiled eggs to the right basket
+SkyChores.Taste: Taste the Stew
+SkyChores.Taste.Hint: Drag the ingredients into the pot
+SkyChores.Taste.Wait: Ready in {n} s
+SkyChores.Taste.Take: Line up the small plates on the right
+SkyChores.Medicine: Brew Medicine
+SkyChores.Medicine.Hint: Drag the herbs into the clay pot
+SkyChores.Medicine.Wait: Ready in {n} s
+SkyChores.Medicine.Take: Line up the packets on the right tray
+SkyChores.Meteor: Soak the Meteors
+SkyChores.Meteor.Hint: Tap the falling meteors to shoot
+SkyChores.Hanabi: Launch Fireworks
+SkyChores.Hanabi.Hint: Tap a shell when the ring closes on it
+SkyChores.Shateki: Play the Shooting Gallery
+SkyChores.Shateki.Hint: Tap the moving prizes to shoot
 Sky.Gates.Portal: Your portal behind a closed gate has been moved in front of it.
 Sky.Gates.Back: Your "{name}" was behind a closed gate and has been returned. You can place it again.
 Placement.Later: This area will be closed off after a later meeting.

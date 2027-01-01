@@ -15,6 +15,7 @@ namespace MoreRolesPlus.Maps;
 
 // アサナシオス号だけのタスクの画面 (釜焚き・冷茶・舵取り・水槽みがき)。
 //   - 冷茶と水槽みがきは、台が温泉やホテルへ引っ越している間、その場所の仕事に替わる (湯上がりの牛乳・バイキングの飲み物・湯船みがき)。段の数は同じ。
+//   - 検査と小惑星は、引っ越した先でだけ船の仕事になる (温泉卵・煮込み・煎じ薬 / 水鉄砲・花火・射的)。ふだんの場所では本編の画面のまま。
 //   - 本編のタスクの画面をそのまま開き、中の絵と操作だけを入れ替える。開け閉め・歩けない間・会議やキルで閉じる所・終えた知らせは本編のまま。
 //   - 配られる種類と数は変えないので、タスクの重さとタスクで勝つまでの長さは元の割り振りのまま。通信も増えない。
 //   - 長い仕事 (釜焚き) は元の仕事より少し短く、短い仕事 3 つは同じか少し長い。失敗で失うのは手元の数秒だけ。
@@ -41,6 +42,8 @@ internal static class SkyChores
         TaskTypes.UnlockManifolds => SkyTasks.PlaceOf(t) switch { "Inn" or "Soba" => "Milk", "Buffet" => "Juice", _ => "Tea" },
         TaskTypes.StabilizeSteering => "Helm",
         TaskTypes.CleanO2Filter => SkyTasks.PlaceOf(t) == "GrandBath" ? "Bath" : "Tank",
+        TaskTypes.InspectSample => SkyTasks.PlaceOf(t) switch { "GrandBath" or "Souvenir" => "Egg", "Buffet" => "Taste", "Med" => "Medicine", _ => null },
+        TaskTypes.ClearAsteroids => SkyTasks.PlaceOf(t) switch { "SkyBath" => "Meteor", "Court" => "Hanabi", "Arcade" => "Shateki", _ => null },
         _ => null,
     };
 
@@ -62,7 +65,8 @@ internal static class SkyChores
         Read();
         Drop();
         var t = g.transform;
-        float size = 1f / FxMath.Max(t.localScale.x, 0.01f); // 本編の画面は種類ごとに倍率が違うので、同じ大きさにそろえる
+        // 本編の画面は種類ごとに倍率が違うので、同じ大きさにそろえる。小惑星の画面だけは 0 から 1 へ広がって開く (まだ 0)
+        float size = t.localScale.x < 0.05f ? 1f : 1f / t.localScale.x;
         g.StopAllCoroutines(); // 本編の中身の進行を止め、開く動きだけやり直す
         bool guarded = false;
         for (int i = 0; i < t.childCount; i++)
@@ -91,12 +95,15 @@ internal static class SkyChores
         var root = new GameObject("SkyChore") { layer = g.gameObject.layer };
         root.transform.SetParent(t, false);
         root.transform.localScale = FxMath.V3(size, size, 1f);
-        Chore made = key switch { "Furnace" => new Furnace(), "Tea" => new Tea(), "Milk" => new Milk(), "Juice" => new Juice(), "Helm" => new Helm(), "Bath" => new Bath(), _ => new Tank() };
+        Chore made = key switch { "Furnace" => new Furnace(), "Tea" => new Tea(), "Milk" => new Milk(), "Juice" => new Juice(), "Helm" => new Helm(), "Bath" => new Bath(),
+            "Egg" => new Egg(), "Taste" => new Taste(), "Medicine" => new Medicine(), "Meteor" => new Meteor(), "Hanabi" => new Hanabi(), "Shateki" => new Shateki(), _ => new Tank() };
+        made.Key = key;
+        made.Game = g;
         made.Root = root.transform;
         made.Task = g.MyNormTask;
+        made.Tip = Hint(root.transform, new Text("SkyChores." + key + ".Hint"));
         made.Build();
         made.Board();
-        Hint(root.transform, new Text("SkyChores." + key + ".Hint"));
         g.StartCoroutine(g.CoAnimateOpen());
         _game = g;
         _ended = false;
@@ -104,10 +111,10 @@ internal static class SkyChores
         Opened++;
     }
 
-    private static void Hint(Transform root, string text)
+    private static TMPro.TextMeshPro Hint(Transform root, string text)
     {
         var src = UiAssets.TextProto;
-        if (!src) return;
+        if (!src) return null;
         var tmp = UnityEngine.Object.Instantiate(src, root);
         tmp.gameObject.layer = root.gameObject.layer;
         tmp.gameObject.SetActive(true);
@@ -122,6 +129,7 @@ internal static class SkyChores
         tmp.alignment = TMPro.TextAlignmentOptions.Center;
         tmp.color = FxMath.Rgba(0.98f, 0.92f, 0.8f);
         tmp.text = text;
+        return tmp;
     }
 
     // Update。画面が開いている時だけ触る
@@ -145,9 +153,11 @@ internal static class SkyChores
         }
         if (!held) Now.Caught = false;
         Now.Held = held && Now.Caught;
+        Now.Pressed = Now.Held && OneFinger.Down;
         if (!live && !_ended) { Now.Hush(); return; } // 閉じている最中は進めない
         Now.Step(dt);
         if (live && Now.Done) Finish();
+        else if (live && Now.Leave) { _ended = true; _game.StartCoroutine(_game.CoStartClose(1f)); } // 待つ間は画面を閉じる (仕事はまだ終わっていない)
     }
 
     private static void Finish()
@@ -204,6 +214,19 @@ internal static class SkyChores
         return Cuts[key] = sp;
     }
 
+    // 船の外の空から、窓に掛かる分だけを切り出す
+    private static Sprite SkyCut(string key, float w, float h, float ppu)
+    {
+        key = "sky/" + key;
+        if (Cuts.TryGetValue(key, out var had) && had) return had;
+        var tex = SkyOutside.Sea; // 船の外に敷いてある絵を借りる
+        if (!tex) return null;
+        ppu = FxMath.Min(ppu, FxMath.Min(tex.width / w, tex.height / h));
+        var sp = Sprite.Create(tex, new Rect((tex.width - w * ppu) * 0.5f, (tex.height - h * ppu) * 0.5f, w * ppu, h * ppu), FxMath.V2(0.5f, 0.5f), ppu, 0, SpriteMeshType.FullRect);
+        sp.hideFlags = HideFlags.HideAndDontSave;
+        return Cuts[key] = sp;
+    }
+
     internal static string Describe() => $"chores opened={Opened} done={Finished} now={Now?.State ?? "-"}";
 
     // ---- 画面の土台 ----
@@ -213,8 +236,11 @@ internal static class SkyChores
         internal Transform Root;
         internal NormalPlayerTask Task;
         internal float X, Y;       // 指の場所 (画面の中の座標)
-        internal bool Held, Caught;
-        internal bool Done;
+        internal bool Held, Caught, Pressed; // Pressed = 押した瞬間
+        internal bool Done, Leave;           // Leave = 途中だが、いったん閉じる
+        internal string Key;
+        internal Minigame Game;
+        internal TMPro.TextMeshPro Tip;
         internal float Age;
         private AudioSource _loop;
         private float _want, _vol;
@@ -224,13 +250,15 @@ internal static class SkyChores
         internal abstract void Step(float dt);
         internal abstract string State { get; }
 
-        protected SpriteRenderer Part(string name, float x, float y, float z, string sheet = null)
+        protected SpriteRenderer Part(string name, float x, float y, float z, string sheet = null) => Put(name, Cut(sheet ?? Sheet, name), x, y, z);
+
+        protected SpriteRenderer Put(string name, Sprite pic, float x, float y, float z)
         {
             var go = new GameObject(name) { layer = Root.gameObject.layer };
             go.transform.SetParent(Root, false);
             go.transform.localPosition = FxMath.V3(x, y, z);
             var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = Cut(sheet ?? Sheet, name);
+            sr.sprite = pic;
             return sr;
         }
 
@@ -270,6 +298,8 @@ internal static class SkyChores
             _loop.volume = _vol * DataManager.Settings.Audio.SfxVolume;
             _loop.pitch = pitch;
         }
+
+        protected void Note(string text) { if (Tip) Tip.text = text; }
 
         internal void Hush() { if (_loop) _loop.Stop(); }
     }
@@ -540,27 +570,12 @@ internal static class SkyChores
         {
             _start = FxMath.Range(60f, 115f) * (FxMath.Value < 0.5f ? -1f : 1f);
             Shown = _start;
-            _view = Sky();
-            var go = new GameObject("Sky") { layer = Root.gameObject.layer };
-            go.transform.SetParent(Root, false);
-            _sky = go.AddComponent<SpriteRenderer>();
-            _sky.sprite = _view;
+            _view = SkyCut("kaji", 4.72f, 2.3f, SkyPpu);
+            _sky = Put("Sky", _view, 0f, 1.02f, 1f);
             Part("funabashi", 0f, 0f, 0f);
             _card = Part("rashin", DialX, DialY, -1f);
             _ring = Part("yubi", DialX, DialY, -2f);
             _helm = Part("darin", 0f, WheelY, -3f);
-        }
-
-        // 船の外の空から、窓に掛かる分だけを切り出す
-        private static Sprite Sky()
-        {
-            if (Cuts.TryGetValue("kaji/sky", out var had) && had) return had;
-            var tex = SkyOutside.Sea; // 船の外に敷いてある絵を借りる
-            if (!tex) return null;
-            float w = 4.72f * SkyPpu, h = 2.3f * SkyPpu;
-            var sp = Sprite.Create(tex, new Rect((tex.width - w) * 0.5f, (tex.height - h) * 0.5f, w, h), FxMath.V2(0.5f, 0.5f), SkyPpu, 0, SpriteMeshType.FullRect);
-            sp.hideFlags = HideFlags.HideAndDontSave;
-            return Cuts["kaji/sky"] = sp;
         }
 
         internal override void Step(float dt)
@@ -731,15 +746,552 @@ internal static class SkyChores
             _duck.transform.localRotation = FxMath.RotZ(5f * FxMath.Sin(happy * 6f));
         }
     }
+
+    // ---- 待って取り出す: 4 つを鍋へ入れ、本編の検査と同じ秒数だけ待ち、戻って来て皿へ取る。待つ間は本編の時計が進むので、別の仕事へ行ける ----
+
+    internal abstract class Pot : Chore
+    {
+        internal const int Count = 4;
+        internal const float MouthY = -0.35f;
+        private const float Grab = 0.46f, Steam = 1.7f;
+
+        internal readonly float[] Px = new float[Count], Py = new float[Count];
+        internal readonly bool[] Set = new bool[Count]; // 入れ終えた・取り終えた
+        internal int Phase { get; private set; } = -1;  // 0 入れる・1 待つ・2 取る
+        private readonly SpriteRenderer[] _item = new SpriteRenderer[Count], _puff = new SpriteRenderer[4];
+        private readonly float[] _sink = new float[Count];
+        private int _drag = -1, _told = -1;
+
+        protected abstract string Name { get; }
+        protected abstract string Back { get; }
+        protected abstract string Raw(int i);
+        protected abstract string Ready(int i);
+        internal override string State => $"{Name} phase={Phase} left={Left()} t={Age:0.0}";
+
+        // 左右の置き場 (2 列 x 2 段)
+        internal static float SlotX(int i, bool right) => (right ? 1.4f : -1.95f) + i % 2 * 0.55f;
+        internal static float SlotY(int i) => i < 2 ? -1.3f : -0.72f;
+        internal static float BobX(int i) => (i - 1.5f) * 0.42f;
+
+        internal override void Build()
+        {
+            Part(Back, 0f, 0f, 0f);
+            for (int i = 0; i < _puff.Length; i++) _puff[i] = Part("yuge", 0f, 0f, -3f, "eki");
+            for (int i = 0; i < Count; i++) _item[i] = Part(Raw(i), SlotX(i, false), SlotY(i), -2f);
+            Enter(Task.TimerStarted switch { NormalPlayerTask.TimerState.NotStarted => 0, NormalPlayerTask.TimerState.Started => 1, _ => 2 });
+        }
+
+        private int Left()
+        {
+            int n = 0;
+            foreach (bool b in Set) if (!b) n++;
+            return n;
+        }
+
+        private void Enter(int phase)
+        {
+            Phase = phase;
+            _drag = -1;
+            for (int i = 0; i < Count; i++)
+            {
+                Set[i] = false;
+                _sink[i] = 0f;
+                _item[i].enabled = phase != 1;
+                _item[i].transform.localScale = Vector3.one;
+                Px[i] = phase == 2 ? BobX(i) : SlotX(i, false);
+                Py[i] = phase == 2 ? MouthY : SlotY(i);
+                if (phase == 2) _item[i].sprite = Pic(Ready(i));
+            }
+            if (phase != 1) Note(new Text("SkyChores." + Key + (phase == 0 ? ".Hint" : ".Take")).ToString());
+        }
+
+        internal override void Step(float dt)
+        {
+            Age += dt;
+            if (Phase == 1)
+            {
+                int left = (int)FxMath.Max(0f, Task.TaskTimer + 0.99f);
+                if (left != _told) { _told = left; Note(new Text("SkyChores." + Key + ".Wait").With("n", left.ToString()).ToString()); }
+                if (!Leave && Task.TimerStarted == NormalPlayerTask.TimerState.Finished) { Enter(2); Say("ath_tama_1", 0.5f); }
+            }
+            else Carry(dt);
+            for (int i = 0; i < Count; i++)
+            {
+                if (_sink[i] > 0f)
+                {
+                    _sink[i] = FxMath.Max(0f, _sink[i] - dt * 5f);
+                    _item[i].transform.localScale = FxMath.V3(_sink[i], _sink[i], 1f);
+                    if (_sink[i] <= 0f) _item[i].enabled = false;
+                }
+                float bob = Phase == 2 && !Set[i] && i != _drag ? 0.035f * FxMath.Sin(Age * 3.2f + i * 1.7f) : 0f;
+                _item[i].transform.localPosition = FxMath.V3(Px[i], Py[i] + bob, i == _drag ? -4f : -2f - i * 0.01f);
+            }
+            float heat = Phase == 0 ? 0.35f : 1f;
+            for (int i = 0; i < _puff.Length; i++)
+            {
+                float u = FxMath.Repeat(Age / Steam + i * 0.25f, 1f);
+                _puff[i].transform.localPosition = FxMath.V3(0.45f * FxMath.Sin(i * 2.4f) + 0.12f * FxMath.Sin(Age + i), MouthY + 0.15f + 1.2f * u, -3f);
+                float s = 0.6f + 0.9f * u;
+                _puff[i].transform.localScale = FxMath.V3(s, s, 1f);
+                _puff[i].color = FxMath.Rgba(1f, 1f, 1f, 2.4f * u * (1f - u) * heat);
+            }
+            Hum("ath_waki", Done ? 0f : 0.1f + 0.16f * heat, 1.1f, dt);
+        }
+
+        private void Carry(float dt)
+        {
+            if (Done || Leave) return;
+            if (Pressed && _drag < 0)
+            {
+                float best = Grab * Grab;
+                for (int i = 0; i < Count; i++)
+                {
+                    if (Set[i]) continue;
+                    float dx = Px[i] - X, dy = Py[i] - Y, d = dx * dx + dy * dy;
+                    if (d < best) { best = d; _drag = i; }
+                }
+                if (_drag >= 0) Say("ath_ki_1", 0.25f, 1.4f);
+            }
+            if (_drag >= 0 && Held)
+            {
+                float k = 1f - FxMath.Exp(-dt * 24f);
+                Px[_drag] += (FxMath.Clamp(X, -2.3f, 2.3f) - Px[_drag]) * k;
+                Py[_drag] += (FxMath.Clamp(Y, -2f, 2f) - Py[_drag]) * k;
+            }
+            else if (_drag >= 0) { Release(_drag); _drag = -1; }
+        }
+
+        private void Release(int i)
+        {
+            if (Phase == 0)
+            {
+                if (FxMath.Abs(Px[i]) < 1.05f && Py[i] > MouthY - 0.6f && Py[i] < MouthY + 0.9f)
+                {
+                    Set[i] = true;
+                    _sink[i] = 1f;
+                    Px[i] *= 0.6f;
+                    Py[i] = MouthY;
+                    Say(i % 2 == 0 ? "ath_zabu_1" : "ath_zabu_2", 0.4f, 1.3f);
+                    if (Left() == 0) Start();
+                    return;
+                }
+                Px[i] = SlotX(i, false);
+                Py[i] = SlotY(i);
+                return;
+            }
+            if (Px[i] > 0.95f)
+            {
+                int at = Count - Left();
+                Set[i] = true;
+                Px[i] = SlotX(at, true);
+                Py[i] = SlotY(at);
+                Say("ath_tama_2", 0.5f, 1f + 0.08f * at);
+                if (Left() == 0) { Done = true; Say("ath_shizuku_1", 0.7f); }
+                return;
+            }
+            Px[i] = BobX(i);
+            Py[i] = MouthY;
+        }
+
+        // 本編の検査の画面と同じ待ち方を始める (途中で場所が替わって本編の画面に戻っても、続きになる)
+        private void Start()
+        {
+            var g = Game.TryCast<SampleMinigame>();
+            float sec = g ? g.TimePerStep : 0f;
+            Task.TaskTimer = sec > 1f ? sec : 60f;
+            Task.TimerStarted = NormalPlayerTask.TimerState.Started;
+            if (g)
+            {
+                g.AnomalyId = FxMath.Range(0, 5);
+                g.State = SampleMinigame.States.Processing;
+            }
+            Leave = true;
+            Phase = 1;
+        }
+    }
+
+    // 温泉卵をゆでる
+    private sealed class Egg : Pot
+    {
+        protected override string Sheet => "tamago";
+        protected override string Name => "egg";
+        protected override string Back => "onsen";
+        protected override string Raw(int i) => "tama";
+        protected override string Ready(int i) => "tamaK";
+    }
+
+    // 煮込みを味見する
+    private sealed class Taste : Pot
+    {
+        protected override string Sheet => "ajimi";
+        protected override string Name => "taste";
+        protected override string Back => "chubo";
+        protected override string Raw(int i) => "gu" + i;
+        protected override string Ready(int i) => "sara";
+    }
+
+    // 薬を煎じる
+    private sealed class Medicine : Pot
+    {
+        protected override string Sheet => "kusuri";
+        protected override string Name => "medicine";
+        protected override string Back => "yakubeya";
+        protected override string Raw(int i) => "yaku" + i;
+        protected override string Ready(int i) => "tsutsumi";
+    }
+
+    // ---- 狙って撃つ: 本編の小惑星と同じ数だけ当てる。1 つ当てるごとに本編の段が進むので、途中で閉じても数は残る ----
+
+    internal abstract class Range : Chore
+    {
+        protected void Hit()
+        {
+            if (Task.taskStep >= Task.MaxStep - 1) Done = true;
+            else Task.NextStep();
+        }
+
+        protected void Night(string key, Color tint) => Put("Sky", SkyCut(key, 4.3f, 3.4f, 150f), 0f, 0.28f, 1f).color = tint;
+
+        // 筒先を (x, y) へ向ける
+        protected static void Aim(SpriteRenderer gun, float gx, float gy, float x, float y) =>
+            gun.transform.localRotation = FxMath.RotZ(FxMath.Atan2(y - gy, x - gx) * 57.29578f - 90f);
+    }
+
+    // 隕石を水鉄砲で落とす (天空の湯)
+    internal sealed class Meteor : Range
+    {
+        internal const int Count = 5;
+        private const float GunX = 0f, GunY = -2.15f, Muzzle = 1.2f, Cool = 0.16f, Far = 0.33f;
+
+        internal readonly float[] Px = new float[Count], Py = new float[Count];
+        internal readonly bool[] Live = new bool[Count];
+        private readonly float[] _vx = new float[Count], _vy = new float[Count], _spin = new float[Count], _size = new float[Count], _wait = new float[Count], _grow = new float[Count];
+        private readonly SpriteRenderer[] _rock = new SpriteRenderer[Count];
+        private const int Bits = 12;
+        private readonly SpriteRenderer[] _bit = new SpriteRenderer[Bits];
+        private readonly float[] _bx = new float[Bits], _by = new float[Bits], _bu = new float[Bits], _bv = new float[Bits], _life = new float[Bits];
+        private SpriteRenderer _gun, _jet, _mark, _splash;
+        private int _next;
+        private float _cool, _shot, _wet;
+
+        protected override string Sheet => "tenku";
+        internal override string State => $"meteor step={Task.taskStep}/{Task.MaxStep} t={Age:0.0}";
+
+        internal override void Build()
+        {
+            Night("meteor", FxMath.Rgba(0.72f, 0.78f, 0.95f));
+            Part("tenku", 0f, 0f, 0f);
+            for (int i = 0; i < Count; i++) { _rock[i] = Part("inseki" + i % 3, 0f, 0f, 0.5f - i * 0.01f); _rock[i].enabled = false; _wait[i] = 0.3f + i * 0.45f; }
+            for (int i = 0; i < Bits; i++) { _bit[i] = Part("kake", 0f, 0f, 0.4f); _bit[i].enabled = false; }
+            _splash = Part("shibuki", 0f, 0f, 0.35f);
+            _splash.enabled = false;
+            _jet = Ink("ekisuji", FxMath.Rgba(0.62f, 0.9f, 0.96f), 0f, 0f, -1f);
+            _jet.enabled = false;
+            _gun = Part("mizuju", GunX, GunY, -2f);
+            _mark = Part("nerai", 0f, 0.4f, -3f);
+        }
+
+        internal override void Step(float dt)
+        {
+            Age += dt;
+            for (int i = 0; i < Count; i++)
+            {
+                if (!Live[i])
+                {
+                    _wait[i] -= dt;
+                    if (_wait[i] > 0f || Done) continue;
+                    Live[i] = true;
+                    Px[i] = FxMath.Range(-0.9f, 2f);
+                    Py[i] = 1.9f;
+                    _grow[i] = 0f;
+                    _vx[i] = -FxMath.Range(0.15f, 0.6f);
+                    _vy[i] = -FxMath.Range(0.75f, 1.2f);
+                    _spin[i] = FxMath.Range(-90f, 90f);
+                    _size[i] = FxMath.Range(0.8f, 1.15f);
+                    _rock[i].enabled = true;
+                }
+                Px[i] += _vx[i] * dt;
+                Py[i] += _vy[i] * dt;
+                _grow[i] = FxMath.Min(1f, _grow[i] + dt * 3.5f); // 枠の上へはみ出さないように、遠くから近づく形で出す
+                float size = _size[i] * (0.15f + 0.85f * _grow[i]);
+                _rock[i].transform.localScale = FxMath.V3(size, size, 1f);
+                _rock[i].transform.localPosition = FxMath.V3(Px[i], Py[i], 0.5f - i * 0.01f);
+                _rock[i].transform.localRotation = FxMath.RotZ(_spin[i] * Age);
+                if (Py[i] < -1.7f) Gone(i, 0.2f);
+            }
+            _cool -= dt;
+            if (Held || Pressed) { _mark.transform.localPosition = FxMath.V3(X, Y, -3f); Aim(_gun, GunX, GunY, X, FxMath.Max(Y, GunY + 0.4f)); }
+            if (Pressed && _cool <= 0f && !Done) Fire();
+            _shot -= dt;
+            _wet -= dt;
+            _jet.enabled = _shot > 0f;
+            _splash.enabled = _wet > 0f;
+            if (_wet > 0f) { float u = 1f - _wet / 0.25f, s = 0.5f + 0.7f * u; _splash.transform.localScale = FxMath.V3(s, s, 1f); _splash.color = FxMath.Rgba(1f, 1f, 1f, 1f - u); }
+            for (int i = 0; i < Bits; i++)
+            {
+                if (_life[i] <= 0f) continue;
+                _life[i] -= dt;
+                _bv[i] -= 5f * dt;
+                _bx[i] += _bu[i] * dt;
+                _by[i] += _bv[i] * dt;
+                _bit[i].enabled = _life[i] > 0f;
+                _bit[i].transform.localPosition = FxMath.V3(_bx[i], _by[i], 0.4f);
+                _bit[i].transform.localRotation = FxMath.RotZ(_life[i] * 500f);
+            }
+        }
+
+        private void Gone(int i, float wait)
+        {
+            Live[i] = false;
+            _rock[i].enabled = false;
+            _wait[i] = wait;
+        }
+
+        private void Fire()
+        {
+            _cool = Cool;
+            _shot = 0.09f;
+            Say("ath_zabu_2", 0.3f, FxMath.Range(1.6f, 1.9f));
+            float dx = X - GunX, dy = FxMath.Max(Y, GunY + 0.4f) - GunY, len = FxMath.Sqrt(dx * dx + dy * dy);
+            float mx = GunX + dx / len * Muzzle, my = GunY + dy / len * Muzzle;
+            _jet.transform.localPosition = FxMath.V3(X, Y, -1f);
+            _jet.transform.localRotation = FxMath.RotZ(FxMath.Atan2(my - Y, mx - X) * 57.29578f + 90f);
+            _jet.transform.localScale = FxMath.V3(1.1f, FxMath.Max(0.05f, len - Muzzle), 1f);
+            int hit = -1;
+            float best = 9f;
+            for (int i = 0; i < Count; i++)
+            {
+                if (!Live[i]) continue;
+                float ex = Px[i] - X, ey = Py[i] - Y, d = ex * ex + ey * ey, r = Far * _size[i] + 0.17f;
+                if (d < r * r && d < best) { best = d; hit = i; }
+            }
+            _wet = 0.25f;
+            _splash.transform.localPosition = FxMath.V3(X, Y, 0.35f);
+            if (hit < 0) return;
+            for (int k = 0; k < 4; k++)
+            {
+                int b = _next++ % Bits;
+                _bx[b] = Px[hit];
+                _by[b] = Py[hit];
+                _bu[b] = FxMath.Range(-1.6f, 1.6f);
+                _bv[b] = FxMath.Range(0.2f, 2.2f);
+                _life[b] = 0.55f;
+            }
+            Say("hull_pelt_1", 0.4f, FxMath.Range(1.1f, 1.35f));
+            Gone(hit, FxMath.Range(0.1f, 0.5f));
+            Hit();
+        }
+    }
+
+    // 花火を上げる (中庭): 玉が上りきって、縮む輪が重なった時に押す。早過ぎると不発
+    internal sealed class Hanabi : Range
+    {
+        internal const int Count = 3;
+        internal const float Fly = 1.1f;
+        private const float Early = 0.2f, Late = 0.24f, Gap = 0.8f, Near = 0.62f, TubeY = -1.25f, Show = 0.95f;
+
+        internal readonly float[] Px = new float[Count], Py = new float[Count], T = new float[Count];
+        internal readonly bool[] Up = new bool[Count];
+        private readonly float[] _from = new float[Count], _ax = new float[Count], _ay = new float[Count], _open = new float[Count], _size = new float[Count];
+        private readonly SpriteRenderer[] _shell = new SpriteRenderer[Count], _ring = new SpriteRenderer[Count], _bloom = new SpriteRenderer[Count];
+        private readonly Sprite[] _blooms = new Sprite[4];
+        private float _wait = 0.5f;
+        private int _shots;
+
+        protected override string Sheet => "hanabi";
+        internal override string State => $"hanabi step={Task.taskStep}/{Task.MaxStep} shots={_shots} t={Age:0.0}";
+
+        internal override void Build()
+        {
+            Night("hanabi", FxMath.Rgba(0.3f, 0.34f, 0.5f));
+            Part("nakaniwa", 0f, 0f, 0f);
+            for (int i = 0; i < 4; i++) _blooms[i] = Pic("hana" + i);
+            for (int i = 0; i < Count; i++)
+            {
+                _bloom[i] = Part("hana0", 0f, 0f, 0.6f - i * 0.01f);
+                _shell[i] = Part("hitama", 0f, 0f, 0.4f);
+                _ring[i] = Part("wa", 0f, 0f, 0.3f);
+                _bloom[i].enabled = _shell[i].enabled = _ring[i].enabled = false;
+            }
+        }
+
+        internal override void Step(float dt)
+        {
+            Age += dt;
+            _wait -= dt;
+            if (_wait <= 0f && !Done)
+                for (int i = 0; i < Count; i++)
+                {
+                    if (Up[i] || _open[i] > 0f) continue;
+                    Up[i] = true;
+                    T[i] = 0f;
+                    _from[i] = (_shots++ % 3 - 1) * 1.2f;
+                    _ax[i] = FxMath.Clamp(_from[i] + FxMath.Range(-0.5f, 0.5f), -1.35f, 1.35f);
+                    _ay[i] = FxMath.Range(0.25f, 1.05f);
+                    _wait = Gap;
+                    Say("flt_whiz_" + (1 + _shots % 4), 0.16f, 1.2f);
+                    break;
+                }
+            if (Pressed && !Done) Touch();
+            for (int i = 0; i < Count; i++)
+            {
+                if (Up[i])
+                {
+                    T[i] += dt;
+                    float u = FxMath.Min(1f, T[i] / Fly), e = 1f - (1f - u) * (1f - u), over = FxMath.Max(0f, T[i] - Fly);
+                    Px[i] = _from[i] + (_ax[i] - _from[i]) * u;
+                    Py[i] = TubeY + (_ay[i] - TubeY) * e - 1.2f * over * over;
+                    _shell[i].transform.localPosition = FxMath.V3(Px[i], Py[i], 0.4f);
+                    bool now = T[i] > Fly - Early;
+                    float r = 0.19f + 0.75f * (1f - u);
+                    _ring[i].enabled = u > 0.3f;
+                    _ring[i].transform.localPosition = FxMath.V3(Px[i], Py[i], 0.3f);
+                    _ring[i].transform.localScale = FxMath.V3(r * 2f, r * 2f, 1f);
+                    _ring[i].color = now ? FxMath.Rgba(1f, 0.78f, 0.25f) : FxMath.Rgba(1f, 1f, 1f, 0.55f);
+                    if (T[i] > Fly + Late) Up[i] = false;
+                }
+                _shell[i].enabled = Up[i];
+                if (!Up[i]) _ring[i].enabled = false;
+                if (_open[i] <= 0f) continue;
+                _open[i] -= dt;
+                float v = 1f - FxMath.Max(0f, _open[i]) / Show, grow = 1f - FxMath.Exp(-v * 9f);
+                _bloom[i].enabled = _open[i] > 0f;
+                _bloom[i].transform.localScale = FxMath.V3(_size[i] * grow, _size[i] * grow, 1f);
+                _bloom[i].transform.localPosition = FxMath.V3(Px[i], Py[i] - 0.18f * v * v, 0.6f - i * 0.01f);
+                _bloom[i].color = FxMath.Rgba(1f, 1f, 1f, FxMath.Clamp01(1.9f * (1f - v)));
+            }
+        }
+
+        private void Touch()
+        {
+            int at = -1;
+            float best = Near * Near;
+            for (int i = 0; i < Count; i++)
+            {
+                if (!Up[i] || T[i] < 0.3f) continue;
+                float dx = Px[i] - X, dy = Py[i] - Y, d = dx * dx + dy * dy;
+                if (d < best) { best = d; at = i; }
+            }
+            if (at < 0) return;
+            Up[at] = false;
+            if (T[at] < Fly - Early) { Say("ath_ki_2", 0.3f, 0.9f); return; } // 不発
+            _open[at] = Show;
+            _size[at] = FxMath.Range(0.6f, 0.8f);
+            _bloom[at].sprite = _blooms[_shots % 4];
+            Say("hull_pelt_" + (1 + _shots % 3), 0.5f, 0.85f);
+            Say("burn_sizzle", 0.22f, 1.5f);
+            Hit();
+        }
+    }
+
+    // 射的 (ゲームセンター): 棚を流れる景品をコルクの銃で落とす。段ごとに速さと向きが違う
+    internal sealed class Shateki : Range
+    {
+        internal const int Rows = 3, PerRow = 5, Count = Rows * PerRow;
+        internal const float Scale = 0.85f;
+        private const float Wide = 1.02f, GunX = 0f, GunY = -2.05f, Muzzle = 1.25f, Cool = 0.28f, Fell = 0.4f;
+        private static readonly float[] ShelfY = { 0.6f, -0.3f, -1.2f }, Pace = { 0.5f, -0.7f, 0.9f };
+
+        internal readonly float[] Px = new float[Count], Py = new float[Count];
+        internal readonly bool[] Live = new bool[Count];
+        private readonly float[] _fall = new float[Count];
+        private readonly SpriteRenderer[] _prize = new SpriteRenderer[Count];
+        private SpriteRenderer _gun, _cork, _mark;
+        private float _cool, _shot, _sx, _sy;
+
+        protected override string Sheet => "shateki";
+        internal override string State => $"shateki step={Task.taskStep}/{Task.MaxStep} t={Age:0.0}";
+
+        internal override void Build()
+        {
+            Part("tana", 0f, 0f, 1f);
+            Part("yataiw", 0f, 0f, 0f);
+            for (int i = 0; i < Count; i++)
+            {
+                int row = i / PerRow;
+                _prize[i] = Part("kei" + (i * 2 + row) % 5, 0f, 0f, 0.6f - i * 0.01f);
+                _prize[i].transform.localScale = FxMath.V3(Scale, Scale, 1f);
+                Px[i] = (i % PerRow - 2) * Wide;
+                Py[i] = ShelfY[row];
+                Live[i] = true;
+            }
+            _cork = Part("koruku", 0f, 0f, -1f);
+            _cork.enabled = false;
+            _gun = Part("juu", GunX, GunY, -2f);
+            _mark = Part("nerai", 0f, 0.4f, -3f, "tenku");
+        }
+
+        internal override void Step(float dt)
+        {
+            Age += dt;
+            const float half = PerRow * Wide * 0.5f;
+            for (int i = 0; i < Count; i++)
+            {
+                int row = i / PerRow;
+                Px[i] += Pace[row] * dt;
+                if (FxMath.Abs(Px[i]) > half)
+                {
+                    Px[i] += (Px[i] > 0f ? -2f : 2f) * half; // 枠の裏で、落ちた景品を置き直す
+                    Live[i] = true;
+                    _fall[i] = 0f;
+                    _prize[i].color = Color.white;
+                    _prize[i].transform.localRotation = FxMath.RotZ(0f);
+                }
+                float drop = 0f;
+                if (_fall[i] > 0f)
+                {
+                    _fall[i] -= dt;
+                    float u = 1f - FxMath.Max(0f, _fall[i]) / Fell;
+                    drop = 0.35f * u * u;
+                    _prize[i].transform.localRotation = FxMath.RotZ(-80f * u);
+                    _prize[i].color = FxMath.Rgba(1f, 1f, 1f, FxMath.Clamp01(2f - 2f * u));
+                }
+                _prize[i].enabled = (Live[i] || _fall[i] > 0f) && FxMath.Abs(Px[i]) < 2.26f; // 枠の柱の外へは出さない
+                _prize[i].transform.localPosition = FxMath.V3(Px[i], Py[i] - drop, 0.6f - i * 0.01f);
+            }
+            _cool -= dt;
+            if (Held || Pressed) { _mark.transform.localPosition = FxMath.V3(X, Y, -3f); Aim(_gun, GunX, GunY, X, FxMath.Max(Y, GunY + 0.4f)); }
+            if (Pressed && _cool <= 0f && !Done) Fire();
+            _shot -= dt;
+            _cork.enabled = _shot > 0f;
+            if (_shot <= 0f) return;
+            float v = 1f - _shot / 0.1f, s = 1f - 0.5f * v;
+            _cork.transform.localPosition = FxMath.V3(_sx + (X - _sx) * v, _sy + (Y - _sy) * v, -1f);
+            _cork.transform.localScale = FxMath.V3(s, s, 1f);
+        }
+
+        private void Fire()
+        {
+            _cool = Cool;
+            _shot = 0.1f;
+            float dx = X - GunX, dy = FxMath.Max(Y, GunY + 0.4f) - GunY, len = FxMath.Sqrt(dx * dx + dy * dy);
+            _sx = GunX + dx / len * Muzzle;
+            _sy = GunY + dy / len * Muzzle;
+            Say("ath_ki_3", 0.5f, 1.5f);
+            int hit = -1;
+            float best = 9f;
+            for (int i = 0; i < Count; i++)
+            {
+                if (!Live[i] || FxMath.Abs(Px[i]) > 2.05f) continue;
+                float ex = FxMath.Abs(Px[i] - X), ey = Y - Py[i];
+                if (ex < 0.32f && ey > -0.08f && ey < 0.72f && ex < best) { best = ex; hit = i; }
+            }
+            if (hit < 0) return;
+            Live[hit] = false;
+            _fall[hit] = Fell;
+            Say("ath_kapon_2", 0.35f, FxMath.Range(1.3f, 1.5f));
+            Hit();
+        }
+    }
 }
 
-// 中身を入れ替える 4 つの本編の画面
+// 中身を入れ替える 本編の画面
 [HarmonyPatch]
 internal static class SkyChoresPatch
 {
     public static IEnumerable<MethodBase> TargetMethods()
     {
-        foreach (var t in new[] { typeof(SimonSaysGame), typeof(UnlockManifoldsMinigame), typeof(NavigationMinigame), typeof(LeafMinigame) })
+        foreach (var t in new[] { typeof(SimonSaysGame), typeof(UnlockManifoldsMinigame), typeof(NavigationMinigame), typeof(LeafMinigame), typeof(SampleMinigame), typeof(WeaponsMinigame) })
             yield return AccessTools.DeclaredMethod(t, nameof(Minigame.Begin));
     }
 
