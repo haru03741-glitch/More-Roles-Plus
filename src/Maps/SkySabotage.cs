@@ -197,7 +197,7 @@ internal static class SkySabotage
     internal static void Arrows(SabotageTask task)
     {
         if (!On || task.Arrows == null || task.Arrows.Length == 0 || task.Arrows.Length >= 2 || !task.Arrows[0]) return;
-        var two = new Il2CppReferenceArray<ArrowBehaviour>(2L);
+        var two = new Il2CppReferenceArray<ArrowBehaviour>((long)2);
         two[0] = task.Arrows[0];
         two[1] = Object.Instantiate(task.Arrows[0], task.Arrows[0].transform.parent);
         task.Arrows = two;
