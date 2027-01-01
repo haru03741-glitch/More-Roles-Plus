@@ -62,6 +62,12 @@ internal static class SkyMap
             float a = Deg * 0.017453292f, c = FxMath.Cos(a), s = FxMath.Sin(a), u = x - Cx, v = y - Cy;
             return FxMath.V2(X + S * (u * c - v * s), Y + S * K * (u * s + v * c));
         }
+        // At の逆
+        public readonly Vector2 Back(float mx, float my)
+        {
+            float a = Deg * 0.017453292f, c = FxMath.Cos(a), s = FxMath.Sin(a), p = (mx - X) / S, q = (my - Y) / (S * K);
+            return FxMath.V2(Cx + p * c + q * s, Cy - p * s + q * c);
+        }
     }
 
     private sealed class Room
@@ -711,6 +717,35 @@ internal static class SkyMap
     }
 
     private static void Put(Transform t, Vector3 at) => t.position = _layer.transform.TransformPoint(at);
+
+    // 能力の印: 世界の点 → parent (地図の印の親) の中の位置。今見ていない階の点は画面の外へ置く
+    internal static Vector3 PinAt(Transform parent, float wx, float wy, float z)
+    {
+        int page = Where(wx, wy, out float x, out float y);
+        Vector2 q = View == Stack || View == page ? All[page].Now.At(x, y) : FxMath.V2(60f, 60f);
+        var l = parent.InverseTransformPoint(_layer.transform.TransformPoint(FxMath.V3(q.x, q.y, 0f)));
+        return FxMath.V3(l.x, l.y, z);
+    }
+
+    private const float ClickReach = 0.8f; // 床のすぐ脇 (壁や家具の絵の上) を押しても、近くの床を選んだことにする
+
+    // 地図を押した所 (画面の世界の座標) → 船の位置。重ねて見ている時は、押した所に床のある階のうち一番手前
+    internal static bool PickAt(Vector3 click, out Vector2 world)
+    {
+        world = default;
+        var l = _layer.transform.InverseTransformPoint(click);
+        if (View != Stack) return PickOn(View, l.x, l.y, out world);
+        return PickOn(Guest, l.x, l.y, out world) || PickOn(Town, l.x, l.y, out world) || PickOn(Spa, l.x, l.y, out world) || PickOn(Low, l.x, l.y, out world);
+    }
+
+    private static bool PickOn(int page, float mx, float my, out Vector2 world)
+    {
+        var p = All[page];
+        var q = p.Now.Back(mx, my);
+        float wy = q.y + (p.Floor == 'A' ? _upper : _lower);
+        world = FxMath.V2(q.x, wy);
+        return Where(q.x, wy, out _, out _) == page && Terrain.Ground.NearestFloor(q.x, wy, ClickReach, 0f, out _);
+    }
 
     // 本編が会議の始まりに覚えさせる、それまでいた所
     internal static void Remember(Vector3 at)

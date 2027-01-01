@@ -596,11 +596,7 @@ public sealed partial class Ubiquitous : RoleBase
             var p = near[i];
             if (MapShowColor) p.SetPlayerMaterialColors(r);
             else PlayerMaterial.SetColors(LighterColors.Contains(p.Data.DefaultOutfit.ColorId) ? 7 : 6, r);
-            Vector3 pos = p.GetTruePosition();
-            pos /= ShipStatus.Instance.MapScale;
-            pos.x *= Mathf.Sign(ShipStatus.Instance.transform.localScale.x);
-            pos.z = -1f;
-            r.transform.localPosition = pos;
+            r.transform.localPosition = UchuKit.ToMap(map, p.GetTruePosition(), -1f);
             r.gameObject.SetActive(true);
         }
     }

@@ -152,6 +152,9 @@ public sealed class Anchor : RoleBase
     {
         if (!map.HerePoint) return;
         while (_pins.Count < _anchors.Count) _pins.Add(UchuKit.MapPin(map, Player, _anchors[_pins.Count]));
+        if (!Maps.SkyMap.On) return;
+        for (int i = 0; i < _anchors.Count; i++) // 見る階を替えるたびに置き場が変わる
+            if (_pins[i]) _pins[i].transform.localPosition = UchuKit.ToMap(map, _anchors[i], -1.2f);
     }
 
     // ホスト: 全部置いた後の会議の終わりに生きていれば勝ち

@@ -236,17 +236,10 @@ public sealed class Doppelganger : RoleBase
     // 地図を開いている間、押した所へ歩かせる (毎フレーム)
     internal static void FrameTick()
     {
-        if (RoleState.Local is not Doppelganger d || !UI.OneFinger.Pressed(out var at)) return;
+        if (RoleState.Local is not Doppelganger d || MeetingHud.Instance) return;
         var map = MapBehaviour.Instance;
-        if (!map || !map.IsOpen || !map.HerePoint || !ShipStatus.Instance || MeetingHud.Instance) return;
-        if (map.countOverlay && map.countOverlay.gameObject.activeSelf) return;
-        var cam = Camera.main;
-        if (!cam) return;
-        var parent = map.HerePoint.transform.parent;
-        Vector3 local = parent.InverseTransformPoint(cam.ScreenToWorldPoint(at));
-        var ship = ShipStatus.Instance;
-        var world = FxMath.V2(local.x * Mathf.Sign(ship.transform.localScale.x), local.y) * ship.MapScale;
-        d.Command(world);
+        if (!map || map.countOverlay && map.countOverlay.gameObject.activeSelf) return;
+        if (UchuKit.MapClick() is Vector2 world) d.Command(world);
     }
 
     // ---- 分身へのキル ----
@@ -726,16 +719,6 @@ internal static class DoppelMap
         _me = _flag = null;
     }
 
-    private static Vector3 ToMap(Vector2 world, float z)
-    {
-        var ship = ShipStatus.Instance;
-        if (Annex.MapPointAt(world, out var at)) world = at; // マップの外の空間 (会場) の中の点は、つながる部屋に
-        Vector3 pos = world / ship.MapScale;
-        pos.x *= Mathf.Sign(ship.transform.localScale.x);
-        pos.z = z;
-        return pos;
-    }
-
     // 地図の旗: 細い竿と、風で少しなびく三角の布 (高さ 1 単位・竿の根元が原点より下の端)
     private static Sprite _flagSprite;
     private static Sprite FlagSprite => _flagSprite ? _flagSprite : _flagSprite = FxSprites.Rect(48, 64, (x, y) =>
@@ -768,10 +751,10 @@ internal static class DoppelMap
         {
             owner.SetPlayerMaterialColors(_me);
             _me.color = new Color(0.88f, 0.88f, 0.88f, 1f);
-            _me.transform.localPosition = ToMap(m.True, -1.5f);
+            _me.transform.localPosition = UchuKit.ToMap(map, m.True, -1.5f);
         }
         _flag.gameObject.SetActive(m != null && flag != null);
-        if (m != null && flag is Vector2 f) _flag.transform.localPosition = ToMap(f, -2f) + new Vector3(0.072f, 0.155f, 0f); // 竿の根元をその点に
+        if (m != null && flag is Vector2 f) _flag.transform.localPosition = UchuKit.ToMap(map, f, -2f) + new Vector3(0.072f, 0.155f, 0f); // 竿の根元をその点に
 
         // 分身の近くの人
         var near = new List<PlayerControl>();
@@ -790,7 +773,7 @@ internal static class DoppelMap
             if (!r) continue;
             if (i >= near.Count) { r.gameObject.SetActive(false); continue; }
             near[i].SetPlayerMaterialColors(r);
-            r.transform.localPosition = ToMap(near[i].GetTruePosition(), -1f);
+            r.transform.localPosition = UchuKit.ToMap(map, near[i].GetTruePosition(), -1f);
             r.gameObject.SetActive(true);
         }
     }

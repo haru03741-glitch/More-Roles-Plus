@@ -181,10 +181,11 @@ public static class UchuKit
     }
 
     // 地図の上の位置 (HerePoint の親の中の位置) ⇔ 船の位置
-    public static Vector3 ToMap(Vector2 world, float z)
+    public static Vector3 ToMap(MapBehaviour map, Vector2 world, float z)
     {
         var ship = ShipStatus.Instance;
         if (Annex.MapPointAt(world, out var at)) world = at; // マップの外の空間 (会場) の中の点は、つながる部屋に
+        if (Maps.SkyMap.On) return Maps.SkyMap.PinAt(map.HerePoint.transform.parent, world.x, world.y, z); // 飛行船は階ごとに絵の置き方が違う
         Vector3 pos = world / ship.MapScale;
         pos.x *= Mathf.Sign(ship.transform.localScale.x);
         pos.z = z;
@@ -198,8 +199,10 @@ public static class UchuKit
         var map = MapBehaviour.Instance;
         var cam = Camera.main;
         if (!map || !map.IsOpen || !map.HerePoint || !ShipStatus.Instance || !cam) return null;
+        var click = cam.ScreenToWorldPoint(at);
+        if (Maps.SkyMap.On) return Maps.SkyMap.PickAt(click, out var sky) ? sky : null;
         var parent = map.HerePoint.transform.parent;
-        Vector3 local = parent.InverseTransformPoint(cam.ScreenToWorldPoint(at));
+        Vector3 local = parent.InverseTransformPoint(click);
         var ship = ShipStatus.Instance;
         return new Vector2(local.x * Mathf.Sign(ship.transform.localScale.x), local.y) * ship.MapScale;
     }
@@ -212,7 +215,7 @@ public static class UchuKit
         r.name = "MrpMapPin";
         r.material.SetInt(PlayerMaterial.MaskLayer, 255);
         if (owner) owner.SetPlayerMaterialColors(r);
-        r.transform.localPosition = ToMap(world, -1.2f);
+        r.transform.localPosition = ToMap(map, world, -1.2f);
         r.gameObject.SetActive(true);
         return r;
     }

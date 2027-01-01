@@ -531,11 +531,7 @@ internal static class SpectreMapLayer
             var d = SpectreDishes.All[i];
             r.sprite = SpectreDishes.DishSprite(!d.Ate);
             r.color = d.Ate ? new Color(1f, 1f, 1f, 0.55f) : Color.white;
-            Vector3 pos = d.At;
-            pos /= ShipStatus.Instance.MapScale;
-            pos.x *= Mathf.Sign(ShipStatus.Instance.transform.localScale.x);
-            pos.z = -1.5f;
-            r.transform.localPosition = pos;
+            r.transform.localPosition = UchuKit.ToMap(map, d.At, -1.5f);
             r.transform.localScale = Vector3.one * 0.6f;
         }
     }
