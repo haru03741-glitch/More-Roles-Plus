@@ -2960,6 +2960,12 @@ SkyChores.Clinic: 診察券を通す
 SkyChores.Clinic.Hint: 診察券を溝に差し、光を追って右へ引く
 SkyChores.Arcade: 遊技カードを通す
 SkyChores.Arcade.Hint: カードを溝に差し、光を追って右へ引く
+SkyChores.Haiden: 配電盤の線をつなぐ
+SkyChores.Haiden.Hint: 左の差し込みを、同じ印の口までひっぱる
+SkyChores.Chochin: 提灯の線をつなぐ
+SkyChores.Chochin.Hint: 下の差し込みを、同じ印の口までひっぱる
+SkyChores.Yukuda: 湯の管をつなぐ
+SkyChores.Yukuda.Hint: 上の管を、同じ印の桶の口までひっぱる
 Sky.Gates.Portal: 戸の向こうになったポータルを、戸の前へ移しました
 Sky.Gates.Back: 戸の向こうになった「{name}」を片付けました。もう一度置けます
 Placement.Later: ここは、この先の会議で戸が閉まる区画です
