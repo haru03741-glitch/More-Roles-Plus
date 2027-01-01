@@ -15,7 +15,7 @@ namespace MoreRolesPlus.Maps;
 
 // アサナシオス号だけのタスクの画面 (釜焚き・冷茶・舵取り・水槽みがき)。
 //   - 冷茶と水槽みがきは、台が温泉やホテルへ引っ越している間、その場所の仕事に替わる (湯上がりの牛乳・バイキングの飲み物・湯船みがき)。段の数は同じ。
-//   - 検査と小惑星は、引っ越した先でだけ船の仕事になる (温泉卵・煮込み・煎じ薬 / 水鉄砲・花火・射的)。ふだんの場所では本編の画面のまま。
+//   - 検査・小惑星・カードは、場所によって船の仕事になる (温泉卵・煮込み・煎じ薬 / 水鉄砲・花火・射的 / 湯札・宿の鍵・診察券・遊技カード)。ほかの場所では本編の画面のまま。
 //   - 本編のタスクの画面をそのまま開き、中の絵と操作だけを入れ替える。開け閉め・歩けない間・会議やキルで閉じる所・終えた知らせは本編のまま。
 //   - 配られる種類と数は変えないので、タスクの重さとタスクで勝つまでの長さは元の割り振りのまま。通信も増えない。
 //   - 長い仕事 (釜焚き) は元の仕事より少し短く、短い仕事 3 つは同じか少し長い。失敗で失うのは手元の数秒だけ。
@@ -43,6 +43,7 @@ internal static class SkyChores
         TaskTypes.StabilizeSteering => "Helm",
         TaskTypes.CleanO2Filter => SkyTasks.PlaceOf(t) == "GrandBath" ? "Bath" : "Tank",
         TaskTypes.InspectSample => SkyTasks.PlaceOf(t) switch { "GrandBath" or "Souvenir" => "Egg", "Buffet" => "Taste", "Med" => "Medicine", _ => null },
+        TaskTypes.SwipeCard => SkyTasks.PlaceOf(t) switch { "Women" => "Yufuda", "Lobby" => "Checkin", "Med" => "Clinic", "Arcade" => "Arcade", _ => null },
         TaskTypes.ClearAsteroids => SkyTasks.PlaceOf(t) switch { "SkyBath" => "Meteor", "Court" => "Hanabi", "Arcade" => "Shateki", _ => null },
         _ => null,
     };
@@ -96,7 +97,8 @@ internal static class SkyChores
         root.transform.SetParent(t, false);
         root.transform.localScale = FxMath.V3(size, size, 1f);
         Chore made = key switch { "Furnace" => new Furnace(), "Tea" => new Tea(), "Milk" => new Milk(), "Juice" => new Juice(), "Helm" => new Helm(), "Bath" => new Bath(),
-            "Egg" => new Egg(), "Taste" => new Taste(), "Medicine" => new Medicine(), "Meteor" => new Meteor(), "Hanabi" => new Hanabi(), "Shateki" => new Shateki(), _ => new Tank() };
+            "Egg" => new Egg(), "Taste" => new Taste(), "Medicine" => new Medicine(), "Meteor" => new Meteor(), "Hanabi" => new Hanabi(), "Shateki" => new Shateki(),
+            "Yufuda" => new Yufuda(), "Checkin" => new Checkin(), "Clinic" => new Clinic(), "Arcade" => new Arcade(), _ => new Tank() };
         made.Key = key;
         made.Game = g;
         made.Root = root.transform;
@@ -767,9 +769,8 @@ internal static class SkyChores
         protected abstract string Back { get; }
         protected abstract string Raw(int i);
         protected abstract string Ready(int i);
-        protected virtual string Served(int i) => Ready(i); // 皿へ取った後の絵
         protected virtual bool Clear => false;              // 湯が澄んでいて、入れた物が底に見える
-        protected virtual void Serve() { }
+        protected SpriteRenderer Item(int i) => _item[i];
         internal override string State => $"{Name} phase={Phase} left={Left()} t={Age:0.0}";
 
         // 左右の置き場 (2 列 x 2 段)
@@ -914,9 +915,7 @@ internal static class SkyChores
                 Set[i] = true;
                 Px[i] = SlotX(at, true);
                 Py[i] = SlotY(at);
-                _item[i].sprite = Pic(Served(i));
                 _pop[i] = 1f;
-                Serve();
                 Say("ath_tama_2", 0.5f, 1f + 0.08f * at);
                 if (Left() == 0) { Done = true; Say("ath_shizuku_1", 0.7f); }
                 return;
@@ -925,12 +924,14 @@ internal static class SkyChores
             Py[i] = MouthY;
         }
 
+        // 待つ秒数 (本編の検査と同じ)
+        protected float Total { get { var g = Game.TryCast<SampleMinigame>(); return g && g.TimePerStep > 1f ? g.TimePerStep : 60f; } }
+
         // 本編の検査の画面と同じ待ち方を始める (途中で場所が替わって本編の画面に戻っても、続きになる)
         private void Start()
         {
             var g = Game.TryCast<SampleMinigame>();
-            float sec = g ? g.TimePerStep : 0f;
-            Task.TaskTimer = sec > 1f ? sec : 60f;
+            Task.TaskTimer = Total;
             Task.TimerStarted = NormalPlayerTask.TimerState.Started;
             if (g)
             {
@@ -950,22 +951,33 @@ internal static class SkyChores
         protected override string Back => "onsen";
         protected override string Raw(int i) => "tama";
         protected override string Ready(int i) => "tama";
-        protected override string Served(int i) => "tamaH"; // かごへ置くと殻ごと割れて、半熟の黄身が見える
         protected override bool Clear => true;
-        protected override void Serve() => Say("ath_ki_5", 0.45f, 1.9f);
 
         private const int Bubbles = 7;
-        private readonly SpriteRenderer[] _awa = new SpriteRenderer[Bubbles];
+        private readonly SpriteRenderer[] _awa = new SpriteRenderer[Bubbles], _dark = new SpriteRenderer[Count];
 
         internal override void Build()
         {
             for (int i = 0; i < Bubbles; i++) _awa[i] = Part("awa", 0f, 0f, -2.5f);
             base.Build();
+            for (int i = 0; i < Count; i++)
+            {
+                _dark[i] = Part("tamaK", 0f, 0f, 0f);
+                _dark[i].transform.SetParent(Item(i).transform, false);
+                _dark[i].transform.localPosition = FxMath.V3(0f, 0f, -0.005f);
+            }
         }
 
-        // 湯の底から立つ泡
         protected override void Simmer(float dt)
         {
+            // 湯の中で、待った分だけ殻が黒くなっていく
+            float black = Phase == 2 ? 1f : Phase == 1 ? FxMath.Clamp01(1f - Task.TaskTimer / FxMath.Max(Total, 1f)) : 0f;
+            for (int i = 0; i < Count; i++)
+            {
+                var c = Item(i).color;
+                _dark[i].color = FxMath.Rgba(c.r, c.g, c.b, black);
+            }
+            // 湯の底から立つ泡
             for (int i = 0; i < Bubbles; i++)
             {
                 float pace = 0.7f + 0.13f * (i % 3), t = Age * pace + i * 0.37f, u = FxMath.Repeat(t, 1f);
@@ -1364,15 +1376,159 @@ internal static class SkyChores
             if (Done) Say("ath_kapon_2", 0.6f, 1.1f);
         }
     }
+
+    // ---- 札を通す (カードのスワイプ): 札を溝の入口へ差し、溝を走る光と同じ速さで出口まで引く。離れ過ぎるか手を離すとやり直し ----
+
+    internal abstract class Swipe : Chore
+    {
+        internal const float Run = 1.25f;
+        private const float Ready = 0.35f, Slip = 0.68f, Near = 0.5f, Back = 0.45f;
+
+        internal float Px, Py;
+        internal bool In { get; private set; }  // 溝に入っている
+        internal float Light { get; private set; } // 光の進み 0〜1
+        private float _u, _t, _bad;
+        private bool _drag;
+        private SpriteRenderer _card, _glow, _green, _red;
+
+        protected abstract string Name { get; }
+        protected abstract string Scene { get; }
+        protected abstract string Card { get; }
+        protected abstract string Lip { get; }
+        protected virtual bool Down => false; // 縦の溝 (上から下へ)
+        internal override string State => $"{Name} in={In} light={Light:0.00} u={_u:0.00} t={Age:0.0}";
+
+        // 溝の入口と出口
+        internal float X0 => Down ? 0.55f : -1.5f;
+        internal float Y0 => Down ? 1.05f : 0.35f;
+        internal float X1 => Down ? 0.55f : 1.5f;
+        internal float Y1 => Down ? -0.9f : 0.35f;
+        private float RestX => -1.55f;
+        private float RestY => Down ? -1.4f : -1.55f;
+
+        internal override void Build()
+        {
+            Part(Scene, 0f, 0f, 0f);
+            Part(Lip, Down ? 0.55f : 0f, Down ? 0.1f : 0.3f, -3f);
+            _glow = Part("hikari", X0, Y0, -3.5f, "eki");
+            if (Down) _glow.transform.localRotation = FxMath.RotZ(90f);
+            float lx = Down ? 2.04f : 1.85f, ly = Down ? -0.25f : Scene == "kikai" ? 0.68f : 0.7f;
+            _green = Part("ledG", lx, ly, -1f, "eki");
+            _red = Part("ledR", lx, ly, -1f, "eki");
+            _green.enabled = _red.enabled = false;
+            Px = RestX;
+            Py = RestY;
+            _card = Part(Card, Px, Py, -4f);
+        }
+
+        internal override void Step(float dt)
+        {
+            Age += dt;
+            float k = 1f - FxMath.Exp(-dt * 26f);
+            if (!Done)
+            {
+                if (Pressed && !_drag && FxMath.Abs(X - Px) < 0.62f && FxMath.Abs(Y - Py) < 0.55f) { _drag = true; Say("ath_ki_1", 0.25f, 1.5f); }
+                if (_drag && !Held) { _drag = false; if (In) Fail(); }
+                if (_drag && !In)
+                {
+                    Px += (X - Px) * k;
+                    Py += (Y - Py) * k;
+                    float dx = Px - X0, dy = Py - Y0;
+                    if (dx * dx + dy * dy < Near * Near) { In = true; _u = _t = Light = 0f; Say("ath_ki_4", 0.35f, 1.3f); }
+                }
+                if (In) Slide(dt, k);
+                else if (!_drag)
+                {
+                    // 皿へ戻る
+                    Px += (RestX - Px) * (1f - FxMath.Exp(-dt * 10f));
+                    Py += (RestY - Py) * (1f - FxMath.Exp(-dt * 10f));
+                }
+            }
+            _bad = FxMath.Max(0f, _bad - dt);
+            _red.enabled = _bad > 0f;
+            _green.enabled = Done;
+            _card.transform.localPosition = FxMath.V3(Px, Py, In ? -2f : -4f);
+            _glow.enabled = !Done;
+            _glow.transform.localPosition = FxMath.V3(X0 + (X1 - X0) * Light, Y0 + (Y1 - Y0) * Light - (Down ? 0f : 0.05f), -3.5f);
+            float pulse = In ? 1f : 0.68f + 0.32f * FxMath.Sin(Age * 5f); // 差す前は、入口で息をするように光って待つ
+            _glow.color = FxMath.Rgba(1f, 1f, 1f, pulse);
+            float size = In ? 1.45f : 1.05f + 0.25f * pulse;
+            _glow.transform.localScale = FxMath.V3(size, size, 1f);
+        }
+
+        private void Slide(float dt, float k)
+        {
+            float len = Down ? Y0 - Y1 : X1 - X0, want = FxMath.Clamp01(Down ? (Y0 - Y) / len : (X - X0) / len);
+            _u += (want - _u) * k;
+            _t += dt;
+            Light = FxMath.Clamp01((_t - Ready) / Run);
+            Px = X0 + (X1 - X0) * _u;
+            Py = Y0 + (Y1 - Y0) * _u;
+            if (FxMath.Abs(_u - Light) * len > Slip) { Fail(); return; }
+            if (Light < 1f || _u < 0.93f) { if (_t > Ready + Run + 0.5f) Fail(); return; }
+            Done = true;
+            Say("ath_tama_1", 0.6f);
+            Say("hangar_lever", 0.35f, 1.3f);
+        }
+
+        private void Fail()
+        {
+            In = _drag = false;
+            Light = 0f;
+            _bad = Back;
+            Say("ath_ki_2", 0.4f, 0.8f);
+        }
+    }
+
+    // 湯札 (湯屋の番台)
+    private sealed class Yufuda : Swipe
+    {
+        protected override string Sheet => "yufuda";
+        protected override string Name => "yufuda";
+        protected override string Scene => "bandai";
+        protected override string Card => "fudaY";
+        protected override string Lip => "mizoY";
+        protected override bool Down => true;
+    }
+
+    // 宿泊の受付 (ロビー)
+    private sealed class Checkin : Swipe
+    {
+        protected override string Sheet => "kagi";
+        protected override string Name => "checkin";
+        protected override string Scene => "furonto";
+        protected override string Card => "kagiC";
+        protected override string Lip => "mizoK";
+    }
+
+    // 診察券 (医務室)
+    private sealed class Clinic : Swipe
+    {
+        protected override string Sheet => "shinsatsu";
+        protected override string Name => "clinic";
+        protected override string Scene => "uketsuke";
+        protected override string Card => "shinC";
+        protected override string Lip => "mizoS";
+    }
+
+    // 遊技カード (ゲームセンター)
+    private sealed class Arcade : Swipe
+    {
+        protected override string Sheet => "yuugi";
+        protected override string Name => "arcade";
+        protected override string Scene => "kikai";
+        protected override string Card => "yuuC";
+        protected override string Lip => "mizoP";
+    }
 }
 
-// 中身を入れ替える 本編の画面
+// 中身を入れ替える本編の画面
 [HarmonyPatch]
 internal static class SkyChoresPatch
 {
     public static IEnumerable<MethodBase> TargetMethods()
     {
-        foreach (var t in new[] { typeof(SimonSaysGame), typeof(UnlockManifoldsMinigame), typeof(NavigationMinigame), typeof(LeafMinigame), typeof(SampleMinigame), typeof(WeaponsMinigame) })
+        foreach (var t in new[] { typeof(SimonSaysGame), typeof(UnlockManifoldsMinigame), typeof(NavigationMinigame), typeof(LeafMinigame), typeof(SampleMinigame), typeof(WeaponsMinigame), typeof(CardSlideGame) })
             yield return AccessTools.DeclaredMethod(t, nameof(Minigame.Begin));
     }
 

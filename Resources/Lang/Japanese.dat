@@ -2952,6 +2952,14 @@ SkyChores.Hanabi: 花火を上げる
 SkyChores.Hanabi.Hint: 輪が縮んで玉に重なった時に、玉を押す
 SkyChores.Shateki: 射的の的を撃ち落とす
 SkyChores.Shateki.Hint: 流れる的を押して撃つ
+SkyChores.Yufuda: 湯札を納める
+SkyChores.Yufuda.Hint: 札を溝に差し、光を追って下まで引く
+SkyChores.Checkin: 宿泊の受付をする
+SkyChores.Checkin.Hint: 鍵の札を溝に差し、光を追って右へ引く
+SkyChores.Clinic: 診察券を通す
+SkyChores.Clinic.Hint: 診察券を溝に差し、光を追って右へ引く
+SkyChores.Arcade: 遊技カードを通す
+SkyChores.Arcade.Hint: カードを溝に差し、光を追って右へ引く
 Sky.Gates.Portal: 戸の向こうになったポータルを、戸の前へ移しました
 Sky.Gates.Back: 戸の向こうになった「{name}」を片付けました。もう一度置けます
 Placement.Later: ここは、この先の会議で戸が閉まる区画です
