@@ -67,4 +67,19 @@ internal static partial class Hangar
         new("bridge", 3.1f, 4.7f, -0.95f, -0.6f, false, -0.95f, 840, 371, 194, 89, 1599, 850, 0),
         new("ship_wreck", -15.07f, -3.07f, -1.05f, 6.3f, false, -0.26f, 0, 0, 987, 781, 157, 210, 2),
     };
+
+    // 低い物のすぐ奥の、立つと足が物の上の面に隠れて上に乗って見える所 (X0・X1・Y0・Y1)。当たりの箱に足す
+    private static readonly Vector4[] Behind =
+    {
+        new(5.35f, 6.3f, 0.35f, 3.4f),        // 電線の巻き枠のまわりの行き止まり
+        new(4.5f, 6.25f, 0.35f, 0.6f),        // gen
+        new(1.35f, 3.3f, -0.75f, -0.1f),     // tanks
+        new(3.3f, 4.25f, -3.5f, -3f),      // south
+        new(-1.45f, -0.5f, -3.55f, -3.05f),    // barrels
+        new(-13.2f, -11.8f, -2.85f, -2.2f),  // cart
+        new(-5f, -4f, -2.25f, -1.05f),        // ctlDoor (船体まで)
+        new(-3.8f, -2.8f, -12.3f, -11.9f),      // ctlPane
+        new(-4f, -2.2f, -13f, -12.66f),       // cargo
+        new(-16.4f, -15.2f, -13.4f, -12.7f), // bottles
+    };
 }

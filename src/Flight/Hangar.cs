@@ -513,14 +513,17 @@ internal static partial class Hangar
         float dl = DownX - half, dr = DownX + half, ul = StairX - half, ur = StairX + half, s0 = LandS + 0.08f;
         // 名前で壊す処理から守る (boundary)
         var solid = FxRoot.New("MrpAnnexBoundary", ShipLayer, root);
+        // 階段の上に見えている上の階の床には、下の階の人が乗れない。下りの段にいる人も、その床と柱に体が掛からない所まで
+        float slab = SlabHalf + SlabGap, north = StairTop + SlabUp + SlabFront, sl = StairX - slab, sr = StairX + slab;
         // 部屋の外周: 左の壁の口から手前へ下り、倉庫への階段 (手前の壁の外の入り込み) を回って、左の壁の口の奥まで
-        Edge(solid, l, GateS, l, f, dl, f, dl, s0, ur, s0, ur, up, ul, up, ul, LandN, dr, LandN, dr, f, ul - 0.2f, f, ul - 0.2f, top, ur + 0.2f, top, ur + 0.2f, f,
+        Edge(solid, l, GateS, l, f, dl, f, dl, s0, ur, s0, ur, up, ul, up, ul, LandN, sl, LandN, sl, north, sr, north, sr, f,
             SplitX - 0.05f, f, SplitX - 0.05f, B + 0.22f, R, B + 0.22f, R, T, SplitX, T, SplitX, BayT, l, BayT, l, GateN);
         // 食堂への階段 (床の上に立つ・左右が逆): 段の内側と、外から入れない外側
         dl = Down2X - half; dr = Down2X + half; ul = Stair2X - half; ur = Stair2X + half;
-        s0 += Stair2Dy; f += Stair2Dy; top += Stair2Dy; up += Stair2Dy;
+        s0 += Stair2Dy; f += Stair2Dy; top += Stair2Dy; up += Stair2Dy; north += Stair2Dy;
+        sl = Stair2X - slab; sr = Stair2X + slab;
         float n = LandN + Stair2Dy, front = LandS + Stair2Dy - 0.6f, o = 0.14f;
-        Edge(solid, dr, f, dr, s0, ul, s0, ul, up, ur, up, ur, n, dl, n, dl, f, ur + 0.2f, f, ur + 0.2f, top, ul - o, top, ul - o, front, dr + o, front, dr + o, f, dr, f);
+        Edge(solid, dr, f, dr, s0, ul, s0, ul, up, ur, up, ur, n, sr, n, sr, north, sl, north, sl, f, ul - o, f, ul - o, front, dr + o, front, dr + o, f, dr, f);
         Edge(solid, SplitX, top, SplitX, T); // 階段の裏から船の脇へ回り込ませない
         // 船体 (口の所だけ開ける)・船室の中 (両側の腰掛けの内側)・渡し板の上の方の両脇
         float hl = HatchX - HatchHalf, hr = HatchX + HatchHalf, seat = HatchHalf - 0.42f, back = CabinBack - 0.55f, rail = RampFoot + 0.55f;
@@ -538,7 +541,8 @@ internal static partial class Hangar
             Edge(solid, hr, rail, hr, SillY);
         }
         foreach (var p in Things)
-            if (p.Solid) Edge(solid, p.X0, p.Y0, p.X1, p.Y0, p.X1, p.Y1, p.X0, p.Y1, p.X0, p.Y0);
+            if (p.Solid) Box(solid, p.X0, p.X1, p.Y0, p.Y1);
+        foreach (var b in Behind) Box(solid, b.x, b.y, b.z, b.w);
         if (!cabin) return;
         // 視界は壁の絵の上の端で切る (正面の壁の絵が影に沈まない)。左の壁の口の奥は乗船口の側の線へつなぐ
         var shade = FxRoot.New("MrpAnnexBoundary", ShadowLayer, root);
@@ -546,6 +550,8 @@ internal static partial class Hangar
         float wall = EntryY + EntryRoom.HallShade, low = Front - 0.3f, south = B - 0.3f, side = SplitX + 0.3f;
         Edge(shade, L, EntryY + EntryRoom.HallS - 0.3f, L, low, AlcoveX0, low, AlcoveX0, AlcoveS, AlcoveX1, AlcoveS, AlcoveX1, low, side, low, side, south, R, south, R, WallTop, SplitX, WallTop, SplitX, BayTop, L, BayTop, L, wall);
     }
+
+    private static void Box(GameObject go, float x0, float x1, float y0, float y1) => Edge(go, x0, y0, x1, y0, x1, y1, x0, y1, x0, y0);
 
     private static void Edge(GameObject go, params float[] xy)
     {

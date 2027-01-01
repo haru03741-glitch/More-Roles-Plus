@@ -26,4 +26,12 @@ internal static partial class EntryRoom
         new("armL", -1.82f, -1.42f, 3.75f, 4.05f, true, 3.75f, 0, 258, 58, 175, 257, 169),
         new("armR", 1.42f, 1.82f, 3.75f, 4.05f, true, 3.75f, 60, 258, 58, 175, 565, 169),
     };
+
+    // 低い物のすぐ奥の、立つと足が物の上の面に隠れて上に乗って見える所 (X0・X1・Y0・Y1)。当たりの箱に足す
+    private static readonly UnityEngine.Vector4[] Behind =
+    {
+        new(2.55f, 3.2f, 2.9f, 3.42f),   // tanks (奥の机まで)
+        new(-2.45f, -1.2f, 1.8f, 2.17f), // bench
+        new(1.25f, 2.45f, 1.9f, 2.37f),  // crate・crate2
+    };
 }

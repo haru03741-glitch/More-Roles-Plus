@@ -17,7 +17,7 @@ internal static partial class Hangar
     private const float LeafZ = 0.6f, WellZ = 0.7f; // 床の絵と、部屋の外の闇より奥へ順に: 戸・口の中 (船底の壁)・街
     private const float UseX = 1.05f, UseUp = 0.35f, UseDown = 1.15f; // 操作盤に手が届く所 (盤の足元から)
     private const float HostSlack = 0.8f;           // ホストが見る位置は遅れているので、届く範囲に足す
-    private const float RailGap = 0.1f, GuardGap = 0.24f; // 扉の縁から柵・当たりまで
+    private const float RailGap = 0.1f, GuardGap = 0.24f, GuardSouth = 0.1f; // 扉の縁から柵・当たりまで (手前側は、階段の上の床との間を通れるよう柵ぎりぎり)
     private const int GuideN = 12;
 
     private sealed class Shutter
@@ -97,7 +97,7 @@ internal static partial class Hangar
         _cityGlow = Light(root, (WellX0 + WellX1) * 0.5f, (WellY0 + WellY1) * 0.5f - 0.6f, 15f);
         // 開いた口を囲む当たり
         _guard = FxRoot.New("MrpAnnexBoundary", ShipLayer, root);
-        float x0 = WellX0 - GuardGap, x1 = WellX1 + GuardGap, y0 = WellY0 - GuardGap, y1 = WellY1 + GuardGap;
+        float x0 = WellX0 - GuardGap, x1 = WellX1 + GuardGap, y0 = WellY0 - GuardSouth, y1 = WellY1 + GuardGap;
         Edge(_guard, x0, y0, x1, y0, x1, y1, x0, y1, x0, y0);
         _railShown = -1f;
         for (int i = 0; i < ShutterN; i++) { Shut[i].T = (open >> i & 1) != 0 ? 1f : 0f; Pose(i); }
@@ -177,7 +177,7 @@ internal static partial class Hangar
         if (!OnDoors(x, y)) return;
         float l = x - WellX0, r = WellX1 - x, d = y - WellY0, u = WellY1 - y, m = FxMath.Min(FxMath.Min(l, r), FxMath.Min(d, u)), off = GuardGap + 0.3f;
         if (m == u) y = WellY1 + off;
-        else if (m == d) y = WellY0 - off;
+        else if (m == d) y = WellY0 - GuardSouth - 0.27f;
         else if (m == l) x = WellX0 - off;
         else x = WellX1 + off;
         Teleport.Self(new Vector2(Cx + x, Cy + y + BodyLift));

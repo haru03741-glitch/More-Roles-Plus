@@ -238,6 +238,7 @@ internal static partial class EntryRoom
         Edge(_doorGate, -PassHalf, 0.24f, PassHalf, 0.24f);
         foreach (var p in Things)
             if (p.Solid) Edge(solid, p.X0, p.Y0, p.X1, p.Y0, p.X1, p.Y1, p.X0, p.Y1, p.X0, p.Y0);
+        foreach (var b in Behind) Edge(solid, b.x, b.z, b.y, b.z, b.y, b.w, b.x, b.w, b.x, b.z);
         // 視界は奥の壁の絵の上の端で切る (正面の壁の絵が影に沈まない)。食堂の側は、食堂の影の線の切れ目へつなぐ
         var shade = FxRoot.New("MrpAnnexBoundary", ShadowLayer, root);
         float w = HalfW + 0.05f, p0 = PassHalf + 0.06f;

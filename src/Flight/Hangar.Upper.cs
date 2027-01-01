@@ -10,6 +10,7 @@ internal static partial class Hangar
 {
     // 切れ端の範囲 (穴の北の縁の真ん中から)・昇降口の枠の下に隠れる内側の縁。縁の線を残すため、描いてある床板より少し内側
     private const float SlabHalf = 1.105f, SlabUp = 0.435f, SlabDown = 1.70f, SlabInner = 0.7f, SlabInnerTop = 0.04f;
+    private const float SlabGap = 0.08f, SlabFront = 0.03f; // 床の端から下の階の当たりまで: 左右・奥の縁
     private const float UpperPpu = 160f;
     private const int UpperW = (int)(SlabHalf * 2f * UpperPpu), UpperH = (int)((SlabUp + SlabDown) * UpperPpu);
     private const int PropLayer = 12;

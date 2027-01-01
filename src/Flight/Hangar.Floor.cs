@@ -22,7 +22,7 @@ internal static partial class Hangar
     private sealed class Stair
     {
         // 穴の北の縁の真ん中 (反転していないスケルドの座標)・そこの床の絵のすぐ手前の奥行き・格納庫の側の上の段と下の段・1 本目からの高さのずれ・絵
-        public float MapX, MapY, ArtZ, X, Down, Dy, ArtX, ArtY;
+        public float MapX, MapY, ArtZ, X, Down, Dy, ArtX, ArtY, PostX;
         public string ArtName, LightName, BeamName; // LightName・BeamName = 上の階から差す光 (段に落ちる光・空気の筋)
 
         public float HoleX = 0f; // 今の船の向きでの穴の x (Place で決める)
@@ -30,7 +30,7 @@ internal static partial class Hangar
         public float Top => StairTop + Dy;
         public float Line => StairLine + Dy;
 
-        public Sprite Art, Under, LightArt, BeamArt, UnderLight, UpperArt, UpperEdge; // UpperArt・UpperEdge = 上の階の床の切れ端と、船に被られる角 (Hangar.Upper.cs)
+        public Sprite Art, Post, Under, LightArt, BeamArt, UnderLight, UpperArt, UpperEdge; // UpperArt・UpperEdge = 上の階の床の切れ端と、船に被られる角 (Hangar.Upper.cs)
         public Texture2D UpperTex, EdgeTex;
         public GameObject Floor, Gate;
         public SpriteRenderer Sr, Up, Light, Beam, HoleLight; // 床の昇降口・格納庫の側の同じ物・上の階から差す光 (段に落ちる光・空気の筋)・穴の中の段に落ちる光
@@ -41,8 +41,8 @@ internal static partial class Hangar
 
     private static readonly Stair[] Stairs =
     {
-        new() { MapX = -2.95f, MapY = -15.2f, ArtZ = 7.7f, X = StairX, Down = DownX, ArtX = StairArtX, ArtY = StairArtY, ArtName = "hangar_stair", LightName = "hangar_light", BeamName = "hangar_beam" },
-        new() { MapX = 3.85f, MapY = -0.62f, ArtZ = 7.9f, X = Stair2X, Down = Down2X, Dy = Stair2Dy, ArtX = Stair2ArtX, ArtY = Stair2ArtY, ArtName = "hangar_stair2", LightName = "hangar_light2", BeamName = "hangar_beam2" },
+        new() { MapX = -2.95f, MapY = -15.2f, ArtZ = 7.7f, X = StairX, Down = DownX, ArtX = StairArtX, ArtY = StairArtY, PostX = 29f, ArtName = "hangar_stair", LightName = "hangar_light", BeamName = "hangar_beam" },
+        new() { MapX = 3.85f, MapY = -0.62f, ArtZ = 7.9f, X = Stair2X, Down = Down2X, Dy = Stair2Dy, ArtX = Stair2ArtX, ArtY = Stair2ArtY, PostX = 293f, ArtName = "hangar_stair2", LightName = "hangar_light2", BeamName = "hangar_beam2" },
     };
 
     // 今の船の向き (反転) に合わせて穴の所を決める
@@ -78,6 +78,10 @@ internal static partial class Hangar
     // 折り返しの階段の絵
     private static Sprite StairArt(Stair s) => s.Art ? s.Art : s.Art = ButtonIcons.Decode("MapArt", s.ArtName, Ppu, new Vector2(0f, 1f));
 
+    // そのうち、下りの段の手すりが床より上へ出ている所 (PostX = 絵の左からの画素)。段の手前の床にいる人に被せる
+    private const float PostW = 11f, PostTop = 154f, PostBase = 198f;
+    private static Sprite PostArt(Stair s) => s.Post ? s.Post : s.Post = StairArt(s) ? Cut(StairArt(s).texture, s.PostX, PostTop, PostW, PostBase - PostTop, Vector2.zero) : null;
+
     // そのうち、上の階の床の穴から見える所
     private static Sprite UnderArt(Stair s) => s.Under ? s.Under : s.Under = UnderCut(StairArt(s), s.X - s.ArtX, s.ArtY - s.Top);
 
@@ -112,6 +116,7 @@ internal static partial class Hangar
         foreach (var s in Stairs)
         {
             Lit.Add(Put(root, "MrpHangarStair", StairArt(s), s.ArtX, s.ArtY, FloorZ - 0.002f, ShipLayer, mat));
+            Lit.Add(Put(root, "MrpHangarStairPost", PostArt(s), s.ArtX + s.PostX / Ppu, s.ArtY - PostBase / Ppu, (Cy + Front + s.Dy + BodyLift) / 1000f, ShipLayer, mat));
             UpperPut(s, root, mat);
             Lit.Add(s.Up = Put(root, "MrpHangarUpperHatch", FloorArt()?[FrameNow(s)], s.X, s.Top, s.UpperArt ? UpperZ(s) - 0.00002f : FloorZ - 0.0025f, ShipLayer, mat));
             Lit.Add(Put(root, "MrpHangarUpperFront", FloorFrontArt(), s.X, s.Top, (Cy + LandS + s.Dy - 1f) / 1000f, ShipLayer, mat));

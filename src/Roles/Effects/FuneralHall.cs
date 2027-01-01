@@ -418,7 +418,8 @@ internal static partial class FuneralHall
             foreach (var p in Props[_style])
             {
                 float x = p.X, y = p.Y, w = p.W, h = p.H;
-                Edge(go, new[] { x - w, y - h, x + w, y - h, x + w, y + h, x - w, y + h, x - w, y - h }, dx);
+                float back = w > 0.5f ? h + 0.35f : h; // 低い台は、すぐ奥に立つと足が天板に乗って見えるので、奥へ広げる
+                Edge(go, new[] { x - w, y - h, x + w, y - h, x + w, y + back, x - w, y + back, x - w, y - h }, dx);
             }
         }
     }
