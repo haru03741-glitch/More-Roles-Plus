@@ -145,7 +145,8 @@ internal static class SkyGates
 
     // ---- 船と一緒に組む・消す ----
 
-    internal static void Begin(GameObject root, Material mat)
+    // show = 絵だけの船 (リプレイ)。塞ぐ当たりと影は作らず、開け閉めは Pose が見せる
+    internal static void Begin(GameObject root, Material mat, bool show = false)
     {
         if (Gates.Count == 0) Read();
         _sheet = ButtonIcons.Decode("MapArt", "ath_kido", Ppu, FxMath.V2(0f, 0f), pack: true);
@@ -167,12 +168,27 @@ internal static class SkyGates
             go.transform.localScale = flat ? FxMath.V3(len / made, 1f, 1f) : FxMath.V3(1f, 1f, 1f);
             g.Sr = go.AddComponent<SpriteRenderer>();
             if (mat) g.Sr.sharedMaterial = mat;
+            if (show) { g.T = 0f; Show(g); continue; }
             g.Wall = Line(walls, g, 0f, 0f);
             g.Shade = Line(shade, g, 0f, 0f);
         }
+        if (show) return;
         SkyLadders.BuildLids(strips.GetValueOrDefault("futa"), mat);
         _applied = 0;
         Apply(true);
+    }
+
+    // 絵だけの船の戸を、その組の姿へ動かす
+    internal static void Pose(int shut, float dt)
+    {
+        float step = dt / CloseSec;
+        foreach (var g in Gates)
+        {
+            bool closed = g.SideA > 0 && (shut & 1 << (g.SideA - 1)) != 0 || g.SideB > 0 && (shut & 1 << (g.SideB - 1)) != 0;
+            if (g.T == (closed ? 1f : 0f)) continue;
+            g.T = closed ? FxMath.Min(1f, g.T + step) : FxMath.Max(0f, g.T - step);
+            Show(g);
+        }
     }
 
     // 戸の前の床 (開いている側)

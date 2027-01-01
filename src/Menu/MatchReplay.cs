@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using HarmonyLib;
+using MoreRolesPlus.Flight;
+using MoreRolesPlus.Native;
 using MoreRolesPlus.UI;
 using TMPro;
 using UnityEngine;
@@ -10,24 +12,26 @@ using Object = UnityEngine.Object;
 namespace MoreRolesPlus.Menu;
 
 // 試合のリプレイ。試合中は全員の位置・生死・ベントの中か・会議中かを 0.2 秒ごとに控え、キル・通報・追放を出来事として控える
-// (この端末に見えていた物を手元に控えるだけで、通信はしない)。
+// (この端末に見えていた物を手元に控えるだけで、通信はしない)。位置の列は C++ の部品が持つ (match_replay.cpp)。
+// 化物との戦いで船を替えている間は、替えた船の上の位置をそのまま控え (舞台 1)、3D の戦いの様子 (耐久・残り時間・操縦席・船と化物の位置) も一緒に残す。
 // 試合が終わったら前の試合として残し、終わりの画面の「リプレイ」かロビーの /replay で、地図の上に全員を動かして見せる。
 // 再生・止める・最初へ・10 秒戻す/進める・速さ (×1〜×8)・逆向き・つまみで好きな時刻へ。キーは Space = 再生/止める・← → = 5 秒。
 // 地図の絵は試合の始めに本編の地図 (MapPrefab の Background) を写し取っておく (船が消えた後も見せるため)
-internal static class MatchReplay
+internal static unsafe class MatchReplay
 {
     private const float SampleEvery = 0.2f;
 
-    private const byte FDead = 1, FVent = 2, FGone = 4;
-    internal const byte FVoted = 8; // 会議で投票を済ませた
+    internal const byte FDead = 1, FVent = 2, FGone = 4, FVoted = 8; // 会議で投票を済ませた
 
-    internal enum EvKind : byte { Kill, Meeting, Exile, Votes }
+    internal enum EvKind : byte { Kill, Meeting, Exile, Votes, Fight, Seat, FightEnd }
 
     internal sealed class Ev
     {
         public float T;
         public EvKind Kind;
         public byte A = 255, B = 255; // キル = 倒した人・倒された人 / 会議 = 開いた人・通報された死体 (255 = 緊急ボタン) / 追放 = 追放された人
+                                     // 戦い = 化物になった人 / 操縦席 = 着いた人・離れた人 / 戦いの終わり = 化物になった人・理由 (Battle.EndReason)
+        public byte Stage; // どの船の上か
         public Vector2 Where;
         public List<(byte Voter, byte Target)> Votes; // 投票の結果 (Votes の時だけ・A = 追放された人)
         public bool Tie;
@@ -51,34 +55,146 @@ internal static class MatchReplay
         public bool Won;
     }
 
+    // 地図の絵 1 枚。地図の中の座標 = 世界の座標 * K
+    internal sealed class Sheet
+    {
+        public Sprite Art;
+        public string Name;  // MOD の中の絵 (見る時に読む)。本編の地図は試合の間に写すので null
+        public float Ppu;
+        public Rect Rect;    // 絵が覆う範囲 (地図の中の座標)
+        public Vector2 K = Vector2.one;
+        public Color Color = Color.white;
+        public bool Painted;
+    }
+
+    // 人が歩いた船。0 = 試合の船・1 = 化物との戦いの間だけ替えた船
+    internal sealed class Board
+    {
+        public int MapId = -1;
+        public bool Sky;     // 飛行船アサナシオス号 (本編の船の絵は使わず、絵だけの船を組む)
+        public Vector3 ShipPos, ShipScale = Vector3.one;
+        public readonly List<Sheet> Sheets = new();
+    }
+
+    // 3D の戦いのある時刻の様子 (並びは match_replay.cpp の mrp_mr_fight_add と同じ)
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    internal struct Fight
+    {
+        public float Hull, HullMax, Monster, MonsterMax, Left, Seat, Abyss, Marks;
+        public Vector3 Ship, Beast;
+        public float ShipYaw, BeastYaw;
+        public const int KnowsShip = 1, KnowsBeast = 2, Hiding = 4;
+        public readonly bool Has(int mark) => ((int)Marks & mark) != 0;
+    }
+
     internal sealed class Record
     {
         public readonly List<Player> Players = new();
         public readonly Dictionary<byte, int> Index = new();
-        public readonly List<float> T = new();
-        public readonly List<bool> Meeting = new();
-        public readonly List<float[]> X = new(), Y = new();
-        public readonly List<byte[]> F = new();
         public readonly List<Ev> Events = new();
         public readonly List<Chat> Chats = new();
+        public readonly Board[] Boards = { new(), null };
         public float Start;
-        public float Duration => T.Count > 0 ? T[^1] : 0f;
-        public Sprite Map;
-        public Color MapColor = Color.white;
-        public Rect MapRect; // 地図の絵が覆う範囲 (地図の中の座標 = 世界の座標 / MapScale・左右反転込み)
-        public float MapScale = 1f, Flip = 1f;
         public string Winners;
-        public bool Painted;
-        // 本物の船で見せるための控え (ReplayStage)
-        public int MapId = -1;
-        public Vector3 ShipPos, ShipScale = Vector3.one;
         public int CamMask = -1;
         public Vector2 BodyOffset = new(0f, 0.45f); // 体の絵の中心 - 足元 (GetTruePosition)
         public float BodyHeight = 0.9f;             // 体の絵の高さ (世界の単位)
+        public int Count;                           // 控えの数
+        private void* _track = MrpNative.MrNew();
+
+        public float Duration => MrpNative.MrDuration(_track);
+
+        public void Add(float t, int stage, bool meeting, int gates, float[] xy, byte[] f, int n)
+        {
+            fixed (float* p = xy) fixed (byte* q = f) Count = MrpNative.MrAdd(_track, t, stage, meeting ? 1 : 0, gates, n, p, q);
+        }
+
+        public void Add(float t, Fight f) => MrpNative.MrFightAdd(_track, t, (float*)&f);
+
+        public bool FightAt(float t, out Fight f)
+        {
+            Fight v = default;
+            bool on = MrpNative.MrFightAt(_track, t, (float*)&v) != 0;
+            f = v;
+            return on;
+        }
+
+        // 時刻 t の姿を s へ
+        public bool At(float t, Shot s)
+        {
+            int n = Players.Count;
+            if (s.F.Length < n) { s.F = new byte[n]; s.Xyv = new float[n * 4]; }
+            int* head = stackalloc int[4];
+            int ok;
+            fixed (float* p = s.Xyv) fixed (byte* q = s.F) ok = MrpNative.MrAt(_track, t, n, p, q, head);
+            if (ok == 0) return false;
+            s.Stage = head[0];
+            s.Meeting = head[1] != 0;
+            s.Gates = head[2];
+            return true;
+        }
+
+        public void FlagsAt(float t, byte[] f)
+        {
+            fixed (byte* q = f) MrpNative.MrFlags(_track, t, f.Length, q);
+        }
+
+        public float MeetEnd(float from) => MrpNative.MrMeetEnd(_track, from);
+
+        public bool Area(int stage, out Rect area)
+        {
+            float* v = stackalloc float[4];
+            bool any = MrpNative.MrArea(_track, stage, v) != 0;
+            area = any ? Rect.MinMaxRect(v[0], v[1], v[2], v[3]) : default;
+            return any;
+        }
+
+        // 倒れてから会議が始まるまで、その船の床に残っているか
+        public bool Lies(Ev kill, float t, int stage)
+        {
+            if (kill.Stage != stage) return false;
+            foreach (var m in Events)
+            {
+                if (m.T > t) break;
+                if (m.Kind == EvKind.Meeting && m.T >= kill.T) return false;
+            }
+            return true;
+        }
+
+        public void Free()
+        {
+            foreach (var b in Boards)
+                if (b != null)
+                    foreach (var s in b.Sheets)
+                    {
+                        if (!s.Art) continue;
+                        if (s.Art.texture) Object.Destroy(s.Art.texture);
+                        Object.Destroy(s.Art);
+                        s.Art = null;
+                    }
+            if (_track != null) MrpNative.MrFree(_track);
+            _track = null; // 部品は null を受けると「控えなし」を返す
+        }
+    }
+
+    // ある時刻の全員の姿 (見る側が 1 つ持って使い回す)
+    internal sealed class Shot
+    {
+        public float[] Xyv = Array.Empty<float>(); // 人ごとの x, y, 速さ x, 速さ y
+        public byte[] F = Array.Empty<byte>();
+        public int Stage, Gates;
+        public bool Meeting;
     }
 
     private static Record _rec;
     private static float _nextSample;
+    // 前の控え (船を替える間と、いなくなった人は、最後にいた所に留める)
+    private static float[] _xy = new float[32];
+    private static byte[] _f = new byte[16];
+    private static int _stage;
+    private static float _settled; // 替えた船に全員が移り終えたのを見た時刻 (0 = まだ)
+    private static bool _fight;
+    private static int _seat, _abyss;
 
     internal static Record Last { get; private set; }
 
@@ -88,32 +204,31 @@ internal static class MatchReplay
     {
         var ship = ShipStatus.Instance;
         var data = GameData.Instance;
-        if (!ship || !data) { _rec = null; return; }
-        var r = new Record { Start = Time.time, MapScale = ship.MapScale > 0f ? ship.MapScale : 1f, Flip = Mathf.Sign(ship.transform.localScale.x) };
+        _rec?.Free();
+        _rec = null;
+        if (!ship || !data) return;
+        var r = new Record { Start = Time.time };
+        _stage = 0;
+        _settled = 0f;
+        _fight = false;
+        _seat = -1;
+        Array.Clear(_xy);
         AddPlayers(r, data);
         try { CaptureStage(ship, r); }
         catch (Exception e) { Plugin.Logger.LogWarning($"replay stage: {e.Message}"); }
-        try { CaptureMap(ship, r); }
+        try { CaptureMap(ship, r.Boards[0]); }
         catch (Exception e) { Plugin.Logger.LogWarning($"replay map: {e.Message}"); }
         _rec = r;
         _nextSample = 0f;
         Sample(true);
     }
 
-    // 始めにいた人と、途中から入った人 (前の控えには「いない」として足す)
+    // 始めにいた人と、途中から入った人 (前の控えでは「いない」になる)
     private static void AddPlayers(Record r, GameData data)
     {
         foreach (var p in data.AllPlayers)
         {
             if (p == null || r.Index.ContainsKey(p.PlayerId)) continue;
-            for (int s = 0; s < r.T.Count; s++)
-            {
-                int m = r.X[s].Length;
-                var xs = new float[m + 1]; var ys = new float[m + 1]; var fs = new byte[m + 1];
-                Array.Copy(r.X[s], xs, m); Array.Copy(r.Y[s], ys, m); Array.Copy(r.F[s], fs, m);
-                fs[m] = FGone;
-                r.X[s] = xs; r.Y[s] = ys; r.F[s] = fs;
-            }
             int color = p.DefaultOutfit != null ? p.DefaultOutfit.ColorId : 0;
             r.Index[p.PlayerId] = r.Players.Count;
             r.Players.Add(new Player
@@ -130,14 +245,20 @@ internal static class MatchReplay
         }
     }
 
+    private static void CaptureBoard(ShipStatus ship, Board b, int map)
+    {
+        b.MapId = map;
+        b.ShipPos = ship.transform.position;
+        b.ShipScale = ship.transform.localScale;
+    }
+
     // 本物の船で見せるための控え: どの船か・船の根の置き方 (左右反転)・カメラに映す層・体の絵の大きさと足元からのずれ・歩きのアニメ
     internal static AnimationClip RunClip, IdleClip, GhostClip;
 
     private static void CaptureStage(ShipStatus ship, Record r)
     {
-        r.MapId = GameOptionsManager.Instance?.CurrentGameOptions != null ? GameOptionsManager.Instance.CurrentGameOptions.MapId : -1;
-        r.ShipPos = ship.transform.position;
-        r.ShipScale = ship.transform.localScale;
+        CaptureBoard(ship, r.Boards[0], GameOptionsManager.Instance?.CurrentGameOptions != null ? GameOptionsManager.Instance.CurrentGameOptions.MapId : -1);
+        r.Boards[0].Sky = Maps.Athanasios.On;
         var cam = Camera.main;
         if (cam) r.CamMask = cam.cullingMask;
         var lp = PlayerControl.LocalPlayer;
@@ -154,7 +275,7 @@ internal static class MatchReplay
             if (g.RunAnim) RunClip = g.RunAnim;
             if (g.IdleAnim) IdleClip = g.IdleAnim;
             if (g.GhostIdleAnim) GhostClip = g.GhostIdleAnim;
-            Plugin.Logger.LogInfo($"[replay] body anim on body={(g.SpriteAnimator && body && g.SpriteAnimator.gameObject == body.gameObject)} offset={r.BodyOffset} h={r.BodyHeight:0.00} map={r.MapId} mask={r.CamMask}");
+            Plugin.Logger.LogInfo($"[replay] body anim on body={(g.SpriteAnimator && body && g.SpriteAnimator.gameObject == body.gameObject)} offset={r.BodyOffset} h={r.BodyHeight:0.00} map={r.Boards[0].MapId} sky={r.Boards[0].Sky} mask={r.CamMask}");
         }
         if (GameManager.Instance && GameManager.Instance.deadBodyPrefab != null && GameManager.Instance.deadBodyPrefab.Length > 0)
             BodyPrefab = GameManager.Instance.deadBodyPrefab[0];
@@ -162,8 +283,15 @@ internal static class MatchReplay
 
     internal static DeadBody BodyPrefab;
 
-    private static void CaptureMap(ShipStatus ship, Record r)
+    private static void CaptureMap(ShipStatus ship, Board board)
     {
+        if (board.Sky)
+        {
+            var all = new List<(string Art, float Ppu, float X, float Y)>();
+            Maps.SkyMap.Sheets(all);
+            foreach (var (art, ppu, x, y) in all) board.Sheets.Add(new Sheet { Name = art, Ppu = ppu, Rect = new Rect(x, y, 0f, 0f) });
+            return;
+        }
         var prefab = ship.MapPrefab;
         if (!prefab) return;
         var bg = prefab.transform.Find("Background");
@@ -174,25 +302,31 @@ internal static class MatchReplay
         var b = s.bounds;
         var toParent = parent.worldToLocalMatrix * bg.localToWorldMatrix;
         Vector3 c0 = toParent.MultiplyPoint3x4(b.min), c1 = toParent.MultiplyPoint3x4(b.max);
-        r.MapRect = Rect.MinMaxRect(Math.Min(c0.x, c1.x), Math.Min(c0.y, c1.y), Math.Max(c0.x, c1.x), Math.Max(c0.y, c1.y));
-        r.MapColor = sr.color;
+        float scale = ship.MapScale > 0f ? ship.MapScale : 1f;
+        var sheet = new Sheet { Color = sr.color, K = new Vector2(Mathf.Sign(ship.transform.localScale.x) / scale, 1f / scale) };
+        sheet.Rect = Rect.MinMaxRect(Math.Min(c0.x, c1.x), Math.Min(c0.y, c1.y), Math.Max(c0.x, c1.x), Math.Max(c0.y, c1.y));
+        sheet.Art = Copy(s); // 本編の地図の資源は船と一緒に片付けられることがあるので、自前の絵へ写す
+        if (sheet.Art) board.Sheets.Add(sheet);
+    }
 
-        // 地図の絵を自前の絵へ写す (本編の地図の資源は船と一緒に片付けられることがあるので)
+    // 絵の中身を読める自前の絵へ写す
+    private static Sprite Copy(Sprite s)
+    {
         var tex = s.texture;
         var tr = s.textureRect;
         var rt = RenderTexture.GetTemporary(tex.width, tex.height, 0, RenderTextureFormat.ARGB32);
         var prev = RenderTexture.active;
         try
         {
-            if (!TexCopy.Blit(tex, rt)) return;
+            if (!TexCopy.Blit(tex, rt)) return null;
             RenderTexture.active = rt;
             int w = Mathf.Max(1, (int)tr.width), h = Mathf.Max(1, (int)tr.height);
             var copy = new Texture2D(w, h, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, filterMode = FilterMode.Bilinear };
             copy.ReadPixels(new Rect(tr.x, tr.y, w, h), 0, 0);
             copy.Apply(false, false);
-            if (Last?.Map && Last.Map.texture) Object.Destroy(Last.Map.texture);
-            r.Map = Sprite.Create(copy, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
-            r.Map.hideFlags = HideFlags.HideAndDontSave;
+            var made = Sprite.Create(copy, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f);
+            made.hideFlags = HideFlags.HideAndDontSave;
+            return made;
         }
         finally
         {
@@ -202,53 +336,58 @@ internal static class MatchReplay
     }
 
     // 本編の地図の絵は部屋の形 (赤) だけで、色と縁は材質が付ける。見る時に 1 回だけ、部屋の塗りと縁の色に描き直す
-    internal static unsafe void Paint(Record r)
+    internal static void Paint(Record r)
     {
-        if (r.Painted || !r.Map || !r.Map.texture) return;
-        r.Painted = true;
-        var tex = r.Map.texture;
-        int w = tex.width, h = tex.height;
-        var src = tex.GetPixels32();
-        int n = w * h;
-        var inside = new bool[n];
-        for (int i = 0; i < n; i++) { var c = src[i]; inside[i] = c.a > 100 && c.r > 110; }
-        int k = Math.Max(1, Math.Min(w, h) / 220); // 縁の太さ
-        // 縁 = 自分から縦横 k 以内の四角に外 (部屋の外か絵の外) がある画素。
-        // 四角を毎画素見ると 1 枚で億回になるので、横の帯 → 縦の帯の 2 回の累積和で同じ判定をする
-        var nearH = new bool[n];
-        var run = new int[w + 1];
-        for (int y = 0; y < h; y++)
-        {
-            int row = y * w;
-            for (int x = 0; x < w; x++) run[x + 1] = run[x] + (inside[row + x] ? 0 : 1);
-            for (int x = 0; x < w; x++)
-            {
-                int lo = x - k, hi = x + k;
-                nearH[row + x] = lo < 0 || hi >= w || run[hi + 1] - run[lo] > 0;
-            }
-        }
-        var col = new int[h + 1];
-        // 書き戻しは生のバイト (RGBA32) で渡す (Color32[] の il2cpp 配列は大きな絵だとヒープを広げて縮まない)
-        var outp = new byte[n * 4];
-        for (int x = 0; x < w; x++)
-        {
-            for (int y = 0; y < h; y++) col[y + 1] = col[y] + (nearH[y * w + x] ? 1 : 0);
-            for (int y = 0; y < h; y++)
-            {
-                int i = y * w + x;
-                if (!inside[i]) continue; // 0 のまま = 透明
-                int lo = y - k, hi = y + k;
-                bool border = lo < 0 || hi >= h || col[hi + 1] - col[lo] > 0;
-                int o = i * 4;
-                if (border) { outp[o] = 150; outp[o + 1] = 200; outp[o + 2] = 245; }
-                else { outp[o] = 38; outp[o + 1] = 72; outp[o + 2] = 118; }
-                outp[o + 3] = 255;
-            }
-        }
-        fixed (byte* px = outp) tex.LoadRawTextureData((System.IntPtr)px, outp.Length);
-        tex.Apply(false, false);
-        r.MapColor = Color.white;
+        foreach (var b in r.Boards)
+            if (b != null)
+                foreach (var s in b.Sheets) Paint(s);
     }
+
+    private static void Paint(Sheet s)
+    {
+        if (s.Painted) return;
+        s.Painted = true;
+        if (!s.Art && s.Name != null)
+        {
+            var src = Roles.ButtonIcons.Decode("MapArt", s.Name, s.Ppu, Vector2.zero, pack: true);
+            if (!src) return;
+            s.Art = Copy(src);
+            s.Rect = new Rect(s.Rect.x, s.Rect.y, src.texture.width / s.Ppu, src.texture.height / s.Ppu);
+            Object.Destroy(src.texture);
+            Object.Destroy(src);
+        }
+        var tex = s.Art ? s.Art.texture : null;
+        if (!tex) return;
+        var px = tex.GetRawTextureData(); // RGBA32
+        MrpNative.MrPaint((byte*)Il2Array.Data(px), tex.width, tex.height);
+        tex.LoadRawTextureData(Il2Array.Data(px), px.Length);
+        tex.Apply(false, false);
+        s.Color = Color.white;
+    }
+
+    // 今いる船 (0 = 試合の船・1 = 替えた船)。替えている途中と戻った直後は -1 (人の位置がまだ揃っていない)
+    private static int StageNow(Record r, float now)
+    {
+        if (!ShipSwap.Active) { _settled = 0f; return now < ShipSwap.SettleAt ? -1 : 0; }
+        if (!ShipSwap.Settled) return -1;
+        if (_settled == 0f)
+        {
+            _settled = now;
+            if (r.Boards[1] == null)
+            {
+                var b = r.Boards[1] = new Board();
+                try
+                {
+                    CaptureBoard(ShipStatus.Instance, b, 0);
+                    CaptureMap(ShipStatus.Instance, b);
+                }
+                catch (Exception e) { Plugin.Logger.LogWarning($"replay battle ship: {e.Message}"); }
+            }
+        }
+        return now - _settled < SettleSec ? -1 : 1;
+    }
+
+    private const float SettleSec = 0.6f;
 
     private static void Sample(bool force)
     {
@@ -260,43 +399,100 @@ internal static class MatchReplay
         var data = GameData.Instance;
         if (data && data.AllPlayers.Count > r.Players.Count) AddPlayers(r, data);
         int n = r.Players.Count;
-        bool away = (Flight.ShipSwap.Active || now < Flight.ShipSwap.SettleAt) && r.X.Count > 0 && r.X[^1].Length == n;
-        var xs = new float[n];
-        var ys = new float[n];
-        var fs = new byte[n];
-        for (int i = 0; i < n; i++)
-        {
-            var info = data ? data.GetPlayerById(r.Players[i].Id) : null;
-            var pc = info != null ? info.Object : null;
-            if (info == null || info.Disconnected || !pc)
+        if (_f.Length < n) { Array.Resize(ref _f, n + 8); Array.Resize(ref _xy, _f.Length * 2); }
+        int stage = StageNow(r, now);
+        bool hold = stage < 0 && r.Count > 0;
+        if (stage >= 0) _stage = stage;
+        var hud = MeetingHud.Instance;
+        for (int i = 0; i < n; i++) _f[i] = FGone;
+        if (data)
+            foreach (var info in data.AllPlayers)
             {
-                fs[i] = FGone;
-                if (r.X.Count > 0) { xs[i] = r.X[^1][i]; ys[i] = r.Y[^1][i]; }
-                continue;
+                if (info == null || info.Disconnected || !r.Index.TryGetValue(info.PlayerId, out int i)) continue;
+                var pc = info.Object;
+                if (!pc) continue;
+                if (!hold)
+                {
+                    // マップの外の空間 (会場) の中の人は、つながる入り口の部屋に置く (地図の外へ出さない)
+                    if (!Roles.Annex.MapPoint(info.PlayerId, out var pos)) pos = pc.GetTruePosition();
+                    _xy[i * 2] = pos.x;
+                    _xy[i * 2 + 1] = pos.y;
+                }
+                byte f = 0;
+                if (info.IsDead) f |= FDead;
+                if (pc.inVent) f |= FVent;
+                if (hud)
+                {
+                    try { if (hud.DidVote(info.PlayerId)) f |= FVoted; } catch { }
+                }
+                _f[i] = f;
             }
-            // 化物との戦いで船を替えている間の位置はスケルドの座標なので、元のマップの絵の上では最後にいた所に留める
-            if (away) { xs[i] = r.X[^1][i]; ys[i] = r.Y[^1][i]; }
-            var pos = away ? new Vector2(xs[i], ys[i]) : pc.GetTruePosition();
-            // マップの外の空間 (会場) の中の人は、つながる入り口の部屋に置く (地図の外へ出さない)
-            if (!away && Roles.Annex.MapPoint(info.PlayerId, out var mapAt)) pos = mapAt;
-            xs[i] = pos.x;
-            ys[i] = pos.y;
-            byte f = 0;
-            if (info.IsDead) f |= FDead;
-            if (pc.inVent) f |= FVent;
-            var hud = MeetingHud.Instance;
-            if (hud)
-            {
-                try { if (hud.DidVote(info.PlayerId)) f |= FVoted; } catch { }
-            }
-            fs[i] = f;
-        }
-        r.T.Add(now - r.Start);
-        r.Meeting.Add(MeetingHud.Instance || ExileController.Instance);
-        r.X.Add(xs);
-        r.Y.Add(ys);
-        r.F.Add(fs);
+        float t = now - r.Start;
+        r.Add(t, _stage, hud || ExileController.Instance, r.Boards[0].Sky ? Maps.SkyGates.Shuts : 0, _xy, _f, n);
+        SampleFight(r, t);
     }
+
+    // 3D の戦い。どの端末も、ホストが配った耐久と操縦者の状態を受けているので、3D に入っていない人の記録にも残る
+    private static void SampleFight(Record r, float t)
+    {
+        bool on = Battle.Active;
+        if (!on && !_fight) return;
+        if (on && !_fight)
+        {
+            _abyss = Battle.AbyssId;
+            _seat = -1;
+            Note(r, t, EvKind.Fight, (byte)_abyss);
+        }
+        int seat = on ? Battle.SeatPid : -1;
+        if (seat != _seat && on)
+        {
+            // 席を譲った時は、着いた人だけを出す
+            if (seat >= 0) Note(r, t, EvKind.Seat, (byte)seat, 1);
+            else Note(r, t, EvKind.Seat, (byte)_seat, 0);
+        }
+        _seat = seat;
+        _fight = on;
+        if (!on)
+        {
+            Note(r, t, EvKind.FightEnd, (byte)_abyss, Enum.TryParse<Battle.EndReason>(Battle.LastEnd, out var why) ? (byte)why : (byte)Battle.EndReason.Aborted);
+            return;
+        }
+        var f = new Fight
+        {
+            Hull = Battle.HullHp, HullMax = Battle.MaxHp(0), Monster = Battle.MonsterHp, MonsterMax = Battle.MaxHp(1),
+            Left = Battle.Left, Seat = seat, Abyss = _abyss,
+        };
+        int marks = Hide.Hidden ? Fight.Hiding : 0;
+        if (Where(seat, out f.Ship, out f.ShipYaw)) marks |= Fight.KnowsShip;
+        else if (Hide.ShipPose(out var sp, out _, out var sq, out _)) { f.Ship = sp; f.ShipYaw = Yaw(sq); marks |= Fight.KnowsShip; }
+        if (Where(_abyss, out f.Beast, out f.BeastYaw)) marks |= Fight.KnowsBeast;
+        f.Marks = marks;
+        r.Add(t, f);
+    }
+
+    private static void Note(Record r, float t, EvKind kind, byte a, byte b = 255) => r.Events.Add(new Ev { T = t, Kind = kind, A = a, B = b, Stage = (byte)_stage });
+
+    // 3D の中のその人の船 (化物) の位置と向き
+    private static bool Where(int pid, out Vector3 at, out float yaw)
+    {
+        at = default;
+        yaw = 0f;
+        if (pid < 0) return false;
+        var lp = PlayerControl.LocalPlayer;
+        if (lp && lp.PlayerId == pid)
+        {
+            if (!Arena.Active) return false;
+            at = Arena.LocalShipPos;
+            var f = Arena.LocalShipForward;
+            yaw = MathF.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+            return true;
+        }
+        if (!FlightWire.PilotPos(pid, out at, out var q)) return false;
+        yaw = Yaw(q);
+        return true;
+    }
+
+    private static float Yaw(Quaternion q) => MathF.Atan2(2f * (q.x * q.z + q.w * q.y), 1f - 2f * (q.x * q.x + q.y * q.y)) * Mathf.Rad2Deg;
 
     internal static void OnKill(PlayerControl killer, PlayerControl target)
     {
@@ -304,12 +500,10 @@ internal static class MatchReplay
         if (r == null || !target) return;
         bool self = !killer || killer.PlayerId == target.PlayerId;
         var where = target.GetTruePosition();
-        // 船を替えている間 (Sample と同じ) は、最後にいた所で倒れたことにする
-        if (Flight.ShipSwap.Active && r.X.Count > 0)
-            for (int i = 0; i < r.X[^1].Length; i++)
-                if (r.Players[i].Id == target.PlayerId) where = new Vector2(r.X[^1][i], r.Y[^1][i]);
-        if (Roles.Annex.MapPointAt(where, out var mapAt)) where = mapAt; // マップの外の空間 (会場) で倒れた人は、つながる入り口の部屋に
-        r.Events.Add(new Ev { T = Time.time - r.Start, Kind = EvKind.Kill, A = self ? (byte)255 : killer.PlayerId, B = target.PlayerId, Where = where });
+        // 船を替えている途中 (Sample と同じ) は、最後にいた所で倒れたことにする
+        if (StageNow(r, Time.time) < 0 && r.Index.TryGetValue(target.PlayerId, out int at)) where = new Vector2(_xy[at * 2], _xy[at * 2 + 1]);
+        else if (Roles.Annex.MapPointAt(where, out var mapAt)) where = mapAt; // マップの外の空間 (会場) で倒れた人は、つながる入り口の部屋に
+        r.Events.Add(new Ev { T = Time.time - r.Start, Kind = EvKind.Kill, A = self ? (byte)255 : killer.PlayerId, B = target.PlayerId, Where = where, Stage = (byte)_stage });
     }
 
     internal static void OnMeeting(PlayerControl reporter, NetworkedPlayerInfo body)
@@ -361,17 +555,17 @@ internal static class MatchReplay
         Sample(true);
         r.Winners = winners;
         _rec = null;
-        if (r.T.Count < 2) return;
-        if (Last != null && Last != r && Last.Map && Last.Map != r.Map && Last.Map.texture) Object.Destroy(Last.Map.texture);
+        if (r.Count < 2) { r.Free(); return; }
+        Last?.Free();
         Last = r;
-        Plugin.Logger.LogInfo($"[replay] saved {r.Players.Count} players, {r.T.Count} samples, {r.Events.Count} events, {r.Duration:0.0}s, map={(r.Map ? "yes" : "no")}");
+        Plugin.Logger.LogInfo($"[replay] saved {r.Players.Count} players, {r.Count} samples, {r.Events.Count} events, {r.Duration:0.0}s, maps={r.Boards[0].Sheets.Count}+{(r.Boards[1] != null ? r.Boards[1].Sheets.Count : 0)}");
     }
 
     internal static void Tick()
     {
         if (_rec != null)
         {
-            if (!ShipStatus.Instance) { if (!AmongUsClient.Instance || AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.Ended) _rec = null; }
+            if (!ShipStatus.Instance) { if (!AmongUsClient.Instance || AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.Ended) { _rec.Free(); _rec = null; } }
             else Sample(false);
         }
         ReplayView.Tick();
@@ -448,6 +642,53 @@ internal static class MatchReplayMeetingPatch
     }
 }
 
+// 2 つの見せ方 (船の上・地図の上) で同じ言葉にする所
+internal static class ReplayText
+{
+    internal static string Clock(float s)
+    {
+        int v = Mathf.Max(0, Mathf.FloorToInt(s));
+        return $"{v / 60}:{v % 60:00}";
+    }
+
+    internal static string Name(MatchReplay.Record r, int id)
+    {
+        if (id is < 0 or >= 255 || r == null || !r.Index.TryGetValue((byte)id, out int i)) return "?";
+        var p = r.Players[i];
+        return $"<color=#{ColorUtility.ToHtmlStringRGB(Lift(p.Color))}>{p.Name}</color>";
+    }
+
+    // 暗い色の名前を黒い地の上でも読めるように明るくする
+    private static Color Lift(Color c)
+    {
+        float light = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f; // 目に見える明るさ (青は値が大きくても暗い)
+        return light < 0.35f ? Color.Lerp(c, Color.white, 0.45f) : c;
+    }
+
+    internal static string Describe(MatchReplay.Record r, MatchReplay.Ev e)
+    {
+        string a = Name(r, e.A), b = Name(r, e.B);
+        return e.Kind switch
+        {
+            MatchReplay.EvKind.Kill when e.A == 255 => new Text("Replay.EvDied").With("victim", b),
+            MatchReplay.EvKind.Kill => new Text("Replay.EvKill").With("killer", a).With("victim", b),
+            MatchReplay.EvKind.Meeting when e.B == 255 => new Text("Replay.EvButton").With("who", a),
+            MatchReplay.EvKind.Meeting => new Text("Replay.EvReport").With("who", a).With("victim", b),
+            MatchReplay.EvKind.Votes when e.A == 255 => new Text(e.Tie ? "Replay.EvTie" : "Replay.EvNoExile"),
+            MatchReplay.EvKind.Votes => new Text("Replay.EvVotedOut").With("who", a),
+            MatchReplay.EvKind.Fight => new Text("Replay.EvFight").With("who", a),
+            MatchReplay.EvKind.Seat => new Text(e.B != 0 ? "Replay.EvSeat" : "Replay.EvSeatLeft").With("who", a),
+            MatchReplay.EvKind.FightEnd => new Text((Battle.EndReason)e.B switch
+            {
+                Battle.EndReason.MonsterDown => "Replay.EvRepelled",
+                Battle.EndReason.Timeout or Battle.EndReason.HullDestroyed => "Replay.EvFightLost",
+                _ => "Replay.EvFightOver",
+            }),
+            _ => new Text("Replay.EvExile").With("who", a),
+        };
+    }
+}
+
 // 地図の上に記録を動かして見せる窓
 internal static class ReplayView
 {
@@ -460,7 +701,10 @@ internal static class ReplayView
     private static int _speed;
 
     private static Transform _canvas;
-    private static Vector2 _origin, _scale; // 地図の中の座標 → 窓の中の座標
+    // 地図 1 枚の置き方: 世界の座標 * K * Fit + At = 窓の中の座標
+    private struct Place { public int Stage; public Rect World; public Vector2 K, At; public float Fit; public GameObject Art; }
+    private static readonly List<Place> _places = new();
+    private static readonly MatchReplay.Shot _shot = new();
     private static Transform[] _dots;
     private static SpriteRenderer[][] _dotSr;
     private static TextMeshPro[] _names;
@@ -569,65 +813,25 @@ internal static class ReplayView
         ShowFrame();
     }
 
-    private static string Clock(float s)
-    {
-        int v = Mathf.Max(0, Mathf.FloorToInt(s));
-        return $"{v / 60}:{v % 60:00}";
-    }
-
-    private static string Name(byte id)
-    {
-        var r = _r;
-        if (id == 255 || r == null || !r.Index.TryGetValue(id, out int i)) return "?";
-        var p = r.Players[i];
-        return $"<color=#{ColorUtility.ToHtmlStringRGB(Lift(p.Color))}>{p.Name}</color>";
-    }
-
-    // 黒っぽい色の名前を黒い地の上でも読めるように明るくする
-    private static Color Lift(Color c)
-    {
-        float m = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
-        return m < 0.35f ? Color.Lerp(c, Color.white, 0.45f) : c;
-    }
-
-    private static string Describe(MatchReplay.Ev e) => e.Kind switch
-    {
-        MatchReplay.EvKind.Kill when e.A == 255 => new Text("Replay.EvDied").With("victim", Name(e.B)),
-        MatchReplay.EvKind.Kill => new Text("Replay.EvKill").With("killer", Name(e.A)).With("victim", Name(e.B)),
-        MatchReplay.EvKind.Meeting when e.B == 255 => new Text("Replay.EvButton").With("who", Name(e.A)),
-        MatchReplay.EvKind.Meeting => new Text("Replay.EvReport").With("who", Name(e.A)).With("victim", Name(e.B)),
-        MatchReplay.EvKind.Votes when e.A == 255 => new Text(e.Tie ? "Replay.EvTie" : "Replay.EvNoExile"),
-        MatchReplay.EvKind.Votes => new Text("Replay.EvVotedOut").With("who", Name(e.A)),
-        _ => new Text("Replay.EvExile").With("who", Name(e.A)),
-    };
-
     private static void ShowFrame()
     {
         var r = _r;
         if (r == null || !_canvas) return;
         float t = _t;
-        // 今の時刻をはさむ 2 つの控え
-        int hi = r.T.BinarySearch(t);
-        if (hi < 0) hi = ~hi;
-        hi = Mathf.Clamp(hi, 0, r.T.Count - 1);
-        int lo = Mathf.Max(0, hi - 1);
-        float k = r.T[hi] > r.T[lo] ? Mathf.Clamp01((t - r.T[lo]) / (r.T[hi] - r.T[lo])) : 1f;
-        int near = k < 0.5f ? lo : hi;
+        if (!r.At(t, _shot)) return;
+        int stage = _shot.Stage;
+        foreach (var p in _places) if (p.Art && p.Art.activeSelf != (p.Stage == stage)) p.Art.SetActive(p.Stage == stage);
         for (int i = 0; i < r.Players.Count; i++)
         {
             var dot = _dots[i];
             if (!dot) continue;
-            byte f = r.F[near][i];
-            bool gone = (f & 4) != 0;
+            byte f = _shot.F[i];
+            bool gone = (f & MatchReplay.FGone) != 0;
             dot.gameObject.SetActive(!gone);
             if (gone) continue;
-            // 大きく飛んだ (ベント・転送) 時はなめらかに動かさない
-            float x0 = r.X[lo][i], y0 = r.Y[lo][i], x1 = r.X[hi][i], y1 = r.Y[hi][i];
-            bool jump = (x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0) > 4f;
-            float x = jump ? (near == lo ? x0 : x1) : Mathf.Lerp(x0, x1, k);
-            float y = jump ? (near == lo ? y0 : y1) : Mathf.Lerp(y0, y1, k);
-            dot.localPosition = new Vector3(ToX(x), ToY(y), -0.05f - i * 0.001f);
-            bool dead = (f & 1) != 0, vent = (f & 2) != 0;
+            var at = Put(stage, _shot.Xyv[i * 4], _shot.Xyv[i * 4 + 1]);
+            dot.localPosition = new Vector3(at.x, at.y, -0.05f - i * 0.001f);
+            bool dead = (f & MatchReplay.FDead) != 0, vent = (f & MatchReplay.FVent) != 0;
             float a = dead ? 0.35f : vent ? 0.55f : 1f;
             foreach (var sr in _dotSr[i]) { var c = sr.color; c.a = a; sr.color = c; }
             if (_names[i]) _names[i].alpha = dead ? 0.45f : 1f;
@@ -641,29 +845,43 @@ internal static class ReplayView
         foreach (var e in r.Events)
         {
             if (e.T > t) break;
-            lines.Add($"<color=#BBBBBB>{Clock(e.T)}</color> {Describe(e)}");
+            lines.Add($"<color=#BBBBBB>{ReplayText.Clock(e.T)}</color> {ReplayText.Describe(r, e)}");
             if (e.Kind != MatchReplay.EvKind.Kill || !r.Index.TryGetValue(e.B, out int bi) || !_bodies[bi]) continue;
-            bool cleared = false;
-            foreach (var m in r.Events) if (m.Kind == MatchReplay.EvKind.Meeting && m.T >= e.T && m.T <= t) { cleared = true; break; }
-            if (cleared) continue;
+            if (!r.Lies(e, t, stage)) continue;
             _bodies[bi].gameObject.SetActive(true);
-            _bodies[bi].localPosition = new Vector3(ToX(e.Where.x), ToY(e.Where.y), -0.03f);
+            var at = Put(stage, e.Where.x, e.Where.y);
+            _bodies[bi].localPosition = new Vector3(at.x, at.y, -0.03f);
         }
         for (int i = Mathf.Max(0, lines.Count - 13); i < lines.Count; i++) { sb.Append(lines[i]).Append('\n'); shownLines++; }
         if (shownLines == 0) sb.Append(new Text("Replay.NoEvents").ToString());
         string log = sb.ToString();
         if (_log && log != _logShown) { _log.text = log; _logShown = log; }
 
-        if (_time) _time.text = $"{Clock(t)} / {Clock(r.Duration)}";
+        if (_time) _time.text = $"{ReplayText.Clock(t)} / {ReplayText.Clock(r.Duration)}";
         if (_playLabel) _playLabel.text = _playing ? new Text("Replay.Pause") : new Text("Replay.Play");
         if (_speedLabel) _speedLabel.text = $"×{Speeds[_speed]:0}";
         if (_dirLabel) _dirLabel.text = _reverse ? new Text("Replay.Backward") : new Text("Replay.Forward");
-        if (_status) _status.text = r.Meeting[near] ? new Text("Replay.InMeeting").ToString() : "";
+        if (_status) _status.text = _shot.Meeting ? new Text("Replay.InMeeting").ToString() : r.FightAt(t, out _) ? new Text("Replay.Fight").ToString() : "";
         _slider?.Show(r.Duration > 0f ? t / r.Duration : 0f);
     }
 
-    private static float ToX(float worldX) => _origin.x + worldX / _r.MapScale * _r.Flip * _scale.x;
-    private static float ToY(float worldY) => _origin.y + worldY / _r.MapScale * _scale.y;
+    // 世界の点 → 窓の中の点。階ごとに地図が分かれている船では、その点を含む (無ければ一番近い) 地図の上へ
+    private static Vector2 Put(int stage, float x, float y)
+    {
+        int best = -1;
+        float near = float.MaxValue;
+        for (int i = 0; i < _places.Count; i++)
+        {
+            var p = _places[i];
+            if (p.Stage != stage) continue;
+            float dx = Math.Max(0f, Math.Max(p.World.xMin - x, x - p.World.xMax)), dy = Math.Max(0f, Math.Max(p.World.yMin - y, y - p.World.yMax));
+            float d = dx * dx + dy * dy;
+            if (d < near) { near = d; best = i; }
+        }
+        if (best < 0) return Vector2.zero;
+        var q = _places[best];
+        return new Vector2(x * q.K.x * q.Fit + q.At.x, y * q.K.y * q.Fit + q.At.y);
+    }
 
     // 地図と人の印
     private sealed class Canvas : Widget
@@ -682,34 +900,8 @@ internal static class ReplayView
             var bb = UiAssets.Blank ? UiAssets.Blank.bounds.size : Vector3.one;
             back.transform.localScale = new Vector3(MapW / bb.x, MapH / bb.y, 1f);
 
-            // 地図の範囲 (絵が無ければ記録した位置の広がり)
-            Rect area = r.MapRect;
-            if (!r.Map || area.width <= 0f || area.height <= 0f)
-            {
-                float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
-                for (int s = 0; s < r.X.Count; s++)
-                    for (int i = 0; i < r.Players.Count; i++)
-                    {
-                        if ((r.F[s][i] & 4) != 0) continue;
-                        float x = r.X[s][i] / r.MapScale * r.Flip, y = r.Y[s][i] / r.MapScale;
-                        x0 = Math.Min(x0, x); y0 = Math.Min(y0, y); x1 = Math.Max(x1, x); y1 = Math.Max(y1, y);
-                    }
-                if (x1 < x0) { x0 = -1f; x1 = 1f; y0 = -1f; y1 = 1f; }
-                area = Rect.MinMaxRect(x0 - 0.3f, y0 - 0.3f, x1 + 0.3f, y1 + 0.3f);
-            }
-            float fit = Math.Min((MapW - 0.1f) / area.width, (MapH - 0.1f) / area.height);
-            _scale = new Vector2(fit, fit);
-            _origin = new Vector2(-area.center.x * fit, -area.center.y * fit);
-
-            if (r.Map)
-            {
-                var map = Node("Map", go.transform, ctx.Layer).AddComponent<SpriteRenderer>();
-                map.sprite = r.Map;
-                map.color = r.MapColor;
-                var ms = r.Map.bounds.size;
-                map.transform.localScale = new Vector3(area.width * fit / ms.x, area.height * fit / ms.y, 1f);
-                map.transform.localPosition = new Vector3(0f, 0f, -0.01f);
-            }
+            _places.Clear();
+            for (int s = 0; s < r.Boards.Length; s++) if (r.Boards[s] != null) Lay(r, s, go.transform, ctx);
 
             // 死体の印 (×)
             int n = r.Players.Count;
@@ -744,6 +936,54 @@ internal static class ReplayView
                 _names[i] = nameLabel.Built;
             }
             return go;
+        }
+
+        // 1 つの船の地図を並べる。階の分かれた船は、上の階 (町と温泉) を左・下の階を右・客室層をその間の下に置く
+        private static void Lay(MatchReplay.Record r, int stage, Transform parent, BuildCtx ctx)
+        {
+            var board = r.Boards[stage];
+            var sheets = board.Sheets.FindAll(s => s.Art);
+            if (sheets.Count == 0)
+            {
+                // 絵が無ければ記録した位置の広がり
+                if (!r.Area(stage, out var all)) all = new Rect(-1f, -1f, 2f, 2f);
+                Add(stage, null, new Rect(all.x - 1f, all.y - 1f, all.width + 2f, all.height + 2f), Vector2.one, new Rect(0f, 0f, MapW, MapH), parent, ctx);
+                return;
+            }
+            if (!board.Sky || sheets.Count < 4)
+            {
+                foreach (var s in sheets) Add(stage, s, s.Rect, s.K, new Rect(0f, 0f, MapW, MapH), parent, ctx);
+                return;
+            }
+            Rect a = sheets[0].Rect, b = sheets[1].Rect;
+            var upper = Rect.MinMaxRect(Math.Min(a.xMin, b.xMin), Math.Min(a.yMin, b.yMin), Math.Max(a.xMax, b.xMax), Math.Max(a.yMax, b.yMax));
+            const float Half = MapW / 2f, Low = 1.1f;
+            var left = new Rect(-Half / 2f, Low / 2f, Half, MapH - Low);
+            Add(stage, sheets[0], upper, Vector2.one, left, parent, ctx);
+            Add(stage, sheets[1], upper, Vector2.one, left, parent, ctx);
+            Add(stage, sheets[2], sheets[2].Rect, Vector2.one, new Rect(Half / 2f, Low / 2f, Half, MapH - Low), parent, ctx);
+            Add(stage, sheets[3], sheets[3].Rect, Vector2.one, new Rect(0f, (Low - MapH) / 2f, MapW, Low), parent, ctx);
+        }
+
+        // area (地図の中の座標) が box (x, y = 真ん中) に収まる大きさで、地図 1 枚を置く
+        private static void Add(int stage, MatchReplay.Sheet s, Rect area, Vector2 k, Rect box, Transform parent, BuildCtx ctx)
+        {
+            float fit = Math.Min((box.width - 0.1f) / area.width, (box.height - 0.1f) / area.height);
+            var at = new Vector2(box.x - area.center.x * fit, box.y - area.center.y * fit);
+            var own = s != null ? s.Rect : area;
+            float x0 = own.xMin / k.x, x1 = own.xMax / k.x;
+            var p = new Place { Stage = stage, K = k, Fit = fit, At = at, World = Rect.MinMaxRect(Math.Min(x0, x1), own.yMin / k.y, Math.Max(x0, x1), own.yMax / k.y) };
+            if (s != null)
+            {
+                var map = Node("Map", parent, ctx.Layer).AddComponent<SpriteRenderer>();
+                map.sprite = s.Art;
+                map.color = s.Color;
+                var ms = s.Art.bounds.size;
+                map.transform.localScale = new Vector3(own.width * fit / ms.x, own.height * fit / ms.y, 1f);
+                map.transform.localPosition = new Vector3(own.center.x * fit + at.x, own.center.y * fit + at.y, -0.01f);
+                p.Art = map.gameObject;
+            }
+            _places.Add(p);
         }
     }
 }

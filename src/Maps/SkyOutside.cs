@@ -92,7 +92,13 @@ internal static class SkyOutside
         var hud = Vanilla.Hud;
         if (!hud || !hud.PlayerCam) return;
         var eye = hud.PlayerCam.transform.position;
-        int deck = SkyDevices.Watching ? All : DeckOf(eye.y);
+        See(eye.x, eye.y, SkyDark.Drift);
+    }
+
+    // カメラが (x, y) にある時の姿。t = 雲が流れてきた秒。置き場は船の根からの位置 (試合の船の根は原点にある)
+    internal static void See(float x, float y, float t)
+    {
+        int deck = SkyDevices.Watching ? All : DeckOf(y);
         bool peek = _peek >= 0 && Time.time < _peekUntil;
         if (!peek) _peek = -1;
         if (deck != _deck || _peek != _peekShown)
@@ -103,10 +109,9 @@ internal static class SkyOutside
             if (_sky) _sky.SetActive(deck != Guest);
         }
         if (!_sea || deck == Guest) return;
-        float t = SkyDark.Drift;
-        _sea.position = FxMath.V3(Near(eye.x * SeaFollow - t * SeaSpeed, eye.x, TileW), Near(eye.y * SeaFollow, eye.y, TileH), SeaZ);
+        _sea.localPosition = FxMath.V3(Near(x * SeaFollow - t * SeaSpeed, x, TileW), Near(y * SeaFollow, y, TileH), SeaZ);
         foreach (var c in Clouds)
-            c.At.position = FxMath.V3(Near(c.X + eye.x * CloudFollow - t * c.Speed, eye.x, LapW), Near(c.Y + eye.y * CloudFollow, eye.y, LapH), CloudZ);
+            c.At.localPosition = FxMath.V3(Near(c.X + x * CloudFollow - t * c.Speed, x, LapW), Near(c.Y + y * CloudFollow, y, LapH), CloudZ);
     }
 
     private static int DeckOf(float y) => y > UpperEdge ? Upper : y > GuestEdge ? Lower : Guest;

@@ -76,10 +76,14 @@ internal static class SkyEntry
     private static int _warmAt;
     private static bool _asked, _held; // この数えで頼んだ・まだ捨てていない分があるかもしれない
 
+    private static bool Counting(GameStartManager start) =>
+        start && !ShipStatus.Instance && Wanted && (Net.SlowStart.Counting || start.startState == GameStartManager.StartingStates.Countdown);
+
     private static void TickWarm()
     {
         var start = Vanilla.StartManager;
-        bool counting = start && !ShipStatus.Instance && Wanted && (Net.SlowStart.Counting || start.startState == GameStartManager.StartingStates.Countdown);
+        bool counting = Counting(start);
+        if (Showing && !counting) return;
         if (!counting)
         {
             _warmAt = 0;
@@ -88,6 +92,12 @@ internal static class SkyEntry
             if (_held && !(Wanted && AmongUsClient.Instance.GameState != InnerNet.InnerNetClient.GameStates.NotJoined)) { _held = false; ButtonIcons.DropWarm(); }
             return;
         }
+        Warm();
+    }
+
+    // 大きな絵を裏で作らせ、出来た分を GPU へ渡す。全部渡し終えたら真 (試合の外で船の絵だけを見せる時は、呼ぶ側が毎フレーム呼ぶ)
+    internal static bool Warm()
+    {
         _arts ??= Athanasios.BigArts();
         if (!_asked)
         {
@@ -104,11 +114,24 @@ internal static class SkyEntry
         while (_warmAt < _arts.Count)
         {
             var (name, ppu, ext) = _arts[_warmAt];
-            if (!PackedArt.Done(ButtonIcons.Res("MapArt", name, ext))) return;
+            if (!PackedArt.Done(ButtonIcons.Res("MapArt", name, ext))) return false;
             ButtonIcons.Warm("MapArt", name, ppu, FxMath.V2(0f, 0f), ext);
             _warmAt++;
-            if (System.Diagnostics.Stopwatch.GetTimestamp() >= until) return;
+            if (System.Diagnostics.Stopwatch.GetTimestamp() >= until) return _warmAt >= _arts.Count;
         }
+        return true;
+    }
+
+    internal static bool Showing; // 試合の外で船の絵だけを見せる用意をしている間 (用意した絵を捨てない)
+
+    // 見せる側が用意した絵を使い切った・やめた
+    internal static void EndWarm()
+    {
+        Showing = false;
+        if (Counting(Vanilla.StartManager)) return; // 次の試合のために用意している最中の絵は捨てない
+        _asked = _held = false;
+        _warmAt = 0;
+        ButtonIcons.DropWarm();
     }
 
     // フリープレイのダミーは元の船の部屋に立っているので、アドミンとカメラに映る所へ移す

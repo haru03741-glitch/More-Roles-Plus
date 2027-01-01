@@ -82,6 +82,20 @@ internal static class SkyVents
         ship.AllVents = all;
     }
 
+    // 絵だけの船 (リプレイ): 閉じた蓋だけを置く
+    internal static void ShowLids()
+    {
+        foreach (var r in Rows)
+        {
+            var set = Sheet(r.Art, 1f);
+            if (set == null) continue;
+            var go = new GameObject("SkyVent" + r.Id) { layer = 9 };
+            go.transform.SetParent(SkyOutside.For(r.Y > 6.5f ? "U" : r.Y > -36.7f ? "L" : "G").transform, false);
+            go.transform.localPosition = FxMath.V3(r.X, r.Y, Athanasios.FrontZ);
+            go.AddComponent<SpriteRenderer>().sprite = set[0];
+        }
+    }
+
     private static Sprite[] Sheet(string art, float scale)
     {
         if (Art.TryGetValue(art, out var set) && set[0]) return set;

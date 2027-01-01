@@ -210,6 +210,13 @@ internal static class SkyMap
         return x > 10.4f && (y > 25f || x > 27.2f) ? Spa : Town;
     }
 
+    // リプレイの地図: 頁ごとの絵の名前・1 単位の画素・左下の角 (世界の座標)
+    internal static void Sheets(List<(string Art, float Ppu, float X, float Y)> into)
+    {
+        if (All.Count == 0) Read();
+        foreach (var p in All) into.Add(("ath_map_" + p.Name, p.Ppu, p.X0, p.Y0 + (p.Floor == 'A' ? _upper : _lower)));
+    }
+
     // その点のある階の範囲 (世界の座標)。設計図が映す所
     internal static bool DeckAt(float wx, float wy, out float l, out float b, out float r, out float t)
     {

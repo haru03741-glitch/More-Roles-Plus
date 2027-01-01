@@ -2481,6 +2481,17 @@ Replay.MeetNoVote: no vote
 Replay.MeetSkip: skipped
 Replay.MeetExiled: ejected
 Replay.MeetChat: Meeting chat
+Replay.EvFight: {who} became the monster and attacked the ship
+Replay.EvSeat: {who} took the pilot seat
+Replay.EvSeatLeft: {who} left the pilot seat
+Replay.EvRepelled: The monster was driven off
+Replay.EvFightLost: The ship fell to the monster
+Replay.EvFightOver: The monster fight ended
+Replay.Fight: Monster fight
+Replay.Pilot: Pilot: {name}
+Replay.NoPilot: The pilot seat is empty
+Replay.Hiding: The ship is hiding
+Replay.Far: {n} m away
 
 # ── Bot meeting chat (BotChat) ──
 BotChat.FoundBody: Found {name}'s body in {room}

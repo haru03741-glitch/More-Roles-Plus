@@ -316,7 +316,7 @@ internal static class SkyBath
             if (p.X < -900f && u < 1f) continue; // 近くに出る所が無かった粒は、寿命まで休む
             if (!SkyClock.Back && (u >= 1f || FxMath.Abs(p.X - x) > SeeX * 1.6f || FxMath.Abs(p.Y - y) > SeeY * 1.8f)) { Birth(ref p, now); u = 0f; }
             float s = p.Size * (0.6f + 0.9f * u);
-            p.T.position = FxMath.V3(p.X + p.Drift * u * p.Life, p.Y + 0.3f + 1.5f * u, (p.Y - 0.4f) / 1000f);
+            p.T.localPosition = FxMath.V3(p.X + p.Drift * u * p.Life, p.Y + 0.3f + 1.5f * u, (p.Y - 0.4f) / 1000f);
             p.T.localScale = FxMath.V3(s * 1.5f, s, 1f);
             float a = 4f * u * (1f - u);
             p.Sr.color = new Color(0.95f, 0.99f, 1f, PuffAlpha * a);

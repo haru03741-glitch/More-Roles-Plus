@@ -57,6 +57,7 @@ internal static class Athanasios
 
     internal static bool On => _root && _ship && ShipStatus.Instance == _ship;
     internal static bool Kept => _root && _ship; // この船の試合か (演出で船を一時的に替えている間も)
+    private static bool _show;                   // 試合の外で、絵だけを見せている (リプレイ)
 
     // park = 温泉テーマパークだけを 1 つのマップとして使う (船とつながる口を閉じ、船の部屋は組まない)
     internal static bool Open(bool park = false, bool place = true)
@@ -100,6 +101,40 @@ internal static class Athanasios
         SkyOutside.Tick();
         return true;
     }
+
+    // 試合の外で、絵だけの船を parent の下に組む (リプレイ)。壁・影・音・機器・タスク・ベントの働きは無い
+    internal static bool OpenShow(Transform parent)
+    {
+        if (Kept) return false;
+        Close();
+        _show = true;
+        _root = new GameObject("MrpAthanasiosShow") { layer = ShipLayer };
+        SkyOutside.Begin(_root);
+        SkyClock.Show();
+        PrepareArts();
+        Read(null, false);
+        SkyOutside.BuildSky(_root, null);
+        PackedArt.Drop();
+        SkyBath.BuildSteam(New("Bath", ShipLayer), null);
+        SkyVents.ShowLids();
+        SkyGates.Begin(_root, null, true);
+        Floors.Clear();
+        _root.transform.SetParent(parent, false); // 絵は原点で組んであるので、組み終えてから置き場へ移す
+        return true;
+    }
+
+    // foot = 追っている人の足元・eye = カメラ (どちらも船の中の座標)・shut = 閉じている区画の組
+    internal static void TickShow(Vector2 foot, Vector2 eye, int shut, float dt)
+    {
+        if (!_show || !_root) return;
+        SkyClock.Tick(dt);
+        Houses(foot.x, foot.y, dt);
+        SkyBath.Tick(eye.x, eye.y);
+        SkyGates.Pose(shut, dt);
+        SkyOutside.See(eye.x, eye.y, SkyClock.Now);
+    }
+
+    internal static void CloseShow() { if (_show) Close(); }
 
     // 階のつなぎ目 (矢印の案内)
     private static void BuildWays()
@@ -155,6 +190,7 @@ internal static class Athanasios
         SkyOutside.Clear();
         _inside = _lastRoom = -1;
         _ship = null;
+        _show = false;
     }
 
     private static void Read(Material mat, bool park)
@@ -169,6 +205,7 @@ internal static class Athanasios
         while (r.ReadLine() is { } line)
         {
             var a = line.Split(' ');
+            if (_show && a[0] is not ("O" or "s" or "u" or "H" or "G" or "B" or "D" or "V" or "A" or "M" or "I" or "J")) continue; // 絵だけを使う
             switch (a[0])
             {
                 case "O": _upper = F(a[1]); _lower = F(a[2]); _artH = F(a[4]); break;
@@ -303,7 +340,7 @@ internal static class Athanasios
         var l = At(int.Parse(a[1], CultureInfo.InvariantCulture));
         l.X0 = F(a[9]); l.Y0 = F(a[10]); l.X1 = F(a[11]); l.Y1 = F(a[12]);
         l.Airy = a[14] == "1";
-        if (!l.Airy)
+        if (!l.Airy && !_show)
         {
             var far = New("Far" + a[1], ShadowLayer);
             l.Far[0] = Side(far, l.X0, l.Y0, l.X0, l.Y1);
@@ -316,7 +353,7 @@ internal static class Athanasios
         var go = New("Roof" + a[1], ShipLayer);
         go.transform.SetParent(SkyOutside.For(a[13]).transform, false);
         l.Roof = go.transform;
-        l.Roof.position = FxMath.V3(l.RoofX, l.RoofY, l.RoofZ);
+        l.Roof.localPosition = FxMath.V3(l.RoofX, l.RoofY, l.RoofZ);
         l.Art = go.AddComponent<SpriteRenderer>();
         l.Art.sprite = Sprite.Create(tex, new Rect(F(a[2]), F(a[3]), F(a[4]), F(a[5])), FxMath.V2(0.5f, 0f), _ppu);
         if (mat) l.Art.sharedMaterial = mat;
@@ -331,7 +368,7 @@ internal static class Athanasios
     }
 
     // 自分のいる所で、開ける屋根と効かせる影の線を選ぶ
-    private static void Houses(float x, float y)
+    private static void Houses(float x, float y, float dt)
     {
         int now = -1;
         for (int i = 0; i < Lots.Count; i++)
@@ -342,8 +379,8 @@ internal static class Athanasios
         }
         _inside = now;
         if (now >= 0 && !Lots[now].Airy) _lastRoom = now;
-        if (_lastRoom >= 0 && _lastRoom < Lots.Count) { var r = Lots[_lastRoom]; SkyDark.Room(r.X0, r.Y0, r.X1, r.Y1, 1f - r.Shown); } // 出た後も、屋根が閉じきるまでは中の灯りを残す
-        float step = Time.fixedDeltaTime / RoofSec;
+        if (!_show && _lastRoom >= 0 && _lastRoom < Lots.Count) { var r = Lots[_lastRoom]; SkyDark.Room(r.X0, r.Y0, r.X1, r.Y1, 1f - r.Shown); } // 出た後も、屋根が閉じきるまでは中の灯りを残す
+        float step = dt / RoofSec;
         for (int i = 0; i < Lots.Count; i++)
         {
             var l = Lots[i];
@@ -361,7 +398,7 @@ internal static class Athanasios
             float s = l.Shown * l.Shown * (3f - 2f * l.Shown);
             l.Art.enabled = s > 0f;
             l.Art.color = new Color(1f, 1f, 1f, s);
-            l.Roof.position = FxMath.V3(l.RoofX, l.RoofY + (1f - s) * RoofLift, l.RoofZ);
+            l.Roof.localPosition = FxMath.V3(l.RoofX, l.RoofY + (1f - s) * RoofLift, l.RoofZ);
         }
     }
 
@@ -410,6 +447,7 @@ internal static class Athanasios
         var sr = go.AddComponent<SpriteRenderer>();
         sr.sprite = sp;
         if (mat) sr.sharedMaterial = mat;
+        if (_show) return;
         SkyDevices.Seen(sr, F(a[6]), F(a[8]));
         SkyTasks.Seen(sr, F(a[6]), F(a[8]));
     }
@@ -421,6 +459,7 @@ internal static class Athanasios
         Terrain.Ground.OnSky(on);
         if (!on)
         {
+            if (_show && _root) return; // 絵だけの船は、開いた側 (リプレイ) が動かして片付ける
             // 演出で船を一時的に替えている間は、元の船と一緒に待つ (戻ったらそのまま続ける)
             if (Flight.ShipSwap.Active && _ship && _root)
             {
@@ -442,7 +481,7 @@ internal static class Athanasios
         if (!lp || Teleport.Pending) return;
         var foot = lp.GetTruePosition();
         bool climbing = SkyLadders.Eye(ref foot);
-        Houses(foot.x, foot.y);
+        Houses(foot.x, foot.y, Time.fixedDeltaTime);
         SkyBath.Tick(foot.x, foot.y);
         Terraces.Tick(foot.x, foot.y, _mat);
         SkyVents.Tick();

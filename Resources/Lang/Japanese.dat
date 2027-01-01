@@ -2481,6 +2481,17 @@ Replay.MeetNoVote: 投票なし
 Replay.MeetSkip: スキップ
 Replay.MeetExiled: 追放
 Replay.MeetChat: 会議のチャット
+Replay.EvFight: {who} が化物になり、船を襲い始めた
+Replay.EvSeat: {who} が操縦席に着いた
+Replay.EvSeatLeft: {who} が操縦席を離れた
+Replay.EvRepelled: 化物を退けた
+Replay.EvFightLost: 船が化物に敗れた
+Replay.EvFightOver: 化物との戦いが終わった
+Replay.Fight: 化物との戦い
+Replay.Pilot: 操縦: {name}
+Replay.NoPilot: 操縦席は空席
+Replay.Hiding: 船は身を隠している
+Replay.Far: 距離 {n} m
 
 # ── ボットの会議の発言 (BotChat) ──
 BotChat.FoundBody: {name}の死体が{room}にあった

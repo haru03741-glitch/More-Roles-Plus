@@ -23,10 +23,19 @@ internal static class SkyClock
         RewindPlayback.AddClock(root, Seek, End);
     }
 
-    // Athanasios.Tick から (FixedUpdate)
-    internal static void Tick()
+    // 試合の外で絵だけを見せる時 (時戻しには載せない)
+    internal static void Show()
     {
-        if (!Back) _now += Time.fixedDeltaTime;
+        _now = Start;
+        Back = false;
+    }
+
+    // Athanasios.Tick から (FixedUpdate)
+    internal static void Tick() => Tick(Time.fixedDeltaTime);
+
+    internal static void Tick(float dt)
+    {
+        if (!Back) _now += dt;
     }
 
     private static void Seek(long at)
