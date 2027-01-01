@@ -22,6 +22,7 @@ using UnityEngine;
 //   cosmeticorbit.mat … MRP/CosmeticOrbit (背中に浮かぶ輪の着せ替え: 頂点の値と時刻だけで回す)
 //   floordepth.mat … MRP/FloorDepth (床の上の厚みのある絵: 色に続けて画素ごとの奥行きを書き、人と前後させる)
 //   darkship.mat … MRP/DarkShip (停電した飛行船の灯り: 描き上がった絵に光の地図の色を掛ける)
+//   echoveil.mat … MRP/EchoVeil (時のこだまの間の画面: 外側から色が抜け、景色が二重にずれる)
 //   flighttoon.mat / flightbolt.mat / flightsky.mat / flightfx.mat … MRP/Flight* (3D の艦隊戦: 船のトゥーンと縁取り / 光弾 / 宇宙の背景 / 火花・炎・煙・塵)
 //   flightcity.mat / flightlamp.mat / flightnight.mat / flightcar.mat / flightcarglow.mat … 夜の街 (ビル・地面・塔 / 航空障害灯 / 夜空 / 車の立体 / 車の灯)
 //   noise_*.wav  … 壁を壊した音 (爆発・叩く・崩れる)。tools/make-break-sounds.py が先に書き出しておく
@@ -288,6 +289,18 @@ public static class MrpBundleBuilder
         AssetDatabase.DeleteAsset(darkShipPath);
         AssetDatabase.CreateAsset(new Material(darkShip) { name = "darkship" }, darkShipPath);
         Tag(darkShipPath);
+
+        Shader echoVeil = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/EchoVeil.shader");
+        if (echoVeil == null)
+        {
+            Debug.LogError("MrpBundleBuilder: EchoVeil shader not found");
+            EditorApplication.Exit(2);
+            return;
+        }
+        string echoVeilPath = Folder + "/echoveil.mat";
+        AssetDatabase.DeleteAsset(echoVeilPath);
+        AssetDatabase.CreateAsset(new Material(echoVeil) { name = "echoveil" }, echoVeilPath);
+        Tag(echoVeilPath);
 
         // 3D の艦隊戦: 船 (トゥーン + 縁取り)・光弾・宇宙の背景
         foreach (var (shaderName, matName) in new[] { ("FlightToon", "flighttoon"), ("FlightBolt", "flightbolt"), ("FlightSky", "flightsky"), ("FlightFx", "flightfx"), ("FlightCity", "flightcity"), ("FlightLamp", "flightlamp"), ("FlightNight", "flightnight"), ("FlightCar", "flightcar"), ("FlightCarGlow", "flightcarglow"), ("FlightMirage", "flightmirage"), ("FlightPost", "flightpost"), ("FlightSludge", "flightsludge"), ("FlightGate", "flightgate"), ("FlightGateCity", "flightgatecity"), ("MournPrint", "mournprint") })

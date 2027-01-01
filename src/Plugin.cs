@@ -111,6 +111,7 @@ public class Ticker : MonoBehaviour
         Roles.Neutral.SpectreMinigame.Tick,
         Maps.SkyChores.Tick,
         Maps.SkyValve.Tick,
+        Maps.SkyEchoVeil.Tick,
         Roles.Crew.Doppelganger.FrameTick,
         Roles.UchuKit.FrameTick,
         Roles.ArchitectDrone.FrameAll,

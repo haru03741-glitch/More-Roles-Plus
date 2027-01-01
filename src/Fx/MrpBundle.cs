@@ -28,6 +28,7 @@ internal static class MrpBundle
     private const string OrbitMatPath = "assets/generated/cosmeticorbit.mat";
     private const string FloorDepthMatPath = "assets/generated/floordepth.mat";
     private const string DarkShipMatPath = "assets/generated/darkship.mat";
+    private const string EchoVeilMatPath = "assets/generated/echoveil.mat";
     private static readonly string[] KatanaMatPaths = { "assets/generated/katanaplate.mat", "assets/generated/katanaframe.mat", "assets/generated/katanaflash.mat", "assets/generated/katanaattire.mat" };
 
     private static AssetBundle _bundle;
@@ -220,6 +221,26 @@ internal static class MrpBundle
         }
         catch (Exception e) { Plugin.Logger.LogError($"bundle darkship: {e}"); _darkShipFailed = true; }
     }
+    // 時のこだまの間の画面 (MRP/EchoVeil)
+    public static Material EchoVeilMaterial { get; private set; }
+    private static AssetBundleRequest _echoVeilReq;
+    private static bool _echoVeilFailed;
+
+    private static void TickEchoVeil()
+    {
+        try
+        {
+            _echoVeilReq ??= _bundle.LoadAssetAsync(EchoVeilMatPath, Il2CppInterop.Runtime.Il2CppType.Of<Material>());
+            if (!_echoVeilReq.isDone) return;
+            var mat = _echoVeilReq.asset ? _echoVeilReq.asset.TryCast<Material>() : null;
+            _echoVeilReq = null;
+            if (!mat) { Plugin.Logger.LogError($"bundle asset not found: {EchoVeilMatPath}"); _echoVeilFailed = true; return; }
+            mat.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            EchoVeilMaterial = mat;
+            Plugin.Logger.LogInfo($"bundle {mat.name}: shader={mat.shader.name} supported={mat.shader.isSupported}");
+        }
+        catch (Exception e) { Plugin.Logger.LogError($"bundle echoveil: {e}"); _echoVeilFailed = true; }
+    }
     // 3D の艦隊戦: 0 = 船 (トゥーン + 縁取り)・1 = 光弾・2 = 宇宙の背景・3 = 火花・炎・煙・塵・4〜6 = 夜の街 (ビル・灯・夜空)・7〜8 = 街の車 (立体・灯)・9 = 化物の姿の揺らぎ (船の材質に重ねる)・10 = 画面の仕上げ (光のにじみ・光の筋)
     public static readonly Material[] FlightMaterials = new Material[15];
     private static readonly string[] FlightMatPaths = { "assets/generated/flighttoon.mat", "assets/generated/flightbolt.mat", "assets/generated/flightsky.mat", "assets/generated/flightfx.mat", "assets/generated/flightcity.mat", "assets/generated/flightlamp.mat", "assets/generated/flightnight.mat", "assets/generated/flightcar.mat", "assets/generated/flightcarglow.mat", "assets/generated/flightmirage.mat", "assets/generated/flightpost.mat", "assets/generated/flightsludge.mat", "assets/generated/flightgate.mat", "assets/generated/flightgatecity.mat", "assets/generated/mournprint.mat" };
@@ -320,6 +341,7 @@ internal static class MrpBundle
             else if (!OrbitMaterial && !_orbitFailed) TickOrbit();
             else if (!FloorDepthMaterial && !_floorDepthFailed) TickFloorDepth();
             else if (!DarkShipMaterial && !_darkShipFailed) TickDarkShip();
+            else if (!EchoVeilMaterial && !_echoVeilFailed) TickEchoVeil();
             else if (_flightNext < FlightMatPaths.Length && !_flightFailed) TickFlight();
             if (_clipsLeft > 0) TickClips();
             if (_overgrowWanted && !_overgrowFailed && !OvergrowMaterials[2]) TickOvergrow();

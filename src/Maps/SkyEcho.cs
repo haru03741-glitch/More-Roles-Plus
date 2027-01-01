@@ -149,6 +149,7 @@ internal static class SkyEcho
         }
         PortKit.Notice(new Text("Sky.Echo.Start"));
         Hearing.Self("ath_kodama", 0.7f);
+        SkyEchoVeil.Begin(Length + FadeSec);
     }
 
     private static bool At(Trail t, int n) => n >= 0 && n < _count && n > _count - Keep && t.Seen[n % Keep];
@@ -301,6 +302,7 @@ internal static class SkyEcho
 
     private static void Stop()
     {
+        SkyEchoVeil.Stop();
         _t = -1f;
         foreach (var g in Ghosts) if (g.Go) UnityEngine.Object.Destroy(g.Go);
         Ghosts.Clear();
@@ -316,7 +318,7 @@ internal static class SkyEcho
 
     internal static string Describe()
     {
-        var sb = new System.Text.StringBuilder($"echo on={(On ? 1 : 0)} t={_t:0.0} ready={Ready:0.0} trails={Trails.Count} bodies={Ghosts.Count} started={Started} from={_from} count={_count}");
+        var sb = new System.Text.StringBuilder($"echo on={(On ? 1 : 0)} t={_t:0.0} ready={Ready:0.0} trails={Trails.Count} bodies={Ghosts.Count} started={Started} {SkyEchoVeil.Describe()} from={_from} count={_count}");
         foreach (var g in Ghosts) if (g.Go) { var p = g.Go.transform.position; sb.Append($" [{g.Id} a={g.Alpha:0.00} {p.x:0.00},{p.y:0.00}]"); foreach (var s in g.Scenes) sb.Append($"<{g.Id}:{_from - s.Ago}-{_from - s.Ago + s.Len}>"); }
         return sb.ToString();
     }
