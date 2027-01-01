@@ -167,6 +167,7 @@ internal static class SkyGears
         var halo = FxSprites.Rect(64, 64, FxSprites.Soft, "MrpGearHalo");
         foreach (var c in Cross)
         {
+            Leg(c.x, c.y);
             Poles.Add(Put("Crossing", "fumi0", c.x, c.y, (c.y + BodyLift) / 1000f, mat));
             var g = Put("CrossingGlow", "fumi0", c.x, c.y, (c.y + BodyLift) / 1000f - 0.00001f, mat);
             g.sprite = halo;
@@ -190,6 +191,8 @@ internal static class SkyGears
 
         // 湯の栓
         _chain = Put("Chain", "kusari0", _pull.x, _pull.y, (_pull.y + BodyLift) / 1000f, _lit ? _lit : mat);
+        Leg(_pull.x - ChainLeg, _pull.y);
+        Leg(_pull.x + ChainLeg, _pull.y);
         Make(Chain, FxMath.V2(_pull.x, _pull.y - 0.2f), _chain);
         var go = New("Bed");
         go.transform.position = FxMath.V3(_bedX, _bedY, 4.9898f); // 動く湯の絵のすぐ手前・足跡や波紋より奥
@@ -287,7 +290,22 @@ internal static class SkyGears
         return sr;
     }
 
-    private static void Arch(float x, float y, Material mat) => Put("Arch", "hashira", x, y, (y + BodyLift) / 1000f, mat);
+    private static void Arch(float x, float y, Material mat)
+    {
+        Put("Arch", "hashira", x, y, (y + BodyLift) / 1000f, mat);
+        Leg(x - ArchLeg, y);
+        Leg(x + ArchLeg, y);
+    }
+
+    private const float ArchLeg = 0.5f, ChainLeg = 0.35f, LegHalf = 0.1f, LegDeep = 0.2f;
+
+    // 床に立つ柱の足元 (人が通れない所)
+    private static void Leg(float x, float y)
+    {
+        var go = New("Leg");
+        go.transform.position = FxMath.V3(x, y, 0f);
+        go.AddComponent<EdgeCollider2D>().points = new Vector2[] { new(-LegHalf, 0f), new(LegHalf, 0f), new(LegHalf, LegDeep), new(-LegHalf, LegDeep), new(-LegHalf, 0f) };
+    }
 
     private static float RopeTop => _top.y - GateOff + PulleyUp;
     private static float RopeLow => _bottom.y + GateOff + PulleyUp;
@@ -306,7 +324,11 @@ internal static class SkyGears
             }
     }
 
-    private static void Post(float x, Material mat) => Put("Post", "eki", x, _back + 0.42f, (_back + 0.42f + BodyLift) / 1000f, mat);
+    private static void Post(float x, Material mat)
+    {
+        Put("Post", "eki", x, _back + 0.42f, (_back + 0.42f + BodyLift) / 1000f, mat);
+        Leg(x, _back + 0.42f);
+    }
 
     // 線路の y。光の柱の所だけ、なめらかに南へよける
     private static float Track(int lane, float x)

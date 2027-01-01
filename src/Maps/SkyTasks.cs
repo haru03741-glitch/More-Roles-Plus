@@ -88,7 +88,7 @@ internal static class SkyTasks
         for (int i = 0; i < all.Length; i++) all[i] = _was[i];
         Material glow = null; // そばへ寄ると縁が光る材質
         foreach (var c in all) if (c && c.Image && c.Image.sharedMaterial) { glow = c.Image.sharedMaterial; break; }
-        PlaceTools();
+        PlaceTools(root);
         int made = 0;
         foreach (var d in Desks)
         {
@@ -121,7 +121,7 @@ internal static class SkyTasks
     }
 
     // 仕事の道具を家具の上か脇に置く。同じ家具で同じ道具を使う仕事は 1 つを分け合う
-    private static void PlaceTools()
+    private static void PlaceTools(GameObject root)
     {
         _sheet = ButtonIcons.Decode("MapArt", "ath_shigotogu", 100f, FxMath.V2(0f, 0f));
         if (!_sheet) { Plugin.Logger.LogError("[SkyTasks] tool sheet missing"); return; }
@@ -145,8 +145,20 @@ internal static class SkyTasks
                 var sr = go.AddComponent<SpriteRenderer>();
                 sr.sprite = pic;
                 sr.sharedMaterial = s.Art.sharedMaterial;
+                if (s.Up <= 0f && s.Dx != 0f) Foot(root, s, at.R.width / ToolPpu * 0.5f);
                 put[(s.X, s.Foot, s.Tool)] = s.Art = sr;
             }
+    }
+
+    // 家具の脇の床に立つ道具の足元 (人が通れない所)。作業台の位置は線の外に残す
+    private static void Foot(GameObject root, Spot s, float half)
+    {
+        const float lo = 0.03f, depth = 0.2f;
+        half = FxMath.Min(half * 0.8f, 0.28f);
+        var go = new GameObject("SkyToolFoot") { layer = root.layer };
+        go.transform.SetParent(root.transform, false);
+        go.transform.position = FxMath.V3(s.X + s.Dx, s.Foot, 0f);
+        go.AddComponent<EdgeCollider2D>().points = new Vector2[] { new(-half, lo), new(half, lo), new(half, lo + depth), new(-half, lo + depth), new(-half, lo) };
     }
 
     private static int Find(Console[] all, Desk d)

@@ -27,6 +27,7 @@ internal static class SkyBell
 
     // 知らせ: 着せ替えた型 (隠した入れ物の中) と、いま出ている物
     private static MeetingCalledAnimation _model;
+    private static GameObject _root;
     private static float _wait = -1f; // 出てくるのを待つ終わりの時刻 (負 = 待っていない)
     private static GameObject _call;
     private static Transform _callBell, _callHand;
@@ -35,6 +36,7 @@ internal static class SkyBell
 
     internal static void Load(GameObject root, ShipStatus ship)
     {
+        _root = root;
         _sheet = ButtonIcons.Decode("MapArt", "ath_kane_men", Ppu, FxMath.V2(0f, 0f));
         _obi = ButtonIcons.Decode("MapArt", "ath_kane_obi", Ppu, FxMath.V2(0.5f, 0.5f));
         if (_obi) _obi.texture.wrapMode = TextureWrapMode.Repeat; // 帯は横に流れ続ける
@@ -65,6 +67,7 @@ internal static class SkyBell
         _gameBell = _gameMallet = _callBell = _callHand = null;
         _call = null;
         _model = null; // 船の入れ物ごと消える
+        _root = null;
         _struck = _wait = -1f;
     }
 
@@ -144,7 +147,7 @@ internal static class SkyBell
         var crew = a.playerParts ? a.playerParts.transform : null;
         var button = crew ? crew.Find("beforeVoting_emergencyButton") : null;
         var hand = crew ? crew.Find("Hand") : null;
-        if (!button || !hand) { Object.Destroy(box); return; } // 知らない作りの船では本編のまま出す
+        if (!button || !hand) { Plugin.Logger.LogWarning("[SkyBell] unknown call parts"); Object.Destroy(box); return; } // 知らない作りの船では本編のまま出す
         if (button.TryGetComponent<SpriteRenderer>(out var old)) old.enabled = false;
         int layer = crew.gameObject.layer;
         Piece(crew, "SkyCallRail", _rail, layer, 0.35f, -1.75f, -0.3f);
@@ -168,7 +171,21 @@ internal static class SkyBell
     internal static void Announce(ref MeetingCalledAnimation prefab)
     {
         var ship = ShipStatus.Instance;
-        if (!_model || !SkyMeeting.On || !ship || !prefab || !ship.EmergencyOverlay || prefab.Pointer != ship.EmergencyOverlay.Pointer) return;
+        if (!SkyMeeting.On)
+        {
+            if (_root) Plugin.Logger.LogWarning($"[SkyBell] call skipped ({SkyMeeting.Describe()} on={Athanasios.On})");
+            return;
+        }
+        if (!ship || !prefab || _model && prefab.Pointer == _model.Pointer) return;
+        if (ship.ReportOverlay && prefab.Pointer == ship.ReportOverlay.Pointer) return;
+        if (!_model)
+        {
+            Plugin.Logger.LogWarning($"[SkyBell] call model lost (sheet={(bool)_sheet} root={(bool)_root} overlay={(bool)ship.EmergencyOverlay})");
+            if (!_root) return;
+            if (!_sheet) Load(_root, ship);
+            else Model(_root, ship);
+            if (!_model) return;
+        }
         prefab = _model;
         _wait = Time.unscaledTime + 10f; // 前の演出 (キルなど) が終わってから出る
         Rung++;

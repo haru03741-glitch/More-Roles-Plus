@@ -20,7 +20,7 @@ internal static class SkyExile
     internal static void Begin(GameObject root, ShipStatus ship)
     {
         var src = ship.ExileCutscenePrefab;
-        if (!src || !src.TryCast<SkeldExileController>()) return; // 知らない作りの船では本編のまま出す
+        if (!src || !src.TryCast<SkeldExileController>()) { Plugin.Logger.LogWarning("[SkyExile] unknown exile prefab"); return; } // 知らない作りの船では本編のまま出す
         _art = ButtonIcons.Decode("MapArt", "ath_tsuihou", ArtH / ViewH, FxMath.V2(0.5f, 0.5f), "jpg", true);
         if (!_art) return;
         // 隠した入れ物の中へ複製して替えておく。会議の終わりに、本編がこれを元に画面を作る
@@ -30,7 +30,7 @@ internal static class SkyExile
         var a = Object.Instantiate(src, box.transform);
         var full = a.transform.Find("Fullscreen");
         var stars = a.transform.Find("Stars");
-        if (!full || !full.TryGetComponent<SpriteRenderer>(out var black)) { Object.Destroy(box); Drop(); return; }
+        if (!full || !full.TryGetComponent<SpriteRenderer>(out var black)) { Plugin.Logger.LogWarning("[SkyExile] unknown exile parts"); Object.Destroy(box); Drop(); return; }
         if (stars) stars.gameObject.SetActive(false);
         var go = new GameObject("SkyExileBack") { layer = full.gameObject.layer };
         go.transform.SetParent(a.transform, false);
