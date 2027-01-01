@@ -139,7 +139,7 @@ internal static class Rescue
     private static string Refuse(PlayerControl user, PlayerControl target)
     {
         if (!user || !target || user == target) return "who";
-        if (MeetingHud.Instance || ExileController.Instance || !ShipStatus.Instance) return "not now";
+        if (MeetingHud.Instance || ExileController.Instance || TimeRewind.Playing || !ShipStatus.Instance) return "not now";
         if (user.Data == null || user.Data.IsDead || user.inVent || Dying(user.PlayerId) || Hauling(user.PlayerId)) return "user";
         if (target.Data == null || target.Data.IsDead || !Dying(target.PlayerId)) return "not dying";
         if (PortKit.InHands(target)) return "carried";

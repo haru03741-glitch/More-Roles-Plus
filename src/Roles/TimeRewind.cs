@@ -827,6 +827,9 @@ internal static class TimeRewind
             Finish();
             return;
         }
+        // 合図の時に別の物 (はしご・お揚げの皿) が止めていた体は、それが逆再生の間に終わると動けるようになる。ここで止め直し、戻し終わりに放す
+        var lp = PlayerControl.LocalPlayer;
+        if (lp && lp.moveable) { lp.moveable = false; _froze = true; }
         if (_playSlot < 0) return;
         float u = (now - _playStart) / (float)(_playEnd - _playStart);
         u = RewindClock.World(u);

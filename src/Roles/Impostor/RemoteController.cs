@@ -297,7 +297,7 @@ public sealed class RemoteController : RoleBase
     internal static bool HandleUse(UseButton b)
     {
         if (!LocalOperation(out var rc, out var t)) return false;
-        if (!b || !b.isActiveAndEnabled || b.isCoolingDown || b.currentTarget == null) return true;
+        if (TimeRewind.Playing || !b || !b.isActiveAndEnabled || b.isCoolingDown || b.currentTarget == null) return true;
         if (t.inVent) return true;
         var target = b.currentTarget;
         var door = target.TryCast<DoorConsole>();
@@ -328,7 +328,7 @@ public sealed class RemoteController : RoleBase
     internal static bool HandleVent(VentButton b)
     {
         if (!LocalOperation(out var rc, out var t)) return false;
-        if (!b || !b.isActiveAndEnabled || b.isCoolingDown) return true;
+        if (TimeRewind.Playing || !b || !b.isActiveAndEnabled || b.isCoolingDown) return true;
         if (t.inVent)
         {
             int id = rc._ventId >= 0 ? rc._ventId : TimeRewind.VentOf(t);
@@ -388,7 +388,7 @@ public sealed class RemoteController : RoleBase
     // 操作されている人の体で使う (その人の端末・ダミーならホストで)。結果は本編の電文で全員に同じに見える
     private static void DoUse(PlayerControl t, (byte kind, int id, float x, float y) m)
     {
-        if (!PortKit.Alive(t) || !t.MyPhysics || MeetingHud.Instance || ExileController.Instance) return;
+        if (!PortKit.Alive(t) || !t.MyPhysics || MeetingHud.Instance || ExileController.Instance || TimeRewind.Playing) return;
         var ship = ShipStatus.Instance;
         if (!ship) return;
         switch (m.kind)

@@ -444,6 +444,7 @@ internal sealed class ModButton
     // 押された (待ち時間中・押せない時は何もしない)
     private void Click()
     {
+        if (TimeRewind.Playing) return; // 時が戻っている間は誰も動けない (動けるかを見ない能力もここで止める)
         if (_effect > 0f && _cancellable) { if (_canCancel == null || _canCancel()) CancelEffect(true); return; }
         if (_left > 0f || _effect > 0f || !_usable || _locked || _holding) return;
         bool used;
