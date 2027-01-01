@@ -63,7 +63,7 @@ internal static class BotRound
             _blocked = false;
             Begin(bots);
         }
-        if (SpawnAt.Count == 0) return;
+        if (SpawnAt.Count == 0 || !RandomSpawn.SkyReady) return; // アサナシオス号は、開く区画が決まってから
         float now = Time.time;
         Due.Clear();
         foreach (var (id, at) in SpawnAt)

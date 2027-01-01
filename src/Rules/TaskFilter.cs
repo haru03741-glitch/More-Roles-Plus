@@ -55,6 +55,15 @@ public static class TaskFilter
             TaskTypes.FixAntenna, TaskTypes.FixWiring, TaskTypes.LiftWeights, TaskTypes.MonitorMushroom, TaskTypes.PlayVideogame,
             TaskTypes.RecordTemperature, TaskTypes.TestFrisbee, TaskTypes.TuneRadio,
         }),
+        // アサナシオス号はスケルドと同じ種類を配る (切る物は別に選べる)
+        (MapRules.Sky, "Sky", new[]
+        {
+            TaskTypes.FixWiring, TaskTypes.SwipeCard,
+            TaskTypes.AlignEngineOutput, TaskTypes.ClearAsteroids, TaskTypes.EmptyGarbage, TaskTypes.FuelEngines, TaskTypes.InspectSample,
+            TaskTypes.StartReactor, TaskTypes.SubmitScan, TaskTypes.UploadData,
+            TaskTypes.CalibrateDistributor, TaskTypes.ChartCourse, TaskTypes.CleanO2Filter, TaskTypes.DivertPower, TaskTypes.EmptyChute,
+            TaskTypes.PrimeShields, TaskTypes.StabilizeSteering, TaskTypes.UnlockManifolds, TaskTypes.VentCleaning,
+        }),
     };
 
     // マップの項目 (ON で、そのマップのタスクの行が開く) と、その後ろにそのマップのタスクの項目 (ON = 出さない)
@@ -109,7 +118,7 @@ internal static class TaskFilterPatch
     public static void Prefix([HarmonyArgument(4)] Il2CppSystem.Collections.Generic.List<NormalPlayerTask> unusedTasks)
     {
         if (unusedTasks == null || !AmongUsClient.Instance.AmHost || !GameModeSwitch.IsNormal || !TaskFilter.AnyOn()) return;
-        int mapId = MapRules.MapId;
+        int mapId = MapRules.Key;
         var keep = new List<NormalPlayerTask>();
         int removed = 0;
         for (int i = 0; i < unusedTasks.Count; i++)

@@ -398,6 +398,22 @@ internal static class SkyMap
         }
     }
 
+    // 湧く所: 今開いている部屋の真ん中に近い床 (部屋ごとに 1 つ・湯船の中は除く)
+    internal static Vector2[] Spots()
+    {
+        var at = new List<Vector2>();
+        foreach (var r in Rooms)
+        {
+            if (r.Title) continue;
+            float dy = r.Floor == 'A' ? _upper : _lower;
+            if (!Terrain.Ground.NearestFloor((r.X0 + r.X1) * 0.5f, (r.Y0 + r.Y1) * 0.5f + dy, 2.5f, 0.35f, out var p) || SkyGates.Shut(p.x, p.y) || SkyBath.Depth(p) > 0f) continue;
+            bool near = false;
+            foreach (var q in at) if ((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y) < 4f) { near = true; break; }
+            if (!near) at.Add(p);
+        }
+        return at.ToArray();
+    }
+
     // その点の部屋の名前 (部屋の外なら一番近い部屋)
     internal static string PlaceName(float x, float y)
     {

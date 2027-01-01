@@ -34,6 +34,11 @@ public static class Devices
     public static readonly BoolOpt FungleCamera = Item("Devices.Camera", Fungle);
     public static readonly BoolOpt FungleVitals = Item("Devices.Vitals", Fungle);
 
+    public static readonly BoolOpt Sky = Map("Devices.Sky");
+    public static readonly BoolOpt SkyAdmin = Item("Devices.Admin", Sky);
+    public static readonly BoolOpt SkyCamera = Item("Devices.Camera", Sky);
+    public static readonly BoolOpt SkyVitals = Item("Devices.Vitals", Sky);
+
     // 例外 (この人たちは使える)
     public static readonly BoolOpt Exceptions = new("Devices.Exceptions", false) { OffTab = true };
     public static readonly BoolOpt ExceptImpostors = Item("Devices.ExceptImpostors", Exceptions);
@@ -48,6 +53,7 @@ public static class Devices
         Polus, PolusAdmin, PolusCamera, PolusVitals,
         Airship, AirshipCockpitAdmin, AirshipRecordsAdmin, AirshipCamera, AirshipVitals,
         Fungle, FungleCamera, FungleVitals,
+        Sky, SkyAdmin, SkyCamera, SkyVitals,
         Exceptions, ExceptImpostors, ExceptNeutrals, ExceptCrew, ExceptAfterDeath,
     };
     private static Opt[] _rows;
@@ -69,7 +75,7 @@ public static class Devices
         _exemptAt = 0;
         var ship = ShipStatus.Instance;
         if (!ship || !GameModeSwitch.IsNormal) return;
-        int map = MapRules.MapId;
+        int map = MapRules.Key;
         foreach (var c in Object.FindObjectsOfType<MapConsole>())
             if (c && IsOff(map, Kind.Admin, c.name)) Off.Add(c.Pointer);
         foreach (var c in Object.FindObjectsOfType<SystemConsole>())
@@ -99,6 +105,7 @@ public static class Devices
             _ => false,
         },
         5 => Fungle && kind switch { Kind.Camera => FungleCamera, Kind.Vitals => FungleVitals, _ => false },
+        MapRules.Sky => Sky && kind switch { Kind.Admin => SkyAdmin, Kind.Camera => SkyCamera, Kind.Vitals => SkyVitals, _ => false },
         _ => false,
     };
 

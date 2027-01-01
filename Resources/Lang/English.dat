@@ -1193,14 +1193,17 @@ MapRules.MiraChance: MIRA HQ chance
 MapRules.PolusChance: Polus chance
 MapRules.AirshipChance: The Airship chance
 MapRules.FungleChance: The Fungle chance
+MapRules.SkyChance: Athanasios chance
 MapRules.AirshipMinPlayers: Min players for The Airship (0 = any)
 MapRules.FungleMinPlayers: Min players for The Fungle (0 = any)
+MapRules.SkyMinPlayers: Min players for Athanasios (0 = any)
 MapRules.MapSpeed: Player speed per map
 MapRules.SkeldSpeed: The Skeld player speed
 MapRules.MiraSpeed: MIRA HQ player speed
 MapRules.PolusSpeed: Polus player speed
 MapRules.AirshipSpeed: The Airship player speed
 MapRules.FungleSpeed: The Fungle player speed
+MapRules.SkySpeed: Athanasios player speed
 MapRules.RandomSpawn: Random spawn
 MapRules.AirshipAllRooms: The Airship: pick from every room
 MapRules.SelectSpawn: Spawn picker screen (all maps)
@@ -1208,6 +1211,7 @@ MapRules.ExtraKillCooldown: Extra kill cooldown per map
 MapRules.PolusKillCooldown: Extra on Polus
 MapRules.AirshipKillCooldown: Extra on The Airship
 MapRules.FungleKillCooldown: Extra on The Fungle
+MapRules.SkyKillCooldown: Extra on Athanasios
 MapRules.Decon: Change decontamination time
 MapRules.MiraDeconTime: MIRA HQ decontamination time
 MapRules.MiraDeconDoorTime: MIRA HQ decon door open time
@@ -1235,12 +1239,14 @@ TaskFilter.Mira: Remove tasks on MIRA HQ
 TaskFilter.Polus: Remove tasks on Polus
 TaskFilter.Airship: Remove tasks on The Airship
 TaskFilter.Fungle: Remove tasks on The Fungle
+TaskFilter.Sky: Remove tasks on Athanasios
 Devices.Title: Disable devices
 Devices.Skeld: Disable devices on The Skeld
 Devices.Mira: Disable devices on MIRA HQ
 Devices.Polus: Disable devices on Polus
 Devices.Airship: Disable devices on The Airship
 Devices.Fungle: Disable devices on The Fungle
+Devices.Sky: Disable devices on Athanasios
 Devices.Admin: Admin
 Devices.Camera: Cameras
 Devices.Vitals: Vitals

@@ -15,6 +15,10 @@ internal static class MapPick
     private static int _savedMap = -1;
     private static float _savedSpeed = -1f;
 
+    // 抽選で、次の (今の) 試合がアサナシオス号になった。ホストが数えの始まりに決め、設定の同期に添えて全員へ配る (OptionSync)。
+    // 設定の項目にはしない (保存・プリセット・設定コードに混ざらないように)
+    internal static bool Sky;
+
     private static IGameOptions Options => GameOptionsManager.Instance?.CurrentGameOptions;
 
     internal static void OnBegin()
@@ -23,19 +27,22 @@ internal static class MapPick
         var opts = Options;
         // かくれんぼの設定画面には MRP の行を出さない。隠れた設定でマップと速さが変わらないようにする
         if (!client || !client.AmHost || opts == null || !MoreRolesPlus.Options.GameModeSwitch.IsNormal) return;
+        Sky = false;
         bool changed = false;
         if (MapRules.RandomMap)
         {
             int map = Pick(TeamSizes.PlayerCount());
+            Plugin.Logger.LogInfo($"map rules: random map => {map}");
+            Sky = map == MapRules.Sky;
+            if (map == MapRules.Sky) map = 0;
             if (map >= 0 && map != opts.MapId)
             {
                 if (_savedMap < 0) _savedMap = opts.MapId;
                 opts.SetByte(ByteOptionNames.MapId, (byte)map);
                 changed = true;
             }
-            Plugin.Logger.LogInfo($"map rules: random map => {map}");
         }
-        if (MapRules.MapSpeed && MapRules.SpeedOf(opts.MapId) is { } speed)
+        if (MapRules.MapSpeed && MapRules.SpeedOf(MapRules.Key) is { } speed)
         {
             float now = opts.GetFloat(FloatOptionNames.PlayerSpeedMod);
             if (Math.Abs(now - speed) > 0.001f)
@@ -84,6 +91,7 @@ internal static class MapPick
 
     internal static void Forget()
     {
+        Sky = false;
         _savedMap = -1;
         _savedSpeed = -1f;
     }
@@ -93,7 +101,10 @@ internal static class MapPick
     {
         var client = AmongUsClient.Instance;
         var opts = Options;
+        bool sky = Sky;
+        Sky = false; // 客も、次のロビーに入った時に自分で下ろす
         if (!client || !client.AmHost || opts == null) { _savedMap = -1; _savedSpeed = -1f; return; }
+        if (sky) Net.OptionSync.SendAll(); // 数えを取りやめた時は、客へも知らせる
         bool changed = false;
         if (_savedMap >= 0)
         {

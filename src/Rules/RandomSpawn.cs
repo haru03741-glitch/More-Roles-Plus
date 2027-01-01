@@ -14,7 +14,7 @@ internal static class RandomSpawn
     private static readonly System.Random Rng = new();
 
     // かくれんぼの設定画面には MRP の行を出さないので、通常の試合で入れたままの設定を効かせない
-    private static bool On => MapRules.RandomSpawn && !Maps.SkyEntry.Wanted && Options.GameModeSwitch.IsNormal;
+    private static bool On => MapRules.RandomSpawn && Options.GameModeSwitch.IsNormal;
 
     // 部屋の真ん中あたりの床 (本編の向きの座標)
     private static readonly Vector2[] Skeld =
@@ -61,12 +61,14 @@ internal static class RandomSpawn
         2 => Polus,
         4 => Airship,
         5 => Fungle,
+        MapRules.Sky => Maps.Athanasios.On ? Maps.SkyMap.Spots() : null, // 木戸の向こうは入らない
         _ => null,
     };
 
     // 本編の向きの座標を今の船の座標へ。dlekS は Skeld を左右に返した船・MRP の反転はさらに左右に返す
     internal static Vector2 ToShip(int map, Vector2 p)
     {
+        if (map == MapRules.Sky) return p;
         bool flip = (map == 3) != MapFlip.Flipped;
         return new Vector2(flip ? -p.x : p.x, p.y);
     }
@@ -77,9 +79,9 @@ internal static class RandomSpawn
         if (!On || (SelectSpawn.Active && !force)) return; // 選ぶ画面を出す時はそちらで
         var lp = PlayerControl.LocalPlayer;
         if (!lp || lp.Data == null || lp.Data.IsDead || !ShipStatus.Instance) return;
-        int map = MapRules.MapId;
+        int map = MapRules.Key;
         var spots = SpotsFor(map);
-        if (spots == null) return;
+        if (spots == null || spots.Length == 0) return;
         int n = map == 4 && !MapRules.AirshipAllRooms ? AirshipVanillaSpots : spots.Length;
         var to = ToShip(map, spots[Rng.Next(n)]);
         // 湧く点に台・瓦礫・立てた壁が残っていたら、近くの空いた所へ
@@ -101,10 +103,10 @@ internal static class RandomSpawn
     {
         at = default;
         // 化物との戦いの間の会議の後は湧き直さず、会議の席から続ける (船を替えた試合では、元のマップの湧き場所は船の外になる)
-        if (Flight.Battle.Active || Maps.SkyEntry.Wanted) return false; // アサナシオス号は円卓の周りから始める
-        int map = MapRules.MapId;
+        if (Flight.Battle.Active) return false;
+        int map = MapRules.Key;
         var spots = SpotsFor(map);
-        if (spots == null || (map != 4 && !On && !(MapRules.SelectSpawn && Options.GameModeSwitch.IsNormal))) return false;
+        if (spots == null || spots.Length == 0 || (map != 4 && !On && !(MapRules.SelectSpawn && Options.GameModeSwitch.IsNormal))) return false;
         int n = map == 4 && !(On && MapRules.AirshipAllRooms) ? AirshipVanillaSpots : spots.Length;
         at = ToShip(map, spots[Rng.Next(n)]);
         return true;
@@ -114,20 +116,26 @@ internal static class RandomSpawn
 
     private static int _shipGen = -1;
 
+    // アサナシオス号は、船が組まれてこの回に開く区画が決まるまで待つ (先に飛ぶと、閉じる所へ出ることがある)
+    internal static bool SkyReady => !Maps.SkyEntry.Wanted || Maps.Athanasios.On && Maps.SkyGates.Settled;
+    private static bool _skyLater;
+
     internal static void Tick()
     {
+        if (_skyLater && (!ShipStatus.Instance || SkyReady)) { _skyLater = false; Go("meeting"); }
         if (!On || _shipGen == Terrain.GameClock.ShipGen || !Terrain.GameClock.ShipAlive || !ShipStatus.Instance) return;
         if (MapRules.MapId == 4) { _shipGen = Terrain.GameClock.ShipGen; return; } // Airship は湧き場所選びの後
         // イントロが終わって動けるようになってから
         var lp = PlayerControl.LocalPlayer;
-        if (IntroCutscene.Instance || !lp || !lp.CanMove) return;
+        if (IntroCutscene.Instance || !lp || !lp.CanMove || !SkyReady) return;
         _shipGen = Terrain.GameClock.ShipGen;
         Go("start");
     }
 
     internal static void AfterMeeting()
     {
-        if (MapRules.MapId != 4) Go("meeting");
+        if (Maps.SkyEntry.Wanted) _skyLater = On;
+        else if (MapRules.MapId != 4) Go("meeting");
     }
 
     // ---- Airship: 湧き場所選びが閉じて動けるようになった後 ----

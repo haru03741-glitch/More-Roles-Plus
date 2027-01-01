@@ -14,7 +14,7 @@ internal static class RulesHooks
     {
         _meeting = false;
         Net.SlowStart.Drop(); // 船が出たので、先に読み込んだ分は手放す (選ぶ画面などが同じ船を読み込む前に)
-        MapRules.ShipMap = MapRules.MapId;
+        MapRules.ShipMap = MapRules.Key;
         Run("devices", Devices.OnShipStart);
         Run("sabotage rules", SabotageRules.OnShipStart);
         Run("map gimmicks", MapGimmicks.OnShipStart);
