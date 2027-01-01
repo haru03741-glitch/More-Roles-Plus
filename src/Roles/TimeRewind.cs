@@ -109,6 +109,11 @@ internal static class TimeRewind
         r => new Go(r.ReadUInt16(), r.ReadPackedInt32(), ReadIds(r), ReadIds(r)),
         (_, g) => Apply(g));
 
+    // ホストが戻し終えた (ホスト → 全員・戻し終わりの処理で配る物より先に出す)。この後に届くホストの知らせは、戻した後の出来事。
+    // 回線の揺れでまだ逆再生の途中の端末は、ここで戻し終えてから受ける (続けると、役職替えなどの新しい出来事まで取り消してしまう)
+    private static readonly RemoteCall<byte> DoneCall = new("TimeRewind.Done", Route.HostToAll,
+        (w, v) => w.Write(v), r => r.ReadByte(), (_, _) => { if (_playing) Finish(); });
+
     private static void WriteIds(MessageWriter w, byte[] ids)
     {
         w.Write((byte)ids.Length);
@@ -816,7 +821,12 @@ internal static class TimeRewind
 
     private static void PlayStepCore(long now)
     {
-        if (now >= _playEnd || MeetingHud.Instance || !Terrain.GameClock.ShipAlive) { Finish(); return; }
+        if (now >= _playEnd || MeetingHud.Instance || !Terrain.GameClock.ShipAlive)
+        {
+            if (AmongUsClient.Instance.AmHost && !MeetingHud.Instance && Terrain.GameClock.ShipAlive) DoneCall.Send(0);
+            Finish();
+            return;
+        }
         if (_playSlot < 0) return;
         float u = (now - _playStart) / (float)(_playEnd - _playStart);
         u = RewindClock.World(u);
