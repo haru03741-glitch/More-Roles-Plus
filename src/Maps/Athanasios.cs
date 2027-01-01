@@ -481,6 +481,8 @@ internal static class Athanasios
         if (!lp || Teleport.Pending) return;
         var foot = lp.GetTruePosition();
         bool climbing = SkyLadders.Eye(ref foot);
+        var body = foot;
+        var other = Watched(lp, ref foot); // ここから foot は、画面が追っている物の足元
         Houses(foot.x, foot.y, Time.fixedDeltaTime);
         SkyBath.Tick(foot.x, foot.y);
         Terraces.Tick(foot.x, foot.y, _mat);
@@ -488,16 +490,46 @@ internal static class Athanasios
         bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
         SkyDark.Tick(_inside >= 0 && !Lots[_inside].Airy, up);
         SkySound.Tick(_inside >= 0 && !Lots[_inside].Airy, !up, up && foot.x > SpaX && (foot.y > SpaY || foot.x > SpaX2));
-        if (climbing) return;
+        float dy;
+        if (!climbing && Crossing(body, out dy)) { Shift(0f, dy); Crossings++; }
+        if (other && other.GetComponent<Roles.Crew.DroneTarget>() && Crossing(foot, out dy))
+        {
+            var q = other.position;
+            other.position = FxMath.V3(q.x, q.y + dy, q.z); // 操縦しているドローンも階段を越える (次の回で画面も移る)
+        }
+    }
+
+    private const float DroneFoot = 0.2f; // ドローンの当たりの円の中心 (Ubiquitous)。上り下りのどちらでも、奥の壁に止められる前に線へ届く
+
+    // 画面が自分以外を追っている時 (遠隔操作・ドローン・死んだ後の観戦) の、追っている物とその足元。自分を追っていれば null
+    private static Transform Watched(PlayerControl lp, ref Vector2 foot)
+    {
+        var hud = Vanilla.Hud;
+        var cam = hud ? hud.PlayerCam : null;
+        var target = cam ? cam.Target : null;
+        if (!target || target.Pointer == lp.Pointer) return null;
+        var tr = target.transform;
+        var pc = target.TryCast<PlayerControl>();
+        Vector3 at = tr.position;
+        foot = pc ? pc.GetTruePosition() : FxMath.V2(at.x, at.y - DroneFoot);
+        var c = cam.centerPosition;
+        if (SkyOutside.Apart(c.y, at.y)) MoveCamera(at.x - c.x, at.y - c.y); // 別の階へ移った: 階の間の何も無い所を通らせない
+        return tr;
+    }
+
+    // その足元が階のつなぎ目の線を越えたか。dy = 向こう側の階へずらす量
+    private static bool Crossing(Vector2 foot, out float dy)
+    {
+        dy = 0f;
+        bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
         foreach (var s in Seams)
         {
             if (foot.x < s.X0 - 0.1f || foot.x > s.X1 + 0.1f) continue;
             float into = foot.y - s.From, back = s.To - foot.y;
             bool enter = into > 0f && into < 1f;
             if (!enter && !(back > 0f && back < 1f)) continue;
-            Shift(0f, enter ? s.To - s.From : s.From - s.To);
-            Crossings++;
-            return;
+            dy = enter ? s.To - s.From : s.From - s.To;
+            return true;
         }
         float x = foot.x, y = foot.y - (up ? _upper : _lower);
         foreach (var s in Stairs)
@@ -505,13 +537,11 @@ internal static class Athanasios
             float across = s.AlongX ? y : x, along = s.AlongX ? x : y;
             if (across < s.Lo - 0.1f || across > s.Hi + 0.1f) continue;
             float d = s.AlongX ? s.At - along : along - s.At; // 正 = 下の階の側
-            if (up ? d > 0f && d < 1f : d < 0f && d > -1f)
-            {
-                Shift(0f, up ? _lower - _upper : _upper - _lower);
-                Crossings++;
-                return;
-            }
+            if (!(up ? d > 0f && d < 1f : d < 0f && d > -1f)) continue;
+            dy = up ? _lower - _upper : _upper - _lower;
+            return true;
         }
+        return false;
     }
 
     // 自分の足元をその点へ (体とカメラを一緒に動かす)
