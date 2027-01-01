@@ -11,7 +11,7 @@ namespace MoreRolesPlus.Native;
 // 読めない時は mod ごと起動しない (Plugin.Load が最初に Loaded を見る)
 internal static unsafe class MrpNative
 {
-    internal const int Abi = 56;
+    internal const int Abi = 57;
 #if ANDROID
     private const string FileName = "libmrpnative.so";
 #else
@@ -88,10 +88,22 @@ internal static unsafe class MrpNative
     internal static delegate* unmanaged[Cdecl]<char*, int, int, int, int, int, int, void*> RecStart;
     internal static delegate* unmanaged[Cdecl]<void*, void*, int, void> RecTexture;
     internal static delegate* unmanaged[Cdecl]<void*> RecRenderEvent;
-    internal static delegate* unmanaged[Cdecl]<void*, short*, int, void> RecAudio;
+    internal static delegate* unmanaged[Cdecl]<void*, float*, int, int, double*, void> RecAudio; // 音 (小数・本数ぶん交互)・長さ・本数・左の 2 乗の和を足す先
     internal static delegate* unmanaged[Cdecl]<void*, int*, void> RecInfo;
     internal static delegate* unmanaged[Cdecl]<void*, byte*, int, int> RecPeek;
     internal static delegate* unmanaged[Cdecl]<void*, int, int> RecStop;
+    // 試合のリプレイの控え (match_replay.cpp)
+    internal static delegate* unmanaged[Cdecl]<void*> MrNew;
+    internal static delegate* unmanaged[Cdecl]<void*, void> MrFree;
+    internal static delegate* unmanaged[Cdecl]<void*, float, int, int, int, int, float*, byte*, int> MrAdd; // 時刻・舞台・印・閉じた区画・人数・位置・状態
+    internal static delegate* unmanaged[Cdecl]<void*, float> MrDuration;
+    internal static delegate* unmanaged[Cdecl]<void*, float, int, float*, byte*, int*, int> MrAt;
+    internal static delegate* unmanaged[Cdecl]<void*, float, int, byte*, void> MrFlags;
+    internal static delegate* unmanaged[Cdecl]<void*, float, float> MrMeetEnd;
+    internal static delegate* unmanaged[Cdecl]<void*, int, float*, int> MrArea;
+    internal static delegate* unmanaged[Cdecl]<void*, float, float*, void> MrFightAdd;
+    internal static delegate* unmanaged[Cdecl]<void*, float, float*, int> MrFightAt;
+    internal static delegate* unmanaged[Cdecl]<byte*, int, int, void> MrPaint;
     // 床の地図を船の絵から決める (入出力は床マスクと同じ詰めたビット)
     internal static delegate* unmanaged[Cdecl]<int, int, double, byte*, byte*, byte*, byte*, byte*, byte*, byte*, byte*, int> FloorDecide;
     internal static delegate* unmanaged[Cdecl]<byte*, int, int, int, int, int, int, byte*, byte*, void> FloorChunkBits;
@@ -273,10 +285,21 @@ internal static unsafe class MrpNative
         RecStart = (delegate* unmanaged[Cdecl]<char*, int, int, int, int, int, int, void*>)NativeLibrary.GetExport(_lib, "mrp_rec_start");
         RecTexture = (delegate* unmanaged[Cdecl]<void*, void*, int, void>)NativeLibrary.GetExport(_lib, "mrp_rec_texture");
         RecRenderEvent = (delegate* unmanaged[Cdecl]<void*>)NativeLibrary.GetExport(_lib, "mrp_rec_render_event");
-        RecAudio = (delegate* unmanaged[Cdecl]<void*, short*, int, void>)NativeLibrary.GetExport(_lib, "mrp_rec_audio");
+        RecAudio = (delegate* unmanaged[Cdecl]<void*, float*, int, int, double*, void>)NativeLibrary.GetExport(_lib, "mrp_rec_audio");
         RecInfo = (delegate* unmanaged[Cdecl]<void*, int*, void>)NativeLibrary.GetExport(_lib, "mrp_rec_info");
         RecPeek = (delegate* unmanaged[Cdecl]<void*, byte*, int, int>)NativeLibrary.GetExport(_lib, "mrp_rec_peek");
         RecStop = (delegate* unmanaged[Cdecl]<void*, int, int>)NativeLibrary.GetExport(_lib, "mrp_rec_stop");
+        MrNew = (delegate* unmanaged[Cdecl]<void*>)NativeLibrary.GetExport(_lib, "mrp_mr_new");
+        MrFree = (delegate* unmanaged[Cdecl]<void*, void>)NativeLibrary.GetExport(_lib, "mrp_mr_free");
+        MrAdd = (delegate* unmanaged[Cdecl]<void*, float, int, int, int, int, float*, byte*, int>)NativeLibrary.GetExport(_lib, "mrp_mr_add");
+        MrDuration = (delegate* unmanaged[Cdecl]<void*, float>)NativeLibrary.GetExport(_lib, "mrp_mr_duration");
+        MrAt = (delegate* unmanaged[Cdecl]<void*, float, int, float*, byte*, int*, int>)NativeLibrary.GetExport(_lib, "mrp_mr_at");
+        MrFlags = (delegate* unmanaged[Cdecl]<void*, float, int, byte*, void>)NativeLibrary.GetExport(_lib, "mrp_mr_flags");
+        MrMeetEnd = (delegate* unmanaged[Cdecl]<void*, float, float>)NativeLibrary.GetExport(_lib, "mrp_mr_meet_end");
+        MrArea = (delegate* unmanaged[Cdecl]<void*, int, float*, int>)NativeLibrary.GetExport(_lib, "mrp_mr_area");
+        MrFightAdd = (delegate* unmanaged[Cdecl]<void*, float, float*, void>)NativeLibrary.GetExport(_lib, "mrp_mr_fight_add");
+        MrFightAt = (delegate* unmanaged[Cdecl]<void*, float, float*, int>)NativeLibrary.GetExport(_lib, "mrp_mr_fight_at");
+        MrPaint = (delegate* unmanaged[Cdecl]<byte*, int, int, void>)NativeLibrary.GetExport(_lib, "mrp_mr_paint");
         FloorDecide = (delegate* unmanaged[Cdecl]<int, int, double, byte*, byte*, byte*, byte*, byte*, byte*, byte*, byte*, int>)NativeLibrary.GetExport(_lib, "mrp_floor_decide");
         FloorChunkBits = (delegate* unmanaged[Cdecl]<byte*, int, int, int, int, int, int, byte*, byte*, void>)NativeLibrary.GetExport(_lib, "mrp_floor_chunk_bits");
         FloorFillPoly = (delegate* unmanaged[Cdecl]<byte*, int, int, float*, int, void>)NativeLibrary.GetExport(_lib, "mrp_floor_fill_poly");

@@ -1,10 +1,13 @@
 #include "mrp_native.h"
+#include "pcm16.h"
 
 // 録画 (PC だけ)。ゲームの画面とゲームの音を MP4 (H.264 + AAC) に書く。Windows の Media Foundation の Sink Writer を使う。
 // - 画面: C# がカメラの最後に「画面を RT へ写す」+「この関数を呼ぶ」を積み、描画のスレッドで呼ばれる mrp_rec_render_event が
-//   RT を読み出し用のテクスチャ (3 枚の輪) へ写す。読み出しは 2 回後の呼び出しで待たずに行う (GPU を待たせない)。
+//   RT を GPU の映像用の変換器で NV12 (符号器がそのまま受ける形・1 画素 1.5 バイト) にして、読み出し用のテクスチャ (5 枚の輪) へ写す。
+//   変換器が無い・使えない時は BGRA (1 画素 4 バイト) のまま写し、書き込みのスレッドで同じ色の式の NV12 にする。
+//  読み出しは 2 回後の呼び出しで待たずに行う (GPU を待たせない)。
 //   決めたフレームの速さより速く呼ばれた分は写さない
-// - 音: C# がゲームの音の出口 (AudioListener) で受けた音を 16bit にして渡す
+// - 音: C# がゲームの音の出口 (AudioListener) で受けた音 (小数) を渡し、ここで 16bit にする
 // - 書き込み (符号化) は専用のスレッドで行い、溜まりすぎたら画面の方を捨てる
 // - インスタントリプレイ (mrp_rec_start_buffer): 同じ書き方で、数秒ごとに別のファイル (区切り) に書き、Keep より古い区切りは消す。
 //   mrp_rec_clip で今の区切りを閉じ、直前の区切りを符号のまま (作り直さずに) 1 本の MP4 につなぐ (別のスレッド)
@@ -40,7 +43,7 @@
 namespace
 {
     const size_t MaxQueued = 400u * 1024u * 1024u; // 書き込み待ちの上限 (超えたら画面を捨てる)
-    const int Ring = 3;
+    const int Ring = 5;
     const size_t MaxFree = 4; // 使い回しのために取っておく画面の入れ物の数
     const int64_t AudioSlip = 1500000; // 音がこれ (0.15 秒) より時計とずれたら合わせ直す
     std::atomic<int> g_segNo{0}; // 区切りの番号。前の録りためが後始末をしている間に次を始めても、同じ名前にしない
@@ -75,12 +78,24 @@ namespace
         int64_t StageTime[Ring] = {};
         int Head = 0;
         bool Swap = false;
+        // GPU で NV12 にする変換器
+        ID3D11VideoDevice* Vd = nullptr;
+        ID3D11VideoContext* Vc = nullptr;
+        ID3D11VideoProcessorEnumerator* Ve = nullptr;
+        ID3D11VideoProcessor* Vp = nullptr;
+        ID3D11Texture2D *ConvIn = nullptr, *ConvOut = nullptr;
+        ID3D11VideoProcessorInputView* ViewIn = nullptr;
+        ID3D11VideoProcessorOutputView* ViewOut = nullptr;
+        int64_t WorkTicks = 0; // 描画のスレッドで使った時間 (info で読む)
+        int WorkCount = 0;
+        std::atomic<int> WorkUs{0};
         int64_t NextFrame = 0, FrameDur = 0;
 
         LARGE_INTEGER T0{}, Freq{};
         int64_t AudioBase = -1; // 最初の音の時刻
 
-        bool Flip = false;
+        bool Flip = false, NoGpu = false;
+        std::atomic<int> Fmt{-1}; // 読み出した画面の形: -1 = まだ (最初の画面で決まる) / 0 = BGRA / 1 = NV12
         HRESULT Error = S_OK;
 
         // インスタントリプレイ (SegLen > 0 の時だけ)
@@ -125,8 +140,23 @@ namespace
             }
             r->Bytes += it.Data.size();
             r->Q.push_back(std::move(it));
+            // 画面が 1 枚も来ない間は書き始められないので、音は新しい分 (約 20 秒) だけ持つ
+            if (r->Fmt < 0 && r->Q.size() > 1000)
+            {
+                r->Bytes -= r->Q.front().Data.size();
+                r->Q.pop_front();
+            }
         }
         r->Cv.notify_one();
+    }
+
+    // 色の決まり: HD の標準 (BT.709・明るさ 16〜235)。付けないと見る側が SD の式で戻し、赤と緑がずれる
+    void Tint(IMFMediaType* t)
+    {
+        t->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
+        t->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709);
+        t->SetUINT32(MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709);
+        t->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
     }
 
     HRESULT Setup(Rec* r, const std::wstring& path, IMFSinkWriter** out, DWORD* vs, DWORD* as)
@@ -140,7 +170,7 @@ namespace
         if (attr) attr->Release();
 
         IMFMediaType* t = nullptr;
-        // 画面: 出口 H.264 / 入口 RGB32 (上から下へ並んだ BGRA)
+        // 画面: 出口 H.264 / 入口 NV12
         if (SUCCEEDED(hr)) hr = MFCreateMediaType(&t);
         if (SUCCEEDED(hr)) hr = t->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
         if (SUCCEEDED(hr)) hr = t->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
@@ -150,16 +180,18 @@ namespace
         if (SUCCEEDED(hr)) hr = MFSetAttributeSize(t, MF_MT_FRAME_SIZE, (UINT32)r->W, (UINT32)r->H);
         if (SUCCEEDED(hr)) hr = MFSetAttributeRatio(t, MF_MT_FRAME_RATE, (UINT32)r->Fps, 1);
         if (SUCCEEDED(hr)) hr = MFSetAttributeRatio(t, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
+        if (SUCCEEDED(hr)) Tint(t);
         if (SUCCEEDED(hr)) hr = w->AddStream(t, vs);
         if (t) { t->Release(); t = nullptr; }
         if (SUCCEEDED(hr)) hr = MFCreateMediaType(&t);
         if (SUCCEEDED(hr)) hr = t->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-        if (SUCCEEDED(hr)) hr = t->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+        if (SUCCEEDED(hr)) hr = t->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
         if (SUCCEEDED(hr)) hr = t->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
-        if (SUCCEEDED(hr)) hr = t->SetUINT32(MF_MT_DEFAULT_STRIDE, (UINT32)(r->W * 4));
+        if (SUCCEEDED(hr)) hr = t->SetUINT32(MF_MT_DEFAULT_STRIDE, (UINT32)r->W);
         if (SUCCEEDED(hr)) hr = MFSetAttributeSize(t, MF_MT_FRAME_SIZE, (UINT32)r->W, (UINT32)r->H);
         if (SUCCEEDED(hr)) hr = MFSetAttributeRatio(t, MF_MT_FRAME_RATE, (UINT32)r->Fps, 1);
         if (SUCCEEDED(hr)) hr = MFSetAttributeRatio(t, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
+        if (SUCCEEDED(hr)) Tint(t);
         if (SUCCEEDED(hr)) hr = w->SetInputMediaType(*vs, t, nullptr);
         if (t) { t->Release(); t = nullptr; }
 
@@ -192,6 +224,30 @@ namespace
         }
         *out = w;
         return S_OK;
+    }
+
+    // BGRA → NV12 (BT.709・明るさ 16〜235)。色は縦横 2 画素ずつの平均。W と H は偶数
+    void ToNv12(const std::vector<uint8_t>& src, int W, int H, std::vector<uint8_t>& out)
+    {
+        out.resize((size_t)W * H * 3 / 2);
+        const int half = 1 << 15;
+        for (int y = 0; y < H; y++)
+        {
+            const uint8_t* s = &src[(size_t)y * W * 4];
+            uint8_t* d = &out[(size_t)y * W];
+            for (int x = 0; x < W; x++, s += 4) d[x] = (uint8_t)(16 + ((4064 * s[0] + 40254 * s[1] + 11966 * s[2] + half) >> 16));
+        }
+        for (int y = 0; y < H; y += 2)
+        {
+            const uint8_t *a = &src[(size_t)y * W * 4], *b = a + (size_t)W * 4;
+            uint8_t* d = &out[(size_t)W * (H + y / 2)];
+            for (int x = 0; x < W; x += 2, a += 8, b += 8)
+            {
+                int bl = a[0] + a[4] + b[0] + b[4], gr = a[1] + a[5] + b[1] + b[5], re = a[2] + a[6] + b[2] + b[6];
+                d[x] = (uint8_t)(128 + ((28784 * bl - 22189 * gr - 6595 * re + half * 4) >> 18));
+                d[x + 1] = (uint8_t)(128 + ((28784 * re - 26145 * gr - 2639 * bl + half * 4) >> 18));
+            }
+        }
     }
 
     HRESULT Write(IMFSinkWriter* w, DWORD stream, const Item& it)
@@ -382,10 +438,11 @@ namespace
                 Prune(r);
             }
         };
-        // 1 本に書く時は始めに開く。区切る時は最初の画面で開く (区切りは画面から始める)
-        if (!seg) open(0);
+        // 1 本に書く時は、画面の形が決まったら開く (時刻は録り始めから)。区切る時は最初の画面で開く (区切りは画面から始める)
         if (r->State == 0) r->State = mf ? 1 : -1;
+        bool opened = seg;
         int64_t lastVideo = -1;
+        Item conv; // BGRA で読んだ画面を NV12 にする入れ物 (使い回す)
         while (true)
         {
             Item it;
@@ -394,8 +451,9 @@ namespace
             int64_t clipLen = 0;
             {
                 std::unique_lock<std::mutex> lk(r->M);
-                r->Cv.wait(lk, [r] { return r->Stop || !r->Q.empty(); });
+                r->Cv.wait(lk, [r] { return r->Stop || (!r->Q.empty() && r->Fmt >= 0); });
                 if (r->Q.empty()) break; // 止める時は溜まった分を書き切ってから
+                if (r->Fmt < 0) r->Fmt = 0; // 画面が 1 枚も来ないまま止まった
                 it = std::move(r->Q.front());
                 r->Q.pop_front();
                 r->Bytes -= it.Data.size();
@@ -413,6 +471,11 @@ namespace
                 }
             }
             if (r->State < 0) continue;
+            if (!opened)
+            {
+                opened = true;
+                if (!open(0)) continue;
+            }
             if (seg && it.Kind == 0 && (cut || newMark || !w || it.Time - segStart >= r->SegLen))
             {
                 close(it.Time);
@@ -456,7 +519,14 @@ namespace
             rel.Time = t;
             rel.Dur = it.Dur;
             rel.Data = std::move(it.Data);
-            HRESULT whr = Write(w, it.Kind == 0 ? vs : as, rel);
+            if (it.Kind == 0 && r->Fmt == 0)
+            {
+                ToNv12(rel.Data, r->W, r->H, conv.Data);
+                conv.Kind = 0;
+                conv.Time = rel.Time;
+                conv.Dur = rel.Dur;
+            }
+            HRESULT whr = Write(w, it.Kind == 0 ? vs : as, it.Kind == 0 && r->Fmt == 0 ? conv : rel);
             if (FAILED(whr) && SUCCEEDED(r->Error)) r->Error = whr;
             lastTime = it.Time + it.Dur;
             if (it.Kind == 0)
@@ -467,6 +537,7 @@ namespace
             }
         }
         close(lastTime);
+        if (!opened && r->State == 1) { r->Error = E_FAIL; r->State = -1; } // 何も届かず、ファイルを作っていない
         if (r->State == 1) r->State = 2;
         if (r->ClipTh.joinable()) r->ClipTh.join();
         if (seg)
@@ -486,6 +557,8 @@ namespace
         if (del) delete r;
     }
 
+    void ReleaseConv(Rec* r);
+
     void ReleaseStages(Rec* r)
     {
         for (int i = 0; i < Ring; i++)
@@ -494,17 +567,85 @@ namespace
             r->Stage[i] = nullptr;
             r->Pending[i] = false;
         }
+        ReleaseConv(r);
+    }
+
+    template <class T> void Drop(T*& p)
+    {
+        if (p) p->Release();
+        p = nullptr;
+    }
+
+    void ReleaseConv(Rec* r)
+    {
+        Drop(r->ViewOut);
+        Drop(r->ViewIn);
+        Drop(r->ConvOut);
+        Drop(r->ConvIn);
+        Drop(r->Vp);
+        Drop(r->Ve);
+        Drop(r->Vc);
+        Drop(r->Vd);
+    }
+
+    // 変換器を作る。どれかが使えなければ false (BGRA のまま写す)
+    bool MakeConv(Rec* r, ID3D11Device* dev, ID3D11DeviceContext* ctx, DXGI_FORMAT in)
+    {
+        if (r->NoGpu || r->Flip || (r->W & 1) || (r->H & 1)) return false;
+        HRESULT hr = dev->QueryInterface(__uuidof(ID3D11VideoDevice), (void**)&r->Vd);
+        if (SUCCEEDED(hr)) hr = ctx->QueryInterface(__uuidof(ID3D11VideoContext), (void**)&r->Vc);
+        D3D11_VIDEO_PROCESSOR_CONTENT_DESC c{};
+        c.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
+        c.InputWidth = c.OutputWidth = (UINT)r->W;
+        c.InputHeight = c.OutputHeight = (UINT)r->H;
+        c.InputFrameRate = c.OutputFrameRate = { (UINT)r->Fps, 1 };
+        c.Usage = D3D11_VIDEO_USAGE_OPTIMAL_SPEED;
+        if (SUCCEEDED(hr)) hr = r->Vd->CreateVideoProcessorEnumerator(&c, &r->Ve);
+        UINT can = 0;
+        if (SUCCEEDED(hr)) hr = r->Ve->CheckVideoProcessorFormat(in, &can);
+        if (SUCCEEDED(hr) && !(can & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT)) hr = E_FAIL;
+        if (SUCCEEDED(hr)) hr = r->Ve->CheckVideoProcessorFormat(DXGI_FORMAT_NV12, &can);
+        if (SUCCEEDED(hr) && !(can & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT)) hr = E_FAIL;
+        if (SUCCEEDED(hr)) hr = r->Vd->CreateVideoProcessor(r->Ve, 0, &r->Vp);
+        // ゲームの RT は型の決まっていない形で作られていて変換器が受けないので、型の決まった絵へ 1 回写してから渡す
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = (UINT)r->W;
+        d.Height = (UINT)r->H;
+        d.MipLevels = d.ArraySize = d.SampleDesc.Count = 1;
+        d.Usage = D3D11_USAGE_DEFAULT;
+        d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        d.Format = in;
+        if (SUCCEEDED(hr)) hr = dev->CreateTexture2D(&d, nullptr, &r->ConvIn);
+        d.BindFlags = D3D11_BIND_RENDER_TARGET;
+        d.Format = DXGI_FORMAT_NV12;
+        if (SUCCEEDED(hr)) hr = dev->CreateTexture2D(&d, nullptr, &r->ConvOut);
+        D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC vi{};
+        vi.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+        if (SUCCEEDED(hr)) hr = r->Vd->CreateVideoProcessorInputView(r->ConvIn, r->Ve, &vi, &r->ViewIn);
+        D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC vo{};
+        vo.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+        if (SUCCEEDED(hr)) hr = r->Vd->CreateVideoProcessorOutputView(r->ConvOut, r->Ve, &vo, &r->ViewOut);
+        if (FAILED(hr)) { ReleaseConv(r); return false; }
+        r->Vc->VideoProcessorSetStreamFrameFormat(r->Vp, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+        r->Vc->VideoProcessorSetStreamAutoProcessingMode(r->Vp, 0, FALSE); // 絵づくりの自動の手直し (輪郭・肌の色など) を掛けない
+        D3D11_VIDEO_PROCESSOR_COLOR_SPACE rgb{}, yuv{};
+        rgb.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255;
+        yuv.YCbCr_Matrix = 1; // BT.709
+        yuv.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+        r->Vc->VideoProcessorSetStreamColorSpace(r->Vp, 0, &rgb);
+        r->Vc->VideoProcessorSetOutputColorSpace(r->Vp, &yuv);
+        return true;
     }
 
     // 読み出し用のテクスチャから、待たずに読めた物を取り出して書き込みへ回す
-    void Drain(Rec* r, ID3D11DeviceContext* ctx, bool wait)
+    void Drain(Rec* r, ID3D11DeviceContext* ctx)
     {
         for (int k = 0; k < Ring; k++)
         {
             int i = (r->Head + k) % Ring; // 古い順
             if (!r->Pending[i]) continue;
             D3D11_MAPPED_SUBRESOURCE m{};
-            HRESULT hr = ctx->Map(r->Stage[i], 0, D3D11_MAP_READ, wait ? 0 : D3D11_MAP_FLAG_DO_NOT_WAIT, &m);
+            HRESULT hr = ctx->Map(r->Stage[i], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &m);
             if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return; // 古い物がまだなら新しい物もまだ
             r->Pending[i] = false;
             if (FAILED(hr)) continue;
@@ -512,7 +653,9 @@ namespace
             it.Kind = 0;
             it.Time = r->StageTime[i];
             it.Dur = r->FrameDur;
-            size_t row = (size_t)r->W * 4;
+            const bool nv = r->Fmt == 1;
+            const size_t row = nv ? (size_t)r->W : (size_t)r->W * 4;
+            const int rows = nv ? r->H + r->H / 2 : r->H; // NV12 = 明るさの行の後に、色の行が半分の数だけ続く
             // 1080p で 1 枚 8MB あり、毎回新しく取ると取り直しと 0 埋めだけで描画のスレッドが止まるので使い回す
             {
                 std::lock_guard<std::mutex> lk(r->M);
@@ -522,9 +665,10 @@ namespace
                     r->Free.pop_front();
                 }
             }
-            it.Data.resize(row * r->H);
+            it.Data.resize(row * rows);
             const uint8_t* src = (const uint8_t*)m.pData;
-            for (int y = 0; y < r->H; y++)
+            if (nv && m.RowPitch == row) memcpy(it.Data.data(), src, row * rows);
+            else for (int y = 0; y < rows; y++)
             {
                 const uint8_t* s = src + (size_t)m.RowPitch * (r->Flip ? (r->H - 1 - y) : y);
                 uint8_t* d = it.Data.data() + row * y;
@@ -557,17 +701,29 @@ namespace
             D3D11_TEXTURE2D_DESC d{};
             r->Src->GetDesc(&d);
             if ((int)d.Width != r->W || (int)d.Height != r->H) { ctx->Release(); dev->Release(); return; }
+            DXGI_FORMAT in = DXGI_FORMAT_B8G8R8A8_UNORM;
             switch (d.Format)
             {
             case DXGI_FORMAT_R8G8B8A8_TYPELESS:
             case DXGI_FORMAT_R8G8B8A8_UNORM:
             case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
                 r->Swap = true;
+                in = DXGI_FORMAT_R8G8B8A8_UNORM;
                 break;
             default:
                 r->Swap = false;
                 break;
             }
+            // 途中で絵が作り直されても、始めに決めた形のまま続ける (書いているファイルの形は途中で変えられない)
+            bool nv = r->Fmt != 0 && MakeConv(r, dev, ctx, in);
+            if (r->Fmt == 1 && !nv) { r->Error = E_FAIL; r->State = -1; ctx->Release(); dev->Release(); return; }
+            if (r->Fmt < 0)
+            {
+                std::lock_guard<std::mutex> lk(r->M);
+                r->Fmt = nv ? 1 : 0;
+                r->Cv.notify_one();
+            }
+            if (nv) { d.Format = DXGI_FORMAT_NV12; r->Swap = false; }
             d.Usage = D3D11_USAGE_STAGING;
             d.BindFlags = 0;
             d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -586,17 +742,26 @@ namespace
                     return;
                 }
         }
-        Drain(r, ctx, false);
+        Drain(r, ctx);
         int64_t now = Now100ns(r);
         if (now >= r->NextFrame)
         {
             r->NextFrame += r->FrameDur;
             if (r->NextFrame < now) r->NextFrame = now + r->FrameDur; // 遅れた時は追いかけない
             int i = r->Head;
-            if (r->Pending[i]) Drain(r, ctx, true); // 輪が埋まっている (GPU が遅い): 一番古い物を待って読む
-            if (!r->Pending[i])
+            if (!r->Pending[i]) // 輪が埋まっている (GPU が遅い) 時は、待つとゲームが止まるのでこの 1 枚を飛ばす
             {
-                ctx->CopyResource(r->Stage[i], r->Src);
+                if (r->Fmt == 1)
+                {
+                    ctx->CopyResource(r->ConvIn, r->Src);
+                    D3D11_VIDEO_PROCESSOR_STREAM s{};
+                    s.Enable = TRUE;
+                    s.pInputSurface = r->ViewIn;
+                    HRESULT bhr = r->Vc->VideoProcessorBlt(r->Vp, r->ViewOut, 0, 1, &s);
+                    if (FAILED(bhr)) { if (SUCCEEDED(r->Error)) r->Error = bhr; r->State = -1; }
+                    ctx->CopyResource(r->Stage[i], r->ConvOut);
+                }
+                else ctx->CopyResource(r->Stage[i], r->Src);
                 r->Pending[i] = true;
                 // 時刻はフレームの格子にそろえる (書き出しの再生がなめらかになる)
                 r->StageTime[i] = (now / r->FrameDur) * r->FrameDur;
@@ -611,7 +776,7 @@ namespace
 
 static Rec* StartRec(const wchar_t* path, const wchar_t* dir, int32_t segSec, int32_t keepSec, int32_t w, int32_t h, int32_t fps, int32_t videoBitrate, int32_t rate, int32_t channels)
 {
-    if ((!path && !dir) || w <= 0 || h <= 0 || fps <= 0 || (rate != 44100 && rate != 48000) || channels < 1 || channels > 2) return nullptr;
+    if ((!path && !dir) || w <= 0 || h <= 0 || (w & 1) || (h & 1) || fps <= 0 || (rate != 44100 && rate != 48000) || channels < 1 || channels > 2) return nullptr;
     auto* r = new Rec();
     if (path) r->Path = path;
     if (dir)
@@ -684,7 +849,7 @@ MRP_API int32_t mrp_rec_clip_state(void* h)
     return s;
 }
 
-// 画面を写す元 (C# の RT の ID3D11Texture2D)。flip = 上下を入れ替えて読む
+// 画面を写す元 (C# の RT の ID3D11Texture2D)。flip の 1 = 上下を入れ替えて読む・2 = GPU の変換を使わない (比べる時)
 MRP_API void mrp_rec_texture(void* h, void* tex, int32_t flip)
 {
     auto* r = (Rec*)h;
@@ -692,7 +857,8 @@ MRP_API void mrp_rec_texture(void* h, void* tex, int32_t flip)
     std::lock_guard<std::mutex> lk(g_m);
     if (r->Src != tex) ReleaseStages(r);
     r->Src = (ID3D11Texture2D*)tex;
-    r->Flip = flip != 0;
+    r->Flip = (flip & 1) != 0;
+    r->NoGpu = (flip & 2) != 0;
 }
 
 // 描画のスレッドから (CommandBuffer.IssuePluginEvent)
@@ -701,17 +867,26 @@ static void __stdcall RenderEvent(int)
     std::lock_guard<std::mutex> lk(g_m);
     Rec* r = g_active;
     if (!r || !r->Src || r->State < 0) return;
+    LARGE_INTEGER a, b;
+    QueryPerformanceCounter(&a);
     Capture(r);
+    QueryPerformanceCounter(&b);
+    r->WorkTicks += b.QuadPart - a.QuadPart;
+    if (++r->WorkCount >= 120)
+    {
+        r->WorkUs = (int)(r->WorkTicks * 1000000 / r->Freq.QuadPart / r->WorkCount);
+        r->WorkTicks = r->WorkCount = 0;
+    }
 }
 
 MRP_API void* mrp_rec_render_event() { return (void*)&RenderEvent; }
 
-// ゲームの音 (16bit・channels 本を交互に)。最初に届いた時刻を音の始まりにし、あとは数で進める。
+// ゲームの音 (小数・ch 本を交互に)。energy には左の 2 乗の和を足す。最初に届いた時刻を音の始まりにし、あとは数で進める。
 // 場面の切り替えや音の機器の変更で届かない間があると、数だけでは後の音がその分ずっと早くなるので、時計から離れたら合わせ直す
-MRP_API void mrp_rec_audio(void* h, const int16_t* pcm, int32_t frames)
+MRP_API void mrp_rec_audio(void* h, const float* src, int32_t frames, int32_t ch, double* energy)
 {
     auto* r = (Rec*)h;
-    if (!r || !pcm || frames <= 0 || r->State < 0) return;
+    if (!r || !src || frames <= 0 || ch <= 0 || r->Channels != 2 || r->State < 0) return;
     int64_t now = Now100ns(r);
     if (r->AudioBase < 0) r->AudioBase = now;
     int64_t late = now - (r->AudioBase + r->AudioFrames * 10000000LL / r->Rate);
@@ -739,15 +914,17 @@ MRP_API void mrp_rec_audio(void* h, const int16_t* pcm, int32_t frames)
     it.Time = r->AudioBase + done * 10000000LL / r->Rate;
     it.Dur = (int64_t)frames * 10000000LL / r->Rate;
     it.Data.resize((size_t)frames * r->Channels * 2);
-    memcpy(it.Data.data(), pcm, it.Data.size());
     int peak = 0;
-    for (int i = 0; i < frames * r->Channels; i++) peak = std::max(peak, std::abs((int)pcm[i]));
+    double sum = 0;
+    ToPcm16(src, frames, ch, (int16_t*)it.Data.data(), peak, sum);
+    if (energy) *energy += sum;
     if (peak > r->AudioPeak) r->AudioPeak = peak;
     Push(r, std::move(it), false);
 }
 
 // 状態: out[0] = 状態 (0 準備中 / 1 書いている / 2 書き終えた / -1 失敗) / out[1] = 写したフレーム / out[2] = 捨てたフレーム /
-// out[3] = 待ちの MB / out[4] = 音の一番大きな値 (読むと 0 に戻す) / out[5] = 失敗の HRESULT
+// out[3] = 待ちの MB / out[4] = 音の一番大きな値 (読むと 0 に戻す) / out[5] = 失敗の HRESULT /
+// out[6] = 画面の形 (1 = GPU で NV12 / 0 = BGRA) / out[7] = 描画のスレッドで 1 回に使った時間 (マイクロ秒・120 回の平均)
 MRP_API void mrp_rec_info(void* h, int32_t* out)
 {
     auto* r = (Rec*)h;
@@ -761,6 +938,8 @@ MRP_API void mrp_rec_info(void* h, int32_t* out)
     }
     out[4] = r->AudioPeak.exchange(0);
     out[5] = (int32_t)r->Error;
+    out[6] = r->Fmt;
+    out[7] = r->WorkUs;
 }
 
 // 確かめ用: 最後に書いた画面 (BGRA・上から下) を out へ。戻り = 書いたバイト数
@@ -769,8 +948,24 @@ MRP_API int32_t mrp_rec_peek(void* h, uint8_t* out, int32_t size)
     auto* r = (Rec*)h;
     if (!r || !out) return 0;
     std::lock_guard<std::mutex> lk(r->M);
-    if (r->Free.empty() || (int32_t)r->Free.back().size() > size) return 0;
+    if (r->Free.empty() || r->W * r->H * 4 > size) return 0;
     const auto& last = r->Free.back();
+    if (r->Fmt == 1)
+    {
+        auto clip = [](float v) { return (uint8_t)(v < 0.f ? 0.f : v > 255.f ? 255.f : v + 0.5f); };
+        for (int y = 0; y < r->H; y++)
+            for (int x = 0; x < r->W; x++)
+            {
+                const uint8_t* c = &last[(size_t)r->W * (r->H + y / 2) + (x & ~1)];
+                float l = 1.16438f * ((float)last[(size_t)r->W * y + x] - 16.f), u = (float)c[0] - 128.f, v = (float)c[1] - 128.f;
+                uint8_t* o = out + ((size_t)r->W * y + x) * 4;
+                o[0] = clip(l + 2.11240f * u);
+                o[1] = clip(l - 0.21325f * u - 0.53291f * v);
+                o[2] = clip(l + 1.79274f * v);
+                o[3] = 255;
+            }
+        return r->W * r->H * 4;
+    }
     memcpy(out, last.data(), last.size());
     return (int32_t)last.size();
 }
@@ -809,7 +1004,7 @@ MRP_API int32_t mrp_rec_stop(void* h, int32_t wait)
 MRP_API void* mrp_rec_start(const char16_t*, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t) { return nullptr; }
 MRP_API void mrp_rec_texture(void*, void*, int32_t) {}
 MRP_API void* mrp_rec_render_event() { return nullptr; }
-MRP_API void mrp_rec_audio(void*, const int16_t*, int32_t) {}
+MRP_API void mrp_rec_audio(void*, const float*, int32_t, int32_t, double*) {}
 MRP_API void mrp_rec_info(void*, int32_t* out) { if (out) out[0] = -1; }
 MRP_API int32_t mrp_rec_peek(void*, uint8_t*, int32_t) { return 0; }
 MRP_API int32_t mrp_rec_stop(void*, int32_t) { return -1; }

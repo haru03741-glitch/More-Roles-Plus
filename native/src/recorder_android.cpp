@@ -1,4 +1,5 @@
 #include "mrp_native.h"
+#include "pcm16.h"
 
 // 録画の Android 版 (関数の形は recorder.cpp と同じ)。ゲームの画面とゲームの音を MP4 (H.264 + AAC) に書く。
 // - 画面: ゲームの Unity は描いた画面を読む口が削られていて、描画も別のスレッド (Vulkan の端末も多い) なので、端末の画面録画
@@ -283,6 +284,10 @@ namespace
         nd.FormatSetInt32(f, "frame-rate", r->Fps);
         nd.FormatSetInt32(f, "i-frame-interval", 2);
         nd.FormatSetInt32(f, "color-format", COLOR_FormatSurface);
+        // 色の決まり: HD の標準 (BT.709・明るさ 16〜235)。指定しないと端末ごとの式になり、見る側とずれることがある
+        nd.FormatSetInt32(f, "color-standard", 1);
+        nd.FormatSetInt32(f, "color-range", 2);
+        nd.FormatSetInt32(f, "color-transfer", 3);
         // 画面が止まっていても一定の間隔で画を出させる (静かな場面で動画が途切れないように)
         nd.FormatSetInt32(f, "repeat-previous-frame-after", 1000000 / r->Fps);
         int err = nd.Configure(c, f, nullptr, nullptr, CONFIGURE_FLAG_ENCODE);
@@ -585,10 +590,10 @@ static void RenderEvent(int) {}
 
 MRP_API void* mrp_rec_render_event() { return (void*)&RenderEvent; }
 
-MRP_API void mrp_rec_audio(void* h, const int16_t* pcm, int32_t frames)
+MRP_API void mrp_rec_audio(void* h, const float* src, int32_t frames, int32_t ch, double* energy)
 {
     auto* r = (Rec*)h;
-    if (!r || !pcm || frames <= 0 || r->State < 0) return;
+    if (!r || !src || frames <= 0 || ch <= 0 || r->Channels != 2 || r->State < 0) return;
     int64_t base = r->AudioBase.load();
     if (base < 0)
     {
@@ -618,9 +623,10 @@ MRP_API void mrp_rec_audio(void* h, const int16_t* pcm, int32_t frames)
     Item it;
     it.Time = base + done * 10000000LL / r->Rate;
     it.Data.resize((size_t)frames * r->Channels * 2);
-    memcpy(it.Data.data(), pcm, it.Data.size());
     int peak = 0;
-    for (int i = 0; i < frames * r->Channels; i++) peak = std::max(peak, std::abs((int)pcm[i]));
+    double sum = 0;
+    ToPcm16(src, frames, ch, (int16_t*)it.Data.data(), peak, sum);
+    if (energy) *energy += sum;
     if (peak > r->AudioPeak) r->AudioPeak = peak;
     Push(r, std::move(it));
 }
@@ -638,6 +644,7 @@ MRP_API void mrp_rec_info(void* h, int32_t* out)
     }
     out[4] = r->AudioPeak.exchange(0);
     out[5] = r->Error;
+    out[6] = out[7] = 0;
 }
 
 // 確かめ用の「最後に読んだ画面」は Android には無い (画面は符号器が直接読む)

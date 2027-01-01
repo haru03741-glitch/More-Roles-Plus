@@ -238,6 +238,7 @@ internal static unsafe class Recorder
     private static RenderTexture _rt;
     private static CommandBuffer _cmd;
     private static int _startRate; // 始めた時の音の速さ
+    private static int _cams;      // 前に見た時の、描いているカメラの数
 #endif
     private static Camera _cam;
     private static AudioListener _listener;
@@ -248,6 +249,7 @@ internal static unsafe class Recorder
     private static readonly bool Android = OperatingSystem.IsAndroid();
     // 写した画面の上下を入れ替えて読むか (D3D11 では入れ替えない: 写した RT は上から並ぶ。GL は下から並ぶので入れ替える)
     internal static bool Flip = Android;
+    internal static bool NoGpu; // 確かめ用: GPU で色の形を変えずに録る (速さと色を比べる)
 
     // 録画中か (インスタントリプレイの録りためは入れない)
     internal static bool Active => _h != null && !_buffer;
@@ -374,7 +376,7 @@ internal static unsafe class Recorder
             _w = w;
             _h2 = h;
 #else
-            MrpNative.RecTexture(_h, (void*)_rt.GetNativeTexturePtr(), Flip ? 1 : 0);
+            MrpNative.RecTexture(_h, (void*)_rt.GetNativeTexturePtr(), (Flip ? 1 : 0) | (NoGpu ? 2 : 0));
             _cmd = new CommandBuffer { name = "MrpRecord" };
             _cmd.Blit(Target(BuiltinRenderTextureType.CurrentActive, 0), Target(BuiltinRenderTextureType.RenderTexture, _rt.GetInstanceID()));
             _cmd.IssuePluginEvent((IntPtr)MrpNative.RecRenderEvent(), 1);
@@ -519,6 +521,11 @@ internal static unsafe class Recorder
 #endif
             TickReplay();
             if (_h == null) return;
+#if !ANDROID
+            // 3D の戦い・映像・会場の出入りで一番後に描くカメラが替わる。付け直すまでの間は画面が止まって録れるので、替わったその時に付け直す
+            int cams = Camera.allCamerasCount;
+            if (cams != _cams || !_cam || !_cam.isActiveAndEnabled) { _cams = cams; Attach(); }
+#endif
             if (Time.realtimeSinceStartup >= _nextCheck)
             {
                 _nextCheck = Time.realtimeSinceStartup + 0.5f;
@@ -531,7 +538,7 @@ internal static unsafe class Recorder
                     return;
                 }
 #endif
-                var info = stackalloc int[6];
+                var info = stackalloc int[8];
                 MrpNative.RecInfo(_h, info);
                 if (info[0] == 3)
                 {
@@ -602,7 +609,6 @@ internal static unsafe class Recorder
         _tap = null;
     }
 
-    private static short[] _pcm = new short[8192];
     private static double _energy; // 確かめ用: 受けた音の 2 乗の和と数 (info で読むと 0 に戻す)
     private static long _energyN;
 
@@ -625,19 +631,11 @@ internal static unsafe class Recorder
         {
             if (_h == null) return;
             int frames = data.Length / channels;
-            if (_pcm.Length < frames * 2) _pcm = new short[frames * 2];
             _channels = channels;
-            float* src = (float*)Il2Array.Data(data); // 添字は 1 点ごとに interop を通る
-            for (int i = 0; i < frames; i++)
-            {
-                float l = src[i * channels];
-                float r = channels > 1 ? src[i * channels + 1] : l;
-                _energy += l * l;
-                _pcm[i * 2] = (short)(Math.Clamp(l, -1f, 1f) * 32767f);
-                _pcm[i * 2 + 1] = (short)(Math.Clamp(r, -1f, 1f) * 32767f);
-            }
+            double e = 0;
+            MrpNative.RecAudio(_h, (float*)Il2Array.Data(data), frames, channels, &e); // 16 ビットへの変換は部品の中
+            _energy += e;
             _energyN += frames;
-            fixed (short* p = _pcm) MrpNative.RecAudio(_h, p, frames);
         }
     }
 
@@ -648,13 +646,14 @@ internal static unsafe class Recorder
         else if (Buffering) StopBuffer(true);
     }
 
-    // 確かめ用 (ブリッジ): rec [start | stop | info | peek | flip]
+    // 確かめ用 (ブリッジ): rec [start | stop | info | peek | flip | gpu]
     internal static string Command(string[] a)
     {
         string head = a.Length > 0 ? a[0] : "";
         if (head == "start") return Start();
         if (head == "stop") return Stop(a.Length > 1 && a[1] == "wait");
         if (head == "flip") { Flip = !Flip; return $"OK flip={Flip} (次の録画から)"; }
+        if (head == "gpu") { NoGpu = !NoGpu; return $"OK gpu={!NoGpu} (次の録画から)"; }
         if (head == "voice") { RecordVoice.Value = !RecordVoice.Value; return $"OK voice={RecordVoice.Value}"; }
         if (head == "peek") return Peek();
         // インスタントリプレイ: rec replay [on | off | clip | mark]
@@ -668,7 +667,7 @@ internal static unsafe class Recorder
             return $"OK replay on={ReplayOn.Value} buffering={Buffering} keep={ReplayKeepSeconds()}s saving={_clipPath ?? "-"} dir={(Buffering ? _path : "-")}";
         }
         if (_h == null) return $"OK idle quality={QualityLabel()} voice={RecordVoice.Value} replay={ReplayOn.Value}";
-        var info = stackalloc int[6];
+        var info = stackalloc int[8];
         MrpNative.RecInfo(_h, info);
         double rms;
         lock (AudioLock)
@@ -677,7 +676,7 @@ internal static unsafe class Recorder
             _energy = 0;
             _energyN = 0;
         }
-        return $"OK {(_buffer ? "buffer" : "rec")} rms={rms:0.00000} state={info[0]} frames={info[1]} dropped={info[2]} queuedMB={info[3]} audioPeak={info[4]} ch={_channels} hr=0x{info[5]:X8} cam={(_cam ? _cam.name : "-")} size={Size()} path={_path}";
+        return $"OK {(_buffer ? "buffer" : "rec")} rms={rms:0.00000} state={info[0]} frames={info[1]} dropped={info[2]} queuedMB={info[3]} audioPeak={info[4]} ch={_channels} nv12={info[6]} us={info[7]} hr=0x{info[5]:X8} cam={(_cam ? _cam.name : "-")} size={Size()} path={_path}";
     }
 
 #if ANDROID
