@@ -284,7 +284,7 @@ internal static partial class Decompression
         DoorFloors.Clear();
         var org = SolidMap.Origin;
         float cell = Sub / SolidMap.Ppu;
-        foreach (var d in ship.AllDoors)
+        foreach (var d in Maps.SkyDoors.Native(ship))
         {
             if (!d) continue;
             // Polus の除染室の扉は当たり判定が子 (Collider) に付いている

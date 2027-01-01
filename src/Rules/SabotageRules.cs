@@ -62,7 +62,7 @@ public static class SabotageRules
     // アサナシオス号で起こせるのは、直す所のある大釜 (原子炉)・停電・通信だけ (Maps.SkySabotage)
     internal static bool Any => Disable || Maps.Athanasios.On;
     internal static bool EchoOff => Disable && NoEcho;
-    internal static bool DoorsOff => Maps.Athanasios.On || Disable && NoDoors;
+    internal static bool DoorsOff => Maps.Athanasios.On && !Maps.SkyDoors.On || Disable && NoDoors;
 
     internal static bool IsOff(SystemTypes t) => Maps.Athanasios.On && !Maps.SkySabotage.Has(t) || Disable && t switch
     {

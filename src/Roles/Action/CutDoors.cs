@@ -58,8 +58,8 @@ internal static class CutDoors
         return -1;
     }
 
-    // 斬れる扉か (除染室の扉は本編が順に開け閉めするので斬らない。飛行船では元の船の扉が隠れて残っている)
-    private static bool Cuttable(OpenableDoor d) => d && d.Room != SystemTypes.Decontamination && d.gameObject.activeInHierarchy;
+    // 斬れる扉か (除染室の扉は本編が順に開け閉めするので斬らない。飛行船の扉は、開いている間は壁の中に納まっている)
+    private static bool Cuttable(OpenableDoor d) => d && d.Room != SystemTypes.Decontamination && d.gameObject.activeInHierarchy && !(Maps.SkyDoors.On && d.IsOpen);
 
     // 扉の当たり判定 (絵の割り方と当たりの距離に使う)
     internal static Collider2D ColliderOf(OpenableDoor d)

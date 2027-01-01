@@ -97,6 +97,7 @@ internal static class Athanasios
         BuildWays();
         BuildGround(ship);
         if (!park) SkyGates.Begin(_root, mat);
+        if (!park) SkyDoors.Begin(_root, ship, mat);
         if (!park) SkyMap.Begin(_root, _upper, _lower, (_upper + _lower + _artH) * 0.5f);
         Floors.Clear();
         if (place) Place(_spawn);
@@ -165,6 +166,7 @@ internal static class Athanasios
     internal static void Close()
     {
         SkyGates.Clear();
+        SkyDoors.Clear();
         Terrain.Ground.ClearSky();
         SkyVents.Clear(); // 中にいる人を出してから、船ごと消す
         SkyGears.Clear(); // はしごの一覧に足した分を、はしごより先に戻す

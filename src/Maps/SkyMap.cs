@@ -94,7 +94,7 @@ internal static class SkyMap
     private static float _unit = 1f;
     private static readonly List<GameObject> Off = new();              // 隠した本編の部品 (閉じる時に戻す)
     private static readonly List<(Transform Tr, Vector3 Was)> Moved = new();
-    private static readonly List<(Transform Tr, Room At, float Z)> Sabs = new();
+    private static readonly List<(Transform Tr, Room At, float Z, float Aside)> Sabs = new();
     private static Il2CppReferenceArray<CounterArea> _areasWas;
     private static readonly Il2CppReferenceArray<CounterArea>[] Areas = new Il2CppReferenceArray<CounterArea>[Stack + 1];
     private static Il2CppReferenceArray<CounterArea> _none;
@@ -900,7 +900,17 @@ internal static class SkyMap
 
     // ---- サボタージュ ----
 
-    // 4 つのボタンを、名前の合う部屋の上へ。扉のボタンはこの船に扉が無いので出さない
+    // 近い所に並ぶボタンを、部屋の名前の所から横へずらす幅 (重ねて見る時にも押し分けられるだけ離す)
+    private static float Aside(string key, bool door) => key switch
+    {
+        "Electrical" or "Furnace" => door ? -0.3f : 0.3f,
+        "Hearth" => -0.14f,
+        "Gifts" => 0.16f,
+        "Diner" => 0.1f,
+        _ => 0f,
+    };
+
+    // 4 つのボタンと扉のボタンを、名前の合う部屋の上へ
     private static void PlaceSabotage(MapBehaviour map)
     {
         var overlay = map.infectedOverlay;
@@ -908,7 +918,9 @@ internal static class SkyMap
         foreach (var m in overlay.rooms)
         {
             if (!m) continue;
-            if (m.door) HideVanilla(m.door.gameObject);
+            string shut = m.door ? SkyDoors.PlaceOf(m.room) : null;
+            if (shut != null) Put(m.door.transform, shut, true);
+            else if (m.door) HideVanilla(m.door.gameObject);
             if (!m.special) continue;
             if (m.room == SystemTypes.LifeSupp) SkySabotage.Mark(m.special);
             string key = m.room switch
@@ -919,24 +931,28 @@ internal static class SkyMap
                 SystemTypes.Electrical => "Electrical",
                 _ => null,
             };
+            if (key != null) Put(m.special.transform, key, false);
+        }
+
+        void Put(Transform tr, string key, bool door)
+        {
             foreach (var r in Rooms)
             {
                 if (r.Key != key) continue;
-                var tr = m.special.transform;
                 Moved.Add((tr, tr.localPosition));
-                Sabs.Add((tr, r, tr.position.z - map.transform.position.z));
+                Sabs.Add((tr, r, tr.position.z - map.transform.position.z, Aside(key, door)));
             }
         }
     }
 
     private static void MoveSabotage()
     {
-        foreach (var (tr, r, z) in Sabs)
+        foreach (var (tr, r, z, aside) in Sabs)
         {
             if (!tr) continue;
             // 見ていない階の分は遠くへ置くだけ (出し入れは本編が握っている)
             var at = View == Stack || View == r.Page ? All[r.Page].Now.At(r.NameX, r.NameY) : FxMath.V2(60f, 60f);
-            var w = _layer.transform.TransformPoint(FxMath.V3(at.x, at.y, 0f));
+            var w = _layer.transform.TransformPoint(FxMath.V3(at.x + aside, at.y, 0f));
             tr.position = FxMath.V3(w.x, w.y, _map.transform.position.z + z);
         }
     }

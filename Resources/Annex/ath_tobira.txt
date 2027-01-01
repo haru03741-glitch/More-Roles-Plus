@@ -1,0 +1,18 @@
+# _shared/art/athanasios-map/tobira.py が書く。手で直さない
+g Cafeteria Banquet U -14.3 37.65 -11.36 37.65
+g Cafeteria Banquet U -20.44 37.65 -18.62 37.65
+g Storage Diner U 2.35 20.05 3.79 20.05
+g Storage Diner U 1.23 26.12 2.54 26.12
+g MedBay Gifts U 4.7 28.25 6.14 28.25
+g MedBay Gifts U 0.96 34.62 2.27 34.62
+g Electrical Electrical L -11.4 -26.65 -9.84 -26.65
+g Electrical Electrical L -10.66 -32.15 -9.1 -32.15
+g UpperEngine Furnace L -0.81 -10.95 0.75 -10.95
+g UpperEngine Furnace L -13.8 -10.55 -12.24 -10.55
+g LowerEngine Repair L -13.8 -22.95 -12.24 -22.95
+g LowerEngine Repair L -13.8 -18.05 -12.24 -18.05
+g Security Security L -24.8 -23.15 -23.24 -23.15
+a fusuma29 390 294 130 .1
+a fusuma18 260 182 130 .1
+a fusuma14 130 140 130 .1
+a heki 0 156 130 .1

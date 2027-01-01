@@ -50,6 +50,9 @@ internal static class DoorCutFx
             var cc = CutDoors.CenterOf(col);
             c = FxMath.V3(cc.x, cc.y, c.z);
         }
+        // 飛行船の扉は当たりが足元の線だけなので、絵の真ん中で割る
+        var face = Maps.SkyDoors.FaceOf(door);
+        if (face && face.sprite) { var mid = face.bounds.center; c = FxMath.V3(mid.x, mid.y, c.z); }
         float ar = cutDeg * FxMath.Deg2Rad;
         float lx = FxMath.Cos(ar), ly = FxMath.Sin(ar);
         var list = new List<SpriteRenderer>();
@@ -109,7 +112,7 @@ internal static class DoorCutFx
                     if (m && m.sprite) list.Add(m.sprite);
             return;
         }
-        var sr = door.GetComponent<SpriteRenderer>();
+        var sr = Maps.SkyDoors.FaceOf(door) ?? door.GetComponent<SpriteRenderer>();
         if (sr) list.Add(sr);
     }
 

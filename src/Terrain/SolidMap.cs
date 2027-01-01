@@ -902,7 +902,7 @@ internal static class SolidMap
         // はしごの両端 (上の床と下の床)。通気口の無い高い所 (ファングルの見張り台など) もこれで塗る
         foreach (var l in ship.GetComponentsInChildren<Ladder>(true))
             if (l) list.Add((l.transform.position, false));
-        foreach (var d in ship.AllDoors)
+        foreach (var d in Maps.SkyDoors.Native(ship))
         {
             if (!d) continue;
             var col = d.GetComponent<Collider2D>();
