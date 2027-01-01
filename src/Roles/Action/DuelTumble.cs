@@ -101,7 +101,9 @@ internal static partial class DuelTumble
     internal static void Trip(byte id, float dx, float dy)
     {
         var s = Begin(id, 255, Mode.Trip, dx, dy);
-        if (s != null) Trips++;
+        if (s == null) return;
+        Trips++;
+        Maps.SkyGears.OnTrip(s.Pc);
     }
 
     // 掴まれていた所から (dirX, 0) の向きへ引きずり下ろされる (全員の端末・音は呼ぶ側)。offX/offY = 体をずらして見せていた分 (世界の単位・床に着くまでに消える)
