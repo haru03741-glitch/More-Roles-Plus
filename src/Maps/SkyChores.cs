@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using AmongUs.Data;
 using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using MoreRolesPlus.Fx;
 using MoreRolesPlus.Roles;
 using MoreRolesPlus.Terrain;
@@ -16,6 +17,7 @@ namespace MoreRolesPlus.Maps;
 // アサナシオス号だけのタスクの画面 (釜焚き・冷茶・舵取り・水槽みがき)。
 //   - 冷茶と水槽みがきは、台が温泉やホテルへ引っ越している間、その場所の仕事に替わる (湯上がりの牛乳・バイキングの飲み物・湯船みがき)。段の数は同じ。
 //   - 検査・小惑星・カードは、場所によって船の仕事になる (温泉卵・煮込み・煎じ薬 / 水鉄砲・花火・射的 / 湯札・宿の鍵・診察券・遊技カード)。ほかの場所では本編の画面のまま。
+//   - データ・電力・ゴミ捨て・給油は、どこでも船の仕事 (通信機・切替器・分別・手押しポンプ)。
 //   - 配線は 3 つの台を回る。今の台の場所で 配電盤・祭りの提灯・湯の管 のどれかになる。1 回の画面で進むのは 1 段だけ。
 //   - 本編のタスクの画面をそのまま開き、中の絵と操作だけを入れ替える。開け閉め・歩けない間・会議やキルで閉じる所・終えた知らせは本編のまま。
 //   - 配られる種類と数は変えないので、タスクの重さとタスクで勝つまでの長さは元の割り振りのまま。通信も増えない。
@@ -46,6 +48,10 @@ internal static class SkyChores
         TaskTypes.InspectSample => SkyTasks.PlaceOf(t) switch { "GrandBath" or "Souvenir" => "Egg", "Buffet" => "Taste", "Med" => "Medicine", _ => null },
         TaskTypes.SwipeCard => SkyTasks.PlaceOf(t) switch { "Women" => "Yufuda", "Lobby" => "Checkin", "Med" => "Clinic", "Arcade" => "Arcade", _ => null },
         TaskTypes.ClearAsteroids => SkyTasks.PlaceOf(t) switch { "SkyBath" => "Meteor", "Court" => "Hanabi", "Arcade" => "Shateki", _ => null },
+        TaskTypes.UploadData => task.taskStep == 0 ? "Receive" : "Send",
+        TaskTypes.DivertPower => task.taskStep == 0 ? "Share" : "Accept",
+        TaskTypes.EmptyGarbage or TaskTypes.EmptyChute => "Sort",
+        TaskTypes.FuelEngines => task.Data != null && task.Data.Length > 1 && (task.Data[1] % 2 == 1 || task.IsComplete) ? "Refuel" : "Draw",
         _ => null,
     };
 
@@ -64,6 +70,12 @@ internal static class SkyChores
         if (!On || KeyOf(task) is not { } key) return null;
         string was = TranslationController.Instance.GetString(task.TaskType);
         int k = string.IsNullOrEmpty(was) ? -1 : line.IndexOf(was, StringComparison.Ordinal);
+        if (k < 0 && key == "Receive")
+        {
+            // ダウンロードの段だけは、種類の名前と違う文が出る。「部屋: 仕事 (段)」の仕事の所を替える
+            int from = line.IndexOf(": ", StringComparison.Ordinal) + 2, to = line.LastIndexOf(" (", StringComparison.Ordinal);
+            return from < 2 || to < from ? null : string.Concat(line.AsSpan(0, from), new Text("SkyChores." + key).ToString(), line.AsSpan(to));
+        }
         return k < 0 ? null : string.Concat(line.AsSpan(0, k), new Text("SkyChores." + key).ToString(), line.AsSpan(k + was.Length));
     }
 
@@ -71,14 +83,17 @@ internal static class SkyChores
     internal static void Dress(Minigame g)
     {
         // コントローラーでは動かせないので、本編の画面のまま出す
-        if (!On || ActiveInputManager.currentControlType == ActiveInputManager.InputType.Joystick || !g || !g.MyNormTask || g.MyNormTask.IsComplete) return;
-        if (KeyOf(g.MyNormTask) is not { } key) return;
+        if (!On || ActiveInputManager.currentControlType == ActiveInputManager.InputType.Joystick || !g || g.amClosing != Minigame.CloseState.None) return;
+        var task = g.MyNormTask;
+        if (!task && g.TryCast<MultistageMinigame>() is { } many && many.stage) task = many.stage.MyNormTask; // 段の付いた画面は、中の画面が仕事を持つ
+        if (!task || task.IsComplete || KeyOf(task) is not { } key) return;
         Read();
         Drop();
         var t = g.transform;
         // 本編の画面は種類ごとに倍率が違うので、同じ大きさにそろえる。小惑星の画面だけは 0 から 1 へ広がって開く (まだ 0)
         float size = t.localScale.x < 0.05f ? 1f : 1f / t.localScale.x;
         g.StopAllCoroutines(); // 本編の中身の進行を止め、開く動きだけやり直す
+        Lift(t);
         bool guarded = false;
         for (int i = 0; i < t.childCount; i++)
         {
@@ -91,7 +106,7 @@ internal static class SkyChores
                 c.localScale = FxMath.V3(was.x * size, was.y * size, 1f);
                 c.localPosition = FxMath.V3((-HalfW - 0.34f) * size, (HalfH - 0.3f) * size, c.localPosition.z);
             }
-            else if (c.TryGetComponent<BoxCollider2D>(out var box) && box.size.x < 10f)
+            else if (Guard(c, out var box))
             {
                 // 窓の上を押した時に閉じないための当たり。窓の形に合わせる (全面の「外を押すと閉じる」当たりはそのまま)
                 c.localPosition = FxMath.V3(0f, 0f, 1f);
@@ -101,7 +116,7 @@ internal static class SkyChores
                 guarded = true;
             }
         }
-        if (!guarded) Plugin.Logger.LogWarning($"[SkyChores] {g.name}: no click guard");
+        if (!guarded && Outside(t)) Plugin.Logger.LogWarning($"[SkyChores] {g.name}: no click guard");
         g.enabled = false;
         var root = new GameObject("SkyChore") { layer = g.gameObject.layer };
         root.transform.SetParent(t, false);
@@ -109,11 +124,12 @@ internal static class SkyChores
         Chore made = key switch { "Furnace" => new Furnace(), "Tea" => new Tea(), "Milk" => new Milk(), "Juice" => new Juice(), "Helm" => new Helm(), "Bath" => new Bath(),
             "Egg" => new Egg(), "Taste" => new Taste(), "Medicine" => new Medicine(), "Meteor" => new Meteor(), "Hanabi" => new Hanabi(), "Shateki" => new Shateki(),
             "Yufuda" => new Yufuda(), "Checkin" => new Checkin(), "Clinic" => new Clinic(), "Arcade" => new Arcade(),
-            "Haiden" => new Haiden(), "Chochin" => new Chochin(), "Yukuda" => new Yukuda(), _ => new Tank() };
+            "Haiden" => new Haiden(), "Chochin" => new Chochin(), "Yukuda" => new Yukuda(),
+            "Receive" => new Denshin(false), "Send" => new Denshin(true), "Share" => new Lever(false), "Accept" => new Lever(true), "Sort" => new Wake(), "Draw" => new Kyuyu(false), "Refuel" => new Kyuyu(true), _ => new Tank() };
         made.Key = key;
         made.Game = g;
         made.Root = root.transform;
-        made.Task = g.MyNormTask;
+        made.Task = task;
         made.Tip = Hint(root.transform, new Text("SkyChores." + key + ".Hint"));
         made.Build();
         made.Board();
@@ -122,6 +138,43 @@ internal static class SkyChores
         _ended = false;
         Now = made;
         Opened++;
+    }
+
+    // 閉じるボタンと窓の当たりが、隠す部品の中に入っている画面がある。先に一番上へ出す。
+    // 全面の「外を押すと閉じる」当たりだけは出さない (窓の当たりを伴わずに出すと、窓の中を押しても閉じる)
+    private static void Lift(Transform t)
+    {
+        foreach (var b in t.GetComponentsInChildren<Collider2D>()) // 使っていない段の物は、隠れたままにする
+        {
+            var c = b.transform;
+            if (c.parent == t || !c.name.Contains("close", StringComparison.OrdinalIgnoreCase)) continue;
+            if (b.TryCast<BoxCollider2D>() is { } area && area.size.x >= 10f) continue;
+            bool inside = false;
+            for (var up = c.parent; up && up != t; up = up.parent) inside |= up.name.Contains("close", StringComparison.OrdinalIgnoreCase);
+            if (!inside) c.SetParent(t, false);
+        }
+    }
+
+    // 全面の「外を押すと閉じる」当たりが生きているか
+    private static bool Outside(Transform t)
+    {
+        foreach (var b in t.GetComponentsInChildren<BoxCollider2D>())
+            if (b.size.x >= 10f && b.name.Contains("close", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    // 窓の上を押した時に閉じないための当たりなら、四角の当たりにして返す (多角形の物もある)
+    private static bool Guard(Transform c, out BoxCollider2D box)
+    {
+        if (c.TryGetComponent(out box)) return box.size.x < 10f;
+        if (!c.TryGetComponent<PolygonCollider2D>(out var poly) || !c.TryGetComponent<PassiveButton>(out var button)) return false;
+        poly.enabled = false;
+        box = c.gameObject.AddComponent<BoxCollider2D>();
+        box.isTrigger = true;
+        var hit = new Il2CppReferenceArray<Collider2D>((long)1);
+        hit[0] = box;
+        button.Colliders = hit;
+        return true;
     }
 
     private static TMPro.TextMeshPro Hint(Transform root, string text)
@@ -177,9 +230,7 @@ internal static class SkyChores
     {
         _ended = true;
         Finished++;
-        var task = _game.MyNormTask;
-        if (Now is Wire) { if (task && !task.IsComplete) task.NextStep(); } // 残りの段は別の台
-        else for (int i = 0; task && !task.IsComplete && i < 10; i++) task.NextStep();
+        if (Now.Task && !Now.Task.IsComplete) Now.Complete();
         _game.StartCoroutine(_game.CoStartClose(0.75f));
     }
 
@@ -263,6 +314,12 @@ internal static class SkyChores
         internal abstract void Build();
         internal abstract void Step(float dt);
         internal abstract string State { get; }
+        internal virtual bool Once => false; // 台を回る仕事: 1 回の画面で 1 段だけ進む (残りの段は別の台)
+
+        internal virtual void Complete()
+        {
+            for (int i = 0; !Task.IsComplete && i < (Once ? 1 : 10); i++) Task.NextStep();
+        }
 
         protected SpriteRenderer Part(string name, float x, float y, float z, string sheet = null) => Put(name, Cut(sheet ?? Sheet, name), x, y, z);
 
@@ -1554,6 +1611,7 @@ internal static class SkyChores
 
         private static readonly Color Ink0 = FxMath.Rgba(0.07f, 0.04f, 0.063f);
 
+        internal override bool Once => true;
         protected override string Sheet => Scene;
         protected abstract string Scene { get; }
         protected virtual string Cord => "himo";
@@ -1875,6 +1933,342 @@ internal static class SkyChores
 
         protected override void Joined(int nth) => Say("ath_tama_1", 0.5f, Scale(nth));
     }
+
+    // ---- 通信機: つまみを回して、流れる 2 本の波を重ねる。重なっている間だけ記録が進む。受け取る時は記録紙が出て、送る時は紙が入っていく ----
+    internal sealed class Denshin : Chore
+    {
+        internal const float KnobX = -1.02f, KnobY = -1.14f, Near = 0.1f, Turn = 120f;
+        private const int Dots = 20, Lamps = 6;
+        private const float Need = 6.5f, MidY = 1f, SlotY = -0.9f;
+
+        internal float Dial = 0.5f, Goal;   // つまみと、合わせる先 (0〜1)
+        internal float Sent { get; private set; }
+        private readonly bool _send;
+        private readonly Transform[] _mine = new Transform[Dots], _want = new Transform[Dots];
+        private readonly SpriteRenderer[] _ink = new SpriteRenderer[Dots], _lamp = new SpriteRenderer[Lamps];
+        private Transform _knob, _paper;
+        private float _seed, _last, _phase;
+        private bool _drag, _fit;
+        private int _lit;
+
+        internal Denshin(bool send) => _send = send;
+        internal override bool Once => true;
+        protected override string Sheet => "denshin";
+        internal override string State => $"denshin send={_send} dial={Dial:0.00} goal={Goal:0.00} sent={Sent:0.00} t={Age:0.0}";
+
+        internal override void Build()
+        {
+            Part("denshin", 0f, 0f, 0f);
+            _paper = Part("kirokushi", 1.25f, SlotY, -1f).transform;
+            _knob = Part("tsumami", KnobX, KnobY, -2f).transform;
+            for (int i = 0; i < Dots; i++)
+            {
+                var want = Part("ten", 0f, 0f, -1f);
+                want.color = FxMath.Rgba(1f, 0.72f, 0.25f);
+                _want[i] = want.transform;
+                _ink[i] = Part("ten", 0f, 0f, -1.1f);
+                _mine[i] = _ink[i].transform;
+            }
+            for (int i = 0; i < Lamps; i++)
+            {
+                _lamp[i] = Part("ledG", 0.5f + 0.3f * i, -1.85f, -1f, "eki");
+                _lamp[i].transform.localScale = FxMath.V3(0.75f, 0.75f, 1f);
+                _lamp[i].enabled = false;
+            }
+            _seed = FxMath.Range(0f, 6.2f);
+            Goal = Aim(0f);
+            Dial = Goal > 0.5f ? 0.08f : 0.92f;
+            Paint(false);
+        }
+
+        private float Aim(float t) => 0.5f + 0.36f * FxMath.Sin(_seed + t * 0.5f);
+
+        internal override void Step(float dt)
+        {
+            Age += dt;
+            _phase += dt * 4f;
+            Goal = Aim(Age);
+            float ang = FxMath.Atan2(X - KnobX, Y - KnobY) * FxMath.Rad2Deg; // 真上が 0・右回り
+            if (Pressed)
+            {
+                float dx = X - KnobX, dy = Y - KnobY;
+                _drag = dx * dx + dy * dy < 1f;
+                _last = ang;
+            }
+            if (!Held) _drag = false;
+            if (_drag && !Done)
+            {
+                float d = ang - _last;
+                if (d > 180f) d -= 360f; else if (d < -180f) d += 360f;
+                Dial = FxMath.Clamp01(Dial + d / (Turn * 2f));
+                _last = ang;
+            }
+            bool fit = !Done && FxMath.Abs(Dial - Goal) < Near;
+            if (fit) Sent = FxMath.Min(1f, Sent + dt / Need);
+            int lit = (int)(Sent * Lamps + 0.001f);
+            if (lit > _lit)
+            {
+                _lit = lit;
+                for (int i = 0; i < Lamps; i++) _lamp[i].enabled = i < lit;
+                Say("ath_tama_1", 0.3f, 0.9f + 0.1f * lit);
+            }
+            if (Sent >= 1f && !Done) { Done = true; Say("hangar_lever", 0.35f, 1.2f); }
+            Hum("ath_tei_unari", Done ? 0f : fit ? 0.3f : 0.12f, 0.8f + 0.7f * Dial, dt);
+            Paint(fit || Done);
+        }
+
+        private void Paint(bool fit)
+        {
+            if (fit != _fit || Age == 0f)
+            {
+                _fit = fit;
+                var c = fit ? FxMath.Rgba(0.6f, 1f, 0.65f) : FxMath.Rgba(0.45f, 0.85f, 1f);
+                foreach (var d in _ink) d.color = c;
+            }
+            _knob.localRotation = FxMath.RotZ(-(Dial - 0.5f) * Turn * 2f);
+            float mine = 1.8f + 3.6f * Dial, want = 1.8f + 3.6f * Goal;
+            for (int i = 0; i < Dots; i++)
+            {
+                float x = -1.85f + 3.7f * i / (Dots - 1);
+                _want[i].localPosition = FxMath.V3(x, MidY + 0.55f * FxMath.Sin(x * want + _phase), -1f);
+                _mine[i].localPosition = FxMath.V3(x, MidY + 0.55f * FxMath.Sin(x * mine + _phase), -1.1f);
+            }
+            float u = _send ? 1f - Sent : Sent;
+            _paper.localScale = FxMath.V3(1f, FxMath.Max(0.03f, u * 0.55f), 1f);
+        }
+    }
+
+    // ---- 切替器: 配る側 = 稲妻の付いたレバーを上まで押し上げる。受け取る側 = 大きなレバーを下まで下ろす。重いので遅れて付いてきて、途中で離すと戻る ----
+    internal sealed class Lever : Chore
+    {
+        private const float Low = -1.1f, High = 0.8f;
+        private readonly bool _big;
+        private int _count;
+        internal int Pick { get; private set; }
+        internal float At { get; private set; } // 進み 0〜1
+        private Transform _grip;
+        private SpriteRenderer _lamp;
+        private bool _drag;
+        private float _off;
+
+        internal Lever(bool big) => _big = big;
+        internal override bool Once => true;
+        protected override string Sheet => "kirikae";
+        internal override string State => $"lever big={_big} pick={Pick} at={At:0.00} t={Age:0.0}";
+        internal float GripX => (Pick - (_count - 1) * 0.5f) * 0.9f;
+        internal float GripY => YOf(At);
+        internal float YOf(float u) => _big ? High + (Low - High) * u : Low + (High - Low) * u;
+
+        internal override void Build()
+        {
+            _count = _big ? 1 : 5;
+            Part(_big ? "kirikaeB" : "kirikaeA", 0f, 0f, 0f);
+            Pick = _big ? 0 : FxMath.Range(0, _count);
+            float top = _big ? 1.66f : 1.5f;
+            for (int i = 0; i < _count; i++)
+            {
+                var g = Part(_big ? "nigiriB" : "nigiriA", (i - (_count - 1) * 0.5f) * 0.9f, YOf(0f), -2f);
+                if (i == Pick) _grip = g.transform;
+            }
+            Part("inazuma", GripX, top, -1f);
+            _lamp = Part("ledG", GripX, top, -0.8f, "eki");
+            _lamp.transform.localScale = FxMath.V3(1.35f, 1.35f, 1f);
+            _lamp.enabled = false;
+        }
+
+        internal override void Step(float dt)
+        {
+            Age += dt;
+            if (Pressed && !Done && FxMath.Abs(X - GripX) < 0.5f && FxMath.Abs(Y - GripY) < 0.5f) { _drag = true; _off = GripY - Y; Say("ath_ki_1", 0.25f, 0.8f); }
+            if (!Held) _drag = false;
+            if (!Done)
+            {
+                float want = _drag ? FxMath.Clamp01((Y + _off - YOf(0f)) / (YOf(1f) - YOf(0f))) : 0f;
+                At += (want - At) * (1f - FxMath.Exp(-dt * (_drag ? 9f : 5f)));
+                if (_drag && At > 0.96f)
+                {
+                    At = 1f;
+                    Done = true;
+                    Say("hangar_lever", 0.7f, _big ? 0.75f : 1f);
+                    Say("ath_tama_1", 0.45f, 1.2f);
+                }
+            }
+            _lamp.enabled = Done || _drag && (int)(Age * 8f) % 2 == 0;
+            _grip.localPosition = FxMath.V3(GripX, GripY, -2f);
+            Hum("ath_tei_unari", Done ? 0.45f : _drag ? 0.1f + 0.2f * At : 0f, 0.8f + 0.6f * At, dt);
+        }
+    }
+
+    // ---- ゴミの分別: 燃える物は左、燃えない物は右の箱へ。違う箱だと跳ね返る ----
+    internal sealed class Wake : Chore
+    {
+        internal const int Count = 6;
+        internal const float BinX = 1.5f, BinY = -0.15f;
+        private const float Mouth = 0.88f;
+        internal readonly float[] Px = new float[Count], Py = new float[Count];
+        internal readonly bool[] In = new bool[Count];
+        private readonly float[] _hx = new float[Count], _hy = new float[Count], _bad = new float[Count], _fall = new float[Count];
+        private readonly SpriteRenderer[] _art = new SpriteRenderer[Count];
+        private int _hand = -1, _left = Count;
+
+        internal override bool Once => true;
+        protected override string Sheet => "wakeba";
+        internal override string State => $"wake left={_left} hand={_hand} t={Age:0.0}";
+        internal static float Bin(int i) => i < 3 ? -BinX : BinX; // 紙くず・みかんの皮・割り箸 | 瓶・缶・割れた皿
+
+        internal override void Build()
+        {
+            Part("wakeba", 0f, 0f, 0f);
+            var seat = new int[Count];
+            for (int i = 0; i < Count; i++) seat[i] = i;
+            for (int i = Count - 1; i > 0; i--) { int j = FxMath.Range(0, i + 1); (seat[i], seat[j]) = (seat[j], seat[i]); }
+            for (int i = 0; i < Count; i++)
+            {
+                _hx[i] = Px[i] = (seat[i] % 3 - 1) * 0.72f;
+                _hy[i] = Py[i] = seat[i] < 3 ? 0.62f : -0.28f - (seat[i] == 4 ? 0.12f : 0f);
+                if (seat[i] is 3 or 5) _hx[i] = Px[i] *= 0.62f;
+                _art[i] = Part("gomi" + i, Px[i], Py[i], -2f - 0.1f * i);
+                _art[i].transform.localRotation = FxMath.RotZ(FxMath.Range(-22f, 22f));
+            }
+        }
+
+        internal override void Step(float dt)
+        {
+            Age += dt;
+            if (Pressed && _hand < 0)
+            {
+                float best = 0.25f;
+                for (int i = 0; i < Count; i++)
+                {
+                    float dx = X - Px[i], dy = Y - Py[i], d = dx * dx + dy * dy;
+                    if (!In[i] && d < best) { best = d; _hand = i; }
+                }
+                if (_hand >= 0) Say("ath_ki_1", 0.2f, 1.6f);
+            }
+            if (!Held && _hand >= 0) { Drop(_hand); _hand = -1; }
+            for (int i = 0; i < Count; i++)
+            {
+                if (In[i])
+                {
+                    if (_fall[i] >= 1f) continue;
+                    _fall[i] = FxMath.Min(1f, _fall[i] + dt * 4f);
+                    float u = _fall[i];
+                    Py[i] = _hy[i] + 0.18f * FxMath.Sin(u * FxMath.PI) + (BinY - 0.1f - _hy[i]) * u;
+                    Px[i] = _hx[i] + (Bin(i) - _hx[i]) * u * 0.6f;
+                    _art[i].transform.localScale = FxMath.V3(1f - 0.55f * u, 1f - 0.55f * u, 1f);
+                    if (u >= 1f) _art[i].enabled = false;
+                }
+                else
+                {
+                    bool mine = i == _hand;
+                    float k = 1f - FxMath.Exp(-dt * (mine ? 30f : 10f));
+                    Px[i] += ((mine ? X : _hx[i]) - Px[i]) * k;
+                    Py[i] += ((mine ? Y : _hy[i]) - Py[i]) * k;
+                    _bad[i] = FxMath.Max(0f, _bad[i] - dt);
+                }
+                float shake = _bad[i] > 0f ? 0.07f * FxMath.Sin(_bad[i] * 50f) : 0f;
+                _art[i].transform.localPosition = FxMath.V3(Px[i] + shake, Py[i], i == _hand ? -4f : -2f - 0.1f * i);
+            }
+        }
+
+        private void Drop(int i)
+        {
+            if (Y > 0.35f || FxMath.Abs(FxMath.Abs(X) - BinX) > Mouth || FxMath.Abs(X) < 0.66f) return;
+            if (X < 0f != i < 3) { _bad[i] = 0.4f; Say("ath_ki_2", 0.45f, 0.8f); return; }
+            In[i] = true;
+            _hx[i] = X;
+            _hy[i] = Y;
+            _left--;
+            Say(i < 3 ? "ath_ki_4" : "ath_tama_3", 0.45f, 0.95f + 0.05f * (Count - _left));
+            if (_left == 0) { Done = true; Say("ath_tama_1", 0.5f, 1.3f); }
+        }
+    }
+
+    // ---- 給油: 手押しのポンプを 3 回ほど上下にこぐ。押し下げた分だけ油が進む。途中で閉じても量は残る ----
+    internal sealed class Kyuyu : Chore
+    {
+        internal const float GripX = -1.5f;
+        private const float RodY = -1.05f, Head = 1.05f, Stroke = 0.75f, Strokes = 3f, CanX = 1.2f, CanY = -0.62f, Floor = CanY - 1.05f, Tall = 1.8f, Spout = 0.88f;
+        private readonly bool _pour;
+        internal float Lift { get; private set; } = 0.35f;
+        internal float Level { get; private set; }
+        private Transform _rod;
+        private SpriteRenderer _oil, _flow;
+        private bool _drag, _down;
+        private float _off, _run;
+        private Il2CppStructArray<byte> _data; // 仕事が持つ [量, 回数]
+        private byte _kept;
+
+        internal Kyuyu(bool pour) => _pour = pour;
+        protected override string Sheet => "kyuyu";
+        internal override string State => $"kyuyu pour={_pour} level={Level:0.00} lift={Lift:0.00} t={Age:0.0}";
+        internal float GripY => RodY + Head + Lift;
+        internal float GripOf(float lift) => RodY + Head + lift;
+
+        internal override void Build()
+        {
+            Part("kyuyu", 0f, 0f, 0f);
+            _rod = Part("poteko", GripX, RodY + Lift, -1f).transform;
+            Part("taru", GripX, 0f, -1.5f);
+            var back = Part("abura", CanX, Floor, -1f);
+            back.color = FxMath.Rgba(0.1f, 0.08f, 0.1f);
+            back.transform.localScale = FxMath.V3(1f, Tall, 1f);
+            _oil = Part("abura", CanX, Floor, -1.1f);
+            _oil.color = FxMath.Rgba(0.86f, 0.5f, 0.14f);
+            _flow = Ink("ekisuji", FxMath.Rgba(0.92f, 0.58f, 0.18f), CanX, Spout, -1.2f);
+            Part(_pour ? "kiki" : "kan2", CanX, CanY, -2f);
+            _data = Task.Data;
+            if (_data != null && _data.Length < 2) _data = null;
+            if (_data != null) Level = (_kept = _data[0]) / 255f;
+            Paint();
+        }
+
+        internal override void Step(float dt)
+        {
+            Age += dt;
+            if (Pressed && !Done && FxMath.Abs(X - GripX) < 0.85f && FxMath.Abs(Y - GripY) < 0.5f) { _drag = true; _off = GripY - Y; }
+            if (!Held) _drag = false;
+            _run = FxMath.Max(0f, _run - dt);
+            if (_drag && !Done)
+            {
+                float want = FxMath.Min(Stroke, FxMath.Max(0f, Y + _off - RodY - Head)), was = Lift;
+                Lift += (want - Lift) * (1f - FxMath.Exp(-dt * 16f));
+                float d = was - Lift;
+                if (d > 0.0005f)
+                {
+                    if (!_down) { _down = true; Say("ath_gk_sen", 0.22f, 1.5f); }
+                    Level = FxMath.Min(1f, Level + d / (Stroke * Strokes));
+                    _run = 0.12f;
+                    byte now = (byte)(FxMath.Min(0.99f, Level) * 255f);
+                    if (_data != null && now != _kept) _data[0] = _kept = now;
+                }
+                else if (d < -0.0005f) _down = false;
+                if (Level >= 0.999f) { Done = true; Say("hangar_lever", 0.4f, 1.1f); Say("ath_tama_1", 0.45f, 1.1f); }
+            }
+            Hum("ath_sosogi", _run > 0f ? 0.5f : 0f, 0.7f + 0.5f * Level, dt);
+            Paint();
+        }
+
+        private void Paint()
+        {
+            _rod.localPosition = FxMath.V3(GripX, RodY + Lift, -1f);
+            _oil.enabled = Level > 0.005f;
+            _oil.transform.localScale = FxMath.V3(1f, FxMath.Max(0.01f, Level * Tall), 1f);
+            _flow.enabled = _run > 0f;
+            if (_run > 0f) _flow.transform.localScale = FxMath.V3(1f, Spout - Floor - Level * Tall, 1f);
+        }
+
+        // 本編と同じ数え方: 2 つ目の値 = 汲む・注ぐの回数。2 回ごとに 1 段進み、次の行き先の矢印へ替わる
+        internal override void Complete()
+        {
+            if (_data == null) { Task.NextStep(); return; }
+            _data[0] = 0;
+            byte times = (byte)(_data[1] + 1);
+            _data[1] = times;
+            if (times % 2 == 0) Task.NextStep();
+            if (!Task.IsComplete) Task.UpdateArrowAndLocation();
+        }
+    }
 }
 
 // 中身を入れ替える本編の画面
@@ -1883,8 +2277,10 @@ internal static class SkyChoresPatch
 {
     public static IEnumerable<MethodBase> TargetMethods()
     {
-        foreach (var t in new[] { typeof(SimonSaysGame), typeof(UnlockManifoldsMinigame), typeof(NavigationMinigame), typeof(LeafMinigame), typeof(SampleMinigame), typeof(WeaponsMinigame), typeof(CardSlideGame), typeof(WireMinigame) })
+        foreach (var t in new[] { typeof(SimonSaysGame), typeof(UnlockManifoldsMinigame), typeof(NavigationMinigame), typeof(LeafMinigame), typeof(SampleMinigame), typeof(WeaponsMinigame), typeof(CardSlideGame), typeof(WireMinigame),
+                     typeof(UploadDataGame), typeof(DivertPowerMinigame), typeof(EmptyGarbageMinigame), typeof(MultistageMinigame) })
             yield return AccessTools.DeclaredMethod(t, nameof(Minigame.Begin));
+        yield return AccessTools.DeclaredMethod(typeof(AcceptDivertPowerGame), nameof(AcceptDivertPowerGame.Start)); // 始まりを自分で持たない画面
     }
 
     public static void Postfix(Minigame __instance) => SkyChores.Dress(__instance);

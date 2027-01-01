@@ -2974,6 +2974,18 @@ SkyChores.Chochin: 提灯の線をつなぐ
 SkyChores.Chochin.Hint: 下の差し込みを、同じ印の口までひっぱる
 SkyChores.Yukuda: 湯の管をつなぐ
 SkyChores.Yukuda.Hint: 上の管を、同じ印の桶の口までひっぱる
+SkyChores.Receive: 記録を受け取る
+SkyChores.Receive.Hint: つまみを回して、2 本の波を重ねたまま保つ
+SkyChores.Send: 記録を送る
+SkyChores.Send.Hint: つまみを回して、2 本の波を重ねたまま保つ
+SkyChores.Share.Hint: 稲妻の付いたレバーを、上まで押し上げる
+SkyChores.Accept.Hint: レバーを下まで下ろして、電気を通す
+SkyChores.Sort: ゴミを分別する
+SkyChores.Sort.Hint: 燃える物は左、燃えない物は右の箱へ入れる
+SkyChores.Draw: 燃料を汲む
+SkyChores.Draw.Hint: ポンプの取っ手を上下にこいで、缶を満たす
+SkyChores.Refuel: 燃料を入れる
+SkyChores.Refuel.Hint: ポンプの取っ手を上下にこいで、機関へ送る
 Sky.Gates.Portal: 戸の向こうになったポータルを、戸の前へ移しました
 Sky.Gates.Back: 戸の向こうになった「{name}」を片付けました。もう一度置けます
 Placement.Later: ここは、この先の会議で戸が閉まる区画です

@@ -47,7 +47,7 @@ t AlignEngineOutput UpperEngine 0 0 4.8 -21.7 Engine - 0 0 2 10 -21 Control - 0 
 t AlignEngineOutput LowerEngine 1 0 -2.5 -14.7 Boiler - 0 0
 t SubmitScan MedBay 0 6 11.5 13.9 Med hakari -0.50 0.00 0 1.775 31.1 Hearth hakari -0.50 0.00 3 29.69 -12.7 Lobby hakari 0.42 0.00 4 -4.9 39.5 Men hakari 0.50 0.00 1 -19.25 22.85 TeaRoom hakari -0.50 0.00
 t InspectSample MedBay 0 0 -14.75 -21.5 Repair - 0 0 3 29.11 -26.5 Buffet nabe_t 0.35 0.80 2 10.9 -12.6 Cargo kentai 0.50 0.00 7 32.1 27.3 Souvenir tamago 0.50 0.00 4 10.9 38.28 GrandBath tamago_t 0.00 0.82 5 -26.57 32.5 Kids kentai 0.50 0.00 6 11.5 13.9 Med dobin 0.50 0.00
-t FuelEngines Storage 0 0 2.845 -7.05 Furnace - 0 0 2 13.3 -12.7 Cargo nenryou -0.50 0.00
+t FuelEngines Storage 0 0 2.845 -7.05 Furnace nenryou 0.50 0.00 2 13.3 -12.7 Cargo nenryou -0.50 0.00
 t FuelEngines UpperEngine 0 0 -4.8 -21.7 Engine - 0 0
 t FuelEngines LowerEngine 0 0 -2.5 -14.7 Boiler - 0 0
 t StartReactor Reactor 2 0 -1.6 -5.8 Furnace - 0 0

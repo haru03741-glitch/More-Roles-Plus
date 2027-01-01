@@ -2974,6 +2974,18 @@ SkyChores.Chochin: Wire the Lanterns
 SkyChores.Chochin.Hint: Drag each plug to the lantern with the same mark
 SkyChores.Yukuda: Connect the Hot Spring Hoses
 SkyChores.Yukuda.Hint: Drag each hose to the tub with the same mark
+SkyChores.Receive: Receive the Records
+SkyChores.Receive.Hint: Turn the dial and keep the two waves together
+SkyChores.Send: Send the Records
+SkyChores.Send.Hint: Turn the dial and keep the two waves together
+SkyChores.Share.Hint: Push the lever with the lightning bolt all the way up
+SkyChores.Accept.Hint: Pull the lever all the way down
+SkyChores.Sort: Sort the Trash
+SkyChores.Sort.Hint: Burnable trash goes left, the rest goes right
+SkyChores.Draw: Pump the Fuel
+SkyChores.Draw.Hint: Work the handle up and down to fill the can
+SkyChores.Refuel: Fuel the Engines
+SkyChores.Refuel.Hint: Work the handle up and down to feed the engine
 Sky.Gates.Portal: Your portal behind a closed gate has been moved in front of it.
 Sky.Gates.Back: Your "{name}" was behind a closed gate and has been returned. You can place it again.
 Placement.Later: This area will be closed off after a later meeting.
