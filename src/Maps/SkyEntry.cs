@@ -13,7 +13,7 @@ namespace MoreRolesPlus.Maps;
 //   - 部屋: 「あそび方」の頁でアサナシオス号の札を選ぶと、部屋の設定 (MapSettings.Athanasios) が全員へ配られ、
 //     スケルドの船ができた所で、全員が自分の端末に同じ間取りを組む (間取りは MOD の中にあるので、ほかに送る物は無い)。
 //   - フリープレイ: 本編のマップ選びに足した札から入る。設定は変えない。
-// タスクはまだ無い。サボタージュは大釜・停電・通信 (SkySabotage)。ほかは直す所が無いので起こせない (SabotageRules.IsOff)
+// サボタージュは大釜・停電・通信 (SkySabotage)。ほかは直す所が無いので起こせない (SabotageRules.IsOff)
 internal static class SkyEntry
 {
     private const int BaseMap = 0; // 土台の船 (スケルド)
@@ -29,16 +29,18 @@ internal static class SkyEntry
             if (!c) return false;
             if (Athanasios.On) return true;
             if (c.NetworkMode == NetworkModes.FreePlay) return Freeplay && c.TutorialMapId == BaseMap;
-            return Chosen && !Rules.MapRules.RandomMap;
+            return Rules.MapRules.RandomMap ? Rules.MapPick.Sky && Possible : Chosen;
         }
     }
 
     // 部屋の設定で選ばれているか
-    internal static bool Chosen
+    internal static bool Chosen => MapSettings.Athanasios && Possible;
+
+    // 土台の船とモードが合っているか
+    private static bool Possible
     {
         get
         {
-            if (!MapSettings.Athanasios) return false;
             var o = GameOptionsManager.Instance?.CurrentGameOptions;
             return o != null && o.MapId == BaseMap && GameModeSwitch.IsNormal;
         }
@@ -67,6 +69,34 @@ internal static class SkyEntry
                 if (p && p.Data != null) ship.SpawnPlayer(p, GameData.Instance.PlayerCount, true);
         Plugin.Logger.LogInfo($"[SkyEntry] opened in {System.Environment.TickCount64 - t}ms players={PlayerControl.AllPlayerControls.Count}");
     }
+
+    // ---- ロビーの板: 本編の設定はスケルドのままなので、マップのロゴを船の物に替える (本編が毎フレーム書き戻すので、その直後に) ----
+
+    private static Sprite _logo;
+    private static Sprite _logoWas; // 替える前のロゴ
+
+    internal static void Board(GameStartManager start)
+    {
+        var image = start.MapImage;
+        if (!image) return;
+        bool ours = _logo && image.sprite && image.sprite.Pointer == _logo.Pointer, want = Wanted;
+        if (ours == want) return;
+        if (!want)
+        {
+            if (_logoWas) image.sprite = _logoWas;
+            return;
+        }
+        _logoWas = image.sprite;
+        if (!_logo)
+        {
+            // 幅を本編のロゴにそろえる
+            float wide = _logoWas ? _logoWas.bounds.size.x : 3.4f;
+            _logo = ButtonIcons.Decode("Icons", "map_athanasios_logo", LogoPx / wide, FxMath.V2(0.5f, 0.5f));
+        }
+        if (_logo) image.sprite = _logo;
+    }
+
+    private const float LogoPx = 337f;
 
     // ---- 開始の数えの間に、大きな絵を先に用意する ----
     // 展開と圧縮は裏の作業 (PackedArt)。ここでは出来た物から、1 フレームに少しずつ GPU へ渡す
@@ -150,6 +180,12 @@ internal static class SkyEntry
             if (dx * dx + dy * dy > 1f) p.NetTransform.SnapTo(to);
         }
     }
+}
+
+[HarmonyPatch(typeof(GameStartManager), nameof(GameStartManager.Update))]
+internal static class SkyEntryBoardPatch
+{
+    public static void Postfix(GameStartManager __instance) => SkyEntry.Board(__instance);
 }
 
 // フリープレイのマップ選びに、アサナシオス号の札を足す

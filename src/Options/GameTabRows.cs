@@ -46,6 +46,8 @@ internal static class GameTabRows
     public static IEnumerable<Group> Top()
     {
         yield return new Group(new Text("MapRules.Title"), MapRules.Rows);
+        // 抽選でだけ出る時は、マップの札の下に船の設定が並ばないので、ここに出す
+        if (MapRules.RandomMap && MapRules.SkyChance.Value > 0 && !Maps.SkyEntry.Chosen) yield return new Group(new Text("Map.Athanasios"), MapSettings.SkyGates, MapSettings.SkyChores);
     }
 
     // タブの終わりに並べる組

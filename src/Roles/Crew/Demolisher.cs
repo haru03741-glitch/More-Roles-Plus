@@ -8,6 +8,7 @@ public sealed class Demolisher : RoleBase
 {
     public override Team BaseTeam => Team.Crew;
     public override string Color => "#C9873A";
+    public override bool OnAthanasios => false; // 飛行船の壁はまだ壊れない
     public override Text Name => new("Demolisher.Name");
     public override string Reading => "かいたいや";
     public override Text Blurb => new("Demolisher.Blurb");

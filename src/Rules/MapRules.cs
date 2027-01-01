@@ -20,8 +20,10 @@ public static class MapRules
     public static readonly IntOpt PolusChance = Chance("MapRules.PolusChance");
     public static readonly IntOpt AirshipChance = Chance("MapRules.AirshipChance");
     public static readonly IntOpt FungleChance = Chance("MapRules.FungleChance");
+    public static readonly IntOpt SkyChance = new("MapRules.SkyChance", 0, 0, 100, 10, "%") { OffTab = true, Parent = RandomMap };
     public static readonly IntOpt AirshipMinPlayers = new("MapRules.AirshipMinPlayers", 0, 0, 15) { OffTab = true, Parent = RandomMap };
     public static readonly IntOpt FungleMinPlayers = new("MapRules.FungleMinPlayers", 0, 0, 15) { OffTab = true, Parent = RandomMap };
+    public static readonly IntOpt SkyMinPlayers = new("MapRules.SkyMinPlayers", 0, 0, 15) { OffTab = true, Parent = RandomMap };
 
     // マップごとの歩く速さ (本編の「プレイヤーの移動速度」を試合の間だけ置き換える)
     public static readonly BoolOpt MapSpeed = new("MapRules.MapSpeed", false) { OffTab = true };
@@ -30,6 +32,7 @@ public static class MapRules
     public static readonly FloatOpt PolusSpeed = Speed("MapRules.PolusSpeed");
     public static readonly FloatOpt AirshipSpeed = Speed("MapRules.AirshipSpeed");
     public static readonly FloatOpt FungleSpeed = Speed("MapRules.FungleSpeed");
+    public static readonly FloatOpt SkySpeed = Speed("MapRules.SkySpeed");
 
     // 湧く場所をばらばらにする (試合の始めと会議の後)
     public static readonly BoolOpt RandomSpawn = new("MapRules.RandomSpawn", false) { OffTab = true };
@@ -42,6 +45,7 @@ public static class MapRules
     public static readonly FloatOpt PolusKillCooldown = Extra("MapRules.PolusKillCooldown");
     public static readonly FloatOpt AirshipKillCooldown = Extra("MapRules.AirshipKillCooldown");
     public static readonly FloatOpt FungleKillCooldown = Extra("MapRules.FungleKillCooldown");
+    public static readonly FloatOpt SkyKillCooldown = Extra("MapRules.SkyKillCooldown");
 
     // 除染室の時間 (Mira HQ・Polus)
     public static readonly BoolOpt Decon = new("MapRules.Decon", false) { OffTab = true };
@@ -75,10 +79,10 @@ public static class MapRules
     // ゲーム設定のタブに並べる順
     public static Opt[] Rows => _rows ??= new Opt[]
     {
-        RandomMap, SkeldChance, MiraChance, PolusChance, AirshipChance, FungleChance, AirshipMinPlayers, FungleMinPlayers,
-        MapSpeed, SkeldSpeed, MiraSpeed, PolusSpeed, AirshipSpeed, FungleSpeed,
+        RandomMap, SkeldChance, MiraChance, PolusChance, AirshipChance, FungleChance, SkyChance, AirshipMinPlayers, FungleMinPlayers, SkyMinPlayers,
+        MapSpeed, SkeldSpeed, MiraSpeed, PolusSpeed, AirshipSpeed, FungleSpeed, SkySpeed,
         RandomSpawn, AirshipAllRooms, SelectSpawn,
-        ExtraKillCooldown, PolusKillCooldown, AirshipKillCooldown, FungleKillCooldown,
+        ExtraKillCooldown, PolusKillCooldown, AirshipKillCooldown, FungleKillCooldown, SkyKillCooldown,
         Decon, MiraDeconTime, MiraDeconDoorTime, PolusDeconTime, PolusDeconDoorTime,
         ResetDoors, ResetDoorsMode,
         AirshipVariableElectrical, AirshipNoPlatform, FungleNoSpores,
@@ -91,6 +95,12 @@ public static class MapRules
     private static FloatOpt Speed(string key) => new(key, 1f, 0.5f, 3f, 0.25f) { OffTab = true, Parent = MapSpeed, Format = Times };
     private static FloatOpt Extra(string key) => new(key, 0f, 0f, 30f, 2.5f) { OffTab = true, Parent = ExtraKillCooldown, Format = Seconds };
     private static FloatOpt Decontam(string key) => new(key, 3f, 0.5f, 10f, 0.5f) { OffTab = true, Parent = Decon, Format = Seconds };
+
+    // 設定の表だけで使う、飛行船アサナシオス号の番号 (本編の設定ではスケルドのまま)
+    internal const int Sky = 100;
+
+    // マップごとの設定を引く番号 (これから出る船・今の船)
+    internal static int Key => Maps.SkyEntry.Wanted ? Sky : MapId;
 
     // 今の試合のマップ (本編の設定のマップ番号: 0 Skeld・1 Mira・2 Polus・3 dlekS・4 Airship・5 Fungle)。
     // フリープレイは本編の設定でなく、選んだマップの番号を別に持つ
@@ -116,6 +126,7 @@ public static class MapRules
             2 => PolusKillCooldown,
             4 => AirshipKillCooldown,
             5 => FungleKillCooldown,
+            Sky => SkyKillCooldown,
             _ => 0f,
         };
     }
@@ -127,6 +138,7 @@ public static class MapRules
         2 => PolusSpeed,
         4 => AirshipSpeed,
         5 => FungleSpeed,
+        Sky => SkySpeed,
         _ => null,
     };
 
@@ -137,6 +149,7 @@ public static class MapRules
         2 => PolusChance,
         4 => AirshipChance,
         5 => FungleChance,
+        Sky => SkyChance,
         _ => null,
     };
 
@@ -144,10 +157,11 @@ public static class MapRules
     {
         4 => AirshipMinPlayers,
         5 => FungleMinPlayers,
+        Sky => SkyMinPlayers,
         _ => 0,
     };
 
-    internal static readonly int[] MapIds = { 0, 1, 2, 4, 5 };
+    internal static readonly int[] MapIds = { 0, 1, 2, 4, 5, Sky };
 
     internal static bool Chance(Random rng, int percent) => percent > 0 && (percent >= 100 || rng.Next(100) < percent);
 }

@@ -1193,14 +1193,17 @@ MapRules.MiraChance: MIRA HQ の出やすさ
 MapRules.PolusChance: Polus の出やすさ
 MapRules.AirshipChance: The Airship の出やすさ
 MapRules.FungleChance: The Fungle の出やすさ
+MapRules.SkyChance: アサナシオス号の出やすさ
 MapRules.AirshipMinPlayers: The Airship が出る最少人数 (0 = 制限なし)
 MapRules.FungleMinPlayers: The Fungle が出る最少人数 (0 = 制限なし)
+MapRules.SkyMinPlayers: アサナシオス号が出る最少人数 (0 = 制限なし)
 MapRules.MapSpeed: マップごとに移動速度を変える
 MapRules.SkeldSpeed: The Skeld の移動速度
 MapRules.MiraSpeed: MIRA HQ の移動速度
 MapRules.PolusSpeed: Polus の移動速度
 MapRules.AirshipSpeed: The Airship の移動速度
 MapRules.FungleSpeed: The Fungle の移動速度
+MapRules.SkySpeed: アサナシオス号の移動速度
 MapRules.RandomSpawn: ランダムスポーン
 MapRules.AirshipAllRooms: The Airship は全部の部屋から選ぶ
 MapRules.SelectSpawn: 湧く場所を選ぶ画面 (全マップ)
@@ -1208,6 +1211,7 @@ MapRules.ExtraKillCooldown: マップごとにキルのクールダウンを足�
 MapRules.PolusKillCooldown: Polus で足す時間
 MapRules.AirshipKillCooldown: The Airship で足す時間
 MapRules.FungleKillCooldown: The Fungle で足す時間
+MapRules.SkyKillCooldown: アサナシオス号で足す時間
 MapRules.Decon: 除染室の時間を変える
 MapRules.MiraDeconTime: MIRA HQ の除染の時間
 MapRules.MiraDeconDoorTime: MIRA HQ の除染室のドアが開いている時間
@@ -1235,12 +1239,14 @@ TaskFilter.Mira: MIRA HQ のタスクを減らす
 TaskFilter.Polus: Polus のタスクを減らす
 TaskFilter.Airship: The Airship のタスクを減らす
 TaskFilter.Fungle: The Fungle のタスクを減らす
+TaskFilter.Sky: アサナシオス号のタスクを減らす
 Devices.Title: 機器の無効化
 Devices.Skeld: The Skeld の機器を止める
 Devices.Mira: MIRA HQ の機器を止める
 Devices.Polus: Polus の機器を止める
 Devices.Airship: The Airship の機器を止める
 Devices.Fungle: The Fungle の機器を止める
+Devices.Sky: アサナシオス号の機器を止める
 Devices.Admin: アドミン
 Devices.Camera: カメラ
 Devices.Vitals: バイタル
@@ -1621,9 +1627,9 @@ RocketLauncher.CanUseNormalKill: 普通のキルもできる
 # ── 突き落と師 (Pusher) ──
 Pusher.Name: 突き落と師
 Pusher.Blurb: 足元に気をつけて
-Pusher.Summary: 船の縁やはしごの上に立っている人を突き落とすインポスターです (スケルド・ポーラス・エアシップ・ファングル)。外壁に穴が開くと、人を穴へ突き飛ばしたり、ふさがった穴の泡を剥がしたりできます。
+Pusher.Summary: 船の縁やはしごの上に立っている人を突き落とすインポスターです (スケルド・ポーラス・エアシップ・ファングル・アサナシオス号)。外壁に穴が開くと、人を穴へ突き飛ばしたり、ふさがった穴の泡を剥がしたりできます。
 Pusher.Push: 突き落とす
-Pusher.Push.Help: 船の縁 (決まった場所) に立っているクルーを突き落とします。落ちた人は死体も残りません。はしごの上にいる人を突き落とすと、はしごの下に死体が残ります。
+Pusher.Push.Help: 船の縁 (決まった場所) に立っているクルーを突き落とします。落ちた人は死体も残りません。はしごの上にいる人を突き落とすと、はしごの下に死体が残ります。アサナシオス号では、大階段の上や温泉の舞台から突き落とせます。この時は落ちた先に死体が残ります。
 Pusher.Push.Short: 縁にいる人を突き落とす
 Pusher.Cooldown: 突き落とすの待ち時間
 Pusher.Shove: 突き飛ばす

@@ -25,7 +25,7 @@ internal static class OptionSync
     private static int[] _recvBuf;
     private static int _recvNext;
 
-    private static readonly RemoteCall<(int Total, int Start, int[] Values, string Preset)> Values = new("Options.Values", Route.HostToAll,
+    private static readonly RemoteCall<(int Total, int Start, int[] Values, string Preset, bool Sky)> Values = new("Options.Values", Route.HostToAll,
         (w, m) =>
         {
             w.WritePacked(m.Total);
@@ -33,6 +33,7 @@ internal static class OptionSync
             w.WritePacked(m.Values.Length);
             foreach (int v in m.Values) w.WritePacked(v);
             w.Write(m.Preset ?? "");
+            w.Write(m.Sky);
         },
         r =>
         {
@@ -44,11 +45,11 @@ internal static class OptionSync
             if (start < 0 || n < 0 || n > ChunkSize || start + n > total) throw new System.IO.InvalidDataException($"options chunk {start}+{n}/{total}");
             var values = new int[n];
             for (int i = 0; i < values.Length; i++) values[i] = r.ReadPackedInt32();
-            return (total, start, values, r.ReadString());
+            return (total, start, values, r.ReadString(), r.ReadBoolean());
         },
-        (_, m) => ReceiveChunk(m.Total, m.Start, m.Values, m.Preset), Delivery.Queued);
+        (_, m) => ReceiveChunk(m.Total, m.Start, m.Values, m.Preset, m.Sky), Delivery.Queued);
 
-    private static void ReceiveChunk(int total, int start, int[] values, string preset)
+    private static void ReceiveChunk(int total, int start, int[] values, string preset, bool sky)
     {
         if (start == 0) { _recvBuf = new int[total]; _recvNext = 0; }
         // 途中から届いた (先頭を取り逃した) 切れ端は捨てて、次の送り直しを待つ
@@ -58,6 +59,7 @@ internal static class OptionSync
         if (_recvNext < total) return;
         var all = _recvBuf;
         _recvBuf = null;
+        Rules.MapPick.Sky = sky;
         Receive(all, preset);
     }
 
@@ -68,7 +70,7 @@ internal static class OptionSync
             int n = System.Math.Min(ChunkSize, values.Length - start);
             var part = new int[n];
             System.Array.Copy(values, start, part, 0, n);
-            Values.Send((values.Length, start, part, preset), target);
+            Values.Send((values.Length, start, part, preset, Rules.MapPick.Sky), target);
             if (n == 0) break;
         }
     }

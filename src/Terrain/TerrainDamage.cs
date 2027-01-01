@@ -36,6 +36,7 @@ internal static class TerrainDamage
             if (!Roles.Annex.Covers(e.Position.x, e.Position.y)) { why = "annex closed"; return false; }
             if (!Roles.Annex.Takes(e.Kind)) { why = "annex"; return false; }
         }
+        if (Ground.Sky && e.Kind.IsFire()) { why = "no fire on this ship"; return false; } // 火の升が隠れている元の船の物なので、まだ燃やさない
         SolidMap.Ensure(); // 壁を切る前に歩ける所の地図を作っておく
         var p = DamageProfile.Of(e.Kind);
         if (e.Kind == DamageKind.Wall) return TrickWall.TryResolve(e, out r, out why);

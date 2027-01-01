@@ -553,6 +553,13 @@ internal static class Athanasios
         return false;
     }
 
+    // 別のカメラでその点を撮る間だけ、上の屋根を消す (on = 撮る前・偽 = 撮った後)
+    internal static void Uncover(Vector2 at, bool on)
+    {
+        foreach (var l in Lots)
+            if (l.Art && at.x > l.X0 && at.x < l.X1 && at.y > l.Y0 && at.y < l.Y1) l.Art.enabled = !on && l.Shown > 0f;
+    }
+
     // 自分の足元をその点へ (体とカメラを一緒に動かす)
     internal static void Place(Vector2 foot)
     {

@@ -35,7 +35,7 @@ internal static class SelectSpawn
 
     // ランダムスポーンだけの時も、行き先の 1 つを同じ画面で見せる (Airship の本編と同じ)
     internal static bool Active =>
-        (MapRules.SelectSpawn || MapRules.RandomSpawn) && !Maps.SkyEntry.Wanted && MapRules.MapId != AirshipMap && !OperatingSystem.IsAndroid() && Options.GameModeSwitch.IsNormal;
+        (MapRules.SelectSpawn || MapRules.RandomSpawn) && MapRules.MapId != AirshipMap && !OperatingSystem.IsAndroid() && Options.GameModeSwitch.IsNormal;
 
     // 船ができた時 (RulesHooks.OnShipStart)
     internal static void OnShipStart()
@@ -60,7 +60,7 @@ internal static class SelectSpawn
         bool start = _shipGen != Terrain.GameClock.ShipGen;
         if (!start && !_afterMeeting) return;
         // イントロが終わって動けるようになってから・他の画面を開いていない時
-        if (IntroCutscene.Instance || !lp || !lp.CanMove || Minigame.Instance || !_op.IsDone) return;
+        if (IntroCutscene.Instance || !lp || !lp.CanMove || Minigame.Instance || !_op.IsDone || !RandomSpawn.SkyReady) return;
         _shipGen = Terrain.GameClock.ShipGen;
         _afterMeeting = false;
         if (lp.Data == null || lp.Data.IsDead) return;
@@ -74,9 +74,9 @@ internal static class SelectSpawn
         var ship = go ? go.GetComponent<AirshipStatus>() : null;
         var prefab = ship ? ship.SpawnInGame : null;
         var cam = Camera.main;
-        int map = MapRules.MapId;
+        int map = MapRules.Key;
         var spots = RandomSpawn.SpotsFor(map);
-        if (!prefab || !cam || spots == null || ShipStatus.Instance == null)
+        if (!prefab || !cam || spots == null || spots.Length == 0 || ShipStatus.Instance == null)
         {
             // 画面を出せない時はランダムスポーンの設定どおりに湧く
             Plugin.Logger.LogWarning("select spawn: picker not available");
@@ -152,7 +152,8 @@ internal static class SelectSpawn
             }
             mg.Begin(null);
             var lp = PlayerControl.LocalPlayer;
-            if (lp) Net.Teleport.Self(lp.transform.position);
+            // アサナシオス号では本編の待ち場所が部屋の中になるので、船の外で待つ
+            if (lp) Net.Teleport.Self(Maps.Athanasios.On ? new Vector2(-60f, 40f) : lp.transform.position);
         }
         finally
         {
@@ -240,6 +241,7 @@ internal static class SelectSpawn
 
     internal static string RoomName(Vector2 world)
     {
+        if (Maps.Athanasios.On) return Maps.SkyMap.PlaceName(world.x, world.y) ?? "?";
         var ship = ShipStatus.Instance;
         if (ship != null && ship.AllRooms != null)
             foreach (var room in ship.AllRooms)
@@ -272,6 +274,8 @@ internal static class SelectSpawn
             cam.transform.position = new Vector3(world.x, world.y, main.transform.position.z);
             cam.targetTexture = rt;
             cam.enabled = false;
+            Maps.SkyOutside.Peek(world.y);
+            Maps.Athanasios.Uncover(world, true);
             cam.Render();
             var prev = RenderTexture.active;
             RenderTexture.active = rt;
@@ -287,6 +291,7 @@ internal static class SelectSpawn
         }
         finally
         {
+            Maps.Athanasios.Uncover(world, false);
             cam.targetTexture = null;
             Object.Destroy(camGo);
             RenderTexture.ReleaseTemporary(rt);

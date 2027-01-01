@@ -137,6 +137,9 @@ internal static class SkyGates
         Decide();
     }
 
+    // 今の回に開く区画が決まっているか (会議の直後は、ホストの知らせが届くまで偽)
+    internal static bool Settled => Turn > _ended || AmongUsClient.Instance && AmongUsClient.Instance.NetworkMode == NetworkModes.FreePlay;
+
     // 試験用: 組をそのまま渡す
     internal static void Force(int shut)
     {
