@@ -111,6 +111,8 @@ internal static class HomeScreen
         public static void Prefix(PrivacyPolicyScreen __instance) => _policy = __instance;
     }
 
+    private static DisconnectPopup _lost;
+
     private static bool Covered()
     {
         if (_create && _create.gameObject.activeInHierarchy) return true;
@@ -118,6 +120,9 @@ internal static class HomeScreen
         // 起動した時のお知らせ・更新などの知らせ・本編のお知らせ
         if (PictureWindow.On || ModUpdate.PopupOn || _menu && _menu.announcementPopUp && _menu.announcementPopUp.gameObject.activeSelf) return true;
         if (_policy && _policy.gameObject.activeInHierarchy) return true;
+        // 部屋に入れない・切れた時の知らせ
+        if (!_lost && DisconnectPopup.InstanceExists) _lost = DisconnectPopup.Instance;
+        if (_lost && _lost.gameObject.activeInHierarchy) return true;
         // 設定の画面は開いた時に覚える (毎フレームシーン全体を探さない)
         return _options && _options.gameObject.activeInHierarchy;
     }
