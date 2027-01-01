@@ -23,6 +23,7 @@ public static class SabotageRules
     public static readonly BoolOpt NoLights = Item("SabotageRules.NoLights", Disable);
     public static readonly BoolOpt NoMixup = Item("SabotageRules.NoMixup", Disable);
     public static readonly BoolOpt NoDoors = Item("SabotageRules.NoDoors", Disable);
+    public static readonly BoolOpt NoEcho = Item("SabotageRules.NoEcho", Disable);
 
     public static readonly BoolOpt Cooldown = new("SabotageRules.Cooldown", false) { OffTab = true };
     public static readonly FloatOpt CooldownSeconds = new("SabotageRules.CooldownSeconds", 30f, 0f, 60f, 2.5f)
@@ -37,6 +38,7 @@ public static class SabotageRules
     public static readonly FloatOpt AirshipHeli = Limit("SabotageRules.AirshipHeli", 90f);
     public static readonly FloatOpt FungleReactor = Limit("SabotageRules.FungleReactor", 60f);
     public static readonly FloatOpt FungleMixup = Limit("SabotageRules.FungleMixup", 10f);
+    public static readonly FloatOpt SkyKettle = Limit("SabotageRules.SkyKettle", 45f);
 
     public static readonly BoolOpt Lights = new("SabotageRules.Lights", false) { OffTab = true };
     public static readonly BoolOpt LightsNoUndo = Item("SabotageRules.LightsNoUndo", Lights);
@@ -46,9 +48,9 @@ public static class SabotageRules
 
     public static Opt[] Rows => _rows ??= new Opt[]
     {
-        Disable, NoReactor, NoSeismic, NoHeli, NoOxygen, NoComms, NoLights, NoMixup, NoDoors,
+        Disable, NoReactor, NoSeismic, NoHeli, NoOxygen, NoComms, NoLights, NoMixup, NoDoors, NoEcho,
         Cooldown, CooldownSeconds,
-        TimeLimit, SkeldReactor, SkeldOxygen, MiraReactor, MiraOxygen, PolusSeismic, AirshipHeli, FungleReactor, FungleMixup,
+        TimeLimit, SkeldReactor, SkeldOxygen, MiraReactor, MiraOxygen, PolusSeismic, AirshipHeli, FungleReactor, FungleMixup, SkyKettle,
         Lights, LightsNoUndo, LightsNoViewingDeck, LightsNoGapRoom, LightsNoCargo,
     };
     private static Opt[] _rows;
@@ -57,11 +59,12 @@ public static class SabotageRules
     private static FloatOpt Limit(string key, float def) => new(key, def, 5f, 120f, 5f) { OffTab = true, Parent = TimeLimit, Format = MapRules.Seconds };
 
     // その種類のサボタージュを無くしているか (起こす時の SystemTypes で)
-    // アサナシオス号で直せるのは停電だけ (電気室の配電盤)。ほかは直す所がまだ無いので起こせない
+    // アサナシオス号で起こせるのは、直す所のある大釜 (原子炉)・停電・通信だけ (Maps.SkySabotage)
     internal static bool Any => Disable || Maps.Athanasios.On;
+    internal static bool EchoOff => Disable && NoEcho;
     internal static bool DoorsOff => Maps.Athanasios.On || Disable && NoDoors;
 
-    internal static bool IsOff(SystemTypes t) => Maps.Athanasios.On && t != SystemTypes.Electrical || Disable && t switch
+    internal static bool IsOff(SystemTypes t) => Maps.Athanasios.On && !Maps.SkySabotage.Has(t) || Disable && t switch
     {
         SystemTypes.Reactor => NoReactor,
         SystemTypes.Laboratory => NoSeismic,
@@ -191,6 +194,12 @@ internal static class SabotageRulesUpdatePatch
         var r = MessageReader.Get(msgReader);
         var t = (SystemTypes)r.ReadByte();
         r.Recycle();
+        // 飛行船には酸素の装置が無いので、酸素のボタンは時のこだまを起こす
+        if (t == SystemTypes.LifeSupp && Maps.SkySabotage.On)
+        {
+            if (!SabotageRules.EchoOff) Maps.SkyEcho.HostStart(__instance);
+            return false;
+        }
         // 幕の掛かった部屋へは直しに入れない・化物との戦いは船体の残りで勝ち負けが決まるので、その間は時間切れで負けるサボタージュを起こさせない
         if (hold && t is SystemTypes.Reactor or SystemTypes.LifeSupp or SystemTypes.Laboratory or SystemTypes.HeliSabotage)
         {
@@ -266,7 +275,7 @@ internal static class SabotageRulesMapRoomPatch
     public static bool Seismic() => !InRite() && !InBattle() && !SabotageRules.IsOff(SystemTypes.Laboratory);
 
     [HarmonyPatch(nameof(MapRoom.SabotageOxygen)), HarmonyPrefix]
-    public static bool Oxygen() => !InRite() && !InBattle() && !SabotageRules.IsOff(SystemTypes.LifeSupp);
+    public static bool Oxygen() => !InRite() && (Maps.SkySabotage.On ? !SabotageRules.EchoOff && Maps.SkyEcho.CanAsk() : !InBattle() && !SabotageRules.IsOff(SystemTypes.LifeSupp));
 
     [HarmonyPatch(nameof(MapRoom.SabotageComms)), HarmonyPrefix]
     public static bool Comms() => !InRite() && !SabotageRules.IsOff(SystemTypes.Comms);
@@ -301,7 +310,7 @@ internal static class SabotageRulesOverlayPatch
     {
         SystemTypes.Reactor => SabotageRules.IsOff(MapRules.MapId == 4 ? SystemTypes.HeliSabotage : SystemTypes.Reactor),
         SystemTypes.Laboratory => SabotageRules.IsOff(SystemTypes.Laboratory),
-        SystemTypes.LifeSupp => SabotageRules.IsOff(SystemTypes.LifeSupp),
+        SystemTypes.LifeSupp => Maps.SkySabotage.On ? SabotageRules.EchoOff : SabotageRules.IsOff(SystemTypes.LifeSupp),
         SystemTypes.Comms => SabotageRules.IsOff(SystemTypes.Comms),
         SystemTypes.Electrical => SabotageRules.IsOff(SystemTypes.Electrical),
         _ => false,

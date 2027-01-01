@@ -1262,6 +1262,7 @@ SabotageRules.NoComms: Comms
 SabotageRules.NoLights: Lights
 SabotageRules.NoMixup: Mushroom mixup
 SabotageRules.NoDoors: Close doors
+SabotageRules.NoEcho: Echo of Time (Athanasios)
 SabotageRules.Cooldown: Change sabotage cooldown
 SabotageRules.CooldownSeconds: Until the next sabotage
 SabotageRules.TimeLimit: Change sabotage time limits
@@ -1273,6 +1274,7 @@ SabotageRules.PolusSeismic: Polus seismic stabilizers
 SabotageRules.AirshipHeli: The Airship crash course
 SabotageRules.FungleReactor: The Fungle reactor
 SabotageRules.FungleMixup: Mushroom mixup duration
+SabotageRules.SkyKettle: Athanasios boiler (+15s while a large area is open)
 SabotageRules.Lights: Lights sabotage details
 SabotageRules.LightsNoUndo: Switches already right cannot be flipped
 SabotageRules.LightsNoViewingDeck: The Airship viewing deck panel is off
@@ -2967,6 +2969,14 @@ Sky.Gates.Shut: Now closed: {name}.
 Sky.Gates.Opened: Now open: {name}.
 Sky.Gates.Turned: Now open: {open}. Now closed: {shut}.
 Sky.Gates.Tasks: {n} of your tasks have moved.
+Sky.Sabotage.Kettle: Stop the boiler overload
+Sky.Valve.Hold: Hold the wheel to vent
+Sky.Valve.Wait: Waiting for the other valve
+Sky.Valve.Done: Pressure is down
+Sky.Valve.Up: Plaza
+Sky.Valve.Down: Furnace
+Sky.Echo.Start: Echo of Time: everyone's recent past is walking among you
+Sky.Echo.Early: Echo of Time is not ready so soon after a meeting
 Sky.Area.West: west town
 Sky.Area.East: lower east side
 Sky.Area.Hotel: hotel and guest rooms

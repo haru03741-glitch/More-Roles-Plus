@@ -14,11 +14,10 @@ namespace MoreRolesPlus.Maps;
 //   - 監視カメラ 1 か所 (警備室)。本編のスケルドの 4 分割の画面で、上の階の 4 台と下の階の 4 台を札で切り替える。
 //     誰かが見ている間は、全部のカメラの灯りが点く (本編のまま)。浴場と脱衣所には置かない。
 //   - バイタル 1 か所 (医務室の薬箪笥)。画面は本編の科学者の物を借りる。
-//   - 停電を直す配電盤 1 か所 (電気室)。
 // 数え方・通信サボタージュで見えなくなる事・使えなくする設定は、どれも本編と元の船の設定のまま
 internal static class SkyDevices
 {
-    private enum Kind { Admin, Cams, Vitals, Lights }
+    private enum Kind { Admin, Cams, Vitals }
 
     // X, Foot = 家具の真ん中と、足元の手前の線 (間取りの I 行の 6 番目と 8 番目と同じ値)
     private readonly struct Spot
@@ -34,7 +33,6 @@ internal static class SkyDevices
         new(Kind.Admin, 3f, -33.1f),
         new(Kind.Cams, -24.2f, -21.2f),
         new(Kind.Vitals, 14.3f, 16.35f),
-        new(Kind.Lights, -10.8f, -30.2f),
     };
 
     // 監視カメラ。X, Y = 灯りの付いた本体を掛ける所・Tx, Ty = 写す範囲の真ん中・Sort = 前後 (掛かっている面の足元の y)
@@ -67,8 +65,7 @@ internal static class SkyDevices
     private static readonly List<(PlainShipRoom Room, SurvCamera Was)> Rooms = new();
     private static ShipStatus _ship;
     private static Il2CppReferenceArray<SurvCamera> _was;
-    private static int _made, _panelAt = -1;
-    private static Console _panelWas; // 元の船の配電盤 (全部の作業台の一覧の _panelAt 番目)
+    private static int _made;
     internal static int Page;
 
     // 自分がカメラの画面を開いている (自分のいない階も写るので、階ごとに絵を隠す側はこの間は隠さない)
@@ -101,11 +98,7 @@ internal static class SkyDevices
             var like = s.Kind == Kind.Admin ? map ? map.Image : null : cams ? cams.Image : map ? map.Image : null;
             if (like && like.sharedMaterial) art.sharedMaterial = like.sharedMaterial; // そばへ寄ると縁が光る材質
             int layer = map ? map.gameObject.layer : root.layer;
-            if (s.Kind == Kind.Lights)
-            {
-                if (!Panel(root, ship, s, art)) continue;
-            }
-            else if (s.Kind == Kind.Admin)
+            if (s.Kind == Kind.Admin)
             {
                 if (!map) continue;
                 var con = Put(root, s, layer).AddComponent<MapConsole>();
@@ -140,39 +133,6 @@ internal static class SkyDevices
         hit.isTrigger = true;
         hit.radius = 0.5f;
         return go;
-    }
-
-    // 停電を直す所: 元の船の配電盤と同じ中身の物を置き、作業台の一覧でも入れ替える (案内の矢印がここを指す)
-    private static bool Panel(GameObject root, ShipStatus ship, in Spot s, SpriteRenderer art)
-    {
-        var all = ship.AllConsoles;
-        for (int i = 0; all != null && i < all.Length; i++)
-        {
-            var was = all[i];
-            if (!was || was.TaskTypes == null || !Has(was.TaskTypes, TaskTypes.FixLights)) continue;
-            var con = Put(root, s, was.gameObject.layer).AddComponent<Console>();
-            con.Image = art;
-            con.usableDistance = Reach;
-            con.ConsoleId = was.ConsoleId;
-            con.checkWalls = was.checkWalls;
-            con.GhostsIgnored = was.GhostsIgnored;
-            con.AllowImpostor = was.AllowImpostor;
-            con.Room = was.Room;
-            con.TaskTypes = was.TaskTypes;
-            con.ValidTasks = was.ValidTasks;
-            _panelWas = was;
-            _panelAt = i;
-            all[i] = con;
-            return true;
-        }
-        Plugin.Logger.LogWarning("[SkyDevices] no light panel to copy");
-        return false;
-    }
-
-    private static bool Has(Il2CppStructArray<TaskTypes> types, TaskTypes t)
-    {
-        for (int i = 0; i < types.Length; i++) if (types[i] == t) return true;
-        return false;
     }
 
     private static Minigame VitalsPrefab()
@@ -220,9 +180,6 @@ internal static class SkyDevices
     {
         foreach (var (room, was) in Rooms) if (room) room.survCamera = was;
         if (_ship && _was != null) _ship.AllCameras = _was;
-        if (_ship && _panelWas && _ship.AllConsoles != null && _panelAt >= 0) _ship.AllConsoles[_panelAt] = _panelWas;
-        _panelWas = null;
-        _panelAt = -1;
         Rooms.Clear();
         Cams.Clear();
         Found.Clear();

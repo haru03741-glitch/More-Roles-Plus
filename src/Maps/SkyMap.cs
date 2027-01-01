@@ -894,11 +894,12 @@ internal static class SkyMap
             if (!m) continue;
             if (m.door) HideVanilla(m.door.gameObject);
             if (!m.special) continue;
+            if (m.room == SystemTypes.LifeSupp) SkySabotage.Mark(m.special);
             string key = m.room switch
             {
-                SystemTypes.Reactor or SystemTypes.Laboratory => "Engine",
-                SystemTypes.LifeSupp => "Tanks",
-                SystemTypes.Comms => "Comms",
+                SystemTypes.Reactor or SystemTypes.Laboratory => "Furnace",
+                SystemTypes.LifeSupp => "Hearth",
+                SystemTypes.Comms => "Helm",
                 SystemTypes.Electrical => "Electrical",
                 _ => null,
             };

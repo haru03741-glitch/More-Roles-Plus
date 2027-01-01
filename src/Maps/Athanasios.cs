@@ -90,6 +90,7 @@ internal static class Athanasios
         SkyMeeting.Begin(_root, ship);
         SkyExile.Begin(_root, ship);
         SkyDevices.Begin(_root, ship);
+        if (!park) SkySabotage.Begin(_root, ship);
         SkyTasks.Begin(_root, ship);
         SkyLadders.Begin(_root, ship, mat, Floor);
         if (!park) SkyGears.Begin(_root, ship, mat, _lower - _upper);
@@ -171,6 +172,8 @@ internal static class Athanasios
         SkyMeeting.Clear();
         SkyExile.Clear();
         SkyTasks.Clear();
+        SkySabotage.Clear();
+        SkyEcho.Clear();
         SkyDevices.Clear();
         SkyMap.Clear(_root);
         if (_root) UnityEngine.Object.Destroy(_root);
@@ -452,6 +455,7 @@ internal static class Athanasios
         if (_show) return;
         SkyDevices.Seen(sr, F(a[6]), F(a[8]));
         SkyTasks.Seen(sr, F(a[6]), F(a[8]));
+        SkySabotage.Seen(sr, F(a[6]), F(a[8]));
     }
 
     // FixedUpdate
@@ -466,6 +470,7 @@ internal static class Athanasios
             if (Flight.ShipSwap.Active && _ship && _root)
             {
                 if (_root.activeSelf) _root.SetActive(false);
+                SkyEcho.Forget();
                 return;
             }
             if (_root is not null) Close(); // 試合が終わって先に消えた時も、残した物を片付ける
@@ -490,6 +495,7 @@ internal static class Athanasios
         Terraces.Tick(foot.x, foot.y, _mat);
         SkyGears.Tick(foot.x, foot.y);
         SkyVents.Tick();
+        SkyEcho.Tick();
         bool up = foot.y > (_upper + _lower + _artH) * 0.5f;
         SkyDark.Tick(_inside >= 0 && !Lots[_inside].Airy, up);
         SkySound.Tick(_inside >= 0 && !Lots[_inside].Airy, !up, up && foot.x > SpaX && (foot.y > SpaY || foot.x > SpaX2));

@@ -79,6 +79,7 @@ internal static class SkyGates
     private static int _big; // 前に開いた広い主役 (Hotel / Spa・0 = まだ)
     internal static bool Staged => _applied > 0 && (_applied & Stage) != 0;
     internal static bool Open(int area) => !IsShut(area);
+    internal static bool Wide => !IsShut(3) || !IsShut(4); // ホテルか温泉が開いている = 端まで歩く時間が長い
 
     // 会議ごとに入れ替わる時の、閉じる区画の組。前と同じ主役は続けない。
     // 狭い主役 = 西の町と西の端・下の東・船首。広い主役 = ホテルと下の東・温泉 (13 人からは南まで)。
@@ -129,6 +130,7 @@ internal static class SkyGates
     // 会議が終わって歩けるようになった時 (RulesHooks・全員の端末)
     internal static void AfterMeeting()
     {
+        SkyEcho.AfterMeeting();
         if (!Athanasios.Kept) return; // 演出で船を替えている間の会議も数え、配るのは戻ってから (Tick)
         _ended = Math.Min(_ended + 1, 254);
         _alive = PortKit.AliveCount();
@@ -265,6 +267,7 @@ internal static class SkyGates
         SkyMap.Shade();
         SkyVents.Settle();
         int moved = SkyTasks.Settle();
+        SkySabotage.Settle();
         if (now || _applied == was) return;
         _sweep = SweepTicks; // 次の tick で片付ける
         _wait = WaitSec;

@@ -462,9 +462,10 @@ internal static class SkyLadderBodyPatch
 internal static class SkyLadderStopPatch
 {
     [HarmonyPatch(nameof(PlayerControl.MurderPlayer)), HarmonyPrefix]
-    public static void Murder([HarmonyArgument(0)] PlayerControl target)
+    public static void Murder(PlayerControl __instance, [HarmonyArgument(0)] PlayerControl target)
     {
         if (!target) return;
+        SkyEcho.OnKill(__instance, target);
         SkyLadders.Drop(target);
         SkyGears.Drop(target);
     }
@@ -474,5 +475,6 @@ internal static class SkyLadderStopPatch
     {
         SkyLadders.Drop(null);
         SkyGears.OnMeeting();
+        SkyEcho.OnMeeting();
     }
 }

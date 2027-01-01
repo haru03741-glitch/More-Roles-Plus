@@ -13,7 +13,7 @@ namespace MoreRolesPlus.Maps;
 //   - 部屋: 「あそび方」の頁でアサナシオス号の札を選ぶと、部屋の設定 (MapSettings.Athanasios) が全員へ配られ、
 //     スケルドの船ができた所で、全員が自分の端末に同じ間取りを組む (間取りは MOD の中にあるので、ほかに送る物は無い)。
 //   - フリープレイ: 本編のマップ選びに足した札から入る。設定は変えない。
-// タスクはまだ無い。サボタージュは停電だけ (直すのは電気室の配電盤)。ほかは直す所が無いので起こせない (SabotageRules.IsOff)
+// タスクはまだ無い。サボタージュは大釜・停電・通信 (SkySabotage)。ほかは直す所が無いので起こせない (SabotageRules.IsOff)
 internal static class SkyEntry
 {
     private const int BaseMap = 0; // 土台の船 (スケルド)

@@ -395,22 +395,7 @@ internal sealed class DoppelPuppet
     {
         Owner = owner.PlayerId;
         _offset = owner.Collider ? owner.Collider.offset : FxMath.V2(0f, -0.3636f);
-        var prefab = AmongUsClient.Instance.PlayerPrefab;
-        prefab.gameObject.SetActive(false);
-        _go = UnityEngine.Object.Instantiate(prefab.gameObject);
-        prefab.gameObject.SetActive(true);
-        _go.name = "MrpDoppelganger";
-        UnityEngine.Object.Destroy(_go.GetComponent<PlayerControl>());
-        UnityEngine.Object.Destroy(_go.GetComponent<PlayerPhysics>());
-        UnityEngine.Object.Destroy(_go.GetComponent<Rigidbody2D>());
-        UnityEngine.Object.Destroy(_go.GetComponent<CircleCollider2D>());
-        UnityEngine.Object.Destroy(_go.GetComponent<BoxCollider2D>());
-        UnityEngine.Object.Destroy(_go.GetComponent<AudioSource>());
-        UnityEngine.Object.Destroy(_go.GetComponent<PassiveButton>());
-        UnityEngine.Object.Destroy(_go.GetComponent<CustomNetworkTransform>());
-        UnityEngine.Object.Destroy(_go.GetComponent<DummyBehaviour>());
-        UnityEngine.Object.Destroy(_go.GetComponent<HnSImpostorScreamSfx>());
-        _go.SetActive(true);
+        _go = Husk("MrpDoppelganger");
         _cos = _go.GetComponentInChildren<CosmeticsLayer>();
         _anims = _go.GetComponentInChildren<PlayerAnimations>();
         Root = root;
@@ -418,6 +403,28 @@ internal sealed class DoppelPuppet
         Dress(owner, flip);
         FxRoot.TrackWorld(_go);
         AddBody();
+    }
+
+    // 人の型から、体の絵の部品だけを残した物
+    internal static GameObject Husk(string name)
+    {
+        var prefab = AmongUsClient.Instance.PlayerPrefab;
+        prefab.gameObject.SetActive(false);
+        var go = UnityEngine.Object.Instantiate(prefab.gameObject);
+        prefab.gameObject.SetActive(true);
+        go.name = name;
+        UnityEngine.Object.Destroy(go.GetComponent<PlayerControl>());
+        UnityEngine.Object.Destroy(go.GetComponent<PlayerPhysics>());
+        UnityEngine.Object.Destroy(go.GetComponent<Rigidbody2D>());
+        UnityEngine.Object.Destroy(go.GetComponent<CircleCollider2D>());
+        UnityEngine.Object.Destroy(go.GetComponent<BoxCollider2D>());
+        UnityEngine.Object.Destroy(go.GetComponent<AudioSource>());
+        UnityEngine.Object.Destroy(go.GetComponent<PassiveButton>());
+        UnityEngine.Object.Destroy(go.GetComponent<CustomNetworkTransform>());
+        UnityEngine.Object.Destroy(go.GetComponent<DummyBehaviour>());
+        UnityEngine.Object.Destroy(go.GetComponent<HnSImpostorScreamSfx>());
+        go.SetActive(true);
+        return go;
     }
 
     // ---- 時戻し: 分身は全員の端末が同じ電文で動かすので、各端末が自分の手元の出し入れと歩きを取り消しとして積む ----
@@ -483,23 +490,28 @@ internal sealed class DoppelPuppet
     private void Dress(PlayerControl owner, bool flip)
     {
         if (!_cos) return;
-        _cos.EnsureInitialized(PlayerBodyTypes.Normal);
-        if (_anims) _anims.SetBodyType(PlayerBodyTypes.Normal, _cos.currentBodySprite.normalCosmeticOffset, _cos.currentBodySprite.flippedCosmeticOffset);
-        _cos.normalBodySprite.Visible = true;
         var outfit = owner.Data.Outfits[owner.CurrentOutfitType];
-        _cos.SetMaskType(PlayerMaterial.MaskType.None);
         _dressType = (int)owner.CurrentOutfitType;
         _dressColor = outfit.ColorId;
-        _cos.SetColor(outfit.ColorId);
-        _cos.SetHat(outfit.HatId, outfit.ColorId);
-        _cos.SetSkin(outfit.SkinId, outfit.ColorId, null);
-        _cos.SetVisor(outfit.VisorId, outfit.ColorId);
-        _cos.SetNamePosition(new Vector3(0f, string.IsNullOrEmpty(outfit.HatId) ? 0.8f : 1f, -0.5f));
-        if (_cos.nameText) _cos.nameText.text = outfit.PlayerName;
-        _cos.SetFlipX(flip);
-        _cos.TogglePet(false);
-        if (_anims) _anims.PlayIdleAnimation();
-        _cos.AnimateSkinIdle();
+        Wear(_cos, _anims, outfit, flip);
+    }
+
+    internal static void Wear(CosmeticsLayer cos, PlayerAnimations anims, NetworkedPlayerInfo.PlayerOutfit outfit, bool flip)
+    {
+        cos.EnsureInitialized(PlayerBodyTypes.Normal);
+        if (anims) anims.SetBodyType(PlayerBodyTypes.Normal, cos.currentBodySprite.normalCosmeticOffset, cos.currentBodySprite.flippedCosmeticOffset);
+        cos.normalBodySprite.Visible = true;
+        cos.SetMaskType(PlayerMaterial.MaskType.None);
+        cos.SetColor(outfit.ColorId);
+        cos.SetHat(outfit.HatId, outfit.ColorId);
+        cos.SetSkin(outfit.SkinId, outfit.ColorId, null);
+        cos.SetVisor(outfit.VisorId, outfit.ColorId);
+        cos.SetNamePosition(new Vector3(0f, string.IsNullOrEmpty(outfit.HatId) ? 0.8f : 1f, -0.5f));
+        if (cos.nameText) cos.nameText.text = outfit.PlayerName;
+        cos.SetFlipX(flip);
+        cos.TogglePet(false);
+        if (anims) anims.PlayIdleAnimation();
+        cos.AnimateSkinIdle();
     }
 
     internal static void Spawn(PlayerControl owner, Vector2 root, bool flip)
@@ -683,18 +695,20 @@ internal sealed class DoppelPuppet
     }
 
     // 名前は見えている時だけ (影の中・壁の向こうでは本物と同じく出さない)
-    private void UpdateName()
+    private void UpdateName() => ShowName(_cos, True);
+
+    internal static void ShowName(CosmeticsLayer cos, Vector2 at)
     {
-        if (!_cos || !_cos.nameText) return;
+        if (!cos || !cos.nameText) return;
         var lp = PlayerControl.LocalPlayer;
         bool show = true;
         if (lp && lp.Data != null && !Captive.TrueGhost(lp))
         {
             float r = lp.lightSource ? lp.lightSource.viewDistance : 3f;
             Vector2 me = lp.GetTruePosition();
-            show = Vector2.Distance(me, True) <= r && !PhysicsHelpers.AnythingBetween(me, True, Constants.ShadowMask, false);
+            show = Vector2.Distance(me, at) <= r && !PhysicsHelpers.AnythingBetween(me, at, Constants.ShadowMask, false);
         }
-        var holder = _cos.nameText.transform.parent ? _cos.nameText.transform.parent.gameObject : _cos.nameText.gameObject;
+        var holder = cos.nameText.transform.parent ? cos.nameText.transform.parent.gameObject : cos.nameText.gameObject;
         if (holder.activeSelf != show) holder.SetActive(show);
     }
 
