@@ -2951,7 +2951,7 @@ SkyChores.Meteor.Hint: Tap the falling meteors to shoot
 SkyChores.Hanabi: Launch Fireworks
 SkyChores.Hanabi.Hint: Tap a shell when the ring closes on it
 SkyChores.Shateki: Play the Shooting Gallery
-SkyChores.Shateki.Hint: Tap the moving prizes to shoot
+SkyChores.Shateki.Hint: Tap the moving targets to shoot them down
 Sky.Gates.Portal: Your portal behind a closed gate has been moved in front of it.
 Sky.Gates.Back: Your "{name}" was behind a closed gate and has been returned. You can place it again.
 Placement.Later: This area will be closed off after a later meeting.

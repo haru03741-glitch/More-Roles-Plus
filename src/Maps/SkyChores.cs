@@ -759,13 +759,17 @@ internal static class SkyChores
         internal readonly bool[] Set = new bool[Count]; // 入れ終えた・取り終えた
         internal int Phase { get; private set; } = -1;  // 0 入れる・1 待つ・2 取る
         private readonly SpriteRenderer[] _item = new SpriteRenderer[Count], _puff = new SpriteRenderer[4];
-        private readonly float[] _sink = new float[Count];
+        private readonly float[] _sink = new float[Count], _pop = new float[Count];
+        private static Color Wet => FxMath.Rgba(0.7f, 0.93f, 0.9f); // 湯の中の色
         private int _drag = -1, _told = -1;
 
         protected abstract string Name { get; }
         protected abstract string Back { get; }
         protected abstract string Raw(int i);
         protected abstract string Ready(int i);
+        protected virtual string Served(int i) => Ready(i); // 皿へ取った後の絵
+        protected virtual bool Clear => false;              // 湯が澄んでいて、入れた物が底に見える
+        protected virtual void Serve() { }
         internal override string State => $"{Name} phase={Phase} left={Left()} t={Age:0.0}";
 
         // 左右の置き場 (2 列 x 2 段)
@@ -796,10 +800,12 @@ internal static class SkyChores
             {
                 Set[i] = false;
                 _sink[i] = 0f;
-                _item[i].enabled = phase != 1;
+                _item[i].enabled = phase != 1 || Clear;
+                _item[i].color = phase == 0 || !Clear ? Color.white : Wet;
+                _pop[i] = 0f;
                 _item[i].transform.localScale = Vector3.one;
-                Px[i] = phase == 2 ? BobX(i) : SlotX(i, false);
-                Py[i] = phase == 2 ? MouthY : SlotY(i);
+                Px[i] = phase != 0 ? BobX(i) : SlotX(i, false);
+                Py[i] = phase != 0 ? MouthY : SlotY(i);
                 if (phase == 2) _item[i].sprite = Pic(Ready(i));
             }
             if (phase != 1) Note(new Text("SkyChores." + Key + (phase == 0 ? ".Hint" : ".Take")).ToString());
@@ -820,12 +826,32 @@ internal static class SkyChores
                 if (_sink[i] > 0f)
                 {
                     _sink[i] = FxMath.Max(0f, _sink[i] - dt * 5f);
-                    _item[i].transform.localScale = FxMath.V3(_sink[i], _sink[i], 1f);
-                    if (_sink[i] <= 0f) _item[i].enabled = false;
+                    if (Clear)
+                    {
+                        // 湯の底へ沈んで、色が湯に染まる
+                        float d = 1f - _sink[i], z = 1f - 0.12f * d;
+                        Px[i] += (BobX(i) - Px[i]) * (1f - FxMath.Exp(-dt * 9f));
+                        _item[i].transform.localScale = FxMath.V3(z, z, 1f);
+                        _item[i].color = Color.Lerp(Color.white, Wet, d);
+                    }
+                    else
+                    {
+                        _item[i].transform.localScale = FxMath.V3(_sink[i], _sink[i], 1f);
+                        if (_sink[i] <= 0f) _item[i].enabled = false;
+                    }
                 }
-                float bob = Phase == 2 && !Set[i] && i != _drag ? 0.035f * FxMath.Sin(Age * 3.2f + i * 1.7f) : 0f;
+                if (_pop[i] > 0f)
+                {
+                    _pop[i] = FxMath.Max(0f, _pop[i] - dt * 4f);
+                    float z = 1f + 0.22f * FxMath.Sin(_pop[i] * 3.1416f);
+                    _item[i].transform.localScale = FxMath.V3(z, z, 1f);
+                }
+                bool under = Clear && i != _drag && (Phase == 0 ? Set[i] : !Set[i]);
+                if (Clear && Phase != 0) _item[i].color = Color.Lerp(_item[i].color, under ? Wet : Color.white, 1f - FxMath.Exp(-dt * 12f));
+                float bob = under && Phase != 0 ? 0.015f * FxMath.Sin(Age * 2.1f + i * 1.7f) : Phase == 2 && !Set[i] && i != _drag ? 0.035f * FxMath.Sin(Age * 3.2f + i * 1.7f) : 0f;
                 _item[i].transform.localPosition = FxMath.V3(Px[i], Py[i] + bob, i == _drag ? -4f : -2f - i * 0.01f);
             }
+            Simmer(dt);
             float heat = Phase == 0 ? 0.35f : 1f;
             for (int i = 0; i < _puff.Length; i++)
             {
@@ -837,6 +863,9 @@ internal static class SkyChores
             }
             Hum("ath_waki", Done ? 0f : 0.1f + 0.16f * heat, 1.1f, dt);
         }
+
+        // 鍋の中だけの動き (泡など)
+        protected virtual void Simmer(float dt) { }
 
         private void Carry(float dt)
         {
@@ -869,7 +898,7 @@ internal static class SkyChores
                 {
                     Set[i] = true;
                     _sink[i] = 1f;
-                    Px[i] *= 0.6f;
+                    if (!Clear) Px[i] *= 0.6f;
                     Py[i] = MouthY;
                     Say(i % 2 == 0 ? "ath_zabu_1" : "ath_zabu_2", 0.4f, 1.3f);
                     if (Left() == 0) Start();
@@ -885,6 +914,9 @@ internal static class SkyChores
                 Set[i] = true;
                 Px[i] = SlotX(at, true);
                 Py[i] = SlotY(at);
+                _item[i].sprite = Pic(Served(i));
+                _pop[i] = 1f;
+                Serve();
                 Say("ath_tama_2", 0.5f, 1f + 0.08f * at);
                 if (Left() == 0) { Done = true; Say("ath_shizuku_1", 0.7f); }
                 return;
@@ -917,7 +949,34 @@ internal static class SkyChores
         protected override string Name => "egg";
         protected override string Back => "onsen";
         protected override string Raw(int i) => "tama";
-        protected override string Ready(int i) => "tamaK";
+        protected override string Ready(int i) => "tama";
+        protected override string Served(int i) => "tamaH"; // かごへ置くと殻ごと割れて、半熟の黄身が見える
+        protected override bool Clear => true;
+        protected override void Serve() => Say("ath_ki_5", 0.45f, 1.9f);
+
+        private const int Bubbles = 7;
+        private readonly SpriteRenderer[] _awa = new SpriteRenderer[Bubbles];
+
+        internal override void Build()
+        {
+            for (int i = 0; i < Bubbles; i++) _awa[i] = Part("awa", 0f, 0f, -2.5f);
+            base.Build();
+        }
+
+        // 湯の底から立つ泡
+        protected override void Simmer(float dt)
+        {
+            for (int i = 0; i < Bubbles; i++)
+            {
+                float pace = 0.7f + 0.13f * (i % 3), t = Age * pace + i * 0.37f, u = FxMath.Repeat(t, 1f);
+                int n = (int)t; // 1 つ消えるたびに、次は別の所から
+                float x = 0.78f * FxMath.Sin(n * 2.4f + i * 1.9f), y = MouthY - 0.28f + 0.16f * FxMath.Sin(n * 1.7f + i);
+                _awa[i].transform.localPosition = FxMath.V3(x + 0.02f * FxMath.Sin(Age * 7f + i), y + 0.42f * u, -2.5f);
+                float s = 0.35f + 0.65f * u;
+                _awa[i].transform.localScale = FxMath.V3(s, s, 1f);
+                _awa[i].color = FxMath.Rgba(0.85f, 1f, 0.98f, 0.75f * FxMath.Clamp01(6f * (1f - u)) * (Phase == 0 ? 0.6f : 1f));
+            }
+        }
     }
 
     // 煮込みを味見する
@@ -1184,19 +1243,22 @@ internal static class SkyChores
         }
     }
 
-    // 射的 (ゲームセンター): 棚を流れる景品をコルクの銃で落とす。段ごとに速さと向きが違う
+    // 射的 (ゲームセンター): 棚を流れる的をコルクの銃で撃ち落とす。段ごとに速さと向きが違う。全部当てると景品が出る
     internal sealed class Shateki : Range
     {
         internal const int Rows = 3, PerRow = 5, Count = Rows * PerRow;
         internal const float Scale = 0.85f;
-        private const float Wide = 1.02f, GunX = 0f, GunY = -2.05f, Muzzle = 1.25f, Cool = 0.28f, Fell = 0.4f;
+        private const float Wide = 1.02f, GunX = 0f, GunY = -2.05f, Muzzle = 1.25f, Cool = 0.28f, Gravity = 9f, Floor = -2.3f;
         private static readonly float[] ShelfY = { 0.6f, -0.3f, -1.2f }, Pace = { 0.5f, -0.7f, 0.9f };
 
         internal readonly float[] Px = new float[Count], Py = new float[Count];
         internal readonly bool[] Live = new bool[Count];
-        private readonly float[] _fall = new float[Count];
-        private readonly SpriteRenderer[] _prize = new SpriteRenderer[Count];
-        private SpriteRenderer _gun, _cork, _mark;
+        // 撃たれて落ちている的
+        private readonly bool[] _fall = new bool[Count];
+        private readonly float[] _fx = new float[Count], _fy = new float[Count], _fu = new float[Count], _fv = new float[Count], _turn = new float[Count], _spin = new float[Count];
+        private readonly SpriteRenderer[] _mato = new SpriteRenderer[Count];
+        private SpriteRenderer _gun, _cork, _mark, _prize;
+        private float _won;
         private float _cool, _shot, _sx, _sy;
 
         protected override string Sheet => "shateki";
@@ -1209,8 +1271,8 @@ internal static class SkyChores
             for (int i = 0; i < Count; i++)
             {
                 int row = i / PerRow;
-                _prize[i] = Part("kei" + (i * 2 + row) % 5, 0f, 0f, 0.6f - i * 0.01f);
-                _prize[i].transform.localScale = FxMath.V3(Scale, Scale, 1f);
+                _mato[i] = Part("mato" + (i + row) % 3, 0f, 0f, 0.6f - i * 0.01f);
+                _mato[i].transform.localScale = FxMath.V3(Scale, Scale, 1f);
                 Px[i] = (i % PerRow - 2) * Wide;
                 Py[i] = ShelfY[row];
                 Live[i] = true;
@@ -1219,6 +1281,8 @@ internal static class SkyChores
             _cork.enabled = false;
             _gun = Part("juu", GunX, GunY, -2f);
             _mark = Part("nerai", 0f, 0.4f, -3f, "tenku");
+            _prize = Part("kei" + FxMath.Range(0, 5), 0f, -0.75f, -4f);
+            _prize.enabled = false;
         }
 
         internal override void Step(float dt)
@@ -1231,23 +1295,30 @@ internal static class SkyChores
                 Px[i] += Pace[row] * dt;
                 if (FxMath.Abs(Px[i]) > half)
                 {
-                    Px[i] += (Px[i] > 0f ? -2f : 2f) * half; // 枠の裏で、落ちた景品を置き直す
-                    Live[i] = true;
-                    _fall[i] = 0f;
-                    _prize[i].color = Color.white;
-                    _prize[i].transform.localRotation = FxMath.RotZ(0f);
+                    Px[i] += (Px[i] > 0f ? -2f : 2f) * half;
+                    if (!_fall[i]) Live[i] = true; // 枠の裏で、落ちた的を立て直す
                 }
-                float drop = 0f;
-                if (_fall[i] > 0f)
+                if (_fall[i])
                 {
-                    _fall[i] -= dt;
-                    float u = 1f - FxMath.Max(0f, _fall[i]) / Fell;
-                    drop = 0.35f * u * u;
-                    _prize[i].transform.localRotation = FxMath.RotZ(-80f * u);
-                    _prize[i].color = FxMath.Rgba(1f, 1f, 1f, FxMath.Clamp01(2f - 2f * u));
+                    _fv[i] -= Gravity * dt;
+                    _fx[i] += _fu[i] * dt;
+                    _fy[i] += _fv[i] * dt;
+                    _turn[i] += _spin[i] * dt;
+                    _mato[i].transform.localPosition = FxMath.V3(_fx[i], _fy[i], 0.3f); // 棚と、ほかの的の手前を落ちる
+                    _mato[i].transform.localRotation = FxMath.RotZ(_turn[i]);
+                    if (_fy[i] > Floor) continue;
+                    _fall[i] = false;
+                    _mato[i].transform.localRotation = FxMath.RotZ(0f);
                 }
-                _prize[i].enabled = (Live[i] || _fall[i] > 0f) && FxMath.Abs(Px[i]) < 2.26f; // 枠の柱の外へは出さない
-                _prize[i].transform.localPosition = FxMath.V3(Px[i], Py[i] - drop, 0.6f - i * 0.01f);
+                _mato[i].enabled = Live[i] && FxMath.Abs(Px[i]) < 2.26f; // 枠の柱の外へは出さない
+                _mato[i].transform.localPosition = FxMath.V3(Px[i], Py[i], 0.6f - i * 0.01f);
+            }
+            if (Done)
+            {
+                _won = FxMath.Min(1f, _won + dt * 3f);
+                float grow = 2.1f * _won * (1f + 0.35f * FxMath.Sin(_won * 3.1416f));
+                _prize.enabled = true;
+                _prize.transform.localScale = FxMath.V3(grow, grow, 1f);
             }
             _cool -= dt;
             if (Held || Pressed) { _mark.transform.localPosition = FxMath.V3(X, Y, -3f); Aim(_gun, GunX, GunY, X, FxMath.Max(Y, GunY + 0.4f)); }
@@ -1274,13 +1345,23 @@ internal static class SkyChores
             {
                 if (!Live[i] || FxMath.Abs(Px[i]) > 2.05f) continue;
                 float ex = FxMath.Abs(Px[i] - X), ey = Y - Py[i];
-                if (ex < 0.32f && ey > -0.08f && ey < 0.72f && ex < best) { best = ex; hit = i; }
+                if (ex < 0.34f && ey > -0.05f && ey < 0.76f && ex < best) { best = ex; hit = i; }
             }
             if (hit < 0) return;
+            // 当たった側と反対へ弾かれて、回りながら落ちる
+            float push = Px[hit] - X;
             Live[hit] = false;
-            _fall[hit] = Fell;
-            Say("ath_kapon_2", 0.35f, FxMath.Range(1.3f, 1.5f));
+            _fall[hit] = true;
+            _fx[hit] = Px[hit];
+            _fy[hit] = Py[hit];
+            _fu[hit] = FxMath.Clamp(push * 4f, -1.2f, 1.2f) + FxMath.Range(-0.3f, 0.3f);
+            _fv[hit] = FxMath.Range(1.5f, 2.2f);
+            _turn[hit] = 0f;
+            _spin[hit] = (push > 0f ? -1f : 1f) * FxMath.Range(220f, 420f);
+            _mato[hit].enabled = true;
+            Say("ath_ki_4", 0.5f, FxMath.Range(0.95f, 1.15f));
             Hit();
+            if (Done) Say("ath_kapon_2", 0.6f, 1.1f);
         }
     }
 }
