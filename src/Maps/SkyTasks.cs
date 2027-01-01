@@ -18,7 +18,9 @@ namespace MoreRolesPlus.Maps;
 //     会議ごとに入れ替わる設定では、開いた主役の区画にも場所のある台がそこへ引っ越す (スキャンの立つ所も一緒に動く)。
 //     配られたタスクと進み具合は変わらない。場所は閉じている区画だけから決まるので、どの端末でも同じになる。
 //   - タスクの一覧の部屋の名前は、作業台が今ある所の名前に替える。
-//   - 場所の表 = Resources/Annex/ath_task.txt
+//   - 目印は、家具の上か脇に置いた仕事の道具 (配線箱・通信機・くず入れなど)。その仕事の画面を開ける時は道具の縁が光る。
+//     家具そのものが仕事に合う所 (配電盤・舵輪など) は家具が光る。
+//   - 場所と道具の表 = Resources/Annex/ath_task.txt・絵 = Resources/MapArt/ath_shigotogu.png
 internal static class SkyTasks
 {
     private const string Res = "MoreRolesPlus.Resources.Annex.ath_task.txt";
@@ -29,7 +31,9 @@ internal static class SkyTasks
         public int Area; // 木戸の区画の番号 (0 = いつも開いている所)
         public float X, Foot;
         public string Name;
-        public SpriteRenderer Art;
+        public string Tool;      // 仕事の道具の名前 (- = 家具そのもの)
+        public float Dx, Up;     // 家具の足元からの横のずれと、載せる高さ
+        public SpriteRenderer Art; // 光る物。道具を置くまでは家具
         public Vector3 At => FxMath.V3(X, Foot - 0.06f, (Foot + BodyLift) / 1000f); // 家具の当たりの線のすぐ手前
     }
 
@@ -47,6 +51,10 @@ internal static class SkyTasks
     }
 
     private static readonly List<Desk> Desks = new();
+    private static readonly Dictionary<string, (Rect R, Vector2 O)> Tools = new();
+    private static readonly List<Sprite> Cuts = new();
+    private static Sprite _sheet;
+    private const float ToolPpu = 80f; // 100 画素の絵を 1.25 倍で置く
     private static readonly List<Console> Lids = new(); // ベントの掃除
     private static ShipStatus _ship;
     private static Il2CppReferenceArray<Console> _was; // 元の船の作業台の一覧
@@ -80,6 +88,7 @@ internal static class SkyTasks
         for (int i = 0; i < all.Length; i++) all[i] = _was[i];
         Material glow = null; // そばへ寄ると縁が光る材質
         foreach (var c in all) if (c && c.Image && c.Image.sharedMaterial) { glow = c.Image.sharedMaterial; break; }
+        PlaceTools();
         int made = 0;
         foreach (var d in Desks)
         {
@@ -109,6 +118,35 @@ internal static class SkyTasks
             foreach (var d in Desks) if (d.Type == TaskTypes.SubmitScan && d.Now != null) Pad(d.Now);
         }
         if (made != Desks.Count) Plugin.Logger.LogWarning($"[SkyTasks] {made}/{Desks.Count} consoles placed");
+    }
+
+    // 仕事の道具を家具の上か脇に置く。同じ家具で同じ道具を使う仕事は 1 つを分け合う
+    private static void PlaceTools()
+    {
+        _sheet = ButtonIcons.Decode("MapArt", "ath_shigotogu", 100f, FxMath.V2(0f, 0f));
+        if (!_sheet) { Plugin.Logger.LogError("[SkyTasks] tool sheet missing"); return; }
+        var cut = new Dictionary<string, Sprite>();
+        var put = new Dictionary<(float, float, string), SpriteRenderer>();
+        foreach (var d in Desks)
+            foreach (var s in d.Spots)
+            {
+                if (s.Tool == "-" || !s.Art) continue;
+                if (put.TryGetValue((s.X, s.Foot, s.Tool), out var had)) { s.Art = had; continue; }
+                if (!Tools.TryGetValue(s.Tool, out var at)) { Plugin.Logger.LogWarning($"[SkyTasks] no tool {s.Tool}"); continue; }
+                if (!cut.TryGetValue(s.Tool, out var pic))
+                {
+                    cut[s.Tool] = pic = Sprite.Create(_sheet.texture, at.R, at.O, ToolPpu, 0, SpriteMeshType.FullRect);
+                    pic.hideFlags = HideFlags.HideAndDontSave;
+                    Cuts.Add(pic);
+                }
+                var go = new GameObject("SkyTool" + s.Tool) { layer = s.Art.gameObject.layer };
+                go.transform.SetParent(s.Art.transform.parent, false);
+                go.transform.position = FxMath.V3(s.X + s.Dx, s.Foot + s.Up - 0.02f, (s.Foot - 0.03f + BodyLift) / 1000f); // 家具のすぐ手前
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = pic;
+                sr.sharedMaterial = s.Art.sharedMaterial;
+                put[(s.X, s.Foot, s.Tool)] = s.Art = sr;
+            }
     }
 
     private static int Find(Console[] all, Desk d)
@@ -261,6 +299,11 @@ internal static class SkyTasks
             if (_scanMoved && _ship.MedScanner) _ship.MedScanner.transform.position = _scanWas;
         }
         Desks.Clear();
+        Tools.Clear();
+        foreach (var sp in Cuts) if (sp) UnityEngine.Object.Destroy(sp);
+        Cuts.Clear();
+        SkyMeeting.Drop(_sheet);
+        _sheet = null;
         Lids.Clear();
         _scanMoved = false;
         _was = null;
@@ -316,9 +359,12 @@ internal static class SkyTasks
         {
             var a = line.Split(' ');
             if (a[0] == "s") Scans[I(a[1])] = FxMath.V2(F(a[2]), F(a[3]));
+            if (a[0] == "g") Tools[a[1]] = (new Rect(F(a[2]), F(a[3]), F(a[4]), F(a[5])), FxMath.V2(F(a[6]), F(a[7])));
             if (a[0] != "t") continue;
-            var spots = new Spot[(a.Length - 4) / 4];
-            for (int i = 0; i < spots.Length; i++) spots[i] = new Spot { Area = I(a[i * 4 + 4]), X = F(a[i * 4 + 5]), Foot = F(a[i * 4 + 6]), Name = a[i * 4 + 7] };
+            const int per = 7;
+            var spots = new Spot[(a.Length - 4) / per];
+            for (int i = 0, k = 4; i < spots.Length; i++, k += per)
+                spots[i] = new Spot { Area = I(a[k]), X = F(a[k + 1]), Foot = F(a[k + 2]), Name = a[k + 3], Tool = a[k + 4], Dx = F(a[k + 5]), Up = F(a[k + 6]) };
             Desks.Add(new Desk
             {
                 Type = Enum.Parse<TaskTypes>(a[1]), Room = Enum.Parse<SystemTypes>(a[2]), Id = I(a[3]), Spots = spots,
