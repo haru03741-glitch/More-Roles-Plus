@@ -516,12 +516,15 @@ internal static class Abilities
         {
             LastRefusal = $"{(user ? user.PlayerId : -1)}#{index}->{targetId}: {why}";
             Plugin.Logger.LogWarning($"ability refused {LastRefusal}");
+            if (why == VestRefusal) PortKit.HostShowGuard(user, target);
             return;
         }
         a.HostLastMs = Environment.TickCount64;
         Used.Send((user.PlayerId, index, targetId));
         Apply(user.PlayerId, index, targetId); // 配る電文は送った本人の手元では動かない
     }
+
+    private const string VestRefusal = "vest";
 
     private static string Refuse(PlayerControl user, Ability a, PlayerControl target)
     {
@@ -542,7 +545,7 @@ internal static class Abilities
         if (meeting) return null; // 会議の能力は距離と待ち時間を見ない
         // 生存者がベストを着ている間は、その人を狙う能力を通さない (原作の SurvivorEvents)
         // 幽霊の能力 (守り霊の「救う」) は助ける物なので止めない
-        if (target != user && !a.Ghost && Neutral.Survivor.VestOn(target)) return "vest";
+        if (target != user && !a.Ghost && Neutral.Survivor.VestOn(target)) return VestRefusal;
         if (a.Target == AbilityTarget.Pick)
             return (Environment.TickCount64 - a.HostLastMs) / 1000f < a.CooldownSeconds - CooldownSlack && !Dev.DevCooldown.Skips(user) ? "cooldown" : null;
         if ((target.inVent && !(a.TargetHiding != null && a.TargetHiding())) || target.inMovingPlat) return "target busy";

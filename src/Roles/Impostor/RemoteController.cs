@@ -671,7 +671,9 @@ public sealed class RemoteController : RoleBase
         var puppet = rc.Target;
         var victim = PortKit.ById(victimId);
         if (!PortKit.Alive(puppet) || puppet.inVent || !PortKit.Alive(victim)) return;
-        PortKit.HostKill(puppet, victim, PortKit.Harm.Slash);
+        // 守りに止められた絵は操られている人の画面に出るので、操っている本人にも知らせる
+        if (!PortKit.HostKill(puppet, victim, PortKit.Harm.Slash) && !Duel.Tough(victim) && !MeetingHud.Instance && !ExileController.Instance)
+            PortKit.HostShowGuard(rcPlayer, victim);
     }
 
     // ---- 叩かせる (ホストが決める) ----

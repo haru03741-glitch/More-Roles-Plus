@@ -315,8 +315,14 @@ internal static class KillButtonClickPatch
 {
     // 構築士が設計図を開いている間 (体は設計台の前で止まっている) はキルしない (キーの Q でも押せるため)。
     // サムライと立ち合っているインポスターのキルボタンは舌の一撃 (DuelTongue)
-    public static bool Prefix(KillButton __instance) =>
-        !ArchitectPlan.IsOpen && DuelTongue.OnClick(__instance) && !Rules.VanillaTweaks.Shielded(__instance.currentTarget) && KillAbility.OnClick(__instance);
+    public static bool Prefix(KillButton __instance)
+    {
+        if (ArchitectPlan.IsOpen || !DuelTongue.OnClick(__instance)) return false;
+        if (!Rules.VanillaTweaks.Shielded(__instance.currentTarget)) return KillAbility.OnClick(__instance);
+        // 盾の人は倒せない。押せる時に押したなら、守りが弾く絵で知らせる
+        if (__instance.isActiveAndEnabled && !__instance.isCoolingDown && __instance.canInteract) PortKit.ShowGuard(__instance.currentTarget);
+        return false;
+    }
 }
 
 // 本編はインポスターにだけキルボタンを出すので、キルできる役職にも出す (試合の始め・会議の後・死んだ時に来る)

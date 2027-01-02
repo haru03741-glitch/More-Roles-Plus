@@ -211,6 +211,35 @@ public static class PortKit
         if (killer.AmOwner || Captive.TrueGhost(lp)) target.ShowFailedMurder();
     }
 
+    // ホストの端末でだけ: 能力や盾で止めたことを、使った人の画面にだけ守りが弾く絵で知らせる (何も出ないと、ボタンが効かないように見える)。
+    // HostBlocked と違い、キルの待ち時間は動かさない
+    internal static void HostShowGuard(PlayerControl user, PlayerControl target)
+    {
+        if (!AmHost || !user || !target || user.PlayerId == target.PlayerId) return;
+        GuardCall.Send((user.PlayerId, target.PlayerId));
+        OnGuard(user.PlayerId, target.PlayerId);
+    }
+
+    private static readonly RemoteCall<(byte user, byte target)> GuardCall = new("PortKit.Guard", Route.HostToAll,
+        (w, m) => { w.Write(m.user); w.Write(m.target); }, r => (r.ReadByte(), r.ReadByte()),
+        (_, m) => OnGuard(m.user, m.target));
+
+    private static void OnGuard(byte userId, byte targetId)
+    {
+        var user = ById(userId);
+        if (user && user.AmOwner) ShowGuard(ById(targetId));
+    }
+
+    private static float _guardNext;
+
+    // 自分の画面だけに守りの絵を出す (光線や連打で続けて止められても、重ねて出さない)
+    internal static void ShowGuard(PlayerControl target)
+    {
+        if (!target || RealNow < _guardNext) return;
+        _guardNext = RealNow + 1f;
+        target.ShowFailedMurder();
+    }
+
     public static PlayerControl ById(byte id) => GameData.Instance ? GameData.Instance.GetPlayerById(id)?.Object : null;
 
     // ほかの人に体を運ばれている (アライグマに掴まれた・大砲に詰められたか飛んでいる・助け出されている)。

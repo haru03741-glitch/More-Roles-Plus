@@ -88,7 +88,12 @@ public static class VanillaTweaks
     internal static bool Shielded(PlayerControl target) => _shield != 255 && target && target.PlayerId == _shield;
 
     internal static void Init() =>
-        Roles.Events<Roles.BeforeMurderEvent>.Subscribe(e => { if (Shielded(e.Target)) e.Cancel("shield"); },
+        Roles.Events<Roles.BeforeMurderEvent>.Subscribe(e =>
+            {
+                if (!Shielded(e.Target)) return;
+                e.Cancel("shield");
+                Roles.PortKit.HostShowGuard(e.Killer, e.Target);
+            },
             Lifespan.Forever, owner: "VanillaTweaks.Shield");
 
     // 別の部屋へ移った: 接続の番号は部屋ごとに振り直されるので、残すと別の人に盾が付く
