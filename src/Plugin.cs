@@ -13,7 +13,7 @@ namespace MoreRolesPlus;
 public class Plugin : BasePlugin
 {
     public const string Guid = "86aa5c38-7092-4d6f-ae72-7e9301070806";
-    public const string Version = "0.2.3";
+    public const string Version = "0.3.0";
 
     internal static ManualLogSource Logger;
     internal static Harmony Harmony;
@@ -58,6 +58,7 @@ public class Plugin : BasePlugin
         Menu.ModUpdate.Bind(Config);
         Menu.LaunchFilm.Bind(Config);
         Menu.LaunchNotice.Bind(Config);
+        Menu.ModNews.Bind(Config);
         Menu.LoginBonus.Bind(Config);
         try { Menu.CustomColors.ExtendPalette(); }
         catch (System.Exception e) { Log.LogError($"colors: palette not extended: {e.Message}"); }
@@ -121,6 +122,7 @@ public class Ticker : MonoBehaviour
         Menu.LaunchFilm.Tick,
         Menu.PictureWindow.Tick,
         Menu.LaunchNotice.Tick,
+        Menu.ModNews.Tick,
         Menu.LoginBonus.Tick,
         Menu.Keybinds.Tick,
         Menu.KeyNav.Tick,

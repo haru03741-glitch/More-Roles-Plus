@@ -14,7 +14,7 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Menu;
 
-// 特別枠の役職を入れた版を初めて起動した時に、メニューの上へ 1 回だけ流す映像 (mp4 = H.264 + AAC を本体に埋め込む)。
+// 特別枠の役職や新しいマップを入れた版を初めて起動した時に、メニューの上へ 1 回だけ流す映像 (mp4 = H.264 + AAC を本体に埋め込む)。
 // 見た印は自分の端末に残し、飛ばしても見たことにする。後から設定の「その他」でもう一度見られる。
 // 映像を足す時は All に 1 行足す (新しい物を後ろへ)。まだ見ていない物が 2 つ以上あれば、いちばん新しい 1 本だけを流す。
 // 絵は C++ の部品 (native/src/film.cpp) が作業スレッドで開き、主スレッドは出来たコマをテクスチャへ写すだけ。
@@ -32,6 +32,11 @@ internal static unsafe class LaunchFilm
         {
             new("film_duel_abyss", 1.10f, 2.92f, 0.853f, 0.5f, 0.89f, 0.734f, 0.25f, 0.389f),
             new("film_duel_samurai", 3.42f, 4.46f, 0.145f, 0.5f, 0.89f, 0.276f, 0.25f, 0.389f),
+        }),
+        new("athanasios", 1, new Card[]
+        {
+            new("film_athanasios", 8.30f, 11.56f, 0.5f, 0.14f, 0.132f, 0.5f, 0.14f, 0.132f),
+            new("film_athanasios", 53.66f, 56.42f, 0.5f, 0.14f, 0.132f, 0.5f, 0.14f, 0.132f),
         }),
     };
 
@@ -512,7 +517,7 @@ internal static unsafe class LaunchFilm
         CardSr.Clear();
         // 絵が 1 コマも出なかった時は印を付けない (次の起動でもう一度試す)
         if (_played) MarkAllSeen();
-        LaunchNotice.Ask(_again);
+        LaunchNotice.Ask(_again && _film.Id == "duel_abyss"); // 絵のお知らせ (着せ替えの配布) は対決の映像の続き
         Plugin.Logger.LogInfo($"[film] close {_film.Id} played={_played} late={_late}");
     }
 

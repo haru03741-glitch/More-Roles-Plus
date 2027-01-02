@@ -1951,7 +1951,7 @@ ClientOptions.CatGhost: 幽霊・観戦
 ClientOptions.CatVoice: ボイスチャット
 ClientOptions.CatOther: その他
 ClientOptions.VoicePanel: ボイスチャットの詳しい設定
-ClientOptions.LaunchFilm: 特別な役職の映像
+ClientOptions.LaunchFilm: 起動時の映像
 LaunchFilm.Skip: Space で飛ばす
 LaunchFilm.SkipTouch: 続けて 2 回触れると飛ばす
 LoginBonus.SamuraiSub: 初回ログインでもらえる

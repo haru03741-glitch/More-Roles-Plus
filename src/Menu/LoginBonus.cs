@@ -185,7 +185,7 @@ internal static class LoginBonus
         AskServer();
         if (_square < 0 || !_force && _square <= Shown) return;
         // 映像とお知らせが先。招待のリンクから開いた時は、部屋から戻った後に出す
-        if (LaunchNotice.Pending || Net.JoinLink.Waiting || !PictureWindow.CanOpen()) return;
+        if (LaunchNotice.Pending || ModNews.Pending || Net.JoinLink.Waiting || !PictureWindow.CanOpen()) return;
         int from = Math.Min(Shown, _square);
         _force = false;
         Shown = _square;

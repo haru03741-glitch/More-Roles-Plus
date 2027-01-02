@@ -161,6 +161,8 @@
         <EmbeddedResource Include="Resources\City\*.mrpcity" LogicalName="MoreRolesPlus.Resources.City.%(Filename)%(Extension)" />
         <!-- 役職の説明の「From:」に出す mod の名前 (<鍵>.txt) と絵 (<鍵>.png)。鍵は役職のコードの Origin => "鍵" -->
         <EmbeddedResource Include="Resources\Origins\*.txt;Resources\Origins\*.png" LogicalName="MoreRolesPlus.Resources.Origins.%(Filename)%(Extension)" />
+        <!-- リリースノート (本編のお知らせの画面と GitHub のリリースで同じファイルを使う) -->
+        <EmbeddedResource Include="Resources\News\*.md" WithCulture="false" LogicalName="MoreRolesPlus.Resources.News.%(Filename)%(Extension)" />
         <!-- 画面に出す文 (言語ごと・遊ぶ人は BepInEx/config/MoreRolesPlus/Language で書き換えられる) -->
         <EmbeddedResource Include="Resources\Lang\*.dat" LogicalName="MoreRolesPlus.Resources.Lang.%(Filename)%(Extension)" />
         <!-- 床マスクはゲームの絵から tools/make-floor-mask.py で作る (リポジトリには入れない・無ければ当たり判定で切る) -->
