@@ -293,7 +293,7 @@ public sealed class Scarlet : RoleBase, IGuessBlock
             int sec = Mathf.CeilToInt(_grace);
             if (sec == _drawn) return;
             _drawn = sec;
-            StatusEffects.ShowUntil("Scarlet", new Text("Scarlet.GraceStatus").With("n", sec), Hex, Text.Raw("⌛"));
+            StatusEffects.ShowUntil("Scarlet", new Text("Scarlet.GraceStatus"), Hex, new Text("StatusEffects.Seconds").With("sec", sec));
             return;
         }
         if (!WithGauge)

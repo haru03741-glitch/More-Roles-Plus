@@ -1823,7 +1823,7 @@ Scarlet.FavoriteChosen: {name} を本命にした
 Scarlet.KeptChosen: {name} をキープにした
 Scarlet.YouWereChosen: スカーレットの恋人に選ばれた
 Scarlet.Gauge: 本命ゲージ
-Scarlet.GraceStatus: 本命を決めるまで残り {n} 秒
+Scarlet.GraceStatus: 本命を決めるまで
 Scarlet.FavoriteStatus: 本命: {name}
 Scarlet.GaugeStatus: 本命: {name}  ゲージ {n}%
 Scarlet.Grace: 本命決定までの猶予時間
