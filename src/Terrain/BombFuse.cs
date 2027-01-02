@@ -258,7 +258,7 @@ internal static class BombFuse
         };
         Sprite carry = Roles.ButtonIcons.Load("bomb_placed", CarryPpu, FxMath.V2(CapPx / SpritePx, 1f - CapPy / SpritePx));
         int color = info.Object ? Roles.GatlingFx.ShownColor(info.Object) : info.DefaultOutfit.ColorId;
-        FxHands.Play(keys, pos, color, HandSize, false, 0f, pos.y / 1000f - 0.001f, carry);
+        FxHands.Play(keys, pos, color, HandSize, false, 0f, (pos.y + 0.3636f) / 1000f - 0.0004f, carry);
     }
 
     private static float FloorPpu => BodyPx / Diameter;

@@ -193,7 +193,7 @@ internal static class GatlingFx
         g.Px = c.x + cs * HoldOut + sn * HoldSide;
         g.Py = c.y + sn * HoldOut * Squash - cs * HoldSide * Squash - HoldDown;
         // 上を狙う時は体の後ろ・それ以外は前
-        g.Pz = c.z + (sn > 0.3f ? 0.0008f : -0.0008f);
+        g.Pz = c.z + (sn > 0.3f ? 0.0003f : -0.0003f);
         bool firing = now - g.FiredAt < 0.12f;
         // 銃身の回り: 撃つと上がっていき、離すと緩んで止まる
         float want = firing ? SpinTop : 0f;
@@ -308,8 +308,8 @@ internal static class GatlingFx
         float rot = left ? g.Angle - 180f : g.Angle;
         var r = Project(yaw, -0.09f, -0.13f);
         var t = Project(yaw, -0.12f, 0.15f);
-        g.HandRear.localPosition = FxMath.V3(r.x, r.y, -0.0003f);
-        g.HandTop.localPosition = FxMath.V3(t.x, t.y, -0.0003f);
+        g.HandRear.localPosition = FxMath.V3(r.x, r.y, -0.0001f);
+        g.HandTop.localPosition = FxMath.V3(t.x, t.y, -0.0001f);
         // 真上・真下を狙っても拳が裏返らないよう、傾きは ±50° まで
         if (rot > 180f) rot -= 360f;
         if (rot < -180f) rot += 360f;

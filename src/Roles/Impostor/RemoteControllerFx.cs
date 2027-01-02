@@ -42,7 +42,7 @@ internal static class RemoteControllerFx
         };
         int color = GatlingFx.ShownColor(p);
         var at = FxMath.V2(up.x + dx * reach, up.y + FistY + dy * reach);
-        float z = up.y / 1000f - (dy > 0.5f ? -0.002f : 0.05f); // 上の壁を殴る時は体の奥・それ以外は体の手前
+        float z = up.y / 1000f - (dy > 0.5f ? -0.002f : 0.0004f); // 上の壁を殴る時は体の奥・それ以外は体のすぐ手前
         FxHands.Play(keys, at, color, FistSize, flip, 0f, z, null, 0f, sprite, p.transform);
     }
 }

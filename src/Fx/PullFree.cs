@@ -393,7 +393,7 @@ internal static class PullFree
             Ends[i * 4 + 2] = rest.x + _sx + h.Side * (r.FrontX[f] + 10f * s) * px;
             Ends[i * 4 + 3] = rest.y + _sy - (r.FrontY[f] + 24f * s) * px;
         }
-        int cut = TautRoots.Set(h.Id, h.Pc.gameObject.layer, Ends, 0.4f + 0.6f * e, peel * 0.98f, 34f * px, h.Z - 0.0005f, h.Pc.Visible);
+        int cut = TautRoots.Set(h.Id, h.Pc.gameObject.layer, Ends, 0.4f + 0.6f * e, peel * 0.98f, 34f * px, h.Z - 0.0002f, h.Pc.Visible);
         if (cut > 0 && h.Pc.Visible)
         {
             Hearing.At("rite_root_tear", h.Pc, 7f, 0.4f, pitch: FxMath.Range(0.92f, 1.08f));
@@ -446,7 +446,8 @@ internal static class PullFree
         float sx = g.Foot + shake - me.x, sy = rest.y + dy * px - 0.01f + 0.5f * h.Up - me.y;
         if (FxMath.Abs(sx) > MaxShift || FxMath.Abs(sy) > MaxShift) { if (CrewFlip.ClipOf(g.Id) == PullClip) CrewFlip.Shift(g.Id, 0f, 0f, 0f); Free(g, false); return; }
         // 奥行き: 後ろへ連なる人ほど手前 (前の人の背中に手が掛かって見えるように)
-        float z = h.Z - 0.0012f - slot * 0.0004f;
+        // 引かれる人 → 根 → 引く人 → 手 の順を、全員の体のすぐ手前に収める (離すと、物の陰で手や体だけが浮いて見える)
+        float z = h.Z - 0.0003f - slot * 0.0001f;
         CrewFlip.Pose(g.Id, n);
         // 引かれる人・1 人目・2 人目… と札の高さを互い違いにする
         CrewFlip.Shift(g.Id, sx, sy, z - me.z, slot % 2 == 0 ? NameLift : 0f);
@@ -470,10 +471,10 @@ internal static class PullFree
             g.OverBack.gameObject.SetActive(shown);
         }
         if (!shown) return;
-        float hz = h.Z - 0.0035f - slot * 0.0004f;
+        float hz = h.Z - 0.0009f - slot * 0.0001f;
         Put(g.Fist, fx, fy, hz, k, h.Side);
-        Put(g.OverTop, ox, oy, hz + 0.0001f, k, h.Side);
-        Put(g.OverBack, ox, oy, front != null ? h.Z - 0.0012f - slot * 0.0004f + 0.0006f : h.Z + 0.0003f, k, h.Side);
+        Put(g.OverTop, ox, oy, hz + 0.00002f, k, h.Side);
+        Put(g.OverBack, ox, oy, front != null ? z + 0.00015f : h.Z + 0.0003f, k, h.Side);
     }
 
     private static void Put(Transform t, float x, float y, float z, float k, float side)

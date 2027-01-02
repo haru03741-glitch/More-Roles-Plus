@@ -94,7 +94,7 @@ internal static class DuelHitFx
         {
             float ang = (dir + FxMath.Range(-40f, 40f)) * FxMath.Deg2Rad;
             float dist = FxMath.Range(0.35f, 0.85f) * (1f + 0.4f * k);
-            Spawn(Kind.Drop, layer, x, y - 0.05f, z + 0.0005f, FxMath.Cos(ang) * dist, FxMath.Sin(ang) * dist - 0.15f,
+            Spawn(Kind.Drop, layer, x, y - 0.05f, at.z - 0.0004f, FxMath.Cos(ang) * dist, FxMath.Sin(ang) * dist - 0.15f,
                 FxMath.Range(0.06f, 0.11f), 0f, FxMath.Range(0.25f, 0.4f), 0.72f, 0.05f, 0.12f);
         }
     }

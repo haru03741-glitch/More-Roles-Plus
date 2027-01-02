@@ -355,7 +355,7 @@ internal static class BodyConsume
         {
             ref var g = ref k.Grain[i];
             if (g.Live) continue;
-            if (!g.Sr) g.Sr = Make("Spray", Dot(), FxMath.V3(0f, 0f, k.Z - 0.001f), k.Go.layer, k.Tf.parent);
+            if (!g.Sr) g.Sr = Make("Spray", Dot(), FxMath.V3(0f, 0f, k.Z - 0.0003f), k.Go.layer, k.Tf.parent);
             g.Sr.enabled = true;
             float side = FxMath.Range(-1f, 1f);
             g.X = k.Gx + k.Ux * pull - k.Uy * side * 0.1f;
@@ -388,7 +388,7 @@ internal static class BodyConsume
             // 床に落ちた滴は少し残って染みに紛れる
             float a = g.Age < g.Phase ? 0.95f : 0.95f * (1f - FxMath.Clamp01((g.Age - g.Phase) / 1.2f));
             if (a <= 0f) { g.Live = false; g.Sr.enabled = false; continue; }
-            g.Sr.transform.position = FxMath.V3(g.X, g.Y, k.Z - 0.001f);
+            g.Sr.transform.position = FxMath.V3(g.X, g.Y, k.Z - 0.0003f);
             g.Sr.transform.localScale = FxMath.V3(g.Size, g.Size * 0.8f, 1f);
             g.Sr.color = FxMath.Rgba(Blood.r * 1.4f, Blood.g, Blood.b, a);
         }
@@ -460,7 +460,7 @@ internal static class BodyConsume
             g.Y += g.Vy * dt;
             float fade = FxMath.Clamp01(d / 0.4f);
             float a = (g.Glow ? 0.3f : 0.9f) * FxMath.Min(1f, 0.4f + fade);
-            g.Sr.transform.position = FxMath.V3(g.X, g.Y, k.Z - 0.002f);
+            g.Sr.transform.position = FxMath.V3(g.X, g.Y, k.Z - 0.0004f);
             g.Sr.color = g.Glow ? FxMath.Rgba(0.55f, 0.56f, 1f, a) : FxMath.Rgba(0.6f, 0.57f, 0.64f, a);
         }
         if (k.Flash)

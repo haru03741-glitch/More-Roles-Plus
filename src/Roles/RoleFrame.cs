@@ -152,7 +152,7 @@ internal static class RoleFrame
         {
             if (!p || !p.cosmetics) continue;
             ById[p.PlayerId] = p;
-            Apply(InGame, p.PlayerId, p.cosmetics.nameText, MarkFor(p));
+            if (Apply(InGame, p.PlayerId, p.cosmetics.nameText, MarkFor(p))) Menu.NameTaskTag.Place(p.cosmetics.nameText);
         }
         // 名札は会議ごとに作り直される (前の会議の分は名札ごと消えているので Apply が作り直す)
         var mh = MeetingHud.Instance;

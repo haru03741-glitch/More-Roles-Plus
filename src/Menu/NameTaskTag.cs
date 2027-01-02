@@ -50,11 +50,25 @@ internal static class NameTaskTag
         }
         else tmp = tag.GetComponent<TextMeshPro>();
         tag.gameObject.SetActive(true);
-        // 名前の幅の半分だけ右へ (名前は真ん中揃え)
-        float half = name.GetPreferredValues(name.text).x * 0.5f;
-        tag.localPosition = new Vector3(half + Gap, 0f, 0f);
+        Place(name);
         tmp.text = text;
         tmp.ForceMeshUpdate(); // 複製した字は元の名前の形を持ったままなので、書いたフレームで作り直す
+    }
+
+    // 名前の幅の半分だけ右へ (名前は真ん中揃え)。名前の後ろに役職の印が付いていれば、その後ろへ
+    internal static void Place(TextMeshPro name)
+    {
+        var tag = name ? name.transform.Find(TagName) : null;
+        if (!tag) return;
+        float w = name.GetPreferredValues(name.text).x;
+        var mark = name.transform.Find(Roles.RoleFrame.MarkName);
+        // 印の字は見えない「印 + 名前」を前に持ち、真ん中揃えなので、右端は全体の幅の半分
+        if (mark && mark.gameObject.activeSelf)
+        {
+            var mt = mark.GetComponent<TextMeshPro>();
+            if (mt) w = Mathf.Max(w, mt.GetPreferredValues(mt.text).x);
+        }
+        tag.localPosition = new Vector3(w * 0.5f + Gap, 0f, 0f);
     }
 
     // 出す文 (出さない人は null)
