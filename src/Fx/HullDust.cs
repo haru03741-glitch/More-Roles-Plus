@@ -48,7 +48,8 @@ internal static class HullDust
         m.uv = U0.ToArray();
         m.uv2 = U1.ToArray();
         m.triangles = Tris.ToArray();
-        m.bounds = new Bounds(new Vector3(cx, cy, 0f), new Vector3(hw * 2f + 4f, hh * 2f + 6f, 40f));
+        // 網の前後は頂点の z でなく範囲の中心の z で決まる
+        m.bounds = new Bounds(new Vector3(cx, cy, cy / 1000f - 0.0004f), new Vector3(hw * 2f + 4f, hh * 2f + 6f, 40f));
         var go = Roles.FxRoot.New("MrpHullDust");
         go.AddComponent<MeshFilter>().sharedMesh = m;
         go.AddComponent<MeshRenderer>().sharedMaterial = _mat;

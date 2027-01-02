@@ -144,6 +144,9 @@ internal static unsafe class ImpostorMaw
         return true;
     }
 
+    // 体のすぐ手前に収める (離すと、物の陰にいる時に頭と舌だけが物の手前へ出る)
+    private const float MawZ = 0.0003f, TongueZ = 0.0002f; // 舌は食べる死体 (BodyConsume・口の 0.0001 手前) より手前
+
     // 化け物の姿が出ている間の口の位置と奥行き (体の絵の z)・体の真ん中・体の高さ。flip = 左向き
     internal static bool MouthAt(byte id, out float x, out float y, out float z, out bool flip, out float bx, out float by, out float bh)
     {
@@ -154,7 +157,7 @@ internal static unsafe class ImpostorMaw
         float fx = m.Flip ? -1f : 1f;
         x = r.x + m.Ox + MouthX * fx * m.Scale;
         y = r.y + m.Oy + MouthY * m.Scale;
-        z = r.z + m.Oz - 0.001f;
+        z = r.z + m.Oz - MawZ;
         flip = m.Flip;
         bx = r.x + m.Ox;
         by = r.y + m.Oy;
@@ -444,10 +447,11 @@ internal static unsafe class ImpostorMaw
         Vector3 root = m.Pc.transform.position;
         Vector3 c = FxMath.V3(root.x + m.Ox, root.y + m.Oy, root.z + m.Oz);
         float fx = m.Flip ? -1f : 1f;
-        float z = c.z - 0.001f;
+        float z = c.z - MawZ;
         m.Tf.position = FxMath.V3(c.x - ArtCx * fx * m.Scale, c.y - ArtCy * m.Scale, z);
-        if (m.Mode == Mode.Strike) DrawTongue(m, now, c, fx, z - 0.0005f);
-        else if (m.Mode == Mode.Devour) DrawDevourTongue(m, now, c, fx, z - 0.0005f);
+        m.TGo.transform.position = FxMath.V3(0f, 0f, z - TongueZ); // 網の前後は頂点の z でなく置き場の z (範囲の中心) で決まる
+        if (m.Mode == Mode.Strike) DrawTongue(m, now, c, fx, 0f);
+        else if (m.Mode == Mode.Devour) DrawDevourTongue(m, now, c, fx, 0f);
     }
 
     // 死体を食べる舌: 長さと向きは食べる側 (BodyConsume) が決める。伸びている間は先が小さく震える

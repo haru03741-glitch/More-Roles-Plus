@@ -19,7 +19,8 @@ internal sealed unsafe partial class SamuraiBlade
     private const int StLines = 24, StShards = 64, StPuffs = 20;
     private const int LnCols = 4, LnRows = 5, LnVerts = LnCols * LnRows;
     private const int PfRim = 10, PfVerts = PfRim + 1;
-    private const int ShardBase = StLines * LnVerts, PuffBase = ShardBase + StShards * 3;
+    private const int ScarLines = 2, ScarBase = StLines - ScarLines; // 後ろの 2 本は床の斬り跡の分 (別の網)
+    private const int ShardBase = ScarBase * LnVerts, PuffBase = ShardBase + StShards * 3;
     private const int StVerts = PuffBase + StPuffs * PfVerts;
     private const float DelayedWindow = 5f;    // 振り抜いてからこの秒のうちに納めれば遅れ斬撃が走る
     private const float ImpactReach = 2.6f;    // 段 4 の一コマが入る近さ (斬った本人の周り)
@@ -37,7 +38,7 @@ internal sealed unsafe partial class SamuraiBlade
     private struct StLine
     {
         public bool On, Scar;
-        public float T0, X, Y, Z, Ang, Len, W, Grow, Hold, Fade, Drift, A;
+        public float T0, X, Y, Ang, Len, W, Grow, Hold, Fade, Drift, A;
         public float R0, G0, B0, R1, G1, B1;   // 始めの端 → 先の端の色
     }
 
@@ -64,6 +65,12 @@ internal sealed unsafe partial class SamuraiBlade
     private StPuff[] _puffs;
     private int _shardNext, _puffNext;
     private float _stZ;
+    // 床の斬り跡は人より奥、線や破片は手前。1 枚の網の中では前後を分けられないので別の網にする
+    private GameObject _scarGo;
+    private Mesh _scarMesh;
+    private Il2CppStructArray<Vector3> _scarV;
+    private Il2CppStructArray<Color32> _scarC;
+    private float _scarZ;
 
     // 振り抜いた後の遅れ斬撃の控え (納めた時に駆け抜けた道筋の上へ走る)
     private bool _dlOn;
@@ -237,14 +244,15 @@ internal sealed unsafe partial class SamuraiBlade
         if (len < 0.05f) return;
         int slot = -1;
         float oldest = float.MaxValue;
-        for (int i = 0; i < StLines; i++)
+        for (int i = scar ? ScarBase : 0, end = scar ? StLines : ScarBase; i < end; i++)
         {
             if (!_lines[i].On) { slot = i; break; }
             if (_lines[i].T0 < oldest) { oldest = _lines[i].T0; slot = i; }
         }
+        if (scar) _scarZ = z;
         _lines[slot] = new StLine
         {
-            On = true, Scar = scar, T0 = now + delay * SlowMo, X = cx, Y = cy, Z = z, Ang = ang, Len = len, W = w, Grow = grow, Hold = hold, Fade = fade, Drift = drift, A = a,
+            On = true, Scar = scar, T0 = now + delay * SlowMo, X = cx, Y = cy, Ang = ang, Len = len, W = w, Grow = grow, Hold = hold, Fade = fade, Drift = drift, A = a,
             R0 = r0, G0 = g0, B0 = b0, R1 = r1, G1 = g1, B1 = b1,
         };
         StartStrike();
@@ -296,7 +304,11 @@ internal sealed unsafe partial class SamuraiBlade
 
     private void StartStrike()
     {
+        // 網の前後は頂点の z でなく置き場の z (範囲の中心) で決まる
+        _stGo.transform.position = FxMath.V3(0f, 0f, _stZ);
+        _scarGo.transform.position = FxMath.V3(0f, 0f, _scarZ);
         if (!_stGo.activeSelf) _stGo.SetActive(true);
+        if (!_scarGo.activeSelf) _scarGo.SetActive(true);
         if (!Striking.Contains(this)) Striking.Add(this);
     }
 
@@ -343,17 +355,10 @@ internal sealed unsafe partial class SamuraiBlade
         FxRoot.AttachWorld(_stGo); // 時戻しの逆再生に映る置き場
         _stV = new Il2CppStructArray<Vector3>((long)StVerts);
         _stC = new Il2CppStructArray<Color32>((long)StVerts);
-        int tris = StLines * (LnCols - 1) * (LnRows - 1) * 6 + StShards * 3 + StPuffs * PfRim * 3;
+        int tris = ScarBase * (LnCols - 1) * (LnRows - 1) * 6 + StShards * 3 + StPuffs * PfRim * 3;
         var idx = new Il2CppStructArray<int>((long)tris);
         int o = 0;
-        for (int l = 0; l < StLines; l++)
-        for (int c = 0; c < LnCols - 1; c++)
-        for (int r = 0; r < LnRows - 1; r++)
-        {
-            int a = l * LnVerts + c * LnRows + r, b = a + 1, d = a + LnRows, e = d + 1;
-            idx[o++] = a; idx[o++] = d; idx[o++] = b;
-            idx[o++] = b; idx[o++] = d; idx[o++] = e;
-        }
+        LineTris(idx, ref o, ScarBase);
         for (int s = 0; s < StShards; s++)
         {
             idx[o++] = ShardBase + s * 3;
@@ -385,7 +390,35 @@ internal sealed unsafe partial class SamuraiBlade
             _smearMat.hideFlags = HideFlags.HideAndDontSave;
         }
         mr.sharedMaterial = _smearMat;
+
+        _scarGo = FxRoot.New("MrpIaiScar");
+        _scarGo.layer = pc.gameObject.layer;
+        _scarV = new Il2CppStructArray<Vector3>((long)(ScarLines * LnVerts));
+        _scarC = new Il2CppStructArray<Color32>((long)(ScarLines * LnVerts));
+        idx = new Il2CppStructArray<int>((long)(ScarLines * (LnCols - 1) * (LnRows - 1) * 6));
+        o = 0;
+        LineTris(idx, ref o, ScarLines);
+        _scarMesh = new Mesh { name = "MrpIaiScar" };
+        _scarMesh.vertices = _scarV;
+        _scarMesh.colors32 = _scarC;
+        _scarMesh.triangles = idx;
+        _scarMesh.bounds = new Bounds(Vector3.zero, FxMath.V3(1000f, 1000f, 10f));
+        _scarGo.AddComponent<MeshFilter>().mesh = _scarMesh;
+        FxRoot.Track(_scarMesh, _scarV, _scarC);
+        _scarGo.AddComponent<MeshRenderer>().sharedMaterial = _smearMat;
         return true;
+    }
+
+    private static void LineTris(Il2CppStructArray<int> idx, ref int o, int lines)
+    {
+        for (int l = 0; l < lines; l++)
+        for (int c = 0; c < LnCols - 1; c++)
+        for (int r = 0; r < LnRows - 1; r++)
+        {
+            int a = l * LnVerts + c * LnRows + r, b = a + 1, d = a + LnRows, e = d + 1;
+            idx[o++] = a; idx[o++] = d; idx[o++] = b;
+            idx[o++] = b; idx[o++] = d; idx[o++] = e;
+        }
     }
 
     // 毎フレーム (TickAll から)。出ていなければ件数の比較だけで帰る
@@ -400,6 +433,7 @@ internal sealed unsafe partial class SamuraiBlade
             if (!b.BuildStrike(now))
             {
                 b._stGo.SetActive(false);
+                b._scarGo.SetActive(false);
                 Striking.RemoveAt(i);
             }
         }
@@ -425,13 +459,18 @@ internal sealed unsafe partial class SamuraiBlade
             if (hud && hud.PlayerCam) hud.PlayerCam.ShakeScreen(_shakeAmt, 1.6f);
         }
         bool any = _shakeAt > 0f;
-        float* vp = (float*)((byte*)_stV.Pointer + 4 * IntPtr.Size);
-        byte* cp = (byte*)_stC.Pointer + 4 * IntPtr.Size;
-        float z = _stZ;
+        float* vpMain = (float*)((byte*)_stV.Pointer + 4 * IntPtr.Size), vpScar = (float*)((byte*)_scarV.Pointer + 4 * IntPtr.Size);
+        byte* cpMain = (byte*)_stC.Pointer + 4 * IntPtr.Size, cpScar = (byte*)_scarC.Pointer + 4 * IntPtr.Size;
+        float* vp = vpMain;
+        byte* cp = cpMain;
+        const float z = 0f; // 前後は置き場の z で決める
         for (int l = 0; l < StLines; l++)
         {
             ref var ln = ref _lines[l];
-            int vb = l * LnVerts;
+            bool floor = l >= ScarBase;
+            vp = floor ? vpScar : vpMain;
+            cp = floor ? cpScar : cpMain;
+            int vb = (floor ? l - ScarBase : l) * LnVerts;
             float u = ln.On ? (now - ln.T0) / SlowMo : -1f;
             float total = ln.Grow + ln.Hold + ln.Fade;
             if (ln.On && u >= total) ln.On = false;
@@ -467,7 +506,7 @@ internal sealed unsafe partial class SamuraiBlade
                     float k = LnAcross[r] * hw;
                     vp[vi * 3] = ax + px * k;
                     vp[vi * 3 + 1] = ay + py * k;
-                    vp[vi * 3 + 2] = ln.Z;
+                    vp[vi * 3 + 2] = z;
                     byte* cc = cp + vi * 4;
                     if (ln.Scar)
                     {
@@ -485,6 +524,8 @@ internal sealed unsafe partial class SamuraiBlade
                 }
             }
         }
+        vp = vpMain;
+        cp = cpMain;
         int flick = (int)(now * 20f);
         for (int s = 0; s < StShards; s++)
         {
@@ -542,7 +583,7 @@ internal sealed unsafe partial class SamuraiBlade
             float ar = pf.Ang * FxMath.Deg2Rad, co = FxMath.Cos(ar), si = FxMath.Sin(ar);
             vp[vb * 3] = x;
             vp[vb * 3 + 1] = y;
-            vp[vb * 3 + 2] = z + 0.001f;
+            vp[vb * 3 + 2] = z;
             byte* c0 = cp + vb * 4;
             c0[0] = (byte)(255f * pf.R);
             c0[1] = (byte)(255f * pf.G);
@@ -555,7 +596,7 @@ internal sealed unsafe partial class SamuraiBlade
                 int vi = vb + 1 + k;
                 vp[vi * 3] = x + co * lx - si * ly;
                 vp[vi * 3 + 1] = y + si * lx + co * ly;
-                vp[vi * 3 + 2] = z + 0.001f;
+                vp[vi * 3 + 2] = z;
                 byte* cc = cp + vi * 4;
                 cc[0] = (byte)(255f * pf.R);
                 cc[1] = (byte)(255f * pf.G);
@@ -565,6 +606,8 @@ internal sealed unsafe partial class SamuraiBlade
         }
         _stMesh.vertices = _stV;
         _stMesh.colors32 = _stC;
+        _scarMesh.vertices = _scarV;
+        _scarMesh.colors32 = _scarC;
         return any;
     }
 
@@ -579,6 +622,7 @@ internal sealed unsafe partial class SamuraiBlade
         if (_puffs != null)
             for (int i = 0; i < StPuffs; i++) _puffs[i].On = false;
         if (_stGo) _stGo.SetActive(false);
+        if (_scarGo) _scarGo.SetActive(false);
         Striking.Remove(this);
     }
 
@@ -587,8 +631,10 @@ internal sealed unsafe partial class SamuraiBlade
         HideStrike();
         if (_stGo) Object.Destroy(_stGo);
         if (_stMesh) Object.Destroy(_stMesh);
-        _stGo = null;
-        _stMesh = null;
+        if (_scarGo) Object.Destroy(_scarGo);
+        if (_scarMesh) Object.Destroy(_scarMesh);
+        _stGo = _scarGo = null;
+        _stMesh = _scarMesh = null;
     }
 }
 

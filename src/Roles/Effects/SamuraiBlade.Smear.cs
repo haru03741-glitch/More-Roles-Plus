@@ -58,8 +58,15 @@ internal sealed unsafe partial class SamuraiBlade
         _smThrust = false;
         _smT = -10f;
         _smOn = true;
-        if (!_smearGo.activeSelf) _smearGo.SetActive(true);
+        PlaceSmear();
         BuildSmear(0f);
+    }
+
+    // 網の前後は頂点の z でなく置き場の z (範囲の中心) で決まるので、奥行きは置き場に持たせる
+    private void PlaceSmear()
+    {
+        _smearGo.transform.position = FxMath.V3(0f, 0f, _smZ);
+        if (!_smearGo.activeSelf) _smearGo.SetActive(true);
     }
 
     private void ReleaseSmear()
@@ -162,7 +169,7 @@ internal sealed unsafe partial class SamuraiBlade
                 float rad = rIn + (rOut - rIn) * RingK[r];
                 vp[vi * 3] = _smCx + co * rad;
                 vp[vi * 3 + 1] = _smCy + si * rad;
-                vp[vi * 3 + 2] = _smZ;
+                vp[vi * 3 + 2] = 0f;
                 // 居合は芯の白が内へ広がる
                 float w = RingW[r] + (1f - RingW[r]) * 0.45f * _smPow * RingA[r];
                 byte* c = cp + vi * 4;

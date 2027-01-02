@@ -301,7 +301,7 @@ internal static class BodyConsume
             scale = FxMath.Lerp(1f, DragShrink, u);
             // 引かれる勢いで少し傾く
             tilt = -fx * 12f * FxMath.Sin(u * FxMath.PI);
-            cz = FxMath.Min(k.Z, mz - 0.0004f);
+            cz = FxMath.Min(k.Z, mz - 0.0001f);
             held = true;
         }
         else if (t < t4)
@@ -313,7 +313,7 @@ internal static class BodyConsume
             py = my;
             scale = DragShrink * (1f - 0.75f * u);
             alpha = 1f - u * u;
-            cz = mz + 0.0004f;
+            cz = mz + 0.0001f;
             held = true;
         }
         else

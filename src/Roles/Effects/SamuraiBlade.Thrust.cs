@@ -110,7 +110,7 @@ internal sealed unsafe partial class SamuraiBlade
         _smThrust = true;
         _smT = -10f;
         _smOn = true;
-        if (!_smearGo.activeSelf) _smearGo.SetActive(true);
+        PlaceSmear();
         BuildSmear(0f);
     }
 
@@ -144,7 +144,7 @@ internal sealed unsafe partial class SamuraiBlade
                 float off = ThSide[r] * w;
                 vp[vi * 3] = bx - si * off;
                 vp[vi * 3 + 1] = by + co * off;
-                vp[vi * 3 + 2] = _smZ;
+                vp[vi * 3 + 2] = 0f;
                 float wh = ThSideW[r] + (1f - ThSideW[r]) * 0.45f * _smPow * ThSideA[r];
                 byte* c = cp + vi * 4;
                 c[0] = (byte)(255f * (cr + (1f - cr) * wh));
