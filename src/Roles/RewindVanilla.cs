@@ -48,7 +48,7 @@ internal static class RewindVanillaShift
 {
     public static void Prefix(PlayerControl __instance, [HarmonyArgument(0)] PlayerControl targetPlayer)
     {
-        if (!Rewind.Recording || !__instance || !targetPlayer) return;
+        if (!Rewind.Recording || Impostor.Camouflager.Shifting || !__instance || !targetPlayer) return;
         var pc = __instance;
         int prev = pc.shapeshiftTargetPlayerId;
         if (prev == targetPlayer.PlayerId || (prev < 0 && targetPlayer.PlayerId == pc.PlayerId)) return; // 姿が替わらない

@@ -396,7 +396,15 @@ internal static class SiteRoots
     {
         if (!Rooms.TryGetValue(room, out var r) || !r.Up) return;
         bool more = (mask & ~r.Mask) != 0;
+        byte was = r.Mask;
         r.Mask = mask;
+        Rewind.Undo(_ =>
+        {
+            if (!r.Up) return;
+            r.Mask = was;
+            r.IdleAt = Time.time;
+            RootCutWindow.Changed(room);
+        });
         // 太い根が断たれた音は周りにも届く (断っている人の居場所が分かる)。断った本人は窓の中で鳴らしている
         if (more && RootCutWindow.Room != room) Hearing.At("rootcut_sever", r.At.x, r.At.y, 9f, 0.7f, muffle: 5f);
         RootCutWindow.Changed(room);
@@ -405,6 +413,8 @@ internal static class SiteRoots
     private static void OnEnd(byte room)
     {
         if (!Rooms.TryGetValue(room, out var r) || !r.Up) return;
+        byte was = r.Mask;
+        Rewind.Undo(_ => Stand(r, was));
         r.Up = false;
         r.Mask = 0;
         r.RegrowAt = Time.time + RegrowSec;
@@ -417,12 +427,27 @@ internal static class SiteRoots
     private static void OnGrow(byte room)
     {
         if (!Rooms.TryGetValue(room, out var r) || r.Up) return;
+        float due = r.RegrowAt;
+        Rewind.Undo(shift =>
+        {
+            r.Up = false;
+            r.Mask = 0;
+            r.RegrowAt = due + shift / 1000f;
+            r.Art.Wither();
+            RootCutWindow.Gone(room);
+        });
+        Stand(r, 0);
+        Plugin.Logger.LogInfo($"[SiteRoots] regrow {r.Room}");
+    }
+
+    // 根を生えた姿にする (mask = もう断たれている根)
+    private static void Stand(Root r, byte mask)
+    {
         r.Up = true;
         r.Shown = false;
-        r.Mask = 0;
+        r.Mask = mask;
         r.IdleAt = Time.time;
         if (r.Art.Active) r.Art.Clear();   // 枯れきる前に生え直した時は、枯れかけの絵を下ろしてから這い出し直す
-        Plugin.Logger.LogInfo($"[SiteRoots] regrow {r.Room}");
     }
 
     // ---- 自分の端末のボタン ----

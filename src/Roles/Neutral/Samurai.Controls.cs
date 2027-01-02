@@ -168,6 +168,8 @@ public sealed partial class Samurai
 
     // ---- 気 ----
 
+    private readonly Tracked<float> _kiWas = new(KiMax); // 時戻しの記録用の気の控え
+
     private void TickKi(PlayerControl p)
     {
         float now = Time.time;
@@ -184,6 +186,7 @@ public sealed partial class Samurai
             _faceX = mx / ml;
             _faceY = my / ml;
         }
+        _kiWas.Value = _ki;
         if (DevFree(p)) { _ki = KiMax; return; }
         if (now < _spentUntil) return;
         float rate = !Drawn ? RegenSheathed : _moving ? RegenMoving : RegenStill;

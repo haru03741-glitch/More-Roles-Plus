@@ -98,6 +98,18 @@ internal static class DuelDodge
         DodgePad.Hide();
     }
 
+    // 組が丸ごと入れ替わった (時戻し・途中参加): 入る・出るの知らせは来ないので、今の組に合わせる
+    internal static void Resync()
+    {
+        byte me = LocalId;
+        bool on = me != None && Duel.InDuel(me) && CanHave(me);
+        if (on == _on) return;
+        _on = on;
+        if (on) return;
+        _usable = false;
+        DodgePad.Hide();
+    }
+
     // ホスト: この人は今、斬りを避けているか
     internal static bool HostSafe(byte id) => Time.time < SafeUntil[id];
 

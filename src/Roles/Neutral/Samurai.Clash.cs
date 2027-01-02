@@ -178,11 +178,17 @@ public sealed partial class Samurai
         var match = RoleState.Match;
         if (_clashMatch == match && !match.IsDead) return;
         _clashMatch = match;
+        DropClash();
+        RestoreCam();
+    }
+
+    // 待っている斬り・弾き合いの続き・鍔迫り合いを捨てる
+    private static void DropClash()
+    {
         HostHeld.Clear();
         _hlA = _hlB = _lockA = _lockB = _chainA = _chainB = 255;
         _chain = 0;
         _knockUntil = -10f;
-        RestoreCam();
     }
 
     // ---- 全員の端末 ----

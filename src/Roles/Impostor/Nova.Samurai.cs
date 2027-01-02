@@ -65,6 +65,15 @@ public sealed partial class Nova
         Plugin.Logger.LogInfo($"nova-samurai: lock sam={s.PlayerId} level={level:0.00} need={_blNeed}");
     }
 
+    // 時戻し: 押し合いは打ち切る (戻した後に負けの一撃が届かないように)
+    public override void OnRewound()
+    {
+        byte sam = _blSam;
+        if (sam == 255) return;
+        _blSam = 255;
+        if (AmongUsClient.Instance && AmongUsClient.Instance.AmHost) Broadcast(Kind.Cancel, sam);
+    }
+
     // ホスト: 押し合いの連打の写しと終わり (このノヴァの FixedUpdate ごと)
     private void HostLockTick()
     {

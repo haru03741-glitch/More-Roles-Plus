@@ -191,6 +191,9 @@ internal sealed unsafe partial class SamuraiBlade
         return best;
     }
 
+    // 控えた遅れ斬撃を捨てる (時戻しで納めた姿へ戻す時)
+    internal void DropDelayed() => _dlOn = false;
+
     // 刀を納め始めた: 控えた遅れ斬撃を、鍔が鳴る頃に駆け抜けた道筋の上へ走らせる
     private void StrikeSheathed()
     {

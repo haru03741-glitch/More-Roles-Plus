@@ -247,6 +247,7 @@ public sealed partial class Ubiquitous : RoleBase
     public override void OnRewound()
     {
         if (!IsLocal || !_drone) return;
+        if (_scanT >= 0f) EndScan(); // 読み取りの途中なら、戻した後に扉を開けない
         var p = _droneAt.Value;
         _drone.transform.position = FxMath.V3(p.x, p.y, -1f);
         if (_body) _body.velocity = Vector2.zero;
@@ -499,17 +500,22 @@ public sealed partial class Ubiquitous : RoleBase
         return go.transform;
     }
 
+    private void EndScan()
+    {
+        if (_beam) Object.Destroy(_beam.gameObject);
+        if (_glow) Object.Destroy(_glow.gameObject);
+        if (_dot) Object.Destroy(_dot.gameObject);
+        _beam = _glow = _dot = null;
+        _scanT = -1f;
+    }
+
     private void TickScan(float dt)
     {
         _scanT += dt;
         if (_scanT >= ScanTime || !_beam)
         {
             var ids = _scanIds;
-            if (_beam) Object.Destroy(_beam.gameObject);
-            if (_glow) Object.Destroy(_glow.gameObject);
-            if (_dot) Object.Destroy(_dot.gameObject);
-            _beam = _glow = _dot = null;
-            _scanT = -1f;
+            EndScan();
             if (ids == null || ids.Length == 0) return;
             DoorCall.Send(ids);
             Rules.DoorOpen.Open(ids);

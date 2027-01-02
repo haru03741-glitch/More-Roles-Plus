@@ -208,6 +208,7 @@ internal static class DuelTongue
             _shadowOn = true;
             _shadowLeft = lp.killTimer;
             _shadowAt = Time.time;
+            Rewind.Undo(_ => _shadowOn = false); // 立ち合いの前へ戻ると、待ち時間は時戻しが記録の値へ戻す
         }
         lp.SetKillTimer(0f);
     }
@@ -222,6 +223,8 @@ internal static class DuelTongue
     {
         if (!_shadowOn) return;
         _shadowOn = false;
+        float left = _shadowLeft, at = _shadowAt;
+        Rewind.Undo(shift => { _shadowOn = true; _shadowLeft = left; _shadowAt = at + shift / 1000f; });
         var lp = PlayerControl.LocalPlayer;
         if (!lp || lp.Data == null || lp.Data.IsDead) return;
         // 舌の止めで本編のキルの待ち時間が満ちていれば、そちらを残す

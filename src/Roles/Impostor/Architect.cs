@@ -940,6 +940,8 @@ public sealed partial class Architect : RoleBase
         Plugin.Logger.LogInfo($"Architect: wall refused {no}");
     }
 
+    public override void OnRewound() => _queue.Clear(); // 順番を待っている壁は、戻した後に立てない
+
     public override void OnFixedUpdate()
     {
         if (IsLocal) LocalTick();

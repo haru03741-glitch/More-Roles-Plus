@@ -118,7 +118,7 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
     private void SetDrawn(bool drawn, bool iai = false)
     {
         if (Drawn == drawn) return;
-        Drawn = drawn;
+        Drawn = _drawnWas.Value = drawn;
         DrawnCount = Math.Max(DrawnCount + (drawn ? 1 : -1), 0);
         // 居合は抜く動作を済ませた扱い (丸めで「まだ抜いている途中」に見えないよう少し前へ)
         _drawnAt = iai ? Time.time - DrawTime - 0.05f : Time.time;
@@ -129,11 +129,23 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
         _blade.SetDrawn(drawn, iai);
     }
 
+    private readonly Tracked<bool> _drawnWas = new(false); // 時戻しの記録用の Drawn の控え (倒れて刀を失った時も戻るように)
+
+    // 時戻し: 記録の時の姿へ、音も遅れ斬撃も無しで戻す
+    private void RewindDrawn(bool drawn)
+    {
+        if (Drawn == drawn || !PortKit.Alive(Player)) return;
+        _blade.DropDelayed();
+        SamuraiSound.Muted = true;
+        try { SetDrawn(drawn); }
+        finally { SamuraiSound.Muted = false; }
+    }
+
     // 倒れて刀を片付けた (全員の端末で)。刀は鞘に戻した扱いにして、生き返った後の一振りを居合で抜き直す (抜き直しで刀を作り直す)
     internal void OnBladeLost()
     {
         if (Drawn) DrawnCount = Math.Max(DrawnCount - 1, 0);
-        Drawn = false;
+        Drawn = _drawnWas.Value = false;
         _iaiStroke = false;
         _sheathedAt = PortKit.RealNow;
         _seenChargeAt = -10f;
@@ -731,6 +743,14 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
     public override void OnRewound()
     {
         _ultStart = -1f; // 進行中の必殺技は打ち切る (戻された人を後から倒さない)
+        // 鍔迫り合いと、待っている斬りも打ち切る (戻した後に負けの一太刀が届かないように)
+        EndLock();
+        DropClash();
+        RewindDrawn(_drawnWas);
+        // 気は記録の値へ。ホストの見積もりは満ちた所から数え直す (少なく見積もると本人の振りを断ってしまう)
+        if (IsLocal) _ki = _kiWas;
+        _hostKi = KiMax;
+        _hostKiT = -1f;
         // 溜めの見せ合いは戻した後に送り直す (他人の溜めの姿を残さない・自分は次の溜めで始めの 1 通から)
         _seenChargeAt = -10f;
         _chargeSent = false;

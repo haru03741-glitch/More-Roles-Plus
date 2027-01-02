@@ -50,6 +50,10 @@ public sealed class Camouflager : RoleBase
     internal static int Serial => _active != 255 ? _serial : 0;
     private static int _serial;
 
+    // 掛ける・解くの変身の最中か。時戻しは効果を打ち切って姿を戻すので、この変身は取り消しに記録しない
+    // (記録すると、解けた後から最中へ戻した時に、解く人のいないまま全員がまた化ける)
+    internal static bool Shifting { get; private set; }
+
     // その人の今の姿をカモフラージュが決めているか (自分の姿に揃える時は、掛けた人と、最中に本編の変身で替わった人は外れる)
     internal static bool Covers(PlayerControl p) =>
         _active != 255 && (_mode != LookSelf || p.PlayerId != _active && p.shapeshiftTargetPlayerId == _active);
@@ -158,38 +162,43 @@ public sealed class Camouflager : RoleBase
         }
         var map = new System.Collections.Generic.Dictionary<byte, byte>();
         for (int i = 2; i + 1 < plan.Length; i += 2) map[plan[i]] = plan[i + 1];
-        foreach (var p in PlayerControl.AllPlayerControls)
+        Shifting = true;
+        try
         {
-            // 掛ける時は生きている人と囚われの人だけ、戻す時は途中で死んだ人も戻す。自分の姿に揃える時は自分はそのまま
-            if (!p || p.Data == null || (on && p.Data.IsDead && !Captive.Is(p.PlayerId))) continue;
-            if (_mode == LookSelf && p.PlayerId == camoId)
+            foreach (var p in PlayerControl.AllPlayerControls)
             {
-                // 別の人のカモフラージュに重ねて掛けた時: 掛けた本人は前の人の姿のままなので戻す
-                if (on && !fresh) Restore(p);
-                continue;
-            }
-            try
-            {
-                if (on)
+                // 掛ける時は生きている人と囚われの人だけ、戻す時は途中で死んだ人も戻す。自分の姿に揃える時は自分はそのまま
+                if (!p || p.Data == null || (on && p.Data.IsDead && !Captive.Is(p.PlayerId))) continue;
+                if (_mode == LookSelf && p.PlayerId == camoId)
                 {
-                    // 前の人のカモフラージュの最中に変身し直した人は、その変身先を控え直す
-                    if (fresh || p.shapeshiftTargetPlayerId != prev) Before[p.PlayerId] = p.shapeshiftTargetPlayerId;
-                    if (mode == LookSelf) p.Shapeshift(camo, true);
-                    else if (mode == LookGray) p.RawSetOutfit(GrayOutfit(GrayColor()), PlayerOutfitType.Shapeshifted);
-                    else if (mode == LookColor || mode == LookRandomColor)
-                        p.RawSetOutfit(GrayOutfit(map.TryGetValue(p.PlayerId, out byte col) ? col : GrayColor()), PlayerOutfitType.Shapeshifted);
-                    else if (map.TryGetValue(p.PlayerId, out byte src) && PortKit.ById(src) is { Data: not null } t)
-                        p.RawSetOutfit(t.Data.DefaultOutfit, PlayerOutfitType.Shapeshifted);
+                    // 別の人のカモフラージュに重ねて掛けた時: 掛けた本人は前の人の姿のままなので戻す
+                    if (on && !fresh) Restore(p);
                     continue;
                 }
-                // キノコの混乱の最中の人は、混乱が終わる時に本編が戻す
-                if (p.CurrentOutfitType == PlayerOutfitType.MushroomMixup) continue;
-                // 自分の姿に揃えた時: 最中に本編の変身が姿を替えた人はそのまま
-                if (_mode == LookSelf && p.shapeshiftTargetPlayerId != camoId) continue;
-                Restore(p);
+                try
+                {
+                    if (on)
+                    {
+                        // 前の人のカモフラージュの最中に変身し直した人は、その変身先を控え直す
+                        if (fresh || p.shapeshiftTargetPlayerId != prev) Before[p.PlayerId] = p.shapeshiftTargetPlayerId;
+                        if (mode == LookSelf) p.Shapeshift(camo, true);
+                        else if (mode == LookGray) p.RawSetOutfit(GrayOutfit(GrayColor()), PlayerOutfitType.Shapeshifted);
+                        else if (mode == LookColor || mode == LookRandomColor)
+                            p.RawSetOutfit(GrayOutfit(map.TryGetValue(p.PlayerId, out byte col) ? col : GrayColor()), PlayerOutfitType.Shapeshifted);
+                        else if (map.TryGetValue(p.PlayerId, out byte src) && PortKit.ById(src) is { Data: not null } t)
+                            p.RawSetOutfit(t.Data.DefaultOutfit, PlayerOutfitType.Shapeshifted);
+                        continue;
+                    }
+                    // キノコの混乱の最中の人は、混乱が終わる時に本編が戻す
+                    if (p.CurrentOutfitType == PlayerOutfitType.MushroomMixup) continue;
+                    // 自分の姿に揃えた時: 最中に本編の変身が姿を替えた人はそのまま
+                    if (_mode == LookSelf && p.shapeshiftTargetPlayerId != camoId) continue;
+                    Restore(p);
+                }
+                catch (System.Exception e) { Plugin.Logger.LogWarning($"camouflage: {e.Message}"); }
             }
-            catch (System.Exception e) { Plugin.Logger.LogWarning($"camouflage: {e.Message}"); }
         }
+        finally { Shifting = false; }
         if (!on) Before.Clear();
         Menu.MrpCosmetics.HideAll = on && (_mode == LookGray || _mode == LookColor || _mode == LookRandomColor);
     }

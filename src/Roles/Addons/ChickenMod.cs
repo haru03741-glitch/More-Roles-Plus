@@ -24,6 +24,8 @@ public sealed class ChickenMod : AddonBase
 
     private readonly ChickenFear _fear = new();
 
+    public override void OnRewound() => _fear.EndOmen(); // 震え始める前へ戻ったら倒れない
+
     // 確かめ用 (bridge `chicken omen`): 当たりを引いた時と同じ流れを今すぐ始める
     internal void OmenForTest() => _fear.OmenForTest(Player);
 
@@ -128,7 +130,7 @@ internal sealed class ChickenFear
         OmenCall.SendAs(p, 0);
     }
 
-    private void EndOmen()
+    internal void EndOmen()
     {
         if (_omenAt < 0f) return;
         _omenAt = -1f;

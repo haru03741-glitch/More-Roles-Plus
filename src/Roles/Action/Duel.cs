@@ -357,6 +357,7 @@ internal static class Duel
         Recount();
         var msg = Pack();
         SyncCall.Send(msg);
+        DuelDodge.Resync();
         UI.DuelHud.Resync();
     }
 
@@ -405,6 +406,7 @@ internal static class Duel
         }
         Recount();
         Syncs++;
+        DuelDodge.Resync();
         UI.DuelHud.Resync();
     }
 
