@@ -359,7 +359,7 @@ internal static class GatlingFx
     // サムライの刀に当たった弾 (全員の端末): 弾の来た方へ散る火花と白い瞬き。弾痕は残さない
     internal static void Deflect(float x, float y, float dx, float dy)
     {
-        if (!Ready() || Parts.Count >= MaxParts) return;
+        if (!SparksReady() || Parts.Count >= MaxParts) return;
         float z = y / 1000f - 0.03f;
         float back = FxMath.Atan2(-dy, -dx);
         for (int i = 0; i < 4; i++)
@@ -973,13 +973,21 @@ internal static class GatlingFx
         return FxMath.Atan2(FxMath.Sin(r) / Squash, FxMath.Cos(r)) * (180f / MathF.PI);
     }
 
+    // 弾かれた火花だけの用意。機関銃の大きな絵は読まない (機関銃のいない試合で、最初の火花の時に 1 秒近く固まる)
+    private static bool SparksReady()
+    {
+        if (GameClock.ShipGen != _shipGen) Forget();
+        if (!_flash) _flash = MakeMuzzleFlash();
+        return _flash;
+    }
+
     private static bool Ready()
     {
         if (GameClock.ShipGen != _shipGen) Forget();
         if (Frames[0] && _flash) return true;
         if (_searched) return false;
         _searched = true;
-        _flash = MakeMuzzleFlash();
+        if (!_flash) _flash = MakeMuzzleFlash();
         var atlas = ButtonIcons.Load("th_gatling3d", Ppu, FxMath.V2(0.5f, 0.5f));
         var tex = atlas ? atlas.texture : null;
         if (tex)
