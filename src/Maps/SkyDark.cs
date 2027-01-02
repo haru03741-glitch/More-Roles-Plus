@@ -7,12 +7,12 @@ namespace MoreRolesPlus.Maps;
 
 // 飛行船アサナシオス号の停電。視界が狭まるのは本編のままで、その上に灯りと音の変化を重ねる。
 //   0 秒     大きな開閉器の落ちる音。灯りが一度沈み、すぐに全部消える。館内の曲は電気が抜けるように下がって止まる
-//   3 秒〜   壁の赤い表示灯だけが、数秒かけて灯る。ガラスの外の空は夕焼けに沈み、流れていた雲がゆっくり止まる
+//   3 秒〜   壁の赤い表示灯だけが、数秒かけて灯る。ガラスの外の宇宙は赤く沈み、流れていた星がゆっくり止まる
 //   10 秒〜  誰もいない家の障子や客室の窓が、1 つずつ音もなく灯る。画面に入っていない窓は、いつの間にか消えたり点いたりする
 //   その後   止まったはずの館内放送が、遠くで少し低く流れて途切れる。茶の間の黒電話が鳴り、途中で切れる
 // 灯りの明滅はしない (赤い灯りは十数秒の周期でわずかに強弱するだけ)。人の影・足音・声のような、遊びの手がかりと紛れる物も出さない。
 // どの端末も配電盤の状態だけを見て自分の画面に出す (通信は無い)。窓と放送と電話の頃合いは人ごとに違う。
-// 時戻しの逆再生では、0.1 秒ごとの控えを逆にたどって、灯りも雲も見えていたとおりに戻す
+// 時戻しの逆再生では、0.1 秒ごとの控えを逆にたどって、灯りも星も見えていたとおりに戻す
 internal static class SkyDark
 {
     private const float OverZ = 0.1f;               // 視界の影の板より、これだけ手前
@@ -56,7 +56,7 @@ internal static class SkyDark
     private static float _holdTo;                    // 戻し終わった直後は、配電盤の状態が届くまで切り替えない
 
     internal static bool On => _dark;
-    internal static float Drift => _drift;                       // 雲が流れてきた秒
+    internal static float Drift => _drift;                       // 星空が流れてきた秒
     internal static float Tape => _tape;                         // 館内の曲の回る速さ
     internal static float Broadcast => _air;                     // 停電の間に遠くで流れる館内放送の大きさ
     internal static bool Echo => _dark && _mix > 0.9f;           // 音の消えた船では、自分の足音が遠くまで響く
@@ -143,7 +143,7 @@ internal static class SkyDark
         _roomOn = open;
     }
 
-    // FixedUpdate (Athanasios.Tick から)。雲の流れもここで進める
+    // FixedUpdate (Athanasios.Tick から)。星空の流れもここで進める
     internal static void Tick(bool inside, bool up)
     {
         float dt = Time.fixedDeltaTime;
@@ -296,7 +296,7 @@ internal static class SkyDark
         int s = (_head + Marks - 1) % Marks, n = Windows.Count;
         ref var m = ref Past[s];
         _mix = m.Mix; _red = m.Red; _sky = m.Sky; _flow = m.Flow; _tape = m.Tape; _air = m.Air; _dark = m.Dark;
-        float past = FxMath.Clamp(now - m.At, 0f, 0.1f); // 雲は控えの間もなめらかに
+        float past = FxMath.Clamp(now - m.At, 0f, 0.1f); // 星空は控えの間もなめらかに
         _drift = m.Drift + past * m.Flow;
         _since = m.Since + past;
         _airAt = m.AirAt; _airEnd = m.AirEnd; _phoneAt = m.PhoneAt;

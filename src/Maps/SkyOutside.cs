@@ -1,25 +1,22 @@
-using System.Collections.Generic;
 using MoreRolesPlus.Fx;
 using MoreRolesPlus.Roles;
 using UnityEngine;
 
 namespace MoreRolesPlus.Maps;
 
-// アサナシオス号の外 = 雲の海と、手前を流れる雲。どちらも船の絵より奥にあり、船体の外側だけから見える。
+// アサナシオス号の外 = 宇宙 (追放の画面と同じ夜の星空)。船の絵より奥にあり、船体の外側だけから見える。
 // あわせて、いま映している階の絵だけを出す (3 つの階は縦に並べて置いてあるので、船体の下へ別の階の絵がはみ出さないように)。
 // どちらも自分の画面だけの物で、時計がずれても遊びには関わらない
 internal static class SkyOutside
 {
     internal const int Upper = 0, Lower = 1, Guest = 2, All = 3; // All = 監視カメラを見ている間 (別の階が写る)
-    private const float TileW = 24f, TileH = 14f; // 雲の海 1 枚の大きさ (四方の端がつながる絵)
-    private const float SeaZ = 5.6f, CloudZ = 5.4f;
-    private const float SeaSpeed = 0.55f, CloudSpeed = 1.5f; // 船は右へ進むので、雲は左へ流れる
-    private const float SeaFollow = 0.4f, CloudFollow = 0.2f; // 遠い物ほどカメラについて来る
-    private const float LapW = 44f, LapH = 22f; // 流れる雲はこの範囲を回り続ける
+    private const float TileW = 24f, TileH = 14f; // 星空 1 枚の大きさ (四方の端がつながる絵)
+    private const float SeaZ = 5.6f;
+    private const float SeaSpeed = 0.18f; // 船は右へ進むので、星は左へゆっくり流れる
+    private const float SeaFollow = 0.75f; // 遠い物ほどカメラについて来る
     private const float UpperEdge = 6.5f, GuestEdge = -36.7f; // カメラの高さがここを境に、別の階を映している
 
     private static readonly GameObject[] Decks = new GameObject[3];
-    private static readonly List<(Transform At, float X, float Y, float Speed)> Clouds = new();
     private static Transform _sea;
     private static GameObject _sky;
     private static int _deck = -1;
@@ -56,18 +53,6 @@ internal static class SkyOutside
         sr.drawMode = SpriteDrawMode.Tiled;
         sr.size = new Vector2(TileW * 4f, TileH * 4f);
         _sea = sr.transform;
-        for (int k = 0; k < 3; k++)
-        {
-            var tex = Load("ath_kumo" + k, "png");
-            if (!tex) continue;
-            for (int i = 0; i < 3; i++)
-            {
-                var c = Add("Cloud", tex, 64f, mat);
-                float size = 0.7f + 0.3f * ((k + i * 2) % 3);
-                c.transform.localScale = new Vector3(size, size, 1f);
-                Clouds.Add((c.transform, (k * 3 + i) * LapW / 9f, (k * 5 + i * 8) % 11 * 2f, CloudSpeed * (0.8f + 0.2f * size)));
-            }
-        }
     }
 
     private static Texture2D Load(string name, string ext)
@@ -95,7 +80,7 @@ internal static class SkyOutside
         See(eye.x, eye.y, SkyDark.Drift);
     }
 
-    // カメラが (x, y) にある時の姿。t = 雲が流れてきた秒。置き場は船の根からの位置 (試合の船の根は原点にある)
+    // カメラが (x, y) にある時の姿。t = 星空が流れてきた秒。置き場は船の根からの位置 (試合の船の根は原点にある)
     internal static void See(float x, float y, float t)
     {
         int deck = SkyDevices.Watching ? All : DeckOf(y);
@@ -110,8 +95,6 @@ internal static class SkyOutside
         }
         if (!_sea || deck == Guest) return;
         _sea.localPosition = FxMath.V3(Near(x * SeaFollow - t * SeaSpeed, x, TileW), Near(y * SeaFollow, y, TileH), SeaZ);
-        foreach (var c in Clouds)
-            c.At.localPosition = FxMath.V3(Near(c.X + x * CloudFollow - t * c.Speed, x, LapW), Near(c.Y + y * CloudFollow, y, LapH), CloudZ);
     }
 
     private static int DeckOf(float y) => y > UpperEdge ? Upper : y > GuestEdge ? Lower : Guest;
@@ -143,12 +126,11 @@ internal static class SkyOutside
     internal static void Clear()
     {
         Sea = null;
-        Clouds.Clear();
         _sea = null;
         _sky = null;
         _deck = _peek = _peekShown = -1;
         for (int i = 0; i < Decks.Length; i++) Decks[i] = null;
     }
 
-    internal static string Describe() => $"deck={_deck} sky={(_sky ? Clouds.Count : -1)}";
+    internal static string Describe() => $"deck={_deck} sky={(_sky ? _sky.activeSelf : false)}";
 }
