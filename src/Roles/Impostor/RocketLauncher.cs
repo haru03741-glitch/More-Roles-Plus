@@ -56,6 +56,7 @@ public sealed class RocketLauncher : RoleBase
     private Ability _load;
 
     private bool Busy => _held != 255 || _flying;
+    internal bool Loaded => Busy; // 人を掴んでいるか、撃った人が飛んでいる
 
     // サムライ: 大砲の中で振り払うまでの振りの数 (溜め切った居合なら 1 回)・爆発で減る体力
     private const int BreakFreeSwings = 4;

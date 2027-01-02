@@ -135,6 +135,9 @@ internal static class KunaiHand
     internal static bool Holding(PlayerControl p) =>
         Find(p) is { On: true, Shown: true } h && Time.time - h.ThrownAt >= h.Regrip + RegripFade;
 
+    // 構えている (投げた直後の空の手も。しまう途中は含まない)
+    internal static bool Out(PlayerControl p) => Find(p) is { On: true };
+
     // 握ったクナイを弾き飛ばされた: 手を空にし、seconds 後に握り直す (拳は弾かれた向きへ少し揺れる)
     internal static void Knock(PlayerControl p, float seconds)
     {

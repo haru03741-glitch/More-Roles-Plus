@@ -15,7 +15,7 @@ internal static class Loadout
 
     private sealed class Data
     {
-        public int[] Emotes { get; set; } = { 0, 1, 2, 3 };
+        public int[] Emotes { get; set; } = { 0, 1, 12, 16 };
         public int[] Stamps { get; set; } = { 0, 1, 2, 3, 4, 5, 6, 7 };
     }
 

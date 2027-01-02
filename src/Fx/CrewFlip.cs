@@ -107,7 +107,8 @@ internal static partial class CrewFlip
         if (!Load(c)) { NoArt++; return false; }
         byte id = pc.PlayerId;
         // 体や着せ替えを別の演出が動かしている・隠している間は始めない (隠す/出すの取り合いになる)
-        if (EmoteArt.IsPlaying(id) || Terrain.CrewBrace.Posed(id) || Terrain.CrewGrip.Flying(id) || Roles.DuelTumble.Posing(id)
+        // エモートは譲る (下の ReleaseBody で終わる)
+        if (Terrain.CrewBrace.Posed(id) || Terrain.CrewGrip.Flying(id) || Roles.DuelTumble.Posing(id)
             || Roles.DuelShade.On(id) || Roles.ImpostorMaw.HidesCosmetics(id) || Roles.Neutral.RaccoonCarryFx.IsLifted(id) || Roles.RocketCannon.Posing(id)) { Refused++; return false; }
         var cos = pc.cosmetics;
         var body = cos.currentBodySprite != null ? cos.currentBodySprite.BodySprite : null;

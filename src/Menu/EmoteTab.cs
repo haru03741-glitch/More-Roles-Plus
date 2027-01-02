@@ -308,7 +308,7 @@ internal static class EmoteTab
         Caption(proto, root, new Text("Loadout.Pick").With("n", _slot + 1).ToString(), 0.2f);
         PickList(root, 0.05f, EmoteArt.Count, new Vector2(CardW, CardH), "emotetab:emote", (k, t, mask) =>
         {
-            byte kind = (byte)k;
+            byte kind = EmoteArt.Listed(k);
             bool owned = Net.MrpAccount.OwnsEmote(kind);
             var card = Card(t, "Emote" + k, Vector3.zero, new Vector2(CardW, CardH), owned ? CardColor : Locked, () =>
             {

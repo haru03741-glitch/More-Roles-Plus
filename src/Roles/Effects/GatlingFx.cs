@@ -75,6 +75,13 @@ internal static class GatlingFx
 
     private static readonly List<Gun> Guns = new();
 
+    // その人がガトリング砲を構えているか
+    internal static bool Out(PlayerControl p)
+    {
+        for (int i = 0; i < Guns.Count; i++) if (Guns[i].Owner == p) return true;
+        return false;
+    }
+
     // ---- 弾の筋と小物 ----
     internal sealed class Tracer
     {
@@ -571,6 +578,7 @@ internal static class GatlingFx
     private static void Flinch(PlayerControl who, float dx, float dy)
     {
         byte id = who.PlayerId;
+        EmoteArt.Stop(id); // 撃たれたらエモートをやめてのけぞる (体の位置を書く物を重ねない)
         // 体を別の演出が動かしている間はのけぞらせない
         if (Terrain.CrewBrace.Posed(id) || Terrain.CrewGrip.Flying(id) || DuelTumble.Posing(id)) return;
         Jolt j = null;

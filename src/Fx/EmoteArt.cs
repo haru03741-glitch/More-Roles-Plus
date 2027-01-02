@@ -5,16 +5,23 @@ namespace MoreRolesPlus.Fx;
 
 // エモートの見た目: 本編の手と同じ様式 (3 本指 + 親指・赤=本体色/青=影色のひな形) で描いたエモート用の手の絵
 // (Resources/Icons/emote_*.png) を本人の色で塗り、人の子に置いて一緒に動かす。
-// 手を振る (開いた手)・跳ねる (握りこぶし)・拍手 (横から見た手)・手招き (手のひらを上へ・指を曲げる 3 段) の 4 種。跳ねるは体の絵 (BodyForms) と帽子・服 (cosmetics) の根を同じだけ上げ下げし、終わりに元へ戻す。
+// 手だけの物 (手を振る・拍手・手招き・敬礼など) は歩きながらでも出せ、体は少し傾くだけ。全身で動く物 (跳ねる・踊る・座るなど) は EmoteMotion.cs の表で動かし、歩くと終わる。
+// どちらも体の絵 (BodyForms) と着せ替え (cosmetics) の根を同じだけ動かし、終わりに元へ戻す。
 // 描くのは手元の画面だけ。毎フレーム触るのは出している人だけで、出ていない時は件数の比較だけで帰る。算術は FxMath
-internal static class EmoteArt
+internal static partial class EmoteArt
 {
     internal const byte Wave = 0, Jump = 1, Clap = 2, Beckon = 3;
     // ショップ (MRP コイン) で買う物
-    internal const byte Cheer = 4, Dance = 5, Salute = 6, Shrug = 7, FistPump = 8, Bounce = 9, Crown = 10, Star = 11, Count = 12;
-    internal const byte FreeCount = 4; // 0〜3 は初めから持っている
+    internal const byte Cheer = 4, Dance = 5, Salute = 6, Shrug = 7, FistPump = 8, Bounce = 9, Crown = 10, Star = 11;
+    // 誰でも使える全身の動き
+    internal const byte SpinDance = 12, Cossack = 13, Glide = 14, Backflip = 15, SitDown = 16, BreakDance = 17, Count = 18;
+    // 初めから持っている (買う物は Cheer〜Star だけ)
+    internal static bool Free(int kind) => kind is >= 0 and (< Cheer or > Star and < Count);
+    // 一覧に並べる順 (誰でも使える物 → 買う物)
+    internal static byte Listed(int i) => (byte)(i < Cheer ? i : i < Cheer + (Count - SpinDance) ? i - Cheer + SpinDance : i - (Count - SpinDance));
 
     private static readonly float[] Durations = { 1.6f, 1.2f, 1.6f, 1.6f, 1.6f, 2.0f, 1.4f, 1.3f, 1.4f, 1.5f, 2.0f, 2.0f };
+    private const float Endless = 1e6f;     // 動くまで続く物の長さ
     private static readonly string[] SpriteNames = { "emote_open", "emote_fist", "emote_side", "emote_beckon0", "emote_beckon1", "emote_beckon2" };
     private const int Open = 0, Fist = 1, Side = 2, Beckon0 = 3;
     // 絵の中心から手首までのずらし (持ち手 = 手首に置いて手首を軸に回す)。絵は 160 px・1 単位 = 100 px
@@ -38,8 +45,24 @@ internal static class EmoteArt
         public GameObject Prop;          // 王冠・流れ星の絵 (手と違って本人の色に塗らない)
         public Transform PropT;
         public SpriteRenderer PropR;
-        public Vector3 Bp, Cp;
+        public Vector3 Bp, Cp, Bs, Cs;
         public bool Hop;
+        // 全身で動く物: 体と服のアニメ・今の絵・足元 (根の中)・絵の 1 単位の長さ・床の影
+        public System.IntPtr Phys;
+        public PlayerAnimations Anims;
+        public PowerTools.SpriteAnim Anim, SkinAnim;
+        public CosmeticsLayer Cosmetics;
+        public int Frame = -1;
+        public (int, System.IntPtr, System.IntPtr) Look; // 始めた時の見た目
+        public bool Placed;              // ほかの人が立ち止まった所を覚えたか
+        public float AtX, AtY;
+        public float HeadX, HeadY;       // 見本の人の帽子とバイザーに今足している分
+        public HeadWear Front;          // 背中の姿の間、前を向いた時の帽子とバイザーを覚えておく
+        public float FootX, FootY, Unit = 1f;
+        public GameObject Shadow;
+        public Transform ShadowT;
+        // 今の体の縮み・傾き・回転・ずれ (手も同じ物に乗せる)
+        public float Kx = 1f, Ky = 1f, C1 = 1f, S1, C2 = 1f, S2, Ox, Oy, Ang;
         public GameObject A, B;
         public Transform At, Bt, Ac, Bc; // 持ち手 (手首の位置・回転・鏡) と、手首を持ち手に合わせた絵
         public SpriteRenderer Ar, Br;
@@ -77,7 +100,10 @@ internal static class EmoteArt
     internal static int Played, Refused, Sounds;
     private static string _lastSound = "-";
 
-    internal static float Duration(byte kind) => kind < Count ? Durations[kind] : 0f;
+    internal static float Duration(byte kind) => kind >= Count ? 0f : MoveOf(kind) is { } m ? (m.Loop >= 0f ? Endless : m.End) : Durations[kind];
+
+    // 全身で動く物か (立ち止まっている時だけ出せ、歩くと終わる)
+    internal static bool WholeBody(byte kind) => MoveOf(kind) != null;
 
     internal static bool IsPlaying(byte id)
     {
@@ -87,8 +113,8 @@ internal static class EmoteArt
 
     private static int IconSprite(byte kind) => kind switch
     {
-        Wave or Cheer or Shrug or Bounce or Star => Open,
-        Jump or Dance or FistPump or Crown => Fist,
+        Wave or Cheer or Shrug or Bounce or Star or SpinDance or Backflip or BreakDance => Open,
+        Jump or Dance or FistPump or Crown or Cossack or Glide or SitDown => Fist,
         Clap or Salute => Side,
         _ => Beckon0 + 2,
     };
@@ -108,9 +134,7 @@ internal static class EmoteArt
     internal static Vector2 IconCenter(byte kind) => kind < Count ? SpriteCenter(IconSprite(kind)) : default;
 
     // 両手を使う種類
-    private static bool TwoHands(byte kind) => kind is Clap or Jump or Cheer or Dance or Shrug or Bounce or Crown;
-    // 体を上下・左右に動かす種類
-    private static bool MovesBody(byte kind) => kind is Jump or Cheer or Dance or Shrug or FistPump or Bounce;
+    private static bool TwoHands(byte kind) => kind is Clap or Shrug or Crown || MoveOf(kind) != null;
 
     // pc にエモートを出す (同じ人の前のエモートは打ち切る)
     internal static bool Play(PlayerControl pc, byte kind) => Play(pc, kind, -1f);
@@ -132,7 +156,7 @@ internal static class EmoteArt
             Id = PreviewId,
             Kind = kind,
             Start = Time.time,
-            Dur = Durations[kind],
+            Dur = Duration(kind),
             Root = pp.transform,
             Pitch = 1f,
             Inv = scale > 0.01f ? 1f / scale : 1f,
@@ -142,15 +166,8 @@ internal static class EmoteArt
         if (TwoHands(kind)) s.B = NewHand(s.Root, mat, color, layer, out s.Bt, out s.Bc, out s.Br);
         if (kind == Clap) NewClapFx(s, layer);
         NewProp(s, layer);
-        if (MovesBody(kind))
-        {
-            s.Body = s.Root.Find("BodyForms");
-            s.Cos = pp.cosmetics ? pp.cosmetics.transform : null;
-            if (s.Body) s.Bp = s.Body.localPosition;
-            if (s.Cos) s.Cp = s.Cos.localPosition;
-            s.Hop = s.Body || s.Cos;
-        }
         s.Flip = pp.cosmetics && pp.cosmetics.FlipX;
+        BeginBody(s, null, pp.cosmetics);
         Live.Add(s);
         Played++;
         Apply(s, 0f);
@@ -159,8 +176,8 @@ internal static class EmoteArt
 
     private static bool Play(PlayerControl pc, byte kind, float hold)
     {
-        // 全身を描き替えている間 (発作・変身) は手を足す体の形が無い
-        if (!pc || kind >= Count || CrewFlip.IsPlaying(pc.PlayerId) || !LoadSprites()) { Refused++; return false; }
+        // 物を持っている・ほかの動作の途中の人には出さない
+        if (!pc || kind >= Count || EmoteGate.Busy(pc) || !LoadSprites()) { Refused++; return false; }
         Material mat = FxHands.PlayerMat();
         if (!mat) { Refused++; return false; }
         Stop(pc.PlayerId);
@@ -174,7 +191,7 @@ internal static class EmoteArt
             Kind = kind,
             Hold = hold,
             Start = Time.time,
-            Dur = Durations[kind],
+            Dur = Duration(kind),
             Root = pc.transform,
             Pitch = 0.94f + pc.PlayerId % 5 * 0.03f,
         };
@@ -188,20 +205,20 @@ internal static class EmoteArt
         NewProp(s, layer);
 
         // 体の根を他の演出 (流れに踏ん張る・吸い出し) が動かしている間は跳ねない (位置の取り合いになる)
-        if (MovesBody(kind) && !Terrain.CrewBrace.Posed(s.Id) && !Terrain.CrewGrip.Active && !Roles.Neutral.RaccoonCarryFx.IsLifted(s.Id))
+        s.Flip = pc.cosmetics && pc.cosmetics.FlipX;
+        if (!Terrain.CrewBrace.Posed(s.Id) && !Terrain.CrewGrip.Active && !Roles.Neutral.RaccoonCarryFx.IsLifted(s.Id))
         {
             Roles.SamuraiBlade.ReleaseBody(s.Id);
-            s.Body = s.Root.Find("BodyForms");
-            s.Cos = pc.cosmetics ? pc.cosmetics.transform : null;
-            if (s.Body) s.Bp = s.Body.localPosition;
-            if (s.Cos) s.Cp = s.Cos.localPosition;
-            s.Hop = s.Body || s.Cos;
+            Roles.GatlingFx.ReleaseJolt(pc);
+            BeginBody(s, pc, pc.cosmetics);
+            if (WholeBody(kind) && hold < 0f) Join(s);
         }
+        s.Look = LookOf(pc);
+        SetHidden(s, Hide(pc));
 
-        s.Flip = pc.cosmetics && pc.cosmetics.FlipX;
         Live.Add(s);
         Played++;
-        Apply(s, 0f);
+        if (!s.Hidden) Apply(s, 0f);
         return true;
     }
 
@@ -240,8 +257,10 @@ internal static class EmoteArt
     {
         if (!s.Hop) return;
         s.Hop = false;
-        if (s.Body) s.Body.localPosition = s.Bp;
-        if (s.Cos) s.Cos.localPosition = s.Cp;
+        ReleaseFrame(s);
+        var none = FxMath.RotZ(0f);
+        if (s.Body) { s.Body.localPosition = s.Bp; s.Body.localRotation = none; s.Body.localScale = s.Bs; }
+        if (s.Cos) { s.Cos.localPosition = s.Cp; s.Cos.localRotation = none; s.Cos.localScale = s.Cs; }
     }
 
     private static void End(Show s)
@@ -257,7 +276,7 @@ internal static class EmoteArt
     internal static bool Hold(PlayerControl pc, byte kind, float t)
     {
         // 止める時刻を先に入れてから出す (最初の姿を書く時に拍の音を鳴らさない)
-        if (!Play(pc, kind, FxMath.Clamp(t, Fade, Duration(kind) - Fade))) return false;
+        if (!Play(pc, kind, FxMath.Clamp(t, 0f, Duration(kind) - 0.01f))) return false;
         var s = Live[^1];
         Apply(s, s.Hold);
         return true;
@@ -280,7 +299,7 @@ internal static class EmoteArt
         {
             var s = Live[i];
             float t = s.Hold >= 0f ? s.Hold : now - s.Start;
-            if (s.Hold < 0f && t >= s.Dur || !s.A || !s.Root || !s.Preview && (!s.Pc || check && !Alive(s.Pc)))
+            if (s.Hold < 0f && t >= s.Dur || !s.A || !s.Root || !s.Preview && (!s.Pc || EmoteGate.Moving(s.Pc) || check && (!Alive(s.Pc) || EmoteGate.Busy(s.Pc) || Wandered(s, t) || LookOf(s.Pc) != s.Look)))
             {
                 End(s);
                 Live.RemoveAt(i);
@@ -288,13 +307,37 @@ internal static class EmoteArt
             }
             if (check && !s.Preview)
             {
-                SetHidden(s, !s.Pc.Visible || Rules.NightVisionCams.Active); // 停電中のカメラの暗視では誰か分かる手も隠す
+                SetHidden(s, Hide(s.Pc));
                 s.Flip = s.Pc.cosmetics && s.Pc.cosmetics.FlipX;
-                // 跳ねている途中で踏ん張り・吸い出しが体の根を動かし始めたら、こちらの上げ下げをやめて譲る
-                if (s.Hop && (Terrain.CrewBrace.Posed(s.Id) || Terrain.CrewGrip.Active)) Unhop(s);
             }
             if (!s.Hidden) Apply(s, t);
         }
+    }
+
+    // 停電中のカメラの暗視では、誰か分かる手も隠す
+    private static bool Hide(PlayerControl pc) => EmoteGate.Unseen(pc) || Rules.NightVisionCams.Active;
+
+    // ほかの人の全身の物は、届くはずの「やめた」が来なくても、歩いて離れたら終える (始めの 0.6 秒は、立ち止まるまでの位置の遅れがあるので見ない)
+    private static bool Wandered(Show s, float t)
+    {
+        if (s.Hold >= 0f || s.Pc.AmOwner || t < 0.6f || MoveOf(s.Kind) == null) return false;
+        Vector2 p = s.Pc.GetTruePosition();
+        if (!s.Placed)
+        {
+            s.Placed = true;
+            s.AtX = p.x;
+            s.AtY = p.y;
+            return false;
+        }
+        float dx = p.x - s.AtX, dy = p.y - s.AtY;
+        return dx * dx + dy * dy > 0.25f;
+    }
+
+    // 今の見た目 (体の色・帽子・バイザー)。姿が替わったら、手の色や覚えた帽子が前の姿のまま残らないように終える
+    private static (int, System.IntPtr, System.IntPtr) LookOf(PlayerControl pc)
+    {
+        var cos = pc.cosmetics;
+        return (Roles.GatlingFx.ShownColor(pc), HeadWear.HatOf(cos), HeadWear.VisorOf(cos));
     }
 
     private static bool Alive(PlayerControl pc) => pc.Data != null && !pc.Data.IsDead && !pc.Data.Disconnected;
@@ -306,6 +349,7 @@ internal static class EmoteArt
         s.A.SetActive(!hidden);
         if (s.B) s.B.SetActive(!hidden);
         if (s.Prop) s.Prop.SetActive(!hidden);
+        if (s.Shadow) s.Shadow.SetActive(!hidden);
         if (s.Fx && hidden && s.FxOn)
         {
             s.FxOn = false;
@@ -319,6 +363,11 @@ internal static class EmoteArt
         float sx = s.Flip ? -1f : 1f;
         float alpha = FxMath.Clamp01(FxMath.Min(t, s.Dur - t) / Fade);
         float w = t * 2f * FxMath.PI;
+        if (MoveOf(s.Kind) is { } move)
+        {
+            ApplyMove(s, move, t, FxMath.Clamp01(FxMath.Min(t / 0.08f, (s.Dur - t) / 0.12f)));
+            return;
+        }
 
         switch (s.Kind)
         {
@@ -326,29 +375,11 @@ internal static class EmoteArt
             {
                 // 頭の横で開いた手を左右に振る (指先が上・手首を軸に外へ 10° 傾けて ±25°)
                 float rot = -10f + 25f * FxMath.Sin(w * 2.5f);
+                Body(s, 0f, 0f, alpha * (3f + 3f * FxMath.Sin(w * 2.5f - 0.6f)));
                 Hand(s.At, s.Ac, s.Ar, ref s.Asp, s.Inv, Open, sx, 1f, 0.46f, 0f, rot, alpha);
                 // 外へ振るたびに袖が擦れる (音の山が振りの一番速い所に来るよう少し先に鳴らす・消えかけの最後の振りは鳴らさない)
                 int beat = (int)((t + 0.06f) * 2.5f);
                 if (NewBeat(s, beat) && t < s.Dur - 0.2f) Sound(s, beat % 2 == 0 ? "noise_emote_swish_1" : "noise_emote_swish_2", 0.3f, 6f, 3.5f);
-                break;
-            }
-            case Jump:
-            {
-                // 3 回跳ねる。両手の握りこぶしを肩の上へ突き上げ、弾みに合わせて揺らす
-                float hop = FxMath.Abs(FxMath.Sin(t / s.Dur * FxMath.PI * 3f)) * 0.3f;
-                if (s.Hop)
-                {
-                    float dy = hop * s.Inv;
-                    if (s.Body) s.Body.localPosition = FxMath.V3(s.Bp.x, s.Bp.y + dy, s.Bp.z);
-                    if (s.Cos) s.Cos.localPosition = FxMath.V3(s.Cp.x, s.Cp.y + dy, s.Cp.z);
-                }
-                float lift = (s.Hop ? hop : 0f) + 0.06f * hop / 0.3f;
-                float sway = 10f * FxMath.Sin(w * 2.5f);
-                Hand(s.At, s.Ac, s.Ar, ref s.Asp, s.Inv, Fist, sx, 1f, 0.42f, lift - 0.12f, -20f + sway, alpha, FistSize);
-                Hand(s.Bt, s.Bc, s.Br, ref s.Bsp, s.Inv, Fist, -sx, 1f, 0.42f, lift - 0.12f, -20f + sway, alpha, FistSize);
-                // 踏み切りと着地 (体が本当に跳ねている時だけ)。最後の着地は終わりの間際なので少し早めに拍を替える
-                int beat = (int)((t + 0.04f) / s.Dur * 3f);
-                if (NewBeat(s, beat) && s.Hop) JumpSound(s, beat);
                 break;
             }
             case Clap:
@@ -360,6 +391,7 @@ internal static class EmoteArt
                 int hit = ph >= 0f ? (int)ph : -1;
                 float since = hit >= 0 ? (ph - hit) / ClapRate : 1f;
                 float kick = since < 0.1f ? 1f - since / 0.1f : 0f;
+                Body(s, 0f, 0f, 0f, 1f - 0.05f * kick);
                 float y = -0.2f - 0.02f * kick, rot = -6f + 10f * kick;
                 Hand(s.At, s.Ac, s.Ar, ref s.Asp, s.Inv, Side, sx, -1f, 0.09f + gap, y, rot, alpha, ClapSize);
                 Hand(s.Bt, s.Bc, s.Br, ref s.Bsp, s.Inv, Side, -sx, -1f, 0.09f + gap, y, rot, alpha, ClapSize);
@@ -367,38 +399,13 @@ internal static class EmoteArt
                 if (NewBeat(s, hit)) Sound(s, ClapClips[hit % ClapClips.Length], 0.75f * (0.6f + 0.4f * alpha), 10f, 5f);
                 break;
             }
-            case Cheer:
-            {
-                // 両手を頭の上へ上げて左右に振り、小さく 3 回弾む
-                float hop = FxMath.Abs(FxMath.Sin(t / s.Dur * FxMath.PI * 3f)) * 0.12f;
-                Body(s, 0f, hop);
-                float rot = -15f + 22f * FxMath.Sin(w * 3f);
-                float y = 0.22f + (s.Hop ? hop : 0f) + 0.04f * FxMath.Sin(w * 3f);
-                Hand(s.At, s.Ac, s.Ar, ref s.Asp, s.Inv, Open, sx, 1f, 0.40f, y, rot, alpha);
-                Hand(s.Bt, s.Bc, s.Br, ref s.Bsp, s.Inv, Open, -sx, 1f, 0.40f, y, rot, alpha);
-                int beat = (int)((t + 0.05f) * 3f);
-                if (NewBeat(s, beat) && t < s.Dur - 0.2f) Sound(s, beat % 2 == 0 ? "noise_emote_swish_1" : "noise_emote_swish_2", 0.3f, 6f, 3.5f);
-                break;
-            }
-            case Dance:
-            {
-                // 体を左右に揺らしながら、握りこぶしを交互に突き上げる
-                float ph = w * 1.5f;
-                float sway = 0.07f * FxMath.Sin(ph);
-                Body(s, sway, 0.05f * FxMath.Abs(FxMath.Sin(ph)));
-                float bx = s.Hop ? sway : 0f;
-                float up = FxMath.Max(0f, FxMath.Sin(ph)), dn = FxMath.Max(0f, -FxMath.Sin(ph));
-                Hand(s.At, s.Ac, s.Ar, ref s.Asp, s.Inv, Fist, sx, 1f, 0.42f + bx * sx, -0.12f + 0.32f * up, -25f + 20f * up, alpha, FistSize);
-                Hand(s.Bt, s.Bc, s.Br, ref s.Bsp, s.Inv, Fist, -sx, 1f, 0.42f - bx * sx, -0.12f + 0.32f * dn, -25f + 20f * dn, alpha, FistSize);
-                int beat = (int)((t + 0.05f) * 1.5f * 2f);
-                if (NewBeat(s, beat) && t < s.Dur - 0.2f) Sound(s, beat % 2 == 0 ? "noise_emote_swish_1" : "noise_emote_swish_2", 0.28f, 6f, 3.5f);
-                break;
-            }
             case Salute:
             {
                 // 横から見た手を額へ上げて止める (指先を前へ)
                 float k = FxMath.Clamp01(t / 0.25f);
                 float e = 1f - (1f - k) * (1f - k);
+                // 手が額に届くと同時に背筋を伸ばす
+                Body(s, 0f, 0f, 2f * e * alpha, 1f + 0.045f * e * alpha);
                 Hand(s.At, s.Ac, s.Ar, ref s.Asp, s.Inv, Side, sx, 1f, 0.14f + 0.06f * (1f - e), -0.15f + 0.53f * e, -80f * e, alpha);
                 if (NewBeat(s, t >= 0.2f ? 0 : -1)) Sound(s, "noise_emote_rustle", 0.3f, 4f, 2.5f);
                 break;
@@ -407,36 +414,11 @@ internal static class EmoteArt
             {
                 // 両手の手のひらを上へ向けて肩の高さで上げ下げし、体を少し沈める
                 float k = FxMath.Sin(FxMath.Clamp01(t / s.Dur) * FxMath.PI);
-                Body(s, 0f, -0.03f * k);
+                Body(s, 0f, 0f, 5f * k, 1f - 0.05f * k);
                 float y = -0.1f + 0.12f * k;
                 Hand(s.At, s.Ac, s.Ar, ref s.Asp, s.Inv, Open, sx, 1f, 0.46f, y, -65f, alpha);
                 Hand(s.Bt, s.Bc, s.Br, ref s.Bsp, s.Inv, Open, -sx, 1f, 0.46f, y, -65f, alpha);
                 if (NewBeat(s, t >= 0.15f ? 0 : -1)) Sound(s, "noise_emote_rustle", 0.3f, 4f, 2.5f);
-                break;
-            }
-            case FistPump:
-            {
-                // 握りこぶしを 3 回引き下ろし、最後に小さく跳ねる
-                float pump = FxMath.Abs(FxMath.Sin(FxMath.Clamp01(t / (s.Dur * 0.75f)) * FxMath.PI * 3f));
-                float last = FxMath.Clamp01((t - s.Dur * 0.75f) / (s.Dur * 0.25f));
-                float hop = FxMath.Sin(last * FxMath.PI) * 0.15f;
-                Body(s, 0f, hop);
-                Hand(s.At, s.Ac, s.Ar, ref s.Asp, s.Inv, Fist, sx, 1f, 0.40f, -0.05f + 0.25f * (1f - pump) + (s.Hop ? hop : 0f), -10f, alpha, FistSize);
-                int beat = (int)(FxMath.Clamp01(t / (s.Dur * 0.75f)) * 3f);
-                if (NewBeat(s, beat) && beat < 3) Sound(s, "noise_emote_push", 0.35f, 6f, 3.5f);
-                break;
-            }
-            case Bounce:
-            {
-                // 小刻みに 6 回跳ねる。手は横で開いて揺らす
-                float hop = FxMath.Abs(FxMath.Sin(t / s.Dur * FxMath.PI * 6f)) * 0.15f;
-                Body(s, 0f, hop);
-                float y = -0.2f + (s.Hop ? hop : 0f);
-                float rot = -40f + 12f * FxMath.Sin(w * 4f);
-                Hand(s.At, s.Ac, s.Ar, ref s.Asp, s.Inv, Open, sx, 1f, 0.46f, y, rot, alpha);
-                Hand(s.Bt, s.Bc, s.Br, ref s.Bsp, s.Inv, Open, -sx, 1f, 0.46f, y, rot, alpha);
-                int beat = (int)((t + 0.03f) / s.Dur * 6f);
-                if (NewBeat(s, beat) && s.Hop && beat > 0) Sound(s, beat % 2 == 1 ? "noise_emote_land_1" : "noise_emote_land_2", 0.4f, 7f, 4f);
                 break;
             }
             case Crown:
@@ -446,6 +428,7 @@ internal static class EmoteArt
                 float e = 1f - (1f - k) * (1f - k) * (1f - k);
                 Hand(s.At, s.Ac, s.Ar, ref s.Asp, s.Inv, Fist, sx, 1f, 0.44f, 0.05f + 0.1f * e, -20f, alpha, FistSize);
                 Hand(s.Bt, s.Bc, s.Br, ref s.Bsp, s.Inv, Fist, -sx, 1f, 0.44f, 0.05f + 0.1f * e, -20f, alpha, FistSize);
+                Body(s, 0f, 0f, 2.5f * FxMath.Sin(w) * alpha, 1f + 0.03f * e * alpha);
                 float twinkle = 0.85f + 0.15f * FxMath.Sin(w * 4f);
                 PropAt(s, 0f, 1.05f - 0.3f * e + 0.03f * FxMath.Sin(w * 2f), 6f * FxMath.Sin(w), 0.55f * (0.6f + 0.4f * e), alpha * twinkle);
                 if (NewBeat(s, t >= 0.35f ? 0 : -1)) Sound(s, ClapClips[0], 0.45f, 8f, 4f);
@@ -456,6 +439,7 @@ internal static class EmoteArt
                 // 開いた手を上へ。流れ星が体の周りを回る
                 Hand(s.At, s.Ac, s.Ar, ref s.Asp, s.Inv, Open, sx, 1f, 0.34f, 0.32f, -5f, alpha);
                 float a = t * 2f * FxMath.PI * 0.8f;
+                Body(s, 0f, 0f, -4f * FxMath.Cos(a) * alpha);
                 PropAt(s, FxMath.Cos(a) * 0.6f, 0.25f + FxMath.Sin(a) * 0.45f, -a * FxMath.Rad2Deg * 1.5f, 0.32f, alpha);
                 int beat = (int)(t * 0.8f);
                 if (NewBeat(s, beat)) Sound(s, "noise_emote_swish_1", 0.3f, 6f, 3.5f);
@@ -466,6 +450,7 @@ internal static class EmoteArt
                 // 手のひらを上へ向けて前へ出し、指を曲げて招く (伸ばす → 曲げきる → 戻すを 0.4 秒で)
                 int curl = BeckonCycle[(int)(t / 0.1f) % BeckonCycle.Length];
                 float rot = 8f * FxMath.Sin(w * 2.5f);
+                Body(s, 0f, 0f, -5f * alpha + 1.5f * FxMath.Sin(w * 2.5f) * alpha);
                 Hand(s.At, s.Ac, s.Ar, ref s.Asp, s.Inv, Beckon0 + curl, sx, 1f, 0.38f, -0.12f, rot, alpha);
                 // 指を曲げ始めるたびに手袋が小さく擦れる
                 if (NewBeat(s, t >= 0.05f ? (int)((t - 0.05f) / 0.4f) : -1)) Sound(s, "noise_emote_rustle", 0.25f, 4f, 2.5f);
@@ -498,12 +483,6 @@ internal static class EmoteArt
         Terrain.BreakNoise.PlayAt(clip, p.x, p.y, range, muffle, volume, s.Pitch * FxMath.Range(0.97f, 1.03f), true);
     }
 
-    private static void JumpSound(Show s, int beat)
-    {
-        if (beat == 0) Sound(s, "noise_emote_push", 0.4f, 7f, 4f);
-        else Sound(s, beat % 2 == 1 ? "noise_emote_land_1" : "noise_emote_land_2", 0.6f, 8f, 4.5f);
-    }
-
     // 手を 1 つ置く。x は mirror の向きが正 (左向きの人・反対の手は -1 で鏡に)。鏡は持ち手の倍率で (手首のずらしごと映す)。
     // face = -1 で絵だけを左右に返す (横から見た手の手のひらを内へ向ける時)
     private static void Hand(Transform tf, Transform art, SpriteRenderer sr, ref int cur, float inv, int sprite, float mirror, float face, float x, float y, float rot, float alpha, float size = HandSize)
@@ -523,13 +502,23 @@ internal static class EmoteArt
         sr.color = FxMath.Rgba(1f, 1f, 1f, alpha);
     }
 
-    // 体の根を (dx, dy) だけずらす (跳ねる・揺れる。他の演出が体を動かしている時は動かさない)
-    private static void Body(Show s, float dx, float dy)
+    // 手だけの物で、体を少し傾け・伸び縮みさせる (足元は動かない)
+    private static void Body(Show s, float dx, float dy, float lean, float sy = 1f)
     {
-        if (!s.Hop) return;
-        float x = dx * s.Inv, y = dy * s.Inv;
-        if (s.Body) s.Body.localPosition = FxMath.V3(s.Bp.x + x, s.Bp.y + y, s.Bp.z);
-        if (s.Cos) s.Cos.localPosition = FxMath.V3(s.Cp.x + x, s.Cp.y + y, s.Cp.z);
+        if (s.Hop) Place(s, dx, dy, lean, 0f, 1f + 0.5f * (1f - sy), sy, 1, default);
+    }
+
+    // 近くで同じ物を踊っている人がいれば、その人と拍をそろえる
+    private static void Join(Show s)
+    {
+        var m = MoveOf(s.Kind);
+        if (m.Loop != 0f) return;
+        foreach (var o in Live)
+        {
+            if (o.Preview || o.Kind != s.Kind || o.Hold >= 0f) continue;
+            s.Start -= FxMath.Repeat(s.Start - o.Start, m.End);
+            return;
+        }
     }
 
     // 王冠・流れ星の絵 (本人の色に塗らない)
@@ -797,5 +786,5 @@ internal static class EmoteArt
     }
 
     internal static string Describe() =>
-        $"live={Live.Count} played={Played} refused={Refused} sounds={Sounds} lastSound={_lastSound} sprites={(_loaded ? "ok" : "missing")}";
+        $"live={Live.Count} played={Played} refused={Refused} sounds={Sounds} lastSound={_lastSound} sprites={(_loaded ? "ok" : "missing")}" + string.Concat(Live.ConvertAll(x => $" [{x.Id} kind={x.Kind} frame={x.Frame} art={(x.Cosmetics && x.Cosmetics.currentBodySprite != null && x.Cosmetics.currentBodySprite.BodySprite.sprite ? x.Cosmetics.currentBodySprite.BodySprite.sprite.name : "-")}]"));
 }

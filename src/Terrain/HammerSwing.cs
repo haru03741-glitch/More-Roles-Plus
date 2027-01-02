@@ -278,10 +278,16 @@ internal static class HammerSwing
     // 他の人が叩いた姿 (その人の色で当たった姿から)。体の向きが届く前に振りが届いても背中側へ振らないよう、叩く方を向かせる
     internal static void PlayOther(Vector2 face, Vector2 toward, PlayerControl by)
     {
+        NoteSwing(by.PlayerId);
         Roles.DuelFacing.Hold(by, toward.x, FaceSeconds);
         Play(face, toward, toward.x < 0f, Roles.GatlingFx.ShownColor(by), own: false, air: false, by.transform.position.y);
     }
     private const float FaceSeconds = 0.45f; // 振りの絵が出ている間
+
+    // その人のハンマーの振りが出ている間か
+    private static readonly float[] SwingUntil = new float[256];
+    private static void NoteSwing(byte id) => SwingUntil[id] = Time.time + HitAt + FaceSeconds;
+    internal static bool Swinging(byte id) => Time.time < SwingUntil[id];
 
     // 狙う向き: 歩いていればその向き、止まっていればクルーが向いている左右
     internal static Vector2 Aim(PlayerControl lp, out bool facingLeft)
@@ -327,6 +333,7 @@ internal static class HammerSwing
     // face = 打つ面を当てる点、toward = 打つ面が向く向き。flip = 左向きの絵 (向きが真上・真下の時の左右)
     private static void Play(Vector2 face, Vector2 toward, bool flipHint, int color, bool own, bool air, float bodyY)
     {
+        if (own && PlayerControl.LocalPlayer) NoteSwing(PlayerControl.LocalPlayer.PlayerId);
         // 奥行きは本編のクルーと同じ数え方 (y/1000)。叩く人の体と、当てる所の両方のすぐ手前
         // 自分 = 振りかぶりから当たる所 (HitAt) まで・ほかの人 = 当たる所から見えるので、風切りの終わりだけ
         Hearing.At(own ? "hammer_swish" : "hammer_swish_hit", face.x, face.y, 8f, 0.9f, null, Ears.All, FxMath.Range(0.95f, 1.06f));

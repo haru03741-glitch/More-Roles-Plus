@@ -149,6 +149,9 @@ internal static partial class NovaFx
         return null;
     }
 
+    // その人が砲を構えているか、溜めているか
+    internal static bool Out(PlayerControl p) => Shots.Count > 0 && (Find(p, true) != null || Find(p, false) != null);
+
     private static Shot NewShot(PlayerControl p, float angle)
     {
         UsePalette();

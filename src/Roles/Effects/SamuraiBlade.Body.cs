@@ -44,6 +44,7 @@ internal sealed partial class SamuraiBlade
     internal static void ReleaseBody(byte id)
     {
         ChickenFx.Release(id);
+        Fx.EmoteArt.Stop(id);
         // 全身の描き替えは着せ替えの位置に足しているので、相手が元の位置を控える前に外す
         Fx.CrewFlip.Stop(id);
         foreach (var b in Live)

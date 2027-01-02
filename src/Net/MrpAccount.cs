@@ -72,13 +72,13 @@ internal static class MrpAccount
 
     // ── 持っているか ───────────────────────────
 
-    public static bool OwnsEmote(int kind) => kind < Fx.EmoteArt.FreeCount || Owned.Contains("emote:" + kind);
+    public static bool OwnsEmote(int kind) => Fx.EmoteArt.Free(kind) || Owned.Contains("emote:" + kind);
     public static bool OwnsStamp(int kind) => kind < Menu.MeetingStamps.FreeCount || Owned.Contains("stamp:" + kind);
 
     // 他の人が持っているか (サーバーから読めていなければ、ランクの部屋以外は信じる)
-    public static bool PlayerOwns(PlayerControl p, string item, int freeCount, int kind)
+    public static bool PlayerOwns(PlayerControl p, string item, bool free)
     {
-        if (kind < freeCount) return true;
+        if (free) return true;
         if (!p) return false;
         if (p.AmOwner) return Owned.Contains(item);
         if (Room.TryGetValue(p.OwnerId, out var r)) return r.Owned.Contains(item);

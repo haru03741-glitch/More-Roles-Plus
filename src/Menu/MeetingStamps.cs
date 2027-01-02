@@ -80,7 +80,7 @@ internal static class MeetingStamps
     {
         long now = Environment.TickCount64;
         if (!sender || kind >= Count || !Alive(sender) || !MeetingHud.Instance || now - LastMs[sender.PlayerId] < MinGapMs
-            || !MrpAccount.PlayerOwns(sender, "stamp:" + kind, FreeCount, kind))
+            || !MrpAccount.PlayerOwns(sender, "stamp:" + kind, kind < FreeCount))
         {
             Dropped++;
             return;

@@ -104,7 +104,7 @@ internal static class Rescue
         return false;
     }
 
-    private static bool Hauling(byte id)
+    internal static bool Hauling(byte id)
     {
         foreach (var h in Hauls) if (h.ById == id) return true;
         return false;

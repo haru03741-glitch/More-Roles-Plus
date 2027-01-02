@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace MoreRolesPlus.Menu;
 
-// ロビーと試合中のエモート (手を振る・跳ねる・拍手・手招き)。右下の「エモート」ボタンで 4 つのボタンを扇形に開いて選ぶ。
+// ロビーと試合中のエモート (手を振る・跳ねる・拍手・踊る・座るなど)。右下の「エモート」ボタンで 4 つのボタンを扇形に開いて選ぶ。
 // 扇を開いている間は、扇に掛かりうる周りの UI (右下の並びの他のボタン・ロビーの部屋の情報の板) を隠し (UI が増えても重ならない)、
 // 扇のボタンごとに暗い丸の下地を敷く (船の床や家具の上でもボタンと字が読める)。
 // PC は B キーで開閉・開いている間は 1〜4 キーでも選べる。生きている人だけが出せ、全員の画面に出る。
@@ -33,6 +33,7 @@ internal static class Emotes
     {
         "Emote.Wave", "Emote.Jump", "Emote.Clap", "Emote.Beckon",
         "Emote.Cheer", "Emote.Dance", "Emote.Salute", "Emote.Shrug", "Emote.FistPump", "Emote.Bounce", "Emote.Crown", "Emote.Star",
+        "Emote.Spin", "Emote.Cossack", "Emote.Glide", "Emote.Backflip", "Emote.Sit", "Emote.Break",
     };
     private static int _loadoutVersion = -1;
 
@@ -65,15 +66,26 @@ internal static class Emotes
     // ロビーか試合の作業中 (会議・追放の間は出さない)
     private static bool InTasks => (ShipStatus.Instance || LobbyBehaviour.Instance) && !MeetingHud.Instance && !ExileController.Instance;
 
-    // 刀を抜いているサムライは体ごと構えているのでエモートを出さない
-    private static bool Armed(PlayerControl p) => Roles.RoleState.Of(p.PlayerId) is Roles.Neutral.Samurai { Drawn: true };
+    // 手に物を持っている・ほかの動作の途中の人はエモートを出さない
+    private static bool Armed(PlayerControl p) => EmoteGate.Busy(p);
+
+    private static float _toldUntil;          // 全身の物を出したとほかの人へ知らせた: 終わるはずの時刻 (0 = 出していない)
+    private const byte StopMark = 255;       // 「やめた」の印 (歩き始めた・武器を構えた時に、出している人の端末が送る)
+    private const float WalkSpeed2 = 0.04f;  // この速さ (の 2 乗) を超えたら歩いている
+
+    private static bool Walking(PlayerControl p) => p.MyPhysics && p.MyPhysics.body && p.MyPhysics.body.velocity.sqrMagnitude > WalkSpeed2;
 
     private static void Receive(PlayerControl sender, byte kind)
     {
         long now = Environment.TickCount64;
+        if (kind == StopMark)
+        {
+            if (sender && !sender.AmOwner) EmoteArt.Stop(sender.PlayerId);
+            return;
+        }
         // 買っていないエモート (改造した客が送ってきた物) は出さない。持っているかはサーバーから読んだ物で見る
         if (!sender || kind >= EmoteArt.Count || !Alive(sender) || !InTasks || Armed(sender) || now - LastMs[sender.PlayerId] < MinGapMs
-            || !MrpAccount.PlayerOwns(sender, "emote:" + kind, EmoteArt.FreeCount, kind))
+            || !MrpAccount.PlayerOwns(sender, "emote:" + kind, EmoteArt.Free(kind)))
         {
             Dropped++;
             return;
@@ -87,9 +99,11 @@ internal static class Emotes
     {
         var lp = PlayerControl.LocalPlayer;
         if (kind >= EmoteArt.Count || !MrpAccount.OwnsEmote(kind) || !Alive(lp) || !InTasks || lp.inVent || !lp.Visible || Armed(lp)) return false;
+        if (EmoteArt.WholeBody(kind) && Walking(lp)) return false;
         if (!EmoteArt.Play(lp, kind)) return false;
         LastMs[lp.PlayerId] = Environment.TickCount64;
         PlayCall.Send(kind);
+        _toldUntil = EmoteArt.WholeBody(kind) ? Time.time + EmoteArt.Duration(kind) : 0f;
         return true;
     }
 
@@ -319,9 +333,27 @@ internal static class Emotes
         return false;
     }
 
+    // 自分の全身のエモートを、歩き始めた時と手がふさがった時に終える (ほかの人の端末では届いた「やめた」で終わる)
+    private static void EndOwn()
+    {
+        var lp = PlayerControl.LocalPlayer;
+        if (!lp) { _toldUntil = 0f; return; }
+        bool dancing = EmoteArt.Dancing(lp.PlayerId);
+        if (dancing && (Walking(lp) || Armed(lp)))
+        {
+            EmoteArt.Stop(lp.PlayerId);
+            dancing = false;
+        }
+        if (dancing) return;
+        // 途中で終わった (作業を開いた・撃たれたなど、ほかの処理が終わらせた分も): ほかの人の画面の分も終わらせる
+        if (Time.time < _toldUntil) PlayCall.Send(StopMark);
+        _toldUntil = 0f;
+    }
+
     // 毎フレーム: PC のキー (B で開閉・開いている間は 1〜4)
     internal static void Tick()
     {
+        if (_toldUntil > 0f) EndOwn();
         if (_main == null)
         {
             // HUD が出た時に船がまだ無かった試合と、HUD の出入りが無いロビーは、ここで 0.5 秒ごとに作る
@@ -410,13 +442,26 @@ internal static class Emotes
                 // 姿を止めて見る (手の形と置き場所の確認)
                 if (!EmoteArt.Hold(PlayerControl.LocalPlayer, hk, ht)) return $"ERR emote hold refused {Stats()}";
                 break;
+            case "show" when parts.Length > 1 && byte.TryParse(parts[1], out byte sk):
+            {
+                // 持っていない物も、手元の画面だけに出す (動きの確認)
+                byte.TryParse(parts.Length > 2 ? parts[2] : "", out byte sp);
+                var who = parts.Length > 2 ? GameData.Instance?.GetPlayerById(sp)?.Object : PlayerControl.LocalPlayer;
+                float.TryParse(parts.Length > 3 ? parts[3] : "-1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float st);
+                if (!who || !(st >= 0f ? EmoteArt.Hold(who, sk, st) : EmoteArt.Play(who, sk))) return $"ERR emote show refused busy={EmoteGate.Busy(who)} {Stats()}";
+                break;
+            }
+            case "frame" when parts.Length > 1 && int.TryParse(parts[1], out int fr):
+                EmoteArt.Probe = fr;
+                break;
             case "off":
                 EmoteArt.ClearAll();
+                EmoteArt.Forget();
                 break;
             case "stats":
                 break;
             default:
-                if (!byte.TryParse(head, out byte kind)) return "ERR emote [ring | pick <0-3> | hold <0-3> <秒> | off | stats | <0-3> [番号]]";
+                if (!byte.TryParse(head, out byte kind)) return "ERR emote [ring | pick <0-3> | hold <種類> <秒> | show <種類> [番号] [止める秒] | off | stats | <0-3> [番号]]";
                 if (parts.Length > 1 && byte.TryParse(parts[1], out byte pid))
                 {
                     // 他人 (ダミー) が送ってきたのと同じ受け手の道を通す
