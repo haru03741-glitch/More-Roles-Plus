@@ -138,7 +138,8 @@ internal static class HammerSwing
         // 透明な人の振りは見せない (手で居場所と色が分かる)。手の色は見えている服の色
         if (info.Object && !info.Object.Visible) return;
         Vector2 face = -r.Normal;
-        Play(r.Position, face, face.x < 0f, info.Object ? Roles.GatlingFx.ShownColor(info.Object) : info.DefaultOutfit.ColorId, own: false, air: false);
+        if (info.Object) PlayOther(info.Object, r.Position, face);
+        else Play(r.Position, face, face.x < 0f, info.DefaultOutfit.ColorId, own: false, air: false);
     }
 
     // 毎フレーム。待っている依頼が無ければ比較 2 つで帰る
@@ -200,12 +201,17 @@ internal static class HammerSwing
             if (!(dx * dx + dy * dy <= reach * reach) || !float.IsFinite(v.dir.x) || !float.IsFinite(v.dir.y)) return;
             float dl = MathF.Sqrt(v.dir.x * v.dir.x + v.dir.y * v.dir.y);
             Vector2 dir = dl > 1e-4f ? new Vector2(v.dir.x / dl, v.dir.y / dl) : new Vector2(1f, 0f);
-            if (sender.Visible) PlayOther(v.at - dir * 0.2f, dir, Roles.GatlingFx.ShownColor(sender));
+            if (sender.Visible) PlayOther(sender, v.at - dir * 0.2f, dir);
             HitBody(sender.PlayerId, v.at, dir);
         });
 
-    // 他の人がポータルの装置を叩いた姿 (その人の色で当たった姿から)
-    internal static void PlayOther(Vector2 face, Vector2 toward, int color) => Play(face, toward, toward.x < 0f, color, own: false, air: false);
+    // 他の人が叩いた姿 (その人の色で当たった姿から)。体の向きが届く前に振りが届いても背中側へ振らないよう、叩く方を向かせる
+    internal static void PlayOther(PlayerControl who, Vector2 face, Vector2 toward)
+    {
+        Roles.DuelFacing.Hold(who, toward.x, FaceSeconds);
+        Play(face, toward, toward.x < 0f, Roles.GatlingFx.ShownColor(who), own: false, air: false);
+    }
+    private const float FaceSeconds = 0.45f; // 振りの絵が出ている間
 
     // 狙う向き: 歩いていればその向き、止まっていればクルーが向いている左右
     internal static Vector2 Aim(PlayerControl lp, out bool facingLeft)
