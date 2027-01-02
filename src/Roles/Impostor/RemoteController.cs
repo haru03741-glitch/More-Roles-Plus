@@ -120,7 +120,12 @@ public sealed class RemoteController : RoleBase
                 var t = Target;
                 if (!_operating || !PortKit.Alive(t) || t.inVent || t.onLadder || t.inMovingPlat) return false;
                 Vector2 aim = _sentDir.sqrMagnitude > 0.01f ? _sentDir : HammerSwing.Aim(t, out _);
-                if (!HammerSwing.FindTarget(t.GetTruePosition(), aim, DamageProfile.Of(DamageKind.Blunt).Reach, out Vector2 dir, out _, out _)) return false;
+                if (!HammerSwing.FindTarget(t.GetTruePosition(), aim, DamageProfile.Of(DamageKind.Blunt).Reach, out Vector2 dir, out _, out _))
+                {
+                    // 壁が無くても、机など壊れない物があれば殴る
+                    if (!HammerSwing.HardAhead(t.GetTruePosition(), aim, DamageProfile.Of(DamageKind.Blunt).Reach, out _)) return false;
+                    dir = aim;
+                }
                 if (AmongUsClient.Instance.AmHost) HostStrike(Player, dir);
                 else StrikeCall.SendAs(Player, dir);
                 return true;
@@ -687,10 +692,10 @@ public sealed class RemoteController : RoleBase
         (w, d) => { w.Write(d.x); w.Write(d.y); }, r => new Vector2(r.ReadSingle(), r.ReadSingle()),
         (sender, d) => HostStrike(sender, d), perSecond: 4);
 
-    private static readonly RemoteCall<(byte puppet, Vector2 hit, Vector2 toward)> PunchCall = new("RemoteController.Punch", Route.HostToAll,
-        (w, m) => { w.Write(m.puppet); w.Write(m.hit.x); w.Write(m.hit.y); w.Write(m.toward.x); w.Write(m.toward.y); },
-        r => (r.ReadByte(), new Vector2(r.ReadSingle(), r.ReadSingle()), new Vector2(r.ReadSingle(), r.ReadSingle())),
-        (_, m) => RemoteControllerFx.Punch(PortKit.ById(m.puppet), m.hit, m.toward));
+    private static readonly RemoteCall<(byte puppet, Vector2 hit, Vector2 toward, bool hard)> PunchCall = new("RemoteController.Punch", Route.HostToAll,
+        (w, m) => { w.Write(m.puppet); w.Write(m.hit.x); w.Write(m.hit.y); w.Write(m.toward.x); w.Write(m.toward.y); w.Write(m.hard); },
+        r => (r.ReadByte(), new Vector2(r.ReadSingle(), r.ReadSingle()), new Vector2(r.ReadSingle(), r.ReadSingle()), r.ReadBoolean()),
+        (_, m) => RemoteControllerFx.Punch(PortKit.ById(m.puppet), m.hit, m.toward, m.hard));
 
     private static void HostStrike(PlayerControl rcPlayer, Vector2 dir)
     {
@@ -707,16 +712,23 @@ public sealed class RemoteController : RoleBase
         rc._strikeNext = now + StrikeMinGap;
         Vector2 at = t.GetTruePosition();
         // 送られた向きはそのまま使わず、ホストが見ている位置から同じ探し方で壁のある向きに直す
-        if (HammerSwing.FindTarget(at, dir, DamageProfile.Of(DamageKind.Blunt).Reach, out Vector2 found, out _, out _)) dir = found;
+        bool there = HammerSwing.FindTarget(at, dir, DamageProfile.Of(DamageKind.Blunt).Reach, out Vector2 found, out Vector2 spot, out _);
+        if (there) dir = found;
+        else if (HammerSwing.HardAhead(at, dir, DamageProfile.Of(DamageKind.Blunt).Reach, out float gap))
+        {
+            there = true;
+            spot = at + dir * gap;
+        }
         ushort seed = (ushort)System.Environment.TickCount;
         var weak = new DamageEvent(DamageKind.Blunt, at, dir, 0f, WeakForce, seed);
         // 外壁など断られる所でも拳は当てて見せる (壊れないだけ)
         bool hits = TerrainDamage.TryResolve(weak, out var r, out string why);
         bool cracked = hits && r.Hp < WallDurability.MaxHp - 1;
-        Vector2 face = hits ? r.Position : at + dir * 0.5f, toward = hits ? -r.Normal : dir;
+        Vector2 face = hits ? r.Position : there ? spot : at + dir * 0.5f, toward = hits ? -r.Normal : dir;
         Plugin.Logger.LogInfo($"[RemoteController] strike puppet={t.PlayerId} at={at.x:0.00},{at.y:0.00} dir={dir.x:0.00},{dir.y:0.00} wall={(hits ? $"hp->{r.Hp}" : why)} cracked={cracked}");
-        RemoteControllerFx.Punch(t, face, toward);
-        PunchCall.Send((t.PlayerId, face, toward));
+        bool hard = there && !hits; // 壊れない壁 (壊れる壁の音と破片は地形の側が出す)
+        RemoteControllerFx.Punch(t, face, toward, hard);
+        PunchCall.Send((t.PlayerId, face, toward, hard));
         if (!hits) return;
         rc._strikeEvent = cracked ? new DamageEvent(DamageKind.Blunt, at, dir, 0f, StrongForce, seed) : weak;
         rc._strikeAt = now + RemoteControllerFx.Contact;

@@ -14,7 +14,8 @@ internal static class RemoteControllerFx
     private const float FistFrom = 0.7f, FistOut = 0.9f;
     private const float WindBack = 0.28f;
 
-    internal static void Punch(PlayerControl p, Vector2 face, Vector2 toward)
+    // hard = 壊れない壁 (拳が当たった音と、手の先のほこりを出す)
+    internal static void Punch(PlayerControl p, Vector2 face, Vector2 toward, bool hard)
     {
         if (!p || p.Data == null || p.Data.IsDead || !p.Visible) return; // 透明な人の拳は居場所を明かすので出さない
         float dx = toward.x, dy = toward.y, len = FxMath.Sqrt(dx * dx + dy * dy);
@@ -26,6 +27,15 @@ internal static class RemoteControllerFx
         float reach = FxMath.Clamp(gap, FistFrom, FistOut);
         if (FxMath.Abs(dx) > 0.1f) DuelFacing.Hold(p, dx, Hold);
         CrewFlip.Play(p, "pushshove");
+        if (hard)
+            PortKit.After(Contact, () =>
+            {
+                if (PortKit.Undone || !p || !p.Visible || p.Data == null || p.Data.IsDead || MeetingHud.Instance) return;
+                var c = p.transform.position;
+                float hx = c.x + dx * (reach + FistSize * 0.5f), hy = c.y + FistY + dy * (reach + FistSize * 0.5f);
+                Terrain.BreakNoise.PlayAt("noise_hit_metal", hx, hy, 9f, 5f, 0.45f, FxMath.Range(1.15f, 1.25f));
+                DuelHitFx.Dust(hx, hy, c.y / 1000f - 0.001f, p.gameObject.layer, dx, dy, 8, 0.9f);
+            });
         var sprite = ButtonIcons.Load("emote_fist", 100f, FxMath.V2(0.5f, 0.5f));
         if (!sprite) return;
         bool flip = dx < 0f;

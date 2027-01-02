@@ -37,6 +37,12 @@ internal static class HammerSwing
     private static float _fixtureAt;       // ポータルの装置か設計台を叩いた: この時刻にホストへ伝える (0 = 無し)
     private static float _bodyAt;          // 場に置かれた物 (ドローン等) を叩いた: この時刻に当てて全員へ伝える (0 = 無し)
     private static Vector2 _bodyHit, _bodyDir;
+    private static float _bonkAt;          // 壊れない壁か机を叩いた: この時刻に火花と音を出して全員へ伝える (0 = 無し)
+    private static Vector2 _bonkHit, _bonkDir;
+    private static float _bonkNext;        // 待ち時間の無い叩きなので、次に叩けるまで間を置く
+    private const float BonkGap = 0.5f;
+    private static readonly float[] BonkNext = new float[256]; // 送り主ごとの、次に受ける時刻
+    private static readonly int HardMask = Constants.ShipAndObjectsMask | 1 << 12; // 船と物の層に家具 (机) の層を足す
     private const float BodyPad = 0.4f;
     private static readonly float[] BodyNext = new float[256]; // 送り主ごとの、次に受ける時刻
     private static int _shipGen;           // 試合の切り替わり (GameClock.TerrainGen)
@@ -49,7 +55,7 @@ internal static class HammerSwing
         ok = false;
         var lp = PlayerControl.LocalPlayer;
         if (!lp || lp.Data == null || lp.Data.IsDead) return new Text("HammerSwing.OnlyWhileAlive");
-        if (_pendingAt > 0f || _fixtureAt > 0f || _bodyAt > 0f) return new Text("HammerSwing.AlreadySwinging");
+        if (_pendingAt > 0f || _fixtureAt > 0f || _bodyAt > 0f || _bonkAt > 0f || Time.time < _bonkNext) return new Text("HammerSwing.AlreadySwinging");
         Vector2 at = lp.GetTruePosition();
         Vector2 dirAim = Aim(lp, out bool facingLeft);
         if (aim is { } forced && forced.sqrMagnitude > 1e-6f) { dirAim = forced.normalized; facingLeft = forced.x < 0f; }
@@ -93,15 +99,21 @@ internal static class HammerSwing
         }
         if (!wall)
         {
+            // 机など、壊れない物に当たる (回数と待ち時間は使わない)
+            if (HardAhead(at, dirAim, reach, out float hard))
+            {
+                Bonk(at + dirAim * hard, dirAim, facingLeft, color, lp);
+                return new Text("HammerSwing.NoWallThatWay");
+            }
             Play(at + dirAim * AirReach, dirAim, facingLeft, color, own: true, air: true, lp.transform.position.y);
             return new Text("HammerSwing.NoWallThatWay");
         }
 
         var e = new DamageEvent(DamageKind.Blunt, at, dir, 0f, Math.Clamp(force, 0f, 1f), (ushort)Environment.TickCount);
         // 外壁はホストが断る。叩く姿だけ見せて回数と待ち時間は使わない (形は全員の端末で同じなので手元で同じ確かめができる)
-        if (!TerrainDamage.TryResolve(e, out _, out string why) && why == TerrainDamage.OuterWallWhy)
+        if (!TerrainDamage.TryResolve(e, out _, out string why) && why is TerrainDamage.OuterWallWhy or "annex")
         {
-            Play(hit, -normal, facingLeft, color, own: true, air: false, lp.transform.position.y);
+            Bonk(hit, -normal, facingLeft, color, lp);
             return new Text("HammerSwing.OuterWall");
         }
         ok = true;
@@ -118,6 +130,51 @@ internal static class HammerSwing
         }
         return new Text("HammerSwing.HammerHit");
     }
+
+    // その向きの届く所に、壊れない物 (机など) があるか
+    internal static bool HardAhead(Vector2 at, Vector2 dir, float reach, out float dist) =>
+        (dist = Roles.ShotKit.WallDistance(at, dir, reach, HardMask)) < reach;
+
+    // 自分が壊れない所を叩く: 振りを見せ、当たる頃に火花と音を出す (ほかの人へもその時に伝える)
+    private static void Bonk(Vector2 hit, Vector2 toward, bool facingLeft, int color, PlayerControl lp)
+    {
+        Play(hit, toward, facingLeft, color, own: true, air: false, lp.transform.position.y);
+        _bonkHit = hit;
+        _bonkDir = toward;
+        _bonkAt = Time.time + HitAt;
+        _bonkNext = Time.time + BonkGap;
+    }
+
+    // 金属が弾かれた火花と音 (打つ面が当たって見える所に)
+    private static void BonkFx(Vector2 hit, Vector2 toward, float bodyY)
+    {
+        float y = hit.y + Lift(toward.y);
+        Roles.DuelHitFx.Clash(FxMath.V3(hit.x, y, FxMath.Min(bodyY, hit.y) / 1000f - 0.03f), 0, 0.7f);
+        BreakNoise.PlayAt("noise_hit_metal", hit.x, y, 9f, 5f, 0.6f, FxMath.Range(1.05f, 1.15f));
+    }
+
+    private static float Lift(float towardY) => towardY > 0.5f ? LiftUp : towardY < -0.5f ? LiftDown : LiftSide;
+
+    private static readonly RemoteCall<(Vector2 at, Vector2 dir)> BonkCall = new("HammerSwing.Bonk", Route.Anyone,
+        (w, v) => { w.Write(v.at.x); w.Write(v.at.y); w.Write(v.dir.x); w.Write(v.dir.y); },
+        r => (new Vector2(r.ReadSingle(), r.ReadSingle()), new Vector2(r.ReadSingle(), r.ReadSingle())),
+        (sender, v) =>
+        {
+            if (!sender || sender.AmOwner || sender.Data == null || sender.Data.IsDead || !sender.Visible || !GameClock.ShipAlive || MeetingHud.Instance || !TerrainPermits.Of(sender.PlayerId).Hammer) return;
+            float now = Time.time;
+            int id = sender.PlayerId & 255;
+            if (now < BonkNext[id]) return;
+            BonkNext[id] = now + HitAt * 0.8f;
+            // 叩いた人の手の届く所だけ (離れた所・数でない座標の送りつけは捨てる)
+            Vector2 p = sender.GetTruePosition();
+            float dx = v.at.x - p.x, dy = v.at.y - p.y, reach = DamageProfile.Of(DamageKind.Blunt).Reach + 0.8f;
+            if (!(dx * dx + dy * dy <= reach * reach) || !float.IsFinite(v.dir.x) || !float.IsFinite(v.dir.y)) return;
+            float dl = MathF.Sqrt(v.dir.x * v.dir.x + v.dir.y * v.dir.y);
+            if (dl < 1e-4f) return;
+            var dir = new Vector2(v.dir.x / dl, v.dir.y / dl);
+            PlayOther(v.at, dir, sender);
+            BonkFx(v.at, dir, sender.transform.position.y);
+        }, perSecond: 6);
 
     // 地形に結果を適用した直後 (全員の手元)。人の打撃なら、その人の色で当たった姿から見せる
     internal static void OnApplied(in ResolvedDamage r)
@@ -151,6 +208,7 @@ internal static class HammerSwing
             _pendingAt = 0f;
             _fixtureAt = 0f;
             _bodyAt = 0f;
+            _bonkAt = _bonkNext = 0f;
             FxHands.ClearAll();
         }
         if (_bodyAt > 0f && Time.time >= _bodyAt)
@@ -159,8 +217,20 @@ internal static class HammerSwing
             var me = PlayerControl.LocalPlayer;
             if (GameClock.ShipAlive && me && me.Data != null && !me.Data.IsDead && !MeetingHud.Instance)
             {
+                // 動いている物 (飛ぶクナイなど) は振っている間に進むので、当たる時にその向きにいる物を見直す
+                if (Roles.Bodies.Probe(me.GetTruePosition(), _bodyDir, DamageProfile.Of(DamageKind.Blunt).Reach, BodyPad, out _, out Vector2 nowAt)) _bodyHit = nowAt;
                 HitBody(me.PlayerId, _bodyHit, _bodyDir);
                 BodyCall.Send((_bodyHit, _bodyDir));
+            }
+        }
+        if (_bonkAt > 0f && Time.time >= _bonkAt)
+        {
+            _bonkAt = 0f;
+            var me = PlayerControl.LocalPlayer;
+            if (GameClock.ShipAlive && me && me.Data != null && !me.Data.IsDead && !MeetingHud.Instance)
+            {
+                BonkFx(_bonkHit, _bonkDir, me.transform.position.y);
+                BonkCall.Send((_bonkHit, _bonkDir));
             }
         }
         if (_fixtureAt > 0f && Time.time >= _fixtureAt)
@@ -261,7 +331,7 @@ internal static class HammerSwing
         // 自分 = 振りかぶりから当たる所 (HitAt) まで・ほかの人 = 当たる所から見えるので、風切りの終わりだけ
         Hearing.At(own ? "hammer_swish" : "hammer_swish_hit", face.x, face.y, 8f, 0.9f, null, Ears.All, FxMath.Range(0.95f, 1.06f));
         float z = FxMath.Min(bodyY / 1000f - 0.0003f, face.y / 1000f - 0.0001f);
-        face.y += toward.y > 0.5f ? LiftUp : toward.y < -0.5f ? LiftDown : LiftSide;
+        face.y += Lift(toward.y);
         bool flip = MathF.Abs(toward.x) > 0.1f ? toward.x < 0f : flipHint;
         float sx = flip ? -1f : 1f;
         float alpha = MathF.Atan2(toward.y, toward.x) * FxMath.Rad2Deg;
