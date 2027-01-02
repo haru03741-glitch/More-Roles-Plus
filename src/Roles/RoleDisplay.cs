@@ -212,6 +212,8 @@ internal static class RoleDisplay
         tmp.enableWordWrapping = false;
         float half = bg.drawMode == SpriteDrawMode.Simple ? bg.sprite.bounds.extents.x : bg.size.x * 0.5f;
         float room = bg.transform.localPosition.x + half * Mathf.Abs(bg.transform.localScale.x) - t.localPosition.x - 0.06f;
+        // 右上に耳打ちのボタンが付く名札では、その手前まで
+        room = Mathf.Min(room, Commands.Whisper.PlateLeft(pva) - t.localPosition.x - 0.03f);
         var size = tmp.GetPreferredValues(tmp.text);
         float k = Mathf.Abs(t.localScale.x), need = size.x * 0.5f * k;
         if (room <= 0f || need <= room) return;

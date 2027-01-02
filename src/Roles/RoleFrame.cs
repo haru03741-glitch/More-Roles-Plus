@@ -259,7 +259,10 @@ internal static class RoleFrame
         if (s.Mark != null)
         {
             float half = s.Tmp.GetPreferredValues(s.Tmp.text).x * 0.5f * Mathf.Abs(s.Go.transform.lossyScale.x);
-            over = Mathf.Max(0f, (name.position.x + half - pva.Background.bounds.max.x) / unit + s.Shift + PlateMargin);
+            // 耳打ちのボタンが付く名札では、その手前まで
+            float right = pva.Background.bounds.max.x, button = Commands.Whisper.PlateLeft(pva);
+            if (!float.IsInfinity(button)) right = Mathf.Min(right, pva.transform.TransformPoint(new Vector3(button, 0f, 0f)).x);
+            over = Mathf.Max(0f, (name.position.x + half - right) / unit + s.Shift + PlateMargin);
         }
         float move = s.Shift - over;
         if (Mathf.Abs(move) < 0.001f) return;

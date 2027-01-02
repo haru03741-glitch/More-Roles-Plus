@@ -144,6 +144,17 @@ internal static class Whisper
 
     private static readonly Dictionary<byte, UnityAction> PlateClicks = new();
 
+    private const float PlateX = 1.05f, PlateScale = 0.8f;
+
+    // その名札に吹き出しのボタンが付くか (付くなら、名札の中でのボタンの左端。付かなければ無限大)
+    internal static float PlateLeft(PlayerVoteArea pva)
+    {
+        var me = PlayerControl.LocalPlayer;
+        if (!WhisperSettings.Enabled || !pva || pva.AmDead || !me || me.Data == null || me.Data.IsDead || pva.PlayerId.Value == me.PlayerId) return float.PositiveInfinity;
+        var art = MenuArt.Bubble();
+        return PlateX - (art ? art.bounds.extents.x * PlateScale : 0.12f);
+    }
+
     public static void AddPlateButtons(MeetingHud hud)
     {
         Reset();
@@ -159,8 +170,8 @@ internal static class Whisper
             if (!template) continue;
             var go = Object.Instantiate(template.gameObject, pva.transform);
             go.name = "MrpWhisperButton";
-            go.transform.localPosition = new Vector3(1.05f, 0.18f, -1.3f);
-            go.transform.localScale = new Vector3(0.8f, 0.8f, 1f);
+            go.transform.localPosition = new Vector3(PlateX, 0.18f, -1.3f);
+            go.transform.localScale = new Vector3(PlateScale, PlateScale, 1f);
             var sr = go.GetComponent<SpriteRenderer>();
             if (sr) { sr.sprite = MenuArt.Bubble(); sr.color = Tint; }
             var pb = go.GetComponent<PassiveButton>();
