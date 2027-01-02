@@ -16,41 +16,47 @@ internal static partial class NovaFx
     private static readonly float[] RingX = { 0.196f, 0.352f, 0.508f };
     // 梁だけの絵 (nova_cannon_girder) は梁のまわりだけ切ってあるので、コマごとに大砲の絵の中心からのずれ (画素・右と上が +) を持つ。
     // 絵を描き直したら、描いた時に出るずれの表に貼り替える
-    private static readonly short[] GirderOff = { 22, 10, 24, 13, 25, 19, 25, 21, 23, 25, 19, 30, 15, 34, 8, 38, 0, 41, -8, 38, -15, 34, -20, 30, -24, 25, -26, 21, -26, 19, -24, 13, -23, 10, -19, 9, -15, 8, -9, 9, -6, 10, -3, 11, -2, 13, -1, 14, 0, 14, 0, 14, 1, 13, 3, 11, 6, 10, 9, 9, 14, 8, 19, 9 };
+    private static readonly short[] GirderOff = { 26, 0, 31, 2, 35, 7, 36, 11, 29, 16, 21, 20, 13, 24, 4, 31, 0, 39, -5, 31, -13, 24, -22, 20, -30, 16, -37, 11, -36, 7, -32, 2, -27, 0, -28, -1, -30, -6, -31, -11, -30, -15, -22, -17, -13, -12, -5, -8, 0, -3, 4, -8, 13, -12, 21, -17, 29, -15, 30, -11, 29, -6, 28, -1 };
 
     // 梁の絵はボルト (-0.00003) より手前・大砲の光の絵 (-0.00007) より奥
     private static Vector3 GirderAt(int f) => FxMath.V3(GirderOff[f * 2] / CannonPpu, GirderOff[f * 2 + 1] / CannonPpu, -0.00005f);
 
-    private const float RingR = 0.121f, RingIdle = 0.25f, RingMax = 2.6f, RingSpool = 1.2f, RingCoast = 0.9f;
-    private const float RailR = 0.175f, RailX = 0.6f, RailMin = 0.03f, RailReach = 0.27f;
-    private const float PlateX = 0.62f, PlateR = 0.122f, PlateLen = 0.25f, PlateW = 0.13f, PlateShut = 172f, PlateOpen = 50f;
-    private const float PetalPpu = 160f, PetalH = 48f / 160f;
-    private const float PistonY0 = 0.16f, PistonY1 = 0.125f, PistonX0 = -0.15f, PistonX1 = 0.07f;
-    private const float RecoilPress = 0.045f, CapX = -0.335f;
+    private const float RingR = 0.14f, RingIdle = 0.25f, RingMax = 2.6f, RingSpool = 1.2f, RingCoast = 0.9f;
+    private const float RailR = 0.182f, RailX = 0.6f, RailMin = 0.03f, RailReach = 0.27f;
+    private const float PlateX = 0.62f, PlateR = 0.13f, PlateLen = 0.3f, PlateW = 0.16f, PlatePad = 0.014f, PlateShut = 173f, PlateOpen = 50f;
+    private const float PistonY0 = 0.165f, PistonY1 = 0.125f, PistonX0 = -0.15f, PistonX1 = 0.07f;
+    private const float RecoilPress = 0.045f, CapX = -0.41f;
 
-    private static Sprite _bar, _petal, _rodc;
+    private static Sprite _bar, _rodc;
+    // 装甲板の絵: 0 = 外の面 (重なった装甲)・1 = 内の面 (光る筋の走る反射板)。光る所は別の絵で、光線の色を付けて重ねる
+    private static readonly Sprite[] _petal = new Sprite[2], _petalGlow = new Sprite[2];
+    private static float _petalH;
 
     private static bool MechArt()
     {
         _bar = ButtonIcons.Load("nova_bar", RodPpu, FxMath.V2(0.5f, 0.5f));
-        _petal = ButtonIcons.Load("nova_petal", PetalPpu, FxMath.V2(0.5f, 0.5f));
+        _petal[0] = LoadUnit("nova_petal", 194, out _petalH);
+        _petal[1] = LoadUnit("nova_petal_in", 194, out _);
+        _petalGlow[0] = LoadUnit("nova_petal_glow", 97, out _);
+        _petalGlow[1] = LoadUnit("nova_petal_in_glow", 97, out _);
         _rodc = ButtonIcons.Load("nova_rodc", RodPpu, FxMath.V2(0.5f, 0.5f));
-        return _bar && _petal && _rodc;
+        return _bar && _petal[0] && _petal[1] && _petalGlow[0] && _petalGlow[1] && _rodc;
     }
 
     private sealed partial class Rig
     {
         public SpriteRenderer BarDark, BarLit, BarHead, Bloom, Cap;
         public Transform BarDarkTf, BarLitTf, BarHeadTf, BloomTf, CapTf;
-        public readonly SpriteRenderer[] Bolts = new SpriteRenderer[9], Plates = new SpriteRenderer[4], Rails = new SpriteRenderer[2], RailTips = new SpriteRenderer[2];
+        public readonly SpriteRenderer[] Bolts = new SpriteRenderer[9], Plates = new SpriteRenderer[4], PlateGlow = new SpriteRenderer[4], Rails = new SpriteRenderer[2], RailTips = new SpriteRenderer[2];
         public readonly Transform[] BoltTf = new Transform[9], PlateRoot = new Transform[4], PlateTf = new Transform[4], RailTf = new Transform[2], RailTipTf = new Transform[2];
         public readonly SpriteRenderer[] Pistons = new SpriteRenderer[2], Collars = new SpriteRenderer[2];
         public readonly Transform[] PistonTf = new Transform[2], CollarTf = new Transform[2];
         public readonly bool[] BoltOn = new bool[9];
         public readonly float[] PlateTone = { -1f, -1f, -1f, -1f };
+        public readonly int[] PlateFace = new int[4];
         public float Spin, SpinAng;
-        public int KeyFill = -1, KeyBright = -1, KeySpin = -1, KeyPlate = -1, KeyRail = -1, KeyPress = -1, KeyCap = -1, KeyMechA = -1, KeyTip = -1, MechFrame = -1;
-        public bool CapOn = true, BloomOn = true, LitOn, TipOn, RailOn = true;
+        public int KeyFill = -1, KeyBright = -1, KeySpin = -1, KeyPlate = -1, KeyRail = -1, KeyPress = -1, KeyCap = -1, KeyMechA = -1, KeyTip = -1, KeyPlateGlow = -1, MechFrame = -1;
+        public bool CapOn = true, BloomOn = true, LitOn, TipOn, PlateGlowOn, RailOn = true;
     }
 
     private static void MakeMech(Rig r)
@@ -64,7 +70,7 @@ internal static partial class NovaFx
         for (int i = 0; i < 9; i++)
         {
             r.Bolts[i] = Make("RingBolt", _ball, r.Tf); r.BoltTf[i] = r.Bolts[i].transform;
-            r.BoltTf[i].localScale = FxMath.V3(0.038f, 0.038f, 1f);
+            r.BoltTf[i].localScale = FxMath.V3(0.05f, 0.05f, 1f);
             r.BoltOn[i] = true;
         }
         for (int i = 0; i < 4; i++)
@@ -72,7 +78,10 @@ internal static partial class NovaFx
             var root = new GameObject("Plate").transform;
             root.SetParent(r.Tf, false);
             r.PlateRoot[i] = root;
-            r.Plates[i] = Make("Petal", _petal, root); r.PlateTf[i] = r.Plates[i].transform;
+            r.Plates[i] = Make("Petal", _petal[0], root); r.PlateTf[i] = r.Plates[i].transform;
+            r.PlateGlow[i] = Make("PetalGlow", _petalGlow[0], r.PlateTf[i]);
+            r.PlateGlow[i].transform.localPosition = FxMath.V3(0f, 0f, -0.000005f);
+            r.PlateGlow[i].enabled = false;
         }
         for (int i = 0; i < 2; i++)
         {
@@ -170,6 +179,18 @@ internal static partial class NovaFx
         int kp = (int)(plate * 128f);
         if (frame || kp != r.KeyPlate) { r.KeyPlate = kp; PlacePlates(r, kp / 128f); }
         if (fade) for (int i = 0; i < 4; i++) r.Plates[i].color = FxMath.Rgba(r.PlateTone[i], r.PlateTone[i], r.PlateTone[i], a);
+
+        // 装甲板の光る筋: 芯と同じ明るさで灯る
+        int kg = (int)(bright * a * 32f);
+        bool glowOn = kg > 0;
+        if (glowOn != r.PlateGlowOn) { r.PlateGlowOn = glowOn; for (int i = 0; i < 4; i++) r.PlateGlow[i].enabled = glowOn; r.KeyPlateGlow = -1; }
+        if (glowOn && kg != r.KeyPlateGlow)
+        {
+            r.KeyPlateGlow = kg;
+            float t = kg / 32f;
+            var gc = Pm(t < 0.5f ? 2 : 3, t < 0.5f ? t * 2f : t * 2f - 1f, t);
+            for (int i = 0; i < 4; i++) r.PlateGlow[i].color = gc;
+        }
 
         // ---- 前へ伸びる棒 2 本 ----
         int kr = (int)(rail * 128f);
@@ -270,10 +291,12 @@ internal static partial class NovaFx
             float lx = PlateLen * cp, ly = PlateLen * sp * ca, lz = PlateLen * sp * sa;
             float wy = -PlateW * sa, wz = PlateW * ca;
             Proj(r, PlateX + lx * 0.5f, PlateR * ca + ly * 0.5f, PlateR * sa + lz * 0.5f, out float px, out float py, out float pd);
-            ProjVec(r, lx, ly, lz, out float ux, out float uy);
-            ProjVec(r, 0f, wy, wz, out float vx, out float vy);
-            // 絵 (幅 1・高さ PetalH) を u と v の平行四辺形へ: M = 回転 θ1 · 伸ばし (s1, s2) · 回転 θ2
-            float aa = ux, b = vx / PetalH, c = uy, dd = vy / PetalH;
+            // 絵は縁の分だけ板より大きい
+            const float gl = (PlateLen + PlatePad * 2f) / PlateLen, gw = (PlateW + PlatePad * 2f) / PlateW;
+            ProjVec(r, lx * gl, ly * gl, lz * gl, out float ux, out float uy);
+            ProjVec(r, 0f, wy * gw, wz * gw, out float vx, out float vy);
+            // 絵 (幅 1・高さ _petalH) を u と v の平行四辺形へ: M = 回転 θ1 · 伸ばし (s1, s2) · 回転 θ2
+            float aa = ux, b = vx / _petalH, c = uy, dd = vy / _petalH;
             float e = (aa + dd) * 0.5f, fq = (aa - dd) * 0.5f, g = (c + b) * 0.5f, h = (c - b) * 0.5f;
             float q = FxMath.Sqrt(e * e + h * h), rr = FxMath.Sqrt(fq * fq + g * g);
             float a1 = FxMath.Atan2(g, fq), a2 = FxMath.Atan2(h, e);
@@ -282,12 +305,11 @@ internal static partial class NovaFx
             root.localRotation = FxMath.RotZ((a2 + a1) * 0.5f / Deg);
             root.localScale = FxMath.V3(q + rr, q - rr, 1f);
             r.PlateTf[i].localRotation = FxMath.RotZ((a2 - a1) * 0.5f / Deg);
-            // 陰影: 板の外向きの面 (長さ × 幅) と光
-            float nx0 = ly * wz - lz * wy, ny0 = lz * 0f - lx * wz, nz0 = lx * wy - ly * 0f;
-            float nl = FxMath.Sqrt(nx0 * nx0 + ny0 * ny0 + nz0 * nz0) + 1e-6f;
-            // 外へ向く側を表にする (筒の中心から外へ)
-            float outd = (ca * ny0 + sa * nz0) < 0f ? -1f : 1f;
-            RotV(r, outd * nx0 / nl, outd * ny0 / nl, outd * nz0 / nl, out float nx, out float ny, out float nz);
+            // 板の 2 つの面: 内の面 (光る筋) は閉じている時に外を向き、開くと前を向く。カメラの側の面の絵に替えて、その面に陰影を付ける
+            RotV(r, sp, -cp * ca, -cp * sa, out float nx, out float ny, out float nz);
+            int face = nz * Squash - ny * ModelHeight > 0f ? 1 : 0;
+            if (face == 0) { nx = -nx; ny = -ny; nz = -nz; }
+            if (face != r.PlateFace[i]) { r.PlateFace[i] = face; r.Plates[i].sprite = _petal[face]; r.PlateGlow[i].sprite = _petalGlow[face]; }
             float lit = nx * LightX + ny * LightY + nz * LightZ;
             float tone = lit > 0.55f ? 1f : lit > 0.08f ? 0.85f : 0.66f;
             if (tone != r.PlateTone[i]) { r.PlateTone[i] = tone; r.Plates[i].color = FxMath.Rgba(tone, tone, tone, r.Alpha); }

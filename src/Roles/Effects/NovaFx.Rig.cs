@@ -13,19 +13,34 @@ internal static partial class NovaFx
     // 3D の形 (キャノンの絵を描いた時と同じ数値)
     private const float ModelCenterX = 0.22f, ModelScale = 1.35f, ModelRoll = 35f, ModelHeight = 0.82f;
     private const float VentX0 = -0.29f, VentX1 = -0.13f, VentY0 = 0.016f, VentY1 = 0.092f, VentZ = 0.142f;
-    private const float RodPpu = 32f, BallPpu = 48f, FlapPpu = 96f;
+    private const float RodPpu = 32f, BallPpu = 48f;
+    // 爪: 付け根の節と先の刃の長さ・絵の範囲 (縁の余白込み)。絵は幅 1 単位で読み、長さに合わせて伸ばす
+    private const float ClawLen = 0.15f, TalonLen = 0.125f, ClawPad = 0.014f, TalonBack = 0.026f;
+    private const float ClawThick = 0.096f * ModelScale, TalonThick = 0.082f * ModelScale;
+    // 排熱口の蓋の絵は縁の分だけ蓋より大きい
+    private const float FlapPad = 0.008f;
     private const float LightX = -0.45f, LightY = -0.35f, LightZ = 0.82f;   // 形を描いた時と同じ光
     private const float LightSx = -0.45f, LightSy = 0.47f;                  // 同じ光の画面の上の向き
 
-    private static Sprite _rod, _ball, _tip, _flap;
+    private static Sprite _claw, _talon, _ball, _tip, _flap;
+    private static float _clawH, _talonH, _flapH;   // 絵の高さ (幅 = 1)
 
     private static bool PartsArt()
     {
-        _rod = ButtonIcons.Load("nova_rod", RodPpu, FxMath.V2(0.5f, 0.5f));
+        _claw = LoadUnit("nova_claw", 105, out _clawH);
+        _talon = LoadUnit("nova_talon", 98, out _talonH);
         _ball = ButtonIcons.Load("nova_ball", BallPpu, FxMath.V2(0.5f, 0.5f));
         _tip = ButtonIcons.Load("nova_tip", BallPpu, FxMath.V2(0.5f, 0.5f));
-        _flap = ButtonIcons.Load("nova_flap", FlapPpu, FxMath.V2(0.5f, 0.5f));
-        return _rod && _ball && _tip && _flap && MechArt();
+        _flap = LoadUnit("nova_flap", 104, out _flapH);
+        return _claw && _talon && _ball && _tip && _flap && MechArt();
+    }
+
+    // 絵を幅 1 単位で読む (伸ばす倍率 = そのまま長さになる)
+    private static Sprite LoadUnit(string name, int width, out float height)
+    {
+        var sp = ButtonIcons.Load(name, width, FxMath.V2(0.5f, 0.5f));
+        height = sp ? sp.rect.height / width : 1f;
+        return sp;
     }
 
     private sealed partial class Rig
@@ -53,14 +68,14 @@ internal static partial class NovaFx
         var r = new Rig { Go = new GameObject("Rig") };
         r.Tf = r.Go.transform;
         r.Tf.SetParent(parent, false);
-        for (int i = 0; i < 6; i++) { r.Rods[i] = Make("Rod", _rod, r.Tf); r.RodTf[i] = r.Rods[i].transform; }
+        for (int i = 0; i < 6; i++) { r.Rods[i] = Make("Claw", (i & 1) == 0 ? _claw : _talon, r.Tf); r.RodTf[i] = r.Rods[i].transform; }
         for (int i = 0; i < 3; i++)
         {
             r.Balls[i] = Make("Knee", _ball, r.Tf); r.BallTf[i] = r.Balls[i].transform;
             r.Tips[i] = Make("Tip", _tip, r.Tf); r.TipTf[i] = r.Tips[i].transform;
             r.TipGlow[i] = Make("TipGlow", Terrain.DebrisArt.SoftGlow, r.Tf); r.TipGlowTf[i] = r.TipGlow[i].transform;
-            r.BallTf[i].localScale = FxMath.V3(0.075f, 0.075f, 1f);
-            r.TipTf[i].localScale = FxMath.V3(0.068f, 0.068f, 1f);
+            r.BallTf[i].localScale = FxMath.V3(0.066f, 0.066f, 1f);
+            r.TipTf[i].localScale = FxMath.V3(0.03f, 0.03f, 1f);
             r.TipGlowTf[i].localScale = FxMath.V3(0.24f, 0.24f, 1f);
         }
         for (int i = 0; i < 2; i++)
@@ -155,7 +170,7 @@ internal static partial class NovaFx
         if (glint)
         {
             float ph = now * 2.4f;
-            Proj(r, -0.043f, 0.02f * FxMath.Cos(ph), 0.2f + 0.02f * FxMath.Sin(ph), out float gx, out float gy, out _);
+            Proj(r, 0.014f, 0.014f * FxMath.Cos(ph), 0.165f + 0.014f * FxMath.Sin(ph), out float gx, out float gy, out _);
             r.GlintTf.localPosition = FxMath.V3(gx, gy, -0.00014f);
             r.Glint.color = FxMath.Rgba(1f, 0.9f, 0.88f, (0.45f + 0.35f * FxMath.Sin(ph * 0.5f)) * alpha);
         }
@@ -165,8 +180,8 @@ internal static partial class NovaFx
     private static void PlaceClaws(Rig r, float open)
     {
         float t1 = (37f + 40f * open) * Deg, t2 = (-26.6f + 50f * open) * Deg;
-        float kx = 0.6f + 0.15f * FxMath.Cos(t1), kr = 0.1f + 0.15f * FxMath.Sin(t1);
-        float tx = kx + 0.089f * FxMath.Cos(t2), tr = kr + 0.089f * FxMath.Sin(t2);
+        float kx = 0.6f + ClawLen * FxMath.Cos(t1), kr = 0.1f + ClawLen * FxMath.Sin(t1);
+        float tx = kx + TalonLen * FxMath.Cos(t2), tr = kr + TalonLen * FxMath.Sin(t2);
         for (int k = 0; k < 3; k++)
         {
             float a = (90f + 120f * k) * Deg, ca = FxMath.Cos(a), sa = FxMath.Sin(a);
@@ -176,12 +191,22 @@ internal static partial class NovaFx
             // 筒の向こう側の爪は砲口の絵の後ろ、手前側は前
             Proj(r, kx, 0f, 0f, out _, out _, out float axisD);
             float z = nd > axisD ? 0.00004f : -0.0001f;
-            PlaceRod(r.RodTf[k * 2], bx, by, nx, ny, 0.07f, z);
-            PlaceRod(r.RodTf[k * 2 + 1], nx, ny, px, py, 0.058f, z);
+            PlacePart(r.RodTf[k * 2], bx, by, nx, ny, ClawPad / ClawLen, ClawPad / ClawLen, ClawThick / _clawH, z);
+            PlacePart(r.RodTf[k * 2 + 1], nx, ny, px, py, TalonBack / TalonLen, ClawPad / TalonLen, TalonThick / _talonH, z - 0.000005f);
             r.BallTf[k].localPosition = FxMath.V3(nx, ny, z - 0.00001f);
             r.TipTf[k].localPosition = FxMath.V3(px, py, (pd > axisD ? 0.00004f : -0.0001f) - 0.00001f);
             r.TipGlowTf[k].localPosition = FxMath.V3(px, py, -0.00012f);
         }
+    }
+
+    // 付け根から先へ向いた絵 (幅 1 単位)。back・ahead = 長さに対する縁の余白の割合
+    private static void PlacePart(Transform tf, float x0, float y0, float x1, float y1, float back, float ahead, float scaleY, float z)
+    {
+        float dx = x1 - x0, dy = y1 - y0, len = FxMath.Sqrt(dx * dx + dy * dy), mid = 0.5f + (ahead - back) * 0.5f;
+        tf.localPosition = FxMath.V3(x0 + dx * mid, y0 + dy * mid, z);
+        tf.localRotation = FxMath.RotZ(FxMath.Atan2(dy, dx) / Deg);
+        float up = -dy * LightSx + dx * LightSy;
+        tf.localScale = FxMath.V3(len * (1f + back + ahead), up >= 0f ? scaleY : -scaleY, 1f);
     }
 
     private static void PlaceRod(Transform tf, float x0, float y0, float x1, float y1, float thick, float z)
@@ -204,10 +229,11 @@ internal static partial class NovaFx
             float sd = i == 0 ? 1f : -1f;
             float vy = sd * w * cp, vz = w * sp;
             Proj(r, (VentX0 + VentX1) * 0.5f, sd * VentY0 + vy * 0.5f, VentZ + vz * 0.5f, out float px, out float py, out _);
-            ProjVec(r, len, 0f, 0f, out float ux, out float uy);
-            ProjVec(r, 0f, vy, vz, out float wx, out float wy);
-            // 絵 (幅 1・高さ 0.5) を u と v の平行四辺形へ: M = 回転 θ1 · 伸ばし (s1, s2) · 回転 θ2
-            float a = ux, b = wx * 2f, c = uy, dd = wy * 2f;
+            ProjVec(r, len + FlapPad * 2f, 0f, 0f, out float ux, out float uy);
+            const float grow = (VentY1 - VentY0 + FlapPad * 2f) / (VentY1 - VentY0);
+            ProjVec(r, 0f, vy * grow, vz * grow, out float wx, out float wy);
+            // 絵 (幅 1・高さ _flapH) を u と v の平行四辺形へ: M = 回転 θ1 · 伸ばし (s1, s2) · 回転 θ2
+            float a = ux, b = wx / _flapH, c = uy, dd = wy / _flapH;
             float e = (a + dd) * 0.5f, fq = (a - dd) * 0.5f, g = (c + b) * 0.5f, h = (c - b) * 0.5f;
             float q = FxMath.Sqrt(e * e + h * h), rr = FxMath.Sqrt(fq * fq + g * g);
             float a1 = FxMath.Atan2(g, fq), a2 = FxMath.Atan2(h, e);
