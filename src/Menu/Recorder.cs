@@ -452,6 +452,7 @@ internal static unsafe class Recorder
             if (best == 0 || Math.Abs(r - c) < Math.Abs(r - best)) best = c;
         if (Math.Abs(r - best) > best * 0.1)
         {
+            Detach();
             Fail($"{r:0}Hz");
             return;
         }
@@ -595,7 +596,6 @@ internal static unsafe class Recorder
         if (!l) return;
         _tap = l.GetComponent<RecordTap>();
         if (!_tap) _tap = l.gameObject.AddComponent<RecordTap>();
-        _tap.enabled = true;
     }
 
     private static void Detach()
@@ -605,7 +605,8 @@ internal static unsafe class Recorder
 #endif
         _cam = null;
         _listener = null;
-        if (_tap) _tap.enabled = false; // 録っていない間は音のスレッドから呼ばれないようにする
+        // 録っていない間は外す。無効にするだけだと、音の出口が最後に受けた塊を繰り返し鳴らし続け、ゲームの音も出なくなる
+        if (_tap) Object.DestroyImmediate(_tap);
         _tap = null;
     }
 
