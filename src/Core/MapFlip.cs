@@ -15,6 +15,8 @@ public static class MapSettings
     public static readonly ChoiceOpt SkyGates = new("MapSettings.SkyGates", 2, new Text("MapVariants.GatesOff"), new Text("MapVariants.GatesOn"), new Text("MapVariants.GatesTurn")) { OffTab = true };
     // アサナシオス号のタスクのうち 4 つを、この船だけの中身にする (切ると全部が本編の画面)
     public static readonly BoolOpt SkyChores = new("MapSettings.SkyChores", true) { OffTab = true };
+    // アサナシオス号の会議の船内モニター: 0 = 無し・1 = みんなで書く・2 = インポスターがほかの人の字で書き換えられる
+    public static readonly ChoiceOpt SkyChart = new("MapSettings.SkyChart", 2, new Text("MapVariants.ChartOff"), new Text("MapVariants.ChartOn"), new Text("MapVariants.ChartRewrite")) { OffTab = true };
 }
 
 // 船を左右反転する (Skeld の dlekS を全マップへ)。船の根の横の大きさを負にすると子の絵・当たり判定・部屋の範囲は

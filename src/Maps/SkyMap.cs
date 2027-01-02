@@ -112,6 +112,7 @@ internal static class SkyMap
 
     internal static int View { get; private set; } = -1;
     internal static bool On => _layer && _map && Athanasios.On;
+    internal static bool Ready => _ready;
 
     // ---- 間取りを組む時・消す時 ----
 
@@ -261,6 +262,12 @@ internal static class SkyMap
         if (!_ready || !Athanasios.On || !map) return;
         if (!_layer || _map != map) Build(map);
         if (!_layer) return;
+        // 会議中は、モニターの画面の中に収まる大きさで出す
+        bool moni = SkyMonitor.Show(map);
+        var home = _back.transform.localPosition;
+        float k = moni ? _unit * SkyMonitor.MapScale : _unit;
+        _layer.transform.localScale = FxMath.V3(k, k, 1f);
+        _layer.transform.localPosition = moni ? FxMath.V3(home.x + SkyMonitor.MapX, home.y + SkyMonitor.MapY, home.z + SkyMonitor.MapZ) : home;
         _own = OwnPage(out _, out _);
         // サボタージュのボタンはいろいろな階にあるので、重ねた形で開く
         bool sabotage = opts != null && opts.Mode == MapOptions.Modes.Sabotage;
@@ -302,6 +309,7 @@ internal static class SkyMap
         PlaceSabotage(map);
         _back.enabled = false;
         Shade();
+        SkyMonitor.DrawAll(); // 前の会議から残る旗
     }
 
     // 部屋の名前。狭い部屋からはみ出す長さなら、読める大きさまで縮める
@@ -612,6 +620,7 @@ internal static class SkyMap
             if (r.Label) r.Label.gameObject.SetActive(view == Stack ? r.Big : r.Page == view && !r.Title);
         foreach (var (text, v) in Tabs) if (text) text.alpha = v == view ? 1f : 0.6f;
         Menu.MeetingMemo.OnFloor();
+        SkyMonitor.ShowInk();
         Lay();
     }
 
@@ -741,6 +750,50 @@ internal static class SkyMap
         Vector2 q = View == Stack || View == page ? All[page].Now.At(x, y) : FxMath.V2(60f, 60f);
         var l = parent.InverseTransformPoint(_layer.transform.TransformPoint(FxMath.V3(q.x, q.y, 0f)));
         return FxMath.V3(l.x, l.y, z);
+    }
+
+    // ---- 書き込む紙としての頁 (SkyMonitor) ----
+
+    internal static int PageCount => Pages;
+    internal static SpriteRenderer HerePoint => _map ? _map.HerePoint : null;
+    internal static bool Shows(int page) => View == Stack || View == page;
+    internal static Transform Paper(int page) => On && page >= 0 && page < All.Count && All[page].Sr ? All[page].Sr.transform : null;
+    internal static float PaperScale(int page) => Aim(page, page).S;
+
+    // 画面の世界の座標 → 頁の左下からの位置。page が負なら、押した所の頁を選ぶ (重ねて見ている時は手前から、床のある頁)
+    internal static bool PaperAt(Vector3 click, int page, out int on, out Vector2 at)
+    {
+        at = default;
+        on = page;
+        if (!On) return false;
+        var l = _layer.transform.InverseTransformPoint(click);
+        if (on < 0)
+        {
+            on = View;
+            if (View == Stack)
+            {
+                if (PickOn(Guest, l.x, l.y, out _)) on = Guest;
+                else if (PickOn(Town, l.x, l.y, out _)) on = Town;
+                else if (PickOn(Spa, l.x, l.y, out _)) on = Spa;
+                else if (PickOn(Low, l.x, l.y, out _)) on = Low;
+                else return false;
+            }
+        }
+        var p = All[on];
+        var q = p.Now.Back(l.x, l.y);
+        at = FxMath.V2(q.x - p.X0, q.y - p.Y0);
+        return at.x >= 0f && at.y >= 0f && q.x <= p.X1 && q.y <= p.Y1;
+    }
+
+    // 左の小さな絵のうち、その階の物
+    internal static Transform Tab(int page) => _layer ? _layer.transform.Find("tab" + page) : null;
+
+    // 頁の左下からの位置の、部屋の名前
+    internal static string PlaceOn(int page, Vector2 at)
+    {
+        if (page < 0 || page >= All.Count) return "?";
+        var p = All[page];
+        return PlaceName(p.X0 + at.x, p.Y0 + at.y + (p.Floor == 'A' ? _upper : _lower)) ?? "?";
     }
 
     private const float ClickReach = 0.8f; // 床のすぐ脇 (壁や家具の絵の上) を押しても、近くの床を選んだことにする

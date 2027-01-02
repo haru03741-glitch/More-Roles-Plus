@@ -177,6 +177,7 @@ internal static class Athanasios
         SkySabotage.Clear();
         SkyEcho.Clear();
         SkyDevices.Clear();
+        SkyChart.Clear();
         SkyMap.Clear(_root);
         if (_root) UnityEngine.Object.Destroy(_root);
         _root = null;

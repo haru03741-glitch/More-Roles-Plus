@@ -108,7 +108,7 @@ internal static class SettingsPages
     internal static int TopKey()
     {
         var modes = MapVariants.Rows[1];
-        return (((CurrentMap * 31 + MapSettings.Mirror.Index) * 3 + MapSettings.SkyGates.Index) * 2 + MapSettings.SkyChores.Index) * 31 + modes.Current();
+        return ((((CurrentMap * 31 + MapSettings.Mirror.Index) * 3 + MapSettings.SkyGates.Index) * 2 + MapSettings.SkyChores.Index) * 3 + MapSettings.SkyChart.Index) * 31 + modes.Current();
     }
 
     // 飛行船アサナシオス号の札。本編のマップの番号とは別の物で、選ぶと本編の設定はスケルドになり、MapSettings.Athanasios が立つ

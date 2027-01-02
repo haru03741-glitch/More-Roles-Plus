@@ -94,7 +94,7 @@ internal static class MeetingMemo
 
     internal static void OnMapShown(MapBehaviour map, MapOptions opts)
     {
-        bool want = MeetingHud.Instance && opts != null && opts.Mode == MapOptions.Modes.Normal;
+        bool want = MeetingHud.Instance && opts != null && opts.Mode == MapOptions.Modes.Normal && Maps.SkyMonitor.MemoOn;
         ClosePicker();
         _drag = Drag.None;
         if (!want)
@@ -108,6 +108,9 @@ internal static class MeetingMemo
         _layer.SetActive(true);
         _open = true;
     }
+
+    // 船内モニターの「メモ」で、自分だけのメモと切り替える
+    internal static void OnMonitor(MapBehaviour map, bool on) { if (map) OnMapShown(map, on ? new MapOptions { Mode = MapOptions.Modes.Normal } : null); }
 
     private static void Build(MapBehaviour map)
     {
@@ -145,6 +148,13 @@ internal static class MeetingMemo
         {
             MakeButton(close, "MrpMemoUndo", _undoSprite, 0.7f, Color.white, UndoClick);
             MakeButton(close, "MrpMemoClear", _clearSprite, 1.4f, ClearTint, ClearClick);
+            // 船内モニターでは、閉じるボタンの右に残り時間の字があるので、その下へ
+            if (Maps.SkyMonitor.Wanted)
+                foreach (var (name, x) in new[] { ("MrpMemoUndo", -2.95f), ("MrpMemoClear", -2.35f) })
+                {
+                    var t = _layer.transform.Find(name);
+                    if (t) t.localPosition = FxMath.V3(x, 1.85f, t.localPosition.z);
+                }
         }
     }
 

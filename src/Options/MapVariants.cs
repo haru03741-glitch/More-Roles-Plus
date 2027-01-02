@@ -81,6 +81,18 @@ internal static class MapVariants
         },
     };
 
+    internal static readonly ChipRow Chart = new()
+    {
+        Label = () => new Text("MapSettings.SkyChart"),
+        Items = new (Func<string>, int)[] { (() => new Text("MapVariants.ChartRewrite"), 2), (() => new Text("MapVariants.ChartOn"), 1), (() => new Text("MapVariants.ChartOff"), 0) },
+        Current = () => MapSettings.SkyChart.Index,
+        Select = i =>
+        {
+            MapSettings.SkyChart.SetIndex(i);
+            SettingsMenu.RefreshAll();
+        },
+    };
+
     // 本編の部屋の作成画面と同じ名前 (クラシック / かくれんぼ)
     private static string ModeName(GameModes mode)
     {

@@ -2928,6 +2928,35 @@ MapVariants.GatesOff: Always fully open
 MapSettings.SkyChores: Ship-only tasks (Athanasios)
 MapVariants.ChoresOn: With ship-only tasks
 MapVariants.ChoresOff: Original tasks only
+MapSettings.SkyChart: Ship monitor in meetings (Athanasios)
+MapVariants.ChartOn: Ship monitor
+MapVariants.ChartRewrite: Monitor + forgery
+MapVariants.ChartOff: No monitor
+Sky.Chart.Route: Route
+Sky.Chart.Alert: Notice
+Sky.Chart.Scene: Scene
+Sky.Chart.Doubt: Suspicious
+Sky.Chart.Meet: Meet here
+Sky.Chart.Erase: Erase
+Sky.Chart.Memo: My notes
+Sky.Chart.Mask: Forge
+Sky.Chart.Forgot: I don't remember
+Sky.Chart.PickMask: Write as whom?
+Sky.Chart.AskLeft: Ask route: {n} left
+Sky.Chart.CalledChat: The ship is asking for your route. Open the map and draw it, or press "I don't remember"
+Sky.Reply.Asked: Asked
+Sky.Reply.Wrote: Answered
+Sky.Reply.Forgot: Forgot
+Sky.Reply.Silent: No reply
+Sky.Voice.Name: Ship
+Sky.Voice.Open: Please open the map and draw where you were. Everyone will see it on their screen.
+Sky.Voice.Ask: {name}, where were you before the meeting? {by} would like to know.
+Sky.Voice.AskShip: {name}, we have not heard from you yet. Where were you before the meeting?
+Sky.Voice.Wrote: Thank you, {name}. Your answer is on the map.
+Sky.Voice.Forgot: {name} does not seem to remember.
+Sky.Voice.Silent: We have received no reply from {name}.
+Sky.Voice.Flag: The next meeting point is {place}.
+Sky.Voice.Rewritten: The map shows signs of tampering. Please check your own handwriting.
 SkyChores.Furnace: Stoke the Furnace
 SkyChores.Furnace.Hint: Hold to pump. Keep the needle in gold (red: 2x speed, but don't overshoot)
 SkyChores.Tea: Pour Iced Tea

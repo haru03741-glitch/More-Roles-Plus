@@ -71,6 +71,15 @@ internal static class SkyBell
         _struck = _wait = -1f;
     }
 
+    // 握った手 (体の色を付ける材質は、like の物を借りる)
+    internal static SpriteRenderer Fist(Transform parent, SpriteRenderer like)
+    {
+        if (!_fist) return null;
+        var sr = Piece(parent, "Fist", _fist, parent.gameObject.layer, 0f, 0f, 0f).GetComponent<SpriteRenderer>();
+        if (like) sr.sharedMaterial = like.sharedMaterial;
+        return sr;
+    }
+
     private static Transform Piece(Transform parent, string name, Sprite sp, int layer, float x, float y, float z)
     {
         var go = new GameObject(name) { layer = layer };

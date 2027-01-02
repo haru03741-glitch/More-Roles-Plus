@@ -17,7 +17,8 @@ internal static class PlayPage
     // 頁の置き場 (役職の頁と同じ)
     private static readonly Vector3 Center = new(4.41f, -2.2f, -6f);
     private const float W = 6.3f, H = 4.15f, SideW = 2.1f, ListW = W - SideW - 0.15f;
-    private const float Gap = 0.09f, CardH = 1.72f, Rim = 0.07f, MapH = 1.08f;
+    private const float Gap = 0.09f, Rim = 0.07f, MapH = 1.08f;
+    private static float CardH => Maps.SkyEntry.Chosen ? 1.4f : 1.72f; // アサナシオス号は札が 2 段多い
     private static readonly Color Line = new(0.3f, 0.32f, 0.37f, 1f), Ground = new(0.055f, 0.06f, 0.075f, 1f);
 
     // モードの札: 色と一場面の絵 (Resources/Illus/<名前>.jpg・縦長)
@@ -95,7 +96,7 @@ internal static class PlayPage
         for (int i = 0; i < n; i++) row.Add(ModeCard(i, w));
         left.Add(row);
 
-        if (!Maps.SkyEntry.Chosen) left.Add(new Spacer(ListW, 0.01f)); // アサナシオス号は札が 1 段多いので詰める
+        if (!Maps.SkyEntry.Chosen) left.Add(new Spacer(ListW, 0.01f)); // アサナシオス号は札が 2 段多いので詰める
         left.Add(Head(new Text("PlayPage.Map"), SettingsPages.MapName()));
         var icons = SettingsPages.MapIcons();
         if (icons.Count > 0)
@@ -112,7 +113,7 @@ internal static class PlayPage
             }
         }
         left.Add(Chips(Variants));
-        if (Maps.SkyEntry.Chosen) left.Add(Chips(MapVariants.Chores));
+        if (Maps.SkyEntry.Chosen) { left.Add(Chips(MapVariants.Chores)); left.Add(Chips(MapVariants.Chart)); }
 
         _side = new Holder(new Vector2(SideW, H), Side());
         _screen.Set(new Stack(true, new Holder(new Vector2(ListW, H), left), _side) { Gap = 0.15f, Align = Align.Start });

@@ -2928,6 +2928,35 @@ MapVariants.GatesOff: ずっと全部開く
 MapSettings.SkyChores: 船だけのタスク (アサナシオス号)
 MapVariants.ChoresOn: 船だけのタスクあり
 MapVariants.ChoresOff: 本編のタスクだけ
+MapSettings.SkyChart: 会議の船内モニター (アサナシオス号)
+MapVariants.ChartOn: モニターあり
+MapVariants.ChartRewrite: モニター + 書き換え
+MapVariants.ChartOff: モニターなし
+Sky.Chart.Route: 経路
+Sky.Chart.Alert: 注目
+Sky.Chart.Scene: 現場
+Sky.Chart.Doubt: 怪しい
+Sky.Chart.Meet: 集合
+Sky.Chart.Erase: 消す
+Sky.Chart.Memo: 自分用
+Sky.Chart.Mask: なりすまし
+Sky.Chart.Forgot: 覚えていない
+Sky.Chart.PickMask: 誰の字で書く?
+Sky.Chart.AskLeft: 経路を聞く あと{n}
+Sky.Chart.CalledChat: 船に経路を聞かれています。地図を開いて書くか、「覚えていない」を押してください
+Sky.Reply.Asked: 質問中
+Sky.Reply.Wrote: 記入済み
+Sky.Reply.Forgot: 覚えてない
+Sky.Reply.Silent: 返事なし
+Sky.Voice.Name: 船内放送
+Sky.Voice.Open: 会議の前の経路は、地図を開いてお書きください。どなたの画面にも映ります
+Sky.Voice.Ask: {name}様。会議の前は、どちらに? {by}様がお尋ねです
+Sky.Voice.AskShip: {name}様。会議の前は、どちらに? まだ伺っておりません
+Sky.Voice.Wrote: {name}様から、ご記入をいただきました
+Sky.Voice.Forgot: {name}様は、覚えていらっしゃらないそうです
+Sky.Voice.Silent: {name}様から、お返事がございません
+Sky.Voice.Flag: 次の集合場所は、{place}でございます
+Sky.Voice.Rewritten: 書き換えの跡がございます。ご自分の字を、お確かめください
 SkyChores.Furnace: 釜を焚く
 SkyChores.Furnace.Hint: 押して風を送り、針を金の帯に保つ (赤は 2 倍速・行き過ぎに注意)
 SkyChores.Tea: 冷茶をくむ

@@ -111,6 +111,8 @@ public class Ticker : MonoBehaviour
         Roles.Neutral.SpectreMinigame.Tick,
         Maps.SkyChores.Tick,
         Maps.SkyValve.Tick,
+        Maps.SkyMonitor.Tick,
+        Maps.SkyVoice.Tick,
         Maps.SkyEchoVeil.Tick,
         Roles.Crew.Doppelganger.FrameTick,
         Roles.UchuKit.FrameTick,
@@ -309,6 +311,7 @@ public class Ticker : MonoBehaviour
         Maps.SkyEntry.Tick,
         Maps.Athanasios.Tick,
         Maps.SkyGates.Tick,
+        Maps.SkyChart.Tick,
         Maps.SkyDoors.Tick,
         Net.Teleport.Tick,
         Net.Remote.Tick, () => Lane(33) // 上の Tick が積んだ電文を同じ tick で出す
