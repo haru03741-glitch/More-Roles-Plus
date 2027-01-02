@@ -124,6 +124,7 @@ public sealed class Mushroomer : RoleBase
         Spores.Add(owner.PlayerId, at, m =>
         {
             if (!m) return;
+            Body hit = null;
             // 植えた人の役職が替わっても残り、次の会議の後に動き出す。植える前へ時を戻すと無くなる (植えた回数は能力が戻す)
             Placed.Put(mu, PlacedStay.Match, show: () =>
             {
@@ -131,9 +132,10 @@ public sealed class Mushroomer : RoleBase
                 if (m.mushroom) m.mushroom.enabled = !ActiveUsedMushroom || owner.AmOwner;
                 if (PortKit.IsImpostor(PlayerControl.LocalPlayer)) SetActive(m, false);
                 else m.gameObject.SetActive(false);
-                AddBody(m);
+                hit = AddBody(m);
+                hit.Ignore = ~0; // 動き出すまではクルーに見えないので、弾やハンマーが何も無い所で当たって場所が分からないように
                 FxRoot.TrackWorld(m.gameObject); // 逆再生の間は控えの絵で出す (植えた所を過ぎると消える)
-            }, hide: () => Unplant(m), wake: () => SetActive(m, true), at: new Vector2(at.x, at.y - StemLift), lost: () => { if (mu.IsLocal) Maps.SkyGates.GiveBack(mu._plant, 1); });
+            }, hide: () => Unplant(m), wake: () => { SetActive(m, true); if (hit != null) hit.Ignore = Bodies.Mask(StrikeElement.Water); }, at: new Vector2(at.x, at.y - StemLift), lost: () => { if (mu.IsLocal) Maps.SkyGates.GiveBack(mu._plant, 1); });
         });
     }
 
@@ -150,10 +152,11 @@ public sealed class Mushroomer : RoleBase
 
     private static readonly BodyKind MushroomKind = new("MushroomerMushroom", BodyMaterial.Flesh, BodySize.Small, 1f);
 
-    private static void AddBody(Mushroom m)
+    private static Body AddBody(Mushroom m)
     {
         int id = m.id;
-        Bodies.Add(new Body
+        float quietUntil = 0f; // 胞子が出ている間は次の一撃で出し直さない (機関銃や火は続けて当たるので、そのたびに始めへ戻ると色が付かない)
+        return Bodies.Add(new Body
         {
             Kind = MushroomKind,
             Tf = m.transform,
@@ -161,21 +164,23 @@ public sealed class Mushroomer : RoleBase
             Radius = 0.25f,
             Ignore = Bodies.Mask(StrikeElement.Water),
             Judges = () => true,
-            OnStrike = (b, r, s) => OnMushroomStrike(id, m, r, s),
+            OnStrike = (b, r, s) => OnMushroomStrike(id, m, r, s, ref quietUntil),
         });
     }
 
-    private static bool OnMushroomStrike(int id, Mushroom m, StrikeResult r, Strike s)
+    private static bool OnMushroomStrike(int id, Mushroom m, StrikeResult r, Strike s, ref float quietUntil)
     {
         // 植えたばかりで動いていないキノコ (クルーには見えない) は反応しない
         if (!m || !m.isActiveAndEnabled) return true;
         if (r != StrikeResult.Break && r != StrikeResult.Cut && r != StrikeResult.Damage) return false;
-        if (!Bodies.Reports(s)) return true;
+        if (!Bodies.Reports(s) || Time.time < quietUntil) return true;
+        quietUntil = Time.time + ExplodeDuration + SporeFade;
         CutCall.Send(id);
         Trigger(m);
         return true;
     }
 
+    private const float SporeFade = 0.5f; // 胞子が散って消えるまで
     private static readonly RemoteCall<int> CutCall = new("Mushroomer.Cut", Route.Anyone,
         (w, id) => w.WritePacked(id), r => r.ReadPackedInt32(), (sender, id) => { var m = Bodies.MayReport(sender) ? Find(id) : null; if (m && m.isActiveAndEnabled) Trigger(m); }, perSecond: 6);
 
