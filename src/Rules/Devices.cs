@@ -77,7 +77,7 @@ public static class Devices
         if (!ship || !GameModeSwitch.IsNormal) return;
         int map = MapRules.Key;
         foreach (var c in Object.FindObjectsOfType<MapConsole>())
-            if (c && IsOff(map, Kind.Admin, c.name)) Off.Add(c.Pointer);
+            if (c && !Maps.SkyMonitor.IsDesk(c) && IsOff(map, Kind.Admin, c.name)) Off.Add(c.Pointer);
         foreach (var c in Object.FindObjectsOfType<SystemConsole>())
         {
             var mg = c ? c.MinigamePrefab : null;

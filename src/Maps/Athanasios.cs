@@ -90,6 +90,7 @@ internal static class Athanasios
         SkyMeeting.Begin(_root, ship);
         SkyExile.Begin(_root, ship);
         SkyDevices.Begin(_root, ship);
+        if (!park) SkyMonitor.PutDesk(_root, ship);
         if (!park) SkySabotage.Begin(_root, ship);
         SkyTasks.Begin(_root, ship);
         SkyLadders.Begin(_root, ship, mat, Floor);

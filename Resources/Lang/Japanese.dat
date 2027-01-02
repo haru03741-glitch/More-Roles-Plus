@@ -2940,6 +2940,16 @@ Sky.Chart.Meet: 集合
 Sky.Chart.Erase: 消す
 Sky.Chart.Memo: 自分用
 Sky.Chart.Mask: なりすまし
+Sky.Chart.Deny: 否認
+Sky.Chart.Move: 動かす
+Sky.Board.Now: 今回
+Sky.Board.Plan: 作戦
+Sky.Board.Last: 前回
+Sky.Plan.Route: 行き先
+Sky.Plan.Alert: 見張り
+Sky.Plan.Scene: 避ける
+Sky.Plan.Doubt: 調べる
+Sky.Plan.Meet: 集合
 Sky.Chart.Forgot: 覚えていない
 Sky.Chart.PickMask: 誰の字で書く?
 Sky.Chart.AskLeft: 経路を聞く あと{n}
@@ -2956,7 +2966,8 @@ Sky.Voice.Wrote: {name}様から、ご記入をいただきました
 Sky.Voice.Forgot: {name}様は、覚えていらっしゃらないそうです
 Sky.Voice.Silent: {name}様から、お返事がございません
 Sky.Voice.Flag: 次の集合場所は、{place}でございます
-Sky.Voice.Rewritten: 書き換えの跡がございます。ご自分の字を、お確かめください
+Sky.Voice.OpenLast: 経路は今回の記録に、次の行き先は作戦にお書きください。前回の記録も、お確かめいただけます
+Sky.Voice.Denied: {name}様が、ご自分の字ではないとおっしゃっています
 SkyChores.Furnace: 釜を焚く
 SkyChores.Furnace.Hint: 押して風を送り、針を金の帯に保つ (赤は 2 倍速・行き過ぎに注意)
 SkyChores.Tea: 冷茶をくむ
