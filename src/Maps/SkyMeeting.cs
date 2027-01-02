@@ -30,6 +30,9 @@ internal static class SkyMeeting
         new("Lobby", 30.9f, -13.75f),
     };
 
+    // 半鐘の台の足元 (大広間の円卓は除く)。船内モニターを隣に立てる
+    internal static IEnumerable<(string Name, float X, float Y)> Stands() { foreach (var b in Spots) if (!b.Table) yield return (b.Name, b.X, b.Y); }
+
     private const float TableReach = 2.1f; // 円卓の横 (真ん中から 1.6) や斜め前に立っても届く
     private const float Reach = 1.25f;
     private const float HalfW = 0.56f, Depth = 0.24f; // 台の足元 (人が通れない所)

@@ -13,8 +13,9 @@ namespace MoreRolesPlus.Maps;
 //   - 生きている人は、歩いた道を線で書き、印 (！・罰点・？・集合の旗) を置く。書いた物は体の色で出て、全員の画面で書いているそばから伸びる。
 //   - 顔ぶれを押すと、船がその人に「会議の前はどちらに」と尋ねる。何も書かず話していない人には、船が自分から尋ねる。答えたか・覚えていないか・返事が無いかは全員に見える。
 //   - 書く所は 2 枚。記録 (会議の前の経路) は、次の会議で「前回」として見返せる。作戦 (これからの行き先・見張り・集合) は、次の会議まで試合中の地図にも出る。
-//   - インポスターは、ほかの人の字として書く・ほかの人の書いた物を消す・動かす、ができる。会議の間は 2 つまで、試合中は大広間の壁のモニターの前で何度でも。
-//     書き換えは、それぞれの人がその頁から目を離した時に画面へ出る。消した所と動かす前の所には、うっすら跡が残る。船は知らせない。
+//   - インポスターは、ほかの人の字として書く・ほかの人の書いた物を消す・動かす、ができる。会議の間は 2 つまで、試合中は会議を呼べる 5 か所のモニターの前で何度でも。
+//     書き換えは、それぞれの人がその頁から目を離した時に画面へ出る。船は知らせず、会議の画面には何も残らない。
+//     消した所と動かす前の所は、会議を呼べる 5 か所のモニターでだけ汚れて見える。元の中身や誰の字かは分からず、書いた本人が消した時も同じ汚れになる。
 //   - 自分の字の物には「自分の字ではない」の印を付けられる。本当かどうかは誰にも分からない (インポスターも嘘で付けられる)。
 // 受け手は全員が同じ決まりで確かめる。同じ人の知らせは順に届くので、数の上限も全員で同じに働く
 internal static class SkyChart
@@ -25,7 +26,8 @@ internal static class SkyChart
     internal const int Now = 0, Plan = 1, Last = 2; // 見る板: 今回の記録・作戦・前回の記録
     private const byte PlanBit = 1, HallBit = 2;
     private const int MaxForged = 24, MaxScars = 48;
-    private const float HallGap = 1.5f; // 大広間で 1 つ書き換えてから、次を書き換えられるまで
+    private const float ScarGap = 1.5f;  // これより近い汚れは 1 つにまとめる
+    private const float HallGap = 1.5f; // モニターの前で 1 つ書き換えてから、次を書き換えられるまで
     private const float Grain = 128f;          // 座標の細かさ (頁の左下からの距離 x 128)
     private const float SendSec = 0.25f, AnswerSec = 25f;
     private const float ShipFirst = 25f, ShipNext = 22f;
@@ -40,7 +42,7 @@ internal static class SkyChart
         public byte Era;                          // 何回目の会議の物か
         public bool Plan, Done, Denied;           // Denied = 字の持ち主が「自分の字ではない」と言っている
         public readonly List<Vector2> At = new(); // 頁の左下からの位置
-        // ここから下は自分の画面だけの物。Stale = 書き換えを、目を離すまで画面に出していない・Gone = その間に消えた・Scar = 消えた跡・Was = まだ画面に出ている、動かす前の位置
+        // ここから下は自分の画面だけの物。Stale = 書き換えを、目を離すまで画面に出していない・Gone = その間に消えた・Scar = モニターの前でだけ見える汚れ・Was = まだ画面に出ている、動かす前の位置
         public bool Stale, Gone, Scar;
         public List<Vector2> Was;
         public bool Forged => As != Author;
@@ -50,7 +52,7 @@ internal static class SkyChart
     }
 
     internal static readonly List<Ink> All = new();
-    internal static readonly List<Ink> Ghosts = new(), Scars = new(); // 消えたのにまだ画面にある物・消えた跡 (どちらも自分の画面だけ)
+    internal static readonly List<Ink> Ghosts = new(), Scars = new(); // 消えたのにまだ画面にある物・モニターの前でだけ見える汚れ (どちらも自分の画面だけ)
     private static readonly Reply[] Replies = new Reply[256];
     private static readonly float[] Due = new float[256];
     private static readonly byte[] Spent = new byte[256], Asked = new byte[256];
@@ -63,7 +65,7 @@ internal static class SkyChart
     private static int _meeting;      // 今の会議 (本編の画面の番号・0 = 会議の外)
     private static float _clock;      // 会議で動けるようになってからの秒
     private static byte _era;         // 何回目の会議か
-    private static float _hallNext;   // 大広間で次に書き換えられる時刻
+    private static float _hallNext;   // モニターの前で次に書き換えられる時刻
     private static int _shipAsks;
     private static float _shipAt;
     private static byte _next;
@@ -124,7 +126,7 @@ internal static class SkyChart
         int now = hud && Enabled ? hud.GetInstanceID() : 0;
         if (now != _meeting)
         {
-            if (_mine != null) EndLine(); // 大広間で書いている途中で会議が始まった
+            if (_mine != null) EndLine(); // モニターの前で書いている途中で会議が始まった
             bool ended = now == 0;
             _meeting = now;
             Turn(ended);
@@ -193,13 +195,13 @@ internal static class SkyChart
     internal static Reply Of(byte id) => Replies[id];
     internal static int AsksLeft => PlayerControl.LocalPlayer ? Math.Max(0, AsksEach - Asked[PlayerControl.LocalPlayer.PlayerId]) : 0;
     internal static bool LocalRewriter => CanRewrite && PortKit.IsImpostor(PlayerControl.LocalPlayer);
-    // 大広間の壁のモニターの前で書き換えられるか (試合中・回数に限り無し)
+    // 会議を呼べる 5 か所のモニターの前で書き換えられるか (試合中・回数に限り無し)
     private static bool HallHand => _meeting == 0 && _era > 0 && SkyMonitor.InHall && LocalRewriter && PortKit.Alive(PlayerControl.LocalPlayer);
     internal static bool HallReady => HallHand && Time.unscaledTime >= _hallNext;
-    // 書き換えの残り (大広間では数えない)
+    // 書き換えの残り (モニターの前では数えない)
     internal static int RewritesLeft => _meeting == 0 ? HallReady ? 1 : 0 : LocalRewriter ? Math.Max(0, Rewrites - Spent[PlayerControl.LocalPlayer.PlayerId]) : 0;
     private static bool MayRewrite(PlayerControl p, bool hall) => CanRewrite && PortKit.IsImpostor(p) && (hall || Spent[p.PlayerId] < Rewrites);
-    // 何かに手を付けられるか (会議で書く・大広間で書き換える)
+    // 何かに手を付けられるか (会議で書く・モニターの前で書き換える)
     internal static bool CanTouch => CanWrite || HallHand;
     internal static bool InMeeting => _meeting != 0;
     internal static int Era => _era;
@@ -218,7 +220,7 @@ internal static class SkyChart
         return null;
     }
 
-    // 大広間での書き換えは、届くまでの間に会議が始まったり本人が倒れたりしても受け取る (端末ごとに食い違わないように)
+    // モニターの前での書き換えは、届くまでの間に会議が始まったり本人が倒れたりしても受け取る (端末ごとに食い違わないように)
     private static bool Ready(PlayerControl p, bool hall)
     {
         if (!hall) return From(p);
@@ -274,7 +276,7 @@ internal static class SkyChart
         bool hall = (bits & HallBit) != 0;
         if (!p || !Sync() && !hall) return;
         var ink = Find(p.PlayerId, id);
-        // 書いている途中で倒れた人の続きは受け取る (本人の画面と同じ所まで伸ばして終える)。書き始められるのは会議の間と大広間だけ
+        // 書いている途中で倒れた人の続きは受け取る (本人の画面と同じ所まで伸ばして終える)。書き始められるのは会議の間とモニターの前だけ
         if (ink == null && !Ready(p, hall)) return;
         if (ink == null) ink = at.Length > 0 ? Start(p, who, id, page, Line, bits, era) : null;
         if (ink == null || ink.Done || ink.Kind != Line) { Dropped++; return; }
@@ -321,16 +323,16 @@ internal static class SkyChart
             if (!MayRewrite(p, hall)) { Dropped++; return; }
             Rewrote(p.PlayerId, hall);
         }
-        Vanish(ink, !mine, !own);
+        Vanish(ink, !mine, mine || !own);
     }
 
     // hidden = こっそり消す: 見ている人の画面からは、目を離した時に消える
-    // scar = 跡を残す (自分の偽物を片付けた時は残さない。残すと、作って消すのを繰り返してほかの跡を押し出せる)
+    // scar = 汚れを残す (自分の偽物を片付けた時は残さない。残すと、作って消すのを繰り返してほかの汚れを押し出せる)
     private static void Vanish(Ink ink, bool hidden, bool scar)
     {
         int i = All.IndexOf(ink);
         if (i < 0) return;
-        if (hidden && scar) Scar(ink);
+        if (scar) Scar(ink);
         if (!hidden || LocalRewriter || !ink.Go) { Remove(i); return; }
         ink.Gone = ink.Stale = true;
         All.RemoveAt(i);
@@ -350,7 +352,7 @@ internal static class SkyChart
 
     private static void Slide(Ink ink, short x, short y, bool scar)
     {
-        // 跡は最初にあった所の 1 つだけ
+        // 汚れは最初にあった所の 1 つだけ
         foreach (var k in Scars) if (k.Author == ink.Author && k.Id == ink.Id) scar = false;
         if (scar) Scar(ink);
         if (!LocalRewriter) { ink.Was ??= new List<Vector2>(ink.At); ink.Stale = true; }
@@ -369,12 +371,18 @@ internal static class SkyChart
         if (on) SkyVoice.Say(new Text("Sky.Voice.Denied").With("name", NameOf(p)).ToString(), true);
     }
 
-    // 消した所・動かす前の所に残る跡。本体と同じく、目を離した時に出る
+    // 消した所・動かす前の所の汚れ。元の形は残さず、真ん中の 1 点だけを覚える
     private static void Scar(Ink k)
     {
+        var at = k.At[k.At.Count / 2];
+        foreach (var q in Scars)
+        {
+            float dx = q.At[0].x - at.x, dy = q.At[0].y - at.y;
+            if (q.Page == k.Page && q.Plan == k.Plan && q.Era == k.Era && dx * dx + dy * dy < ScarGap * ScarGap) return;
+        }
         if (Scars.Count >= MaxScars) { SkyMonitor.Erase(Scars[0]); Scars.RemoveAt(0); }
         var scar = new Ink { Author = k.Author, Id = k.Id, As = k.As, Page = k.Page, Kind = k.Kind, Plan = k.Plan, Era = k.Era, Done = true, Scar = true, Stale = !LocalRewriter };
-        scar.At.AddRange(k.At);
+        scar.At.Add(at);
         Scars.Add(scar);
         SkyMonitor.Draw(scar);
     }
@@ -439,7 +447,7 @@ internal static class SkyChart
 
     // ---- 自分が書く ----
 
-    // 使っていない番号 (大広間での書き換えは何度でもできるので、ひと回りすることがある)
+    // 使っていない番号 (モニターの前での書き換えは何度でもできるので、ひと回りすることがある)
     private static byte NextId()
     {
         byte me = PlayerControl.LocalPlayer.PlayerId;

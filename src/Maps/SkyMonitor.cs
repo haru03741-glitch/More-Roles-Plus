@@ -15,7 +15,8 @@ namespace MoreRolesPlus.Maps;
 // 飛行船アサナシオス号の船内モニター。会議中に地図を開くと、壁に据えたモニターを覗き込んだ画面になり、ペンを持った自分の手で直接書く (中身は SkyChart)。
 //   上 = 見る板の札 (前回の記録・今回の記録・作戦)。下 = 道具 (経路のペン・印・消しゴム・自分だけのメモ・否認・インポスターは面と「動かす」)。
 //   右 = 顔ぶれ (押すと船がその人に尋ねる・下の字は返事の状態)。
-// 試合中は、大広間の壁のモニター (HallDesk) からも開ける。クルーは見るだけで、インポスターはここで何度でも書き換えられる。開いている間は歩けない。
+// 試合中は、会議を呼べる 5 か所のモニター (大広間の壁と、半鐘の隣の台) からも開ける。中身はどこから開いても同じ。
+// クルーは見るだけで、インポスターはここで何度でも書き換えられる。開いている間は歩けない。
 // 書いた物は、本編の地図の代わりの絵 (SkyMap) の頁に直接載せるので、階を替えても重ねて見ても一緒に動く
 internal static class SkyMonitor
 {
@@ -41,7 +42,8 @@ internal static class SkyMonitor
     private sealed class Key { public int Tool; public SpriteRenderer Cap, Icon; public TextMeshPro Text; public Transform At; }
     private sealed class Face { public byte Id; public SpriteRenderer Back, Crew; public TextMeshPro Text; }
 
-    private static Sprite _sheet, _frame, _penArt;
+    private static Sprite _sheet, _frame, _penArt, _smudge;
+    private const float SmudgeW = 0.62f;
     private static readonly Sprite[] Parts = new Sprite[12];
     private static Sprite _white;
     private static Material _lineMat;
@@ -66,8 +68,9 @@ internal static class SkyMonitor
     private static readonly (SpriteRenderer Back, TextMeshPro Text)[] Boards = new (SpriteRenderer, TextMeshPro)[3];
     private static SkyChart.Ink _grab;        // 動かしている物
     private static Vector2 _grabFrom;
-    private static MapConsole _desk;          // 大広間の壁のモニター
-    private static Sprite _deskArt;
+    private static readonly List<MapConsole> Desks = new(); // 大広間の壁と、半鐘の隣のモニター
+    private static MapConsole _desk;          // 今開いている台
+    private static Sprite _deskArt, _standArt;
     private static bool _hall;                // そこから開いている
     internal static int Autos;
 
@@ -76,7 +79,7 @@ internal static class SkyMonitor
     internal static bool Wanted => (MeetingHud.Instance || _hall) && SkyChart.Enabled;
     internal static int Board => _board;
     internal static bool InHall => _hall && IsOpen && !MeetingHud.Instance;
-    // 大広間のモニターを開いている間は歩けない
+    // モニターの前で開いている間は歩けない
     internal static bool LocalBusy => _hall && InHall;
     private static TextMeshPro Like => MeetingHud.Instance ? MeetingHud.Instance.TimerText : UiAssets.TextProto;
     // 自分だけのメモ (MeetingMemo) を書ける状態か
@@ -111,7 +114,10 @@ internal static class SkyMonitor
         _close = null;
         _grab = null;
         _hall = false;
-        _desk = null; // 船と一緒に消える
+        Desks.Clear(); // 船と一緒に消える
+        _desk = null;
+        SkyMeeting.Drop(_standArt);
+        _standArt = null;
         if (_deskArt) Object.Destroy(_deskArt); // 絵は枠と同じ物
         _deskArt = null;
         Keys.Clear();
@@ -121,7 +127,8 @@ internal static class SkyMonitor
         SkyMeeting.Drop(_sheet);
         SkyMeeting.Drop(_frame);
         SkyMeeting.Drop(_penArt);
-        _sheet = _frame = _penArt = null;
+        SkyMeeting.Drop(_smudge);
+        _sheet = _frame = _penArt = _smudge = null;
     }
 
     // 呼ばれた: 何も開いていなければモニターを出す。チャットを書いている途中なら、邪魔せずチャットへ知らせる
@@ -133,34 +140,60 @@ internal static class SkyMonitor
         if (_board != SkyChart.Now) Turn(SkyChart.Now); // 答えを書く板を出す
     }
 
-    // ---- 大広間の壁のモニター ----
+    // ---- 試合中に開けるモニター ----
 
-    // 大広間の奥の壁の、東の端の画面の前
+    // 大広間は奥の壁の東の端の画面・ほかは半鐘の隣に立てた台
     private const float DeskX = -11.24f, DeskFoot = 44.2f, DeskUp = 1.02f, DeskReach = 1.25f, DeskPpu = 1000f;
+    private const float StandPpu = 100f, StandFoot = 0.14f / 1.74f, StandHalf = 0.6f, StandDepth = 0.2f;
 
-    internal static void PutDesk(GameObject root, ShipStatus ship)
+    private static float StandDx(string bell) => bell switch { _ => 1.4f };
+
+    internal static void PutDesks(GameObject root, ShipStatus ship)
     {
         MapConsole like = null;
-        foreach (var c in ship.GetComponentsInChildren<MapConsole>(true)) if (c) { like = c; break; }
+        foreach (var c in ship.GetComponentsInChildren<MapConsole>(true)) if (c && !IsDesk(c)) { like = c; break; }
         if (!like || !Art()) return;
         var tex = _frame.texture;
         _deskArt = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), FxMath.V2(0.5f, 0.5f), DeskPpu, 0, SpriteMeshType.FullRect);
-        var go = new GameObject("SkyMonitorDesk") { layer = like.gameObject.layer };
+        PutDesk(root, like, "Hall", DeskX, DeskFoot, _deskArt, DeskUp);
+        _standArt = Load("ath_moni_dai", StandPpu, 0.5f, StandFoot);
+        if (!_standArt) return;
+        foreach (var (name, x, y) in SkyMeeting.Stands())
+        {
+            var go = PutDesk(root, like, name, x + StandDx(name), y, _standArt, 0f);
+            // 台の足元は通れない。使えるかを測る点 (台の位置) は線の手前に残す
+            var foot = new GameObject("Foot") { layer = root.layer };
+            foot.transform.SetParent(go.transform, false);
+            foot.transform.localPosition = FxMath.V3(0f, 0.09f, 0f);
+            foot.AddComponent<EdgeCollider2D>().points = new Vector2[] { new(-StandHalf, 0f), new(StandHalf, 0f), new(StandHalf, StandDepth), new(-StandHalf, StandDepth), new(-StandHalf, 0f) };
+        }
+    }
+
+    private static GameObject PutDesk(GameObject root, MapConsole like, string name, float x, float foot, Sprite sp, float up)
+    {
+        var go = new GameObject("SkyMonitorDesk" + name) { layer = like.gameObject.layer };
         go.transform.SetParent(root.transform, false);
-        go.transform.position = FxMath.V3(DeskX, DeskFoot - 0.06f, (DeskFoot + 0.3636f) / 1000f);
-        var art = Piece(go.transform, "Art", _deskArt, 0f, DeskUp, 0f);
+        go.transform.position = FxMath.V3(x, foot - 0.06f, (foot + 0.3636f) / 1000f);
+        var art = Piece(go.transform, "Art", sp, 0f, up, 0f);
         art.gameObject.layer = root.layer;
         if (like.Image) art.sharedMaterial = like.Image.sharedMaterial;
         var hit = go.AddComponent<CircleCollider2D>();
         hit.isTrigger = true;
         hit.radius = 0.5f;
-        _desk = go.AddComponent<MapConsole>();
-        _desk.Image = art;
-        _desk.useIcon = ImageNames.UseButton;
-        _desk.usableDistance = DeskReach;
+        var desk = go.AddComponent<MapConsole>();
+        desk.Image = art;
+        desk.useIcon = ImageNames.UseButton;
+        desk.usableDistance = DeskReach;
+        Desks.Add(desk);
+        return go;
     }
 
-    internal static bool IsDesk(MapConsole c) => _desk && c && c.Pointer == _desk.Pointer;
+    internal static bool IsDesk(MapConsole c)
+    {
+        if (!c) return false;
+        foreach (var d in Desks) if (d && d.Pointer == c.Pointer) return true;
+        return false;
+    }
 
     // 前の会議の記録ができてから使える。死んだ人と、モニターなしの設定の時は使えない
     internal static bool DeskOpen => SkyChart.Enabled && SkyChart.Era > 0 && PortKit.Alive(PlayerControl.LocalPlayer);
@@ -173,6 +206,7 @@ internal static class SkyMonitor
         c.CanUse(lp.Data, out bool can, out _);
         if (!can) return;
         lp.NetTransform.Halt();
+        _desk = c;
         _hall = true;
         _mask = Self;
         _picking = _memo = false;
@@ -613,7 +647,19 @@ internal static class SkyMonitor
         }
     }
 
-    private static float Fade(SkyChart.Ink k) => k.Scar ? 0.13f : SkyChart.Old(k) ? 0.4f : k.Plan && !SkyChart.InMeeting && !_hall ? 0.7f : 1f;
+    private static float Fade(SkyChart.Ink k) => SkyChart.Old(k) ? 0.4f : k.Plan && !SkyChart.InMeeting && !_hall ? 0.7f : 1f;
+    // 消しゴムでこすれた汚れ。向きは場所から決める (元が線か印かは分からない)
+    private static void Smudge(Transform parent, Vector2 at, float s)
+    {
+        if (!_smudge) _smudge = Load("ath_moni_yogore", 200f, 0.5f, 0.5f);
+        if (!_smudge) return;
+        float size = SmudgeW / (_smudge.bounds.size.x * s);
+        var sr = Piece(parent, "Smudge", _smudge, at.x, at.y, 0f);
+        sr.color = FxMath.Rgba(1f, 1f, 1f, 0.6f);
+        sr.transform.localScale = FxMath.V3(size, size, 1f);
+        sr.transform.localRotation = FxMath.RotZ((at.x * 37f + at.y * 61f) % 50f - 25f);
+    }
+
     private static Color Thin(Color c, float a) { c.a *= a; return c; }
 
     internal static void Erase(SkyChart.Ink k)
@@ -653,7 +699,7 @@ internal static class SkyMonitor
             k.Go = new GameObject("MrpInk") { layer = page.gameObject.layer };
             k.Go.transform.SetParent(page, false);
             k.Go.transform.localPosition = FxMath.V3(0f, 0f, InkZ);
-            if (k.Scar) { if (k.Kind != SkyChart.Line) Piece(k.Go.transform, "Scar", Parts[(int)Part.Disc], end.x, end.y, TipZ - InkZ, 0.72f / s).color = Thin(Color.white, fade); }
+            if (k.Scar) Smudge(k.Go.transform, end, s);
             else if (k.Kind is SkyChart.Line or SkyChart.Here)
             {
                 var crew = Crew(k.Go.transform, k.As, 0f, 0f, TipZ - InkZ, (k.Kind == SkyChart.Here ? 1.2f : 0.85f) / s);
@@ -672,11 +718,11 @@ internal static class SkyMonitor
             k.Go.SetActive(Seen(k));
         }
         if (k.Tip) k.Tip.localPosition = FxMath.V3(end.x, end.y, TipZ - InkZ);
-        if (k.Kind != SkyChart.Line || k.At.Count < 2) return;
+        if (k.Scar || k.Kind != SkyChart.Line || k.At.Count < 2) return;
         if (!k.Body)
         {
             k.Edge = Stroke(k.Go.transform, "Edge", FxMath.Rgba(1f, 1f, 1f, 0.95f * fade), EdgeW / s, 0.01f);
-            k.Body = Stroke(k.Go.transform, "Line", Thin(k.Scar ? Color.white : Tint(k.As), fade), PenW / s, 0f);
+            k.Body = Stroke(k.Go.transform, "Line", Thin(Tint(k.As), fade), PenW / s, 0f);
         }
         int was = k.Body.positionCount, n = k.At.Count;
         k.Body.positionCount = k.Edge.positionCount = n;
@@ -724,7 +770,7 @@ internal static class SkyMonitor
     }
 
     // モニターでは選んだ板の物・試合中の手元の地図では作戦だけ
-    private static bool Seen(SkyChart.Ink k) => !_memo && SkyMap.Shows(k.Page) && SkyChart.BoardOf(k) == (Wanted ? _board : SkyChart.Plan);
+    private static bool Seen(SkyChart.Ink k) => !_memo && SkyMap.Shows(k.Page) && SkyChart.BoardOf(k) == (Wanted ? _board : SkyChart.Plan) && (!k.Scar || _hall && !MeetingHud.Instance);
 
     // 見る階・メモとの切り替えに合わせて出し入れする
     internal static void ShowInk()
@@ -966,7 +1012,7 @@ internal static class SkyMonitor
             case "key" when a.Length >= 2: { int i = int.Parse(a[1]); if (!IsOpen || i >= Keys.Count) return "ERR chart closed"; Keys[i].Cap.GetComponent<PassiveButton>().OnClick.Invoke(); return null; }
             case "face" when a.Length >= 2: { foreach (var f in Faces) if (f.Id == byte.Parse(a[1])) f.Back.GetComponent<PassiveButton>().OnClick.Invoke(); return null; }
             case "board" when a.Length >= 2: Turn(int.Parse(a[1])); return null;
-            case "desk": if (!_desk) return "ERR chart no desk"; _desk.Use(); return null;
+            case "desk": { int i = a.Length > 1 ? int.Parse(a[1]) : 0; if (i >= Desks.Count) return "ERR chart no desk"; Desks[i].Use(); return null; } // 0 = 大広間・1〜4 = 半鐘の隣
             case "view" when a.Length >= 2: SkyMap.Look(int.Parse(a[1]), false); return null;
             case "forgetkey": if (!_forget || !_forget.gameObject.activeSelf) return "ERR chart no forget button"; _forget.OnClick.Invoke(); return null;
             default: return "ERR chart [line|mark|ask|ship|askbots|forget|forgetkey|erase|move|deny|board|desk|key|face|view]";
@@ -974,7 +1020,7 @@ internal static class SkyMonitor
     }
 }
 
-// 大広間の壁のモニターは、アドミンと同じ部品で置いてある。使った時に開くのはモニターの方
+// 試合中に開けるモニターは、アドミンと同じ部品で置いてある。使った時に開くのはモニターの方
 [HarmonyPatch(typeof(MapConsole), nameof(MapConsole.Use))]
 internal static class SkyMonitorDeskPatch
 {
