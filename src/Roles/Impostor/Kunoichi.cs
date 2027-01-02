@@ -43,6 +43,7 @@ public sealed partial class Kunoichi : RoleBase
     private static float HitLength => KunaiSize;       // 当たりの長さ (原作 KunaiSize)
     private static float HitRadius => KunaiSize * 0.4f; // 当たりの半径 (原作 size*0.4)
     internal static float SizeScale => KunaiSize / DefaultSize; // 絵の倍率 (既定 1.25 で 1)
+    private const float TipOut = 0.36f;   // 真ん中から先までの長さ (既定の大きさで)
     private const float SettleLen = 0.6f; // 投げたクナイの絵が、手を離れた所から狙いの線の上へ寄りきるまでに飛ぶ長さ
 
     private bool _equipped;
@@ -231,7 +232,10 @@ public sealed partial class Kunoichi : RoleBase
             if (Annex.Crosses(at, dir, step, out float gate, out var shift)) next = at = at + shift + dir * (gate + 0.02f); // 別の空間の口を越えた
             if (WallStops && ShotKit.WallOrDoorBetween(at, next))
             {
-                Spark(at.x, at.y + lift, new Strike(StrikeElement.Slash, 1f, 1, at.x, at.y, -dir.x, -dir.y, k.PlayerId));
+                // 壁に刺さらず弾かれる: クナイの先 (絵の半分の長さだけ前) に火花と金属の音
+                float tx = at.x + dir.x * TipOut * SizeScale, ty = at.y + lift + dir.y * TipOut * SizeScale;
+                DuelHitFx.Clash(FxMath.V3(tx, ty, at.y / 1000f - 0.5f), sr.gameObject.layer, 0.6f);
+                GunSound.Deflect(tx, ty, false);
                 k.EndKunai(seq);
                 return false;
             }
