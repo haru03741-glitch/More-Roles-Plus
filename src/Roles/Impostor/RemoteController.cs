@@ -24,7 +24,7 @@ public sealed class RemoteController : RoleBase
     public override HelpSection[] HelpSections => new HelpSection[]
         {
             new("RemoteController.Mark", "snr_marker"), new("RemoteController.Operate", "snr_remote"), new("RemoteController.Kill", "snr_kill2"),
-            new("RemoteController.Strike", "emote_fist"),
+            new("RemoteController.Strike", "remote_punch"),
         };
 
     public static readonly FloatOpt MarkCooldown = new("RemoteController.MarkCooldown", 20f, 0f, 60f, 2.5f, "s");
@@ -109,7 +109,7 @@ public sealed class RemoteController : RoleBase
             },
         });
         // 操作している人の拳で、その人の前の壁を叩かせる (操作は続く)。壁を叩いたのはその人として記録される
-        AddAbility(new Ability(new Text("RemoteController.Strike"), "emote_fist")
+        AddAbility(new Ability(new Text("RemoteController.Strike"), "remote_punch")
         {
             CooldownAtStart = false,
             WhileStill = true,

@@ -52,14 +52,14 @@ internal static class RoleStyles
     // 見出しと飛び先の札の絵。能力ボタンの絵で、その持ち味の代表の道具を見せる
     public static UnityEngine.Sprite Art(RoleStyle style) => style switch
     {
-        RoleStyle.Terrain => ButtonIcons.Get("hammer"),
-        RoleStyle.Kill => ButtonIcons.Get("spectre_suicide"),
-        RoleStyle.Info => ButtonIcons.Get("polaris_vision"),
-        RoleStyle.Meeting => ButtonIcons.Get("scarlet_command"),
-        RoleStyle.Guise => ButtonIcons.Get("snr_camo"),
-        RoleStyle.Ally => ButtonIcons.Get("guardian_guard"),
-        RoleStyle.Win => ButtonIcons.Get("mrp_coin"),
-        RoleStyle.Body => ButtonIcons.Get("survivor_vest"),
+        RoleStyle.Terrain => ButtonIcons.Small("hammer"),
+        RoleStyle.Kill => ButtonIcons.Small("spectre_suicide"),
+        RoleStyle.Info => ButtonIcons.Small("polaris_vision"),
+        RoleStyle.Meeting => ButtonIcons.Small("scarlet_command"),
+        RoleStyle.Guise => ButtonIcons.Small("snr_camo"),
+        RoleStyle.Ally => ButtonIcons.Small("guardian_guard"),
+        RoleStyle.Win => ButtonIcons.Small("mrp_coin"),
+        RoleStyle.Body => ButtonIcons.Small("survivor_vest"),
         _ => null,
     };
 

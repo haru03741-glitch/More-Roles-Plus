@@ -11,9 +11,20 @@ namespace MoreRolesPlus.Roles;
 internal static class ButtonIcons
 {
     private const float PixelsPerUnit = 172f; // 220 px の絵が 1.28 単位 (本編の能力ボタンの絵の枠と同じ大きさ)
+    private const int FinePx = 330;           // 1.5 倍の細かさで入れた能力ボタンの絵の幅 (画面での大きさは 220 px の絵と同じにする)
     private static readonly Dictionary<string, Sprite> Cache = new();
 
     public static Sprite Get(string name) => Load(name, PixelsPerUnit, new Vector2(0.5f, 0.5f));
+
+    // 一覧やカードに小さく出す時の同じ絵 (縮小用の段を持つ。持たない絵を 1/5 以下に縮めると縁がギザギザになる)
+    public static Sprite Small(string name)
+    {
+        string key = name + "|small";
+        if (Cache.TryGetValue(key, out var cached) && cached) return cached;
+        var sp = Decode("Icons", name, PixelsPerUnit, new Vector2(0.5f, 0.5f), mips: true);
+        if (sp) Cache[key] = sp;
+        return sp;
+    }
 
     // その絵が入っているか (無くても誤りを書かない・差し替え前の仮の絵を選ぶ時に)
     public static bool Has(string name) =>
@@ -135,6 +146,7 @@ internal static class ButtonIcons
     private static Sprite Whole(Texture2D tex, string name, float pixelsPerUnit, Vector2 pivot)
     {
         tex.hideFlags = HideFlags.HideAndDontSave;
+        if (tex.width == FinePx && pixelsPerUnit == PixelsPerUnit) pixelsPerUnit *= FinePx / 220f;
         // 読み出し不可のテクスチャは Tight の形を作れないので FullRect
         var sp = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), pivot, pixelsPerUnit, 0, SpriteMeshType.FullRect);
         sp.name = name;
