@@ -150,9 +150,9 @@ internal sealed class UiWindow
             pb.OnUp = false;
         }
 
-        // 型板 (stencil) を窓の板の範囲だけ 0 に戻す。本編のスクロール欄 (ショップ・チャット) の切り抜きは型板に 200 を書いて
+        // 型板 (stencil) を画面全体で 0 に戻す (板の範囲だけでは、欄の続きが板の下へはみ出して見える)。本編のスクロール欄 (ショップ・チャット) の切り抜きは型板に 200 を書いて
         // そのまま残すので、上に重ねた窓のスクロール欄の SpriteMask (1 以上で通す) が欄の外でも通ってしまう (実測)
-        if (!task) StencilClear(t, Size);
+        if (!task) StencilClear(t, new Vector2(40f, 40f));
 
         // 窓の板 (押下を受け止めるだけ。押しても閉じない)
         var panel = Widget.Node("Panel", t, UiLayer);

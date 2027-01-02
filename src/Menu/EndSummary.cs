@@ -12,6 +12,7 @@ namespace MoreRolesPlus.Menu;
 internal static class EndSummary
 {
     private const float Size = 1.6f, MinSize = 1f, Gap = 0.3f;
+    private const float WinRest = 2.4f; // 勝敗の字が止まる高さ (画面の真ん中から)。本編は終わりの画面を作った後に、下からここまで動かす
 
     public static void Show(EndGameManager egm)
     {
@@ -41,6 +42,7 @@ internal static class EndSummary
         if (size >= MinSize)
         {
             Place(first, left, top, size, header + text);
+            FitWidth(egm, first, size, c.x + w - 0.2f);
             return;
         }
 
@@ -67,12 +69,67 @@ internal static class EndSummary
                 // 見出しは 1 列目だけ。ほかの列は 1 行空けて頭をそろえる
                 string body = k < chunks.Count ? chunks[k] : "";
                 cols[i].text = (i == 0 ? header : "\n") + body;
+                FitWidth(egm, cols[i], MinSize, c.x + w - 0.2f);
             }
         }
         if (pages <= 1) { ShowPage(0); return; }
         // ページの矢印は一覧の下、「終了」ボタンの右に置く
         var ui = new Vector3(left + 2.4f, bottom - 0.4f, first.transform.position.z);
         Options.CrowdPages.OpenText(egm, pages, ShowPage, egm.WinText, egm.transform.InverseTransformPoint(ui));
+    }
+
+    // 長い行が勝敗の字か画面の右端に掛かる時は、一覧を縮める。縮めきっても掛かる行は、途中の役職を「…」に畳む
+    private static void FitWidth(EndGameManager egm, TextMeshPro tmp, float size, float screenRight)
+    {
+        float k = Room(egm, tmp, screenRight, null);
+        if (k >= 1f) return;
+        if (size * k < MinSize)
+        {
+            var over = new HashSet<int>();
+            tmp.fontSize = MinSize;
+            Room(egm, tmp, screenRight, over);
+            string[] rows = tmp.text.Split('\n');
+            foreach (int i in over)
+            {
+                if (i >= rows.Length) continue;
+                var steps = rows[i].Split(" → ");
+                if (steps.Length > 2) rows[i] = steps[0] + " → … → " + steps[^1];
+            }
+            tmp.text = string.Join("\n", rows);
+            tmp.fontSize = size;
+            k = Mathf.Min(1f, Room(egm, tmp, screenRight, null));
+        }
+        tmp.fontSize = Mathf.Max(MinSize, size * k);
+    }
+
+    // 一番はみ出す行が収まる倍率 (1 以上 = 収まっている)。over = はみ出す行の番号を入れる
+    private static float Room(EndGameManager egm, TextMeshPro tmp, float screenRight, HashSet<int> over)
+    {
+        tmp.ForceMeshUpdate();
+        egm.WinText.ForceMeshUpdate();
+        var wt = egm.WinText.transform;
+        bool win = egm.WinText.textInfo.characterCount > 0;
+        Vector3 lo = win ? wt.TransformPoint(egm.WinText.textBounds.min) : default, hi = win ? wt.TransformPoint(egm.WinText.textBounds.max) : default;
+        var cam = Camera.main;
+        float rise = cam ? cam.transform.position.y + WinRest - wt.position.y : 0f;
+        lo.y += rise;
+        hi.y += rise;
+        var t = tmp.transform;
+        float left = t.position.x, k = float.PositiveInfinity;
+        var info = tmp.textInfo;
+        for (int i = 0; i < info.lineCount; i++)
+        {
+            var ln = info.lineInfo[i];
+            if (ln.characterCount == 0) continue;
+            float top = t.TransformPoint(new Vector3(0f, ln.ascender, 0f)).y, bottom = t.TransformPoint(new Vector3(0f, ln.descender, 0f)).y;
+            float limit = win && top > lo.y && bottom < hi.y ? lo.x - 0.15f : screenRight;
+            float need = t.TransformPoint(new Vector3(ln.lineExtents.max.x, 0f, 0f)).x - left;
+            if (need <= 0.01f) continue;
+            float fit = (limit - left) / need;
+            if (fit < 1f) over?.Add(i);
+            k = Mathf.Min(k, fit);
+        }
+        return k;
     }
 
     // 左上の一覧 (長い行は画面の真ん中近くまで伸びる) に、勝敗の字のまわりに足した字が掛かる時だけ、掛かった分を右へずらす

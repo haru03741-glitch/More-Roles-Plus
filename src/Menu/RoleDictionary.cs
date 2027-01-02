@@ -59,11 +59,30 @@ internal static class RoleDictionary
         if (w == null) return;
         _dirty = false;
         if (sec != null) _view = 0;
-        // 検索欄は本編のチャットの入力欄を複製して作る (窓の右上・見出しの高さ)
-        _search = SearchBox.Create(w.Root.transform, new Vector3(InnerW / 2f - 1.6f, WinH / 2f - 0.38f, -1f), 3.0f, 0.42f,
-            new Text("RoleDictionary.SearchHint"), OnSearch);
-        if (_search != null) OrderByDepth(_search.Root.transform, 30);
         BuildBody(sec);
+        // 検索欄は本編のチャットの入力欄を複製して作る (窓の右上・見出しの高さ)。見出しの字は言語で長さが変わるので、残った幅に収める
+        float right = InnerW / 2f - 0.1f, wide = Mathf.Clamp(right - HeadRight(w.Root.transform) - 0.15f, 1.2f, 3.0f);
+        _search = SearchBox.Create(w.Root.transform, new Vector3(right - wide / 2f, WinH / 2f - 0.38f, -1f), wide, 0.42f,
+            new Text("RoleDictionary.SearchHint"), OnSearch);
+        if (_search == null) return;
+        OrderByDepth(_search.Root.transform, 30);
+        _search.Root.SetActive(_view == 0);
+    }
+
+    // 見出しの段のボタンの右端 (窓の中の座標)
+    private static float HeadRight(Transform root)
+    {
+        float x = -InnerW / 2f;
+        foreach (var b in root.GetComponentsInChildren<PassiveButton>())
+        {
+            var sr = b.GetComponentInChildren<SpriteRenderer>();
+            if (!sr) continue;
+            var at = root.InverseTransformPoint(sr.bounds.center);
+            var hi = root.InverseTransformPoint(sr.bounds.max);
+            if (at.y < WinH / 2f - 0.65f || at.y > WinH / 2f || at.x < -InnerW / 2f || hi.x > InnerW / 2f) continue; // 窓の板・幕・× は除く
+            x = Mathf.Max(x, hi.x);
+        }
+        return x;
     }
 
     private static void BuildBody(Registry.Section open = null)
