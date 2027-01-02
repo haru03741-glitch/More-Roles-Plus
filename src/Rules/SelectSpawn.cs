@@ -88,6 +88,7 @@ internal static class SelectSpawn
 
         var mg = Object.Instantiate(prefab, cam.transform, false);
         mg.transform.localPosition = new Vector3(0f, 0f, -600f);
+        Curtain(mg, cam.transform);
         bool one = MapRules.RandomSpawn;
         int count = one ? 1 : Math.Min(mg.LocationButtons.Length, spots.Length);
         var picked = Pick(spots.Length, count);
@@ -135,6 +136,16 @@ internal static class SelectSpawn
         }
         Plugin.Logger.LogInfo($"select spawn: opened with {count} rooms ({string.Join(", ", names)}) hidden=0x{_hiddenLayers:X}");
     }
+
+    // 画面の後ろを黒で塞ぐ。Airship では待ち場所が船の外の何もない所だが、ほかのマップではマップや待っている人が透けて見える。
+    // 画面の子にして、画面と一緒に消える。HUD よりは奥に置く
+    private static void Curtain(SpawnInMinigame mg, Transform cam)
+    {
+        var back = Maps.SkyMonitor.Quad(mg.transform, "MrpCurtain", Color.black, 40f, 20f, 0f);
+        back.transform.position = cam.TransformPoint(new Vector3(0f, 0f, CurtainZ));
+    }
+
+    private const float CurtainZ = -9f;
 
     // 本編の画面は開く時に、ダミーと切断した人を除く全員の体を、この端末の中だけで湧く前の待ち場所 (-25, 40) へ移す。
     // そのままだと、画面の出ない人 (死んだ人・Android の人) と先に選び終えた人が、動くまで待ち場所に残って見える。
