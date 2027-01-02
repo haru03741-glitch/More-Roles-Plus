@@ -155,7 +155,7 @@ internal sealed partial class SamuraiBlade
         if (!_root) return;
         // 振りの途中で納めたら振りを捨てる
         _repT = _endT = _thT = -10f;
-        _localStroke = false;
+        _localStroke = _repOpen = false;
         SpawnGlint(drawn ? 0.10f : 0.38f * _sheatheSlow, drawn);
         Track();
     }
@@ -205,6 +205,8 @@ internal sealed partial class SamuraiBlade
         _repSweep = sweep;
         _repDur = FxMath.Max(seconds, 0.05f);
         _repFallen = fallen;
+        _repOpen = this != LocalFollow;
+        _sweptOn = false;
         _endT = -10f;
         Track();
     }
@@ -472,6 +474,7 @@ internal sealed partial class SamuraiBlade
     {
         var pc = _role.Player;
         if (!pc) return false;
+        ThrustBodies(pc, now);
         // 跳んでいる間は抜いていても納めていても跳ぶ姿 (向きはワールドのまま)
         if (LeapBusy(now))
         {
@@ -546,7 +549,11 @@ internal sealed partial class SamuraiBlade
             bool live = this == LocalFollow && SwipeInput.Dragging && !_spent && now >= _stunUntil;
             float prog = live ? FxMath.Clamp01(FxMath.Abs(sweep) / 360f) : FxMath.Clamp01((now - _repT) / SlowMo / _repDur);
             float shownSweep = live ? sweep : _repSweep;
-            if (inStroke && !_wasInStroke) BeginStroke();
+            if (inStroke && !_wasInStroke)
+            {
+                BeginStroke();
+                _sweptOn = false;
+            }
             else if (!inStroke && _wasInStroke) EndStroke();
             _wasInStroke = inStroke;
             p = SwingPose(a, speed, prog, shownSweep);
@@ -564,6 +571,9 @@ internal sealed partial class SamuraiBlade
         }
         else
         {
+            // 他人の振りの残り (自分の振りは、なぞりが終わった所で OnLocalStroke が当てる)
+            if (_repOpen && now - _repT < _repDur * SlowMo + SweepLate) FinishSweep(_repA0, _repSweep, _strokeTier);
+            _repOpen = false;
             if (_wasInStroke) EndStroke();
             _wasInStroke = false;
             if (_swinging) ReleaseSmear();
@@ -637,7 +647,7 @@ internal sealed partial class SamuraiBlade
             bool watch = HitWatch.On && (_wasInStroke || this == LocalFollow && SwipeInput.Dragging || replay);
             if (cut || watch) ScanContacts(pc, p, cut, watch);
             // 場に置かれた物 (ドローン・飛び道具など) は、この端末で見えている刃の通り道で斬る
-            if (Bodies.Count > 0 && (this == LocalFollow ? _wasInStroke : replay)) SweepBodies(pc, p);
+            if (Bodies.Count > 0 && (this == LocalFollow ? _wasInStroke : replay)) SweepBodies(pc, p.Blade, p.Dx, p.Hop, _strokeTier);
         }
         return true;
     }
@@ -728,11 +738,43 @@ internal sealed partial class SamuraiBlade
 
     private const float ContactRange = 2.5f; // これより遠い人の体の絵は見ない (刀が届かない)
 
-    private void SweepBodies(PlayerControl pc, in Pose p)
+    // この一振りで、場の物へもう当てた所までの角度 (_sweptOn = この一振りで当て始めた・_repOpen = 再生の振りの残りをまだ当てていない)
+    private float _sweptA;
+    private bool _sweptOn, _repOpen;
+    private const float SweepStep = 15f;  // 切っ先の動きが小さな物の幅を超えない刻み (度)
+    private const float SweepLate = 0.3f; // 再生が終わってからこれより遅れたら、残りは当てない (鍔迫り合いや跳躍が挟まった振り)
+
+    // 前に当てた角度から to まで、刃の通り道を刻んで物に当てる。コマとコマの間や、居合で鞘から滑り出る間に通った所も抜かさない。
+    // 角度は一振りの間ずっと折り返さない値 (180 度を超えて回る振りでも向きを取り違えない)
+    private void SweepBodies(PlayerControl pc, float to, float dx, float hop, int tier)
+    {
+        float from = _sweptOn ? _sweptA : this == LocalFollow ? SwipeInput.StrokeStartA : _repA0;
+        SweepArc(pc, from, to - from, dx, hop, tier);
+        _sweptA = to;
+        _sweptOn = true;
+    }
+
+    private void SweepArc(PlayerControl pc, float from, float sweep, float dx, float hop, int tier)
     {
         Vector3 c = pc.transform.position;
-        float ar = p.Blade * FxMath.Deg2Rad;
-        Bodies.Blade(_role.PlayerId, _strokeTier, c.x + p.Fx + p.Dx, c.y + p.Fy + p.Hop, FxMath.Cos(ar), FxMath.Sin(ar), TipLen);
+        int n = (int)(FxMath.Abs(sweep) / SweepStep) + 1;
+        for (int i = 0; i <= n && Bodies.Count > 0; i++)
+        {
+            float ar = (from + sweep * i / n) * FxMath.Deg2Rad, co = FxMath.Cos(ar), si = FxMath.Sin(ar);
+            Bodies.Blade(_role.PlayerId, tier, c.x + co * SwingGrip + dx, c.y + si * SwingGrip + SwingDrop + hop, co, si, TipLen);
+        }
+    }
+
+    // 一振りが終わった: まだ当てていない残り (1 コマも描かれずに終わった振りは全部) を物に当てる。a0 = 折り返さない始めの角度
+    internal void FinishSweep(float a0, float sweep, int tier)
+    {
+        var pc = _role.Player;
+        if (pc && !_hidden && Bodies.Count > 0)
+        {
+            if (!_sweptOn) { _sweptA = a0; _sweptOn = true; }
+            SweepBodies(pc, a0 + sweep, 0f, 0f, tier);
+        }
+        _sweptOn = _repOpen = false;
     }
 
     // 姿を体・拳・刀へ書く。world = 右/左の向きに関わらず値をそのまま使う (振りの間)

@@ -26,6 +26,8 @@ internal sealed unsafe partial class SamuraiBlade
         // 当たりの届く所 (ホストの設定の斬れる距離から) の少し手前まで
         _thLen = Samurai.SlashRange + Samurai.ThrustExtra - 0.2f;
         _thGlint = false;
+        _thOpen = true;
+        _repOpen = false;
         _repFallen = fallen;
         _repT = _endT = -10f;
         _strokePow = _powArmed ? _iaiPow : 0f;
@@ -36,6 +38,19 @@ internal sealed unsafe partial class SamuraiBlade
         if (!_hidden) SamuraiSound.Swing(_role.Player, _strokePow);
         CannonBang();
         Track();
+    }
+
+    private bool _thOpen; // この突きをまだ場の物に当てていない
+
+    // 刃が伸びる所で 1 回だけ、体の中心から届く所までの線を場の物に当てる (描いたコマの数によらない)
+    private void ThrustBodies(PlayerControl pc, float now)
+    {
+        if (!_thOpen || (now - _thT) / SlowMo < ThWind) return;
+        _thOpen = false;
+        if (_hidden || (now - _thT) / SlowMo > ThWind + ThShoot + SweepLate || Bodies.Count == 0) return;
+        Vector3 c = pc.transform.position;
+        float ar = _thA * FxMath.Deg2Rad;
+        Bodies.Blade(_role.PlayerId, 1, c.x, c.y + SwingDrop, FxMath.Cos(ar), FxMath.Sin(ar), _thLen);
     }
 
     private bool ThrustBusy(float now) => (now - _thT) / SlowMo < ThWind + ThShoot + 0.02f;

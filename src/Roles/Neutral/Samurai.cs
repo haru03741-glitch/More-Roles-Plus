@@ -196,6 +196,7 @@ public sealed partial class Samurai : RoleBase, Duel.ITough
         if (!Drawn || Spent || _blade.Stunned) return;
         bool iai = _iaiStroke;
         _iaiStroke = false;
+        _blade.FinishSweep(SwipeInput.StrokeStartA, sweep, iai ? _iaiTier : 1);
         UseKi(LocalStrokeCost(!iai));
         _sent++;
         byte charge = !iai ? (byte)0 : _iaiUlt ? UltIai : IaiByte(_iaiCharge);
