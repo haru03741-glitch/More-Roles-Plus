@@ -120,6 +120,7 @@ internal sealed class ScrollView : Widget
         ctx.Screens.Add(Inner);
         SetContent(Content);
         size = Size;
+        if (More != null && !Growing.Contains(this)) Growing.Add(this);
         OnBuiltView?.Invoke(this);
         return view;
     }
@@ -133,7 +134,8 @@ internal sealed class ScrollView : Widget
         _filled = true;
         Content = content;
         var go = Inner.Set(content);
-        float h = Inner.LastSize.y;
+        float h = _height = Inner.LastSize.y;
+        _bottom = -h / 2f;
         if (go)
         {
             // 中身の上端を欄の上端に
@@ -153,6 +155,42 @@ internal sealed class ScrollView : Widget
         if (s.ScrollbarY) s.ScrollbarY.gameObject.SetActive(h > Size.y);
         ApplyCells();
         ApplyLazy(true);
+    }
+
+    // ---- 中身の続きを下に足す ----
+
+    private float _height, _bottom;
+    private static readonly List<ScrollView> Growing = new();
+
+    // 下の残りが欄 1 つ分を切ったら毎フレーム呼ぶ。続きを Append で足し、もう無ければ false
+    public Func<bool> More;
+
+    private bool Grow()
+    {
+        if (!_content || !Scroller || More == null) return false;
+        if (!Scroller.gameObject.activeInHierarchy || _height - Size.y - Scroller.Inner.localPosition.y > Size.y) return true;
+        return More();
+    }
+
+    // 高さの決まらない行が何百も続く一覧を、スクロールで近づいた分だけ作る時に使う (LazyRow とは一緒に使わない)
+    public void Append(Widget w, float gap)
+    {
+        if (Inner == null || !Inner.Alive || !_content) return;
+        var go = Inner.Append(w, _content, Inner.BaseOrder + 2, out var size);
+        if (!go) return;
+        float center = _bottom - gap - size.y / 2f;
+        go.transform.localPosition = new Vector3(0f, center, 0f);
+        Masked(go.transform);
+        _bottom = center - size.y / 2f;
+        _height = Inner.LastSize.y / 2f - _bottom;
+        if (_cells.Count > 0) Collect(_content, go.transform);
+        else BuildCells(_content);
+        ApplyCells();
+        var s = Scroller;
+        if (!s) return;
+        s.SetBounds(new FloatRange(0f, Math.Max(0f, _height - Size.y)), null);
+        s.UpdateScrollBars();
+        if (s.ScrollbarY) s.ScrollbarY.gameObject.SetActive(_height > Size.y);
     }
 
     // ---- 見える所へ来てから中身を作る行 ----
@@ -271,6 +309,8 @@ internal sealed class ScrollView : Widget
             if (!v._content || !v.Scroller || v._cells.Count == 0) { Split.RemoveAt(i); continue; }
             if (v.Scroller.Inner.localPosition.y != v._cellsY) v.ApplyCells();
         }
+        for (int i = Growing.Count - 1; i >= 0; i--)
+            if (!Growing[i].Grow()) Growing.RemoveAt(i);
         for (int i = LazyViews.Count - 1; i >= 0; i--)
         {
             var v = LazyViews[i];

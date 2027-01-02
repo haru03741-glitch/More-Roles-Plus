@@ -775,6 +775,18 @@ internal sealed class UiScreen
         return go;
     }
 
+    // 今ある中身 (parent) の中へ 1 つ足す。前の中身は作り直さない
+    internal GameObject Append(Widget w, Transform parent, int order, out Vector2 size)
+    {
+        size = Vector2.zero;
+        if (!Root || w == null || !parent) return null;
+        var ctx = new BuildCtx(_slots, Root.gameObject.layer) { ClickMask = ClickMask };
+        var go = w.Build(parent, ctx, MaxWidth, out size);
+        _inner.AddRange(ctx.Screens);
+        Order(go.transform, order);
+        return go;
+    }
+
     internal const string BackName = "Back", FillName = "Fill", BadgeName = "Badge", FrontName = "Front";
 
     // 描く順の起点。部品は深いほど後に描く

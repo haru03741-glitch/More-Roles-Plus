@@ -183,6 +183,8 @@ internal sealed class RoleBrowser
         _jumps.Clear();
         _heads.Clear();
         _listed.Clear();
+        _parts.Clear();
+        _nextPart = 0;
     }
 
     // ---- 組み立て ----
@@ -1563,34 +1565,49 @@ internal sealed class RoleBrowser
         return true;
     }
 
+    // 検索の結果の行を作る処理 (上から順)。1 文字の語では何百行にもなり、一度に作ると数秒止まるので、
+    // 見えている分だけ先に作り、残りはスクロールで近づいたら足す
+    private readonly List<Func<Widget>> _parts = new();
+    private int _nextPart;
+    private const int FirstHits = 12;
+    private const float HitGap = 0.08f;
+    private float HitW => W - 0.3f;
+
+    private bool MoreHits()
+    {
+        if (_nextPart >= _parts.Count || _list == null) return false;
+        var chunk = new Stack(false) { Gap = HitGap, Width = HitW };
+        int row = _editor.RowCount;
+        while (_nextPart < _parts.Count && chunk.Children.Count < 3) chunk.Add(_parts[_nextPart++]());
+        _editor.Refresh(row);
+        _list.Append(chunk, HitGap);
+        return _nextPart < _parts.Count;
+    }
+
     private Widget SearchPage()
     {
         Array.Clear(_hits, 0, _hits.Length);
         bool edit = Editable;
-        var col = new Stack(false) { Gap = 0.08f, Width = W - 0.3f };
+        float colW = HitW;
+        var col = new Stack(false) { Gap = HitGap, Width = colW };
         var all = new List<Opt>();
         if (_settings)
         {
             foreach (var (title, color, area, opts) in PlainGroups())
             {
                 string context = RoleSearch.Haystack(title);
-                Stack rows = null;
+                bool first = true;
                 foreach (var opt in opts)
                 {
                     string hay = RoleSearch.Haystack(opt.Label);
                     if (!opt.Shown || !Matches(hay + "\n" + context)) continue;
-                    if (rows == null)
-                    {
-                        rows = new Stack(false) { Gap = 0.06f, Width = W - 0.3f, Align = Align.Start };
-                        rows.Add(new Label(title, 1.7f) { Color = color, Bold = true, MenuFont = true, Width = W - 0.4f, Align = Align.Start });
-                    }
+                    if (first) _parts.Add(() => new Label(title, 1.7f) { Color = color, Bold = true, MenuFont = true, Width = W - 0.4f, Align = Align.Start });
+                    first = false;
                     all.Add(opt);
-                    var r = _editor.Row(opt, edit, 0.25f, RoleSearch.AnyIn(_tokens, hay) ? Highlight : Color.white);
-                    r.Align = Align.Start;
-                    rows.Add(r);
+                    var ink = RoleSearch.AnyIn(_tokens, hay) ? Highlight : Color.white;
+                    _parts.Add(() => HitRow(opt, edit, 0.25f, ink));
                     _hits[area]++;
                 }
-                if (rows != null) col.Add(rows);
             }
         }
         for (int k = 0; k <= RoleMenu.LastKind; k++)
@@ -1605,27 +1622,36 @@ internal sealed class RoleBrowser
                 foreach (var opt in SectionOpts(sec)) hay.Append('\n').Append(RoleSearch.Haystack(opt.Label));
                 if (!Matches(hay.ToString())) continue;
                 _hits[2]++;
-                var card = FoundCard(sec, W - 0.3f);
-                card.Align = Align.Start;
-                col.Add(card);
+                _parts.Add(() =>
+                {
+                    var card = FoundCard(sec, colW);
+                    card.Align = Align.Start;
+                    return card;
+                });
                 foreach (var opt in SectionOpts(sec))
                 {
                     if (!opt.Shown || !RoleSearch.AnyIn(_tokens, RoleSearch.Haystack(opt.Label))) continue;
                     all.Add(opt);
-                    var r = _editor.Row(opt, edit, 0.4f, Highlight);
-                    r.Align = Align.Start;
-                    col.Add(r);
+                    _parts.Add(() => HitRow(opt, edit, 0.4f, Highlight));
                 }
             }
         }
         if (_hits[0] + _hits[1] + _hits[2] == 0)
             col.Add(new Label(_settings ? $"{new Text("RoleMenu.NothingMatches").With("q", _queryText)}\n{Tr.Get("RoleMenu.SearchClearHint")}" : new Text("RoleMenu.NoMatchingRoles").ToString(), 1.6f) { Color = SubText, Width = W - 0.4f, TextAlign = TextAlignmentOptions.Center });
         else
-            col.Children.Insert(0, new Label(SearchSummary(), 1.3f) { Color = SubText, Width = W - 0.4f, Align = Align.Start });
+            col.Add(new Label(SearchSummary(), 1.3f) { Color = SubText, Width = W - 0.4f, Align = Align.Start });
+        while (_nextPart < _parts.Count && _nextPart < FirstHits) col.Add(_parts[_nextPart++]());
         _editor.Watch(all);
         _editor.Refresh();
-        _list = new ScrollView(new Vector2(W, H), col);
+        _list = new ScrollView(new Vector2(W, H), col) { More = MoreHits };
         return _list;
+    }
+
+    private Widget HitRow(Opt opt, bool edit, float indent, Color ink)
+    {
+        var r = _editor.Row(opt, edit, indent, ink);
+        r.Align = Align.Start;
+        return r;
     }
 
     // 検索の結果の頁の先頭に出す件数 (設定画面では本編/MRP/役職ごとの内訳と戻り方も)

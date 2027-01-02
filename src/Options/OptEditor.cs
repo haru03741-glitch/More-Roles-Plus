@@ -361,10 +361,16 @@ internal sealed class OptEditor
     }
 
     // 並んでいる行の字を今の値に (外から値を変えた後も)
-    public void Refresh()
+    public void Refresh() => Refresh(0);
+
+    public int RowCount => _rows.Count;
+
+    // from 番目より後に作った行だけ
+    public void Refresh(int from)
     {
-        foreach (var (opt, name, value, toggle, minus, plus, reset) in _rows)
+        for (int i = from; i < _rows.Count; i++)
         {
+            var (opt, name, value, toggle, minus, plus, reset) = _rows[i];
             opt.Sync();
             bool changed = opt.Changed;
             reset?.SetColor(changed ? ChangedColor : Dim);
