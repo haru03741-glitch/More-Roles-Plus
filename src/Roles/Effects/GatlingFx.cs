@@ -543,8 +543,7 @@ internal static class GatlingFx
         r = 0.45f; g = 0.03f; b = 0.04f;
         var data = who.Data;
         if (data == null) return;
-        var cur = who.CurrentOutfit; // 変身中は見えている色
-        int c = cur != null ? cur.ColorId : data.DefaultOutfit.ColorId;
+        int c = ShownColor(who);
         var body = Palette.PlayerColors;
         var shade = Palette.ShadowColors;
         if (c < 0 || c >= body.Length || c >= shade.Length) return;
@@ -731,11 +730,12 @@ internal static class GatlingFx
         if (Jolts.Count > 0) TickJolts(dt);
     }
 
-    // 見えている服の色 (変身・カモフラ中はその色)。手の色から正体が分からないように
+    // 今この画面で体に塗られている色 (変身・カモフラ・立ち合いの外から見た影・暗視カメラの間はその色)。手の色から正体が分からないように
     internal static int ShownColor(PlayerControl p)
     {
         var data = p ? p.Data : null;
         if (data == null) return 0;
+        if (p.cosmetics) return p.cosmetics.ColorId;
         var cur = p.CurrentOutfit;
         return cur != null ? cur.ColorId : data.DefaultOutfit.ColorId;
     }

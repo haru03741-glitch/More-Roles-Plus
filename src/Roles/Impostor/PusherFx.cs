@@ -62,7 +62,7 @@ internal static class PusherFx
             new FxHands.Key(Contact + 0.12f, -22f, 1.05f, 1f, dx * push * sx, dy * push, blocked ? 0.02f : 0f),
             new FxHands.Key(Contact + 0.3f, -12f, 0.9f, 0f, dx * push * 0.6f * sx, dy * push * 0.6f),
         };
-        int color = user.Data != null ? user.Data.DefaultOutfit.ColorId : 0;
+        int color = GatlingFx.ShownColor(user);
         float z = (up.y < tp.y ? up.y : tp.y) / 1000f - 0.05f; // 2 人より手前
         for (int side = -1; side <= 1; side += 2)
         {
@@ -101,7 +101,7 @@ internal static class PusherFx
             new FxHands.Key(Rip + 0.08f, rot + 25f, 1.05f, 1f, bx, by2),
             new FxHands.Key(Rip + 0.26f, rot + 35f, 0.8f, 0f, bx * 1.3f, by2 * 1.3f),
         };
-        int color = p.Data.DefaultOutfit.ColorId;
+        int color = GatlingFx.ShownColor(p);
         float z = pos.y / 1000f - 0.05f; // 剥がす人より手前 (泡と壁の絵より手前)
         for (int side = -1; side <= 1; side += 2)
         {

@@ -180,7 +180,7 @@ internal static class EmoteArt
         };
         float scale = s.Root.localScale.x;
         s.Inv = scale > 0.01f ? 1f / scale : 1f;
-        int color = pc.Data != null ? pc.Data.DefaultOutfit.ColorId : 0;
+        int color = Roles.GatlingFx.ShownColor(pc);
         int layer = pc.gameObject.layer;
         s.A = NewHand(s.Root, mat, color, layer, out s.At, out s.Ac, out s.Ar);
         if (TwoHands(kind)) s.B = NewHand(s.Root, mat, color, layer, out s.Bt, out s.Bc, out s.Br);

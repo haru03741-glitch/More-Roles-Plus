@@ -525,7 +525,7 @@ internal static class PullFree
         _hands ??= LoadHands();
         var mat = FxHands.PlayerMat();
         if (_hands == null || !mat || g.Pc.Data == null) return false;
-        int color = g.Pc.CurrentOutfit != null ? g.Pc.CurrentOutfit.ColorId : g.Pc.Data.DefaultOutfit.ColorId;
+        int color = Roles.GatlingFx.ShownColor(g.Pc);
         if (color < 0 || color >= Palette.PlayerColors.Length) color = 0;
         int layer = g.Pc.gameObject.layer;
         g.Fist = NewHand("MrpGripFist", _hands[0], mat, color, layer);
@@ -542,7 +542,7 @@ internal static class PullFree
         _hands ??= LoadHands();
         var mat = FxHands.PlayerMat();
         if (_hands == null || !mat || pc.Data == null) return null;
-        int color = pc.CurrentOutfit != null ? pc.CurrentOutfit.ColorId : pc.Data.DefaultOutfit.ColorId;
+        int color = Roles.GatlingFx.ShownColor(pc);
         if (color < 0 || color >= Palette.PlayerColors.Length) color = 0;
         return NewHand(name, _hands[0], mat, color, pc.gameObject.layer);
     }

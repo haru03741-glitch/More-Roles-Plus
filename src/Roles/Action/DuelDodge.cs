@@ -261,7 +261,7 @@ internal static class DuelDodge
             var info = gd.GetPlayerById(TrailId[i]);
             var pc = info != null ? info.Object : null;
             if (!pc || !pc.Visible) continue;
-            int color = pc.CurrentOutfit != null ? pc.CurrentOutfit.ColorId : info.DefaultOutfit.ColorId;
+            int color = GatlingFx.ShownColor(pc);
             if (SamuraiBlade.GhostOf(pc, color, false, now)) TrailLast[i] = now;
         }
     }

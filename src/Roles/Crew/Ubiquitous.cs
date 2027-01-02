@@ -595,7 +595,7 @@ public sealed partial class Ubiquitous : RoleBase
             if (i >= near.Count) { r.gameObject.SetActive(false); continue; }
             var p = near[i];
             if (MapShowColor) p.SetPlayerMaterialColors(r);
-            else PlayerMaterial.SetColors(LighterColors.Contains(p.Data.DefaultOutfit.ColorId) ? 7 : 6, r);
+            else PlayerMaterial.SetColors(LighterColors.Contains(GatlingFx.ShownColor(p)) ? 7 : 6, r);
             r.transform.localPosition = UchuKit.ToMap(map, p.GetTruePosition(), -1f);
             r.gameObject.SetActive(true);
         }

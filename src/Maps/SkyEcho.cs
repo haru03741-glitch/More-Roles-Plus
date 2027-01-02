@@ -204,6 +204,7 @@ internal static class SkyEcho
             bool dead = pc.Data.IsDead;
             if (dead && !t.Dead) Blot(pc, 30, 0); // どの倒れ方でも
             t.Dead = dead;
+            if (DuelShade.On(id)) { Array.Clear(t.Seen, 0, t.Seen.Length); continue; } // 影で戦っている人の、影になる前の姿も見せない
             if (t.Mute > 0) { t.Mute--; continue; }
             if (dead || pc.Data.Disconnected || pc.inVent || pc.CurrentOutfitType != PlayerOutfitType.Default || RewindVanilla.IsInvisible(id)
                 || Cloak.IsOn(id) || UchuKit.Hidden.IsOn(id)) continue;

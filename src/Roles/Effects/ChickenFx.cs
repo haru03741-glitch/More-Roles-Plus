@@ -100,7 +100,7 @@ internal static class ChickenFx
         Material mat = FxHands.PlayerMat();
         if (!flip && mat && EmoteArt.HandArt(Open, out _))
         {
-            int color = p.Data != null ? p.Data.DefaultOutfit.ColorId : 0;
+            int color = GatlingFx.ShownColor(p);
             int layer = p.gameObject.layer;
             s.Ha = EmoteArt.NewHand(p.transform, mat, color, layer, out s.At, out s.Ac, out s.Ar);
             s.Hb = EmoteArt.NewHand(p.transform, mat, color, layer, out s.Bt, out s.Bc, out s.Br);
