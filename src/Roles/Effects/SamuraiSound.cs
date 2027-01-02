@@ -36,7 +36,7 @@ internal static class SamuraiSound
         At(clip, p.x, p.y, vol, delay);
     }
 
-    internal static void At(string clip, float x, float y, float vol, float delay = 0f)
+    internal static void At(string clip, float x, float y, float vol, float delay = 0f, float pitchMul = 1f)
     {
         if (Muted || !Gain(x, y, ref vol, out float pan, out bool far) || !Ensure()) return;
         var c = MrpBundle.Clip(far ? clip + "_m" : clip);
@@ -47,7 +47,7 @@ internal static class SamuraiSound
         src.clip = c;
         src.volume = vol;
         src.panStereo = pan;
-        float pitch = FxMath.Range(0.97f, 1.03f);
+        float pitch = FxMath.Range(0.97f, 1.03f) * pitchMul;
         src.pitch = pitch;
         if (delay > 0f) src.PlayDelayed(delay);
         else src.Play();
@@ -115,6 +115,9 @@ internal static class SamuraiSound
     internal static void Dash(PlayerControl pc) => At("noise_samurai_dash", pc, 0.45f);
     internal static void Dodge(PlayerControl pc) => At("noise_samurai_dodge", pc, 0.4f);
     internal static void Spent(PlayerControl pc) => At("noise_samurai_spent", pc, 0.4f);
+
+    // 刃が壁や家具をかすった (刀同士の弾き合いと聞き違えないよう、小さく高い音にする)
+    internal static void Scrape(float x, float y) => At("noise_samurai_clash", x, y, 0.3f, pitchMul: 1.4f);
 
     // 刀と刀: 二人の間で鳴らす (どちらかが見えていれば)
     internal static void Clash(PlayerControl a, PlayerControl b) => Between("noise_samurai_clash", a, b, 0.85f);

@@ -422,6 +422,7 @@ public sealed partial class Samurai
     {
         _starts++;
         NextStrokeSeq();
+        _blade.OnStrokeStart();
         if (Drawn || Spent) return;
         _iaiStroke = true;
         _iaiCharge = ChargeOf(Time.time - SwipeInput.PressedAt);

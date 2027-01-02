@@ -37,6 +37,7 @@ internal sealed unsafe partial class SamuraiBlade
         _auraHot = _strokePow * 0.8f;
         if (!_hidden) SamuraiSound.Swing(_role.Player, _strokePow);
         CannonBang();
+        _scraped = false;
         Track();
     }
 
@@ -98,6 +99,7 @@ internal sealed unsafe partial class SamuraiBlade
         {
             DrawThrustSmear(_thA, ThRoot + (_thLen * (1f + 0.15f * k) - ThRoot) * ext);
             SpawnGhost(now);
+            if (!_scraped && ext > 0.5f) Scrape(_role.Player, _thA, ThFist, _thLen);
             if (ext >= 1f && !_thGlint)
             {
                 _thGlint = true;

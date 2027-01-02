@@ -155,6 +155,10 @@ internal sealed unsafe partial class SamuraiBlade
         // 壁に当たった所の火花
         if (hitF) DuelHitFx.Clash(FxMath.V3(ox + dx * fwd, oy + dy * fwd, _stZ), pc.gameObject.layer, tier >= 4 ? 0.9f : 0.6f);
         if (hitB && tier >= 4) DuelHitFx.Clash(FxMath.V3(ox - dx * back, oy - dy * back, _stZ), pc.gameObject.layer, 0.6f);
+        // 机は斬線を止めないが、刃が当たった所に火花を出す (当たりは床の高さなので足元から測る)
+        Vector2 feet = pc.GetTruePosition();
+        float desk = WallDist(feet.x, feet.y, dx, dy, FxMath.Min(fwd, blink + BladeReach), out bool hitDesk, 1 << 12);
+        if (hitDesk) DuelHitFx.Clash(FxMath.V3(ox + dx * desk, oy + dy * desk, _stZ), pc.gameObject.layer, 0.6f);
         if (tier >= 4) Impact(pc, cx, cy, mid);
         else if (tier >= 3) SamuraiImpactShake(pc, 0f, 0.10f);
 
@@ -173,11 +177,12 @@ internal sealed unsafe partial class SamuraiBlade
     }
 
     // 壁と物の当たり判定まで (want で打ち切り)。始めから中にいる当たりは数えない
-    internal static float WallDist(float x, float y, float dx, float dy, float want, out bool hit)
+    internal static float WallDist(float x, float y, float dx, float dy, float want, out bool hit, int mask = 0)
     {
         hit = false;
         float best = want;
-        foreach (var h in Physics2D.CircleCastAll(FxMath.V2(x, y), 0.06f, FxMath.V2(dx, dy), want, Constants.ShipAndObjectsMask))
+        if (mask == 0) mask = Constants.ShipAndObjectsMask;
+        foreach (var h in Physics2D.CircleCastAll(FxMath.V2(x, y), 0.06f, FxMath.V2(dx, dy), want, mask))
         {
             if (!h.collider || h.collider.isTrigger || h.distance < 0.03f || h.distance >= best) continue;
             best = h.distance;

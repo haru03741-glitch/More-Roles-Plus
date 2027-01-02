@@ -229,7 +229,12 @@ public sealed partial class Kunoichi : RoleBase
             float step = speed * Time.fixedDeltaTime;
             Vector2 next = at + dir * step;
             if (Annex.Crosses(at, dir, step, out float gate, out var shift)) next = at = at + shift + dir * (gate + 0.02f); // 別の空間の口を越えた
-            if (WallStops && ShotKit.WallOrDoorBetween(at, next)) { k.EndKunai(seq); return false; }
+            if (WallStops && ShotKit.WallOrDoorBetween(at, next))
+            {
+                Spark(at.x, at.y + lift, new Strike(StrikeElement.Slash, 1f, 1, at.x, at.y, -dir.x, -dir.y, k.PlayerId));
+                k.EndKunai(seq);
+                return false;
+            }
             at = next;
             gone += step;
             float off = gone < SettleLen ? 1f - gone / SettleLen : 0f;

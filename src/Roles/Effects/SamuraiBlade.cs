@@ -207,6 +207,7 @@ internal sealed partial class SamuraiBlade
         _repFallen = fallen;
         _repOpen = this != LocalFollow;
         _sweptOn = false;
+        if (_repOpen) _scraped = false;
         _endT = -10f;
         Track();
     }
@@ -553,12 +554,14 @@ internal sealed partial class SamuraiBlade
             {
                 BeginStroke();
                 _sweptOn = false;
+                _scraped = false;
             }
             else if (!inStroke && _wasInStroke) EndStroke();
             _wasInStroke = inStroke;
             p = SwingPose(a, speed, prog, shownSweep);
             if (_strokePow > 0f) IaiLunge(ref p, a, prog);
             world = true;
+            if (inStroke && !sliding && _strokeTier < 2 && (!_scraped || FxMath.Abs(a - _scrapeA) >= ScrapeStep)) Scrape(pc, a, SwingGrip, BladeReach);
             if (inStroke && !sliding)
             {
                 DrawSmear(a0, a, false, 1f, true);
@@ -763,6 +766,35 @@ internal sealed partial class SamuraiBlade
             float ar = (from + sweep * i / n) * FxMath.Deg2Rad, co = FxMath.Cos(ar), si = FxMath.Sin(ar);
             Bodies.Blade(_role.PlayerId, tier, c.x + co * SwingGrip + dx, c.y + si * SwingGrip + SwingDrop + hop, co, si, TipLen);
         }
+    }
+
+    // 自分の一振りが始まった (切り返しは振りの切れ目がコマに写らないので、なぞりの側から知らせる)
+    internal void OnStrokeStart() => _scraped = false;
+
+    private bool _scraped;   // この一振り・突きで、もう壁や家具をかすった
+    private float _scrapeA;  // 最後に火花を出した刃の向き
+    private const float ScrapeStep = 18f; // 壁をなぞる間、次の火花までに刃が進む角度
+    private const float ScrapeOut = 0.22f; // 火花を拳からこれだけ先の刃の上に出す (壁ぎわでは手に隠れるため)
+    private static readonly int ScrapeMask = Constants.ShipAndObjectsMask | 1 << 12; // 船と物の層に家具 (机) の層を足す
+
+    // 刃 (向き a・拳 from〜切っ先 to) が壁や家具に触れた所で火花を散らす。なぞる間は角度の刻みごとに小さく続き、
+    // 刀の音は一振りに 1 回だけ。段 2 以上の居合は斬線の方で火花を出す
+    // 壁の当たりは床の高さにあるので足元から測り、絵は刀の高さに出す
+    private void Scrape(PlayerControl pc, float a, float from, float to)
+    {
+        if (_hidden || !pc.Visible) return;
+        float ar = a * FxMath.Deg2Rad, co = FxMath.Cos(ar), si = FxMath.Sin(ar);
+        Vector3 c = pc.transform.position;
+        Vector2 feet = pc.GetTruePosition();
+        float d = WallDist(feet.x, feet.y, co, si, to, out bool hit, ScrapeMask);
+        if (!hit) return;
+        bool first = !_scraped;
+        _scraped = true;
+        _scrapeA = a;
+        d = FxMath.Max(d, from + ScrapeOut);
+        float x = c.x + co * d, y = c.y + SwingDrop + si * d;
+        DuelHitFx.Clash(FxMath.V3(x, y, c.y / 1000f - 0.03f), pc.gameObject.layer, first ? 0.75f : 0.45f);
+        if (first) SamuraiSound.Scrape(x, y);
     }
 
     // 一振りが終わった: まだ当てていない残り (1 コマも描かれずに終わった振りは全部) を物に当てる。a0 = 折り返さない始めの角度

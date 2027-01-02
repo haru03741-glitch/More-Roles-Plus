@@ -130,6 +130,7 @@ internal static unsafe class ImpostorMaw
             float along = dx * FxMath.Cos(ar) + dy * FxMath.Sin(ar), side = FxMath.Abs(dx * FxMath.Sin(ar) - dy * FxMath.Cos(ar));
             if (along > 0f && side < 0.45f) m.Pred = FxMath.Min(along, m.Pred);
         }
+        m.Pred = FxMath.Min(m.Pred, WallAhead(pc, ang));
         m.Len = m.Pred;
         Plays++;
         SamuraiSound.At("noise_samurai_dash", pc, 0.5f);
@@ -182,6 +183,22 @@ internal static unsafe class ImpostorMaw
         m.Resolved = true;
         m.Hit = hit;
         m.Len = FxMath.Max(0.3f, len);
+        if (hit) return;
+        // 外れた舌は壁や机で止まり、当たった所にほこりが立つ
+        float wall = WallAhead(m.Pc, m.Ang);
+        if (wall >= m.Len) return;
+        m.Len = FxMath.Max(0.3f, wall);
+        Vector2 mo = MouthOf(m);
+        float ar = m.Ang * FxMath.Deg2Rad, co = FxMath.Cos(ar), si = FxMath.Sin(ar);
+        if (m.Pc.Visible) DuelHitFx.Dust(mo.x + co * m.Len, mo.y + si * m.Len, m.Tf.position.z - 0.01f, m.Pc.gameObject.layer, co, si, 4, 0.5f);
+    }
+
+    // 足元から向き ang の壁・机までの長さ (無ければ舌の届く所まで)
+    private static float WallAhead(PlayerControl pc, float ang)
+    {
+        Vector2 a = pc.GetTruePosition();
+        float ar = ang * FxMath.Deg2Rad;
+        return SamuraiBlade.WallDist(a.x, a.y, FxMath.Cos(ar), FxMath.Sin(ar), DuelTongue.Reach, out _, Constants.ShipAndObjectsMask | 1 << 12);
     }
 
     // サムライに舌を斬られた: dist = 口から斬られた所まで
