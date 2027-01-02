@@ -13,9 +13,9 @@ namespace MoreRolesPlus.Maps;
 //   - 生きている人は、歩いた道を線で書き、印 (！・罰点・？・集合の旗) を置く。書いた物は体の色で出て、全員の画面で書いているそばから伸びる。
 //   - 顔ぶれを押すと、船がその人に「会議の前はどちらに」と尋ねる。何も書かず話していない人には、船が自分から尋ねる。答えたか・覚えていないか・返事が無いかは全員に見える。
 //   - 書く所は 2 枚。記録 (会議の前の経路) は、次の会議で「前回」として見返せる。作戦 (これからの行き先・見張り・集合) は、次の会議まで試合中の地図にも出る。
-//   - インポスターは、ほかの人の字として書く・ほかの人の書いた物を消す・動かす、ができる。会議の間は 2 つまで、試合中は会議を呼べる 5 か所のモニターの前で何度でも。
+//   - インポスターは、ほかの人の字として書く・ほかの人の書いた物を消す・動かす、ができる。会議の間は 2 つまで、試合中は4 か所のモニターの前で何度でも。
 //     書き換えは、それぞれの人がその頁から目を離した時に画面へ出る。船は知らせず、会議の画面には何も残らない。
-//     消した所と動かす前の所は、会議を呼べる 5 か所のモニターでだけ汚れて見える。元の中身や誰の字かは分からず、書いた本人が消した時も同じ汚れになる。
+//     消した所と動かす前の所は、4 か所のモニターでだけ汚れて見える。元の中身や誰の字かは分からず、書いた本人が消した時も同じ汚れになる。
 //   - 自分の字の物には「自分の字ではない」の印を付けられる。本当かどうかは誰にも分からない (インポスターも嘘で付けられる)。
 // 受け手は全員が同じ決まりで確かめる。同じ人の知らせは順に届くので、数の上限も全員で同じに働く
 internal static class SkyChart
@@ -195,7 +195,7 @@ internal static class SkyChart
     internal static Reply Of(byte id) => Replies[id];
     internal static int AsksLeft => PlayerControl.LocalPlayer ? Math.Max(0, AsksEach - Asked[PlayerControl.LocalPlayer.PlayerId]) : 0;
     internal static bool LocalRewriter => CanRewrite && PortKit.IsImpostor(PlayerControl.LocalPlayer);
-    // 会議を呼べる 5 か所のモニターの前で書き換えられるか (試合中・回数に限り無し)
+    // 4 か所のモニターの前で書き換えられるか (試合中・回数に限り無し)
     private static bool HallHand => _meeting == 0 && _era > 0 && SkyMonitor.InHall && LocalRewriter && PortKit.Alive(PlayerControl.LocalPlayer);
     internal static bool HallReady => HallHand && Time.unscaledTime >= _hallNext;
     // 書き換えの残り (モニターの前では数えない)

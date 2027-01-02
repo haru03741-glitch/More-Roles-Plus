@@ -15,7 +15,7 @@ namespace MoreRolesPlus.Maps;
 // 飛行船アサナシオス号の船内モニター。会議中に地図を開くと、壁に据えたモニターを覗き込んだ画面になり、ペンを持った自分の手で直接書く (中身は SkyChart)。
 //   上 = 見る板の札 (前回の記録・今回の記録・作戦)。下 = 道具 (経路のペン・印・消しゴム・自分だけのメモ・否認・インポスターは面と「動かす」)。
 //   右 = 顔ぶれ (押すと船がその人に尋ねる・下の字は返事の状態)。
-// 試合中は、会議を呼べる 5 か所のモニター (大広間の壁と、半鐘の隣の台) からも開ける。中身はどこから開いても同じ。
+// 試合中は、4 か所のモニター (大広間の壁と、機関室・湯の町・ホテルのロビーの半鐘の隣の台) からも開ける。中身はどこから開いても同じ。
 // クルーは見るだけで、インポスターはここで何度でも書き換えられる。開いている間は歩けない。
 // 書いた物は、本編の地図の代わりの絵 (SkyMap) の頁に直接載せるので、階を替えても重ねて見ても一緒に動く
 internal static class SkyMonitor
@@ -144,9 +144,7 @@ internal static class SkyMonitor
 
     // 大広間は奥の壁の東の端の画面・ほかは半鐘の隣に立てた台
     private const float DeskX = -11.24f, DeskFoot = 44.2f, DeskUp = 1.02f, DeskReach = 1.25f, DeskPpu = 1000f;
-    private const float StandPpu = 100f, StandFoot = 0.14f / 1.74f, StandHalf = 0.6f, StandDepth = 0.2f;
-
-    private static float StandDx(string bell) => bell switch { _ => 1.4f };
+    private const float StandPpu = 100f, StandFoot = 0.14f / 1.74f, StandHalf = 0.6f, StandDepth = 0.2f, StandDx = 1.4f;
 
     internal static void PutDesks(GameObject root, ShipStatus ship)
     {
@@ -160,7 +158,8 @@ internal static class SkyMonitor
         if (!_standArt) return;
         foreach (var (name, x, y) in SkyMeeting.Stands())
         {
-            var go = PutDesk(root, like, name, x + StandDx(name), y, _standArt, 0f);
+            if (name == "Plaza") continue; // 会議の後に全員が並ぶ所。置くと、会議中の書き換えの汚れが、解散する前に全員に見つかる
+            var go = PutDesk(root, like, name, x + StandDx, y, _standArt, 0f);
             // 台の足元は通れない。使えるかを測る点 (台の位置) は線の手前に残す
             var foot = new GameObject("Foot") { layer = root.layer };
             foot.transform.SetParent(go.transform, false);
@@ -1012,7 +1011,7 @@ internal static class SkyMonitor
             case "key" when a.Length >= 2: { int i = int.Parse(a[1]); if (!IsOpen || i >= Keys.Count) return "ERR chart closed"; Keys[i].Cap.GetComponent<PassiveButton>().OnClick.Invoke(); return null; }
             case "face" when a.Length >= 2: { foreach (var f in Faces) if (f.Id == byte.Parse(a[1])) f.Back.GetComponent<PassiveButton>().OnClick.Invoke(); return null; }
             case "board" when a.Length >= 2: Turn(int.Parse(a[1])); return null;
-            case "desk": { int i = a.Length > 1 ? int.Parse(a[1]) : 0; if (i >= Desks.Count) return "ERR chart no desk"; Desks[i].Use(); return null; } // 0 = 大広間・1〜4 = 半鐘の隣
+            case "desk": { int i = a.Length > 1 ? int.Parse(a[1]) : 0; if (i >= Desks.Count) return "ERR chart no desk"; Desks[i].Use(); return null; } // 0 = 大広間・1〜3 = 半鐘の隣
             case "view" when a.Length >= 2: SkyMap.Look(int.Parse(a[1]), false); return null;
             case "forgetkey": if (!_forget || !_forget.gameObject.activeSelf) return "ERR chart no forget button"; _forget.OnClick.Invoke(); return null;
             default: return "ERR chart [line|mark|ask|ship|askbots|forget|forgetkey|erase|move|deny|board|desk|key|face|view]";
