@@ -27,7 +27,7 @@ internal static class AshFade
         var root = FxRoot.Get();
         Vector2 feet = p.GetTruePosition();
         var center = feet + new Vector2(0f, 0.42f);
-        float z = (feet.y + 0.3636f) / 1000f - 0.002f;
+        float z = (feet.y + 0.3636f) / 1000f - 0.0004f;
         var rnd = new System.Random(p.PlayerId * 7919 + (int)(Time.time * 10f));
         var flecks = new List<Fleck>(Flecks);
         float start = Time.time;

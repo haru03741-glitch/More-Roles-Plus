@@ -265,11 +265,11 @@ internal static class KunaiHand
         var fist = Fist(c.x, c.y, cs, sn, HoldOut + (h.Recoil ? -RecoilBack : Reach) * punch, face);
         float hx = fist.x, hy = fist.y;
         // 真上寄りを狙う時は体の後ろ・それ以外は前。クナイは拳の奥 (持ち手を握っている)
-        float hz = c.z + (sn > 0.7f ? 0.0008f : -0.0008f);
+        float hz = c.z + (sn > 0.7f ? 0.0003f : -0.0003f);
         h.HandTf.position = FxMath.V3(hx, hy, hz);
         float ks = Impostor.Kunoichi.SizeScale; // クナイの大きさの設定 (持ち手は拳に入れたまま刃が伸びる)
         float mid = GripToMid * ks;
-        h.KunaiTf.position = FxMath.V3(hx + cs * mid, hy + sn * mid, hz + 0.0002f);
+        h.KunaiTf.position = FxMath.V3(hx + cs * mid, hy + sn * mid, hz + 0.0001f);
         h.KunaiTf.localScale = FxMath.V3(ks, ks, 1f);
         var rotZ = FxMath.RotZ(h.Angle);
         h.KunaiTf.rotation = rotZ;
@@ -278,7 +278,7 @@ internal static class KunaiHand
             // 線はクナイの先から狙いの向きへ (透明の間は体と同じだけ薄く)
             float from = GripToMid * ks + KunaiTip * ks, len = h.LineLen;
             float mx = hx + cs * (from + len * 0.5f), my = hy + sn * (from + len * 0.5f);
-            h.LineTf.position = FxMath.V3(mx, my, hz + 0.0003f);
+            h.LineTf.position = FxMath.V3(mx, my, hz + 0.0002f);
             h.LineTf.rotation = rotZ;
             h.LineTf.localScale = FxMath.V3(len / LineArtLen, LineWidth, 1f);
         }

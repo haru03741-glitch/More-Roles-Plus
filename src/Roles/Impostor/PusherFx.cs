@@ -63,7 +63,7 @@ internal static class PusherFx
             new FxHands.Key(Contact + 0.3f, -12f, 0.9f, 0f, dx * push * 0.6f * sx, dy * push * 0.6f),
         };
         int color = user.Data != null ? user.Data.DefaultOutfit.ColorId : 0;
-        float z = (up.y < tp.y ? up.y : tp.y) / 1000f - 0.05f; // 2 人より手前
+        float z = (up.y < tp.y ? up.y : tp.y) / 1000f - 0.0004f; // 2 人のすぐ手前
         for (int side = -1; side <= 1; side += 2)
         {
             // 体の面に沿って上下 (斜めなら押す向きと直角) に PalmGap ずつ離して 2 つ
@@ -102,7 +102,7 @@ internal static class PusherFx
             new FxHands.Key(Rip + 0.26f, rot + 35f, 0.8f, 0f, bx * 1.3f, by2 * 1.3f),
         };
         int color = p.Data.DefaultOutfit.ColorId;
-        float z = pos.y / 1000f - 0.05f; // 剥がす人より手前 (泡と壁の絵より手前)
+        float z = FxMath.Min(p.transform.position.z - 0.0003f, at.y / 1000f - 0.0001f); // 剥がす人と泡のすぐ手前
         for (int side = -1; side <= 1; side += 2)
         {
             var hp = FxMath.V2(at.x - dx * HandIn - dy * HandGap * side, at.y - dy * HandIn + dx * HandGap * side);

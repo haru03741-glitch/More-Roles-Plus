@@ -227,7 +227,7 @@ internal static class ChickenFx
             Go = go, Sr = sr, Id = id,
             X = c.x + side * (HeadSide + Random.value * 0.05f),
             Y = c.y + HeadUp + Random.value * 0.06f,
-            Z = c.z - 0.002f,
+            Z = c.z - 0.0004f,
             Vx = side * (0.5f + Random.value * 0.4f) * power,
             Vy = (0.7f + Random.value * 0.5f) * power,
             Born = Time.time,

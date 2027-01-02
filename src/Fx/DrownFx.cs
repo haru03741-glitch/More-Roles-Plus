@@ -214,7 +214,7 @@ internal static class DrownFx
             float u = t / b.Life;
             float y = b.Y + b.Rise * t, x = b.X + 0.025f * FxMath.Sin(b.Phase + t * 11f);
             // 前後は昇る前の高さで (人と同じ y/1000)。人の手前
-            b.Tf.position = FxMath.V3(x, y, b.Y / 1000f - 0.002f);
+            b.Tf.position = FxMath.V3(x, y, b.Y / 1000f - 0.0007f);
             float s = b.Size * (u < 0.15f ? u / 0.15f : 1f + 0.25f * u);
             b.Tf.localScale = FxMath.V3(s, s, 1f);
             b.Sr.color = FxMath.Rgba(1f, 1f, 1f, u > 0.8f ? (1f - u) / 0.2f : 1f);

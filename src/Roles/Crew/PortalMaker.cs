@@ -660,7 +660,7 @@ public sealed partial class PortalMaker : RoleBase
             {
                 float dx = _x[k] - p.x, dy = _y[k] + PortalArt.MachineRise - p.y, len = MathF.Max(1e-3f, MathF.Sqrt(dx * dx + dy * dy));
                 float edge = MathF.Max(0f, len - MachineR);
-                HammerSwing.PlayOther(FxMath.V2(p.x + dx / len * edge, p.y + dy / len * edge), FxMath.V2(dx / len, dy / len), GatlingFx.ShownColor(obj));
+                HammerSwing.PlayOther(FxMath.V2(p.x + dx / len * edge, p.y + dy / len * edge), FxMath.V2(dx / len, dy / len), obj);
             }
         }
         if (hits >= HammerHits) { Break(k, ax, ay, fate); return; }

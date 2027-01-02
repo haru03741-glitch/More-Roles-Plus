@@ -30,13 +30,13 @@ internal static class WardSpiritFx
         if (!p || !ShipStatus.Instance) return;
         var pos = p.transform.position;
         float now = Time.time;
-        float cx = pos.x, cy = pos.y + 0.1f, z = pos.z - 0.003f;
+        float cx = pos.x, cy = pos.y + 0.1f, z = pos.z - 0.0003f;
         Emit(true, cx, cy, z, 0f, 0f, GlowLife, GlowS0, now);
         for (int i = 0; i < Motes; i++)
         {
             float ox = (Random.value - 0.5f) * 2f * MoteSpread, oy = (Random.value - 0.5f) * MoteSpread;
             float delay = Random.value * 0.5f; // 一度に出さず、少しずつ立ちのぼる
-            Emit(false, cx + ox, cy + oy, z - 0.001f, (Random.value - 0.5f) * 0.1f, MoteRise * (0.6f + 0.8f * Random.value),
+            Emit(false, cx + ox, cy + oy, z - 0.0001f, (Random.value - 0.5f) * 0.1f, MoteRise * (0.6f + 0.8f * Random.value),
                 MoteLife * (0.7f + 0.6f * Random.value), MoteS * (0.6f + 0.8f * Random.value), now + delay);
         }
     }

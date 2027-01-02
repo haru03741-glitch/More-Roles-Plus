@@ -186,7 +186,7 @@ internal static class SpiritFx
         float face = s.Pc.cosmetics && s.Pc.cosmetics.FlipX ? -1f : 1f;
         float x = p.x + face * MouthSide, y = p.y + MouthUp;
         float sp = BreathSpeed * (0.8f + 0.4f * Random.value);
-        Emit(KindBreath, x, y, p.z - 0.004f, face * sp, (Random.value - 0.3f) * 0.12f, BreathLife * (0.85f + 0.3f * Random.value), 0f, 0f);
+        Emit(KindBreath, x, y, p.z - 0.0004f, face * sp, (Random.value - 0.3f) * 0.12f, BreathLife * (0.85f + 0.3f * Random.value), 0f, 0f);
     }
 
     private static void Emit(byte kind, float x, float y, float z, float vx, float vy, float life, float x1, float y1)

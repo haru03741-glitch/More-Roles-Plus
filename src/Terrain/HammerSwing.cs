@@ -64,7 +64,7 @@ internal static class HammerSwing
         if (Roles.Impostor.Architect.HammerTarget(at, dirAim, portalDist, out byte deskOwner, out byte desk, out Vector2 deskFace, out Vector2 deskToward))
         {
             ok = true;
-            Play(deskFace, deskToward, facingLeft, color, own: true, air: false);
+            Play(deskFace, deskToward, facingLeft, color, own: true, air: false, lp.transform.position.y);
             _fixtureOwner = deskOwner;
             _fixtureDesk = desk;
             _fixtureIsDesk = true;
@@ -74,7 +74,7 @@ internal static class HammerSwing
         if (portal)
         {
             ok = true;
-            Play(face, toward, facingLeft, color, own: true, air: false);
+            Play(face, toward, facingLeft, color, own: true, air: false, lp.transform.position.y);
             _fixtureOwner = owner;
             _fixtureIsDesk = false;
             _fixtureAt = Time.time + HitAt;
@@ -85,7 +85,7 @@ internal static class HammerSwing
         if (Roles.Bodies.Count > 0 && Roles.Bodies.Probe(at, dirAim, wallDist, BodyPad, out Vector2 bodyFace, out Vector2 bodyCenter))
         {
             ok = true;
-            Play(bodyFace, dirAim, facingLeft, color, own: true, air: false);
+            Play(bodyFace, dirAim, facingLeft, color, own: true, air: false, lp.transform.position.y);
             _bodyHit = bodyCenter;
             _bodyDir = dirAim;
             _bodyAt = Time.time + HitAt;
@@ -93,7 +93,7 @@ internal static class HammerSwing
         }
         if (!wall)
         {
-            Play(at + dirAim * AirReach, dirAim, facingLeft, color, own: true, air: true);
+            Play(at + dirAim * AirReach, dirAim, facingLeft, color, own: true, air: true, lp.transform.position.y);
             return new Text("HammerSwing.NoWallThatWay");
         }
 
@@ -101,11 +101,11 @@ internal static class HammerSwing
         // 外壁はホストが断る。叩く姿だけ見せて回数と待ち時間は使わない (形は全員の端末で同じなので手元で同じ確かめができる)
         if (!TerrainDamage.TryResolve(e, out _, out string why) && why == TerrainDamage.OuterWallWhy)
         {
-            Play(hit, -normal, facingLeft, color, own: true, air: false);
+            Play(hit, -normal, facingLeft, color, own: true, air: false, lp.transform.position.y);
             return new Text("HammerSwing.OuterWall");
         }
         ok = true;
-        Play(hit, -normal, facingLeft, color, own: true, air: false);
+        Play(hit, -normal, facingLeft, color, own: true, air: false, lp.transform.position.y);
         if (TerrainSync.IsGuest())
         {
             TerrainSync.HoldOwnHitUntil(Time.time + HitAt);
@@ -138,7 +138,7 @@ internal static class HammerSwing
         // 透明な人の振りは見せない (手で居場所と色が分かる)。手の色は見えている服の色
         if (info.Object && !info.Object.Visible) return;
         Vector2 face = -r.Normal;
-        Play(r.Position, face, face.x < 0f, info.Object ? Roles.GatlingFx.ShownColor(info.Object) : info.DefaultOutfit.ColorId, own: false, air: false);
+        Play(r.Position, face, face.x < 0f, info.Object ? Roles.GatlingFx.ShownColor(info.Object) : info.DefaultOutfit.ColorId, own: false, air: false, info.Object ? info.Object.transform.position.y : r.Position.y);
     }
 
     // 毎フレーム。待っている依頼が無ければ比較 2 つで帰る
@@ -200,12 +200,13 @@ internal static class HammerSwing
             if (!(dx * dx + dy * dy <= reach * reach) || !float.IsFinite(v.dir.x) || !float.IsFinite(v.dir.y)) return;
             float dl = MathF.Sqrt(v.dir.x * v.dir.x + v.dir.y * v.dir.y);
             Vector2 dir = dl > 1e-4f ? new Vector2(v.dir.x / dl, v.dir.y / dl) : new Vector2(1f, 0f);
-            if (sender.Visible) PlayOther(v.at - dir * 0.2f, dir, Roles.GatlingFx.ShownColor(sender));
+            if (sender.Visible) PlayOther(v.at - dir * 0.2f, dir, sender);
             HitBody(sender.PlayerId, v.at, dir);
         });
 
     // 他の人がポータルの装置を叩いた姿 (その人の色で当たった姿から)
-    internal static void PlayOther(Vector2 face, Vector2 toward, int color) => Play(face, toward, toward.x < 0f, color, own: false, air: false);
+    internal static void PlayOther(Vector2 face, Vector2 toward, PlayerControl by) =>
+        Play(face, toward, toward.x < 0f, Roles.GatlingFx.ShownColor(by), own: false, air: false, by.transform.position.y);
 
     // 狙う向き: 歩いていればその向き、止まっていればクルーが向いている左右
     internal static Vector2 Aim(PlayerControl lp, out bool facingLeft)
@@ -249,12 +250,12 @@ internal static class HammerSwing
     }
 
     // face = 打つ面を当てる点、toward = 打つ面が向く向き。flip = 左向きの絵 (向きが真上・真下の時の左右)
-    private static void Play(Vector2 face, Vector2 toward, bool flipHint, int color, bool own, bool air)
+    private static void Play(Vector2 face, Vector2 toward, bool flipHint, int color, bool own, bool air, float bodyY)
     {
-        // 奥行きは本編のクルーと同じ数え方 (y/1000)。壁に当てる所なので少し手前
+        // 奥行きは本編のクルーと同じ数え方 (y/1000)。叩く人の体と、当てる所の両方のすぐ手前
         // 自分 = 振りかぶりから当たる所 (HitAt) まで・ほかの人 = 当たる所から見えるので、風切りの終わりだけ
         Hearing.At(own ? "hammer_swish" : "hammer_swish_hit", face.x, face.y, 8f, 0.9f, null, Ears.All, FxMath.Range(0.95f, 1.06f));
-        float z = face.y / 1000f - 0.01f;
+        float z = FxMath.Min(bodyY / 1000f - 0.0003f, face.y / 1000f - 0.0001f);
         face.y += toward.y > 0.5f ? LiftUp : toward.y < -0.5f ? LiftDown : LiftSide;
         bool flip = MathF.Abs(toward.x) > 0.1f ? toward.x < 0f : flipHint;
         float sx = flip ? -1f : 1f;

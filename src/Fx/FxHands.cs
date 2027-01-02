@@ -45,7 +45,7 @@ internal static class FxHands
 
     private const int MaxLive = 16;
     private const float SelfPpu = 100f;     // 握った手の絵 (140 px) は大きさ 1 で 1.4 単位
-    private const float PropBehindZ = 0.0005f;
+    private const float PropBehindZ = 0.0001f; // 手と持ち物は体のすぐ手前に収める (離すと、物の陰にいる時に浮いて見える)
 
     private static readonly List<Hand> Live = new();
     private static readonly Stack<Hand> Pool = new();
