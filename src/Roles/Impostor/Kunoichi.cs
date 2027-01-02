@@ -233,9 +233,7 @@ public sealed partial class Kunoichi : RoleBase
             if (WallStops && ShotKit.WallOrDoorBetween(at, next))
             {
                 // 壁に刺さらず弾かれる: クナイの先 (絵の半分の長さだけ前) に火花と金属の音
-                float tx = at.x + dir.x * TipOut * SizeScale, ty = at.y + lift + dir.y * TipOut * SizeScale;
-                DuelHitFx.Clash(FxMath.V3(tx, ty, at.y / 1000f - 0.5f), sr.gameObject.layer, 0.6f);
-                GunSound.Deflect(tx, ty, false);
+                Ping(at.x + dir.x * TipOut * SizeScale, at.y + lift + dir.y * TipOut * SizeScale);
                 k.EndKunai(seq);
                 return false;
             }
@@ -262,7 +260,7 @@ public sealed partial class Kunoichi : RoleBase
                     var fate = ToughCatch(p, dir);
                     if (fate == Neutral.Samurai.BulletFate.Pass) continue;
                     if (fate == Neutral.Samurai.BulletFate.Hit) ToughHitCall.Send((k.PlayerId, p.PlayerId));
-                    else Spark(at.x, at.y, new Strike(StrikeElement.Slash, 1f, 1, at.x, at.y, -dir.x, -dir.y, p.PlayerId));
+                    else Spark(at.x, at.y + lift, new Strike(StrikeElement.Slash, 1f, 1, at.x, at.y, -dir.x, -dir.y, p.PlayerId));
                     GoneCall.Send((k.PlayerId, seq));
                 }
                 else HitCall.Send(p.PlayerId);

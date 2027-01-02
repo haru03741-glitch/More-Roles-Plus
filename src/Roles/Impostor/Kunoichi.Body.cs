@@ -129,6 +129,19 @@ public sealed partial class Kunoichi
         return by.AmOwner || (by.isDummy && AmongUsClient.Instance && AmongUsClient.Instance.AmHost);
     }
 
+    // クナイが硬い物に弾かれた火花と金属の音 (弾の火花だけでは小さくて、遠くから見えない)
+    private const float PingGap = 0.08f; // 弾を続けて受けた時に、大きな火花を重ね続けない
+    private static float _pingAt = -1f;
+
+    private static void Ping(float x, float y)
+    {
+        float now = Time.time;
+        if (now >= _pingAt && now < _pingAt + PingGap) return;
+        _pingAt = now;
+        DuelHitFx.Clash(FxMath.V3(x, y, y / 1000f - 0.5f), 0, 0.6f);
+        GunSound.Deflect(x, y, false);
+    }
+
     private static void Spark(float x, float y, in Strike s)
     {
         float dx = s.Dx, dy = s.Dy;
@@ -136,7 +149,7 @@ public sealed partial class Kunoichi
         float d = FxMath.Sqrt(dx * dx + dy * dy);
         if (d < 0.0001f) { dx = 0f; dy = -1f; } else { dx /= d; dy /= d; }
         GatlingFx.Deflect(x, y, dx, dy);
-        GunSound.Deflect(x, y, false);
+        Ping(x, y);
     }
 
     // 頑丈な役職への当たりを決めるのはこの端末か
