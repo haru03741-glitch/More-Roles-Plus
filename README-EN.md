@@ -52,7 +52,7 @@ Our animated series throws all kinds of roles together. The episodes are in Japa
 
 <img src=".github/readme/athanasios.jpg" width="100%" alt="The upper deck of the Athanasios, with an old Japanese post town and hot springs fed by waterfalls">
 
-The airship from episode 2 is coming as a playable map in the next version. The upper deck has an old Japanese post town and hot springs, and the lower deck holds the engine room and a hotel.
+The airship from episode 2 is a playable map. The upper deck has an old Japanese post town and hot springs, and the lower deck holds the engine room and a hotel.
 
 - After every meeting, different areas open up, and your tasks move there too.
 - Some tasks exist only on this ship, such as stoking the boiler, making hot spring eggs, playing a shooting gallery, and setting off fireworks.

@@ -2920,7 +2920,7 @@ SettingsMenu.CatPlay: Mode & Map
 SettingsMenu.CatCast: Lineup
 PlayPage.Map: Map
 Map.Athanasios: Athanasios
-MapSettings.Athanasios: Athanasios (preview)
+MapSettings.Athanasios: Athanasios
 MapSettings.SkyGates: Ship gates (Athanasios)
 MapVariants.GatesOn: Shrinks with players
 MapVariants.GatesTurn: Changes every meeting
