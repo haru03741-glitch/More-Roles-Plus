@@ -42,12 +42,12 @@ internal static class PictureWindow
     internal static Transform Sizer { get; private set; }
     internal static float Age => Time.unscaledTime - _openAt;
 
-    // 今出してよいか。本編のお知らせや更新の知らせが出ている間は、閉じるまで待つ
+    // 今出してよいか。本編の窓 (お知らせ・切断・ログインなど) や更新の知らせが出ている間は、閉じるまで待つ
     internal static bool CanOpen()
     {
         if (_root is not null || LaunchFilm.Pending || !MenuSkin.InMenu()) return false;
         if (!_menu) _menu = Object.FindObjectOfType<MainMenuManager>();
-        return _menu && _menu.finishStartup && _menu.announcementPopUp && !_menu.announcementPopUp.gameObject.activeInHierarchy && !ModUpdate.PopupOn;
+        return _menu && _menu.finishStartup && _menu.announcementPopUp && !_menu.announcementPopUp.gameObject.activeInHierarchy && !ModUpdate.PopupOn && !HomeScreen.Covered();
     }
 
     // 毎フレーム

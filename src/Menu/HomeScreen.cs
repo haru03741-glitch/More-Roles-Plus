@@ -112,8 +112,30 @@ internal static class HomeScreen
     }
 
     private static DisconnectPopup _lost;
+    private static AccountManager _account;
+    private static EOSManager _eos;
+    private static InventoryManager _items;
 
-    private static bool Covered()
+    // ログインの間に出る窓 (待ち・時間が掛かっている時の選択・サインイン・生年月日・保護者のメール・知らせ)
+    private static bool SigningIn()
+    {
+        if (!_account)
+        {
+            if (!AccountManager.InstanceExists) return false;
+            _account = AccountManager.Instance;
+        }
+        if (!_eos && EOSManager.InstanceExists) _eos = EOSManager.Instance;
+        if (_eos && (Up(_eos.TimeOutPopup) || Up(_eos.askToMergeAccount) || _eos.editAccountUsername && Up(_eos.editAccountUsername.PopUp))) return true;
+        var a = _account;
+        return Up(a.waitingText) || Up(a.postLoadWaiting) || Up(a.signInScreen) || Up(a.enterDateOfBirthScreen)
+            || Up(a.enterGuardianEmailWindow) || Up(a.updateGuardianEmailWindow) || Up(a.guardianEmailConfirmWindow) || Up(a.genericInfoDisplayBox);
+    }
+
+    private static bool Up(GameObject go) => go && go.activeInHierarchy;
+    private static bool Up(Component c) => c && c.gameObject.activeInHierarchy;
+
+    // 本編や MRP の窓が、メニューの上に出ているか
+    internal static bool Covered()
     {
         if (_create && _create.gameObject.activeInHierarchy) return true;
         if (PlayerCustomizationMenu.Instance) return true;
@@ -123,6 +145,12 @@ internal static class HomeScreen
         // 部屋に入れない・切れた時の知らせ
         if (!_lost && DisconnectPopup.InstanceExists) _lost = DisconnectPopup.Instance;
         if (_lost && _lost.gameObject.activeInHierarchy) return true;
+        if (SigningIn()) return true;
+        // 季節の贈り物・広告の同意・フレンドの一覧
+        if (!_items && InventoryManager.InstanceExists) _items = InventoryManager.Instance;
+        if (_items && Up(_items.redeemPopup) || _menu && Up(_menu.AdsPolicy)) return true;
+        var friends = FriendsListUI.Instance;
+        if (friends && friends.gameObject.activeInHierarchy && friends.IsOpen) return true;
         // 設定の画面は開いた時に覚える (毎フレームシーン全体を探さない)
         return _options && _options.gameObject.activeInHierarchy;
     }
@@ -567,7 +595,7 @@ internal static class HomeScreen
                     break;
             }
             reply(KeyNav.Describe());
-            reply($"OK home made={_made} root={(_root ? _root.activeSelf.ToString() : "none")} clip={_clipCode ?? "-"} join=[{(_joinText ? _joinText.text : "-")}] sub=[{(_sub ? _sub.text : "-")}]");
+            reply($"OK home made={_made} covered={Covered()} root={(_root ? _root.activeSelf.ToString() : "none")} clip={_clipCode ?? "-"} join=[{(_joinText ? _joinText.text : "-")}] sub=[{(_sub ? _sub.text : "-")}]");
         });
     }
 
