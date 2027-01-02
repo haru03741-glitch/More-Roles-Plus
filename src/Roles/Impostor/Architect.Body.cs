@@ -69,7 +69,7 @@ public sealed partial class Architect
         (w, v) => { w.Write(v.Owner); w.Write(v.Desk); w.Write(v.Element); }, r => (r.ReadByte(), r.ReadByte(), r.ReadByte()),
         (sender, v) => { if (Bodies.ClientReport((StrikeElement)v.Element)) (RoleState.Of(v.Owner) as Architect)?.HostSmash(sender, v.Desk, (StrikeElement)v.Element); }, perSecond: 4);
 
-    private const float SlashReach = 3f, ShotReach = 15f;
+    private const float SlashReach = 3f;
 
     // ホスト: 壊した人が本当に届く所にいれば、叩いて壊した時と同じく全員へ配る (ハンマーの振りは見せない)
     private void HostSmash(PlayerControl by, byte desk, StrikeElement e)
@@ -82,7 +82,7 @@ public sealed partial class Architect
             if (!PortKit.Alive(by)) return;
             if (e == StrikeElement.Slash && RoleState.Of(by) is not Neutral.Samurai) return;
             if (e == StrikeElement.Bullet && !Bodies.Shoots(by)) return;
-            float reach = e == StrikeElement.Slash ? SlashReach : ShotReach;
+            float reach = e == StrikeElement.Slash ? SlashReach : Bodies.ShotReach;
             if (Vector2.Distance(by.GetTruePosition(), FxMath.V2(d.X, d.Y)) > reach) return;
             hitter = by.PlayerId;
         }

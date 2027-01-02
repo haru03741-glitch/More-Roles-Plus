@@ -59,7 +59,7 @@ public sealed partial class PortalMaker
             if (Bodies.ClientReport(e)) (RoleState.Of(v.Owner) as PortalMaker)?.HostSmash(sender, e, v.Element >> 7);
         }, perSecond: 4);
 
-    private const float SlashReach = 3f, ShotReach = 15f;
+    private const float SlashReach = 3f;
 
     // ホスト: 壊した人が本当に届く所にいれば、叩いて壊した時と同じく全員へ配る (ハンマーの振りは見せない)
     private void HostSmash(PlayerControl by, StrikeElement e, int which)
@@ -72,7 +72,7 @@ public sealed partial class PortalMaker
             if (e == StrikeElement.Slash && RoleState.Of(by) is not Neutral.Samurai) return;
             if (e == StrikeElement.Bullet && !Bodies.Shoots(by)) return;
             Vector2 p = by.GetTruePosition();
-            if (NearestMachine(p.x, p.y, out _) > (e == StrikeElement.Slash ? SlashReach : ShotReach)) return;
+            if (NearestMachine(p.x, p.y, out _) > (e == StrikeElement.Slash ? SlashReach : Bodies.ShotReach)) return;
             hitter = by.PlayerId;
         }
         else if (e != StrikeElement.Heat && e != StrikeElement.Slash && e != StrikeElement.Bullet) return;

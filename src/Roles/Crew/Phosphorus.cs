@@ -117,6 +117,7 @@ public sealed partial class Phosphorus : RoleBase
         {
             if (!l.Go) continue;
             l.Active = true;
+            if (l.Hit != null) l.Hit.Ignore = IgnoreOf(l);
             l.Body.color = UnityEngine.Color.white;
             Refresh(l, Time.time);
         }
@@ -394,8 +395,8 @@ public sealed partial class Phosphorus : RoleBase
     {
         if (!l.Go || !l.Broken) return;
         l.Broken = false;
-        AddBody(l);
         l.Active = active;
+        AddBody(l);
         l.Shown = false;
         l.Body.sprite = _off;
         l.Body.flipX = false;
@@ -421,7 +422,7 @@ public sealed partial class Phosphorus : RoleBase
 
     internal static void RevealForTest()
     {
-        foreach (var l in All) if (l.Go && !l.Active) { l.Active = true; l.Body.color = UnityEngine.Color.white; }
+        foreach (var l in All) if (l.Go && !l.Active) { l.Active = true; if (l.Hit != null) l.Hit.Ignore = IgnoreOf(l); l.Body.color = UnityEngine.Color.white; }
     }
 
     internal static string Describe()

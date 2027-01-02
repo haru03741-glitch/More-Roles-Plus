@@ -47,7 +47,10 @@ internal sealed class Body
     internal float PointUntil;     // 弾を数える間 (1 tick に 1 発)
     internal bool Gone;
 
-    internal bool Skips(StrikeElement e) => (Ignore & (1 << (int)e)) != 0;
+    internal int Stage;            // 置いた時の船 (GameClock.TerrainGen)
+
+    // 位置に置いたままの物は、船を替えている間は元の船に残っている (同じ座標の別の部屋で当たらない・戻ればまた当たる)
+    internal bool Skips(StrikeElement e) => (Ignore & (1 << (int)e)) != 0 || Fixed && Stage != GameClock.TerrainGen;
 }
 
 // 一撃 1 回。Edge = 切断力 (斬だけ・刀の段)
@@ -132,6 +135,9 @@ internal static class Bodies
     // 弾で物を撃てる役職か (場の物に弾を当てるのは機関銃だけ)
     internal static bool Shoots(PlayerControl p) => RoleState.Of(p) is Impostor.TriggerHappy;
 
+    // 機関銃の弾が届く長さ (撃った人の端末からの知らせを確かめる時の上限・設定の届く距離に少し余裕を足す)
+    internal static float ShotReach => Impostor.TriggerHappy.SprayRange + 2f;
+
     // 物に当てたと知らせてよい人か (Reports の決まりと同じ: 刀と機関銃は使った人・それ以外はホスト)
     internal static bool MayReport(PlayerControl p) => p && (Shoots(p) || RoleState.Of(p) is Neutral.Samurai || Net.Rpc.FromHost(p));
 
@@ -156,6 +162,7 @@ internal static class Bodies
         b.Hp = b.Kind.Hp;
         b.Gone = false;
         b.SeenFrame = -1;
+        b.Stage = GameClock.TerrainGen;
         All.Add(b);
         return b;
     }
