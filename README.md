@@ -17,7 +17,7 @@
 
 <sub>An Among Us mod for Windows and Android with 70 roles and add-ons, and a ship you can destroy. [Read this page in English](./README-EN.md).</sub>
 
-[紹介アニメ](#紹介アニメ) ・ [できること](#できること) ・ [シーズン 1](#シーズン-1魔界) ・ [役職](#役職) ・ [インストール](#インストール) ・ [よくある質問](#よくある質問)
+[紹介アニメ](#紹介アニメ) ・ [できること](#できること) ・ [新マップ](#新マップアサナシオス号) ・ [シーズン 1](#シーズン-1魔界) ・ [役職](#役職) ・ [インストール](#インストール) ・ [よくある質問](#よくある質問)
 
 </div>
 
@@ -26,9 +26,14 @@
 
 ## 紹介アニメ
 
-<a href="https://www.youtube.com/watch?v=O9-hOrKQxm4"><img src=".github/readme/film.jpg" width="100%" alt="紹介アニメ『ワイの船、役職が多すぎる』第 1 話を YouTube で見る"></a>
+さまざまな役職が入り乱れる自主制作アニメ『ワイの船、役職が多すぎる』です。画像を押すと YouTube で見られます。
 
-いつものインポスター探しのはずが、葬式が始まってしまう。さまざまな役職が入り乱れる自主制作アニメ、[『ワイの船、役職が多すぎる』第 1 話](https://www.youtube.com/watch?v=O9-hOrKQxm4) (約 5 分) です。画像を押すと YouTube で見られます。
+<table>
+<tr>
+<td valign="top" width="50%"><a href="https://www.youtube.com/watch?v=jH0R0OXLqak"><img src=".github/readme/film2.jpg" width="400" alt="紹介アニメ『ワイの船、役職が多すぎる』第 2 話を YouTube で見る"></a><br><b><a href="https://www.youtube.com/watch?v=jH0R0OXLqak">第 2 話「放火魔、最初からいない」(約 16 分)</a></b><br>空飛ぶ温泉旅館「アサナシオス号」が燃えても、8 人は火を消さずに会議を始めます。</td>
+<td valign="top" width="50%"><a href="https://www.youtube.com/watch?v=O9-hOrKQxm4"><img src=".github/readme/film.jpg" width="400" alt="紹介アニメ『ワイの船、役職が多すぎる』第 1 話を YouTube で見る"></a><br><b><a href="https://www.youtube.com/watch?v=O9-hOrKQxm4">第 1 話 (約 5 分)</a></b><br>いつものインポスター探しのはずが、葬式が始まってしまいます。</td>
+</tr>
+</table>
 
 ## できること
 
@@ -42,6 +47,17 @@
 <td valign="top" width="50%"><img src=".github/readme/rewind.webp" width="400" alt="時間が戻る"><br><b>時間が戻る</b><br>クロノリバースは、船全体を数秒前へ巻き戻します。その間に倒された人も生き返ります。</td>
 </tr>
 </table>
+
+## 新マップ「アサナシオス号」
+
+<img src=".github/readme/athanasios.jpg" width="100%" alt="アサナシオス号の上の階。瓦屋根の宿場町と、滝の流れる温泉が並ぶ">
+
+アニメ第 2 話の舞台になった飛行船が、次のバージョンでマップとして加わります。上の階には瓦屋根の宿場町と温泉、下の階には機関室とホテルがあります。
+
+- 会議が終わるたびに開く区画が入れ替わり、タスクもその区画へ移ります。
+- 釜焚き・温泉卵・射的・花火など、この船だけのタスクがあります。
+- 提灯の滑車やお膳の列車に乗って移動できます。列車にぶつかると転びます。
+- 会議中は全員で船内の地図に書き込めます。インポスターは、書かれた物をこっそり書き換えられます。
 
 ## シーズン 1「魔界」
 

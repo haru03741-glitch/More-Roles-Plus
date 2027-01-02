@@ -15,7 +15,7 @@
 
 [日本語](./README.md) | **English**
 
-[Animated short](#animated-short) · [Features](#features) · [Season 1](#season-1-demon-realm) · [Roles](#roles) · [Installation](#installation) · [FAQ](#faq)
+[Animated shorts](#animated-shorts) · [Features](#features) · [New map](#new-map-the-athanasios) · [Season 1](#season-1-demon-realm) · [Roles](#roles) · [Installation](#installation) · [FAQ](#faq)
 
 </div>
 
@@ -24,11 +24,16 @@
 
 More Roles Plus is a mod for Among Us on Windows (Steam and Epic Games) and Android. The game text is available in English and Japanese.
 
-## Animated short
+## Animated shorts
 
-<a href="https://www.youtube.com/watch?v=O9-hOrKQxm4"><img src=".github/readme/film.jpg" width="100%" alt="Watch episode 1 of the animated short on YouTube"></a>
+Our animated series throws all kinds of roles together. The episodes are in Japanese. Click an image to watch on YouTube.
 
-It should have been an ordinary hunt for the Impostor, but then a funeral begins. [Episode 1 of our animated short](https://www.youtube.com/watch?v=O9-hOrKQxm4) (about 5 minutes, in Japanese) throws all kinds of roles together. Click the image to watch it on YouTube.
+<table>
+<tr>
+<td valign="top" width="50%"><a href="https://www.youtube.com/watch?v=jH0R0OXLqak"><img src=".github/readme/film2.jpg" width="400" alt="Watch episode 2 of the animated series on YouTube"></a><br><b><a href="https://www.youtube.com/watch?v=jH0R0OXLqak">Episode 2 (about 16 minutes)</a></b><br>The Athanasios, a flying hot spring inn, is on fire. Instead of putting it out, the eight people on board call a meeting.</td>
+<td valign="top" width="50%"><a href="https://www.youtube.com/watch?v=O9-hOrKQxm4"><img src=".github/readme/film.jpg" width="400" alt="Watch episode 1 of the animated series on YouTube"></a><br><b><a href="https://www.youtube.com/watch?v=O9-hOrKQxm4">Episode 1 (about 5 minutes)</a></b><br>It should have been an ordinary hunt for the Impostor, but then a funeral begins.</td>
+</tr>
+</table>
 
 ## Features
 
@@ -42,6 +47,17 @@ It should have been an ordinary hunt for the Impostor, but then a funeral begins
 <td valign="top" width="50%"><img src=".github/readme/rewind.webp" width="400" alt="Time runs backward"><br><b>Time runs backward</b><br>The Rewinder turns the whole ship back a few seconds. Anyone killed in that time comes back to life.</td>
 </tr>
 </table>
+
+## New map: the Athanasios
+
+<img src=".github/readme/athanasios.jpg" width="100%" alt="The upper deck of the Athanasios, with an old Japanese post town and hot springs fed by waterfalls">
+
+The airship from episode 2 is coming as a playable map in the next version. The upper deck has an old Japanese post town and hot springs, and the lower deck holds the engine room and a hotel.
+
+- After every meeting, different areas open up, and your tasks move there too.
+- Some tasks exist only on this ship, such as stoking the boiler, making hot spring eggs, playing a shooting gallery, and setting off fireworks.
+- Ride the lantern pulleys and the meal train to get around. If the train hits you, you fall over.
+- During meetings, everyone can write on a map of the ship. Impostors can secretly change what others wrote.
 
 ## Season 1: Demon Realm
 
