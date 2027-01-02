@@ -261,9 +261,13 @@ public sealed partial class Kunoichi : RoleBase
                     if (fate == Neutral.Samurai.BulletFate.Pass) continue;
                     if (fate == Neutral.Samurai.BulletFate.Hit) ToughHitCall.Send((k.PlayerId, p.PlayerId));
                     else Spark(at.x, at.y + lift, new Strike(StrikeElement.Slash, 1f, 1, at.x, at.y, -dir.x, -dir.y, p.PlayerId));
-                    GoneCall.Send((k.PlayerId, seq));
+                    GoneCall.Send((k.PlayerId, seq, fate != Neutral.Samurai.BulletFate.Hit));
                 }
-                else HitCall.Send(p.PlayerId);
+                else
+                {
+                    HitCall.Send(p.PlayerId);
+                    GoneCall.Send((k.PlayerId, seq, false)); // ほかの画面で体を抜けて飛び続けないように
+                }
                 k.EndKunai(seq);
                 return false;
             }

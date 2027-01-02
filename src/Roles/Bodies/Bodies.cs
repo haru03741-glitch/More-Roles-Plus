@@ -33,6 +33,7 @@ internal sealed class Body
     public BodyKind Kind;
     public Transform Tf;           // 位置の読み元 (当たりを調べる時にだけ読む)
     public float OffX, OffY;       // Tf の位置から当たりの中心までのずれ
+    public float BladeUp;          // 当たりの中心から、刀が当たる高さ (見えている絵の高さ) まで。足元の線で当たりを測る飛び道具だけ
     public float Radius;           // 当たりの半径
     public float Hp;
     public Func<bool> Judges;      // この端末が結果を決める (耐久を減らし、壊す) か。null = 決めない (見た目だけ)
@@ -285,7 +286,7 @@ internal static class Bodies
             Refresh(b);
             if (b.Gone) { All.RemoveAt(i); continue; }
             // 刃の線分と物の中心の距離
-            float px = b.X - x, py = b.Y - y;
+            float px = b.X - x, py = b.Y + b.BladeUp - y;
             float t = px * co + py * si;
             if (t < 0f) t = 0f; else if (t > len) t = len;
             float qx = px - co * t, qy = py - si * t;

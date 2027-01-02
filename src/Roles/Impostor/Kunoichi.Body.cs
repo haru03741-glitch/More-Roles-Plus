@@ -24,6 +24,7 @@ public sealed partial class Kunoichi
             Kind = KunaiKind,
             Tf = sr.transform,
             Radius = KunaiRadius,
+            BladeUp = KunaiHand.FlyHeight, // 刀は体の高さを通るので、見えている絵の所で斬れる
             OffY = -KunaiHand.FlyHeight, // 絵は手の高さを飛ぶが、当たりは足元の高さの線 (飛ぶ間の当たりの判定と同じ高さ)
             Judges = () => true, // どの端末も自分の手元のクナイを落とす (落とした事は Owns の端末が配る)
             OnStrike = (b, r, s) => OnKunaiStrike(seq, b, r, s, thrower),
@@ -71,15 +72,22 @@ public sealed partial class Kunoichi
             return true;
         }
         if (r != StrikeResult.Break && r != StrikeResult.Cut) return false;
+        // 握った手も人と一緒に動くので、飛ぶクナイと同じく決める端末の知らせで全員が一緒に弾き飛ばす
+        bool owns = Owns(s, IsLocal);
+        if (!owns && HasOwner(s))
+        {
+            b.Hp = b.Kind.Hp;
+            return true;
+        }
         Knock(b.X, b.Y, s.Dx, s.Dy);
-        if (Owns(s, IsLocal)) KnockCall.Send((PlayerId, b.X, b.Y, s.Dx, s.Dy));
+        if (owns) KnockCall.Send((PlayerId, b.X, b.Y, s.Dx, s.Dy));
         return true;
     }
 
     private static readonly RemoteCall<(byte k, float x, float y, float dx, float dy)> KnockCall = new("Kunoichi.Knock", Route.Anyone,
         (w, m) => { w.Write(m.k); w.Write(m.x); w.Write(m.y); w.Write(m.dx); w.Write(m.dy); },
         r => (r.ReadByte(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle(), r.ReadSingle()),
-        (sender, m) => { if ((Rpc.By(sender, m.k) || Bodies.MayReport(sender)) && RoleState.Of(m.k) is Kunoichi k) k.Knock(m.x, m.y, m.dx, m.dy); }, perSecond: 6);
+        (sender, m) => { if (MayDrop(sender, m.k) && RoleState.Of(m.k) is Kunoichi k) k.Knock(m.x, m.y, m.dx, m.dy); }, perSecond: 6);
 
     // 全員の端末で: 握ったクナイが弾き飛ばされた (火花と金属の音・手が空になり、少しして握り直す)
     private void Knock(float x, float y, float dx, float dy)
@@ -97,6 +105,17 @@ public sealed partial class Kunoichi
         _kunai.Remove(seq);
     }
 
+    // ほかの端末から: クナイが落ちた。ping = 刀や弾に弾かれた (体に当たった時は火花を出さない)
+    private void Gone(byte seq, bool ping)
+    {
+        if (ping && _kunai.TryGetValue(seq, out var k) && k.sr)
+        {
+            var at = k.sr.transform.position;
+            Ping(at.x, at.y);
+        }
+        EndKunai(seq);
+    }
+
     // クナイを消す (この端末に無ければ何もしない)
     private void EndKunai(byte seq)
     {
@@ -107,23 +126,36 @@ public sealed partial class Kunoichi
 
     private bool OnKunaiStrike(byte seq, Body b, StrikeResult r, Strike s, bool thrower)
     {
-        float x = b.X, y = b.Y;
+        float x = b.X, y = b.Y + KunaiHand.FlyHeight; // 当たりは足元の線・火花は絵の飛ぶ高さに
         if (r == StrikeResult.Damage || r == StrikeResult.Glance)
         {
             Spark(x, y, s);
             return true;
         }
         if (r != StrikeResult.Break && r != StrikeResult.Cut) return false;
+        // 飛ぶクナイの位置は端末で少しずれる。それぞれの手元で決めず、振った・撃った・叩いた人 (爆発と火は投げた人) の知らせで全員が一緒に落とす
+        // (手元で決めると、振った人の画面では飛び続けているのに、ほかの画面でだけ消える)
+        bool owns = Owns(s, thrower);
+        if (!owns && HasOwner(s))
+        {
+            b.Hp = b.Kind.Hp;
+            return true;
+        }
         Spark(x, y, s);
         EndKunai(seq);
-        if (Owns(s, thrower)) GoneCall.Send((PlayerId, seq));
+        if (owns) GoneCall.Send((PlayerId, seq, ByHand(s)));
         return true;
     }
 
-    // 落とした事を配る端末: 刀と弾は振った・撃った人の端末 (練習の相手はホスト)・それ以外 (爆発など) は投げた本人
+    // 落とした事を配る端末: 刀・弾・ハンマーは振った・撃った・叩いた人の端末 (練習の相手はホスト)・それ以外 (爆発など) は投げた本人
+    private static bool ByHand(in Strike s) => s.Element is StrikeElement.Slash or StrikeElement.Bullet or StrikeElement.Blunt;
+
+    // 決める端末があるか (当てた人の無い確かめの一撃は、それぞれの手元で決める)
+    private static bool HasOwner(in Strike s) => !ByHand(s) || PortKit.ById(s.By);
+
     private static bool Owns(in Strike s, bool thrower)
     {
-        if (s.Element != StrikeElement.Slash && s.Element != StrikeElement.Bullet) return thrower;
+        if (!ByHand(s)) return thrower;
         var by = PortKit.ById(s.By);
         if (!by) return false;
         return by.AmOwner || (by.isDummy && AmongUsClient.Instance && AmongUsClient.Instance.AmHost);
@@ -171,9 +203,13 @@ public sealed partial class Kunoichi
         return false;
     }
 
-    private static readonly RemoteCall<(byte k, byte seq)> GoneCall = new("Kunoichi.Gone", Route.Anyone,
-        (w, m) => { w.Write(m.k); w.Write(m.seq); }, r => (r.ReadByte(), r.ReadByte()),
-        (sender, m) => { if ((Rpc.By(sender, m.k) || Bodies.MayReport(sender)) && RoleState.Of(m.k) is Kunoichi k) k.EndKunai(m.seq); }, perSecond: 12);
+    // クナイを落としたと知らせてよい人か (投げた本人・刀・機関銃・ハンマーの持ち主・ホスト)
+    private static bool MayDrop(PlayerControl sender, byte k) =>
+        Rpc.By(sender, k) || Bodies.MayReport(sender) || sender && Terrain.TerrainPermits.Of(sender.PlayerId).Hammer;
+
+    private static readonly RemoteCall<(byte k, byte seq, bool ping)> GoneCall = new("Kunoichi.Gone", Route.Anyone,
+        (w, m) => { w.Write(m.k); w.Write(m.seq); w.Write(m.ping); }, r => (r.ReadByte(), r.ReadByte(), r.ReadBoolean()),
+        (sender, m) => { if (MayDrop(sender, m.k) && RoleState.Of(m.k) is Kunoichi k) k.Gone(m.seq, m.ping); }, perSecond: 12);
 
     // 頑丈な役職の端末 (練習の相手はホスト) から: クナイが自分に当たった
     private static readonly RemoteCall<(byte k, byte t)> ToughHitCall = new("Kunoichi.ToughHit", Route.ToHost,
