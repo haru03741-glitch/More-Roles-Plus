@@ -44,6 +44,7 @@ internal static class PusherFx
     // 届く先は各端末の手元の位置から決め、ArmOut より先へは伸ばさない (通信の遅れで相手が遠く見えても手が飛んで行かない)
     private static void Palms(PlayerControl user, Vector3 up, Vector3 tp, bool blocked)
     {
+        if (!user.Visible) return; // 透明な人の手は居場所と色を明かすので出さない
         float dx = tp.x - up.x, dy = tp.y - up.y, len = FxMath.Sqrt(dx * dx + dy * dy);
         if (len > 1e-3f) { dx /= len; dy /= len; }
         else { dx = user.cosmetics && user.cosmetics.FlipX ? -1f : 1f; dy = 0f; } // 重なっている時は向いている方へ
@@ -85,6 +86,7 @@ internal static class PusherFx
         DuelFacing.Hold(p, at.x - pos.x, StripHold);
         CrewFlip.Play(p, "pushstrip");
         BreakNoise.PlayAt("noise_foam_tear", at.x, at.y, 14f, 6f, 0.9f, 1f);
+        if (!p.Visible) return; // 泡は剥がれるが、透明な人の手は見せない
 
         // 両手は口の線に沿って左右へ HandGap ずつ・体の側へ少し手前。泡が抜けると体の方へ離れて消える
         float dx = at.x - pos.x, dy = at.y - pos.y, len = FxMath.Sqrt(dx * dx + dy * dy);

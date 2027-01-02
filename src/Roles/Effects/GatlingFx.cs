@@ -181,7 +181,7 @@ internal static class GatlingFx
     private static void Place(Gun g, float now, float dt)
     {
         if (!g.Owner) return;
-        bool show = !g.Hidden;
+        bool show = !g.Hidden && g.Owner.Visible; // 透明な人の銃が宙に浮いて見えると、居場所が分かる
         if (show != g.Shown) { g.Shown = show; g.Go.SetActive(show); }
         if (!show) { GunSound.StopGun(g.Snd); return; }
         var c = g.Owner.transform.position;

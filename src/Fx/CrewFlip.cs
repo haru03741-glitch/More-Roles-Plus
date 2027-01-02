@@ -59,6 +59,7 @@ internal static partial class CrewFlip
         public float K = 1f, Cx, Cy;              // 絵の 1 単位が着せ替えの親の何単位か・着せ替えに今足している分
         public float Bx, By;                      // 体の絵の位置に今足している分 (足元合わせ)
         public SpriteRenderer Under;              // 後ろの層 (体の子・本人の色で塗る)
+        public int UnderColor;                    // 後ろの層を塗った色
         public float UnderZ = float.NaN;          // 後ろの層を置く世界の奥行き (NaN = 体のすぐ奥)
         public float Lift;                        // 体と着せ替えを持ち上げる高さ (絵の単位・宙に浮かせて運ぶ時)
         public bool Ghost;                        // 幽霊の体 (死んでいるのが当たり前)
@@ -124,7 +125,11 @@ internal static partial class CrewFlip
         float ps = s.Cos.parent ? s.Cos.parent.lossyScale.x : 1f;
         s.K = ps > 0.001f ? body.transform.lossyScale.x / ps : 1f;
         s.Flip = body.flipX;
-        if (c.Under) s.Under = NewUnder(pc, body);
+        if (c.Under)
+        {
+            s.Under = NewUnder(pc, body);
+            s.UnderColor = cos.ColorId;
+        }
         Live.Add(s);
         Played++;
         Hide(s);
@@ -406,6 +411,12 @@ internal static partial class CrewFlip
     private static void Set(Show s, int f)
     {
         s.Cur = s.Last = f;
+        // 流している間に姿が替わったら、後ろの層も今の色へ
+        if (s.Under && s.Pc && s.Pc.cosmetics && s.Pc.cosmetics.ColorId != s.UnderColor)
+        {
+            s.UnderColor = s.Pc.cosmetics.ColorId;
+            PlayerMaterial.SetColors(s.UnderColor, s.Under);
+        }
         Head(s, f);
         if (s.C.Oxs != null) Feet(s);
     }

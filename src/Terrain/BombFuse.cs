@@ -246,7 +246,7 @@ internal static class BombFuse
     private static void PlayHand(byte actor, Vector2 pos)
     {
         var info = GameData.Instance ? GameData.Instance.GetPlayerById(actor) : null;
-        if (info == null) return;
+        if (info == null || info.Object && !info.Object.Visible) return; // 透明な人の拳は居場所と色を明かすので出さない
         // 拳が口金を持つ (絵の原点 = 口金)。床に着いた時に爆弾の底が pos に来る高さ
         float bottom = (BottomPy - CapPy) / CarryPpu * HandSize;
         var keys = new[]
